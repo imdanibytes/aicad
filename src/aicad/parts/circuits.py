@@ -30,7 +30,7 @@ from aicad.core.part import port_origin
 from aicad.core.units import A, Quantity
 
 GRBL_PULL_UP = Source("grbl wiki, Wiring Limit Switches", "a 1 to 4.7kΩ pull-up on each input: 5V over the least, "
-                      "1kΩ, is 5mA", "maker", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
+                      "1kΩ, is 5mA", "typical", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
                       note="derived: 5V / 1kΩ (docs/superpowers/research/reports/Limit switches and homing.md)")
 SIGNAL_AMPS = 0.005 * A  # a signal input's pull-up current (Decision 13): fit-checked, not rated
 SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"
@@ -90,7 +90,8 @@ def _label(port) -> str:
 
 
 def _cable_label(cable) -> str:
-    return cable.path
+    """A cable's path below the model's root (`x.z_cable`), as `_label` names a port (fix batch 6, Task 5's M5)."""
+    return cable.path.split(".", 1)[-1]
 
 
 def _power(ports) -> object:
@@ -124,7 +125,7 @@ def cables_below(part) -> tuple:
 class Circuits:
     """The circuits of a recorded tree (`circuits(root)`). `of(cable)` its `Circuit` (None: on no powered circuit, or
     refused), `current(cable)` its `Current` (None likewise), `draw(port)` a source port's `Draw` (None for a port that
-    is not an `out`), `signals()` the signal circuits, `refusals` each refusal's text, `refused(cable)` the one its
+    is not an `out`, or whose circuit is refused), `signals()` the signal circuits, `refusals` each refusal's text, `refused(cable)` the one its
     circuit has (None)."""
 
     def __init__(self, root):
@@ -180,8 +181,10 @@ class Circuits:
                     self._shared[ordered[0]] = tuple(ordered)
                 continue
             if len(sources) > 1:
-                names = " and ".join(str(nodes[k][0]) for k in sorted(sources, key=lambda k: str(nodes[k][0])))
-                self._refuse(cables, f"two sources on one circuit: {names} both give power, joined by "
+                names = " and ".join(_label(nodes[k][0]) for k in sorted(sources, key=lambda k: str(nodes[k][0])))
+                both = ("both give power" if all(_power(nodes[k][1]).role == "out" for k in sources)
+                        else "are a power output and a signal output")
+                self._refuse(cables, f"two sources on one circuit: {names} {both}, joined by "
                                      f"{', '.join(_cable_label(c) for c in cables)}: a circuit has one source; take "
                                      f"the cable off one of them, or give each its own loads")
                 continue
@@ -221,11 +224,13 @@ class Circuits:
                     first = reached_by[there]
                     other = first if first is not None else next(
                         (d for d, _ in adjacent[there] if d is not c), None)
-                    pair = (f"{_cable_label(c)} and {_cable_label(other)}" if other is not None and other is not c
-                            else f"{_cable_label(c)}, which ends where it starts")
-                    self._refuse(cables, f"a loop in the circuit from {self._nodes[source][0]}: {pair} both reach "
-                                         f"{self._nodes[there][0]}: a circuit is a tree from its source; take one of "
-                                         f"them out")
+                    if there != here and other is not None and other is not c:
+                        how = f"{_cable_label(c)} and {_cable_label(other)} both reach {_label(self._nodes[there][0])}"
+                    else:
+                        how = f"{_cable_label(c)} ends where it starts, at {_label(self._nodes[there][0])}"
+                    fix = "take one of them out" if " both reach " in how else "take it out"
+                    self._refuse(cables, f"a loop in the circuit from {_label(self._nodes[source][0])}: {how}: a "
+                                         f"circuit is a tree from its source; {fix}")
                     return None
                 reached_by[there] = c
                 below[here].append((c, there))
@@ -313,7 +318,18 @@ class Circuits:
             if tree is None:
                 missing.append(f"{_label(out)}'s circuit is refused")
                 continue
-            draws.append((out, self._solve(tree)))
+            solved = self._solve(tree)
+            refused = next((self._refused[id(c)] for c in solved.cables if id(c) in self._refused), None)
+            unknown = [ld.rule for ld in solved.loads if ld.amps is None]
+            if refused is not None:  # fix batch 6 (Task 5's I2): a refused feed is no figure, never 0A
+                missing.append(f"{_label(out)}'s circuit is refused")
+            elif unknown:  # a load beyond it with no figure: the pass-through's draw is not known either
+                missing.append(f"{_label(out)} feeds a load with no figure ({'; '.join(unknown)})")
+            else:
+                draws.append((out, solved))
+        if missing:
+            return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}, not known: {'; '.join(missing)}",
+                        src)
         if not draws:
             return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}: {'; '.join(missing)}", src)
         if pw.share is not None:
@@ -366,7 +382,12 @@ class Circuits:
         if pw is None or pw.role != "out":
             return None
         circuit = self._by_source.get(id(origin))
+        # fix batch 6 (Task 5's M4): a refused circuit's source has no draw to state (None), never 0A
+        if circuit is not None and any(id(c) in self._refused for c in circuit.cables):
+            return None
         if circuit is None:
+            if any(id(c) in self._refused for c in self.cables if any(port_origin(p) is origin for p in c.ends)):
+                return None
             return Draw(port, 0 * A, None if not isinstance(pw.volts, Quantity) else 0 * A * pw.volts, ())
         return self.draw_of(circuit)
 

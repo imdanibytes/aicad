@@ -72,7 +72,8 @@ def test_a_loop_is_refused_naming_its_two_cables():
     loop = Loop()
     c = _rec(loop)
     [why] = c.refusals
-    assert "loop" in why and ".cc" in why and (".ca" in why or ".cb" in why)
+    # fix batch 6 (Task 5's M5): cables and ports named alike, below the root
+    assert "loop" in why and ("cc and cb" in why or "cc and ca" in why) and "src.dc_out" in why and "loop." not in why
     assert c.of(loop.ca) is None and c.refused(loop.cc) == why  # still recorded; the checks raise it
 
 
@@ -252,3 +253,107 @@ def test_a_power_and_a_signal_output_on_one_circuit_are_refused():
 
     [why] = _rec(Mixed()).refusals
     assert "two sources" in why and "src.dc_out" in why and "s1" in why
+
+
+# --- fix batch 6 (Task 5's review: I1, I2, M1, M2, M4, M5) ------------------------------------------------------------
+
+class Unfigured(Assembly):
+    """A driver whose motor output feeds a load with no amps or watts (I2's first probe)."""
+
+    def build(self):
+        self.src = Src()
+        self.d = Pass().at(300 * mm, 0 * mm, 0 * mm)
+        self.m = Load().at(600 * mm, 0 * mm, 0 * mm)
+        self.feed = Cable("CF9_4X05", ends=(self.src.dc_out, self.d.dc_in))
+        self.motor = Cable("CF9_4X05", ends=(self.d.motor, self.m.dc_in))
+
+
+def test_a_pass_through_over_a_load_with_no_figure_draws_no_figure():
+    """I2: the feed's current is not known (None, naming the load), never a found 0A; cable_current keeps the walk's
+    reason (M1) and the current rule says it."""
+    from aicad.kernel.cable_checks import _current, cable_current
+
+    a = Unfigured()
+    c = _rec(a)
+    assert c.current(a.motor).amps is None
+    feed = c.current(a.feed)
+    assert feed.amps is None and "m.dc_in" in feed.rule and "not known" in feed.rule, feed.rule
+    a_node = SimpleNamespace(part=a)
+    amps, why = cable_current(a_node, a.feed)
+    assert amps is None and "m.dc_in" in why, why
+    _, message, warns, _ = _current(a_node, SimpleNamespace(cable=a.feed), None)
+    assert message.startswith("no current known (the circuit from src.dc_out: ") and warns is None, message
+
+
+def test_two_drivers_feeding_each_other_leave_no_figure():
+    """I2's second probe: a's motor output feeds b's input and b's feeds a's: refused, and no cable gets 0A."""
+    class Pair(Assembly):
+        def build(self):
+            self.src = Src()
+            self.a = Pass().at(300 * mm, 0 * mm, 0 * mm)
+            self.b = Pass().at(300 * mm, 300 * mm, 0 * mm)
+            self.feed = Cable("CF9_4X05", ends=(self.src.dc_out, self.a.dc_in))
+            self.ab = Cable("CF9_4X05", ends=(self.a.motor, self.b.dc_in))
+            self.ba = Cable("CF9_4X05", ends=(self.b.motor, self.a.dc_in))
+
+    p = Pair()
+    c = _rec(p)
+    assert c.refusals
+    for cable in (p.feed, p.ab, p.ba):
+        cur = c.current(cable)
+        assert cur is None or cur.amps is None or cur.amps.value > 0, (cable.path, cur)
+
+
+def test_a_refused_circuits_source_has_no_draw():
+    """M4: two sources refused: neither states a 0A draw."""
+    class Two(Assembly):
+        def build(self):
+            self.s1, self.s2 = Src(), Src().at(0 * mm, 200 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.s1.dc_out, self.s2.dc_out))
+
+    two = Two()
+    c = _rec(two)
+    assert c.draw(two.s1.ports["dc_out"]) is None and c.draw(two.s2.ports["dc_out"]) is None
+    [why] = c.refusals
+    assert "s1.dc_out and s2.dc_out both give power" in why and "two." not in why, why
+
+
+def test_the_refusal_texts_read():
+    """M5: a cable whose two ends are one port, and a power and a signal output on one circuit."""
+    class Same(Assembly):
+        def build(self):
+            self.src = Src()
+            self.c = Cable("CF9_4X05", ends=(self.src.dc_out, self.src.dc_out))
+
+    [why] = _rec(Same()).refusals
+    assert "c ends where it starts, at src.dc_out" in why and "take it out" in why, why
+
+    class Mixed(Assembly):
+        def build(self):
+            self.src = Src()
+            self.s1 = LimitSwitch("D2HW_LONG_HINGE").at(0 * mm, 200 * mm, 0 * mm)
+            self.w = Cable("CF9_3X014", ends=(self.src.dc_out, self.s1.contacts))
+
+    [why] = _rec(Mixed()).refusals
+    assert "are a power output and a signal output" in why and "give power" not in why, why
+
+
+def test_the_pull_up_is_a_derived_figure():
+    """M2: grbl's wiki is firmware documentation, the 5mA derived from it: typical, its note saying so."""
+    from aicad.parts.circuits import GRBL_PULL_UP
+
+    assert GRBL_PULL_UP.kind == "typical" and GRBL_PULL_UP.note.startswith("derived:")
+
+
+def test_a_feeds_current_rule_names_its_motor_cable():
+    """I1: a feed's current depends on its driver's motor circuit; cables_ok's current and resistance rules name
+    those cables (CableRule.circuit), so the check cache keys them (tests/test_w3_current.py builds it twice)."""
+    from aicad.parts import cables_ok
+    from aicad.parts.cable_checks import circuit_cables
+
+    a = Unfigured()
+    a.record()
+    assert a.motor in circuit_cables(a.feed)
+    rules = {r.rule: r for r in cables_ok(a) if r.cable is a.feed}
+    assert a.motor in rules["current"].circuit and a.motor in rules["resistance"].circuit
+    assert rules["bend"].circuit == ()

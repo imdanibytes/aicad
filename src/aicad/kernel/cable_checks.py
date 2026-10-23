@@ -837,8 +837,9 @@ def cable_current(node: Built, cable) -> tuple:
     current lowers it; W3 Decision 12: the circuit's own figure beside it); else, on a power circuit (W3, Decision 8:
     `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
     cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
-    named below `node`; `(None, "")` when none is known. A circuit the walk refuses (two sources, a loop) raises its
-    refusal (`bad-cable`) here, never at record time."""
+    named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
+    have no figure (fix batch 6). A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
+    sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
     from aicad.kernel.measure import circuits_for
     from aicad.parts.cables import CableError
 
@@ -864,6 +865,8 @@ def cable_current(node: Built, cable) -> tuple:
             return cable.current, f"{rel(node, cable)}'s current=; {from_}'s {figure}"
         if found.amps is not None:
             return found.amps.value, f"{from_}: {found.rule}"
+        if cable.current is None:  # fix batch 6 (Task 5's M1): the walk's reason, never W1's figure in its place
+            return None, f"{from_}: {found.rule}"
     if cable.current is not None:
         return cable.current, f"{rel(node, cable)}'s current="
     best = (None, "")
@@ -1319,8 +1322,8 @@ def _current(node, decl, f: Facts):
     ambient = getattr(decl, "ambient", 40)
     amps, origin = cable_current(node, cable)
     if amps is None:
-        return PASS, ("no current known (no motor at its ends or through a junction): not checked; give "
-                      "Cable(..., current=)"), None, ()
+        why = origin or "no motor at its ends or through a junction"
+        return PASS, f"no current known ({why}): not checked; give Cable(..., current=)", None, ()
     root = cable
     while root.owner is not None:
         root = root.owner

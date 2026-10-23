@@ -1,0 +1,35 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,x,y,-46.0,z,-30.0,24.0,23.0,4.2 tap drill,tapped,M5x0.8 x 14.0 (derived: drill depth - 0.5D),16.5,+x,no
+H2,x,y,-46.0,z,-10.0,24.0,43.0,4.2 tap drill,tapped,M5x0.8 x 14.0 (derived: drill depth - 0.5D),16.5,+x,no
+H3,x,y,46.0,z,-30.0,116.0,23.0,4.2 tap drill,tapped,M5x0.8 x 14.0 (derived: drill depth - 0.5D),16.5,+x,no
+H4,x,y,46.0,z,-10.0,116.0,43.0,4.2 tap drill,tapped,M5x0.8 x 14.0 (derived: drill depth - 0.5D),16.5,+x,no
+H5,z,x,-112.5,y,-56.0,7.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H6,z,x,-112.5,y,56.0,7.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H7,z,x,-87.5,y,-56.0,32.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H8,z,x,-87.5,y,56.0,32.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H9,z,x,-62.5,y,-56.0,57.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H10,z,x,-62.5,y,56.0,57.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H11,z,x,-37.5,y,-56.0,82.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H12,z,x,-37.5,y,56.0,82.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H13,z,x,-12.5,y,-56.0,107.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H14,z,x,-12.5,y,56.0,107.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H15,z,x,12.5,y,-56.0,132.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H16,z,x,12.5,y,56.0,132.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H17,z,x,37.5,y,-56.0,157.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H18,z,x,37.5,y,56.0,157.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H19,z,x,62.5,y,-56.0,182.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H20,z,x,62.5,y,56.0,182.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H21,z,x,87.5,y,-56.0,207.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H22,z,x,87.5,y,56.0,207.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H23,z,x,112.5,y,-56.0,232.5,14.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H24,z,x,112.5,y,56.0,232.5,126.0,2.5 tap drill,tapped,M3x0.5 x 8.0 (derived: drill depth - 0.5D),9.5,+z,no
+H25,z,x,-78.5,y,-23.0,41.5,47.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H26,z,x,-78.5,y,23.0,41.5,93.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H27,z,x,76.5,y,-23.0,196.5,47.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H28,z,x,76.5,y,23.0,196.5,93.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H29,z,x,89.5,y,-23.0,209.5,47.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H30,z,x,89.5,y,23.0,209.5,93.0,5.0 tap drill,tapped,M6x1.0 x 11.0 (derived: drill depth - 0.5D),14.0,-z,no
+H31,z,x,-112.0,y,-24.0,8.0,46.0,5.5 thru + cbore 10.0 x 7.5 deep,counterbore for M5 cap screw,,14.0,+z,no
+H32,z,x,-112.0,y,24.0,8.0,94.0,5.5 thru + cbore 10.0 x 7.5 deep,counterbore for M5 cap screw,,14.0,+z,no
+H33,z,x,112.0,y,-24.0,232.0,46.0,5.5 thru + cbore 10.0 x 7.5 deep,counterbore for M5 cap screw,,14.0,+z,no
+H34,z,x,112.0,y,24.0,232.0,94.0,5.5 thru + cbore 10.0 x 7.5 deep,counterbore for M5 cap screw,,14.0,+z,no

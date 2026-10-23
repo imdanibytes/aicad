@@ -1,0 +1,3 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,y,x,-52.0,z,-58.15,14.0,14.0,4.5,clearance for M4,,6.0,-y,no
+H2,y,x,-14.0,z,-58.15,52.0,14.0,4.5,clearance for M4,,6.0,-y,no

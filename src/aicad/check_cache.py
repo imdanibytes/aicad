@@ -29,7 +29,10 @@ of other checks).
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
   narrowed `min_wall` the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
   `drives`, `belt_ok`'s frame rule the `holds` and the `drives`, `tip_ok` the `screw_fits(torque=)` (its joints'
-  preload). R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
+  preload), F1's `build_order` the `reach`es (its default `at=` and `empty=`) and the `step_note` records it
+  prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
+  the next such run of an unchanged subtree.
+  R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
   resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
   re-measures the check (`tests/mech/test_r3_measured.py`, `tests/parts/test_r3_bracket_stiffness.py`).
 
@@ -110,7 +113,7 @@ from pathlib import PurePath
 from aicad import verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _profile_dump, _versions
-from aicad.checks import Check, CheckResult, Declaration, MinWall, NoInterference, Refused, ThreadsMate
+from aicad.checks import Check, CheckResult, Declaration, MinWall, NoInterference, Reach, Refused, ThreadsMate
 from aicad.core.datums import Origin
 from aicad.core.graph import Node
 from aicad.core.part import Part, PartPattern, Port, source_of
@@ -631,7 +634,20 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if type(d).__name__ in ("Holds", "Drives")]
     if name == "TipOk":  # R2: the joints' torques stated beside it (`kernel.tip._torques`)
         return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
+    if name == "BuildOrder":  # F1: the reach declarations its default at= and empty= read (`kernel.build_order`)
+        return [d for d in declared if isinstance(d, Reach)]
     return []
+
+
+def _records(node, decl: Declaration) -> list:
+    """The records of the same checks() a check reads: `build_order` its `step_note`s, which its message prints
+    (F1); none for any other."""
+    if type(decl).__name__ != "BuildOrder":
+        return []
+    from aicad.fab.declare import StepNote
+    from aicad.kernel.measure import records_of
+
+    return [r for r in records_of(node) if isinstance(r, StepNote)]
 
 
 def _belted(part) -> str | None:
@@ -695,6 +711,9 @@ class CheckStore:
             relation = [[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION]
             material = [*self._base, part.path, made, relation, subtree.digest, _canon(decl, ctx),
                         [_canon(d, ctx) for d in _siblings(decl, declared)]]
+            records = _records(node, decl)
+            if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
+                material.append([_canon(r, ctx) for r in records])
             if ctx.reach > 0:
                 raise Unkeyable("it names a part outside the checking part's tree")
             return _digest(["check", material])

@@ -238,6 +238,23 @@ def check_reply_keys(item) -> None:
                                 source=caller_source())
 
 
+@dataclass(frozen=True)
+class Supplied:
+    """Something a bought part comes with that the model draws no part for (F1, spec §1.1): a coupler's clamp screws,
+    a foot's stud. `designation` what it is ("ISO 4762 M3, length as supplied"), `qty` how many per part, `why` the
+    words the BOM's "comes with" row prints, `source` the spec's `Source` it is read from (its text where none)."""
+
+    designation: str
+    qty: int
+    why: str
+    source: object
+
+
+def _spec_source(spec, value):
+    """`value`'s `Source` where it is sourced, else `spec`'s own text (your own's)."""
+    return value.source if isinstance(value, Sourced) else (getattr(spec, "source", "") or "your own (no source given)")
+
+
 class _BoughtIn:
     """What every bought-in spec has: its values with their sources, how to place it, its catalog words. A spec's
     dimensions are fields (and `extra()` keys) that the catalog reply lists by name: none may be called `module`,
@@ -294,6 +311,10 @@ class _BoughtIn:
     def extra(self) -> dict:
         """More to show in the catalog than its dimensions (a motor's lengths)."""
         return {}
+
+    def supplied(self) -> tuple:
+        """What it comes with that the model draws no part for (F1: `Supplied` rows, the BOM's "comes with"): none."""
+        return ()
 
     def __str__(self) -> str:
         return self.name
@@ -571,6 +592,15 @@ class CouplerSpec(_BoughtIn):
     def extra(self) -> dict:
         # the rated torque is the `torque` field, which the line already lists with the dimensions
         return {"set_screw": self.set_screw.name + (" (the clamp screw)" if self.clamped else ""), "style": self.style}
+
+    def supplied(self) -> tuple:
+        """F1: a clamping coupler's two clamp screws, one per hub, which come in it (its maker's catalogue gives their
+        size, not their length: "length as supplied"); a set-screw coupler's grub screws are not cap screws and are
+        not listed."""
+        if not self.clamped:
+            return ()
+        return (Supplied(f"ISO 4762 {self.set_screw.name}, length as supplied", 2,
+                         "the clamp screws, supplied with the coupler", _spec_source(self, self.set_from_end)),)
 
 
 def _coupler(d1: float, d2: float) -> CouplerSpec:

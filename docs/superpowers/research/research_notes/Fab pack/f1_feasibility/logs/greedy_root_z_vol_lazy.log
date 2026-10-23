@@ -1,0 +1,78 @@
+ 01:11:46 up  1:01,  0 user,  load average: 1.73, 3.08, 3.99
+[router build checks=False: 19.3s; before load 1.73 3.08 3.99; after load 2.09 3.07 3.97]
+desk=False tie=volume memo=True lazy=True
+
+== router: 29 children (22 not cables; cables off first: sp_cable, x_cable, x_lead, y_cable, y_lead, z_cable, z_lead)
+   verify steps: 44, total 17.1s, per call 0.58s (max 7.0s), graph 0.0s; load 2.29 3.07 3.95
+   round 1: 22 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], drop, feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left, y_back
+   round 2: 21 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], drop, feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left
+   round 3: 20 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left
+   round 4: 19 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_corner, x_drop, x_left
+   round 5: 18 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_drop, x_left
+   round 6: 17 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_left
+   round 7: 16 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, x_left
+   round 8: 15 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x
+   round 9: 14 left, removable: board, brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x
+   round 10: 13 left, removable: board, brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x
+   round 11: 12 left, removable: board, brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x
+   round 12: 11 left, removable: board, feet[0], feet[1], feet[2], feet[3], feet[4], left, x
+   round 13: 10 left, removable: board, feet[0], feet[1], feet[2], feet[4], left, x
+   round 14: 9 left, removable: board, feet[0], feet[1], feet[2], left, x
+   round 15: 8 left, removable: board, feet[1], feet[2], left, x
+   round 16: 7 left, removable: board, feet[2], left, x
+   round 17: 6 left, removable: board, left, x
+   round 18: 5 left, removable: left, tray, x
+   round 19: 4 left, removable: left, x
+   round 20: 3 left, removable: x
+   round 21: 2 left, removable: NONE
+   disassembly: y_back (along +z); drop (along +z); x_cable_c1 (along +z); x_corner (along +z); x_drop (along +z); foot (along +z); x_left (along +z); brackets_l[0] (along +z); brackets_l[1] (along +z); brackets_r[0] (along +z); brackets_r[1] (along +z); feet[3] (along -z); feet[4] (along -z); feet[0] (along -z); feet[1] (along -z); feet[2] (along -z); board (along +z); tray (along +z); left (along -x); x (along +z)
+   BUILD ORDER: x -> left -> tray -> board -> feet[2] -> feet[1] -> feet[0] -> feet[4] -> feet[3] -> brackets_r[1] -> brackets_r[0] -> brackets_l[1] -> brackets_l[0] -> x_left -> foot -> x_drop -> x_corner -> x_cable_c1 -> drop -> y_back
+   STUCK at round 21: nothing of base, y comes off
+     base: tool-blocked: its screw router.y.bed.mount_taps hole 1 at xyz(x=-120mm, y=60mm) blocked by y.plate (4 blocked) (not re-tested: its blockers remain) [blockers y.plate]
+     y: tool-blocked: its screw router.y.bed.mount_taps hole 1 at xyz(x=-120mm, y=60mm) blocked by y.plate (4 blocked) (not re-tested: its blockers remain) [blockers y.plate]
+   slowest steps: r1 x 7.0s ok; r1 left 3.0s ok; r1 base 0.6s fail; r10 brackets_r[0] (pick) 0.6s ok; r1 brackets_l[1] 0.6s ok; r1 brackets_r[1] 0.5s ok; r11 brackets_r[1] (pick) 0.5s ok; r9 brackets_l[1] (pick) 0.5s ok
+   seconds by part: x 7.2, left 3.2, brackets_l[1] 1.1, brackets_r[1] 1.1, brackets_r[0] 1.1, brackets_l[0] 1.0, base 0.8, tray 0.7, y 0.1, feet[4] 0.1, feet[2] 0.1, board 0.1, feet[3] 0.1, feet[0] 0.1, feet[1] 0.1, x_cable_c1 0.0, drop 0.0, y_back 0.0, foot 0.0, x_corner 0.0, x_drop 0.0, x_left 0.0
+   first failure of each part that failed at least once:
+     base: round 1: tool-blocked: its screw router.y.bed.mount_taps hole 1 at xyz(x=-120mm, y=60mm) blocked by y.plate (5 blocked)
+     tray: round 1: tool-blocked: its screw router.tray.screws hole 3 at xyz(x=55mm, y=42mm) blocked by board (1 blocked)
+     y: round 1: tool-blocked: its screw router.y.bed.mount_taps hole 1 at xyz(x=-120mm, y=60mm) blocked by y.plate (4 blocked)
+
+== router.x.z: 19 children (19 not cables; cables off first: none)
+   verify steps: 57, total 100.1s, per call 1.54s (max 10.5s), graph 0.0s; load 2.28 2.88 3.79
+   round 1: 19 left, removable: bf, cap_a, cap_b, cutter, motor, spindle
+   round 2: 18 left, removable: bf, cap_a, cap_b, motor, spindle
+   round 3: 17 left, removable: cap_a, cap_b, motor, nut, screw, spindle
+   round 4: 16 left, removable: cap_a, cap_b, motor, screw, spindle
+   round 5: 15 left, removable: cap_a, cap_b, motor, spindle
+   round 6: 14 left, removable: cap_b, carriages[0], carriages[2], motor, spindle
+   round 7: 13 left, removable: cap_b, carriages[2], motor, spindle
+   round 8: 12 left, removable: cap_b, motor, spindle
+   round 9: 11 left, removable: carriages[1], carriages[3], motor, plate, spindle
+   round 10: 10 left, removable: carriages[3], motor, plate, rails[1], spindle
+   round 11: 9 left, removable: motor, plate, rails[0], rails[1], spindle
+   round 12: 8 left, removable: motor, plate, rails[1], spindle
+   round 13: 7 left, removable: motor, plate, spindle
+   round 14: 5 left, removable: mplate, plate, spindle
+   round 15: 4 left, removable: plate, spindle
+   round 16: 2 left, removable: bed, bk
+   round 17: 1 left, removable: bed
+   disassembly: cutter (along +z); bf (along -x); nut (along -x); screw (along -x); cap_a (along +z); carriages[0] (along -x); carriages[2] (along -x); cap_b (along +z); carriages[1] (along +x); carriages[3] (along +x); rails[0] (along -x); rails[1] (along -x); motor (along +x, with coupler); mplate (along +x); spindle (along +z, with plate); bk (along +z); bed (along +z)
+   BUILD ORDER: bed -> bk -> spindle -> mplate -> motor -> rails[1] -> rails[0] -> carriages[3] -> carriages[1] -> cap_b -> carriages[2] -> carriages[0] -> cap_a -> screw -> nut -> bf -> cutter
+   slowest steps: r1 mplate 10.5s fail; r11 rails[0] (pick) 9.9s ok; r12 rails[1] (pick) 9.9s ok; r11 rails[0] 9.6s ok; r10 rails[1] 9.5s ok; r1 screw 6.3s fail; r7 carriages[2] (pick) 4.6s ok; r6 carriages[0] (pick) 4.6s ok
+   seconds by part: rails[0] 19.6, rails[1] 19.6, mplate 10.6, screw 10.0, carriages[2] 8.6, carriages[0] 8.4, carriages[3] 5.3, carriages[1] 5.2, coupler 3.4, spindle 2.2, bed 1.8, bf 1.7, nut 1.0, plate 0.9, motor 0.9, cap_a 0.3, bk 0.3, cap_b 0.2, cutter 0.1
+   first failure of each part that failed at least once:
+     bed: round 1: tool-blocked: its screw router.x.z.rails[0].holes hole 2 at xyz(x=57.5mm, y=0mm) blocked by carriages[2] (12 blocked)
+     bk: round 1: tool-blocked: its screw router.x.z.bk.holes hole 2 at xyz(x=23mm, y=-6.5mm) blocked by plate (4 blocked)
+     carriages[0]: round 1: tool-blocked: its screw router.x.z.plate.cscrews0 hole 3 at xyz(x=-32.5mm, y=-46mm) blocked by cap_a (2 blocked)
+     carriages[1]: round 1: tool-blocked: its screw router.x.z.plate.cscrews1 hole 1 at xyz(x=32.5mm, y=-46mm) blocked by cap_b (1 blocked)
+     carriages[2]: round 1: tool-blocked: its screw router.x.z.plate.cscrews2 hole 0 at xyz(x=-52.5mm, y=46mm) blocked by cap_a (2 blocked)
+     carriages[3]: round 1: tool-blocked: its screw router.x.z.plate.cscrews3 hole 0 at xyz(x=32.5mm, y=46mm) blocked by cap_b (1 blocked)
+     coupler: round 1: no-straight-escape: +x past motor after 6.1mm; +z past screw after 0.5mm; -x past screw after 0.5mm; +y past screw after 0.5mm; -y past screw after 0.5mm; -z past screw after 0.5mm
+     mplate: round 1: no-straight-escape: +x past motor after 0.5mm; -x past bed after 0.5mm; +z past motor after 0.6mm; +y past motor after 0.6mm; -y past motor after 0.6mm; -z past motor after 0.6mm
+     nut: round 1: tool-blocked: its screw router.x.z.nut.holes hole 3 at (-16mm, 0mm) blocked by bf (6 blocked)
+     plate: round 1: tool-blocked: its screw router.x.z.plate.cscrews0 hole 3 at xyz(x=-32.5mm, y=-46mm) blocked by cap_a (12 blocked)
+     rails[0]: round 1: tool-blocked: its screw router.x.z.rails[0].holes hole 2 at xyz(x=57.5mm, y=0mm) blocked by carriages[2] (4 blocked)
+     rails[1]: round 1: tool-blocked: its screw router.x.z.rails[1].holes hole 2 at xyz(x=57.5mm, y=0mm) blocked by carriages[0] (4 blocked)
+     screw: round 1: no-straight-escape: -x past bf after 0.5mm; +x past bk after 0.5mm; +z past bk after 0.5mm; +y past bk after 0.5mm; -y past bk after 0.5mm; -z past bk after 0.5mm
+   states.verify of the whole order: PASS in 40.4s; load 2.48 2.85 3.74
+ 01:14:44 up  1:04,  0 user,  load average: 2.48, 2.85, 3.74

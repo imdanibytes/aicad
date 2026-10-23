@@ -354,6 +354,20 @@ def shop_of(part, profile) -> Resolved:
     return Resolved(value, _origin(part, where))
 
 
+def machined(part, profile) -> bool:
+    """Whether `part` is cut on a machine: its effective process is `cnc`, or it is not a printed one (`fdm`, `sls`) and
+    a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is declared on it or an owner.
+    The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the cnc parts, not which parts
+    are (F1: the fab pack's files and hole tables)."""
+    process = process_of(part, profile).value
+    if process == "cnc":
+        return True
+    if process in ("fdm", "sls"):
+        return False
+    value, where = _declared(part, "shop")
+    return where is not None and value == "self"
+
+
 def check_parts(root, profile) -> None:
     """Raise `unknown-process`, `unknown-material` or (a bad
     `print_direction`) `bad-profile` for the first part in `root`'s

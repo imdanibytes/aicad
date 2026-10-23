@@ -71,7 +71,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_Gravity
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
 from OCP.StlAPI import StlAPI_Writer
@@ -145,6 +145,10 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.kernel.cable_export import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
+        if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
+            from aicad.kernel.fab_export import export_fab
+
+            return export_fab(result, out_dir=out_dir, profile=profile, part=part, each=each)
         out = (_export_each if each else _export)(result, fmt, part, out_dir, profile)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
@@ -161,7 +165,7 @@ def _prepared(result, fmt, part, out_dir, profile):
     share: an unknown format, a build with errors or no geometry, a Tool."""
     name = fmt.lower() if isinstance(fmt, str) else fmt
     if name not in FORMATS:
-        raise AicadError(f"unknown export format {value_text(fmt)}; use one of {', '.join(FORMATS)}, or cables",
+        raise AicadError(f"unknown export format {value_text(fmt)}; use one of {', '.join(FORMATS)}, cables, or fab",
                          code=BAD_ARGS_CODE)
     blocked(result)
     node = result.built if part is None else part_node(result.built, part)
@@ -212,7 +216,7 @@ def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[
         if name == "3mf":
             return _3mf(bodies, profile)
         return _step(bodies, path_name), None
-    except Standard_Failure as err:
+    except OCCT_ERRORS as err:
         raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
 
 
@@ -288,8 +292,12 @@ def _same_body(a, b) -> bool:
     overlap, as modelled, is the whole of either (instances cut alike by
     their own Cuts). In doubt (the overlap fails), not alike: the instance
     gets its own file. Volume and box alone are not enough: a notch on +x
-    and one on -x match both."""
-    if a.key is not None and a.key == b.key:
+    and one on -x match both. A part whose body its assembly solves after
+    placing it (a cable, a belt: `solved_by_owner`) is compared by its body
+    alone: its cache key is its declaration's, the same for two cables of
+    one spec on different routes (F1 Task 11: the pack's assembly STEP drew
+    Y's cable with X's body)."""
+    if a.key is not None and a.key == b.key and not getattr(type(a.part), "solved_by_owner", False):
         return True
     sa, sb = a.local_body.shape, b.local_body.shape
     va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
@@ -301,7 +309,7 @@ def _same_body(a, b) -> bool:
         if not op.IsDone():
             return False
         shared = volume_props(op.Shape()).Mass()
-    except Standard_Failure:
+    except OCCT_ERRORS:
         return False
     return abs(shared - va) <= tolerance
 

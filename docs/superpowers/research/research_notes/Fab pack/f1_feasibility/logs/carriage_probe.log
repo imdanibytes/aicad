@@ -1,0 +1,27 @@
+[router build checks=False: 19.3s; before load 7.22 7.34 5.54; after load 7.26 7.33 5.58]
+root, both uprights on: x.carriages[0] comes off: along -y [] (0.4s; load 7.26 7.33 5.58)
+root, x.mplate (right upright) off: x.carriages[0] comes off: along -y [] (0.0s; load 7.26 7.33 5.58)
+root, left upright off: x.carriages[0] comes off: along -y [] (0.0s; load 7.26 7.33 5.58)
+X alone on the bench, mplate on: carriages[0] comes off: along +z [] (0.2s; load 7.26 7.33 5.58)
+  X's carriages[0] along +z: clear
+  X's carriages[0] along +x: clear
+  X's carriages[0] along -x: clear
+  X's carriages[0] along +y: blocked by rails[1] after 0.5mm
+  X's carriages[0] along -y: blocked by rails[1] after 0.5mm
+  X's carriages[0] along -z: blocked by rails[1] after 0.5mm
+  distance carriages[0] to rails[0]: 72.500mm
+  distance carriages[0] to rails[1]: 0.000mm
+  x.placement turns X's axes: [(0.0, -1.0, 0.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)]
+  world (1.0, 0, 0): clear
+  world (-1.0, 0, 0): clear
+  world (0, 1.0, 0): blocked by rails[1] after 0.5mm
+  world (0, -1.0, 0): clear
+  world (0, 0, 1.0): blocked by rails[1] after 0.5mm
+  world (0, 0, -1.0): blocked by rails[1] after 0.5mm
+root view, the carriage slid until clear of its rail's end (both uprights on, then each off):
+  both uprights on: along world +1x for 303mm: blocked by x.mplate after 257.5mm
+  both uprights on: along world -1x for 203mm: blocked by left after 162.8mm
+  x.mplate off: along world +1x for 303mm: clear
+  x.mplate off: along world -1x for 203mm: blocked by left after 162.8mm
+  left off: along world +1x for 303mm: blocked by x.mplate after 257.5mm
+  left off: along world -1x for 203mm: clear

@@ -83,11 +83,11 @@ names one; otherwise read it by name).
    name (`"arm 2/3 to 3/4 of the shelf's depth (typical)"`), computed from the
    model's own numbers; prefer a `gap()` or `aicad measure` where aicad can
    measure it. A trivially true `check("...", True)` proves nothing:
-   bought-in hardware (hinges, a lid stay, anchors, screws) is named in the
-   docstring's bill of materials, not checked. A fastener the catalog lacks
-   (a bed bolt, an anchor) is still modelled as its holes, as well as named:
-   size them from a custom `Bolt(..., clearances=...)` and `clearance()` of
-   it, or `fit(d, "clearance")`, so the joint has its holes. The build's
+   bought-in hardware (hinges, a lid stay, anchors, screws) is a `buy(...)` in
+   `checks()`, listed by `aicad export FILE --format fab`, not checked. A
+   fastener the catalog lacks (a bed bolt, an anchor) is still modelled as its
+   holes, as well as named: size them from a custom `Bolt(..., clearances=...)`
+   and `clearance()` of it, or `fit(d, "clearance")`. The build's
    reply ends with the skills that apply and their Check items: answer every
    one, with evidence, or mark it not applicable and say why (a skill listed
    for a bolt has a bearing item).

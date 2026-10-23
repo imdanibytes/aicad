@@ -1,0 +1,708 @@
+"""The build order (F1 spec §5, the feasibility study §1, its `greedy.py` ported): the order an assembly's direct
+children go on, planned by greedy disassembly read backwards and verified.
+
+- **The plan** (`plan_greedy`, pure, the step passed in): from the assembly as modelled, any child whose step passes
+  comes off, one at a time, until none remain. Removability is monotone (taking a part off only unblocks a tool or a
+  way out: R2 §7, Whitney's subset rule), so a part that passed is not tested again until it is picked (memo), and
+  its step is run again at the pick only when what is off changed since it passed (a pick that fails then is dropped,
+  never trusted: the monotonicity guard); a part that failed is tested again only once one of the parts its failure
+  named is off (lazy: the directional blocking graph). Each round tests the parts in tie-break order and takes the
+  first that comes off, which is the least of those that would: the parts after it are not tested that round (a
+  support that comes off early would be swept for nothing: the router's rails slid 500mm along their bed in the first
+  round and came off last). Before the plan says nothing comes off, every part still on is tested again, so a lazy
+  skip never makes a stuck verdict.
+- **The step** (`try_off`) is `kernel.states.verify`'s loop body for one child with the parts already off given: its
+  own fastening screws reached (each with its own tool, at one of the positions at least), a straight way out (F1:
+  a part riding a guide only along it, swept until clear of the guide's end), the units held to it by `joint()`
+  alone coming with it. A sub-assembly is one mover (spec §5: built on the bench by its own order, then fitted as
+  one unit). Cables and belts are fitted last, so off first, and left out of every sweep (Decision 23).
+- **Ties** (`_tie`): the agent's `order=` first (the latest-listed part still on comes off next, as the order is a
+  build order read backwards), then a part others stand on comes off last (support-first, Decision 22: one
+  that holds them up, `_holds_up`, not one that only hangs from them), then the smallest by volume, then by name.
+- **Verified**: the order found is verified once more by `states.verify(without=order)`, and only then does the
+  check pass. Each printed step is tagged `verified` (Principle 4).
+- **The record** (`Plan`, `Step`): the check's message is the order in words, one line per step; its `measured`
+  holds the plan as plain data (`orders_of` reads it back), so the check cache stores and replays it whole.
+- **`at=`**: the positions each step is verified in, as `reach` takes them; by default the union of the positions
+  the assembly's own `reach` declarations name (`default_at`, Decision 3), and their `empty=` holes are no step's
+  fastening screws (a clamp grid). The check cache keys it on its subtree, those `reach` declarations and its step
+  notes (`aicad.check_cache`).
+
+It does not check (the record says so): straight moves only, rigid parts, no flexing covers, what remains not checked
+as held up."""
+import time
+from dataclasses import dataclass, field, replace
+
+from aicad.checks import FAIL, PASS, CheckResult, Reach
+from aicad.kernel import states as S
+from aicad.kernel.access import _cables, _name as _unit_name, _reach
+from aicad.kernel.connections import graph
+from aicad.kernel.measure import _BandBroken, _result
+from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.units import rel, units as _units_of, view
+
+DEFERRED_TEXT = "run by `aicad export --format fab` or `aicad build --only build_order`"
+
+
+# --- the plan, pure ------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Try:
+    """One step's outcome: `ok`; `gone` every key off with it (its own, its companions'); `why` its words (a way
+    out, or what blocks it); `blockers` the children in its way (by name, for the lazy re-test); `data` the step's own
+    record (the kernel's `_Off`)."""
+
+    ok: bool
+    gone: frozenset
+    why: str
+    blockers: tuple = ()
+    data: object = field(default=None, compare=False)
+    final: bool = True  # False: may pass with the same parts off once another step has run (a rider not yet freed)
+
+
+@dataclass
+class Greedy:
+    """`plan_greedy`'s outcome: `off` the disassembly, `(child, Try, companions)` each, first off first; `stuck`
+    `{child: Try}` for the children none of which comes off (None when every one did); `broken` `(index, child,
+    previous, Try)` where `order=` cannot be kept (its 0-based index in `order`); `calls` the steps run, `reruns` of
+    them a pick run again because what was off had changed since it passed, `breaks` the picks that failed then."""
+
+    off: list
+    stuck: dict | None = None
+    broken: tuple | None = None
+    calls: int = 0
+    reruns: int = 0
+    breaks: int = 0
+
+
+def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: bool = True,
+                lazy: bool = True, before=None) -> Greedy:
+    """Greedy disassembly of `kids` (names): `step(kid, left) -> Try` takes `kid` off with `left` (keys) off already;
+    `tie(kid, remaining) -> sortable` the tie-break among those that come off (the least first; `remaining` the
+    children still on); `order` children in the order they go on (the latest-listed still on comes off first);
+    `keys` each child's own keys (default: its name); `start` the keys off before any (cables); `before` `{kid:
+    kids}` tested ahead of it each time it is (a rider's host: its step may free the rider). Each round tests the
+    children in tie-break order and takes the first that comes off: the least of those that do, the rest not
+    stepped. See the module's docstring for memo, lazy and the monotonicity guard."""
+    before = before or {}
+    keys = {k: frozenset([k]) for k in kids} if keys is None else {k: frozenset(keys[k]) for k in kids}
+    cand = sorted(kids)
+    listed = [k for k in order if k in keys]
+    left = frozenset(start)
+    out = Greedy([])
+    passed: dict = {}  # child -> (left when it passed, Try)
+    failed: dict = {}  # child -> its last failing Try
+    fresh: set = set()  # tested with this `left`
+
+    def run(k) -> Try:
+        r = step(k, left)
+        out.calls += 1
+        if r.final:
+            fresh.add(k)
+        if r.ok:
+            passed[k] = (left, r)
+            failed.pop(k, None)
+        else:
+            passed.pop(k, None)
+            failed[k] = r
+        return r
+
+    def test(k, force=False) -> Try:
+        if memo and k in passed:
+            return passed[k][1]
+        if not force and lazy and k in failed:
+            blk = failed[k].blockers
+            if blk and not any(keys.get(b, frozenset([b])) & left for b in blk):
+                return failed[k]  # its blockers all still on: not run again
+        if k in fresh and k in failed:
+            return failed[k]
+        return run(k)
+
+    while cand:
+        remaining = frozenset(cand)
+        nxt = next((k for k in reversed(listed) if k in remaining), None)
+        allowed = [k for k in cand if k not in listed or k == nxt]
+
+        def scan(force: bool):
+            """The first in tie-break order that comes off, each tested in turn (those after it not at all: the pick
+            is the least that comes off), `before`'s parts tested ahead of it; scanned again while a step's side
+            effect (a rider freed) changes the order."""
+            while True:
+                ranked = sorted(allowed, key=lambda k: (k != nxt, tie(k, remaining), k))
+                found = None
+                for k in ranked:
+                    for h in before.get(k, ()):
+                        if h in remaining and h in allowed:
+                            test(h, force)
+                    if test(k, force).ok:
+                        found = k
+                        break
+                if sorted(allowed, key=lambda k: (k != nxt, tie(k, remaining), k)) == ranked:
+                    return found
+
+        pick = scan(False)
+        if pick is None:  # before saying none comes off: every one on run again with what is off now (lazy is a guess)
+            pick = scan(True)
+        if pick is None:
+            others = [k for k in cand if k not in allowed and test(k, force=True).ok]
+            if others and nxt is not None:
+                i = listed.index(nxt)
+                out.broken = (i, nxt, listed[i - 1] if i > 0 else None, failed.get(nxt) or test(nxt, force=True))
+            else:
+                out.stuck = {k: failed.get(k) or test(k, force=True) for k in cand}
+            return out
+        when, r = passed[pick]
+        if when != left:  # what is off changed since it passed: its step as taken now (its companions now)
+            out.reruns += 1
+            r = run(pick)
+            if not r.ok:  # monotonicity broken: it passed earlier and not now; tested again, never trusted
+                out.breaks += 1
+                continue
+        left = left | r.gone
+        comps = sorted(k for k in cand if k != pick and keys[k] <= left)
+        out.off.append((pick, r, comps))
+        for k in [pick, *comps]:
+            cand.remove(k)
+            passed.pop(k, None)
+            failed.pop(k, None)
+        fresh.clear()
+    return out
+
+
+# --- the record ----------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Step:
+    """One build step: `part` the child fitted (its name), `pose` the position it is verified in ("as placed", or
+    the `at=` position's label), `screws` its fastening screws by joint, `("<through part>|<into part>|<screw>",
+    count)` each (the pack's BOM ids are matched by joint: `kernel.fab_screws.screw_rows`), `tool` the tools in words,
+    `fitted` the children already on, `notes` its `step_note`s, `companions` the children that come with it
+    (`joint()` alone), `way` the way it goes on (in the assembly's axes), `words` its line's words, `screws_at` the
+    positions its screws are driven in (each in one: "as placed", or an `at=` position's label)."""
+
+    part: str
+    pose: str
+    screws: tuple
+    tool: str
+    fitted: tuple
+    notes: tuple
+    companions: tuple
+    way: str
+    words: str = ""
+    screws_at: tuple = ()
+
+    def plain(self) -> tuple:
+        return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
+                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at))
+
+
+@dataclass(frozen=True)
+class Plan:
+    """A build order: `node` the assembly's path, `steps` in the order they go on, `verified` (the whole order
+    verified by `states.verify`), `default` (the pack's, on an assembly that declares no build_order), `seconds` and `calls`
+    (the steps run) of the plan, `last` the children fitted last (cables, belts)."""
+
+    node: str
+    steps: tuple
+    verified: bool
+    default: bool
+    seconds: float | None
+    calls: int
+    last: tuple = ()
+
+
+TAG = "build_order"  # the head of the plan's `measured` record
+
+
+def _plain_plan(plan: Plan) -> tuple:
+    return (TAG, plan.node, plan.verified, plan.default, plan.calls, tuple(plan.last),
+            tuple(s.plain() for s in plan.steps))
+
+
+def orders_of(result) -> list:
+    """The build orders a build ran (a `BuildResult` or its checks), each a `Plan`, read back from the passing
+    `build_order` checks' records (`measured`), in check order; a replayed one too."""
+    checks = getattr(result, "checks", result)
+    out = []
+    for c in checks:
+        m = c.measured
+        if not c.passed or not isinstance(m, (tuple, list)) or not m or m[0] != TAG:
+            continue
+        _, node, verified, default, calls, last, steps = m
+        out.append(Plan(node, tuple(Step(*s[:8], words=s[8], screws_at=tuple(s[9])) for s in steps), bool(verified),
+                        bool(default), c.seconds, int(calls), tuple(last)))
+    return out
+
+
+# --- the step ------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Off:
+    """The kernel's record of one child taken off: its fastening `screws` (`kernel.connections.Screw`), the
+    world `direction` it left along (None: no body), how far (`travel`), the guide it slid along, the position it was
+    taken off in (None: as placed), the positions its screws were reached in (each in one at least: `screws_at`)."""
+
+    screws: tuple
+    direction: tuple | None
+    travel: float
+    along: str
+    at: object
+    screws_at: tuple = ()
+
+
+class _Ctx:
+    """One build order's reading of `node`: the flat view, its graph, the positions, the cables' and belts' keys."""
+
+    def __init__(self, node, profile, decl: Reach):
+        self.node, self.profile, self.decl = node, profile, decl
+        self.flat = view(node)
+        self.g = graph(self.flat)
+        self.positions = S._positions(decl)
+        self.cables = _cables(node, decl) | S._belts(node)
+
+
+def _where(at) -> str:
+    return "" if at is None else f" at {at.label}"
+
+
+def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
+    """`part` (a direct child) taken off with the units in `left` off already: `states.verify`'s step for one part,
+    its fixes not searched (`fixes=False`): a failure names what blocks it (`blockers`: the units' keys)."""
+    node, decl, g = ctx.node, ctx.decl, ctx.g
+    name = rel(node, part) if not hasattr(part, "instances") else part.name
+    movers = S._keys(node, part, decl)
+    if movers and movers <= left:
+        return Try(True, movers, "already off (it came off with an earlier part)", (), _Off((), None, 0.0, "", None))
+    comps = S._companions(node, g, movers, left)
+    gone = movers | comps
+    screws = [s for s in S._holding(g, gone, left) if not S._empty(s, decl)]
+    if screws:
+        heads, count = S._screw_heads(node, ctx.flat, screws)
+        blocked, broke, used = None, None, []
+        for at in ctx.positions:  # each position measures only the screws none before it reached
+            one = _reach(node, replace(decl, at=at, tool=None, room=None), ctx.profile, brief=True,
+                         left=left | ctx.cables, heads=heads, only=None if blocked is None else set(blocked))
+            if one.blocked is None:  # a belt cannot run there: it measures nothing
+                broke = broke or one.result
+                continue
+            was = count if blocked is None else len(blocked)
+            blocked = dict(one.keys) if blocked is None else {k: v for k, v in blocked.items() if k in one.keys}
+            if len(blocked) < was:  # it reached a screw none before it did: the step drives it there
+                used.append(at)
+            if not blocked:
+                break
+        if blocked is None and broke is not None:
+            return Try(False, gone, f"{name}: its own screws could not be measured in any position ({broke.message})")
+        if blocked:
+            label, key = next(iter(blocked.items()))
+            more = f" ({len(blocked) - 1} more)" if len(blocked) > 1 else ""
+            if key is None:
+                return Try(False, gone, f"{name}: its screw {label} is blocked by the desk under the feet{more}")
+            if key in gone:  # a rider over its host's screws: it goes on after them (`plan_order` frees it)
+                return Try(False, gone, f"{name}: its screw {label} is blocked by {key}, which comes off with it{more}",
+                           (key,))
+            keys = tuple(dict.fromkeys(k for k in blocked.values() if k is not None and k not in gone))
+            return Try(False, gone, f"{name}: its screw {label} is blocked by {key}{more}", keys)
+    else:
+        used = []
+    tried, clear, broke = [], None, None
+    for at in ctx.positions:
+        try:
+            _, bodies = S._scene_bodies(node, decl, at, left)
+        except _BandBroken as err:
+            broke = broke or err
+            continue
+        mine = [b for b in bodies if b.key in gone]
+        others = [b for b in bodies if b.key not in gone]
+        if not mine:  # nothing of it has a body: nothing to sweep
+            clear = (None, 0.0, "", at)
+            break
+        remaining = [k for k in g.kids if k not in gone and k not in left]
+        ride = S.guides(node, g, gone, left)
+        plans = []
+        for d in S._candidates(node, g, gone, remaining, screws, None, guided=ride):
+            along = {gd.guide for gd in ride if abs(S._dot(gd.axis, d)) >= S.PARALLEL}
+            rails = [b for b in others if b.key in along]
+            length = S._clear_length(mine, rails, d) if rails else S._extent(mine, d) + S.CLEAR
+            free = {gd.guide for gd in ride if abs(S._dot(gd.axis, d)) >= S.PARALLEL and gd.through}
+            plans.append((d, length, [b for b in others if b.key not in free], S._names(along)))
+        if ride:  # the nearer clear end first: the shorter slide
+            plans.sort(key=lambda p: p[1])
+        for d, length, past, along in plans:
+            hit = S._sweep(mine, past, d, length)
+            if hit is None:
+                clear = (d, length, along, at)
+                break
+            tried.append((d, hit, at))
+        if clear is not None:
+            break
+    if clear is None and not tried and broke is not None:
+        return Try(False, gone, f"{name}: its way out could not be measured in any position ({broke.message})")
+    if clear is None:
+        seen, said, keys = set(), [], []
+        for d, (w, _, o), at in tried:
+            text = f"{S._local_way(node, d)}{_where(at)}"
+            if text in seen:
+                continue
+            seen.add(text)
+            past = "the desk under the feet" if o.unit is S.DESK else _unit_name(o.unit)
+            said.append(f"{text} past {past} after {w:.1f}mm")
+            if o.key is not None and o.key not in keys:
+                keys.append(o.key)
+        return Try(False, gone, f"{name}: no straight way out: it comes off " + "; ".join(said), tuple(keys))
+    d, length, along, at = clear
+    way = "no body to sweep" if d is None else f"along {S._local_way(node, d)}"
+    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used)))
+
+
+# --- the declaration's reading -------------------------------------------------------------------------------------
+
+
+def _reaches(node, declared=None) -> list:
+    """The `reach` declarations of `node`'s checks() (`declared`: as `kernel.measure` declared them)."""
+    if declared is None:
+        from aicad.checks import _CHECKING
+        from aicad.kernel.measure import _declare
+
+        token = _CHECKING.set(node.part)
+        try:
+            declared, _ = _declare(node, lambda err: (str(err), None, None))
+        finally:
+            _CHECKING.reset(token)
+    return [d for d in declared if isinstance(d, Reach)]
+
+
+def default_at(node, declared=None) -> object | None:
+    """Decision 3: the union of the positions `node`'s own `reach` declarations name (`any_of` merged, each once by
+    its label): None when none names one, the one `Moved` alone, else `any_of` of them. As placed is not among them
+    where any is named (a `Moved` stands for every other position)."""
+    from aicad.access import AnyOf
+
+    found = {}
+    for d in _reaches(node, declared):
+        for m in S._positions(d):
+            if m is not None:
+                found.setdefault(m.label, m)
+    if not found:
+        return None
+    if len(found) == 1:
+        return next(iter(found.values()))
+    return AnyOf(tuple(found.values()))
+
+
+def _empties(node, declared=None) -> tuple:
+    """The Holes `node`'s `reach(empty=)` declarations leave empty (a clamp grid): no step's fastening screws."""
+    out = []
+    for d in _reaches(node, declared):
+        for h in d.empty:
+            if not any(h is x for x in out):
+                out.append(h)
+    return tuple(out)
+
+
+def _notes(node) -> dict:
+    """Each child's `step_note` texts, by its name."""
+    from aicad.fab.declare import StepNote
+    from aicad.kernel.measure import records_of
+
+    out: dict = {}
+    for r in records_of(node):
+        if isinstance(r, StepNote):
+            out.setdefault(r.part.name, []).append(r.text)
+    return out
+
+
+def _is_last(part) -> bool:
+    """A child fitted last, so off first, and left out of every sweep: a cable, a belt (Decision 23)."""
+    from aicad.kernel.measure import _is_cable
+    from aicad.kits.mech.belt import Belt
+
+    return _is_cable(part) or isinstance(part, Belt)
+
+
+def _volume(node, keys) -> float:
+    """The volume of the units `keys` stand for (mm³)."""
+    from aicad.kernel.faces import volume_props
+
+    total = 0.0
+    for k, u in _units_of(node).items():
+        if k in keys and u.solids():
+            try:
+                total += volume_props(u.shape).Mass()
+            except OCCT_ERRORS:  # unread: weighs nothing in the tie-break, which name still settles
+                pass
+    return total
+
+
+def _stands_on(node, g, keys: dict) -> set:
+    """`(stander, support)` pairs of children: a contact between a unit of each whose normal, in `node`'s axes,
+    points up into the stander (Decision 22, as `states.supports` reads it, between children rather than units)."""
+    place = node.placement
+    back = None if place is None else place.Inverted()
+    owner = {u: k for k, us in keys.items() for u in us if u in g.kids}
+    units = sorted(owner)
+    out = set()
+    for i, a in enumerate(units):
+        for b in units[i + 1:]:
+            if owner[a] == owner[b] or g.boxes[a].IsOut(g.boxes[b]):
+                continue
+            for c in g.link(a, b).contacts:
+                z = S._turn(c.normal, back)[2]  # out of c.a into c.b
+                if z > S.UP:
+                    out.add((owner[c.b], owner[c.a]))
+                elif z < -S.UP:
+                    out.add((owner[c.a], owner[c.b]))
+    return out
+
+
+def _screwed(g, keys: dict, decl) -> dict:
+    """Each child's screw partners: the children a graph screw joins it to (either end; a clamp grid's empty holes
+    are no joint)."""
+    owner = {u: k for k, us in keys.items() for u in us}
+    out: dict = {k: set() for k in keys}
+    for s in g.all_screws:
+        a, b = owner.get(s.a), owner.get(s.b)
+        if a is None or b is None or a == b or S._empty(s, decl):
+            continue
+        out[a].add(b)
+        out[b].add(a)
+    return out
+
+
+def _bottoms(node, g, keys: dict) -> dict:
+    """Each child's lowest point along `node`'s z (its units' boxes' corners, in mm)."""
+    place = node.placement
+    up = S._turn((0.0, 0.0, 1.0), place)
+    out: dict = {}
+    for k, us in keys.items():
+        for u in us:
+            if u not in g.boxes:
+                continue
+            a, b = g.boxes[u].CornerMin(), g.boxes[u].CornerMax()
+            low = min(x * up[0] + y * up[1] + z * up[2] for x in (a.X(), b.X()) for y in (a.Y(), b.Y())
+                      for z in (a.Z(), b.Z()))
+            out[k] = min(out.get(k, low), low)
+    return out
+
+
+GROUND = 1.0  # mm: a child whose bottom is this close to the lowest child's stands on the ground
+
+
+def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
+    """`(stander, support)` pairs of `stands` (`_stands_on`) where the support holds the stander up: it stands on a
+    child other than the stander, or is screwed to one, or is ground (it stands on nothing, and no screw joins it to
+    anything or its bottom is the assembly's lowest, `bottoms`: a base, a foot). A part that only hangs from the
+    stander (a bracket under a plate, screwed to it alone, clear of the ground: X's mast and riser under its plate) is
+    fitted after it, not before (review T11 I1)."""
+    under: dict = {}
+    for a, b in stands:
+        under.setdefault(a, set()).add(b)
+    bottoms = bottoms or {}
+    floor = min(bottoms.values(), default=None)
+    out = set()
+    for s, t in stands:
+        mine, partners = under.get(t, set()), screwed.get(t, set())
+        low = floor is not None and t in bottoms and bottoms[t] <= floor + GROUND
+        if mine - {s} or partners - {s} or (not mine and (not partners or low)):
+            out.add((s, t))
+    return out
+
+
+def _riders(node, g, keys: dict, left: frozenset) -> dict:
+    """The children held to another by `joint()` alone (`states._companions`: the knob on the lid), each to the one it
+    rides: never a step of its own, it goes on with that one ("with top"). A part riding a guide (a carriage jointed
+    to its rail) is a step of its own: it slides on."""
+    out: dict = {}
+    for j in sorted(keys):
+        if j in out:
+            continue
+        comps = S._companions(node, g, keys[j], left)
+        for k in sorted(keys):
+            if k == j or k in out or not keys[k] or not keys[k] <= comps:
+                continue
+            if any(gd.guide in keys[j] for gd in S.guides(node, g, keys[k], left)):
+                continue
+            out[k] = j
+    return out
+
+
+def _tool_word(screw) -> str:
+    from aicad.access import DriverTool, _key, tool_for
+
+    tool = tool_for(screw)
+    if isinstance(tool, DriverTool):
+        return "screwdriver"
+    return f"{_key(tool, screw).s.value:g}mm hex key"
+
+
+def _screws_text(node, name: str, screws) -> tuple[str, tuple, str]:
+    """`(words, by joint, tools)`: "lid: its 2 M3 (2.5mm hex key) into base.post_taps"."""
+    from aicad.hole.checks import size_name
+    from aicad.kernel.fab_screws import _screw_of
+
+    if not screws:
+        return f"{name}: no screw holds it", (), ""
+    sizes: dict = {}
+    joints: dict = {}
+    for s in screws:
+        size = size_name(s.screw)
+        one = sizes.setdefault((size, _tool_word(s.screw)), [0, []])
+        one[0] += 1
+        into = S._short(node, s.into.path)
+        if into not in one[1]:
+            one[1].append(into)
+        key = f"{s.through.owner.path}|{s.into.owner.path}|{_screw_of(s).name}"
+        joints[key] = joints.get(key, 0) + 1
+    said = ", ".join(f"{n} {size} ({tool}) into {', '.join(intos)}" for (size, tool), (n, intos) in sizes.items())
+    tools = ", ".join(dict.fromkeys(tool for _, tool in sizes))
+    return f"{name}: its {said}", tuple(sorted(joints.items())), tools
+
+
+# --- the check -----------------------------------------------------------------------------------------------------
+
+
+def _decl(node, decl, declared=None) -> Reach:
+    at = decl.at if decl.at is not None else default_at(node, declared)
+    return Reach(targets=(), at=at, desk=False, empty=_empties(node, declared), name=decl.label, source=decl.source)
+
+
+def plan_order(node, decl, profile, declared=None) -> tuple:
+    """`(Plan, failure)`: `decl`'s (a `BuildOrder`) build order of `node`'s direct children, planned and verified
+    (the module's docstring); `failure` None, or `(code, message)`."""
+    started = time.perf_counter()
+    ctx = _Ctx(node, profile, _decl(node, decl, declared))
+    kids = {k: c for k, c in node.children.items()}
+    last = sorted(k for k, c in kids.items() if _is_last(c.part))
+    cand = {k: c.part for k, c in kids.items() if k not in last}
+    keys = {k: S._keys(node, p, ctx.decl) for k, p in cand.items()}
+    owner = {u: k for k, us in keys.items() for u in us}
+    vols = {k: _volume(node, keys[k]) for k in cand}
+    stands = _holds_up(_stands_on(node, ctx.g, keys), _screwed(ctx.g, keys, ctx.decl), _bottoms(node, ctx.g, keys))
+    order = [p.name for p in decl.order if p.name in cand]
+
+    freed: set = set()  # riders over their host's screws: steps of their own, after the host
+
+    def step(k, left):
+        if k in riders and k not in freed:
+            return Try(False, frozenset(), f"{k} goes on with {riders[k]} (joint() alone)", (), final=False)
+        r = try_off(ctx, cand[k], left)
+        blk = tuple(dict.fromkeys(owner[b] for b in r.blockers if b in owner and owner[b] != k))
+        for b in blk:
+            if not r.ok and riders.get(b) == k:
+                freed.add(b)
+        return replace(r, blockers=blk)
+
+    def tie(k, remaining):
+        support = any(s in remaining and s != k and (s not in riders or s in freed) for s, t in stands if t == k)
+        return (support, vols[k])
+
+    start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
+    riders = _riders(node, ctx.g, keys, start)
+    found = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+    seconds = time.perf_counter() - started
+    for i, (k, r, comps) in enumerate(found.off):  # the riders that came with it (joint() alone)
+        found.off[i] = (k, r, sorted({*comps, *(j for j in riders if j not in freed and keys[j] <= r.gone)}))
+    plan = _plan(node, decl, ctx, found, last, seconds)
+    if found.broken is not None:
+        i, part, previous, r = found.broken
+        after = f" after {previous}" if previous is not None else " first"
+        if part in riders and part not in freed:  # held by joint() alone: it has no step of its own to list
+            fix = (f"fix: leave {part} out of order=: it goes on with {riders[part]} (joint() alone), in "
+                   f"{riders[part]}'s step")
+        else:
+            # what blocks a part taken off must come off before it: it goes on after the part, so the part is listed
+            # before it
+            before = f"before {', '.join(r.blockers)}" if r.blockers else "earlier"
+            fix = (f"fix: list {part} {before} in order= (it goes on before what blocks it), or leave it out of "
+                   f"order= (build_order(self, order=[...]))")
+        # numbered by order='s entries, not by build step: the parts order= leaves out take steps of their own
+        return plan, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
+    if found.stuck is not None:
+        return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
+    parts = [cand[k] for k, _, _ in found.off]
+    verdict = S.verify(node, replace(ctx.decl, without=tuple(parts)), profile, fixes=False)
+    if not verdict.ok:
+        return replace(plan, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
+                                               f"({verdict.result.message}); fix: give build_order(self, order=[...])"
+                                               f" the order the parts go on, or at= the positions they go on in")
+    return replace(plan, verified=True, seconds=time.perf_counter() - started), None
+
+
+def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
+    notes = _notes(node)
+    steps, fitted = [], []
+    for k, r, comps in reversed(found.off):
+        o = r.data
+        words, joints, tools = _screws_text(node, k, o.screws if o is not None else ())
+        way = "no body to sweep" if o is None or o.direction is None else S._local_way(node, tuple(-c for c in o.direction))
+        pose = "as placed" if o is None or o.at is None else o.at.label
+        at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
+        steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
+                          at))
+        fitted += [k, *comps]
+    return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
+                tuple(last))
+
+
+def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:
+    """`no-build-order`'s words: each part no order frees and what blocks it, with a proposal where `states.propose`
+    finds one, and `at=` where every failure is a tool blocked as placed."""
+    left = frozenset(ctx.cables)
+    for _, r, _ in found.off:
+        left |= r.gone
+    whys = [r.why for r in found.stuck.values()]
+    said = "; ".join(whys)
+    off = ", ".join(k for k, _, _ in found.off) or "none"
+    fix = ""
+    try:
+        offer = S.propose(node, ctx.decl, profile, left)
+    except Exception:  # builtin-ok: a proposal is a courtesy; the failure stands without it
+        offer = None
+    if offer:
+        fix = f"; a state that frees them: {offer}"
+    elif ctx.decl.at is None and all("blocked by" in w and "no straight way" not in w for w in whys):
+        fix = ("; fix: build_order(self, at=...) the positions the parts go on in (reach's at=, any_of([...])), so a "
+               "tool reaches past what moves")
+    else:
+        fix = "; fix: open a straight way out for one of them, or move what blocks it"
+    return (f"{decl.label}: no order frees {', '.join(sorted(found.stuck))} (taken off first: {off}): {said}{fix}; "
+            f"checked: {S.LIMITS}")
+
+
+def _text(decl, plan: Plan) -> str:
+    head = (f"{decl.label}: {len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''}, the order verified "
+            f"({S.LIMITS})")
+    if plan.default:
+        head += "; default: no build_order declared"
+    lines = [head]
+    for i, s in enumerate(plan.steps, 1):
+        bits = [s.words, f"along {s.way}" if s.way != "no body to sweep" else s.way]
+        if s.pose != "as placed":
+            bits.append(f"at {s.pose}")
+        if s.screws_at and s.screws_at != (s.pose,):  # not all where it goes on: where each screw is driven
+            bits.append(f"its screws driven at {' and '.join(s.screws_at)}")
+        bits.append(f"fitted: {', '.join(s.fitted) or 'none'}")
+        if s.companions:
+            bits.append(f"with {', '.join(s.companions)}")
+        lines.append(f"{i:>2}  {s.part}  ({'; '.join(bits)}) — verified")
+        lines += [f"    note: {n}" for n in s.notes]
+    if plan.last:
+        lines.append(f"    then fitted last (cables, belts): {', '.join(plan.last)}")
+    return "\n".join(lines)
+
+
+def measure_build_order(node, decl, profile, declared=None) -> CheckResult:
+    """`decl`'s (a `BuildOrder`) check: passes with the verified order in words (and as data in `measured`), else
+    `no-build-order` or `build-order-broken`."""
+    plan, failure = plan_order(node, decl, profile, declared)
+    if failure is not None:
+        code, message = failure
+        return _result(node, decl, FAIL, message, code=code)
+    return _result(node, decl, PASS, _text(decl, plan), _plain_plan(plan))
+
+
+__all__ = ["DEFERRED_TEXT", "Greedy", "Plan", "Step", "Try", "default_at", "measure_build_order", "orders_of",
+           "plan_greedy", "plan_order", "try_off"]

@@ -1,0 +1,3 @@
+[router build checks=False: 19.7s; before load 1.64 3.29 4.33; after load 1.74 3.21 4.28]
+pass 1: 12 reach(without=) checks 9.8s; all 42 stage reach checks 26.9s; load 1.74 3.21 4.28 -> load 2.07 3.16 4.23
+pass 2: 12 reach(without=) checks 9.8s; all 42 stage reach checks 26.7s; load 2.07 3.16 4.23 -> load 2.56 3.18 4.21

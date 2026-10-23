@@ -16,6 +16,7 @@ Pure OCP; aicad explains the failure itself (`faceops._cannot_tilt`,
 `explain.explain_draft`) and refuses a parallel face before building.
 """
 import math
+import sys
 
 import OCP
 import pytest
@@ -76,7 +77,10 @@ def test_a_draft_too_steep_for_a_neighbour_fails_with_an_edge_status_and_an_empt
     assert not problem.IsNull() and problem.ShapeType().name == "TopAbs_EDGE", FIXED
     with pytest.raises(Exception) as raised:
         op.Shape()
-    assert type(raised.value).__name__ == "Standard_Failure" and str(raised.value) == "", FIXED
+    # macOS arm64 reports the base class; on Linux x86_64 (OCP 8.0.1) the subclass survives the boundary
+    # (neither derives from the other in Python: see OCCT-025's Linux note)
+    cls = "Standard_Failure" if sys.platform == "darwin" else "Standard_ConstructionError"
+    assert type(raised.value).__name__ == cls and str(raised.value) == "", FIXED
 
 
 @pytest.mark.parametrize("degrees", [60, 70])

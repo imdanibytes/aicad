@@ -76,7 +76,9 @@ def test_a_face_on_a_small_circle_far_out_segfaults():
     near, out = _run(1e30)  # control: done
     assert near.returncode == 0 and out[-1] == "returned, IsDone True", (near.returncode, out, near.stderr[-500:])
     farther, out = _run(1e50)  # raises, which the kernel catches
-    assert farther.returncode == 0 and out[-1] == "raised Standard_Failure", (farther.returncode, out)
+    # macOS arm64 reports the base class; on Linux x86_64 (OCP 8.0.1) the subclass Standard_RangeError survives
+    raised = "Standard_Failure" if sys.platform == "darwin" else "Standard_RangeError"
+    assert farther.returncode == 0 and out[-1] == f"raised {raised}", (farther.returncode, out)
     proc, out = _run(1e200)
     fixed = (f"{ENTRY} appears fixed in this OCCT version ({occt_version()}): re-check the guard at {GUARD} and the "
              f"catalog entry (exit {proc.returncode}; stdout {out[-2:]}; stderr {proc.stderr[-1500:]})")

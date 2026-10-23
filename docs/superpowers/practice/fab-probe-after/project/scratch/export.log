@@ -1,0 +1,14 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+fab/: 44 files (bom: 17 made, 12 bought, 17 fasteners, 11 by length; holes: 410 on 16 plates; build order: 68 steps verified; 15 gaps) in /home/claude/aicad/docs/superpowers/practice/fab-probe-after/project/fab_tmp/fab
+  gap: drop: M3 screw of drop (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: foot: M3 screw of foot (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x_drop: M3 screw of x_drop (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x_corner: M3 screw of x_corner (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x_left: M3 screw of x_left (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x_cable_c1: M3 screw of x_cable_c1 (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x.sp_clip: M3 screw of x.sp_clip (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: x.beam_clip: M3 screw of x.beam_clip (HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished; reach and build_order do not see clip screws yet, so it is reached by hand
+  gap: router.y.rails[0]: MGN12 rail 500mm: the stock length it is cut from is not in its spec
+  gap: router.y.screw: SFU1204 ball screw 428mm: the stock length it is cut from is not in its spec
+  (+5 more in GAPS.md)
+done 0

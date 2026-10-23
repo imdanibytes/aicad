@@ -71,6 +71,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
 `cutting` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
+`aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
 `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
@@ -143,6 +144,7 @@ from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
+from aicad.fab.help import fab_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -186,6 +188,9 @@ For the cables (a motor's or a spindle's to its controller, through a drag chain
 junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables. To hold them,
 aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"), a catalogue clip that cuts
 its own mount; span's proposals to paste; cables that run together sharing a clip.
+For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
+assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
+step_note(...), build_order(self), aicad export --format fab.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -217,6 +222,7 @@ Overrides = Annotated[dict[str, str] | None, Field(
 Root = Annotated[str | None, Field(description="the project root (default: the nearest directory above the file "
                                                "holding project.toml)")]
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
+_ExportFormat = Literal["stl", "3mf", "step", "cables", "fab"]  # export's `format` (F1: fab)
 Checks = Annotated[Literal["failed", "all"], Field(
     description="'all' also lists the passing checks (by default they are only counted)")]
 RunChecks = Annotated[bool | None, Field(
@@ -650,9 +656,11 @@ class AicadTools:
 
         return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
-    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step", "cables"], Field(
+    async def export(self, file: File, format: Annotated[_ExportFormat, Field(
             description="the file format; cables: the cut list and WireViz harness, under <out>/cables/, from "
-                        "cables_ok's records")],
+                        "cables_ok's records; fab: the fab pack under <out>/fab/ (BOM, a file per made part in its "
+                        "shop frame, the assembly STEP, hole tables, cut list, build order, GAPS.md; "
+                        "aicad://reference/fab)")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False,
                      each: Annotated[bool, Field(description="one file per part with a body, each in its print "
@@ -663,11 +671,15 @@ class AicadTools:
                                                              "(process none) beside made ones skipped")] = False,
                      checks: Annotated[bool | None, Field(
                          description="false skips the model's checks for stl, 3mf or step (a large model's checks "
-                                     "are most of its build); cables refuses it (it reads cables_ok's records)")] = None
+                                     "are most of its build); cables and fab refuse it (they read the checked "
+                                     "build)")] = None
                      ) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
-        and WireViz harness under <root>/out/cables/. Refused (`export-blocked`) while the build has errors, and for
-        `cables` while a `cables_ok` line fails. `each`: per-piece print files, and a machined part's STEP.
+        and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
+        (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
+        while any check fails (a failing `build_order` with its own message); `fab` also refuses `part`, `each` and
+        `checks=false`. It runs the deferred `build_order` (minutes on a large model). `each`: per-piece print files,
+        and a machined part's STEP.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
@@ -860,6 +872,7 @@ SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
 CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
+FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
@@ -1020,6 +1033,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(CLIPS_URI, name="clips", mime_type="text/plain",
                     description="cable clips and their mounts: Clip, the families, the mount by process, bundles, "
                                 "the clip and span rules, proposals (the text of aicad help clips)")(clips_text)
+    server.resource(FAB_URI, name="fab", mime_type="text/plain",
+                    description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
+                                "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)

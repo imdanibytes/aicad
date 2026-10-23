@@ -663,6 +663,16 @@ class FootSpec(_BoughtIn):
                 "stud": ("mount", "vibration", "isolator", "isolation", "anti-vibration", "leveling", "levelling")
                 }.get(self.family, ())
 
+    def supplied(self) -> tuple:
+        """F1: a stud mount's threaded stud, part of it (its `screw`'s thread, into the part it holds); a screw foot's
+        screw is bought apart and is not listed."""
+        from aicad.parts.data import Supplied, _spec_source
+
+        if self.family != "stud" or self.screw is None:
+            return ()
+        return (Supplied(f"{self.screw.name} stud, part of the {self.name}", 1,
+                         "its threaded stud, part of the mount", _spec_source(self, self.d)),)
+
     def span(self) -> str:
         """`"6.35kg to 13.6kg"` or `"up to 54.6kg"`: its load window per foot, without its source (`feet_ok`'s
         refusals name it so); "" when it has none."""

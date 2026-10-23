@@ -269,6 +269,8 @@ class Terminal(_BoughtIn):
     per_core: bool = False  # W1 fixes: a ferrule's count is the cores', a housing's one per end
     what: str = ""
     source: str = field(default="", compare=False)
+    contact: str | None = None  # F1: the crimp contact's catalogue part number; None: unpublished (a GAPS line)
+    contact_source: Source | None = None  # where `contact` comes from (its `Source`)
 
     def __post_init__(self):
         """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
@@ -306,6 +308,17 @@ class Terminal(_BoughtIn):
         if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
             raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 "
                             f"(pins=4), or None: any count; got {value_text(p)}", source=source)
+        if self.contact is not None and not (isinstance(self.contact, str) and self.contact.strip()):
+            raise PartError(f"Terminal {self.name}: contact is its crimp contact's catalogue part number, text "
+                            f"(contact=\"SXH-001T-P0.6\" with contact_source=Source(...)), or None: unpublished, "
+                            f"listed in GAPS; got {value_text(self.contact)}", source=source)
+        if self.contact is not None and not isinstance(self.contact_source, Source):
+            raise PartError(f"Terminal {self.name}: contact={value_text(self.contact)} needs contact_source=, the "
+                            f"Source (aicad.cards.Source) of that part number: no part number without a source",
+                            source=source)
+        if self.contact is None and self.contact_source is not None:
+            raise PartError(f"Terminal {self.name}: contact_source= names where the contact's part number comes "
+                            f"from, so give contact= too (or drop contact_source=)", source=source)
         if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
@@ -326,6 +339,8 @@ class Terminal(_BoughtIn):
             out["pins"] = self.pins
         if self.per_core:
             out["per"] = "one on each conductor"
+        if self.contact is not None:
+            out["contact"] = f"{self.contact} ({self.contact_source.title})"
         return out
 
 

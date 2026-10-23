@@ -29,18 +29,28 @@ class Extrusion(Part):
     `slot_ny0` (−y side), numbered along the side (a T-nut's place: `joint(self.beam.slot_y0, self.nut.slot)`; a
     T-nut for another slot, an HNTT5 in an HFS6's 8mm slot, is refused at the joint). In `holds` it is its
     catalog section (A, Ix, Iy and J, each named by its source: Misumi's J a labelled typical), never a slice of this
-    body. Its material is an effective density (a spec of your own carries its own), so it weighs Misumi's kg/m."""
+    body. Its material is an effective density (a spec of your own carries its own), so it weighs Misumi's kg/m.
+    `ends=("tap", None)` (F1) leaves an end untapped (`None`; the default is `("tap", "tap")`): its `end_a` or `end_b`
+    is then not built, so a port or check naming it fails with the missing-feature message."""
 
     process = "none"
     spec: ExtrusionSpec = HFS5_2020
     length: Length = 300 * mm
+    ends = ("tap", "tap")  # F1: what each end (a, at z = 0; b, at `length`) is machined: "tap", or None for a plain end
 
-    def __init__(self, name=None, length=None, **params):
+    def __init__(self, name=None, length=None, *, ends=None, **params):
+        source = caller_source()
         if name is not None:
             params["spec"] = extrusion(name)
         if length is not None:
             params["length"] = length
         super().__init__(**params)
+        if ends is not None:  # external state, so the build cache keys on it and a fresh copy keeps it
+            self.ends = ends
+        if not (isinstance(self.ends, tuple) and len(self.ends) == 2 and all(e in ("tap", None) for e in self.ends)):
+            raise PartError(f"Extrusion(\"{self.spec.name}\") ends is what each end is machined, a pair of \"tap\" "
+                            f"(the default: tapped) or None (a plain end): ends=(\"tap\", None) leaves the second "
+                            f"end untapped, got {value_text(self.ends)}", source=source)
 
     @property
     def material(self) -> str:
@@ -116,8 +126,10 @@ class Extrusion(Part):
             setattr(self, f"{name}_frame", Datum.frame(at=mouth, normal=normal))
             self.port(name, getattr(self, f"{name}_frame"))
         taps = [xyz(x=x * mm, y=y * mm) for x, y in s.taps()]  # one per module's bore (audit I13)
-        self.end_a = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.bottom)
-        self.end_b = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.top)
+        if self.ends[0] == "tap":
+            self.end_a = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.bottom)
+        if self.ends[1] == "tap":
+            self.end_b = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.top)
         self.port("bottom", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
 

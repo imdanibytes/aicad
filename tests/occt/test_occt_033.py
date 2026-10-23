@@ -9,6 +9,7 @@ Input: `MakeCylinder(0, 10)`, `MakeCylinder(5, 0)`; `MakeCone(5, 5 + 1e-8, 10)`.
 Expected: a degenerate cylinder refused like a degenerate box.
 Actual: an invalid zero-volume cylinder reported done; the cone raises.
 """
+import sys
 from importlib.metadata import PackageNotFoundError, version
 
 import pytest
@@ -16,7 +17,7 @@ from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
 from OCP.GProp import GProp_GProps
-from OCP.Standard import Standard_Failure
+from OCP.Standard import Standard_DomainError, Standard_Failure
 
 
 def occt_version() -> str:
@@ -25,6 +26,10 @@ def occt_version() -> str:
     except PackageNotFoundError:
         return "unknown"
 
+
+# macOS arm64 raises the base Standard_Failure; on Linux x86_64 (OCP 8.0.1) the subclass Standard_DomainError, which
+# does not derive from Standard_Failure in Python.
+REFUSED = Standard_Failure if sys.platform == "darwin" else Standard_DomainError
 
 FIXED = ("OCCT-033 appears fixed in this OCCT version ({}): re-check the guard at "
          "src/aicad/kernel/ops.py:_require_positive (and CONE_MIN_DR) and the catalog entry")
@@ -38,12 +43,12 @@ def volume(shape) -> float:
 
 @pytest.mark.parametrize(("radius", "height"), [(0.0, 10.0), (5.0, 0.0)], ids=["zero-radius", "zero-height"])
 def test_a_degenerate_cylinder_is_built_and_reported_done(radius, height):
-    with pytest.raises(Standard_Failure):  # the box refuses a zero side
+    with pytest.raises(REFUSED):  # the box refuses a zero side
         BRepPrimAPI_MakeBox(0.0, 10.0, 10.0).Shape()
     try:
         maker = BRepPrimAPI_MakeCylinder(radius, height)
         shape = maker.Shape()
-    except Standard_Failure as e:
+    except (Standard_Failure, Standard_DomainError) as e:
         raise AssertionError(FIXED.format(occt_version()) + f" (now raises: {e})") from e
     assert maker.IsDone(), FIXED.format(occt_version())
     assert not BRepCheck_Analyzer(shape).IsValid(), FIXED.format(occt_version())
@@ -56,7 +61,7 @@ def test_a_cone_with_radii_1e8_apart_is_refused():
     assert cone.IsDone()  # 1e-7 apart builds
     try:
         BRepPrimAPI_MakeCone(5.0, 5.0 + 1e-8, 10.0).Shape()
-    except Standard_Failure as e:
+    except REFUSED as e:
         assert "identic radii" in str(e), str(e)
     else:
         raise AssertionError(FIXED.format(occt_version()) + " (a cone with radii 1e-8 apart now builds)")

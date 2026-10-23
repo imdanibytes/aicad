@@ -1,0 +1,10 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,bed_screws[2],-Z (setup 2),226.5,96,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F11
+A2,bed_screws[0],-Z (setup 2),226.5,116,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F11
+A3,bed_screws[3],-Z (setup 2),318.5,96,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F11
+A4,bed_screws[1],-Z (setup 2),318.5,116,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F11
+B1,bracket_taps_a[0],-Z (setup 2),24,123,0,tapped,"M5x0.8, tap drill Ø4.2",thru,,F10
+B2,bracket_taps_a[1],-Z (setup 2),24,147,0,tapped,"M5x0.8, tap drill Ø4.2",thru,,F10
+C1,bracket_taps_b[0],-Z (setup 2),24,13,0,tapped,"M5x0.8, tap drill Ø4.2",thru,,F10
+C2,bracket_taps_b[1],-Z (setup 2),24,37,0,tapped,"M5x0.8, tap drill Ø4.2",thru,,F10
+D1,drop mount,+Z (setup 1),285,55,15,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F05

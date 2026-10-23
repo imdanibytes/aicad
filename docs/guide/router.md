@@ -43,3 +43,16 @@ What R3 changed in what the router reads:
 - **How far to trust the band:** [examples/htmcnc/](../../examples/htmcnc/) holds `tip_ok` to a measured aluminium router. X brackets its reading and Z centres within 2x. Y and the load-point split miss, and both misses are recorded, not loosened. ASSUMPTIONS.md and `tests/test_r3_htmcnc.py` have the figures and the diagnosis.
 
 How the cables are declared, checked and cut is in [Cable runs](cables.md).
+
+## The fab pack
+
+`uv run aicad export parts/router.py --format fab` writes the router's whole fab pack to `out/fab/` (`aicad help fab` explains every file):
+
+- `bom.csv`, `bom.md` and `bom.json`: the made parts (alike ones on one row: the two spindle caps, the four foot brackets), the bought parts from the tree, every screw from the joint it holds (the 96 rail screws, 48 carriage screws and the rest, each length checked or derived), what comes with a part (the couplers' clamp screws, the feet's studs), stock by length (rails, ball screws, the drag chain, the cables by the metre), and what the model draws no body for from `buy(...)` in its checks: the chain's two mounting brackets, Z's gas strut, a 48V driver for each motor;
+- `parts/`: a STEP per machined part and an STL and 3MF for the printed tray, each in its shop frame, and `router.step`, the whole machine as one assembly;
+- `holes/` and `holes.md`: a hole table per machined part, every hole's mouth in the shop frame with its drill, thread, seat and the screw it takes;
+- `cuts.tsv` and `cuts.md`: the rails' end distances, the ball screws' journals, the chain's links and the cables' cut list;
+- `build-order.md`: the deferred `build_order` on the router and on each `Stage`, every step verified, with the three `step_note`s (the tray's heat-set inserts, each motor turned on its square, the spoilboard cut on the machine as its first job);
+- `GAPS.md`: what the pack cannot fill (the clip screws' length, the rails' and ball screws' stock lengths, the JST XH crimp contact) and every allowed warning with its reason.
+
+A plain `aicad build` is still the 332 checks; it lists the four build orders as deferred, and the pack runs them. Measured on a 4-CPU cloud box (about 3x slower than the Mac the build's 77s is from): the pack takes 381s cold against the plain build's 252s, 148s after a plain build, and 19s again unchanged; most of it is the build orders' sweeps.

@@ -83,7 +83,17 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # R2: the CNC lints from the B-rep (`kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock,
              # knife edges; and the face a rail is screwed to
              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-             "cnc-acute-edge", "rail-datum")
+             "cnc-acute-edge", "rail-datum",
+             # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
+             # an info where the derived length is short of its target or a declared one differs
+             "fab-screw-length",
+             # F1: a B-rep hole no `Holes` feature or clip mount lists (`kernel.fab_holes`), raised by the pack only
+             "unlisted-hole",
+             # F1: a rail whose first hole is outside its maker's end distances (`kernel.fab_cuts`), raised by the pack
+             "fab-rail-end")
+# F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
+# build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
+PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end"})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -198,6 +208,9 @@ STOPPING = frozenset({
     "bad-point",
     # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
     "no-straight-escape",
+    # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
+    # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
+    "no-build-order", "build-order-broken",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
@@ -399,6 +412,16 @@ def partial_text(partial: dict) -> str:
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
 
 
+def deferred_text(deferred) -> str:
+    """F1: the line a build that declared deferred checks prints after its counts, `build_order on 4 assemblies: run
+    by `aicad export --format fab` or `aicad build --only build_order``."""
+    paths = list(dict.fromkeys(label.split(": ", 1)[0] for label in deferred))
+    names = list(dict.fromkeys(label.split(": ", 1)[-1].split("(")[0] for label in deferred))
+    where = "1 assembly" if len(paths) == 1 else f"{len(paths)} assemblies"
+    return (f"{', '.join(names)} on {where}: run by `aicad export --format fab` or "
+            f"`aicad build --only {','.join(names)}`")
+
+
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error (bad-override), 18 checks passed, 1 failed,
@@ -467,6 +490,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:
         lines.append(slowest["hint"])
+    deferred = getattr(result, "deferred", None)  # F1: declared, run by the pack (build_order)
+    if deferred:
+        lines.append(deferred_text(deferred))
     if rows:
         widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
         for row, detail in rows:

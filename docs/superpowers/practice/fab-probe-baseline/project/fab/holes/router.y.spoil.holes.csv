@@ -1,0 +1,45 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,z,x,-12.5,y,-110.0,157.5,60.0,10.0,bore / channel (not a fastener size),,12.0,both faces,yes
+H2,z,x,-12.5,y,110.0,157.5,280.0,10.0,bore / channel (not a fastener size),,12.0,both faces,yes
+H3,z,x,12.5,y,-110.0,182.5,60.0,10.0,bore / channel (not a fastener size),,12.0,both faces,yes
+H4,z,x,12.5,y,110.0,182.5,280.0,10.0,bore / channel (not a fastener size),,12.0,both faces,yes
+H5,z,x,-160.0,y,-160.0,10.0,10.0,5.5 thru + countersink 11.6 (90deg) ,countersunk clearance for M5 flat-head,,12.0,+z,yes
+H6,z,x,-160.0,y,160.0,10.0,330.0,5.5 thru + countersink 11.6 (90deg) ,countersunk clearance for M5 flat-head,,12.0,+z,yes
+H7,z,x,160.0,y,-160.0,330.0,10.0,5.5 thru + countersink 11.6 (90deg) ,countersunk clearance for M5 flat-head,,12.0,+z,yes
+H8,z,x,160.0,y,160.0,330.0,330.0,5.5 thru + countersink 11.6 (90deg) ,countersunk clearance for M5 flat-head,,12.0,+z,yes
+H9,z,x,-125.0,y,-125.0,45.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H10,z,x,-125.0,y,-75.0,45.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H11,z,x,-125.0,y,-25.0,45.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H12,z,x,-125.0,y,25.0,45.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H13,z,x,-125.0,y,75.0,45.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H14,z,x,-125.0,y,125.0,45.0,295.0,6.6,clearance for M6,,12.0,both faces,yes
+H15,z,x,-75.0,y,-125.0,95.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H16,z,x,-75.0,y,-75.0,95.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H17,z,x,-75.0,y,-25.0,95.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H18,z,x,-75.0,y,25.0,95.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H19,z,x,-75.0,y,75.0,95.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H20,z,x,-75.0,y,125.0,95.0,295.0,6.6,clearance for M6,,12.0,both faces,yes
+H21,z,x,-25.0,y,-125.0,145.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H22,z,x,-25.0,y,-75.0,145.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H23,z,x,-25.0,y,-25.0,145.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H24,z,x,-25.0,y,25.0,145.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H25,z,x,-25.0,y,75.0,145.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H26,z,x,-25.0,y,125.0,145.0,295.0,6.6,clearance for M6,,12.0,both faces,yes
+H27,z,x,25.0,y,-125.0,195.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H28,z,x,25.0,y,-75.0,195.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H29,z,x,25.0,y,-25.0,195.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H30,z,x,25.0,y,25.0,195.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H31,z,x,25.0,y,75.0,195.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H32,z,x,25.0,y,125.0,195.0,295.0,6.6,clearance for M6,,12.0,both faces,yes
+H33,z,x,75.0,y,-125.0,245.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H34,z,x,75.0,y,-75.0,245.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H35,z,x,75.0,y,-25.0,245.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H36,z,x,75.0,y,25.0,245.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H37,z,x,75.0,y,75.0,245.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H38,z,x,75.0,y,125.0,245.0,295.0,6.6,clearance for M6,,12.0,both faces,yes
+H39,z,x,125.0,y,-125.0,295.0,45.0,6.6,clearance for M6,,12.0,both faces,yes
+H40,z,x,125.0,y,-75.0,295.0,95.0,6.6,clearance for M6,,12.0,both faces,yes
+H41,z,x,125.0,y,-25.0,295.0,145.0,6.6,clearance for M6,,12.0,both faces,yes
+H42,z,x,125.0,y,25.0,295.0,195.0,6.6,clearance for M6,,12.0,both faces,yes
+H43,z,x,125.0,y,75.0,295.0,245.0,6.6,clearance for M6,,12.0,both faces,yes
+H44,z,x,125.0,y,125.0,295.0,295.0,6.6,clearance for M6,,12.0,both faces,yes

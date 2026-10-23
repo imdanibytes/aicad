@@ -334,6 +334,23 @@ class Clip(Part):
         return clip_axis(self.spec, bundle)
 
 
+@dataclass(frozen=True)
+class MountHole:
+    """A screwed clip's hole in its host (F1, spec §1.3, §3): its mouth `point` on the host's face and its unit `axis`
+    into the host, both in the host's own frame (the seat `MountCut` cuts its tap from); `screw` the catalogue `Bolt`
+    it takes, `drill` its hole's diameter and `depth` how deep it is drilled (mm: a tap's d - P drill, an insert's
+    hole, a sheet's clearance), `host` the host's path. Read from a build (`kernel.clips.mount_hole(built, clip)`,
+    from that build's memoised seat and plan), never stored on the recorded `MountCut`: the model stays as
+    recorded, and the check cache keys a feature's state by value."""
+
+    point: tuple
+    axis: tuple
+    screw: object
+    drill: float
+    depth: float
+    host: str
+
+
 class MountCut(Cut):
     """A clip's mount in its host (W2 spec §2, §3): a `Cut` of the host whose tool is the clip's mount, sized by
     `parts.clip_rules.mount_plan` for the host's process and its wall at the clip, not the clip's body

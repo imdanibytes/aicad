@@ -149,6 +149,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Found:** R1 fuzz backfill (2026-10-13), triage candidate 22.
 - **Upstream:** candidate for upstream report (a one-edge wire is a minimal repro), though the input is absurd.
 - **Repro test:** `tests/occt/test_occt_050.py`: the circle at 1e200 dies with SIGSEGV in the call (subprocess); at 1e50 it raises `Standard_Failure`; at 1e30 the face is done. aicad's guards: `tests/kernel/test_far_sketch.py`.
+- **Linux x86_64 (OCP 8.0.1):** 1e30 is done and 1e200 dies with SIGSEGV (exit -11) in the call, as on macOS; at 1e50 the raised class is `Standard_RangeError`, not `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `sketch._check_far` refuses the input before OCCT sees it, so the guard holds either way. `test_occt_050.py` keys the 1e50 expectation on `sys.platform`.
 
 ### OCCT-059: `BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection).Perform` segfaults on a valid holed disc
 
@@ -188,6 +189,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Found:** the final review's C3 deep-dive (2026-10-15, I6); catalogued in R2 fix H1.
 - **Upstream:** candidate for upstream report (an ellipse and a rectangle, pure OCP).
 - **Repro test:** `tests/occt/test_occt_062.py`: at t 2.6 the cut dies with SIGSEGV, at 2.7 it is still running after 15s (each in a subprocess, the hang killed); t 2.5, the forward wire at 2.6 and the NURBS-converted face at 2.6 and 2.7 are done. aicad's guards: `tests/structure/test_r2_core.py::test_a_small_ellipse_hole_is_eroded_never_cut_by_its_grown_offset` (`region` on the face, walls 2.5 to 2.7, the hole made either way, in a subprocess: "erosion", the true core), `::test_loop_offset_sends_an_ellipse_to_the_erosion`, `::test_a_curved_loops_offset_is_cut_nurbs_converted` (the halved ellipse, walls 0.3 to 2.7, in a subprocess: "loops", the true core), `::test_a_curved_loops_offset_is_nurbs_converted`, and the fuzz property `tests/structure/test_fuzz_r2_members.py::test_a_necked_or_small_bored_faces_core_is_the_true_core` (ellipse holes, a ≤ 1, walls to 6).
+- **Linux x86_64 (OCP 8.0.1):** t 2.5 and the controls are done; t 2.6 and t 2.7 both die with SIGSEGV (exit -11) in the cut, in 4 of 4 runs each; t 2.7 does not hang as it does on macOS. `test_occt_062.py` expects a crash at both on Linux and keeps crash then hang for macOS. The erosion guard stands.
 
 Not OpenCascade, so no ID: Triangle (cytriangle 3.0.2, `sectionproperties`' mesher, R3) segfaults on a polygon whose rings touch at a point, about one run in five; `kernel/warping.py` `_apart` refuses such rings before the mesh, and `tests/kernel/test_r3_triangle_crash.py` pins the crash in a subprocess.
 
@@ -380,6 +382,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Found:** M2b Task 3.
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_019.py`: 2pi - 5e-13 rad closes the sweep (control 2pi - 2e-12 stays open); an edge 1e-6 or 1e-5mm off the axis sweeps nothing; 3e-5 off is not done; an axial edge at r = 1e-7 raises `NCollection_Sequence::Value`.
+- **Linux x86_64 (OCP 8.0.1):** (a), (b) at 1e-6 and 1e-5, and the axial edge at 1e-7 match macOS. At 3e-5 off the axis `MakeRevol` is done (macOS: not done), the solid valid, 4 faces, volume within 5e-8 of the exact 2000*pi, and the near-axis edge still sweeps no face (the same flaw as at 1e-5, still so at 1e-3). `sweeps._require_on_axis` / `_near_axis` is still needed on Linux (the null sweep) and for macOS's not-done. `test_occt_019.py` asserts each platform's own result.
 
 ### OCCT-020: `MakeRevol.Generated` is incomplete at 360 degrees
 
@@ -463,6 +466,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M2b spike / Task 6.
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_025.py`: a face parallel to the neutral plane: `AddDone` False, `Draft_FaceRecomputation`; +X at -75deg about z = 10: not done, `Draft_EdgeRecomputation`, an EDGE as `ProblematicShape`, `Shape()` raises an empty `Standard_Failure` (-60 and -70deg build).
+- **Linux x86_64 (OCP 8.0.1):** the status, `ProblematicShape` and the empty message are the same, but `Shape()` raises `Standard_ConstructionError`, not `Standard_Failure` (the subclass survives on Linux; macOS arrives as the base class). In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `faceops._cannot_tilt` reads `Status()` and `ProblematicShape()`, not the exception, so the handling is unaffected. `test_occt_025.py` keys the class on `sys.platform`.
 
 ### OCCT-026: `LocOpe_DPrism` rounds corners and splits a tapered circle's cone
 
@@ -569,6 +573,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M1a (`ed047dc`); cone M2b Task 2 (2026-09-29).
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_033.py`: `MakeCylinder(0, 10)` and `(5, 0)` are done with an invalid zero-volume shape while `MakeBox` with a zero side raises; `MakeCone(5, 5 + 1e-8, 10)` raises "cone with two identic radii" (1e-7 apart builds).
+- **Linux x86_64 (OCP 8.0.1):** the zero-radius and zero-height cylinders behave as on macOS (done, invalid, volume 0). The refusals raise `Standard_DomainError` (the zero-side `MakeBox`, empty message; the 1e-8 cone, "cone with two identic radii"), not `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `test_occt_033.py` keys the class on `sys.platform`; `ops._require_positive` and `CONE_MIN_DR` refuse these inputs first.
 
 ### OCCT-034: the chamfer builder makes left-handed planes
 
@@ -779,6 +784,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate for upstream report (a box with a hole and one rotation, pure OCP).
 - **Repro test:** `tests/occt/test_occt_063.py`: at ε 2.0244e-215 and 1e-300 the section has one wire and 200mm²; at ε 0 and 1e-100 two wires and 196.8584mm².
 
+### OCCT-064: OCP's exception classes derive straight from `Exception`, so `except Standard_Failure` misses most of them
+
+- **Operation / API:** every OCP exception class (`Standard_ConstructionError`, `Standard_DomainError`, `Standard_RangeError`, `StdFail_NotDone`, ...), caught at aicad's kernel sites.
+- **Class:** misleading error (wrong type caught).
+- **Symptom:** on Linux x86_64 with OCP 8.0.1 each class's MRO is (itself, `Exception`, `BaseException`, `object`), so `gp_Dir(0, 0, 0)` raises a `Standard_ConstructionError` that `except Standard_Failure` does not catch; on macOS they arrive as `Standard_Failure`. A kernel failure a site meant to turn into an aicad error escapes as a raw OCP exception.
+- **Trigger:** found by the controller while planning F1.
+- **aicad's handling:** `kernel/occt_errors.py`: `OCCT_ERRORS`, every exception class the OCP modules define, built once by introspection, used at every `except` site (`belts`, `cards`, `export`, `measure_expr`, `cables`). `tests/test_f1_occt_errors.py` fails naming any class the tuple misses and any `except Standard_Failure` under `src/aicad`.
+- **Status:** handled.
+- **Found:** F1 Task 1 (2026-10-23).
+- **Upstream:** no (it is OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_064.py`: on Linux, `gp_Dir(0, 0, 0)` raises `Standard_ConstructionError`, which is not a `Standard_Failure`; nor are `Standard_DomainError`, `Standard_RangeError` or `StdFail_NotDone`.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -806,6 +823,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** G2b Task 5 (2026-10-10), probing the band on near-degenerate layouts.
 - **Upstream:** not a defect (documented); note only.
 - **Repro test:** `tests/occt/test_occt_047.py`: `GC_MakeArcOfCircle` on the belt's three wrap points (4.6e-8mm apart) is not done and `Value()` raises "no result"; the same wrap 100 times longer is done.
+- **Linux x86_64 (OCP 8.0.1):** `Value()` raises `StdFail_NotDone` ("GC_MakeArcOfCircle::Value() - no result"), the documented class, where macOS arrives as `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `belts.py` `band_shape`'s `except Standard_Failure` would therefore not turn a `StdFail_NotDone` into `bad-belt` on Linux (`_spine`'s `PIECE_TOL` keeps such an arc from the maker, so it is not reached). `test_occt_047.py` keys the class on `sys.platform`.
 
 ## I. 2D offsets
 
@@ -916,6 +934,70 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ---
 
+## J. STEP assemblies (XCAF)
+
+### OCCT-065: `STEPCAFControl_Writer` numbers its NEXT_ASSEMBLY_USAGE_OCCURRENCE ids from a process-wide counter
+
+- **Operation / API:** `STEPCAFControl_Writer::Transfer` / `Write` of an XCAF document (`XCAFDoc_ShapeTool` assembly).
+- **Class:** nondeterminism.
+- **Symptom:** each `NEXT_ASSEMBLY_USAGE_OCCURRENCE('<n>', ...)` takes its id from a counter that runs across every writer in the process, so the same document written twice in one process gives two files: a two-box assembly's ids are 1, 2 on the first write and 3, 4 on the second; everything else is the same once every label is named (an unnamed product carries OCCT-037's "Open CASCADE STEP translator 8.0 <n>" too). The id's digit count also moves where the writer breaks its later lines (on the router `#3510 ,$` against `#3510, $` on the next line), inside a long quoted string too (an instance path over a line breaks mid-string), so renumbering the text alone is not enough.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 5 (`NEXT_ASSEMBLY_USAGE_OCCURRENCE('171', ...)` on a second write of the router in one process).
+- **aicad's handling:** `kernel/xcaf.py` `_write_doc` passes the written text through `aicad.fab.canon.renumber_nauo` (ids 1, 2, ... in file order), then `canonical_tail`, which unwraps every entity (whitespace outside quoted strings removed, and line breaks inside them, which ISO 10303-21 does not count as part of a string). `tests/test_f1_xcaf.py::test_two_writes_in_one_process_are_identical`; `tests/test_fuzz_f1_xcaf.py::test_renumber_nauo_numbers_from_one_in_file_order` and `::test_where_the_writer_breaks_its_lines_does_not_matter` and `::test_where_the_writer_breaks_a_quoted_string_does_not_matter`. The router's assembly STEP is byte-identical from a process's second write and another process's first (Task 5's Step 6).
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_065.py`: a named two-box assembly, colours off, written twice in one process by fresh writers: the NAUO ids of the second write start above the first's, and the files are otherwise identical.
+
+### OCCT-066: `STEPCAFControl_Writer` writes the colour block in an order that depends on the process
+
+- **Operation / API:** `STEPCAFControl_Writer` with `SetColorMode(True)`: the STYLED_ITEM, PRESENTATION_STYLE_ASSIGNMENT, COLOUR_RGB, ... entities and the MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION that lists them.
+- **Class:** nondeterminism.
+- **Symptom:** the style entities come out of a map keyed on shape pointers, so their order, and so their entity numbers, change from one process to the next; everything before them is in a stable order (with `SetColorMode(False)` two processes write identical bytes, the study's sha 0824d616...). A two-box assembly with two coloured products gave 4 distinct files in 5 processes; the router's two processes differed from about line 107,000 on. Two writes in one process differ too (two documents, two sets of pointers).
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 5.
+- **aicad's handling:** `aicad.fab.canon.canonical_tail` (called by `kernel/xcaf.py` `_write_doc`): the entities before the first style entity kept as written, the rest emitted again from their roots, sorted by a Merkle hash of their content (refs into the block by hash, refs out of it by number), each root's entities depth-first. A whole-file sort is not enough: identical entities keep a tie order that depends on the process. `tests/test_f1_xcaf.py::test_two_processes_write_identical_bytes`; `tests/test_fuzz_f1_xcaf.py::test_any_order_of_the_colour_block_canonicalises_to_the_same_text`. The router's file: 4,516,218 bytes, sha256 973206e1f9771332... from two processes.
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_066.py`: the coloured two-box assembly written in 5 subprocesses (fixed time stamp): the text before the colour block is the same in all, and the files are not all equal (it skips, "not reproduced in 5 runs (pointer order)", if they are).
+
+### OCCT-067: a colour set on a compound's product reads back on its solids, never on the compound (aicad-level: aicad read the compound)
+
+- **Operation / API:** `XCAFDoc_ColorTool::SetColor(label, colour, XCAFDoc_ColorGen)` on a product made by `XCAFDoc_ShapeTool::AddShape(compound, False, False)` (a simple shape, not an assembly), written by `STEPCAFControl_Writer` and read by `STEPCAFControl_Reader`; read back with `GetColor(shape, ...)`.
+- **Class:** wrong result (silent): aicad read "no colour" (documented STEP behaviour, so aicad-level).
+- **Symptom:** STEP has no style for a compound, so the writer styles each solid (two STYLED_ITEMs for a compound of two boxes) and the reader puts the colour on each solid: `GetColor(compound, XCAFDoc_ColorGen | XCAFDoc_ColorSurf, c)` is False on the read-back product, and True, with the written colour, on each of its solids. Setting the colour on each solid's sub-shape label as well (`AddSubShape`) changes nothing. A viewer shows the colour; only a reader asking the compound misses it. A cable's body is such a compound, so the study read the router's 7 cables as uncoloured.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 7 (left unresolved there).
+- **aicad's handling:** `kernel/xcaf.py` `_colour_leaves`: a part product's colour is read by its shape and, for a compound with none, from its solids (their one colour where they agree). The writer sets the colour on the product only. On the router all 82 leaf instances read back coloured, the 7 cables `#202020` (Task 5's Step 6); `tests/test_f1_xcaf.py::test_a_compounds_colour_is_read_from_its_solids` (a compound of two boxes through `_write_doc` and `read_back`) and `::test_colours_by_process_read_back_in_srgb` for single solids.
+- **Status:** handled (aicad-level).
+- **Found:** F1 Task 5 (2026-10-23).
+- **Upstream:** no: STEP's own model.
+- **Repro test:** `tests/occt/test_occt_067.py`: the compound of two boxes, coloured on its product (and, a second case, on each solid's sub-shape label too): on read-back the compound has no colour, each of its two solids has (0.2, 0.4, 0.6) in sRGB, and the file has 2 STYLED_ITEMs.
+
+### OCCT-068: OCP 8.0.1 binds `XCAFDoc_ColorTool::GetColor` for a shape only, and has no `TDF_LabelSequence` in `OCP.TDF`
+
+- **Operation / API:** OCP's bindings of `XCAFDoc_ColorTool::GetColor(const TDF_Label&, XCAFDoc_ColorType, Quantity_Color&)` and of `TDF_LabelSequence`.
+- **Class:** misleading error (`TypeError`, `AttributeError`).
+- **Symptom:** `ColorTool.GetColor(label, XCAFDoc_ColorGen, colour)` raises `TypeError: GetColor(): incompatible function arguments`: only the `TopoDS_Shape` overloads and the static `GetColor_s(colour_label, colour)` are bound. `OCP.TDF` has no `TDF_LabelSequence`; the sequence `GetFreeShapes` and `GetComponents_s` fill is `OCP.OCP.collections.Sequence_TDF_Label`.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfalls 1 and 2.
+- **aicad's handling:** `kernel/xcaf.py` imports `Sequence_TDF_Label` from `OCP.OCP.collections` and reads a product's colour through `GetColor(ShapeTool.GetShape_s(label), ...)` (`_colour_of`, `_colour_leaves`).
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no (OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_068.py`: `hasattr(OCP.TDF, "TDF_LabelSequence")` is False; `GetColor` by a coloured product's label raises `TypeError`, by its shape reads (0.2, 0.4, 0.6).
+
+### OCCT-069: OCP 8.0.1's `Bnd_Box.Get()` cannot return: `Bnd_Box::Limits` is not bound
+
+- **Operation / API:** OCP's binding of `Bnd_Box::Get()`, which in OCCT 8 returns a `Bnd_Box::Limits` struct.
+- **Class:** misleading error (`TypeError`).
+- **Symptom:** `box.Get()` raises `TypeError: Unable to convert function return value to a Python type! The signature was (self: OCP.OCP.Bnd.Bnd_Box) -> Bnd_Box::Limits` on any box, here a 1 x 2 x 3 `BRepPrimAPI_MakeBox` read by `BRepBndLib.AddOptimal_s`. `CornerMin()` and `CornerMax()` read the same limits.
+- **Trigger:** F1 Task 11: `tests/test_f1_router.py` reading a shop-frame part's extent from its STEP.
+- **aicad's handling:** none needed: every box read under `src/aicad` already uses `CornerMin()` and `CornerMax()` (`kernel/states.py`, `kernel/lint.py`, `kernel/access.py`), and so does the test.
+- **Status:** handled (avoided).
+- **Found:** F1 Task 11 (2026-10-23).
+- **Upstream:** no (OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
+
+---
+
 ## Quirks that are handled and not defects
 
 Behaviours that read like bugs but are documented OCCT semantics aicad had to learn (all handled): `GC_MakeArcOfCircle` through three points within `Precision::Confusion` has no result and its `Value()` raises (kept as a numbered entry, OCCT-047, like OCCT-044's documented placement, because it was found as a failure and has its own trigger test); `BRepBuilderAPI_MakeWire` copies every edge after the first, so `Edge()` is not `IsSame` the input (`milestone-2a-spike.md`); `BRepPrimAPI_MakeBox` face names differ from aicad's (its "Front" is local +X) (`ops.py`, M0 results); a shell reports a removed opening as *modified into* the rim; coplanar faces merge only after `ShapeUpgrade_UnifySameDomain`; `DraftAngle` reports a drafted face as `Generated`, sets an absolute angle from the pull direction (not added to the face's tilt); a positive OCCT draft angle moves a face on the n side into the material; `GeomAbs_Arc` shell joins insert a rounded inner face at a concave edge; Python iteration over OCCT lists is quadratic, so every list is read through `kernel.history.shapes_of`. `BRepExtrema_DistShapeShape` is slow against a planar face with many edges whose box holds the other shape: about 1.9s per planet against a 12/15/42 module 1.5 ring's two 253-edge end faces, classifying points against them, which is why `kernel/measure.py` `_divided` cuts large faces into pieces once per check before a `RigidSweep` or `PartDistance` measures (0.08s per pair, the same distance; G1 Task 6). `BRepOffsetAPI_MakePipeShell` with an auxiliary spine that turns back (a herringbone's helix, right hand then left) approximates every face swept after the kink (degree 10 by 12 spans in place of the exact cubic: 0.44s to build, each volume read 1.26s against 0.03s), whether the guide is two edges or one C0 B-spline; `sweeps._herringbone` sweeps one half and sews on its mirror in the middle plane instead (0.1s, every face exact; G2a Task 1). A boolean of a helical sweep with the body it was just fused into, whose flanks coincide with the tool's, is slow: `BRepAlgoAPI_Cut(tool, result)` (the boolean guard's defect reading) took 12.4s of an M10x30 thread's 13.5s; the helical guard reads the material from a fresh `Common(body, tool)` instead (`helix._material`, about 1s) and compares the body's change with it (OCCT-043). The solids of one argument group of a boolean are never intersected with each other (OCCT's documented precondition): a compound of per-turn sweeps touching at their caps, fused into a body, kept every cap between turns as a face inside the solid (39 `ends` faces for 2), so `helix._sewn` sews the turns into one solid first (G2a Task 2 fix round 1).
@@ -989,3 +1071,9 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-061 | `MakeOffset(Intersection)` past a dumbbell's neck, on its plane turned over, is done with one self-crossing loop (−9% to −18%) | wrong geometry (detected) | handled (avoided) | `test_occt_061.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-062 | `BRepAlgoAPI_Cut` segfaults or hangs cutting a small grown one-edge ellipse (`MakeOffset`'s offset curve) from a rectangle | native crash | handled (avoided) | `test_occt_062.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-063 | `BRepAlgoAPI_Common` of a solid turned by a rotation with ~1e-215 entries and a plane loses the section's hole (200mm² for 196.86) | wrong geometry (silent) | open (unreached) | `test_occt_063.py` |
+| OCCT-064 | OCP's exception classes derive straight from `Exception` (Linux), so `except Standard_Failure` misses most of them | misleading error | handled | `test_occt_064.py` (aicad's guard: `tests/test_f1_occt_errors.py`) |
+| OCCT-065 | `STEPCAFControl_Writer` numbers its NAUO ids from a process-wide counter (and the id's digits move later line breaks) | nondeterminism | handled | `test_occt_065.py` (aicad's guard: `tests/test_f1_xcaf.py`, `tests/test_fuzz_f1_xcaf.py`) |
+| OCCT-066 | `STEPCAFControl_Writer` writes the colour block in a pointer order that differs between processes | nondeterminism | handled | `test_occt_066.py` (aicad's guard: `tests/test_f1_xcaf.py`, `tests/test_fuzz_f1_xcaf.py`) |
+| OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
+| OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
+| OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |

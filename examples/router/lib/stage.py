@@ -325,6 +325,17 @@ class Stage(Assembly):
         yield reach(self.mplate.bed_screws)
         yield reach([self.coupler.set_a, self.coupler.set_b], at=ends)
         yield from self.extra_checks()
+        # F1: the fab pack. Its motor driver (parts/router.py's docstring: the NEMA 23s on 48V drivers), the motor's
+        # step note (W1: each motor turned on its shaft so its lead leaves toward its junction) and this stage's order
+        yield buy("48V stepper driver", 1, why="drives this axis's NEMA 23 at 48V (bought, not modelled)")
+        yield step_note(self.motor, f"turn the motor on its square of screws ({self.motor_turn} about its shaft) to "
+                        f"put its lead toward its junction")
+        yield build_order(self, order=self.fit_order())
+
+    def fit_order(self):
+        """The children whose order this stage's build_order keeps (`order=`), in the order they go on: none here,
+        the plan's own (ZStage clamps its spindle at once)."""
+        return None
 
 
 __main_part__ = Stage

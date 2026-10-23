@@ -18,6 +18,7 @@ from aicad.fab.gaps import Gap
 from aicad.kernel.fab_screws import WASHERS, _short, clip_screws, fasteners, screw_rows, supplied_rows
 
 NO_SOURCE = "your own (no source given)"
+NO_SPEC = "no spec: the part's own model"
 
 
 def _leaves(node, parent=None):
@@ -61,7 +62,7 @@ def _spec_source(part) -> str:
     the spec's own source text, else the plain statement that it has none."""
     spec = getattr(part, "spec", None)
     if spec is None:
-        return "no spec: the part's own model"
+        return NO_SPEC
     try:
         for value in spec.values().values():
             src = getattr(value, "source", None)
@@ -204,6 +205,9 @@ def _bought(root, leaves, result, profile):
                                             "note": "", "stock": ""})
         entry["qty"] += 1
         entry["labels"].append(label)
+        if entry["qty"] == 1 and _spec_source(part) in (NO_SOURCE, NO_SPEC):  # a row with no source is a gap (Principle 1)
+            gaps.append(Gap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
+                            "give its spec a Source (a datasheet or catalogue page)"))
         at[part.path] = key
         nodes[part.path] = (key, node, parent)
     for path, (key, node, parent) in nodes.items():
@@ -242,8 +246,7 @@ def _buys(root, profile) -> list:
                 if key in merged:
                     row = merged[key]
                     merged[key] = replace(row, qty=row.qty + record.qty,
-                                          used_on=_joined([*row.used_on.split(", "), where] if where else
-                                                          row.used_on.split(", ")),
+                                          used_on=_joined(w for w in [*row.used_on.split(", "), where] if w),
                                           note=row.note if note in row.note else f"{row.note}; {note}")
                 else:
                     merged[key] = Row("", "bought", record.designation, record.qty, record.unit, "none", "", "", "",

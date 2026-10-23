@@ -147,3 +147,66 @@ def test_what_a_part_comes_with_names_its_row():
     md = bom_md(rows, {})
     assert "## Comes with" in md and "comes with" in md
 
+
+
+def test_buy_rows_merge_without_a_blank_used_on_entry():
+    """A buy on the root has no "used on"; the same item bought again in a sub-assembly must not start with ", "."""
+    class Sub(Assembly):
+        def build(self):
+            self.cap = Cap()
+
+        def checks(self):
+            yield buy("Glue", 1, why="the sub's")
+
+    class Top(Assembly):
+        def build(self):
+            self.a = Sub()
+            self.b = Sub().at(50 * mm, 0 * mm, 0 * mm)
+
+        def checks(self):
+            yield buy("Glue", 2, why="the root's")
+
+    r = build(Top(), checks=False)
+    [glue] = [x for x in bom_rows(r, r.profile)[0] if x.designation == "Glue"]
+    assert (glue.qty, glue.used_on) == (4, "a, b"), glue
+
+
+def test_a_bought_part_with_no_source_is_a_gap_not_a_blank_or_a_quiet_label():
+    class Bolt(Part):
+        process = "none"
+
+        def build(self):
+            self.body = Box(5 * mm, 5 * mm, 5 * mm)
+
+    class Top(Assembly):
+        def build(self):
+            self.bolt = Bolt()
+
+    r = build(Top(), checks=False)
+    rows, gaps = bom_rows(r, r.profile)
+    [bolt] = [x for x in rows if x.kind == "bought"]
+    assert bolt.source and "bolt" in " ".join(g.where for g in gaps).lower(), (bolt, gaps)
+    assert all(g.what and g.fill for g in gaps)
+
+
+def test_buy_adds_no_check_and_changes_no_other():
+    """The same model with and without `buy` runs the same checks (the router stays at 332)."""
+    class Plain(Kit):
+        def checks(self):
+            yield screw_fits(M5, 16 * mm, through=self.cap_a.holes, into=self.cap_b.holes)
+
+    class WithBuy(Kit):
+        def checks(self):
+            yield buy("PSU", 1, why="power")
+            yield screw_fits(M5, 16 * mm, through=self.cap_a.holes, into=self.cap_b.holes)
+            yield buy("Glue", 1, why="sticking")
+
+    a, b = build(Plain()), build(WithBuy())
+    assert [c.name for c in a.checks] == [c.name for c in b.checks] and len(a.checks) >= 1
+    assert len(a.checks) == len(b.checks)
+
+
+def test_ids_are_stable_across_builds(kit):
+    first = [r.id + r.designation for r in bom_rows(kit, kit.profile)[0]]
+    again = build(Kit(), checks=False)
+    assert first == [r.id + r.designation for r in bom_rows(again, again.profile)[0]]

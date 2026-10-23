@@ -51,7 +51,7 @@ IGUS_CF9_AMPS = Source("igus CF9 datasheet (chipdip mirror, DOC028531688)", f"{_
                        "0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A", "maker",
                        url="https://static.chipdip.ru/lib/531/DOC028531688.pdf",
                        note="fetched by W3 Task 2 (2026-10-23); the same table as CF10's and CF130.UL's. The "
-                            "datasheet's date was not shown by the fetch")
+                            "datasheet is dated 16 Jul 2014 (the W3 Task 2 review's fetch)")
 IGUS_CF10_AMPS = Source("igus CF10 datasheet (2014-11-12, chipdip mirror, DOC028531709)", f"{_ELEC}: 0.14mm² 2.5A, "
                         "0.25mm² 5A, 0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A",
                         "maker", url="https://static.chipdip.ru/lib/531/DOC028531709.pdf",
@@ -202,6 +202,7 @@ class CableSpec(_BoughtIn):
     amps: float | None = None  # W3: each conductor's rated amps at `amps_base` °C (the maker's table), None: unpublished
     amps_base: int = 30
     amps_source: Source | None = None
+    earth: bool | None = None  # W3: one core is a protective earth (carries no load); None: read from a name like 4G1.5
 
     def __post_init__(self):
         source = caller_source()
@@ -240,6 +241,10 @@ class CableSpec(_BoughtIn):
             object.__setattr__(self, what, tuple(value))
         self._life(given, source)
         self._amps(given, source)
+        if self.earth is not None and not isinstance(self.earth, bool):
+            raise PartError(f"CableSpec {self.name}: earth is True when one of its cores is a protective earth (it "
+                            f"carries no load: earth=True for a 4G1.5), False when none is, or None: read from a name "
+                            f"like 4G1.5; got {value_text(self.earth)}", source=source)
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
@@ -302,9 +307,13 @@ class CableSpec(_BoughtIn):
                                 f"number over 0 (amps=12.0), or None: VDE 0298-4 group 2 at its section; got "
                                 f"{value_text(a)}", source=source)
             object.__setattr__(self, "amps", float(a))
-        if isinstance(self.amps_base, bool) or not isinstance(self.amps_base, int) or not 0 <= self.amps_base <= 60:
-            raise PartError(f"CableSpec {self.name}: amps_base is the °C its amps are tabled at, a whole number from 0 "
-                            f"to 60 (amps_base=30), got {value_text(self.amps_base)}", source=source)
+        if isinstance(self.amps_base, bool) or not isinstance(self.amps_base, int) or not 30 <= self.amps_base <= 60:
+            raise PartError(f"CableSpec {self.name}: amps_base is the °C its amps are tabled at, a whole number from 30 "
+                            f"to 60 (amps_base=30): Kollmorgen's factors start at 30°C, so give the 30°C figure; got "
+                            f"{value_text(self.amps_base)}", source=source)
+        if self.amps is None and self.amps_source is not None:
+            raise PartError(f"CableSpec {self.name}: amps_source= names where amps comes from, so give amps= too "
+                            f"(amps=12.0), or drop amps_source=", source=source)
         if self.amps_source is not None and not isinstance(self.amps_source, Source):
             raise PartError(f"CableSpec {self.name}: amps_source is its amps' Source (aicad.cards.Source), or None: "
                             f"your source= text, got {value_text(self.amps_source)}", source=source)
@@ -312,9 +321,11 @@ class CableSpec(_BoughtIn):
             object.__setattr__(self, "amps_source", given)
 
     def loaded_cores(self) -> int:
-        """How many cores can carry current: its `cores`, less one where its name marks a protective earth (`G` in
-        igus' `4G`: `CF5_4G075` carries 3 loaded at most, Decision 7)."""
-        return self.cores - 1 if re.search(r"\dG\d", self.name) else self.cores
+        """How many cores can carry current: its `cores`, less one for a protective earth (`earth=True`; with
+        `earth=None` a name that starts a word with `<n>G<n>`, igus' `4G`, case-insensitive: `CF5_4G075` carries 3
+        loaded at most, Decision 7), never under one."""
+        earth = self.earth if self.earth is not None else bool(re.search(r"(?<![a-z0-9])\d+g\d", self.name, re.I))
+        return max(1, self.cores - 1) if earth else self.cores
 
     @property
     def part(self) -> str:
@@ -345,12 +356,16 @@ class CableSpec(_BoughtIn):
         return out
 
 
+TERMINAL_FORMS = ("housing", "ferrule", "ring")
+
+
 @dataclass(frozen=True, repr=False)
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
     (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
     unpublished) and `rating_source` its `Source`, `pins` (None: any count), `per_core` (True: one goes on each
-    conductor, as a ferrule does; False: one per cable end, as a housing), `source` your own's text. Your own's plain
+    conductor, as a ferrule does; False: one per cable end, as a housing), `form` its kind ("housing", "ferrule" or "ring":
+    a ring or fork lug; left out it is a ferrule if `per_core`, else a housing), `source` your own's text. Your own's plain
     allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
     rating's source is that one unless you give `rating_source`. A port names it as its hardware
     (`hardware=JST_XH`)."""
@@ -370,6 +385,7 @@ class Terminal(_BoughtIn):
     contact_source: Source | None = None  # where `contact` comes from (its `Source`)
     wire: tuple | None = None  # W3: the core sections it holds, (low, high) mm²; None: not published, fit not checked
     wire_source: Source | None = None  # where `wire` comes from (its `Source`)
+    form: str | None = None  # W3: "housing" (a crimp housing or plug), "ferrule" or "ring" (a ring or fork lug)
 
     def __post_init__(self):
         """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
@@ -433,6 +449,12 @@ class Terminal(_BoughtIn):
         if self.wire_source is not None and not isinstance(self.wire_source, Source):
             raise PartError(f"Terminal {self.name}: wire_source is its wire range's Source (aicad.cards.Source), or "
                             f"None: your source= text, got {value_text(self.wire_source)}", source=source)
+        if self.form is None:  # a terminal that goes on each core is a ferrule, one per end a housing
+            object.__setattr__(self, "form", "ferrule" if self.per_core is True else "housing")
+        elif self.form not in TERMINAL_FORMS:
+            raise PartError(f"Terminal {self.name}: form is what kind of end it is, one of "
+                            f"{', '.join(TERMINAL_FORMS)} (form=\"ring\" for a ring or fork lug), or left out: a "
+                            f"ferrule if per_core, else a housing; got {value_text(self.form)}", source=source)
         if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
@@ -462,14 +484,14 @@ class Terminal(_BoughtIn):
 
 def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
            flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
-           pins=(), amps=None, amps_src=None, mm2_src=None) -> CableSpec:
+           pins=(), amps=None, amps_src=None, mm2_src=None, earth=None) -> CableSpec:
     return CableSpec(name, sourced(od * mm, od_src or src), cores, Factor(k, k_src or src),
                      Factor(5.0 if k_fixed is None else k_fixed, fixed_src),
                      None if mm2_ is None else sourced(mm2_ * mm2, mm2_src or src),
                      None if g_m is None else sourced(Quantity(g_m, "linear density"), src), flex, shielded,
                      None if stock is None else sourced(stock * mm, stock_src),
                      None if tolerance is None else sourced(tolerance * mm, stock_src), colors, pins, life, life_src,
-                     amps=amps, amps_source=amps_src)
+                     amps=amps, amps_source=amps_src, earth=earth)
 
 
 def awg_mm2(awg: int) -> float:
@@ -493,14 +515,14 @@ CABLES = {c.name: c for c in (
            amps=10, amps_src=IGUS_CF10_AMPS),
     _cable("CF130UL_4G05", 6.5, 4, 0.5, 60, 7.5, IGUS_CF130,
            life=((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000)), life_src=IGUS_CF130, amps=10,
-           amps_src=IGUS_CF130_AMPS),
+           amps_src=IGUS_CF130_AMPS, earth=True),
     _cable("CF5_4G075", 7.0, 4, 0.75, 68, 6.8, IGUS_CF5,
            life=((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000)), life_src=IGUS_CF5, amps=12,
-           amps_src=IGUS_CF5_AMPS),
+           amps_src=IGUS_CF5_AMPS, earth=True),
     _cable("CF10_4G15C", 9.0, 4, 1.5, 144, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE,
-           amps=21, amps_src=IGUS_CF10_AMPS),
+           amps=21, amps_src=IGUS_CF10_AMPS, earth=True),
     _cable("LAPP_SERVO_FD796CP_4G15", 9.1, 4, 1.5, None, 7.5, LAPP_FD796, k_fixed=4.0, fixed_src=LAPP_FD796,
-           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796),
+           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796, earth=True),
     _cable("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, 4, 0.25, None, 7.5, LAPP_UNITRONIC, k_fixed=4.0,
            fixed_src=LAPP_UNITRONIC, shielded=True, life=((7.5, 5_000_000),), life_src=LAPP_UNITRONIC),
     _cable("LEAD_17HS19", 4.0, 4, None, None, 10.0, STEPPERONLINE_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D,

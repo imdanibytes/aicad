@@ -89,6 +89,8 @@ class Socket(_BoughtIn):
 
     kind: ClassVar[str] = "socket"
     aliases: ClassVar[tuple[str, ...]] = ("terminal block", "header", "socket", "pluggable block")
+    # whole phrases only: a bare "screw" stays the lead screws (the catalogue's lookup reads `phrases` whole)
+    phrases: ClassVar[tuple[str, ...]] = ("screw terminal", "screw terminals")
 
     name: str
     rating: float | None = None
@@ -166,15 +168,30 @@ class Socket(_BoughtIn):
     def part(self) -> str:
         return f'self.port("terminals", Datum.frame(...), hardware={self.name})'
 
+    @property
+    def device(self) -> bool:
+        """True for a block that is part of a device (a supply's strip, a driver's block): the maker rates the port
+        and publishes no wire range, so it is not one a cable's builder can choose instead."""
+        return self.rating is None and self.wire is None
+
     def holds(self, terminal, mm2: float | None) -> str | None:
-        """None when this socket takes a cable end made with `terminal` (a `Terminal`, or None: a bare core) on a
-        core of `mm2`; else a sentence naming the socket, the terminal, the section and the catalogue socket that
-        does take it."""
+        """None when this socket takes a cable end made with `terminal` (a `Terminal`, its catalogue name, or None: a
+        bare core) on a core of `mm2`; else a sentence naming the socket, the terminal, the section and the
+        catalogue socket that does take it (never a device's own block: those are not chosen)."""
+        if isinstance(terminal, str):
+            terminal = _terminal(terminal)
+        elif terminal is not None and not isinstance(terminal, cd.Terminal):
+            raise PartError(f"holds: a terminal is a Terminal like TERMINALS[\"FERRULE_15\"], its catalogue name, or "
+                            f"None for a bare core, got {value_text(terminal)}")
+        if mm2 is not None and (isinstance(mm2, bool) or not isinstance(mm2, (int, float)) or not math.isfinite(mm2)
+                                or mm2 <= 0):
+            raise PartError(f"holds: mm2 is the core's section, a number over 0 (mm2=1.5), or None: unknown; got "
+                            f"{value_text(mm2)}")
         why = self._why(terminal, mm2)
         if why is None:
             return None
         other = next((s.name for s in sorted(SOCKETS.values(), key=lambda s: (s.pitch is None, s.pitch or 0))
-                      if s.name != self.name and s._why(terminal, mm2) is None), None)
+                      if s.name != self.name and not s.device and s._why(terminal, mm2) is None), None)
         fix = (f"catalogue socket {other} takes it" if other else "no catalogue socket takes it: use a socket of your "
                "own (Socket(...)) or another terminal")
         return f"{self.name} {why}; {fix}"
@@ -186,22 +203,28 @@ class Socket(_BoughtIn):
                 return None if self.wire is None or mm2 is None or self.wire[0] - 1e-9 <= mm2 <= self.wire[1] + 1e-9 \
                     else f"clamps {self.wire[0]:.3g} to {self.wire[1]:.3g}mm², not {mm2:g}mm²"
             return f"takes only a {self.mate} housing, not {name} (crimp the cable with {self.mate})"
-        ferrule = terminal is not None and terminal.name.startswith("FERRULE")
+        form = None if terminal is None else terminal.form
         if terminal is None:
             if "bare" not in self.takes:
-                return f"takes a ferruled or ringed end, not {name}"
-        elif ferrule:
+                return f"takes {self._ends()} ends, not {name}"
+        elif form == "ferrule":
             if "ferrule" not in self.takes:
                 return f"takes no ferrule, not {name}"
             size = terminal.wire[0] if terminal.wire else None
             if self.ferrule_max is not None and size is not None and size > self.ferrule_max + 1e-9:
                 return f"takes ferrules to {self.ferrule_max:g}mm², not {name} ({size:g}mm²)"
-        elif "ring" not in self.takes:
-            return f"takes {', '.join(self.takes)} ends, not {name}"
+        elif form == "ring":
+            if "ring" not in self.takes:
+                return f"takes {self._ends()} ends, not {name} (a ring lug)"
+        else:
+            return f"takes {self._ends()} ends, not {name} (a housing: crimp a ferrule or ring lug on the core instead)"
         check = mm2 if mm2 is not None else (terminal.wire[0] if terminal is not None and terminal.wire else None)
         if self.wire is not None and check is not None and not (self.wire[0] - 1e-9 <= check <= self.wire[1] + 1e-9):
             return f"clamps {self.wire[0]:.3g} to {self.wire[1]:.3g}mm², not {check:g}mm² ({name})"
         return None
+
+    def _ends(self) -> str:
+        return ", ".join({"ring": "ring-lug", "mate": "housing"}.get(t, t) for t in self.takes)
 
     def extra(self) -> dict:
         out = {"what": self.what} if self.what else {}
@@ -216,6 +239,12 @@ class Socket(_BoughtIn):
         if self.poles is not None:
             out["poles"] = self.poles
         return out
+
+
+def _terminal(name: str):
+    from aicad.parts.cable_data import terminal
+
+    return terminal(name)
 
 
 def _socket(name, rating, volts, wire, takes, src, *, mate=None, pitch=None, poles=None, at=None, ferrule_max=None,

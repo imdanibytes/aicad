@@ -36,3 +36,13 @@ def test_bad_amps_and_share_are_refused_with_bad_power(x):
             make()
         except ModelError as err:
             assert err.code == "bad-power"
+
+
+@given(st.one_of(st.floats(allow_nan=True, allow_infinity=True), st.integers(), st.text(max_size=4), st.none()))
+def test_a_plain_value_given_as_amps_is_always_refused(x):
+    """No plain number, text or None is a current: `amps=` takes a Quantity (M5 of the Task 1 review)."""
+    makes = [lambda: Power.out(48 * V, x)] + ([] if x is None else [lambda: Power.into(24 * V, amps=x)])
+    for make in makes:
+        with pytest.raises(ModelError) as err:
+            make()
+        assert err.value.code == "bad-power"

@@ -25,6 +25,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
+ROLES = ("out", "into", "signal_in", "signal_out")
 FORMS = ("contact", "npn", "pnp", "two_wire", "logic", "pwm", "analog")
 
 
@@ -46,6 +47,13 @@ def _positive(value: object, dim: str, field: str, example: str, *, form: str, z
     if not math.isfinite(value.value) or value.value < 0 or (value.value == 0 and not zero):
         raise _bad(f"{form} {field} is {article} {dim} over 0 like {example}, got {value_text(value)}")
     return value
+
+
+def _source(source: object) -> None:
+    """`source=` is text naming where the figures come from, or None."""
+    if source is not None and not (isinstance(source, str) and source.strip()):
+        raise _bad(f"Power source is text naming where its figures come from like source=\"the driver's manual\", "
+                   f"or left out, got {value_text(source)}")
 
 
 def _fraction(value: object, field: str, example: str, *, form: str) -> float:
@@ -101,8 +109,22 @@ class Power:
     residual: Quantity | None = None
     shared: bool = False
     ac: bool = False
-    source: str | None = None
     peak: Quantity | None = None
+    source: str | None = None
+
+    def __post_init__(self):
+        """A `Power` called directly is checked as its constructors would: a known role, volts a Quantity, a pair of
+        them or None, source None or text."""
+        if self.role not in ROLES:
+            raise _bad(f"Power role is one of {', '.join(ROLES)}; make a Power with Power.out(48*V, 7.3*A), "
+                       f"Power.into(24*V, amps=0.5*A) or Power.signal(\"in\"), got role {value_text(self.role)}")
+        v = self.volts
+        ok = v is None or (isinstance(v, Quantity) and v.dim == "voltage") or (
+            isinstance(v, tuple) and len(v) == 2 and all(isinstance(x, Quantity) and x.dim == "voltage" for x in v))
+        if not ok:
+            raise _bad(f"Power volts is a voltage like 24*V, a (low, high) pair like (20*V, 45*V) or None, got "
+                       f"{value_text(v)}: make a Power with Power.out(48*V, 7.3*A)")
+        _source(self.source)
 
     @property
     def window(self) -> tuple[Quantity, Quantity] | None:
@@ -181,6 +203,10 @@ class Power:
             if not ok:
                 raise _bad(f"Power.signal rating is a (current, voltage) pair like rating=(5*A, 30*V), got "
                            f"{value_text(rating)}")
+            for part, dim in zip(rating, ("current", "voltage")):
+                if not isinstance(part, Quantity) or part.dim != dim:
+                    raise _bad(f"Power.signal rating is (current, voltage) in that order like rating=(5*A, 30*V), "
+                               f"got {value_text(tuple(rating))}")
             rating = (_positive(rating[0], "current", "rating", "rating=(5*A, 30*V)", form="Power.signal"),
                       _positive(rating[1], "voltage", "rating", "rating=(5*A, 30*V)", form="Power.signal"))
         if not isinstance(shared, bool):

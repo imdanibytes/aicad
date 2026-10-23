@@ -138,11 +138,12 @@ def _supply_volts(supply, source: str | None = None) -> float | None:
     stays None."""
     if supply is None:
         return None
+    given = supply
     if isinstance(supply, Quantity) and supply.dim == "voltage":
         supply = supply.value
-    if isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0:
-        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48) or 48*V, got "
-                   f"{value_text(supply)}", source)
+    if isinstance(supply, bool) or not isinstance(supply, (int, float)) or not math.isfinite(supply) or not supply > 0:
+        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48) or "
+                   f"48*V, finite and over 0, got {value_text(given)}", source)
     return float(supply)
 
 

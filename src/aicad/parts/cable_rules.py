@@ -39,7 +39,8 @@ A620 = Source("IPC/WHMA-A-620 cable length tolerance, as on Fairview Microwave's
 SLACK_TYPICAL = Source("Solid Edge Harness", "slack 5% of the wire's true length by default (SolidWorks' is 0%)",
                        "typical", url="https://soliddna.com/SEHelp/ST5/EN/w_z/wireprod1d.htm",
                        note="on free spans only: slack inside a clamped chain is a fault")
-IEC_60228 = Source("IEC 60228 class 5 (flexible) copper, maximum at 20 °C (mycableengineering's table)",
+IEC_60228 = Source("IEC 60228 class 5 (flexible) copper, maximum at 20 °C (mycableengineering's table; LAPP T11 below "
+                   "0.5mm²)",
                    "0.5mm² 39.0, 0.75mm² 26.0, 1.0mm² 19.5, 1.5mm² 13.3, 2.5mm² 7.98 ohm/km; 0.14mm² 138, 0.25mm² 79, 0.34mm² 57 from "
                    "LAPP's table T11", "standard",
                    url="https://mycableengineering.com/knowledge-base/iec-60228-dc-resistance",

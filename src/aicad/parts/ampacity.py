@@ -9,9 +9,12 @@ retrieved 2026-10-23) with its URL. No source gives a factor specific to a drag 
 own table, so its figure takes the ambient and core-count factors and nothing more (inference).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 from aicad.cards._core import Source
+from aicad.parts.data import PartError
 
 KOLLMORGEN = Source("Kollmorgen, Strombelastbarkeit (IEC 60204-1 current-carrying capacity)", "ambient factors for "
                     "PVC insulation, base 40°C: 30°C 1.15, 35°C 1.08, 40°C 1.00, 45°C 0.91, 50°C 0.82, 55°C 0.71, "
@@ -59,7 +62,7 @@ def ambient_factor(celsius: float) -> float | None:
     if celsius <= 30:
         return AMBIENT_FACTORS[30]
     pts = sorted(AMBIENT_FACTORS.items())
-    for (t0, f0), (t1, f1) in zip(pts, pts[1:]):
+    for (t0, f0), (t1, f1) in pairwise(pts):
         if t0 <= celsius <= t1:
             return f0 + (f1 - f0) * (celsius - t0) / (t1 - t0)
     return None  # unreachable
@@ -79,10 +82,26 @@ def vde_group2(mm2: float | None) -> float | None:
     return got[-1] if got else None
 
 
+def _conditions(ambient: object, loaded: object, grouped: object) -> None:
+    """The conditions are numbers a rating can be read at, else a `PartError` naming the argument and an example."""
+    def number(v) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    if not number(ambient):
+        raise PartError(f"rated_amps ambient is the room's temperature in °C, a number (ambient=40), got {ambient!r}")
+    if loaded is not None and (isinstance(loaded, bool) or not isinstance(loaded, int) or loaded < 1):
+        raise PartError(f"rated_amps loaded is how many cores carry current, a whole number over 0 (loaded=3), or "
+                        f"None: the cable's own; got {loaded!r}")
+    if not number(grouped) or not 0 < grouped <= 1:
+        raise PartError(f"rated_amps grouped is the grouping factor, a number over 0 and at most 1 "
+                        f"(grouped=GROUPED_TWO, or 1.0 alone); got {grouped!r}")
+
+
 def rated_amps(spec, *, ambient: float = 40, loaded: int | None = None, grouped: float = 1.0) -> Rating | None:
     """`spec`'s (a `CableSpec`) rated amps at `ambient` °C with `loaded` cores carrying current (default: its
     `loaded_cores()`) and `grouped` (1.0, or `GROUPED_TWO`), or None: no table for its section, or `ambient` past
     60°C. The maker's own `amps` at its `amps_base` first, else VDE 0298-4 group 2 at 30°C (Decision 6)."""
+    _conditions(ambient, loaded, grouped)
     f_amb = ambient_factor(ambient)
     if f_amb is None:
         return None

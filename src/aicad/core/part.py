@@ -16,7 +16,7 @@ from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
     ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
-from aicad.core.power import Power
+from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets, point_poses_alone
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
@@ -87,7 +87,7 @@ class Port:
     face: Ref | None = None
     load: tuple[float, float, float] | None = None
     own_load: bool = False  # a forwarding port that gave `load=` itself, in its assembly's axes
-    power: object | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
+    power: Power | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -1378,7 +1378,7 @@ class Part(Node):
         or motion port (an export) takes none: give it on the child's own port."""
         source = caller_source()
         if power is not None and not isinstance(power, Power):
-            raise ModelError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
+            raise PowerError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
                              path=f"{self.path}.{name}", code="bad-power", source=source)
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)

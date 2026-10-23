@@ -12,6 +12,8 @@ from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
 from aicad.parts import cable_data  # W1: cables (and Task 2: terminals)
 from aicad.parts.cable_data import *  # noqa: F403
+from aicad.parts import elec_data  # W3: sockets, switches, supplies, drivers and speed controllers
+from aicad.parts.elec_data import *  # noqa: F403
 from aicad.parts import clip_data  # W2: clips and ties
 from aicad.parts.clip_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
@@ -37,6 +39,7 @@ __all__ = [
     "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
     "Bracket", "DragChain", "Extrusion", "SlotPort", "TNut", "frame_data", *frame_data.__all__,
     "Cable", "CableError", "CableRule", "ChainRule", "ClipRule", "cables_ok", "cable_data", *cable_data.__all__,
+    "elec_data", *elec_data.__all__,
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

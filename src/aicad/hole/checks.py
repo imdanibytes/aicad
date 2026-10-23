@@ -72,3 +72,18 @@ def fitting_length(screw, grip: float, lo: float, hi: float | None) -> float | N
         if engaged >= lo - 1e-9 and (hi is None or engaged <= hi + 1e-9):
             return float(length)
     return None
+
+
+def derived_length(screw, grip: float, target: float, least: float, cap: float | None) -> tuple[float | None, bool]:
+    """F1 rule C (spec §1.3, the feasibility study §4): `(length, short)`. The shortest stock length engaging `target`
+    past `grip` within `cap` (a blind floor, a through tap's part; None: no limit); else the longest within `cap` that
+    engages `least` (`min_engagement`), short; else `(None, True)`: nothing fits (an inch screw has no metric
+    length). A `target` under `least` is `least`: no length engages less than `min_engagement`."""
+    target = max(target, least)
+    n = fitting_length(screw, grip, target, cap)
+    if n is not None:
+        return n, False
+    if not screw.name.upper().startswith("M"):
+        return None, True
+    fits = [float(L) for L in STOCK_MM if L - grip >= least - 1e-9 and (cap is None or L - grip <= cap + 1e-9)]
+    return (fits[-1], True) if fits else (None, True)

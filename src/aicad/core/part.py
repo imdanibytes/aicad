@@ -526,6 +526,9 @@ class Part(Node):
     # E1: the part's temperature in use, °C (a number), as `aicad.process.service_temp_of` reads it; None defers to the
     # nearest ancestor, then 25°C
     service_temp: float | None = None
+    # F1: the class of the part this one comes with (a BallNut on its BallScrew: "BallScrew"), so the BOM lists it as
+    # a "comes with" row under that part, never as an item to buy apart; None: bought (or made) on its own
+    supplied_with: str | None = None
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.

@@ -388,6 +388,10 @@ def bought(spec, plan: Mount) -> tuple:
             continue
         lo, hi, words = plan.thread
         part = "tab" if spec.family == "p_clip" else "base"
+        if spec.base is not None:  # F1 (spec §1.3): the base given, its stock length by rule C
+            name, why = _rule_c(spec, plan, item, lo, hi, words)
+            out.append((kind, name, n, why))
+            continue
         high = spec.height.value if spec.height is not None and spec.family != "p_clip" else None
         length = None if hi is not None or high is None else fitting_length(getattr(catalog, item), high, lo, None)
         if length is not None:
@@ -404,6 +408,33 @@ def bought(spec, plan: Mount) -> tuple:
                     f"length to suit: {unknown}, so no one length is right; its length under its head is that "
                     f"{part} + {span}: {words}"))
     return tuple(out)
+
+
+def _rule_c(spec, plan: Mount, item: str, lo: float, hi: float | None, words: str) -> tuple[str, str]:
+    """`(item, why)`: a clip's screw past its given base (`spec.base`) by F1's rule C (`hole.checks.derived_length`):
+    into its own tap, the shortest stock length engaging 2·d (aluminium's figure, which the tap is cut to:
+    `TAP_DEPTH`) within the tap (a tap through the wall: the wall); else the mount's own least (`plan.thread`); else
+    the longest within the cap that engages 1·d (the mount's least), short; none: length to suit, naming why."""
+    from aicad import catalog
+    from aicad.hole.checks import derived_length
+
+    bolt = getattr(catalog, item)
+    base = spec.base.value
+    tapped = plan.engagement is not None and "insert" not in plan.extra and set(plan.kinds.values()) == {"screw"}
+    cap = hi if hi is not None else (lo if tapped else None)
+    target = max(lo, ENGAGE_ALU.value * bolt.d.value) if tapped else lo
+    least = min(lo, ENGAGE_MIN.value * bolt.d.value) if tapped else lo  # a tap through the wall: 1·d of it at least
+    n, short = derived_length(bolt, base, target, least, cap)
+    given = f"the {base:g}mm base ({spec.base.source.title})"
+    if n is None:
+        return (f"{item}, length to suit ({spec.name}'s base + {lo:g}mm or more)",
+                f"length to suit: no stock length past {given} engages {least:g}mm"
+                f"{'' if cap is None else f' within {cap:g}mm'} ({words})")
+    why = f"{n:g}mm under its head by rule C: {given} + {n - base:g}mm of thread ({words})"
+    if short:
+        why += (f"; short: engages {n - base:g}mm of the {target:g}mm target (2·d, aluminium's: Nord-Lock), the "
+                f"longest within {cap:g}mm" if cap is not None else f"; short of the {target:g}mm target")
+    return f"{item}x{n:g}", why
 
 
 # --- the rows a failure offers (W2 fix: one catalogue-driven helper) -------------------------------------------------

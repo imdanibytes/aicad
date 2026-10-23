@@ -83,7 +83,13 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # R2: the CNC lints from the B-rep (`kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock,
              # knife edges; and the face a rail is screwed to
              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-             "cnc-acute-edge", "rail-datum")
+             "cnc-acute-edge", "rail-datum",
+             # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
+             # an info where the derived length is short of its target or a declared one differs
+             "fab-screw-length")
+# F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
+# build, which cannot use it (declared whole here; Tasks 6 and 7 register `unlisted-hole` and `fab-rail-end`)
+PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end"})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

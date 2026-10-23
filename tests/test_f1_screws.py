@@ -1,0 +1,222 @@
+"""F1 Task 2 (spec §1.3, the feasibility study §4): every screw's length by rule C (2·d into tapped aluminium, 1·d
+into steel, capped by a blind floor and a through tap's part, else the longest that engages min_engagement, short),
+a declared screw_fits length winning, the graph's screws counted with reach(empty=)'s holes left out, the clip mount's
+hole, and the screws a bought part brings."""
+import pytest
+
+from aicad import M5, Assembly, Box, Holes, Part, build, hole, mm, reach, screw_fits, xyz
+from aicad.parts import Clip, Coupler, Foot
+from aicad.hole.checks import derived_length
+from aicad.kernel.fab_screws import fasteners, screw_rows, supplied_rows
+
+
+# --- the rule, pure ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("grip, target, cap, want", [
+    (3.5, 6.0, None, (10.0, False)),    # the rails' M3 into the beds' taps: 96 M3x10
+    (27.5, 12.0, None, (40.0, False)),  # BK10/BF10's M6 into the beds: M6x40
+    (6.5, 10.0, 12.0, (16.0, True)),    # the stage mounts: 20 would stand out of the 12mm plate
+    (2.8, 10.0, 10.0, (12.0, True)),    # the brackets' down M5: the 10mm floor
+    (11.8, 10.0, 10.0, (20.0, True)),   # the spoilboard's fix
+])
+def test_rule_c_on_the_routers_joints(grip, target, cap, want):
+    assert derived_length(M5, grip, target, 5.0, cap) == want
+
+
+def test_nothing_fits_is_none_and_short():
+    assert derived_length(M5, 6.0, 10.0, 5.0, 4.0) == (None, True)
+
+
+def test_an_inch_screw_has_no_metric_length():
+    from aicad.catalog.data import UNC6_32 as inch  # the catalogue has no bolts() listing: its 6-32, by name
+    assert derived_length(inch, 3.0, 6.0, 6.0, None) == (None, True)
+
+
+# --- fixtures -----------------------------------------------------------------------------------------------------
+
+class Block(Part):
+    """40 x 40 x 20 under z 0, an M5 tap down its top `depth` deep (None: through)."""
+    process = "cnc"
+    material = "aluminium_6061"
+    depth = 12.0
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        d = None if self.depth is None else self.depth * mm
+        self.taps = (Holes(hole.tapped(M5), d, at=[xyz(x=0 * mm, y=0 * mm)]) if d is not None
+                     else Holes(hole.tapped(M5), at=[xyz(x=0 * mm, y=0 * mm)])).through(self.body.top)
+
+
+class SteelBlock(Block):
+    material = "steel"
+
+
+class Plate(Part):
+    """40 x 40 x `t` on z 0, an M5 clearance hole through it."""
+    process = "cnc"
+    material = "aluminium_6061"
+    t = 6.0
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, self.t * mm)
+        self.holes = Holes(hole.clearance(M5), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+def _joint(block=Block, plate=Plate, declare=None):
+    """`block` and `plate` a class, or a dict of class attributes over `Block`'s or `Plate`'s."""
+    block = type("B", (Block,), block) if isinstance(block, dict) else block
+    plate = type("P", (Plate,), plate) if isinstance(plate, dict) else plate
+
+    class J(Assembly):
+        def build(self):
+            self.block = block()
+            self.plate = plate()
+
+        def checks(self):
+            if declare is not None:
+                yield declare(self)
+
+    result = build(J(), checks=False)
+    assert result.ok, [d.message for d in result.diagnostics]
+    return screw_rows(result.built, result.profile)
+
+
+def test_into_tapped_aluminium_engages_two_d():
+    rows, gaps = _joint()
+    [r] = rows
+    assert (r.screw.name, r.length, r.count, r.source) == ("M5", 16.0, 1, "derived"), r
+    assert r.grip == pytest.approx(6.0) and r.engaged == pytest.approx(10.0) and not gaps
+
+
+def test_into_steel_engages_one_d():
+    [r], _ = _joint(block=SteelBlock)
+    assert r.length == 12.0 and r.engaged == pytest.approx(6.0), r
+
+
+def test_a_shallow_blind_tap_takes_the_longest_that_engages_min_engagement_and_says_short():
+    [r], gaps = _joint(block={"depth": 8.0})
+    assert r.length == 12.0 and r.note.startswith("short: engages 6mm of the 10mm target"), r
+    assert not gaps
+
+
+def test_no_stock_length_is_a_gap_naming_the_shortest_and_how_far_it_bottoms():
+    rows, [g] = _joint(block={"depth": 4.0})
+    assert not [r for r in rows if r.length is not None]
+    assert g.what.startswith("no stock length fits M5 into a 4mm blind tap past a 6mm grip: shortest "), g
+    assert "ClipSpec" not in g.fill and "screw_fits" in g.fill, g
+
+
+def test_a_tap_through_its_part_is_capped_by_its_thickness():
+    [r], _ = _joint(block={"depth": None})
+    assert r.length == 16.0 and not r.note, r  # 6 + 10 within 6 + 20
+    # a through tap in an 8mm part: 6 + 10 would stand out; the longest within 6 + 8 that engages 5
+    class Thin(Block):
+        depth = None
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 8 * mm).at(0 * mm, 0 * mm, -8 * mm)
+            self.taps = Holes(hole.tapped(M5), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+    [r], _ = _joint(block=Thin)
+    assert r.length == 12.0 and r.note.startswith("short"), r
+
+
+def test_a_counterbored_heads_grip_starts_at_its_seat():
+    class Cb(Plate):
+        t = 12.0
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 12 * mm)
+            self.holes = Holes(hole.clearance(M5, seat="counterbore"), at=[xyz(x=0 * mm, y=0 * mm)]
+                               ).through(self.body.top)
+    [r], _ = _joint(plate=Cb, block={"depth": 16.0})
+    flat, _ = _joint(plate={"t": r.grip}, block={"depth": 16.0})
+    assert r.grip < 12.0 and r.length == flat[0].length, (r, flat)
+
+
+def test_a_countersunk_hole_names_its_flat_head_iso_10642():
+    from aicad import M5_FLAT
+
+    class Cs(Plate):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 6 * mm)
+            self.holes = Holes(hole.clearance(M5_FLAT, seat="countersink"), at=[xyz(x=0 * mm, y=0 * mm)]
+                               ).through(self.body.top)
+    rows, _ = _joint(plate=Cs, block={"depth": 16.0})
+    [r] = rows
+    assert (r.screw.name, r.head) == ("M5_FLAT", "flat") and r.grip < 6.0, r
+    [f, _] = fasteners(rows, [], [])
+    assert f.designation == f"ISO 10642 M5x{r.length:g}", f
+
+
+def test_a_declared_screw_fits_wins_and_says_where_it_differs():
+    rows, _ = _joint(declare=lambda a: screw_fits(M5, 20 * mm, through=a.plate.holes, into=a.block.taps))
+    [r] = rows
+    assert (r.length, r.source) == (20.0, "screw_fits") and r.note == "declared 20, derived 16", r
+
+
+def test_holes_reach_names_empty_are_not_screws():
+    class Grid(Block):
+        def build(self):  # its taps named grid: a clamp grid
+            self.body = Box(40 * mm, 40 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+            self.grid = Holes(hole.tapped(M5), 12 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    rows, _ = _joint(block=Grid, declare=lambda a: reach(a.plate.holes, empty=[a.block.grid]))
+    assert rows == [], rows
+
+
+def test_one_row_per_joint_and_size_and_fasteners_merge_across_joints():
+    rows, _ = _joint()
+    [f, washers] = fasteners(rows + rows, [], [])
+    assert (washers.designation, washers.qty, washers.note) == ("washers", 0, "none in the model"), washers
+    assert (f.designation, f.qty, f.source) == ("ISO 4762 M5x16", 2, "derived: grip 6 + engagement 10 (rule C)"), f
+    assert f.joints == ["plate–block x 2"], f.joints
+
+
+# --- clips and the screws parts bring ---------------------------------------------------------------------------
+
+class Clipped(Assembly):
+    """One screwed HT_MB4A on a 6061 plate (as W2's `tests/mech/test_w2_bundle.py`), its tap blind in the plate."""
+
+    def build(self):
+        self.base = Block()
+        self.a = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+
+
+def test_a_clip_mount_records_its_tap_as_a_hole():
+    from aicad.parts.clips import MountCut, MountHole
+
+    result = build(Clipped(), checks=False)
+    [cut] = [f for f in result.built.part._features if isinstance(f, MountCut)]  # the clip's assembly registers it
+    h = cut.hole
+    assert isinstance(h, MountHole) and h.screw.name == "M3" and h.host == "clipped.base", h
+    assert h.point[:2] == pytest.approx((10.0, 10.0)) and h.axis == pytest.approx((0, 0, -1)) and h.drill == 2.5, h
+
+
+def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():
+    from aicad.parts.clip_data import clip
+    from aicad.parts.clip_rules import bought, mount_plan
+
+    spec = clip("HT_MB4A")
+    blind = mount_plan(spec, "screw", None, "cnc", 20.0)  # a screwed clip on a 20mm 6061 wall: a blind M3 tap
+    [(_, _, _, why)] = [b for b in bought(spec, blind) if b[0] == "screw"]
+    assert "length to suit" in why, why
+    [(_, item, _, why)] = [b for b in bought(spec.with_base(1.5 * mm), blind) if b[0] == "screw"]
+    # 1.5 + 6 (2·d) = 7.5 within 1.5 + the tap's 6: none; the longest within it engaging 3 is 6, short
+    assert item == "M3x6" and "rule C" in why and "short" in why, (item, why)
+
+
+def test_a_couplers_clamp_screws_and_a_foots_stud_come_with_them():
+    from aicad.parts import Coupler, Foot
+
+    class Two(Assembly):
+        def build(self):
+            self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")  # the router's
+            self.foot = Foot("NEWPORT_M_SA2_FT_70")  # the router's: an M6 stud
+
+    result = build(Two(), checks=False)
+    got = {(path, s.designation.split(" x")[0], s.qty) for path, s in supplied_rows(result.built)}
+    assert {p for p, _, _ in got} == {"two.coupler", "two.foot"}, got
+    [(_, coupler, n)] = [g for g in got if g[0] == "two.coupler"]
+    assert n == 2 and coupler.startswith("ISO 4762 M3"), got  # its two clamp screws
+    [(_, stud, n)] = [g for g in got if g[0] == "two.foot"]
+    assert n == 1 and "M6" in stud, got

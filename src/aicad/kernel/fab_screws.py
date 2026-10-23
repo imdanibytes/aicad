@@ -1,0 +1,404 @@
+"""The fab pack's fasteners (F1 spec §1.1, §1.3; the feasibility study §4, its `screws.py` ported): every screw in the
+model with a length, a count and a source, read from the connection graph and never from a message.
+
+- `screw_rows`: the graph's screws (`kernel.connections.Graph` over the flat view), less those whose holes a
+  `reach(empty=)` names (a clamp grid), each one's grip read from the build (its clearance hole's mouth to where it
+  enters the hole it is driven into, less its head's `bearing_depth`) and its length by rule C
+  (`hole.checks.derived_length`), a `screw_fits` that covers it winning; one `ScrewRow` per joint and size.
+- `clip_screws`: each screwed clip's screw from its mount's plan (`clip_rules.bought`), beside its `MountHole`. Clip
+  screws stay out of the graph (the plan's Decision 6).
+- `supplied_rows`: what a bought part comes with (`_BoughtIn.supplied()`: a coupler's clamp screws, a foot's stud).
+- `fasteners`: the rows merged by (standard, size, length, head), with the nuts and inserts they go into and a zero
+  washers row."""
+from dataclasses import dataclass, field
+
+from aicad.fab.gaps import Gap
+
+RULE_C = "rule C"  # the words a derived length's source names (spec §1.3)
+STANDARDS = {"socket": "ISO 4762", "flat": "ISO 10642"}  # a screw's standard by its catalogue head
+NUT = "ISO 4032"
+WASHERS = "washers"
+
+
+@dataclass(frozen=True)
+class ScrewRow:
+    """The screws of one joint and size: `screw` (a catalogue `Bolt`), `length` (mm, None: no stock length fits, a
+    gap; or a clip's "length to suit"), `head` ("socket", "flat"), `path_a` the part its head bears on and `path_b` the
+    one it is driven into, `count`, `grip` and `engaged` (mm, the first screw's), `source` ("derived", "screw_fits",
+    "clip"), `note` (a short screw's, a declared length that differs, a clip's words), `goes_into` the nuts and inserts
+    it takes ((kind, designation, per screw), ...), `hole` a clip screw's `MountHole`."""
+
+    screw: object
+    length: float | None
+    head: str
+    path_a: str
+    path_b: str
+    count: int
+    grip: float | None
+    engaged: float | None
+    source: str
+    note: str = ""
+    goes_into: tuple = ()
+    hole: object = field(default=None, compare=False)
+
+
+@dataclass
+class Fastener:
+    """One BOM fastener row (spec §1.1): `designation` ("ISO 4762 M5x16"), `standard`, `size` ("M5"), `length` (mm or
+    None), `head`, `qty`, `joints` (["x.left–x.bed x 4", ...]), `source` (`derived: grip 6 + engagement 10 (rule C)`,
+    `screw_fits`, `comes with <path>`), `note`, `comes_with` the part's path it comes with (None: bought)."""
+
+    designation: str
+    standard: str
+    size: str
+    length: float | None
+    head: str | None
+    qty: int
+    joints: list = field(default_factory=list)
+    source: str = ""
+    note: str = ""
+    comes_with: str | None = None
+
+
+def _mm(x: float) -> str:
+    return f"{round(x, 2) + 0.0:g}"
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _walk(node):
+    yield node
+    for child in node.children.values():
+        yield from _walk(child)
+
+
+def _quiet(err):
+    return str(err), None
+
+
+def mouth_of(unit, s):
+    """Where screw `s`'s head bears: its clearance hole's mouth on `unit` (world), the hole on its axis."""
+    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+
+    for a in hole_axes(unit, s.through):
+        mouth, into, _ = _world(unit, a)
+        if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+            return mouth
+    return None
+
+
+def _target(b, s, profile) -> tuple:
+    """`(target, least, cap, kind)` for screw `s` driven into a tapped, insert or pilot hole of `b` (rule C, spec
+    §1.3): `least` its `min_engagement`; `target` 2·d into a tap in aluminium (`ENGAGE_ALU`), else `least`; `cap` the
+    hole's thread length or depth, else for a tap through its part the part's thickness along it (None: no limit)."""
+    from aicad.hole.checks import min_engagement
+    from aicad.kernel.hole_checks import through_depth_of
+    from aicad.parts.clip_rules import ENGAGE_ALU
+    from aicad.process import material_of
+
+    into = s.into
+    kind = into.spec.purpose
+    least = min_engagement(into.spec)[0].value
+    target = least
+    if kind == "tapped" and str(material_of(b.part, profile).value or "").startswith("aluminium"):
+        target = max(least, ENGAGE_ALU.value * s.screw.d.value)
+    tl = getattr(into.spec, "thread_length", None)
+    cap = tl.value if tl is not None else into.depth
+    if cap is None and kind == "tapped":
+        cap = through_depth_of(b, into, profile)
+    return target, least, cap, kind
+
+
+@dataclass(frozen=True)
+class _Derived:
+    length: float | None
+    grip: float | None
+    engaged: float | None
+    note: str = ""
+    gap: str = ""  # what is missing, where no length is found
+    goes_into: tuple = ()
+
+
+def _derive(root, s, profile) -> _Derived:
+    """Screw `s`'s length by rule C (tapped, insert, pilot), or by its nut (a nut trap: one pitch past the nut's far
+    face, short of a blind trap's end; a clearance with a nut beyond: through b, the nut and one pitch), as the study's
+    prototype measured them."""
+    from aicad.hole.checks import bearing_depth, derived_length, fitting_length, nut_geometry, size_name
+    from aicad.kernel.hole_checks import through_depth_of
+    from aicad.kernel.units import _below
+
+    a, b = _below(root, s.through.owner), _below(root, s.into.owner)
+    mouth = mouth_of(a, s) if a is not None else None
+    size = size_name(s.screw)
+    if mouth is None or b is None:
+        return _Derived(None, None, None, gap=f"{size}: its clearance hole's axis is not found on its part")
+    along = _dot(tuple(p - m for p, m in zip(s.point, mouth)), s.axis)
+    bear = bearing_depth(s.through.spec, s.screw)
+    into = s.into
+    kind = into.spec.purpose if into.spec is not None else "plain"
+    nut = ((("nut", f"{NUT} {size} nut", 1),) if kind in ("nut_trap", "clearance") else
+           (("insert", f"{into.spec.item.name} heat-set insert", 1),) if kind == "insert" else ())
+    if kind in ("tapped", "insert", "pilot"):
+        target, least, cap, kind = _target(b, s, profile)
+        grip = along - bear
+        n, short = derived_length(s.screw, grip, target, least, cap)
+        if n is None:
+            hole = {"tapped": "tap", "insert": "insert", "pilot": "pilot hole"}[kind]
+            where = (f"a {_mm(cap)}mm blind {hole}" if cap is not None and into.depth is not None else
+                     f"a {hole} through its {_mm(cap)}mm part" if cap is not None else f"a {hole}")
+            shortest = fitting_length(s.screw, grip, least, None)
+            tail = "" if shortest is None or cap is None else \
+                f": shortest {shortest:g} (bottoms by {_mm(shortest - grip - cap)})"
+            return _Derived(None, grip, None, gap=f"no stock length fits {size} into {where} past a {_mm(grip)}mm "
+                                                  f"grip{tail}", goes_into=nut)
+        note = (f"short: engages {_mm(n - grip)}mm of the {_mm(target)}mm target, the longest within "
+                f"{'its part' if cap is None else f'{_mm(cap)}mm'} ({RULE_C})" if short else "")
+        return _Derived(n, grip, n - grip, note, goes_into=nut)
+    if kind == "nut_trap":
+        inset, depth, nut_h, pitch = nut_geometry(into.spec)
+        n0 = along + inset
+        grip = n0 + nut_h - bear
+        room = (along + into.depth - n0 - nut_h) if into.depth is not None else None
+        n = fitting_length(s.screw, grip, pitch, room)
+        if n is None:
+            return _Derived(None, grip, None, gap=f"no stock length reaches a pitch past {size}'s nut in its trap past "
+                                                  f"a {_mm(grip)}mm grip", goes_into=nut)
+        return _Derived(n, grip, n - grip, goes_into=nut)
+    if kind == "clearance":  # a nut beyond b
+        t = through_depth_of(b, into, profile)
+        nut_h = getattr(s.screw, "nut_h", None)
+        pitch = s.screw.pitch.value if getattr(s.screw, "pitch", None) is not None else 0.0
+        if t is None or nut_h is None:
+            return _Derived(None, None, None, gap=f"{size} with a nut beyond: its part's thickness or its nut is "
+                                                  f"unread", goes_into=nut)
+        grip = along + t - bear
+        n = fitting_length(s.screw, grip, nut_h.value + pitch, None)
+        if n is None:
+            return _Derived(None, grip, None, gap=f"no stock length takes {size}'s nut past a {_mm(grip)}mm grip",
+                            goes_into=nut)
+        return _Derived(n, grip, n - grip, goes_into=nut)
+    return _Derived(None, None, None, gap=f"{size} into a {kind} hole: no rule gives its length")
+
+
+def declarations(root) -> tuple[list, list]:
+    """`(screw_fits, empties)`: every node's `ScrewFits` and its `Reach` declarations with `empty=` (no check runs:
+    `kernel.measure._declare`), each with its node."""
+    from aicad.checks import Reach, ScrewFits
+    from aicad.kernel.measure import _declare
+
+    fits, empties = [], []
+    for node in _walk(root):
+        if not node.children:
+            continue
+        found, _ = _declare(node, _quiet)
+        fits.extend((node, d) for d in found if isinstance(d, ScrewFits))
+        empties.extend(d for d in found if isinstance(d, Reach) and d.empty)
+    return fits, empties
+
+
+def declared_for(decls, s):
+    """The `screw_fits` that covers screw `s` (its through= is s's clearance hole, its into= holds s's), or None."""
+    from aicad.kernel.hole_checks import _group
+
+    for _, d in decls:
+        if d.through is s.through and any(h is s.into for h in _group(d.into)):
+            return d
+    return None
+
+
+def _screw_of(s):
+    """Screw `s`'s catalogue `Bolt` as its head's hole names it (a countersunk `hole.clearance(M5_FLAT, ...)`: the
+    flat head, ISO 10642), else the graph's (the hole it is driven into names its thread only)."""
+    item = getattr(getattr(s.through, "spec", None), "item", None)
+    if getattr(item, "kind", None) == "bolt" and abs(item.d.value - s.screw.d.value) < 1e-9:
+        return item
+    return s.screw
+
+
+def _short(root, path: str) -> str:
+    r = root.part.path
+    return path[len(r) + 1:] if path.startswith(r + ".") else path
+
+
+def screw_rows(root, profile) -> tuple[list[ScrewRow], list[Gap]]:
+    """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint and size in
+    graph order, and a `Gap` for each joint whose screws no stock length fits."""
+    from aicad.kernel.connections import Graph
+    from aicad.kernel.states import _empty
+    from aicad.kernel.units import view
+
+    fits, empties = declarations(root)
+    rows: dict = {}
+    gaps: dict = {}
+    for s in Graph(view(root)).all_screws:
+        if any(_empty(s, d) for d in empties):
+            continue
+        got = _derive(root, s, profile)
+        d = declared_for(fits, s)
+        length, source, note = got.length, "derived", got.note
+        if d is not None:
+            declared = d.length.value
+            if got.length is not None and abs(declared - got.length) > 1e-9:
+                note = f"declared {declared:g}, derived {got.length:g}"
+            elif got.length is None:
+                note = f"declared {declared:g}, derived none"
+            else:
+                note = ""
+            length, source = declared, "screw_fits"
+        a, b = s.through.owner.path, s.into.owner.path
+        bolt = _screw_of(s)
+        key = (a, b, bolt.name, length, bolt.head)
+        row = rows.get(key)
+        if row is None:
+            rows[key] = ScrewRow(bolt, length, bolt.head, a, b, 1, got.grip, None if length is None or
+                                 got.grip is None else length - got.grip, source, note, got.goes_into)
+        else:
+            rows[key] = ScrewRow(row.screw, row.length, row.head, a, b, row.count + 1, row.grip, row.engaged,
+                                 row.source, row.note, row.goes_into)
+        if length is None:
+            where = f"{_short(root, a)}–{_short(root, b)}"
+            gaps.setdefault((where, got.gap), Gap(
+                where, got.gap, f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, "
+                                f"through=..., into=...) for a length you choose"))
+    return list(rows.values()), list(gaps.values())
+
+
+def _clips(root):
+    """`(clip, its assembly's Built)` for every clip in the tree, in tree order."""
+    from aicad.parts.clips import is_clip
+
+    for node in _walk(root):
+        for child in node.children.values():
+            if is_clip(child.part):
+                yield child.part, node
+
+
+def clip_screws(root) -> list[ScrewRow]:
+    """Each screwed clip's screw (`clip_rules.bought` on its mount's plan, `kernel.clips.plan_of_mount`), beside its
+    `MountHole`, with the nut, insert or T-nut it goes into: "length to suit" (length None) where the clip's base is
+    unpublished (`ClipSpec(base=)` fills it by rule C)."""
+    from aicad import catalog
+    from aicad.kernel.clips import mount_hole, plan_of_mount
+    from aicad.parts.clip_rules import bought
+    from aicad.parts.clips import MountCut
+
+    out = []
+    for clip, node in _clips(root):
+        plan = plan_of_mount(node, clip)
+        if plan.refused:
+            continue
+        items = bought(clip.spec, plan)
+        others = tuple((kind, item, n) for kind, item, n, _ in items if kind != "screw")
+        cut = next((f for f in node.part._features if isinstance(f, MountCut) and f.tools[0] is clip), None)
+        hole = cut.hole if cut is not None and cut.hole is not None else mount_hole(node, clip)
+        for kind, item, n, why in items:
+            if kind != "screw":
+                continue
+            name, _, rest = item.partition("x")
+            bolt = getattr(catalog, plan.screw)
+            length = float(rest) if rest and rest.replace(".", "", 1).isdigit() else None
+            base = clip.spec.base.value if clip.spec.base is not None else None
+            out.append(ScrewRow(bolt, length, bolt.head, clip.path, clip.host.path, n, base,
+                                None if length is None or base is None else length - base,
+                                "derived" if length is not None and base is not None else "clip", why, others, hole))
+    return out
+
+
+def supplied_rows(root) -> list:
+    """`(path, Supplied)` for what each bought part below `root` comes with (`_BoughtIn.supplied()`), in tree order."""
+    out = []
+    for node in _walk(root):
+        spec = getattr(node.part, "spec", None)
+        supplied = getattr(spec, "supplied", None)
+        if node.children or not callable(supplied):
+            continue
+        out.extend((node.part.path, s) for s in supplied())
+    return out
+
+
+def _size_key(size: str) -> tuple:
+    try:
+        return (0, float(size.lstrip("M").replace("_", ".")))
+    except ValueError:
+        return (1, size)
+
+
+def fasteners(rows, clips, supplied) -> list[Fastener]:
+    """The BOM's fastener rows (spec §1.1): `rows` (`screw_rows`) and `clips` (`clip_screws`) merged by (standard,
+    size, length, head), each with its joints and source; the nuts, inserts and T-nuts they go into; the `supplied`
+    rows (`supplied_rows`) as "comes with" rows apart; and a zero washers row (none in the model). Sorted by kind,
+    standard, size, length and head."""
+    from aicad.hole.checks import size_name
+
+    paths = [p for r in [*rows, *clips] for p in (r.path_a, r.path_b)] + [p for p, _ in supplied]
+    roots = {p.split(".")[0] for p in paths}
+    root_path = roots.pop() if len(roots) == 1 else ""
+
+    def short(path):  # a joint is named from the root: "x.left–x.bed"
+        return path[len(root_path) + 1:] if root_path and path.startswith(root_path + ".") else path
+
+    merged: dict = {}
+    sources: dict = {}
+    joints: dict = {}
+    for r in [*rows, *clips]:
+        size = size_name(r.screw)
+        standard = STANDARDS.get(r.head, r.head)
+        key = ("screw", standard, size, r.length, r.head)
+        if key not in merged:
+            designation = (f"{standard} {size}x{r.length:g}" if r.length is not None else
+                           f"{standard} {size}, length to suit" if r.source == "clip" else
+                           f"{standard} {size}, no stock length (GAP)")
+            merged[key] = Fastener(designation, standard, size, r.length, r.head, 0,
+                                   note="GAP: " + r.note if r.length is None and r.note else "")
+        merged[key].qty += r.count
+        j = joints.setdefault(key, {})
+        name = f"{short(r.path_a)}–{short(r.path_b)}"
+        j[name] = j.get(name, 0) + r.count
+        sources.setdefault(key, []).append(r)
+        for kind, item, n in r.goes_into:
+            k = (kind, "", item, None, None)
+            if k not in merged:
+                merged[k] = Fastener(item, NUT if kind == "nut" else "", size, None, None, 0)
+            merged[k].qty += n * r.count
+            jj = joints.setdefault(k, {})
+            jj[name] = jj.get(name, 0) + n * r.count
+            sources.setdefault(k, [])
+    for key, f in merged.items():
+        f.joints = [f"{n} x {c}" for n, c in joints.get(key, {}).items()]
+        f.source = _source_of(sources.get(key, []), key[0])
+        notes = sorted({r.note for r in sources.get(key, []) if r.note and r.source != "clip"})
+        if notes and not f.note:
+            f.note = "; ".join(notes)
+    order = {"screw": 0, "nut": 1, "insert": 2, "t-nut": 3}
+    out = [f for _, f in sorted(merged.items(), key=lambda kv: (
+        order.get(kv[0][0], 9), kv[1].standard, _size_key(kv[1].size), kv[1].length is None, kv[1].length or 0.0,
+        kv[1].head or "", kv[1].designation))]
+    for path, s in supplied:
+        out.append(Fastener(s.designation, s.designation.split(" M")[0] if s.designation.startswith("ISO") else "",
+                            "", None, None, s.qty, [short(path)], f"comes with {short(path)}", s.why, path))
+    out.append(Fastener(WASHERS, "", "", None, None, 0, [], "model", "none in the model"))
+    return out
+
+
+def _source_of(rows, kind: str) -> str:
+    """A fastener row's source (spec §1.1): `screw_fits`, `derived: grip G + engagement E (rule C)` (a range where its
+    joints' differ), a clip's mount; a nut's or an insert's: the screws it takes."""
+    if kind != "screw":
+        return "the holes that take it"
+    parts = []
+    declared = [r for r in rows if r.source == "screw_fits"]
+    derived = [r for r in rows if r.source == "derived" and r.grip is not None and r.engaged is not None]
+    clipped = [r for r in rows if r.source == "clip"]
+    if declared:
+        parts.append("screw_fits")
+    if derived:
+        def span(values):
+            lo, hi = min(values), max(values)
+            return _mm(lo) if hi - lo < 1e-6 else f"{_mm(lo)} to {_mm(hi)}"
+        parts.append(f"derived: grip {span([r.grip for r in derived])} + engagement "
+                     f"{span([r.engaged for r in derived])} ({RULE_C})")
+    if clipped:
+        parts.append("the clip's mount (length to suit: its base is unpublished)")
+    return "; ".join(parts) or "derived"

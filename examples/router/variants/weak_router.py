@@ -14,11 +14,12 @@ even at its stiff end along every axis: X 223µm (its first mode at most 12Hz), 
 placeholder: a second bracket, a joining plate, or a brace), then their T-nut joints and the beam's torsion (It
 the warping solve on Misumi's traced outline, banded to a typical 0.1·I: its closed joint cells untested) and X's
 single rail's roll; the feet's joints first along X (R3: the base a plate superelement, its stiff end where it is
-screwed, no longer R2's x0.284 plate band). At the soft end, both pivots free, the beam rolls on them: Y's
-and Z's soft ends are a mechanism. The design moves replace rotations with axial paths: `TwoZRails` (Z back on two
-rails) lowers the band a little (X 209µm, Y 861µm); the strong router's closed U beam on two rails between plate
-uprights screwed face to face (`parts/router.py`) is the move that counts (Y 28.6 to 89.1µm, a pass). First built in the feasibility study (its 192 lines, 90 of them copies
-of `Stage` and `Router`, here the `OneRail` mixin and `WeakRouter.build`).
+screwed, no longer R2's x0.284 plate band). At the soft end, both pivots free, the beam rolls on them: Y's and Z's
+soft ends are a mechanism. The design moves replace rotations with axial paths: `TwoZRails` (Z back on two rails)
+lowers the band a little (X 209µm, Y 861µm); the strong router's closed U beam on two rails between plate uprights
+screwed face to face (`parts/router.py`) is the move that counts (Y 28.6 to 89.1µm, a pass). First built in the
+feasibility study (its 192 lines, 90 of them copies of `Stage` and `Router`, here the `OneRail` mixin and
+`WeakRouter.build`).
 
 The beam sits over the screw, so X's drive keeps lib/stage.py's geometry (the screw 17mm behind the rails' plane, the
 BK10 and BF10 39mm behind it, the nut's boss under the plate): the beam's section is centred 56mm over the screw (its

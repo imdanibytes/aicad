@@ -50,8 +50,9 @@ from aicad.structure.sections import _basis
 
 CHORD = 0.01  # mm: an arc's pieces stand at most this far off it (sagitta; the plan's figure, the study used 0.005)
 CURVE_PIECES = 64  # pieces a curved edge other than an arc takes (an ellipse's, a spline's: the study's)
-MESH = 200  # the largest triangle is the section's area over this (spec §2 allows A/200: within 0.32% of A/400 on
-# the router's sections, Task 5's review, and 18s faster cold)
+MESH = 200  # the largest triangle is the section's area over this: A/200 agrees with A/400 to 0.32% and errs stiff by
+# at most that (Task 5's review, the router's 111 solved sections, 18s faster cold); the controller's call, recorded
+# in the R3 Outcome (the spec's §2 says A/400)
 PRECISION = 1e-3  # mm: the normalised polygon's grid (1µm; spec §2)
 AREA_MATCH = 2e-2  # x the face's area: how far the polygon's area may stray from OCCT's (aicad's choice: the chord
 # takes 0.84% of a Ø3 round's area, so a small D-shaped pin's outline stays in; a broken conversion is far past it)

@@ -116,8 +116,8 @@ TORSION_SOLVED = Source("a warping solve on Misumi's traced outline (R3)", "sect
                         "Venant and the warping function) on the single-module profile's traced outline", "typical",
                         url="tools/solve_extrusions.py",
                         note=f"derived: {SOLVED_WITH}; Misumi publishes no It; banded ±7% in tip_ok, the error of "
-                             f"item's two profiles traced and solved the same way against their published It (−5.3%, "
-                             f"−6.9%)")
+                             f"item's two profiles traced and solved the same way against their published It (the "
+                             f"kernel's −5.2%, −6.8%)")
 TORSION_SOLVED_CELLS = Source("a warping solve on Misumi's traced outline (R3), joint cells closed",
                               "sectionproperties' FE on the multi-module profile's traced outline, its joint voids "
                               "inferred from "
@@ -510,5 +510,5 @@ ITEMS = [*EXTRUSIONS.values(), *TNUTS.values(), *BRACKETS.values(), *CHAINS.valu
 globals().update(IGUS_08_CHAINS)  # IGUS_08_20_R38 ... importable by name
 __all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15", "ChainSpec", "EXTRUSIONS",
            "ExtrusionSpec", "IGUS_08_CHAINS", "OUTLINES", "Outline", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040",
-           "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6", *BRACKETS,
-           *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]
+           "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6",
+           *BRACKETS, *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]

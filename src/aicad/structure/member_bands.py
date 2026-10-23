@@ -13,9 +13,10 @@
   0.1·I is a band of 0.10–0.15·I (item's 20 x 20 0.097, item's and Bosch's 40 x 40s 0.13–0.15): its soft end does
   not bracket item's 20 x 20 (3% under it). R3 (spec §2): Misumi's six profiles carry the warping solve on their
   traced outlines (`aicad.parts.frame_data.SOLVED`). A single-module profile's (2020, 3030) is banded by the fixture's
-  error, ±`IT_FIXTURE` (item's 20 x 20 and 40 x 40 solved −5.3% and −6.9% under their published It); a multi-module
-  profile's (2040, 2080, 4040, 3060) runs from the solve at its stiff end to the typical 0.10·I at its soft end: its
-  closed joint cells, which set its J (0.43 to 0.88·I), no fixture tests.
+  error, ±`IT_FIXTURE` (item's 20 x 20 and 40 x 40 solved −5.2% and −6.8% under their published It: the kernel's,
+  tests/kernel/test_r3_sections.py); a multi-module profile's (2040, 2080, 4040, 3060) runs from the solve at its
+  stiff end to the typical 0.10·I at its soft end: its closed joint cells, which set its J (0.43 to 0.88·I), no
+  fixture tests.
 - **Warping** (R3 spec §2, the feasibility study's A4). An open thin-walled member (`thin_walled`: C_w/(J·d²) at least
   `OPEN_RATIO`) whose ends are both joined to the loop by spread patterns takes Vlasov's factor on its torsion at its
   stiff end (`vlasov`: its twist with both ends' warping held over St Venant's, the torque entering at mid-span or at
@@ -54,8 +55,9 @@ TYPICAL_IT = Source("item and Bosch Rexroth profile data (R1 research)", "It/I: 
                     "Bosch's 40 x 40s 0.13 to 0.15", "typical",
                     note="Misumi publishes no It; the band's 0.10 soft end is 3% over item's 20 x 20 (T5 m6)")
 IT_FIXTURES = Source("R3 research: item's profiles traced and solved against their published It",
-                     "item Profile 5 20x20 (0.0.611.45, It 0.07cm⁴): the solve 5.3% under; item Profile 8 40x40 "
-                     "(0.0.026.03, It 1.88cm⁴): 6.9% under", "typical",
+                     "item Profile 5 20x20 (0.0.611.45, It 0.07cm⁴): the kernel's solve 5.2% under (the research's "
+                     "5.3%); item Profile 8 40x40 (0.0.026.03, It 1.88cm⁴): 6.8% under (the research's 6.9%)",
+                     "typical",
                      url="docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.md",
                      note="derived: the 20x20's outline a third-party item-compatible model checked against item's "
                           "groove table, the 40x40's a family fit to its area; neither has a closed joint cell "
@@ -78,7 +80,7 @@ STRIP_POINT = 1 / 48  # under a central point load: PL³/48EI
 BEAM_ASPECT = 3.0  # a plate this many times longer than wide is a beam (Batista's strip)
 OUT_OF_PLANE_SOFT = 3.0  # point ties out of plane (BASE_FE)
 IT_BAND = (0.10, 0.15)  # x I, a typical It's band (TYPICAL_IT)
-IT_FIXTURE = 0.07  # ± a single-module traced solve's It (IT_FIXTURES: −5.3% and −6.9%)
+IT_FIXTURE = 0.07  # ± a single-module traced solve's It (IT_FIXTURES: the kernel's −5.2% and −6.8%)
 # R3: an open thin-walled section's C_w/(J·d²) (d its largest extent) is at least this. The study's table (A2, A4)
 # splits there: solids 0.001 to 0.019 (a 40 x 10 rectangle 0.019), a closed tube 2e-4, a tee 0.047 and an angle 0.078
 # (thin-wall theory's C_w ≈ 0: the solve's is their thickness's) under it; the drawn 40 x 40 T-slot 0.14, the X bed
@@ -164,9 +166,11 @@ def torsion(j: float, i_min: float, typical: bool = False, solved: str = "") -> 
     solve on its traced outline) ±`IT_FIXTURE`, "cells" (a multi-module one's, its joint cells closed) from the solve
     at the stiff end to 0.10·I at the soft end."""
     if solved == "single" and j > 0:
-        return MemberBand(torsion=(1 / (1 + IT_FIXTURE), 1 / (1 - IT_FIXTURE)), kind="derived",
+        # the fixture's error is solve/published − 1 (item's 40x40 0.932): the compliance factor on the solved J
+        # runs 1 ∓ IT_FIXTURE, its stiff end the published It at 0.93 of the solve's compliance
+        return MemberBand(torsion=(1 - IT_FIXTURE, 1 + IT_FIXTURE), kind="derived",
                           model=f"It by the warping solve on Misumi's traced outline (derived), ±{IT_FIXTURE:.0%} "
-                                f"(item's two profiles solved 5.3% and 6.9% under their published It)",
+                                f"(item's two profiles solved 5.2% and 6.8% under their published It)",
                           short=f"It solved ±{IT_FIXTURE:.0%}")
     if solved == "cells" and j > 0 and i_min > 0:
         soft = max(1.0, j / (IT_BAND[0] * i_min))

@@ -52,11 +52,12 @@ def test_a_profile_of_your_own_has_no_outline_and_no_warping_constant():
 
 
 def test_a_single_module_profiles_band_is_the_fixtures_error():
-    """item's 20x20 and 40x40 solved 5.3% and 6.9% under their published It: ±7% on the J carried."""
+    """item's 20x20 and 40x40 solved 5.2% and 6.8% under their published It (the kernel's): ±7% on the J carried's
+    compliance, the error being solve/published − 1 (the 40x40's 0.932 inside the stiff end's 0.93)."""
     spec = fd.HFS5_2020
     band = mb.torsion(spec.j.value, spec.iy.value, solved="single")
-    assert band.torsion == pytest.approx((1 / 1.07, 1 / 0.93)) and band.kind == "derived"
-    assert "±7%" in band.model and "5.3% and 6.9%" in band.model and band.short == "It solved ±7%"
+    assert band.torsion == pytest.approx((0.93, 1.07)) and band.kind == "derived"
+    assert "±7%" in band.model and "5.2% and 6.8%" in band.model and band.short == "It solved ±7%"
 
 
 def test_a_multi_module_profiles_band_runs_from_its_solve_to_a_tenth_of_i():
@@ -85,7 +86,7 @@ def test_the_warping_bands_ends():
     assert "at the stiff end (Vlasov's, both ends' warping held by their spread joints, the torque entering at " \
            "mid-span" in band.model and "St Venant's alone at the soft end" in band.model, band.model
     both = mb.with_warping(mb.torsion(fd.HFS5_2020.j.value, 7420.0, solved="single"), band)
-    assert both.torsion == pytest.approx((band.torsion[0] / 1.07, 1 / 0.93))  # the stiff ends multiply
+    assert both.torsion == pytest.approx((band.torsion[0] * 0.93, 1.07))  # the stiff ends multiply
     assert both.short == f"It solved ±7%, {band.short}" and mb.with_warping(None, band) is band
 
 

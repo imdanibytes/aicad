@@ -7,20 +7,21 @@ the data drift more than 0.5% from a fresh solve):
 
     uv run python tools/solve_extrusions.py
 
-It prints the block to paste into frame_data.py: per profile its J (mm⁴), C_w (mm⁶), shear centre's offset from the
-centroid (mm, its own axes) and the mesh's element count, with its polygon's area against the trace's."""
+It prints exactly the block to paste into frame_data.py (`SOLVED_WITH` and `SOLVED`): per profile its J (mm⁴), C_w
+(mm⁶) and the mesh's element count. It refuses a profile whose shear centre is off its centroid by 5µm or more (the
+catalogue takes each at its centroid: all six are symmetric about both axes)."""
 from aicad.kernel import warping
 from aicad.parts.frame_data import OUTLINES
 
 
 def main() -> None:
     print(f'SOLVED_WITH = "{warping.version().rsplit("|mesh", 1)[0]}|mesh A/{warping.CATALOGUE_MESH}"')
-    print("SOLVED = {  # name: (J mm⁴, C_w mm⁶, shear centre off the centroid (x, y) mm, elements)")
+    print("SOLVED = {  # name: (J, C_w, elements)")
     for name, o in OUTLINES.items():
         s = warping.solve_outline(o.outer, o.holes)
-        sc = tuple(0.0 if abs(v) < 5e-4 else round(v, 3) for v in s.shear_centre)
-        area = warping.outline_polygon(o.outer, o.holes).area
-        print(f'    "{name}": ({s.j:.5g}, {s.cw:.5g}, {sc}, {s.mesh}),  # polygon A {area:.1f} (trace {o.area})')
+        if max(abs(v) for v in s.shear_centre) >= 5e-3:
+            raise SystemExit(f"{name}: its shear centre is {s.shear_centre}mm off its centroid: not symmetric")
+        print(f'    "{name}": ({s.j:.5g}, {s.cw:.5g}, {s.mesh}),')
     print("}")
 
 

@@ -791,7 +791,7 @@ def _shape(node, decl, profile) -> Loop:
             first = len(frame.beams)
             members[u] = build_member(frame, b, e_u, attach[u],
                                       walls_t=walls_t, phi=phi, axis=axis_u, g=getattr(data, "g", None) and data.g.value)
-            band, beam = _member_band(members[u], b, joints_of.get(u, ()), attach[u])
+            band, beam = _member_band(members[u], b, joints_of.get(u, ()), sources[u])
             cls = "member" if band is None else ("torsion" if band.torsion != (1.0, 1.0) else "plate")
             terms[u] = Term(u, "derived" if band is None else band.kind,
                             f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else "")
@@ -1136,11 +1136,17 @@ def _bounded(j, members: dict, frame) -> object:
 def _warping(m, j: float, cw: float, depth: float, joints, attach):
     """R3 (spec §2): a member's warping band (`member_bands.warping_band`), or None: where it is open and thin-walled
     (`member_bands.thin_walled`) and both its ends are joined to the loop by a spread pattern (a screw group within its
-    section's depth of the end face: one further in leaves the end free to warp). The torque's entry (the spec's
-    "where the loop's torque enters") is the attach points between those end zones (a carriage's at each pose, a
-    drive's, a joint along it): mid-span where one lies in the middle half of the span, else at an end. A member held
-    at both ends twists most with the torque at mid-span, the pose that sets its worst reading; an end pose, which the
-    mid-span form overcredits, twists it less (a(L − a)/L)."""
+    section's depth of the end face: one further in leaves the end free to warp).
+
+    The torque's entry (the spec's "where the loop's torque enters", `attach` the member's `(point, Source)` pairs,
+    `kernel.plates.Source`): the attach points between those end zones where the tip's load comes into the member,
+    read from what attaches there: a carriage or its rail at each pose, a drive's support or nut, a sliding joint, the
+    tip, the load point; never a screw group to another part, which is where the load passes on (a member with no such
+    point reads its interior screw groups instead). Which of them carries the tip's moment at a pose is not read: that
+    is the solve's, and the band is fixed before it, per member, not per pose. Mid-span where one of them lies in the
+    middle half of the span, else at an end. For a member held at both ends the mid-span factor is the least credit a
+    single interior entry gets (the end form's kL/2 reads nearer 1), so at an off-centre pose it under-credits the
+    warping: the stiff end stays on the soft side of Vlasov's own reading there."""
     if not mb.thin_walled(j, cw, depth):
         return None
     lo, hi = m.start, m.start + m.length
@@ -1148,7 +1154,9 @@ def _warping(m, j: float, cw: float, depth: float, joints, attach):
     ends = [along(p) for p, pattern in joints if pattern == "spread"]
     if not (any(h <= lo + depth for h in ends) and any(h >= hi - depth for h in ends)):
         return None
-    inside = [along(p) for p in attach if lo + depth < along(p) < hi - depth]
+    pairs = [(p, getattr(s, "kind", "point")) for p, s in attach]
+    entries = [p for p, kind in pairs if kind != "joint"] or [p for p, _ in pairs]
+    inside = [along(p) for p in entries if lo + depth < along(p) < hi - depth]
     mid = any(lo + m.length / 4 <= h <= hi - m.length / 4 for h in inside)
     return mb.warping_band(j, cw, m.e, m.g, m.length, "mid-span" if mid else "end")
 
@@ -1179,7 +1187,8 @@ def _member_band(m, b, joints=(), attach=()) -> tuple:
     """`(band, why)`: a member's band, a plate's bending (`member_bands.plate`: any plate-like member, an upright on two
     feet as much as a table on four blocks: point supports, which the band covers), or a catalogue extrusion's
     torsion (R3: Misumi's solved It banded, `member_bands.torsion`), with R3's warping band on an open thin-walled
-    member joined at both ends (`_warping`: `joints` its screw groups' `(point, pattern)`, `attach` its attach points),
+    member joined at both ends (`_warping`: `joints` its screw groups' `(point, pattern)`, `attach` its attach points'
+    `(point, Source)`),
     else None; `why` a sliced member with no band reads as a beam, by its median slice (fix-D-rereview m1: the
     spindle's mount, its boss and cradle over half its length, read "derived" as if certain), and an open section's
     shear centre off its centroid (spec §2: named, not modelled), else ""."""

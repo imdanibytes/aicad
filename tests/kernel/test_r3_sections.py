@@ -31,7 +31,7 @@ ITEM = _item()
 @pytest.mark.parametrize("name", sorted(ITEM))
 def test_the_item_fixtures_solve_within_the_bands_seven_percent(name):
     """item's 20x20 (It 0.07cm⁴) and 40x40 (1.88cm⁴): the kernel's solve of their traced outlines at the catalogue's
-    mesh lands within ±7% (`member_bands.IT_FIXTURE`) of the published It, as the research's did (−5.3%, −6.9%)."""
+    mesh lands within ±7% (`member_bands.IT_FIXTURE`) of the published It (the kernel's −5.2% and −6.8%; the research's −5.3% and −6.9%)."""
     outer, holes, it, research = ITEM[name]
     s = warping.solve_outline(outer, holes)
     assert abs(s.j / it - 1) <= mb.IT_FIXTURE, (name, s.j, it)

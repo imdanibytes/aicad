@@ -237,3 +237,19 @@ def test_socket_refusals_name_their_field_review_m10():
 def test_the_derived_resistance_note_names_lapp_t11_review_m7():
     from aicad.parts import cable_rules
     assert "LAPP T11" in cable_rules.IEC_60228.title
+
+
+def test_a_lug_or_a_ferrule_goes_on_each_core():
+    """Fix batch 4 (fix 1's re-review I1): form decides per_core, so a ring lug counts one per core, and a housing
+    said to go on each core is refused, naming the fix."""
+    import pytest
+
+    from aicad.core.units import mm
+    from aicad.parts.cable_data import Terminal
+    from aicad.parts.data import PartError
+
+    assert Terminal("M4_RING", 8 * mm, form="ring").per_core is True
+    assert Terminal("MY_FERRULE", 10 * mm, form="ferrule").per_core is True
+    assert Terminal("MY_HOUSING", 10 * mm).per_core is False
+    with pytest.raises(PartError, match='form="ferrule" or form="ring"'):
+        Terminal("ODD", 10 * mm, form="housing", per_core=True)

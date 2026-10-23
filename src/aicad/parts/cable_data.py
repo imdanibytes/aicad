@@ -459,6 +459,14 @@ class Terminal(_BoughtIn):
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
                             source=source)
+        # fix batch 4 (fix 1's re-review I1): a ferrule or a lug goes on each core, a housing once per end; the count
+        # (cables_ok, the fab pack's to-buy rows) reads per_core, so the two never disagree
+        if self.form == "housing" and self.per_core:
+            raise PartError(f"Terminal {self.name}: a housing goes once on each cable end, so per_core=True contradicts "
+                            f"form=\"housing\": give form=\"ferrule\" or form=\"ring\" for one on each core, or drop "
+                            f"per_core", source=source)
+        if self.form in ("ferrule", "ring"):
+            object.__setattr__(self, "per_core", True)
 
     @property
     def part(self) -> str:

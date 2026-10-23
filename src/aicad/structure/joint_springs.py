@@ -191,18 +191,19 @@ def bounded(words: str, held: tuple, turn: tuple, member: str, loop: dict | None
                                                 f"bound)", (EC3_PINNED,) if freed else ())
 
 
-def series_of(size: float) -> int:
-    """A bracket's series from its leg (mm): the nearest of the table's 20, 30, 40 and 45."""
-    return min(BRACKET_ROWS, key=lambda s: abs(s - size))
+def series_of(size: float, series: int | None = None) -> int:
+    """A bracket's series from its leg (mm): the nearest of the table's 20, 30, 40 and 45. R3: a spec that states its
+    `series` (a long-leg bracket, a hobby 2028's 20 on its 28mm leg) is read by that, the nearest row to it."""
+    return min(BRACKET_ROWS, key=lambda s: abs(s - (size if series is None else series)))
 
 
-def bracket(size: float, count: int = 1, *, in_torsion: bool = False) -> Band:
+def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: int | None = None) -> Band:
     """A T-slot corner's rotational band (N·mm/rad) from `count` brackets of a `size` leg (mm, its series), in plane
     (dof 4: about the corner's axis), out of plane (dof 5) and in the member's torsion (dof 3): both the out-of-plane
     placeholder, 0.25x in plane, pinned to 1x (spec §2's row; the research: torsion at a bracket has no data, use the
     out-of-plane value). `in_torsion` names a single bracket in its member's torsion as a friction pivot about its
     leg's screw, no basis with no torque (its words only: its soft end is pinned there as every bracket's is)."""
-    series = series_of(size)
+    series = series_of(size, series)
     c, lo, hi, kind = BRACKET_ROWS[series]
     if count >= 2:
         c, lo, hi = c * TWO_BRACKETS[0], lo * TWO_BRACKETS[1], hi * TWO_BRACKETS[2]

@@ -455,9 +455,11 @@ BRACKET_2028_RATING = Source(MISUMI_BRACKETS.title, "HBLFSN5's 1176N (die-cast, 
 @dataclass(frozen=True, repr=False)
 class LongLegBracketSpec(BracketSpec):
     """A corner bracket whose legs are longer than its profile is wide (a hobby 2028 on a 20-series profile): its
-    holes at `hole_from` from the corner's outside face, its profile's slot centre, not at half its leg."""
+    holes at `hole_from` from the corner's outside face, its profile's slot centre, not at half its leg; its `series`
+    the profile's (20), whose bracket row tip_ok reads, not the row nearest its leg (30)."""
 
     hole_from: Quantity | None = None
+    series: int | None = None  # the profile series whose bracket row it reads (`joint_springs.series_of`), not its leg
 
     @property
     def part(self) -> str:
@@ -472,7 +474,7 @@ BRACKET_2028 = LongLegBracketSpec("BRACKET_2028", sourced(6 * mm, LISTINGS_2028)
                                   sourced(20 * mm, LISTINGS_2028), sourced(4 * mm, BRACKET_2028_TYPICAL),
                                   sourced(5.5 * mm, BRACKET_2028_TYPICAL), 1,
                                   sourced(Quantity(1176, "force"), BRACKET_2028_RATING),
-                                  hole_from=sourced(10 * mm, BRACKET_2028_TYPICAL))
+                                  hole_from=sourced(10 * mm, BRACKET_2028_TYPICAL), series=20)
 
 
 # --- drag chains ------------------------------------------------------------------------------------------------------

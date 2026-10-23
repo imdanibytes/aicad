@@ -109,3 +109,13 @@ def test_a_6mm_makita_seats_the_pin_at_its_stickout():
     assert result.ok, [d.message for d in result.diagnostics]
     tip = port_frame(result.built.children["cutter"], result.built.part.cutter.tip)
     assert tip.origin[2] == pytest.approx(-40 - 25, abs=1e-6)
+
+
+def test_the_2028_reads_the_20_series_row_not_the_row_nearest_its_leg():
+    """The coordinator's decision 2: a long-leg bracket states its series; series_of reads it, else its leg."""
+    from aicad.structure import joint_springs as js
+
+    b = fd.BRACKET_2028
+    assert b.series == 20 and js.series_of(b.leg.value) == 30 and js.series_of(b.leg.value, b.series) == 20
+    assert js.bracket(b.leg.value, 2, series=b.series).centre[4] == pytest.approx(js.bracket(20.0, 2).centre[4])
+    assert js.bracket(20.0).centre == js.bracket(20.0, series=None).centre  # unchanged without a series

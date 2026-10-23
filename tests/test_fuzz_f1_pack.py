@@ -1,9 +1,10 @@
 """F1 Task 10's properties (spec §6), pure: GAPS.md lists every gap and every allowed warning once, refuses a gap with
 no fill, and writes the same text for any order of its input."""
+import re
 from dataclasses import dataclass
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from aicad.fab.gaps import Gap, gaps_md
@@ -53,7 +54,9 @@ def test_a_gap_with_no_fill_is_refused(where, what, fill):
 
 
 @given(words, words)
+@example("_", "---")  # the fuzz run's falsifying example: a cell of dashes is a row, not the header rule
 def test_a_pipe_or_a_newline_cannot_split_a_cell(a, b):
     text = gaps_md([Gap(a + "|x", b + "\ny", "fill|it")], [])
-    rows = [x for x in text.splitlines() if x.startswith("|") and "---" not in x][1:]
+    rule = re.compile(r"^\|[\s|:-]+\|$")  # a table's header rule, not a row whose text holds "---"
+    rows = [x for x in text.splitlines() if x.startswith("|") and not rule.match(x)][1:]
     assert len(rows) == 1 and rows[0].count(" | ") == 2, rows

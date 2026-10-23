@@ -38,7 +38,7 @@ hangs in front of the gantry.
 | Z plate | It is cut from the 300 × 300 × 12 sheet. See §4. | [convention]: the research reads the 12mm sheets as the carriage plates and the Z plate. |
 | Y carriage plates | The 150 × 300 × 12 sheet is cut in half into two plates of 150 × 150 × 12. | [convention], same reading |
 | Router mount | It is the two 25 × 50 × 200 bars. See §5. | [convention], as the plan states it |
-| Brackets and motor plates | The 250 × 250 × 10 sheet makes the motor plates and the Z supports' brackets. None of these sits on a measured load path except the Z supports' brackets. | [convention] |
+| Brackets, adapters and motor plates | The 250 × 250 × 10 sheet makes the motor plates, the Z supports' brackets and the X and Y supports' adapter blocks (§2, §3). Of these, the Z brackets and the adapter blocks sit on measured load paths. | [convention] |
 | Router | The catalogue's `MAKITA_RT0701C` (a 65mm clamp, 1.8kg) is fitted with a 6mm collet, `ROUTER_6MM`, added in Task 9 step 2. | [research]: ALU says "Makita" router and BUILD says "trimmer router". The 6mm collet is for the "6mm shaft" in BUILD, and the RT0700C takes 6mm collets: https://makita.com.hk/en/products/detail/220 |
 | Spoilboard | None. The bed is the top of the base cross members, at S = z 40. | [research]: no spoilboard is listed. |
 
@@ -64,9 +64,10 @@ hangs in front of the gantry.
 - **Y carriage plates.** Each is 150 × 150 × 12, at z 108 to 120 (the block top is HGH15CA's H = 28 over the rail's base). It spans x ±245 to ±395, centred over its rail and the gantry side. It is screwed to each block with 4 × M4. [convention]
 - **Y screws.** There are two, one per side. [convention], within the research's reading of the BOM's dual Y screws
   - Each screw's BK12 sits at the back (+Y, the motor end) and its BF12 at the front.
-  - Each support is screwed to the Y beam's inner face with M5 into HNTT5-5 T-nuts (slot 6 takes M5 at most). The BK12 spans y 255 to 280 and the BF12 y −280 to −260.
-  - Each screw axis is 25 inboard of its beam, at x ±275, and at the face's middle, z 50. It clears the cross members' tops at z 40.
-  - The nut is bolted to a 10mm 6061 bracket that hangs from the carriage plate's underside at x ±275.
+  - Each support stands on an adapter block of 10mm 6061 from the 250 × 250 × 10 sheet: 60 across (z 20 to 80) × 50 along Y. The block is tapped for the support's M6 and screwed to the Y beam's inner face by 4 × M5 into HNTT5-5 T-nuts in the face's slots at z 30 and 70, 19mm either side of the support's centre along Y. (A BK12's or BF12's 46mm hole pitch fits no pair of 20-series slots.)
+  - The BK12's centre is at y +255 and the BF12's at y −255. Each adapter spans 50 along Y about its support's centre, clear of the end cross members.
+  - Each screw axis is 35 inboard of its beam (the block's 10 plus the support's 25), at x ±265, and at the face's middle, z 50. It clears the cross members' tops at z 40.
+  - The nut is bolted to a 10mm 6061 bracket that hangs from the carriage plate's underside at x ±265.
 
 ## 3. Gantry
 
@@ -88,8 +89,10 @@ hangs in front of the gantry.
   - At the 450mm travel the blocks reach ±288, inside the 600mm rails.
 - **X plate.** It is 130 wide (X) × 300 tall (Z) × 15, a plain rectangle (the whole stock). It spans z 85 to 385, its back face at y −48 and its front face at y −63. It is screwed to each block with 4 × M4. [research] for the stock, [convention] for the outline
   - Why 130 is its width: the 600mm X rails less the 450mm X travel leaves 150, which a 300mm width can't fit.
-- **X screw.** The axis is at y 0 (the beams' mid-depth) and z 195, in the 150mm gap between the beams. [convention]
-  - The BK12 is at +X (the motor end) and the BF12 at −X. Both stand on the lower beam's top face just inside its end brackets: the BK12 at x 297 to 322 and the BF12 at −322 to −302. They are screwed with M5 into T-nuts. The BK12's 25mm centre height over z 170 gives the axis at z 195.
+- **X screw.** The axis is at y 0 (the beams' mid-depth) and z 205, in the 150mm gap between the beams. [convention]
+  - The BK12 is at +X (the motor end) and the BF12 at −X. Each stands on an adapter block of 10mm 6061, 60 across (Y) × 50 along X. The block is tapped for the support's M6 and screwed by 4 × M5 into T-nuts in the lower beam's top slots (y ±10), 19mm either side of the support's centre.
+  - The blocks sit just inside the beam's end brackets (x 272 to 322 and −322 to −272), with the supports centred at x ±297.
+  - The block's 10mm and the BK12's 25mm centre height over z 170 give the axis at z 205.
   - The nut is bolted to a 10mm 6061 bracket on the X plate's back. The bracket reaches back between the beams.
 
 ## 4. Z axis
@@ -174,5 +177,7 @@ The reasons:
 
 The next one down is the gantry beams lying flat with their rails 170 apart and only bracketed ends (§3). It moves Y
 most.
+
+Corrected before the first result (2026-10-23, no HTMCNC tip_ok had run): the X and Y supports stand on 10mm adapter blocks screwed to T-nuts (§2, §3), because a BK12's or BF12's 46mm hole pitch fits no pair of 20-series slots.
 
 Found after the first result:

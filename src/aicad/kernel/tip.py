@@ -422,6 +422,8 @@ class Loop:
     tip_point: np.ndarray | None = None
     is_tool: bool = False  # the tip is a cutter's (its load line names the cut's peak)
     plates: list = field(default_factory=list)  # R3: (term key, `PlateMember`) in `frame.supers`' order
+    work_unit: str = ""
+    masses: dict = field(default_factory=dict)  # R3: a part's (kg, centre as built, inertia kg·mm²), the first mode's
 
 
 class LoopError(Exception):
@@ -978,6 +980,7 @@ def _shape(node, decl, profile) -> Loop:
     loop_.plates = sorted(((t.key, t.plate) for t in terms.values() if t is not None and t.plate is not None),
                           key=lambda kv: kv[1].index)
     loop_.owner = owner
+    loop_.work_unit = work_u
     for k in range(len(poses)):  # the tip's node and its tool-end nodes move with the tip's part
         for n in (tip, side) + ((nn,) if nut_point is not None else ()):
             loop_.at[k][n] = tuple(np.asarray(frame.nodes[n]) + shift[(tip_u, k)])
@@ -1457,6 +1460,24 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
     ks = [_k(s, e, own) for s, e in zip(springs, ends)]
     run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: outer or end_of(key)))
     return _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), ends)
+
+
+def mode_solve(node, loop: Loop, decl, k: int, loads: list):
+    """R3 (spec §3): `loads` at pose `k` on the first mode's stiffness, the one its three figures share: every term at
+    its band's centre, the cutter at its own stiffness (not its cut's peak), no lift-off (a mode swings both ways,
+    and a unit load's sign is arbitrary). One `Linear.solve`: one factorisation, a back-substitution a load."""
+    ends = tuple((term.key, "centre") for term in loop.terms.values() if term.band is not None)
+    if ends not in loop.reduced:
+        beams = list(loop.frame.beams)
+        for key, end in ends:
+            for b in loop.terms[key].beams:
+                beams[b] = _scaled(beams[b], loop.terms[key].band, end)
+        loop.reduced[ends] = loop.linear.members(beams)
+    A, kept = loop.reduced[ends]
+    springs = loop.springs[k]
+    loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
+    ks = [_k(s, "centre", own=True) for s in springs]
+    return _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: "centre"))(loads, ks, range(len(loads)))
 
 
 def _runner(loop: Loop, decl, k: int, springs: list, A, kept, supers=None):

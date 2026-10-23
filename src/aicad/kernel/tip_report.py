@@ -2,14 +2,15 @@
 230-1's terms: the direct compliance as a band with its centre, the cross compliance, the target with its inputs
 beside the reference classes; the terms ranked by their share of the work at the centre (the top five printed, every
 one in the record); what is omitted, each with its break-even; play, apart; the kinds counted; the outer bounds; the
-accuracy line, printed, not multiplied in; the first mode by Rayleigh's quotient (an upper bound). The verdict:
+accuracy line, printed, not multiplied in; the first mode as a band (R3 spec §3: the lumped model's own between
+Dunkerley's and Rayleigh's bounds, `structure.modes`). The verdict:
 "fails even at the stiff end" fails; "passes even at the soft end" passes; "straddles" passes with
 `stiffness-straddles`, naming the smallest set of terms whose stiff ends settle it (the rest at their soft ends, at
 every pose), each with its fix and its test, or that no set of up to three does and the test that would (a dial at the
 tip). Each term's own swing is its band in the ranking (all the others at the same end).
 
-Warnings: `stiffness-straddles`, `play-exceeds` (play alone over the allowance), `low-first-mode` (even the upper
-bound under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its decompression moment), `slips` (its
+Warnings: `stiffness-straddles`, `play-exceeds` (play alone over the allowance), `low-first-mode` (the lumped
+mode under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its decompression moment), `slips` (its
 shear over μ·n·F_p, μ a placeholder), `preload-exceeded` (a block past 2.8·P0 of a stated preload). Working units N,
 mm, N·mm."""
 import math
@@ -175,37 +176,103 @@ def _peak_words(node, decl, loop, c: int, f: float) -> str:
     return f", the cutter at its cut's {factor * f:.3g}N peak" if factor > 1 else ""
 
 
-def _first_mode(node, decl, loop, sol, c: int, f: float, profile, k: int) -> float | None:
-    """Rayleigh's quotient on the static shape under the moving parts' masses: each part a slide carries (`by=`'s or
-    `at=`'s) at its centre where it stands at pose `k`, moving as the nearest frame node of its own (any node for a
-    part off the loop) carried rigidly to it, u + θ × r, the nodes as they stand there (R2 fix D, T7 I3: lumped on
-    the node nearest where it was built, the Z stage's parts sat 72 to 200mm from their nodes and Z read 25% high):
-    ω² = F·u / Σm·u², an upper bound (Hz)."""
-    from aicad.kernel.mass import mass_and_centre
+def _mass_points(node, decl, loop, profile, k: int) -> list:
+    """The first mode's masses at pose `k` (spec §3): every part on the loop but the work, and every part a slide
+    carries off it (a dangling drag chain, a motor: R2's), each a `modes.MassPoint` at its centre where it stands at
+    the pose with its own rotary inertia (the kernel's mass properties), carried rigidly from its own frame nodes: all
+    of them, an RBE3-style mean (a plate superelement's attach nodes, a sliced member's along its length), so no one
+    node's rotation swings it on a long arm (R3 Task 4: a plate's mass at its nearest attach node read X's Rayleigh
+    38.3 to 56.9Hz). A part with no node of its own rides the nearest node of any (R2's)."""
+    from aicad.kernel.mass import mass_inertia
     from aicad.kernel.tip import _moves, _shift
+    from aicad.structure.modes import MassPoint
 
     names = list(node.children)
     carried, vectors = _moves(node, names, decl)
-    moving = [name for name in names if carried[name]]
-    if not moving:
-        return None
+    on = set(loop.units) - {loop.work_unit}
+    parts = [name for name in names if name in on or (carried[name] and name != loop.work_unit)]
     pose = loop.poses[k][1]
     nodes = np.array([loop.at[k].get(n, loop.frame.nodes[n]) for n in range(len(loop.frame.nodes))], float)
-    u = sol.u[c]
-    num = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
-    den = 0.0
-    for name in moving:
-        grams, centre = mass_and_centre([node.children[name]], profile)
-        if centre is None or grams <= 0:
+    own: dict = {}
+    for n, unit in loop.owner.items():
+        own.setdefault(unit, []).append(n)
+    out = []
+    for name in parts:
+        if name not in loop.masses:
+            grams, centre, inertia = mass_inertia([node.children[name]], profile)
+            loop.masses[name] = (grams / 1000, centre, None if inertia is None else np.asarray(inertia) / 1000)
+        kg, centre, inertia = loop.masses[name]
+        if centre is None or kg <= 0:
             continue
         where = np.asarray(centre, float) + _shift(name, pose, carried, vectors)
-        own = [n for n, unit in loop.owner.items() if unit == name] or range(len(nodes))
-        n = min(own, key=lambda i: float(np.linalg.norm(nodes[i] - where)))
-        v = u[n][:3] + np.cross(u[n][3:], where - nodes[n])
-        den += grams / 1000 * float(v @ v)
-    if den <= 0 or num <= 0:
+        held = sorted(own.get(name, ())) or \
+            [min(range(len(nodes)), key=lambda i: float(np.linalg.norm(nodes[i] - where)))]
+        out.append(MassPoint(name, kg, tuple(where), tuple(map(tuple, inertia)), tuple(held),
+                             tuple(tuple(nodes[n]) for n in held)))
+    return out
+
+
+def _carried(masses: list, U: np.ndarray) -> np.ndarray:
+    """The mass points' six motions (6m, L) under `L` solutions `U` (L, n, 6): `modes.carry`'s T·u, node by node."""
+    from aicad.structure.modes import _rigid
+
+    out = np.zeros((6 * len(masses), U.shape[0]))
+    for i, mp in enumerate(masses):
+        w = 1.0 / len(mp.nodes)
+        for n, place in zip(mp.nodes, mp.places):
+            out[6 * i:6 * i + 6] += w * (_rigid(np.subtract(mp.centre, place)) @ U[:, n, :].T)
+    return out
+
+
+def _unit_loads(masses: list) -> list:
+    """A unit load at each mass point's six dofs, on its nodes: Tᵀ·e (a force f at arm r from a node: f and r × f)."""
+    from aicad.structure.modes import _rigid
+
+    loads = []
+    for mp in masses:
+        w = 1.0 / len(mp.nodes)
+        for d in range(6):
+            load: dict = {}
+            for n, place in zip(mp.nodes, mp.places):
+                load[n] = load.get(n, np.zeros(6)) + w * _rigid(np.subtract(mp.centre, place))[d]
+            loads.append(load)
+    return loads
+
+
+def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict):
+    """The first mode at pose `k` as a band (spec §3, `modes.band`): the lumped model's own, Dunkerley's lower bound
+    and Rayleigh's quotient on direction `c`'s static shape, all on one stiffness (`tip.mode_solve`) and one mass
+    model (`_mass_points`), so their order holds by construction; `memo` shares a pose's unit-load solve between the
+    directions. None with no mass; `IllConditioned` where aicad can't read the solve. A unit load that drives a free
+    motion (a mass on a part nothing holds that way) is a mode at 0Hz: `(None, its words)`."""
+    from aicad.kernel.tip import _free_words, mode_solve
+    from aicad.structure import modes
+
+    if k not in memo:
+        masses = _mass_points(node, decl, loop, profile, k)
+        if not masses:
+            memo[k] = None
+        else:
+            dirs = [_dir(node, decl, cc) for cc in range(len(decl.loads))]
+            shapes = [{loop.tip: np.r_[ff * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-ff * d, 0, 0, 0]}
+                      for d, (_, _, ff) in zip(dirs, decl.loads)]
+            sol = mode_solve(node, loop, decl, k, shapes + _unit_loads(masses))
+            memo[k] = (masses, sol, len(shapes))
+    if memo[k] is None:
         return None
-    return math.sqrt(1000 * num / den) / (2 * math.pi)
+    masses, sol, first = memo[k]
+    free = next((m for m in sol.modes[first:] if m is not None), None) if sol.modes else None
+    if free is not None:
+        return None, _free_words(loop, free, loop.springs[k])
+    if not solved(sol, c):
+        return None
+    U = np.stack(sol.u[first:])
+    F = _carried(masses, U)
+    M = modes.mass_matrix(masses)
+    u = sol.u[c]
+    work = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
+    q = _carried(masses, u[None])[:, 0]
+    return modes.band(F, M, work, q), None
 
 
 def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) -> list:
@@ -274,6 +341,8 @@ def report(node, decl, loop, readings, profile):
     verdicts = []
     beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
     plates = [key for key, _ in loop.plates]
+    low: list = []  # the lumped first modes under the flag, at each direction's worst pose: one warning says them
+    modes_memo: dict = {}  # the first mode's unit-load solve by pose: the directions at one worst pose share it
     memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
     for c, (label, _, f) in enumerate(decl.loads):
         way = along_words(label)
@@ -363,22 +432,31 @@ def report(node, decl, loop, readings, profile):
         lines.append(f"  {td.ACCURACY}")
         lines.append(f"  reference: {td.CLASSES}")
         if solved(mid, c):
-            try:  # the cutter at its own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
-                shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
+            try:  # the first mode's own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
+                got = _first_mode(node, decl, loop, c, f, profile, k, modes_memo)
             except IllConditioned as err:
-                shape = None
+                got = None
                 lines.append(f"  first mode {way}: can't tell ({err.message})")
-            hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if solved(shape, c) else None
-            if hz is not None:
-                lines.append(f"  first mode {way} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
-                if hz < td.FIRST_MODE_FLAG:
-                    warns.append(("low-first-mode", f"{way} even the upper bound of its first mode is "
-                                                    f"{hz:.3g}Hz, under {td.FIRST_MODE_FLAG:g}Hz: stiffen the loop "
-                                                    f"or lighten what moves"))
+            if got is not None and got[0] is None:
+                lines.append(f"  first mode 0Hz: a mass on a part nothing holds that way ({got[1]})")
+                warns.append(("low-first-mode", f"the first mode at {pose} is 0Hz: a mass on a part nothing holds "
+                                                f"that way ({got[1]})"))
+            elif got is not None:
+                band = got[0]
+                lines.append(f"  first mode {band.lumped:.3g}Hz (lumped; Dunkerley {band.dunkerley:.3g} ≤ f ≤ "
+                             f"Rayleigh {band.rayleigh:.3g})")
+                if band.lumped < td.FIRST_MODE_FLAG:
+                    low.append(band.lumped)
             _joints(mid, springs, c, label, warns, lines)
             _guides(mid, springs, node, c, label, warns)
         blocks.append("\n".join(lines))
         inputs.append(Input(f"{way}", head, "derived"))
+    if low:
+        hz = (f"{min(low):.3g}Hz" if f"{min(low):.3g}" == f"{max(low):.3g}" else
+              f"{min(low):.3g} to {max(low):.3g}Hz")
+        warns.append(("low-first-mode", f"the first mode is {hz} (lumped, at each direction's worst pose), under "
+                                        f"{td.FIRST_MODE_FLAG:g}Hz: stiffen the loop or lighten what moves; the model "
+                                        f"leaves out {td.MODE_OMITS}, each of which lowers it"))
     message = "tip_ok " + "\n".join(blocks)
     code, said = _warned(warns, failed=bool(fails))
     if said:

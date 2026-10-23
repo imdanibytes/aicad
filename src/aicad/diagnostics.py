@@ -74,7 +74,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # comes in), a block past its stated preload
              "load-not-carried", "preload-exceeded",
              # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes), whose
-             # play alone is over its allowance, whose first mode's upper bound is under 30Hz, a torqued face-to-face
+             # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips",
              # R2: the CNC lints from features (`kernel.cnc_lints`): a hole's depth, a small hole, a blind tap's relief,

@@ -122,7 +122,7 @@ into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut 
 if a copy stands its beds on extrusions.
 
 What it passes (332 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
-stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
+stiffness-straddles (each check's low-first-mode with it), and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -176,10 +176,13 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode at most 56.9Hz), the cutter at
-its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm (at most 71.6Hz); Z passes
-even at its soft end, 36.2 to 71.6µm (at most 31.8Hz). The first modes are loose upper bounds until R3 Task 7:
-Rayleigh's quotient puts each part's mass at one of its nodes, a plate's at an attach node. R3 reads the five flat plates (the base, the left upright, X's
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode 20.1Hz, Dunkerley 12.6 to
+Rayleigh 43.7), the cutter at its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm
+(20.3Hz, 12.9 to 52.9); Z passes even at its soft end, 36.2 to 71.6µm (19.9Hz, 12.8 to 25.6). The first mode is the
+lumped model's own (R3), between Dunkerley's and Rayleigh's bounds: every part on the loop but the spoilboard a mass at
+its centre with its rotary inertia, carried from its own nodes (their mean: a plate's attach nodes, a member's along
+it). Under 30Hz it warns low-first-mode, allowed: static stiffness governs where the wall is cut, and the research's
+measured industrial gantries sit at 22 to 47Hz. R3 reads the five flat plates (the base, the left upright, X's
 motor plate, X's and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the
 screws grip, where R2 banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the aluminium
 point every axis straddles: X 22.9 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
@@ -607,6 +610,9 @@ class Router(Assembly):
         # R2 fix G1 (T8 I3, m4): what each straddle rests on, read from the two checks' own deciding lines. One allow
         # covers both checks' straddles, any axis's: this reason speaks of wood X and Z and every aluminium axis, so
         # a new straddle (wood Y passes today) is a re-read of the report, not a free pass
+        # R3 Task 7: the first mode is the lumped model's own, under 30Hz: a check warns with one code (the straddle's
+        # first, `tip_report.ORDER`), so this allow covers its low-first-mode too and says why (spec Decision 3); an
+        # allow("low-first-mode") would suppress nothing (unused-allow)
         # R3 Task 4: the plates read as superelements, wood Z passes (its 102µm soft end was R2's base plate band)
         # and the cutter alone settles wood X; aluminium's Z, the base's plate now its patches' grip, no three settle
         self.allow("stiffness-straddles", reason="wood: X straddles until the cutter (its one flute's 0.6·D soft "
@@ -614,7 +620,9 @@ class Router(Assembly):
                    "aluminium: no three terms settle X or Z, the cutter settles Y, and the 56µm of "
                    "play (the nut's 50, the guides' 3 + 3) is over the 25µm: the cut reverses its force on the nut "
                    "(climb milling, a slot's cross-feed), which firmware backlash compensation, acting on commanded "
-                   "reversals only, never takes out; a preloaded (double-nut) SFU1204 does")
+                   "reversals only, never takes out; a preloaded (double-nut) SFU1204 does. "
+                   "The first mode, about 20Hz lumped, is under 30Hz (low-first-mode): static stiffness governs where "
+                   "the wall is cut, and the research's measured industrial gantries sit at 22 to 47Hz")
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
                    "holds any of them")
 

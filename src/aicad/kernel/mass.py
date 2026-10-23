@@ -32,6 +32,34 @@ def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
     return total, (tuple(m / total for m in moment) if total else None)
 
 
+def mass_inertia(tops, profile) -> tuple[float, tuple | None, tuple | None]:
+    """`mass_and_centre`'s grams and centre, and the bodies' rotary inertia about that centre (3 x 3, g·mm², world
+    axes): each body's own (OCCT's, about its centre of mass, per unit density) times its density, moved to the
+    common centre by the parallel axis theorem (R3 Task 7: the first mode's mass points)."""
+    rows = []
+    for top in tops:
+        for n in nodes(top, tools=False):
+            if n.body is None or n.part.kind == "tool":
+                continue
+            props = volume_props(n.body.shape)
+            c, mat = props.CentreOfMass(), props.MatrixOfInertia()
+            density = material_of(n.part, profile).density.value / 1000  # g/cm³ -> g/mm³
+            own = [[mat.Value(i, j) * density for j in (1, 2, 3)] for i in (1, 2, 3)]
+            rows.append((props.Mass() * density, (c.X(), c.Y(), c.Z()), own))
+    total = sum(g for g, _, _ in rows)
+    if not total:
+        return 0.0, None, None
+    centre = [sum(g * x[i] for g, x, _ in rows) / total for i in range(3)]
+    inertia = [[0.0] * 3 for _ in range(3)]
+    for g, x, own in rows:
+        d = [x[i] - centre[i] for i in range(3)]
+        dd = sum(v * v for v in d)
+        for i in range(3):
+            for j in range(3):
+                inertia[i][j] += own[i][j] + g * ((dd if i == j else 0.0) - d[i] * d[j])
+    return total, tuple(centre), tuple(map(tuple, inertia))
+
+
 class MassReader:
     """`reader(part)`: the grams of `part` (a part or a part pattern) in the evaluated tree `root`."""
 

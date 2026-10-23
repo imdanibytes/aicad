@@ -34,7 +34,7 @@ SAMPLE = (
     "stickout: …",
     "terms: 14 derived, 1 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.67 N/µm (rigid)",
-    "first mode along x ≤ 56.9Hz (Rayleigh, an upper bound)",
+    "first mode 20.1Hz (lumped; Dunkerley 12.6 ≤ f ≤ Rayleigh 43.7)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
     "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
@@ -66,7 +66,7 @@ def stiffness_text() -> str:
     from aicad.structure.member_bands import BEAM_ASPECT, OUT_OF_PLANE_SOFT, PLATE_RATIO, SOFT_IN_PLANE, STIFF
     from aicad.structure.springs import (CLEARANCE_SOFTER, FEW_SOFT, FLUTE_STIFF, GUIDE_LATERAL, GUIDE_REVERSE,
                                          KINDS, MMC_FLUTES, PRELOAD_HOLDS, PRELOAD_P0, PUSH_PULL, WHOLE_SOFT)
-    from aicad.structure.tip_data import ACCURACY, CLASSES, FIRST_MODE_FLAG, FIXES, GUIDE_PLAY
+    from aicad.structure.tip_data import ACCURACY, CLASSES, FIRST_MODE_FLAG, FIXES, GUIDE_PLAY, MODE_OMITS
     from aicad.kits.mech.tip import TARGETS
 
     rows = ", ".join(f"{s}-series {c / 1e6:g} kN·m/rad ({lo / 1e6:g} to {hi / 1e6:g}, {kind})"
@@ -257,9 +257,17 @@ def stiffness_text() -> str:
         "reason to allow it; a dial at the plate under a reversing load measures it.",
         "",
         "The first mode",
-        "  Rayleigh's quotient on the static shape, each moving part's mass where it stands at the pose, an upper",
-        f"  bound; under {FIRST_MODE_FLAG:g}Hz warns low-first-mode. Chatter is not predicted (no source gives a hobby "
-        "machine's damping).",
+        "  A band at each direction's worst pose, \"first mode 20.1Hz (lumped; Dunkerley 12.6 ≤ f ≤ Rayleigh 43.7)\":",
+        "  every part on the loop but the work (and each part a slide carries off it) is a mass at its centre where it",
+        "  stands at the pose, with its own rotary inertia, carried rigidly from its own frame nodes (their mean: a",
+        "  plate's attach nodes, a member's along its length). Unit loads at each mass's six motions give the masses'",
+        "  compliance F, all at the bands' centres with the cutter at its own stiffness. The lumped mode is that model's",
+        "  own (λ_max of M½·F·M½); Dunkerley's trace is under it, Rayleigh's quotient on the direction's static shape",
+        "  over it, by construction (one stiffness, one mass model).",
+        f"  Under {FIRST_MODE_FLAG:g}Hz the lumped mode warns low-first-mode. What the model leaves out lowers it: "
+        f"{MODE_OMITS}. Static stiffness governs where a wall is cut, so a pass under the flag is allowable with a "
+        "reason (the router's: measured industrial gantries sit at 22 to 47Hz). Chatter is not predicted (no source "
+        "gives a hobby machine's damping).",
         "",
         "The cheapest missing measurement",
         "  The joints carry most of the band. A bracket coupon settles a row: two 2020 pieces, one bracket, a",
@@ -275,7 +283,7 @@ def stiffness_text() -> str:
         f"  30N along Y even the stiff end moves about {WORKED['weak']}µm and it fails; the top term is its single "
         "brackets (x.br_r–x.mplate, then left–x.br_l), each a friction pivot in the beam's torsion (a second bracket, "
         "a joining plate, or a brace): stiffer rails would not help. At the soft end both pivots are pinned and the "
-        "beam rolls on them: a mechanism. Its first modes, at most 7 to 12Hz, warn low-first-mode.",
+        "beam rolls on them: a mechanism. Its first mode, 6.3 to 7Hz lumped, warns low-first-mode.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the brackets. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"):",
         f"  {WORKED['router']:g} to {WORKED['router_soft']:g}µm along Y at 30N, passing 0.1mm even at its soft end, its "

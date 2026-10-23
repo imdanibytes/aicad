@@ -47,6 +47,9 @@ def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root
         return real(node, loop, decl, k, end_of, outer, spring_end, own)
 
     monkeypatch.setattr(tip_report, "solve_pose", refusing)
+    # R3 Task 7: the first mode's own-stiffness solve is `tip.mode_solve` (the cutter at its own stiffness, every
+    # term at its centre: the configuration R2's `solve_pose(..., own=True)` was), refused the same way
+    monkeypatch.setattr(tip, "mode_solve", lambda *args, **kw: (_ for _ in ()).throw(_undecided()))
     after = tip_a()
     assert after.status == before.status and after.warns == "stiffness-straddles", after.message
     heads = [[line for line in c.message.splitlines() if " N/µm (" in line] for c in (before, after)]
@@ -54,7 +57,8 @@ def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root
     assert "  decides: can't tell which terms settle it (too soft to read (ill-conditioned)" \
         in after.message, after.message  # R3: the too-soft refusal (was R2's Undecided)
     assert "test the loop itself, a dial at the tip" in after.message
-    assert "  first mode along y: can't tell (" in after.message and "first mode along y ≤" not in after.message
+    # R3 Task 7: the band's line is "first mode <f>Hz (lumped; ...)", none printed where the solve is refused
+    assert "  first mode along y: can't tell (" in after.message and "Hz (lumped; Dunkerley " not in after.message
 
 
 def test_a_vector_loads_words_read_along_it_once():

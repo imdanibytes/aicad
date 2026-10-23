@@ -138,7 +138,8 @@ def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
     x = _block(tips["wood"].message, "x")
     assert "  terms: " in x and " bounded, " in x and "outer bounds " in x and "(rigid)" in x
     assert "uncalibrated: lumped models like this have been 11% to 2x off measured (Røsjordet & Hovland)" in x
-    assert "first mode along x ≤ " in x and "Hz (Rayleigh, an upper bound)" in x
+    # R3 Task 7: the first mode as a band (was "first mode along x ≤ …Hz (Rayleigh, an upper bound)")
+    assert re.search(r"\n  first mode [\d.]+Hz \(lumped; Dunkerley [\d.]+ ≤ f ≤ Rayleigh [\d.]+\)(?:\n|$)", x), x
 
 
 def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):

@@ -609,7 +609,7 @@ def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(ro
 
 def _heads(c) -> dict:
     """Each direction's head of a tip_ok report: its verdict, its stiff and soft ends (µm, or "a mechanism at ...")
-    and its first mode as the report words them, and the soft end its deciding set leaves (None: none settles it, or
+    and its first mode as the report words them (R3 Task 7: the lumped mode, `dunkerley` and `rayleigh` its bounds), and the soft end its deciding set leaves (None: none settles it, or
     no straddle)."""
     out = {}
     verdicts = "fails even at the stiff end|straddles|passes even at the soft end"
@@ -619,10 +619,11 @@ def _heads(c) -> dict:
                      rf"[\d.]+N peak)?, centre ", block)
         if m is None:
             continue
-        mode = re.search(r"first mode along \w ≤ (\S+)Hz", block)[1]
+        mode = re.search(r"first mode (\S+)Hz \(lumped; Dunkerley (\S+) ≤ f ≤ Rayleigh (\S+)\)", block)
         then = re.search(r"the soft end then (\S+)µm", block)
         still = re.search(r"the soft end is still (\S+)µm", block)
-        out[m[2]] = dict(verdict=m[1], stiff=m[3], soft=m[4], mode=mode, then=then[1] if then else None,
+        out[m[2]] = dict(verdict=m[1], stiff=m[3], soft=m[4], mode=mode[1], dunkerley=mode[2], rayleigh=mode[3],
+                         then=then[1] if then else None,
                          still=still[1] if still else None)
     return out
 
@@ -636,10 +637,15 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
     # R3 Task 4: Z passes (the base a superelement); the cutter alone settles X
     assert [w[k]["verdict"] for k in "xyz"] == ["straddles", "passes even at the soft end",
                                                 "passes even at the soft end"], w
-    said = [f"X straddles, {w['x']['stiff']} to {w['x']['soft']}µm (its first mode at most {w['x']['mode']}Hz)",
+    # R3 Task 7: each first mode the lumped model's, between its bounds (was "(its first mode at most 56.9Hz)",
+    # Rayleigh's alone)
+    said = [f"X straddles, {w['x']['stiff']} to {w['x']['soft']}µm (its first mode {w['x']['mode']}Hz, Dunkerley "
+            f"{w['x']['dunkerley']} to Rayleigh {w['x']['rayleigh']})",
             f"settling it alone ({w['x']['then']}µm)",
-            f"Y passes even at its soft end, {w['y']['stiff']} to {w['y']['soft']}µm (at most {w['y']['mode']}Hz)",
-            f"Z passes even at its soft end, {w['z']['stiff']} to {w['z']['soft']}µm (at most {w['z']['mode']}Hz)",
+            f"Y passes even at its soft end, {w['y']['stiff']} to {w['y']['soft']}µm ({w['y']['mode']}Hz, "
+            f"{w['y']['dunkerley']} to {w['y']['rayleigh']})",
+            f"Z passes even at its soft end, {w['z']['stiff']} to {w['z']['soft']}µm ({w['z']['mode']}Hz, "
+            f"{w['z']['dunkerley']} to {w['z']['rayleigh']})",
             f"X {a['x']['stiff']} to {a['x']['soft']}µm (no three terms settle it",
             f"it is still {a['x']['still']}µm against 25",
             f"Y {a['y']['stiff']} to {a['y']['soft']}µm (the cutter settles it)",

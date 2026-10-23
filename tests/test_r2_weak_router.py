@@ -145,7 +145,8 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     brackets = [i for i in weak.inputs if i.name.startswith("along y: the brackets ")]
     assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
                                       for i in brackets), [i.name for i in weak.inputs]
-    assert "even the upper bound of its first mode is " in weak.message  # low-first-mode: under 30Hz
+    # low-first-mode: R3 Task 7, the lumped mode under 30Hz (was "even the upper bound of its first mode is ")
+    assert "the first mode is 6.26 to 6.97Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
     assert "x3.05" not in weak.message and "x1.02 (1 flute;" in weak.message  # the router's wood check, its cut
 
 
@@ -216,7 +217,8 @@ def test_the_help_pages_report_is_the_routers(after):
 
 def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
     """R2 fix G2: `aicad help stiffness`'s worked example: Z on two rails still fails on the brackets, and the weak
-    router's first modes are at most 7 to 12Hz (it warns low-first-mode), as the page says. R3 Task 4: its cross line
+    router's first modes are about 6 to 7Hz, lumped (it warns low-first-mode), as the page says (R3 Task 7: was "at
+    most 7 to 12Hz", Rayleigh's). R3 Task 4: its cross line
     (`CROSS`) is the weak router's along Y (the router's are each under 10%)."""
     import re
 
@@ -226,8 +228,8 @@ def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
     assert CROSS in flat[flat.index("along y at "):flat.index("along z at ")], flat
 
     assert "the top term is the brackets x.br_r–x.mplate" in two_z.message, two_z.message
-    modes = [float(v) for v in re.findall(r"first mode along [xyz] ≤ ([\d.]+)Hz", weak.message)]
-    assert len(modes) == 3 and all(6.5 < hz < 12.5 for hz in modes), modes
+    modes = [float(v) for v in re.findall(r"first mode ([\d.]+)Hz \(lumped; ", weak.message)]
+    assert len(modes) == 3 and all(6 < hz < 7.5 for hz in modes), modes  # R3 Task 7: 6.26 to 6.97 (was 7.8 to 12)
 
 
 def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
@@ -287,8 +289,13 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
     source = (ROUTER / "variants" / "weak_router.py").read_text(encoding="utf-8")
     weak_doc = _flat(ast.get_docstring(ast.parse(source)))
     w, t = _heads(weak), _heads(two_z)
-    said = [f"X {w['x']['stiff']}µm (its first mode at most {w['x']['mode']}Hz), Y {w['y']['stiff']}µm "
-            f"({w['y']['mode']}Hz), Z {w['z']['stiff']}µm ({w['z']['mode']}Hz)",
+    def mode(axis, its=""):  # R3 Task 7: the lumped mode between its bounds (was "its first mode at most 12Hz")
+        m = w[axis]
+        return (f"{its}{m['mode']}Hz, Dunkerley {m['dunkerley']} to Rayleigh {m['rayleigh']}" if its else
+                f"{m['mode']}Hz, {m['dunkerley']} to {m['rayleigh']}")
+
+    said = [f"X {w['x']['stiff']}µm ({mode('x', 'its first mode ')}), Y {w['y']['stiff']}µm "
+            f"({mode('y')}), Z {w['z']['stiff']}µm ({mode('z')})",
             f"lowers the band a little (X {t['x']['stiff']}µm, Y {t['y']['stiff']}µm)",
             f"is the move that counts (Y {h['after']['y']['stiff']} to {h['after']['y']['soft']}µm, a pass)"]
     assert not [text for text in said if text not in weak_doc], [text for text in said if text not in weak_doc]

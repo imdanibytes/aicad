@@ -59,7 +59,16 @@ def _tip(result):
 def _hz(c) -> dict:
     import re
 
-    return {d: float(h) for d, h in re.findall(r"first mode along (\w) ≤ ([\d.e+]+)Hz", c.message)}
+    # R3 Task 7: each direction's first mode as a band, (lumped, Dunkerley, Rayleigh) (was Rayleigh's alone)
+    blocks = re.split(r"\n(?=(?:straddles|passes even at the soft end|fails even at the stiff end): along )", c.message)
+    out = {}
+    for block in blocks:
+        way = re.search(r": along (\w) at ", block)
+        got = re.search(r"first mode ([\d.e+]+)Hz \(lumped; Dunkerley ([\d.e+]+) ≤ f ≤ Rayleigh ([\d.e+]+)\)", block)
+        if way and got:
+            for i, what in enumerate(("lumped", "dunkerley", "rayleigh")):
+                out[f"{way[1]} {what}"] = float(got[i + 1])
+    return out
 
 
 def test_the_first_mode_reads_the_masses_where_the_parts_stand_at_the_pose(project):

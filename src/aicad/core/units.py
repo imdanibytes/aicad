@@ -11,7 +11,8 @@ Lengths multiply into areas (`mm2`) and volumes (`mm3`), divide back, and take w
 
 G2b (spec §3): a dimension is an exponent vector over length, mass and time (base units mm, g and s), with angle
 kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`; W1 fix batch 5: and
-current, in amps (`A`, a cable's: `Cable(current=2.8*A)`), a fifth exponent. Each named dimension
+current, in amps (`A`, a cable's: `Cable(current=2.8*A)`), a fifth exponent; W3: and voltage, in volts (`V`, a port's:
+`Power.out(48*V, 7.3*A)`), so `48*V * (7.3*A)` is a power and `350*W / (48*V)` a current. Each named dimension
 keeps its value in its own unit (a force in N, a torque in N·m, a density in g/cm³), so `str()`, `to_plain()` and
 every message read as before; arithmetic goes through the base units (N = 1e6 g·mm/s²) and a result whose exponents
 have a name takes it: `0.4*N*m / (6.37*mm)` is 62.8N, `1.2*kg * 2000*mm/s**2` is 2.4N. A product with no name is
@@ -61,6 +62,7 @@ _DIMS = {
 }
 _DIMS = {name: ((*exps, 0), *rest) for name, (exps, *rest) in _DIMS.items()}
 _DIMS["current"] = ((0, 0, 0, 0, 1), 1.0, "A", "A")  # W1 fix batch 5: a cable's current (`Cable(current=2.8*A)`)
+_DIMS["voltage"] = ((2, 1, -3, 0, -1), 1e9, "V", "V")  # W3: a supply's or a load's volts; 1 V = 1 W/A = 1e9 g·mm²/(s³·A)
 _NAMED = {exps: name for name, (exps, *_) in _DIMS.items()}
 # each named dimension's symbol and ASCII unit (kept for `kernel.cards` and `replies`, which read them)
 _SYMBOL = {name: d[2] for name, d in _DIMS.items()}
@@ -367,6 +369,7 @@ rpm = Quantity(1.0, "angular speed")
 Hz = Quantity(1.0, "frequency")
 W = Quantity(1.0, "power")  # R1
 A = Quantity(1.0, "current")  # W1 fix batch 5: a cable's current, Cable(current=2.8*A)
+V = Quantity(1.0, "voltage")  # W3: volts, Power.out(48*V, 7.3*A); 48*V * 7.3*A is a power
 
 
 class Length:
@@ -385,7 +388,7 @@ _EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*
             "time": "0.5*s", "force": "10*N", "torque": "0.4*N*m", "speed": "200*mm/s",
             "acceleration": "2000*mm/s**2", "angular speed": "300*rpm", "inertia": "54*g*cm**2",
             "stiffness": "80*N/mm", "linear density": "11*g/m", "frequency": "110*Hz", "density": "1.27*g/cm**3",
-            "stress": "50*N/mm**2", "power": "500*W", "current": "2.8*A"}
+            "stress": "50*N/mm**2", "power": "500*W", "current": "2.8*A", "voltage": "48*V"}
 
 
 def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:

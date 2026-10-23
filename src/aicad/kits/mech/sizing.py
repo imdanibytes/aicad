@@ -133,6 +133,19 @@ def _load(load, what: str, source):
                f"{value_text(load)}", source)
 
 
+def _supply_volts(supply, source: str | None = None) -> float | None:
+    """`drives(supply=)` as a number of volts: a plain number (`48`) or a voltage (`48*V`, W3), the same figure; None
+    stays None."""
+    if supply is None:
+        return None
+    if isinstance(supply, Quantity) and supply.dim == "voltage":
+        supply = supply.value
+    if isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0:
+        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48) or 48*V, got "
+                   f"{value_text(supply)}", source)
+    return float(supply)
+
+
 @declares
 def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
            force=None, counter=None, name: str | None = None) -> Drives:
@@ -217,9 +230,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         if not (math.isfinite(friction.value) and friction.value >= 0):
             raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more (friction=5*N), got "
                        f"{friction}", source)
-    if supply is not None and (isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0):
-        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48), got "
-                   f"{value_text(supply)}", source)
+    supply = _supply_volts(supply, source)
     if force is not None:
         from aicad.structure.holds import Load
 
@@ -235,7 +246,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
             raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
                        f"(counter=10*N), got {counter}", source)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, load, None if supply is None else float(supply), force, counter,
+                  bool(closed_loop), friction, load, supply, force, counter,
                   name=name, source=source)
 
 

@@ -178,6 +178,9 @@ STOPPING = frozenset({
     # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
     # two cables both start or both end at
     "bad-cable",
+    # a port's electrical role that cannot be declared (W3, aicad.Power): a volts that is not a voltage, an amps or
+    # watts that is not over 0, a window the wrong way round, a share or efficiency outside (0, 1], an unknown form
+    "bad-power",
     # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
     # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
     "bad-clip",

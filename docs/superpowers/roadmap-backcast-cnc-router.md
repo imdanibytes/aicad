@@ -1418,3 +1418,19 @@ The maintainer asked for holes that can be cut and threaded to any common standa
 - **Cosmetic by default, modelled on request.** A threaded hole carries its thread as metadata (spec, depth, class, tap drill, handedness) and models the tap-drill bore: that is what drawings call out (M9b), CAM taps (M10a) and the BOM lists. A process that needs real helical geometry asks for it: `thread="M8", modelled=True` builds the true thread form with G2's helical sweep (internal and external), so a resin or FDM part can print its own threads. External threads (studs, bolts, lead screws) use the same spec.
 - **Process-aware checks, through the skills and lints.** A thread finer than the process can hold warns, with the alternative (FDM: below about M6 prefer a heat-set insert, a captive nut or a self-tapping pilot; resin such as the maintainer's Saturn 2 holds finer threads, about M3 and up, typical), modelled threads get the process's clearance from `[fits]` (calibrated by the M3a coupon), and a tapped hole too close to an edge or too shallow for its engagement (about 1–1.5× the diameter in plastic and aluminium) warns.
 - **Order.** Metadata, tap drills, clearance and counterbore/countersink from the catalog in M6a; modelled threads after G2's helical sweep; thread callouts in M9b; tapping operations in M10a.
+
+## Addendum (2026-10-23): parallel tracks in cloud threads
+
+The maintainer approved running milestones in parallel, each in its own cloud thread on its own branch. The serial order above came mostly from one machine running one full suite at a time; each cloud thread has its own container, so that limit is gone. Merges to `master` stay one at a time.
+
+**Now:** F1 (the fab pack) and R3 (the router's second stiffness pass, with R2's kinematic reference for the mechanism test folded in) run side by side. R3 works in the frame model and `tip_ok`, which F1 does not touch.
+
+**After F1 merges, because they feed or extend its outputs:** electrical parts (limit switches, terminals, gauge, a speed controller), two-motor gantry axes, structured (XCAF) STEP (M6c), and hole callouts and BOM tables in drawings (M9b, M9c). **On its own, with nothing else open:** M3a's removal of the deprecated spellings, a sweep across the codebase. **Off the router path, any time:** G2c bevels and the M11a FEA spike.
+
+**Rules while two branches are open:**
+- **OCCT IDs by range:** F1 takes 064–069, R3 takes 070–079. A later thread takes the next free block of ten.
+- **Close-out docs at merge only:** spec §10, this roadmap, CLAUDE.md's Done/Next lines and project memory change only in the merge, after rebasing on `master`.
+- **The second branch to merge** rebases, reruns the full suite, and re-measures the router's cold build against the combined budget of both plans.
+- **`examples/router` has one owner at a time** (F1 while it runs); another branch keeps its edits there additive, or models its machine in its own example.
+- **Catalog changes are additive** while another branch is open.
+- **Probes state the `master` commit** they ran against.

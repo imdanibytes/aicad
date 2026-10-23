@@ -363,8 +363,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
     check_stats = stats.pop("checks", None) if stats is not None else None
-    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every,
-                                                         pack=deferred),
+    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
                                     check_cache=check_stats, deferred=skipped), part)
 
@@ -1165,7 +1164,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     including one shadowed by an inner allow of the same code, adds an info
     `unused-allow` at its part and its `allow()` line; each scoped allow on
     its own. F1: an allow for one of `PACK_CODES` (raised only by the fab
-    pack) is never reported unused but by the pack's build (`pack`)."""
+    pack) is reported unused only with `pack` (the fab export, over the pack's diagnostics), never by a build."""
     parts = _allowing(root, {})
     if not parts:
         return diagnostics

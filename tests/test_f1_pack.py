@@ -324,3 +324,101 @@ def test_every_gap_a_writer_returns_reaches_gaps_md(pack):
     assert made, "the kit has a gap"
     for g in made:
         assert g.what in gaps and g.fill in gaps, g
+
+
+# --- review fixes: pack-code allows, joined `for` ids, atomic swap, cables README, warning count ---------------------
+
+
+class _Plate(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(80 * mm, 60 * mm, 12 * mm)
+
+
+def _sneaky(*allows):
+    from aicad import Cut, Cylinder, Tool
+
+    class Drill(Tool):
+        approach = "+z"
+
+        def build(self):
+            self.base = Cylinder(2 * mm, 20 * mm)
+
+    class Sneaky(Assembly):
+        def build(self):
+            self.plate = _Plate()
+            self.drill = Drill().at(25 * mm, 0 * mm, 6 * mm)
+            self.bore = Cut(self.plate, by=self.drill)
+            for code in allows:
+                self.allow(code, reason=f"because {code}")
+
+        def checks(self):
+            yield build_order(self)
+
+    return Sneaky()
+
+
+def test_the_pack_reports_an_unused_pack_code_allow_and_not_a_used_one(tmp_path):
+    result = build(_sneaky("unlisted-hole", "fab-rail-end"), deferred=True)
+    assert not [d for d in result.diagnostics if d.code == "unused-allow"], "the build leaves a pack code unjudged"
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    unused = [d for d in reply["diagnostics"] if d["code"] == "unused-allow"]
+    assert len(unused) == 1 and "fab-rail-end" in unused[0]["message"], unused
+    assert not any("unlisted-hole" in d["message"] for d in reply["diagnostics"])
+    gaps = (tmp_path / "fab" / "GAPS.md").read_text()
+    assert "because unlisted-hole" in gaps and reply["warnings"] == 0
+
+
+def test_an_unallowed_unlisted_hole_counts_as_one_warning_and_a_gap(tmp_path):
+    reply = export(build(_sneaky(), deferred=True), "fab", out_dir=tmp_path)
+    assert [g["where"] for g in reply["gaps"] if "Holes(" in g["what"]] and reply["warnings"] == 1, reply
+
+
+def test_the_for_column_joins_the_ids_of_every_alike_instance(table):
+    from aicad.kernel.fab_export import _joined_screw_ids
+
+    class Bom:
+        members = {"P1": ["a.x1", "a.x2"], "P2": ["a.y"]}
+
+    class Row:
+        def __init__(self, id):
+            self.id = id
+
+    ids = {("a.x1", "h", None, 0): "F1", ("a.x2", "h", None, 0): "F2", ("a.x2", "h", None, 1): "F1",
+           ("a.x1", "c1"): "F3", ("a.x2", "c9"): "F4", ("a.y", "h", None, 0): "F5"}
+    got = _joined_screw_ids(Bom, [Row("P1"), Row("P2")], ids)
+    assert got[("a.x1", "h", None, 0)] == "F1, F2" and got[("a.x1", "h", None, 1)] == "F1"
+    assert got[("a.x1", "c1")] == "F3, F4" and got[("a.y", "h", None, 0)] == "F5"
+
+
+def test_the_swap_renames_the_old_pack_aside_and_a_failed_swap_restores_it(pack, tmp_path, monkeypatch):
+    import os
+
+    _, _, result = pack
+    export(result, "fab", out_dir=tmp_path)
+    before = (tmp_path / "fab" / "bom.csv").read_bytes()
+    real = os.replace
+
+    def flaky(src, dst, *a, **k):  # the second replace (new pack into place) fails
+        if Path(dst) == tmp_path / "fab" and Path(src).name.startswith(".fab-") and "old" not in Path(src).name:
+            raise OSError("no space")
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr("aicad.kernel.fab_export.os.replace", flaky)
+    with pytest.raises(OSError):
+        export(result, "fab", out_dir=tmp_path)
+    assert (tmp_path / "fab" / "bom.csv").read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["fab"]
+    monkeypatch.undo()
+    export(result, "fab", out_dir=tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == ["fab"]
+
+
+def test_the_readme_claims_a_cable_cut_list_only_when_there_is_one(pack, tmp_path, monkeypatch):
+    _, _, result = pack
+    monkeypatch.setattr("aicad.kernel.fab_cuts.cables_tsv", lambda *a, **k: "")
+    export(result, "fab", out_dir=tmp_path)
+    assert "no cables in this model" in (tmp_path / "fab" / "README.md").read_text()

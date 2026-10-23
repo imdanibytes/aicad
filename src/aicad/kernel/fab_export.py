@@ -10,10 +10,13 @@ one BOM row, one file and one hole table, which names the instances it covers.
 The pack is written into a temporary directory beside `fab/` and swapped in at the end, so a failed export leaves no
 half pack. Refused: `--no-checks`, `--part` and `--each` (`bad-export-args`, each with its fix, as `--format cables`
 does); a build with errors or a failing check (`export-blocked`, naming the first failure: a failing `build_order`
-among them, with its own message); a build that skipped the deferred `build_order` (`bad-export-args`).
+among them, with its own message); a build that skipped the deferred `build_order` (`bad-export-args`); a build
+order that is not verified, as an assembly's default order is not (`no-build-order`, with the fix: declare
+`build_order(self, order=[...])` or `at=`).
 
 Kernel."""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +24,7 @@ import time
 from importlib import metadata
 from pathlib import Path
 
+from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import Gap, gaps_md
@@ -179,17 +183,59 @@ def build_order_md(plans, bom, root_path: str) -> str:
 # --- the pack ----------------------------------------------------------------------------------------------------
 
 
-def _allowed_and_gaps(result, diags) -> tuple[list, list]:
-    """`(allowed diagnostics, the pack's unallowed ones as gaps)`: the pack's own warnings (`unlisted-hole`,
-    `fab-rail-end`) go through the model's allows as a build's do; the build's allowed ones are listed as they are."""
+def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
+    """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`: the pack's own warnings
+    (`unlisted-hole`, `fab-rail-end`) go through the model's allows as a build's do; the build's allowed ones are
+    listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
+    ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
+    from aicad.diagnostics import PACK_CODES
     from aicad._build import _apply_allows
 
-    applied = _apply_allows(result.built.part, list(diags), report_unused=False)
+    applied = _apply_allows(result.built.part, list(diags), report_unused=True, pack=True)
+    unused = [d for d in applied if d.code == "unused-allow"]
+    applied = [d for d in applied if d.code != "unused-allow"]
+    unallowed = [d for d in applied if d.suppressed_reason is None]
     gaps = [Gap(d.path, d.message, f"fix it as the message says, or allow('{d.code}', reason=...) if it is right")
-            for d in applied if d.suppressed_reason is None]
+            for d in unallowed]
     allowed = [d for d in result.diagnostics if d.suppressed_reason is not None]
     allowed += [d for d in applied if d.suppressed_reason is not None]
-    return allowed, gaps
+    unused = [d for d in unused if _unused_code(d) in PACK_CODES]
+    return allowed, gaps, unused, unallowed
+
+
+def _unused_code(d) -> str | None:
+    """The code an `unused-allow` diagnostic names (`allow('<code>'...`)."""
+    m = re.search(r"allow\('([^']+)'", d.message)
+    return m.group(1) if m else None
+
+
+def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
+    """`screw_ids` with, for each BOM row's first instance, the fastener ids of every alike instance joined (`F1, F2`),
+    so a hole table that covers four brackets does not show the first one's screws only. A graph screw's hole is keyed
+    `(part, holes path, index, number)`, matched across instances by what follows the part; a clip's mount
+    `(host, clip path)` by the clip's order among the host's clips."""
+    by_part: dict = {}
+    for key, ident in screw_ids.items():
+        by_part.setdefault(key[0], []).append((key, ident))
+    out = dict(screw_ids)
+    for r in made:
+        members = bom.members[r.id]
+        rep = members[0]
+        if len(members) < 2:
+            continue
+        rest: dict = {}  # the key below the part -> ids over the members, in member order
+        for m in members:
+            clips = sorted(k for k, _ in by_part.get(m, ()) if len(k) == 2)
+            for key, ident in by_part.get(m, ()):
+                tail = ("clip", clips.index(key)) if len(key) == 2 else key[1:]
+                ids = rest.setdefault(tail, [])
+                if ident not in ids:
+                    ids.append(ident)
+        rep_clips = sorted(k for k, _ in by_part.get(rep, ()) if len(k) == 2)
+        for tail, ids in rest.items():
+            key = rep_clips[tail[1]] if tail[0] == "clip" else (rep, *tail)
+            out[key] = ", ".join(ids)
+    return out
 
 
 def _readme(root_path: str, head: dict, has_cables: bool) -> str:
@@ -230,7 +276,6 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     """Write `result`'s fab pack under `<out_dir>/fab/` (the module docstring) and return the reply:
     `{"format": "fab", "dir", "files", "gaps", "warnings", "seconds", "counts", ...}` plus export's tail
     (`failed_checks`, `note`)."""
-    from aicad.kernel.cables import is_cable
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.fab_cuts import cables_tsv, cut_rows
     from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
@@ -260,7 +305,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         names = {path: f"{row.id} {row.designation}" for path, row in bom.row_of.items()}
         write_xcaf(root, names, tmp / f"{root_path}.step", profile)
 
-        screw_ids = screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids)
+        screw_ids = _joined_screw_ids(bom, made, screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids))
         tables, hole_diags = pack_hole_rows(root, profile, screw_ids, only=set(reps))
         sections, hole_count = [], 0
         for r in made:
@@ -286,7 +331,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         _write(tmp / "build-order.md", build_order_md(plans, bom, root_path).encode())
 
-        allowed, pack_gaps = _allowed_and_gaps(result, [*hole_diags, *cut_diags])
+        allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*hole_diags, *cut_diags])
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
@@ -295,11 +340,20 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed).encode())
-        has_cables = any(is_cable(n.part) for n in _walk(root))
+        has_cables = bool(cable_text.strip())
         _write(tmp / "README.md", _readme(root_path, head, has_cables).encode())
-        if final.exists():
-            shutil.rmtree(final)
-        os.replace(tmp, final)
+        aside = None
+        if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
+            aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
+            os.replace(final, aside)
+        try:
+            os.replace(tmp, final)
+        except BaseException:
+            if aside is not None:
+                os.replace(aside, final)
+            raise
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
@@ -312,5 +366,6 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
            "seconds": round(time.perf_counter() - started, 1)}
     out = _tail(result, out)
     # a warning the pack raised and nothing allowed counts with the build's own
-    out["warnings"] += len(pack_gaps)
+    out["warnings"] += sum(1 for d in unallowed if d.level == WARNING and d.suppressed_reason is None)
+    out["diagnostics"] = [d.to_dict() for d in unused]
     return out

@@ -13,6 +13,8 @@ one-way ties reduced once and solved for many springs' stiffnesses and loads (th
 space, rotations scaled by one global length), so a load is driven or not at rounding, and a frame whose true
 stiffness is too soft to read is refused `ill-conditioned` (`IllConditioned.reason` "too-soft") rather than guessed.
 Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
+import contextlib
+import functools
 import hashlib
 import os
 from dataclasses import dataclass, field
@@ -178,6 +180,8 @@ class Super:
 
     def __post_init__(self):
         self.nodes = tuple(int(i) for i in self.nodes)
+        if not self.nodes:
+            raise AicadError(f"a superelement ({_named(self.tag)}) is over at least one node: none given")
         if len(set(self.nodes)) != len(self.nodes):
             raise AicadError(f"a superelement ({_named(self.tag)}) is over distinct nodes, one block of six dofs each: "
                              f"one node is named twice; join coincident nodes with a Tie instead")
@@ -199,14 +203,16 @@ def _super_K(K, n: int, tag) -> np.ndarray:
                          f"{' x '.join(map(str, got.shape))}")
     if not np.all(np.isfinite(got)):
         raise AicadError(f"{what} has entries that are not finite")
-    top = float(np.abs(got).max())
+    top = float(np.abs(got).max()) if got.size else 0.0
+    if not top > 0:
+        raise AicadError(f"{what} is all zero: it holds nothing, so it is no element (leave it out)")
     if float(np.abs(got - got.T).max()) > 1e-10 * top:
         raise AicadError(f"{what} is not symmetric: a stiffness is (its work is ½uᵀKu)")
     got = (got + got.T) / 2
-    d = np.sqrt(np.maximum(np.abs(np.diag(got)), 1e-300 * max(top, 1e-300)))
+    d = np.sqrt(np.maximum(np.abs(np.diag(got)), 1e-300 * top))
     with _bounded_blas():
         w = np.linalg.eigvalsh(got / d[:, None] / d[None, :])
-    if not top > 0 or w[0] < -SUPER_NULL * w[-1]:
+    if w[0] < -SUPER_NULL * w[-1]:
         raise AicadError(f"{what} is not positive semidefinite (its least scaled eigenvalue {w[0] / max(w[-1], 1e-300):.1e}"
                          f" of its largest): an element's energy is never negative")
     free = int((w < SUPER_NULL * w[-1]).sum())
@@ -223,7 +229,16 @@ _POOL: ThreadpoolController | None = None
 # with BLAS's own threads, 38.2/16.6 at 2, 43.7/19.3 at 1; two builds at once 261/251 (each) with BLAS's own threads,
 # its per-row triangular solves oversubscribing the cores (482s of `solve`), 40.9/14.9 at 2, 43.1/16.6 at 1. Half the
 # cores keeps two builds at once within 1.3x of one alone, and costs one alone the least of the bounded settings
-BLAS_THREADS = max(1, (os.cpu_count() or 2) // 2)
+def _cores() -> int:
+    """The cores this process may run on: `os.process_cpu_count` (3.13), else its affinity, else the machine's."""
+    if hasattr(os, "process_cpu_count"):
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)) or 1
+    return os.cpu_count() or 1
+
+
+BLAS_THREADS = max(1, _cores() // 2)
 
 
 def _bounded_blas():
@@ -231,11 +246,17 @@ def _bounded_blas():
     checks and `Linear.solve` (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x slower on a shared
     4-core box; the plan asked for one thread, and half the cores measured better, `BLAS_THREADS`). One
     controller, made on first use, its limit set per call (threadpoolctl's `threadpool_limits` re-reads the loaded
-    libraries each time: 0.48ms a call, against 0.004ms here)."""
+    libraries each time: 0.48ms a call, against 0.004ms here). A cap, never a raise: at most what BLAS runs on now
+    (`OPENBLAS_NUM_THREADS=1`, a caller's own limit), and nothing to do where it already runs on no more.
+    The limit is process-wide and not thread-safe (threadpoolctl sets the library's global count): latent, since a
+    build runs its solves on one Python thread."""
     global _POOL
     if _POOL is None:
         _POOL = ThreadpoolController()
-    return _POOL.limit(limits=BLAS_THREADS)
+    now = [lc.num_threads for lc in _POOL.lib_controllers if lc.user_api == "blas"]
+    if not now or max(now) <= BLAS_THREADS:
+        return contextlib.nullcontext()
+    return _POOL.limit(limits=min(BLAS_THREADS, min(now)), user_api="blas")
 
 
 def _digest(K) -> bytes:
@@ -245,11 +266,11 @@ def _digest(K) -> bytes:
 
 def _single(method):
     """`method` run under `_bounded_blas`."""
+    @functools.wraps(method)
     def run(*args, **kwargs):
         with _bounded_blas():
             return method(*args, **kwargs)
 
-    run.__name__, run.__doc__, run.__qualname__ = method.__name__, method.__doc__, method.__qualname__
     return run
 
 
@@ -444,7 +465,8 @@ def _element_name(b, beams, kept, supers) -> str:
 
 def _ranked(shares, names) -> list:
     """The indices of `shares` largest first, shares within `TIE` (relative) of the first of their run ordered by name,
-    then index: a deterministic order however rounding falls."""
+    then index: a deterministic order however rounding falls. Each run is measured from its first share, so two shares
+    at the edge of `TIE` from it (one just in, one just out) can still swap with rounding."""
     order = list(np.argsort(-np.asarray(shares), kind="stable"))
     out, k = [], 0
     while k < len(order):
@@ -1254,9 +1276,11 @@ class Linear:
     typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then reading rounding.
 
     R3 (spec §1, the plan's Task 2): a `Super` is reduced once onto the dofs its nodes reach (`Z`'s rows there, its
-    non-zero columns: a few dozen of the reduced space's), so a band end's K for it (`solve(..., supers=)`, the stiff
-    and soft couplings) is a small block added to the reduced stiffness, as a spring's band end is: the same one
-    Cholesky a solve, and no new classification (the kinematic reference holds a `Super` by its nodes' places alone).
+    non-zero columns: its nodes' own where nothing ties them, but where ties spread them, as a null space of the tie
+    rows makes `Z` dense, up to every column, so `S` is then dense r x r), so a band end's K for it
+    (`solve(..., supers=)`, the stiff and soft couplings) is one Z_eᵀ·K·Z_e added to the reduced stiffness, as a
+    spring's band end is: the same one Cholesky a solve, and no new classification (the kinematic reference holds a
+    `Super` by its nodes' places alone).
     `solve` and `free_motions` run on `BLAS_THREADS` (half the cores: `_bounded_blas`, where the measurements are), the
     reduction (`__init__`, `members`: a few large products) on BLAS's own: `members` read 4.1s threaded and 12.4s on
     one thread with one build alone, 9.0s and 11.9s with two at once, so bounding it buys nothing."""

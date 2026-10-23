@@ -230,3 +230,31 @@ def test_members_sharing_alike_are_named_in_name_order_however_rounding_falls():
         assert [names[b] for b in fr._ranked(shares, names)] == ["rails[0]", "rails[1]", "bed", "plate"]
     shares = np.array([0.2176 * (1 + 1e-6), 0.2176, 0.0672, 0.01])
     assert [names[b] for b in fr._ranked(shares, names)] == ["rails[1]", "rails[0]", "plate", "bed"]
+
+
+def test_the_blas_guard_caps_the_threads_and_never_raises_them():
+    """The review of Task 2: `_bounded_blas` set BLAS's threads to `BLAS_THREADS`, so under `OPENBLAS_NUM_THREADS=1`
+    it raised them to 2. It caps: at most `BLAS_THREADS`, never more than BLAS ran on before, restored after."""
+    from threadpoolctl import threadpool_info, threadpool_limits
+
+    def blas():
+        return [i["num_threads"] for i in threadpool_info() if i["user_api"] == "blas"]
+
+    assert fr.BLAS_THREADS == max(1, fr._cores() // 2)
+    for outer in (1, 2, 4, None):
+        with threadpool_limits(outer, user_api="blas") if outer else threadpool_limits(None):
+            before = blas()
+            with fr._bounded_blas():
+                inside = blas()
+            assert blas() == before, (outer, before, blas())
+        assert all(i <= min(fr.BLAS_THREADS, b) for i, b in zip(inside, before)), (outer, before, inside)
+
+
+def test_an_all_zero_or_nodeless_super_is_refused_in_aicads_words():
+    """The review of Task 2: an all-zero K raised numpy's `LinAlgError` and no nodes a `ValueError`."""
+    with pytest.raises(AicadError) as err:
+        Super((0, 1), np.zeros((12, 12)), ("plate",))
+    assert "all zero" in err.value.message and "plate" in err.value.message, err.value.message
+    with pytest.raises(AicadError) as err:
+        Super((), np.zeros((0, 0)), ("plate",))
+    assert "none given" in err.value.message, err.value.message

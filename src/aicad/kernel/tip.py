@@ -843,7 +843,9 @@ def _shape(node, decl, profile) -> Loop:
             given = tuple(None if (k := getattr(node.children[p].part, "stiffness", None)) is None else k.value * 1000
                           for p in peers)
             band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series, given=given)
-            if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share
+            if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share.
+                # `js.bracket` has a row for two (TWO_BRACKETS) and none past it: three or more read the two's row,
+                # each 1/count of it, so a third bracket adds nothing to the corner (no data credits it)
                 band = sp.Band(*(tuple(k / count for k in ks) for ks in (band.stiff, band.centre, band.soft)),
                             band.kind, band.model, band.sources)
             model = f"{', '.join(peers)}: {band.model}"
@@ -1100,7 +1102,9 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
     on one leg, the one whose extrusion's name sorts last (`count` and `peers` the brackets joining the same two
     extrusions so), and the other leg is `(bracket part, 0, None)`, tied rigid. Was None for each leg: both read as
     bounded joints, rigid to EC3's nominally pinned limit. With `count` over one the row (`js.bracket`'s) is the whole
-    corner's, so the caller splits it over its brackets."""
+    corner's, so the caller splits it over its brackets. A corner's brackets join the same two members (a screwed
+    leg's bracket: the same part on its other leg too, `_far`) within `CORNER_SPAN` of each other: two joints between
+    the same two members apart (a beam's two ends on one post) are two corners."""
     from aicad.parts import TNut
 
     mine = _brackets(node, (j.a, j.b))
@@ -1119,12 +1123,37 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
             return node.children[mine[0]].part, 0, None
         pair = {here, there}
         peers = sorted(br for br in dict.fromkeys(b for gg in groups for b in _brackets(node, (gg.a, gg.b)))
-                       if (got := _nut_legs(node, groups, br, g, kinds)) is not None and set(got.values()) == pair)
+                       if (got := _nut_legs(node, groups, br, g, kinds)) is not None and set(got.values()) == pair
+                       and _near(node, br, mine[0]))
         return node.children[mine[0]].part, len(peers), peers
-    same = [g for g in groups if other in (g.a, g.b) and _brackets(node, (g.a, g.b))
-            and not isinstance(node.children[g.b if g.a in _brackets(node, (g.a, g.b)) else g.a].part, TNut)]
-    peers = sorted({b for g in same for b in _brackets(node, (g.a, g.b))})
+    far = _far(node, groups, mine[0], other, g, kinds)
+    same = [gg for gg in groups if other in (gg.a, gg.b) and (bs := _brackets(node, (gg.a, gg.b)))
+            and not isinstance(node.children[gg.b if gg.a in bs else gg.a].part, TNut)
+            and _far(node, groups, bs[0], other, g, kinds) == far and _near(node, bs[0], mine[0])]
+    peers = sorted({b for gg in same for b in _brackets(node, (gg.a, gg.b))})
     return node.children[mine[0]].part, len(same), peers
+
+
+CORNER_SPAN = 100.0  # mm: brackets of one corner lie within it of each other (HTMCNC's pairs 20 apart)
+
+
+def _near(node, a: str, b: str) -> bool:
+    """Whether two brackets' origins lie within `CORNER_SPAN`: of one corner."""
+    pa, pb = (np.asarray(node.children[x].to_world((0.0, 0.0, 0.0)), float) for x in (a, b))
+    return float(np.linalg.norm(pa - pb)) <= CORNER_SPAN
+
+
+def _far(node, groups, bracket: str, near: str, g, kinds) -> str | None:
+    """The member a bracket's other leg holds (the leg not screwed to `near`): the part it is screwed to, or a T-nut's
+    extrusion (`_nut_holder`, given the graph `g`); None when it has no one such."""
+    from aicad.parts import TNut
+
+    rest = [n for n in (gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)) if n != near]
+    if len(rest) != 1:
+        return None
+    if isinstance(node.children[rest[0]].part, TNut):
+        return _nut_holder(g, rest[0], kinds) if g is not None else None
+    return rest[0]
 
 
 def _nut_holder(g, nut: str, kinds: dict) -> str | None:

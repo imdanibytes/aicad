@@ -176,6 +176,8 @@ STOPPING = frozenset({
     # R2 fix A2 (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
     # motion from a soft one (holds, tip_ok)
     "ill-conditioned",
+    # R3 (spec §5): tip_ok(measured=)'s fit needs the joints scaled outside 0.3 to 3x: the model misses a term
+    "calibration-out-of-range",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

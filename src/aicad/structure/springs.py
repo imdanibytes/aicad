@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from aicad.cards._core import Source
 
 # a term's kind, strongest first (spec §Principles: "every number says what it is"); a term is as weak as its weakest
-KINDS = ("sourced", "given", "derived", "typical", "unverified", "placeholder", "bounded", "omitted")
+# R3 (spec §5): "calibrated" a joint term scaled to a dial test of the machine (`tip_ok(measured=)`)
+KINDS = ("sourced", "given", "calibrated", "derived", "typical", "unverified", "placeholder", "bounded", "omitted")
 
 R2_RESEARCH = "docs/superpowers/research/reports/Router stiffness and machining rules.md"
 STIFFNESS_NOTE = ("docs/superpowers/research/research_notes/Router stiffness and machining rules/"

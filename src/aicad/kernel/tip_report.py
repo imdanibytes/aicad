@@ -2,8 +2,9 @@
 230-1's terms: the direct compliance as a band with its centre, the cross compliance, the target with its inputs
 beside the reference classes; the terms ranked by their share of the work at the centre (the top five printed, every
 one in the record); what is omitted, each with its break-even; play, apart; the kinds counted; the outer bounds; the
-accuracy line, printed, not multiplied in; the first mode as a band (R3 spec §3: the lumped model's own between
-Dunkerley's and Rayleigh's bounds, `structure.modes`). The verdict:
+accuracy line, printed, not multiplied in (R3 spec §5: a direction a dial calibrated, `tip_ok(measured=)`, reads its
+joints on the fit's interval and the calibration's line in its place, `kernel.tip_calibrate`); the first mode as a
+band (R3 spec §3: the lumped model's own between Dunkerley's and Rayleigh's bounds, `structure.modes`). The verdict:
 "fails even at the stiff end" fails; "passes even at the soft end" passes; "straddles" passes with
 `stiffness-straddles`, naming the smallest set of terms whose stiff ends settle it (the rest at their soft ends, at
 every pose), each with its fix and its test, or that no set of up to three does and the test that would (a dial at the
@@ -399,8 +400,10 @@ def _free(loop, readings, c: int, end: str) -> str:
     return f"a mechanism at {loop.poses[got.pose][0]}" if got is not None else "a mechanism"
 
 
-def report(node, decl, loop, readings, profile):
-    """The check's result (the module's docstring)."""
+def report(node, decl, loop, readings, profile, calibrated=None):
+    """The check's result (the module's docstring). R3 (spec §5): `calibrated` a direction's `(loop, Fit)` where a
+    dial calibrated it (`kernel.tip_calibrate`): that direction reads that loop (its joints on the fit's interval) and
+    its calibration's line in the accuracy line's place; `readings` hold each direction's own."""
     from aicad.kernel.measure import _result
 
     target = decl.target
@@ -408,13 +411,18 @@ def report(node, decl, loop, readings, profile):
               f"{decl.k.value / 1000:.3g} N/µm, stated")
     blocks, warns, fails, inputs = [], [], [], list(loop.inputs)
     verdicts = []
-    beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
-    plates = [key for key, _ in loop.plates]
+    base, calibrated = loop, calibrated or {}
     zero: list = []  # a 0Hz mode's words (a mass on a part nothing holds), each direction's: one warning says them
     low: list = []  # the lumped first modes under the flag, at each direction's worst pose: one warning says them
-    modes_memo: dict = {}  # the first mode's unit-load solve by pose: the directions at one worst pose share it
-    memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
+    # by loop (R3: a calibrated direction reads its own): the first mode's unit-load solve by pose (the directions at
+    # one worst pose share it), and the deciding sets' solves, by (terms at their stiff ends, pose)
+    modes_memos: dict = {}
+    memos: dict = {}
     for c, (label, _, f) in enumerate(decl.loads):
+        loop, fit = calibrated.get(c, (base, None))
+        modes_memo, memo = modes_memos.setdefault(id(loop), {}), memos.setdefault(id(loop), {})
+        beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
+        plates = [key for key, _ in loop.plates]
         way = along_words(label)
         allowed = f / target
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
@@ -499,7 +507,12 @@ def report(node, decl, loop, readings, profile):
         kinds["omitted"] = len(loop.omitted)
         counted = ", ".join(f"{n} {kind}" for kind in sp.KINDS for n in [kinds.get(kind, 0)] if n)
         lines.append(f"  terms: {counted}; {bounds}")
-        lines.append(f"  {td.ACCURACY}")
+        lines.append(f"  {td.ACCURACY}" if fit is None else f"  {fit.line(loop)}")
+        if fit is not None:
+            hi = "unbounded" if fit.hi == math.inf else f"{fit.hi:.6g}"
+            inputs.append(Input(f"{way}: calibration", f"joints ×{fit.s:.6g} ({fit.lo:.6g} to {hi}), the shares' "
+                                f"first-order estimate ×{fit.estimate:.6g}, {fit.solves} solves", "derived",
+                                "the joint terms' stiffness factor fitted to the dial (tip_ok measured=)"))
         lines.append(f"  reference: {td.CLASSES}")
         if solved(mid, c):
             try:  # the first mode's own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
@@ -522,7 +535,7 @@ def report(node, decl, loop, readings, profile):
             _guides(mid, springs, node, c, label, warns)
         blocks.append("\n".join(lines))
         inputs.append(Input(f"{way}", head, "derived"))
-    grounds = [m[4] for m in modes_memo.values() if m is not None]
+    grounds = [m[4] for memo_ in modes_memos.values() for m in memo_.values() if m is not None]
     if grounds:  # the record says where the first mode's machine is held (R3 Task 7 review: the bench's root)
         inputs.append(Input("first mode's ground", grounds[0], "derived",
                             "where the bench holds the machine: its standing feet followed to the loop's stationary "

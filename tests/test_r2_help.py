@@ -42,7 +42,9 @@ def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
     # R3 Task 6: Misumi's It is its traced outline's solve (was "0.10 to 0.15·I", the typical band it replaces)
     "x0.284 to x2", "from its solve to 0.10·I", "Vlasov's restrained warping at its stiff end", "open wall's J",
     # reading a band, a break-even, a straddle
-    "sourced, given, derived, typical, unverified, placeholder, bounded, omitted", "no stiffness is printed without",
+    # R3 Task 8: "calibrated", a joint term scaled to a dial (tip_ok(measured=))
+    "sourced, given, calibrated, derived, typical, unverified, placeholder, bounded, omitted",
+    "no stiffness is printed without",
     "straddles (passes, warning stiffness-straddles)", "break-evens", "Read the top term before buying stiffer rails",
     # the accuracy evidence, the play, the first mode
     "11% to 2x off measured", "65-70%", "1.9x too stiff", "never multiplied into it", "play-exceeds",
@@ -126,8 +128,9 @@ def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value,
 def test_the_page_states_its_signature_and_the_research_targets():
     text = _flat(stiffness_text())
     # R2 fix B2: tip_ok's cut= (the cutter at the cut's peak, the loop at the load)
+    # R3 Task 8: measured= (a dial test, mech.Dial)
     assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
-        "name=None)" in text
+        "measured=None, name=None)" in text
     assert TIP_EXAMPLE in stiffness_text()
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in text and "aluminium ±0.025mm at 15N is 0.6 N/µm" in text
     assert max(len(line) for line in stiffness_text().splitlines()) <= 116

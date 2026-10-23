@@ -167,16 +167,29 @@ class Bracket(Part):
     `screws_a`, `screws_b` (each leg's holes, its hardware the screw); Holes `holes_a`, `holes_b`
     (`screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut_a.thread)`). Misumi rates it, every hole
     screwed, at `spec.allowable` (1176N for an HBLFSN5); no maker gives its stiffness: brace a corner that must not
-    rack."""
+    rack. R3: `stiffness=` its rotational stiffness in its plane as you measured it (N·m per radian, a bracket coupon's:
+    `stiffness=350*N*m`; `aicad help stiffness` says how to turn a dial's reading into it): `tip_ok` reads it in place
+    of the joint table's row for this bracket, kind `given` (out of plane and in torsion still 0.25x it, a
+    placeholder)."""
 
     process = "none"
     material = "aluminium_6061"
     spec: BracketSpec = HBLFSN5
+    stiffness = None  # R3: its rotational stiffness in its plane, N·m per radian (given: a coupon's; no maker's)
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, stiffness=None, **params):
         if name is not None:
             params["spec"] = bracket(name)
         super().__init__(**params)
+        if stiffness is not None:  # external state, as Nema(holding=): a fresh copy and the build cache keep it
+            source = caller_source()
+            stiffness = require(stiffness, "torque", f"Bracket(\"{self.spec.name}\") stiffness= (its rotational "
+                                f"stiffness in its plane, N·m per radian: stiffness=350*N*m)", source)
+            if not stiffness.value > 0:
+                raise PartError(f"Bracket(\"{self.spec.name}\", stiffness={stiffness}): stiffness= is its rotational "
+                                f"stiffness in its plane, N·m per radian, over 0: a coupon's, 1kg on a 200mm arm "
+                                f"about the bracket, k = F·L²/δ (aicad help stiffness)", source=source)
+            self.stiffness = stiffness
 
     def build(self):
         s = self.spec

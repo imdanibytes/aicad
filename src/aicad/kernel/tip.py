@@ -839,7 +839,10 @@ def _shape(node, decl, profile) -> Loop:
         if corner is not None:  # a T-slot bracket's leg screwed to the other part: the joint table's row (spec §2)
             bracket, count, peers = corner
             series = getattr(bracket.spec, "series", None)  # R3 Task 9: a bracket that states its series
-            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series)
+            # R3 Task 8: each of the corner's brackets' `Bracket(stiffness=)` (N·m/rad), in place of its share of the row
+            given = tuple(None if (k := getattr(node.children[p].part, "stiffness", None)) is None else k.value * 1000
+                          for p in peers)
+            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series, given=given)
             if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share
                 band = sp.Band(*(tuple(k / count for k in ks) for ks in (band.stiff, band.centre, band.soft)),
                             band.kind, band.model, band.sources)
@@ -847,10 +850,15 @@ def _shape(node, decl, profile) -> Loop:
             rows = tuple(map(tuple, _axes_of(node, j.a if j.a in _brackets(node, (j.a, j.b)) else j.b)))
             key = (f"the brackets {'–'.join(sorted((j.a, j.b)))}" if count == 1
                    else f"the brackets {', '.join(peers)}")  # one term for the corner's brackets
+            stated = sum(k is not None for k in given)
+            row = f"{js.series_of(bracket.spec.leg.value, series)}-series row, a placeholder"
             terms[key] = Term(key, band.kind, model, cls="bracket", uncertain=True,
                               short=f"{key}: {count} {bracket.spec.name} "
-                                    f"({js.series_of(bracket.spec.leg.value, series)}-series row, a placeholder; a "
-                                    f"single one a friction pivot in torsion)")
+                                    + (f"(given in plane, Bracket(stiffness=); out of plane 0.25x it, a placeholder"
+                                       if stated == count else
+                                       f"({stated} given in plane, Bracket(stiffness=), the rest the {row}"
+                                       if stated else f"({row}")
+                                    + "; a single one a friction pivot in torsion)")
             joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True, extra={"joint": j, "reading": None,
                                                                                         "bracket": True}))
             continue
@@ -1573,17 +1581,35 @@ def _free_words(loop: Loop, mode, springs=()) -> str:
 
 
 def measure_tip_ok(node, decl, profile, declared=()):
-    """`decl` (a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict (Task 7 words it)."""
+    """`decl` (a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict (Task 7 words it). R3
+    (spec §5): each `measured=` dial's fit (`kernel.tip_calibrate`), its direction solved and read on its own loop, the
+    joints on the fit's interval; a dial it can't take fails the check with its code."""
     from aicad.kernel.measure import _result
 
     try:
         loop = build_loop(node, decl, profile, declared)
     except LoopError as err:
         return _result(node, decl, FAIL, err.message, code=err.code)
-    readings = solve_loop(node, loop, decl)
+    calibrated = {}
+    if getattr(decl, "measured", ()):  # R3 (spec §5): each dial's fit, its direction read on its own loop
+        from aicad.kernel import tip_calibrate as tc
+
+        for dial in decl.measured:
+            try:
+                got = tc.fit(node, loop, decl, dial)
+            except tc.CalibrationError as err:
+                return _result(node, decl, FAIL, err.message, code=err.code, inputs=loop.inputs)
+            calibrated[got.direction] = (tc.calibrated(loop, got), got)
+    readings = [r for r in solve_loop(node, loop, decl) if r.direction not in calibrated]
+    for c, (own, _) in calibrated.items():  # its own load alone, read back as direction c
+        for r in solve_loop(node, own, dataclasses.replace(decl, loads=decl.loads[c:c + 1])):
+            r.direction = c
+            readings.append(r)
     from aicad.kernel.tip_report import report
 
-    return report(node, decl, loop, readings, profile)
+    if not calibrated:  # the call R2 made (tests wrap `report` with its five arguments)
+        return report(node, decl, loop, readings, profile)
+    return report(node, decl, loop, readings, profile, calibrated=calibrated)
 
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:

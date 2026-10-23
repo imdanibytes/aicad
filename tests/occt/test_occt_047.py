@@ -11,11 +11,14 @@ is noticed; it is a note, not a claimed defect.
 
 Pure OCP; no aicad imports.
 """
+import sys
+
 import OCP
 import pytest
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.gp import gp_Pnt
 from OCP.Standard import Standard_Failure
+from OCP.StdFail import StdFail_NotDone
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-047 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
@@ -32,5 +35,6 @@ def test_an_arc_of_three_points_within_confusion_has_no_result():
 
     maker = GC_MakeArcOfCircle(gp_Pnt(149.99999995416, Y, 0), gp_Pnt(150.0, Y, 0), gp_Pnt(150.00000004584, Y, 0))
     assert not maker.IsDone(), FIXED + " (the maker is now done)"
-    with pytest.raises(Standard_Failure, match="no result"):
+    # macOS arm64 reports the base Standard_Failure; on Linux x86_64 (OCP 8.0.1) the documented StdFail_NotDone
+    with pytest.raises(Standard_Failure if sys.platform == "darwin" else StdFail_NotDone, match="no result"):
         maker.Value()

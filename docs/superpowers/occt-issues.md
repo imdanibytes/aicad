@@ -149,6 +149,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Found:** R1 fuzz backfill (2026-10-13), triage candidate 22.
 - **Upstream:** candidate for upstream report (a one-edge wire is a minimal repro), though the input is absurd.
 - **Repro test:** `tests/occt/test_occt_050.py`: the circle at 1e200 dies with SIGSEGV in the call (subprocess); at 1e50 it raises `Standard_Failure`; at 1e30 the face is done. aicad's guards: `tests/kernel/test_far_sketch.py`.
+- **Linux x86_64 (OCP 8.0.1):** 1e30 is done and 1e200 dies with SIGSEGV (exit -11) in the call, as on macOS; at 1e50 the raised class is `Standard_RangeError`, not `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `sketch._check_far` refuses the input before OCCT sees it, so the guard holds either way. `test_occt_050.py` keys the 1e50 expectation on `sys.platform`.
 
 ### OCCT-059: `BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection).Perform` segfaults on a valid holed disc
 
@@ -188,6 +189,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Found:** the final review's C3 deep-dive (2026-10-15, I6); catalogued in R2 fix H1.
 - **Upstream:** candidate for upstream report (an ellipse and a rectangle, pure OCP).
 - **Repro test:** `tests/occt/test_occt_062.py`: at t 2.6 the cut dies with SIGSEGV, at 2.7 it is still running after 15s (each in a subprocess, the hang killed); t 2.5, the forward wire at 2.6 and the NURBS-converted face at 2.6 and 2.7 are done. aicad's guards: `tests/structure/test_r2_core.py::test_a_small_ellipse_hole_is_eroded_never_cut_by_its_grown_offset` (`region` on the face, walls 2.5 to 2.7, the hole made either way, in a subprocess: "erosion", the true core), `::test_loop_offset_sends_an_ellipse_to_the_erosion`, `::test_a_curved_loops_offset_is_cut_nurbs_converted` (the halved ellipse, walls 0.3 to 2.7, in a subprocess: "loops", the true core), `::test_a_curved_loops_offset_is_nurbs_converted`, and the fuzz property `tests/structure/test_fuzz_r2_members.py::test_a_necked_or_small_bored_faces_core_is_the_true_core` (ellipse holes, a ≤ 1, walls to 6).
+- **Linux x86_64 (OCP 8.0.1):** t 2.5 and the controls are done; t 2.6 and t 2.7 both die with SIGSEGV (exit -11) in the cut, in 4 of 4 runs each; t 2.7 does not hang as it does on macOS. `test_occt_062.py` expects a crash at both on Linux and keeps crash then hang for macOS. The erosion guard stands.
 
 ---
 
@@ -378,6 +380,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Found:** M2b Task 3.
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_019.py`: 2pi - 5e-13 rad closes the sweep (control 2pi - 2e-12 stays open); an edge 1e-6 or 1e-5mm off the axis sweeps nothing; 3e-5 off is not done; an axial edge at r = 1e-7 raises `NCollection_Sequence::Value`.
+- **Linux x86_64 (OCP 8.0.1):** (a), (b) at 1e-6 and 1e-5, and the axial edge at 1e-7 match macOS. At 3e-5 off the axis `MakeRevol` is done (macOS: not done), the solid valid, 4 faces, volume within 5e-8 of the exact 2000*pi, and the near-axis edge still sweeps no face (the same flaw as at 1e-5, still so at 1e-3). `sweeps._require_on_axis` / `_near_axis` is still needed on Linux (the null sweep) and for macOS's not-done. `test_occt_019.py` asserts each platform's own result.
 
 ### OCCT-020: `MakeRevol.Generated` is incomplete at 360 degrees
 
@@ -461,6 +464,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M2b spike / Task 6.
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_025.py`: a face parallel to the neutral plane: `AddDone` False, `Draft_FaceRecomputation`; +X at -75deg about z = 10: not done, `Draft_EdgeRecomputation`, an EDGE as `ProblematicShape`, `Shape()` raises an empty `Standard_Failure` (-60 and -70deg build).
+- **Linux x86_64 (OCP 8.0.1):** the status, `ProblematicShape` and the empty message are the same, but `Shape()` raises `Standard_ConstructionError`, not `Standard_Failure` (the subclass survives on Linux; macOS arrives as the base class). In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `faceops._cannot_tilt` reads `Status()` and `ProblematicShape()`, not the exception, so the handling is unaffected. `test_occt_025.py` keys the class on `sys.platform`.
 
 ### OCCT-026: `LocOpe_DPrism` rounds corners and splits a tapered circle's cone
 
@@ -567,6 +571,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M1a (`ed047dc`); cone M2b Task 2 (2026-09-29).
 - **Upstream:** no.
 - **Repro test:** `tests/occt/test_occt_033.py`: `MakeCylinder(0, 10)` and `(5, 0)` are done with an invalid zero-volume shape while `MakeBox` with a zero side raises; `MakeCone(5, 5 + 1e-8, 10)` raises "cone with two identic radii" (1e-7 apart builds).
+- **Linux x86_64 (OCP 8.0.1):** the zero-radius and zero-height cylinders behave as on macOS (done, invalid, volume 0). The refusals raise `Standard_DomainError` (the zero-side `MakeBox`, empty message; the 1e-8 cone, "cone with two identic radii"), not `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `test_occt_033.py` keys the class on `sys.platform`; `ops._require_positive` and `CONE_MIN_DR` refuse these inputs first.
 
 ### OCCT-034: the chamfer builder makes left-handed planes
 
@@ -804,6 +809,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** G2b Task 5 (2026-10-10), probing the band on near-degenerate layouts.
 - **Upstream:** not a defect (documented); note only.
 - **Repro test:** `tests/occt/test_occt_047.py`: `GC_MakeArcOfCircle` on the belt's three wrap points (4.6e-8mm apart) is not done and `Value()` raises "no result"; the same wrap 100 times longer is done.
+- **Linux x86_64 (OCP 8.0.1):** `Value()` raises `StdFail_NotDone` ("GC_MakeArcOfCircle::Value() - no result"), the documented class, where macOS arrives as `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `belts.py` `band_shape`'s `except Standard_Failure` would therefore not turn a `StdFail_NotDone` into `bad-belt` on Linux (`_spine`'s `PIECE_TOL` keeps such an arc from the maker, so it is not reached). `test_occt_047.py` keys the class on `sys.platform`.
 
 ## I. 2D offsets
 

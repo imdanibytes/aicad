@@ -184,7 +184,18 @@ ROUTER_1_4 = ColletSpec("ROUTER_1_4", sourced(0.25 * inch, MAKITA), sourced(0.25
                         insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
 ROUTER_8MM = ColletSpec("ROUTER_8MM", sourced(8 * mm, KRESS), sourced(8 * mm, KRESS), sourced(20 * mm, NOSE_ASSUMED),
                         sourced(20 * mm, NOSE_ASSUMED), insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
-COLLETS = {c.name: c for c in (ER11, ERM11, ER16, ER20, C3D_ER11_8, ROUTER_1_4, ROUTER_8MM)}
+# R3 (HTMCNC, Task 9): the Makita's 6mm collet cone, for the 6mm shaft its builder measured with. The catalogue's
+# MAKITA_RT0701C keeps its 1/4in collet (a catalogue router seats only its own); a 6mm Makita is
+# Spindle(spec=dataclasses.replace(MAKITA_RT0701C, collet="ROUTER_6MM")), a head of your own that seats it
+MAKITA_6MM = Source("Makita RT0700C (Makita Hong Kong's product page)", "'Collet capacity 6mm,8mm,1/4\",3/8\"'",
+                    "maker", url="https://makita.com.hk/en/products/detail/220",
+                    note="the RT0700C is the RT0701C's 230V twin (MAKITA reads its 710W from it); the UK datafile "
+                         "reads 'Accepts 6mm & 8mm collets': https://www.sitebox.ltd.uk/docs/makita/"
+                         "RT0700CX2-datafile.pdf")
+ROUTER_6MM = ColletSpec("ROUTER_6MM", sourced(6 * mm, MAKITA_6MM), sourced(6 * mm, MAKITA_6MM),
+                        sourced(25 * mm, NOSE_ASSUMED), sourced(20 * mm, NOSE_ASSUMED),
+                        insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
+COLLETS = {c.name: c for c in (ER11, ERM11, ER16, ER20, C3D_ER11_8, ROUTER_1_4, ROUTER_8MM, ROUTER_6MM)}
 
 
 def collet(name: str = "ER11") -> ColletSpec:

@@ -12,7 +12,16 @@ process instead.
 
 Do not register a profile named "default": that mutates Hypothesis's built-in
 default, which every other profile then inherits (e.g. derandomize=True).
+
+The solve store (`aicad.kernel.solve_store`, R3 plan Decision 2) points at a
+fresh temp dir for the session, before any test runs: the suite never reads or
+writes the user's cache, and its first solve of each section is cold.
 """
+import atexit
+import os
+import shutil
+import tempfile
+
 from hypothesis import HealthCheck, settings
 
 from aicad.worker import quiet_fatal_signals
@@ -22,6 +31,9 @@ from aicad.worker import quiet_fatal_signals
 # the run with the signal's number as exit code, but on macOS without a
 # crash report or the "report a problem" dialog.
 quiet_fatal_signals()
+
+os.environ["AICAD_CACHE_DIR"] = _store = tempfile.mkdtemp(prefix="aicad-test-store-")
+atexit.register(shutil.rmtree, _store, ignore_errors=True)
 
 settings.register_profile(
     "ci", max_examples=25, deadline=None, derandomize=True,

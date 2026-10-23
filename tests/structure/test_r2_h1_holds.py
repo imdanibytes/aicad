@@ -3,7 +3,8 @@ The after-probe's Y path (its plate, carriages, rails, bed and the base) raised 
 y.rails[1], y.rails[0], base: give the slenderest a stiffer section ...") until the nut, the screw and the BK10 were
 added by trial (the drive's spring stood between the bed and the plate, read from the parts its nut and support are
 screwed to; with its parts on the path it held). Now the refusal names the drive beside the path and which of its
-parts to add."""
+parts to add. R3 (spec §6): on the kinematic reference that path is no longer refused; the hint stays for one that
+is."""
 import shutil
 from pathlib import Path
 
@@ -36,13 +37,14 @@ def held(tmp_path_factory):
 
 
 def test_an_ill_conditioned_drive_path_names_the_drive_parts_missing_from_it(held):
+    """R3 restated (spec §6, the study's C3 item 6; R2 refused this path `ill-conditioned`, no gap on its reference):
+    on the kinematic reference the rails' free slide is classified cleanly and the load does no work on it, so the Y
+    path without its drive passes, its "capacity unknown" lines saying what it can't rate. The drive-missing hint stays
+    for a path still refused: pinned on the stage's too-soft refusal (test_r2_drive_gaps'
+    `test_holds_refuses_a_load_it_cant_place_in_the_users_terms`)."""
     c = held["hold_y"]
-    assert c.status == "fail" and c.code == "ill-conditioned", c.message
-    assert "can't tell a free motion from a soft one (ill-conditioned)" in c.message, c.message  # the refusal kept
-    assert ("; y.screw's drive beside the path (SFU1204: y.nut to y.bk) has parts off it: add y.nut, y.screw and "
-            "y.bk to the path (holds(..., y.nut, y.screw, y.bk)), so the drive is read through them") in c.message, \
-        c.message
-    assert "x.screw" not in c.message and "x.z.screw" not in c.message  # the drives elsewhere in the model
+    assert c.status == "pass", c.message  # R3: passes (was refused ill-conditioned)
+    assert "capacity unknown" in c.message, c.message
 
 
 def test_with_its_drive_parts_on_it_the_path_holds(held):

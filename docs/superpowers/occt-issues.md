@@ -191,6 +191,8 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Repro test:** `tests/occt/test_occt_062.py`: at t 2.6 the cut dies with SIGSEGV, at 2.7 it is still running after 15s (each in a subprocess, the hang killed); t 2.5, the forward wire at 2.6 and the NURBS-converted face at 2.6 and 2.7 are done. aicad's guards: `tests/structure/test_r2_core.py::test_a_small_ellipse_hole_is_eroded_never_cut_by_its_grown_offset` (`region` on the face, walls 2.5 to 2.7, the hole made either way, in a subprocess: "erosion", the true core), `::test_loop_offset_sends_an_ellipse_to_the_erosion`, `::test_a_curved_loops_offset_is_cut_nurbs_converted` (the halved ellipse, walls 0.3 to 2.7, in a subprocess: "loops", the true core), `::test_a_curved_loops_offset_is_nurbs_converted`, and the fuzz property `tests/structure/test_fuzz_r2_members.py::test_a_necked_or_small_bored_faces_core_is_the_true_core` (ellipse holes, a ≤ 1, walls to 6).
 - **Linux x86_64 (OCP 8.0.1):** t 2.5 and the controls are done; t 2.6 and t 2.7 both die with SIGSEGV (exit -11) in the cut, in 4 of 4 runs each; t 2.7 does not hang as it does on macOS. `test_occt_062.py` expects a crash at both on Linux and keeps crash then hang for macOS. The erosion guard stands.
 
+Not OpenCascade, so no ID: Triangle (cytriangle 3.0.2, `sectionproperties`' mesher, R3) segfaults on a polygon whose rings touch at a point, about one run in five; `kernel/warping.py` `_apart` refuses such rings before the mesh, and `tests/kernel/test_r3_triangle_crash.py` pins the crash in a subprocess.
+
 ---
 
 ## B. `BRepOffsetAPI_MakeThickSolid` (shell)

@@ -1,0 +1,14 @@
+== global
+E       AssertionError: the joint y.plate–y.carriages[0] (4 M3): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated: tip_ok reads a face-to-face joint's slip and decompression (R2), not its proof load): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint y.plate–y.carriages[1] (4 M3): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated:
+E       assert ('pass' == 'fail'
+E         
+E         - fail
+E         + pass)
+1 failed, 1 passed in 269.16s (0:04:29)
+== unit
+E       AssertionError: the joint y.plate–y.carriages[0] (4 M3): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated: tip_ok reads a face-to-face joint's slip and decompression (R2), not its proof load): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint y.plate–y.carriages[1] (4 M3): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated:
+E       assert ('pass' == 'fail'
+E         
+E         - fail
+E         + pass)
+1 failed, 1 passed in 379.35s (0:06:19)

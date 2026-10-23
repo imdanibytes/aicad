@@ -73,7 +73,8 @@ class MemberBeam:
 class Member:
     """A path part made frame members: `name`, `built`, `axis`, `e` and `g` (MPa), its `groups` (per station, its
     `Group`s), `nodes` ((chain's first group key, height) -> frame node), `beams` (`MemberBeam`s), `slices` (how many
-    stations it cut), `chains` (per chain: its group keys, its node heights, its nodes)."""
+    stations it cut), `chains` (per chain: its group keys, its node heights, its nodes), `torsion` (R3: how its
+    regions' J was found, in words, `torsion_words`; "" for a catalog section, whose J its record names)."""
 
     name: str
     built: Built
@@ -85,6 +86,7 @@ class Member:
     beams: list = field(default_factory=list)
     slices: int = 0
     chains: list = field(default_factory=list)  # (group keys, node heights, nodes) per chain
+    torsion: str = ""
 
     @property
     def length(self) -> float:
@@ -176,6 +178,26 @@ def _group(raw: list, axis) -> list:
     return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
+def torsion_words(sections: list) -> str:
+    """R3 (spec §2, §10.2: a solved section names its kind and its mesh): how a sliced member's regions' J was found,
+    in words: how many of them the warping solve read (its solver and mesh), how many an exact rule (a plain rectangle,
+    a circle, an annulus), and how many fell back to the class rule, with the first failure's words (R3 plan Decision
+    7: never silent)."""
+    solved = [s.j_source for s in sections if s.j_source.startswith("the warping solve")]
+    failed = [s.j_source for s in sections if s.j_source.startswith("the class rule")]
+    exact = len(sections) - len(solved) - len(failed)
+    parts = []
+    if solved:
+        how = solved[0].removeprefix("the warping solve (").split(":")[0]  # "sectionproperties 3.10.2, mesh A/400"
+        parts.append(f"the warping solve ({how}) at {len(solved)}")
+    if exact:
+        parts.append(f"an exact rule (Roark's rectangle, πd⁴/32) at {exact}")
+    if failed:
+        parts.append(f"{failed[0]} at 1" if len(failed) == 1 else
+                     f"the class rule at {len(failed)} (the first {failed[0].removeprefix('the class rule, ')})")
+    return f"J by {', '.join(parts)} of its {len(sections)} slices' regions" if parts else ""
+
+
 def _cited(source) -> str:
     """A catalog value's source as its record names it: a `Source` by `structure.data.cite` and what it states, else
     the spec's own text."""
@@ -209,13 +231,14 @@ def catalog_region(b: Built, sec: dict, axis, s: float):
 
 
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
-                 axis=None, n: int = SPAN_NODES, g: float | None = None) -> Member:
+                 axis=None, n: int = SPAN_NODES, g: float | None = None, strength: bool = False) -> Member:
     """`b` (a placed child) as frame members in `frame`: slice it (`walls_t` of walls over a core of stiffness share
     `phi`), group, link, chain. Each chain covers its stations' extent (to the part's faces at its ends); its nodes
     lie on its centroid line at its ends, at each attach point's height along it and about every span/n between;
     each beam integrates the compliance of the stations it spans; chains that meet (a leg on its plate) are held
     together by a rigid arm across their shared plane. `e` the modulus (MPa); `attach` the world points joints, loads
-    and supports attach at."""
+    and supports attach at. `strength` (holds', R3): a catalogue extrusion's J is its torsion band's conservative end
+    (`ExtrusionSpec.strength_j`), not the J tip_ok bands."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
     m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
     # the class's, not the part's: a plain part's __getattr__ would record it and read its caller per member
@@ -224,10 +247,15 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
         axis = own_axes(b)[2] * (1.0 if float(own_axes(b)[2] @ axis) >= 0 else -1.0)
         m.axis = axis
         sec = catalog(b.part)
+        least = getattr(getattr(b.part, "spec", None), "strength_j", None) if strength else None
+        least = least() if callable(least) else None
+        if least is not None:
+            sec = {**sec, "j": least.value, "j_source": least.source}
         raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
     else:
         raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name, source_of(b.part)))
                for s, w in stations(b.shape, axis, n)]
+        m.torsion = torsion_words([sec for _, _, regions in raw for sec in regions])
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}

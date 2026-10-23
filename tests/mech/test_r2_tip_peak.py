@@ -125,7 +125,9 @@ def test_the_first_mode_is_the_cutters_own(peaks):
     peak over its axial mean), so it discriminates there: at its peak the first mode read 390Hz against 362
     (fix-B2-rereview m2)."""
     def hz(c):
-        return [float(h) for h in re.findall(r"first mode along \w ≤ ([\d.]+)Hz", c.message)]
+        # R3 Task 7: the band's three figures (lumped, Dunkerley, Rayleigh), each direction's (was Rayleigh's alone)
+        got = re.findall(r"first mode ([\d.]+)Hz \(lumped; Dunkerley ([\d.]+) ≤ f ≤ Rayleigh ([\d.]+)\)", c.message)
+        return [float(h) for row in got for h in row]
 
     assert hz(peaks["design"]) and hz(peaks["mean_force"])
     assert hz(peaks["peak"]) == pytest.approx(hz(peaks["design"]), rel=1e-6)

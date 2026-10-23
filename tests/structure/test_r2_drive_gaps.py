@@ -9,7 +9,10 @@
 - m2: `Undecided` mid-way through `solve`'s contact-release loop is not refused there: an undecided drive is a step
   direction as a drive is, an undecided still state a provisional one, and the refusal comes only where the loop ends
   on it (or nothing closes on its step).
-- I2: in `holds` the refusal names the loads, the parts that move and the members in the user's terms."""
+- I2: in `holds` the refusal names the loads, the parts that move and the members in the user's terms.
+
+R3 (spec §6): the kinematic reference puts each load's reach at rounding, so I1's cap, m2's undecided states and I2's
+"can't tell" refusal are retired with `Undecided`; the tests of them below are restated by what each case now reads."""
 import shutil
 from pathlib import Path
 
@@ -18,7 +21,7 @@ import pytest
 
 import aicad.structure.frame as fr
 from aicad import build_file
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Undecided, Unsolved, solve
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Unsolved, solve
 from tests.structure.test_frame import A, B, IY, IZ
 from tests.structure.test_frame import E as E_LEG
 from tests.structure.test_frame import G as G_LEG
@@ -39,48 +42,29 @@ def _kinds(got) -> list:
 
 def _hidden():
     """fix-A3-rereview I1's repro (`probes/a3rr/hide_repro.py`): a turned chain of two 1666 x 5.15mm rods, the root
-    joint free along them, 30N at the tip chosen square to `Linear`'s computed free motion. Its work on the exact
-    free motion is 3.9e-6 of the load, yet both solvers read a finite 6.4e4mm at 9d6d5c4d."""
-    f, fixed, tip, R = slender(_rot(4.325510808177217, 2.443593306860709, 0.8488113410558097),
-                               (1665.786008232898, 5.1521259348543555), (20.0, 100.0), (0,), 0)
-    lin = Linear(f, fixed)
-    free = lin._classified(None)
+    joint free along them, 30N at the tip chosen square to `Linear`'s computed free motion at 9d6d5c4d (R2's
+    reference; its turn from across the rods toward them, `test_r3_kinematic.HIDDEN`, pinned here since R3's computed
+    free motion is the exact one). Its work on the exact free motion is 1.4e-5 of the load, yet both solvers read a
+    finite 6.4e4mm at 9d6d5c4d."""
+    from tests.structure.test_r3_kinematic import HIDDEN, HIDDEN_TURN
 
-    def Fr(v):
-        F = np.zeros(6 * len(f.nodes))
-        F[6 * tip:6 * tip + 3] = 30 * v
-        return lin.Z.T @ F
-
-    x, perp = R[:, 0], R[:, 1]
-    a, b = float((free.Q.T @ Fr(perp))[0]), float((free.Q.T @ Fr(x))[0])
-    th = np.arctan2(-a, b)
-    return f, fixed, tip, {tip: np.r_[30 * (np.cos(th) * perp + np.sin(th) * x), 0, 0, 0]}
+    f, fixed, tip, R = slender(_rot(*HIDDEN_TURN), (1665.786008232898, 5.1521259348543555), (20.0, 100.0), (0,), 0)
+    v = np.cos(HIDDEN) * R[:, 1] + np.sin(HIDDEN) * R[:, 0]
+    return f, fixed, tip, {tip: np.r_[30 * v, 0, 0, 0]}
 
 
-def test_a_drive_rounding_could_hide_under_driven_is_refused_never_read_finite():
-    """I1: the repro's load does under `DRIVEN` of work on `Linear`'s free motion, but its reach is far over aicad's
-    cap (it bends the rods by metres), so `Linear` refuses it, capped; `solve`'s rounding differs, and it refuses too.
-    Neither reads it finite."""
+def test_a_drive_r2s_rounding_hid_is_a_mechanism_in_both_solvers():
+    """I1: the repro's load, square to R2's computed free motion. R3 restated (spec §6; R2 refused it `Undecided`,
+    capped, in both solvers): a mechanism in both, the drive R2's rounding hid (1.4e-5 of itself on the exact free
+    motion, the study's C3 item 4). Neither reads it finite, as before."""
     f, fixed, tip, load = _hidden()
-    assert _kinds(verdicts(f, fixed, load)) == ["refused", "refused"]
-    with pytest.raises(Undecided) as lin:
-        Linear(f, fixed).solve([load], keep=True)
-    err = lin.value
-    assert err.capped and err.work <= fr.DRIVEN and err.reach > fr.REACH_CAP, (err.work, err.reach)
-    assert err.code == "ill-conditioned" and err.source
-    assert f"under aicad's {fr.DRIVEN:g} for a drive" in err.message, err.message
-    assert f"over aicad's cap of {fr.REACH_CAP:g}" in err.message, err.message
-    assert "hold the motion" in err.message and "stiffer section" in err.message and "rod" in err.message, \
-        err.message
-    assert "square the load to it" not in err.message, err.message  # it is square to it already
-    with pytest.raises(Undecided):
-        solve(f, fixed, load)
+    assert _kinds(verdicts(f, fixed, load)) == ["mechanism", "mechanism"]  # R3: mechanisms (were refused)
 
 
-def test_the_reach_cap_is_aicads():
-    """aicad's: the false refusals it makes are all on frames that deflect 138mm or more at 30N (fix-A3-rereview's
-    truth_cap.py), and the weak router's largest undriven reach, 1.56e-6, stands 6x under it."""
-    assert fr.REACH_CAP == 1e-5 and fr.FREE_LEAK == 10.0 and fr.DRIVEN == 1e-6
+def test_the_reach_cap_and_free_leak_are_retired_and_driven_is_aicads():
+    """R3 restated (spec §6): `REACH_CAP` and `FREE_LEAK` retired with the grey band (each load's reach on the
+    kinematic reference at most 1.4e-9 of it, 700x under `DRIVEN`); `DRIVEN` aicad's 1e-6."""
+    assert not hasattr(fr, "REACH_CAP") and not hasattr(fr, "FREE_LEAK") and fr.DRIVEN == 1e-6
 
 
 def _arm(nodes=100, slide=True, spare=False):
@@ -151,16 +135,15 @@ def _corners(pts=((10, 20), (-10, 20), (-10, -20), (10, -20))):
     return f, ground, top, corners
 
 
-def _verdicts_as(monkeypatch, at: dict):
-    """`_Free.verdict` with the calls `at` (index -> verdict) answered so: a load aicad can't tell drives a free motion
-    at that state of the release loop. The calls are counted in the list returned."""
+def _verdicts(monkeypatch):
+    """`_Free.verdict`'s answers, in order, through the release loop (counted in the list returned)."""
     real = fr._Free.verdict
     calls = []
 
     def verdict(self, Fr, size, *args):
         got = real(self, Fr, size, *args)
         calls.append(got)
-        return at.get(len(calls) - 1, got)
+        return got
 
     monkeypatch.setattr(fr._Free, "verdict", verdict)
     return calls
@@ -169,27 +152,15 @@ def _verdicts_as(monkeypatch, at: dict):
 TIPPED = np.array([49.721, 48.084, -1000.0, -13794.053, -12220.541, 0.0])  # one corner lifts; three carry it
 
 
-def test_an_undecided_start_of_the_release_loop_is_provisional_when_the_loop_moves_on(monkeypatch):
-    """m2: with every corner engaged the load can't be told (patched: `Undecided`, under `DRIVEN`), but a corner
-    pulls, is released, and the state the loop ends on is decided: the solution is the unpatched one. 9d6d5c4d refused
-    at the start."""
+def test_each_state_of_the_release_loop_on_three_corners_is_decided_undriven(monkeypatch):
+    """m2: with every corner engaged, a corner pulls, is released, and the loop ends on the three that carry it. R3
+    restated (spec §6; at 9d6d5c4d this test patched the first state undecided and checked the loop moved on from it):
+    no state can be undecided now; each is decided, undriven, and the solution is the frame's."""
     f, ground, top, corners = _corners()
-    want = solve(f, {ground: range(6)}, {top: TIPPED})
-    assert want.converged and want.released == [corners[3]]
-    calls = _verdicts_as(monkeypatch, {0: "undecided"})
+    calls = _verdicts(monkeypatch)
     got = solve(f, {ground: range(6)}, {top: TIPPED})
     assert calls == ["undriven", "undriven"]
-    assert got.converged and got.released == want.released
-    assert np.allclose(got.u, want.u, rtol=1e-9, atol=1e-12)
-
-
-def test_an_undecided_state_the_release_loop_ends_on_is_refused(monkeypatch):
-    """m2: where the loop ends on the state aicad can't tell (patched at its last solve), it refuses, naming it."""
-    f, ground, top, corners = _corners()
-    _verdicts_as(monkeypatch, {1: "undecided"})
-    with pytest.raises(Undecided) as err:
-        solve(f, {ground: range(6)}, {top: TIPPED})
-    assert err.value.code == "ill-conditioned" and "can't tell whether" in err.value.message
+    assert got.converged and got.released == [corners[3]]
 
 
 # a block on four corners tipped past one edge: the loop releases one corner, then a second, steps along the free
@@ -199,23 +170,18 @@ TIPPING_AT = ((16.14041000202488, -12.086004062979361), (4.574801844594944, -4.2
 TIPPING = np.array([-23.844, 22.319, -1000.0, 11134.052, 16505.871, 0.0])
 
 
-def test_an_undecided_drive_mid_loop_is_a_step_as_a_drive_is_and_the_loop_goes_on(monkeypatch):
-    """m2: the mid-way drive (patched: `Undecided`, over `DRIVEN`) steps on as the drive did, closes the same corner,
-    and the loop reaches the frame's own verdict: a mechanism, after as many solves as unpatched. 9d6d5c4d refused at
-    the mid-way state. Where nothing closes on an undecided step, it refuses."""
+def test_a_drive_mid_loop_is_a_step_and_the_loop_reaches_the_frames_mechanism(monkeypatch):
+    """m2: the mid-way drive steps on, closes a corner, and the loop reaches the frame's own verdict: a mechanism, its
+    third and last states driven, five in all. R3 restated (spec §6; this test also patched the third and the last
+    state undecided, the first stepping on as the drive did and the last refused): those states are the drive's, and
+    every verdict the loop takes is "driven" or "undriven", never a third (folded in from R2's test that the loop
+    refused an undecided state it ended on)."""
     f, ground, top, corners = _corners(TIPPING_AT)
-    calls = _verdicts_as(monkeypatch, {})
+    calls = _verdicts(monkeypatch)
     with pytest.raises(Unsolved):
         solve(f, {ground: range(6)}, {top: TIPPING})
-    want = list(calls)
-    assert want[2] == "driven" and want[-1] == "driven" and len(want) == 5, want
-    calls = _verdicts_as(monkeypatch, {2: "undecided"})
-    with pytest.raises(Unsolved):
-        solve(f, {ground: range(6)}, {top: TIPPING})
-    assert calls == want
-    _verdicts_as(monkeypatch, {4: "undecided"})  # its last step closes nothing: can't tell whether it tips
-    with pytest.raises(Undecided):
-        solve(f, {ground: range(6)}, {top: TIPPING})
+    assert calls[2] == "driven" and calls[-1] == "driven" and len(calls) == 5, calls
+    assert set(calls) <= {"driven", "undriven"}, calls
 
 
 def _stage(tmp_path_factory, lines: list[str], name: str):
@@ -260,12 +226,16 @@ def test_holds_says_a_load_turned_1e5_toward_free_rails_is_not_carried(tilted):
 
 @pytest.fixture(scope="module")
 def refused(tmp_path_factory):
-    """The stage's drive off the path, 30N turned 0.01 toward the rails with `FREE_LEAK` at 1e30 (every drive within
-    reach of rounding), and square to them with `REACH_CAP` at 0 (every still load's reach over it): both refused."""
+    """The stage's drive off the path, 30N turned 0.01 toward the rails and square to them. R3: with no grey band to
+    force (R2 set `FREE_LEAK` at 1e30 and `REACH_CAP` at 0 here), aicad's `TOO_SOFT` at 1 makes every held solve too
+    soft to read, so the square load, which the solver must read, is refused; the turned one drives the rails, decided
+    before any stiffness is read. Forced, since no stage path is too soft naturally within reason (the R3 review asked
+    for one): the square load's path estimates a condition of 1.6e5 to 1.7e6 (measured), 6e6x under `TOO_SOFT`, and
+    the softest material aicad has (printed plastic, a hundredth of the rails' steel) brings it nowhere near; only a
+    wire-thin member does (`test_r3_kinematic`'s hairs), which the stage has none of and its drive hint needs."""
     root = _stage(tmp_path_factory, [_off_path(_tilted(1e-2)), _off_path(_tilted(0.0))], "r")
     mp = pytest.MonkeyPatch()
-    mp.setattr(fr, "FREE_LEAK", 1e30)
-    mp.setattr(fr, "REACH_CAP", 0.0)
+    mp.setattr(fr, "TOO_SOFT", 1.0)
     try:
         got = build_file("parts/one.py", root=root)
     finally:
@@ -274,19 +244,21 @@ def refused(tmp_path_factory):
 
 
 def test_holds_refuses_a_load_it_cant_place_in_the_users_terms(refused):
-    """I2: the load by its `Load` and the case, the motion by the parts that move (the carriages along x on their
-    rails), the members it bends by name, the fixes; never a frame node nor a spring's kind ("guide"), never a name
-    twice; coded `ill-conditioned` at the holds' line."""
+    """I2: a refusal in the user's terms at the holds' line, coded `ill-conditioned`, never a frame node nor a
+    spring's kind. R3 restated (spec §6, the study's C3 item 5; R2's "can't tell whether" refusal is retired): the
+    turned load drives the carriages along their rails (load-not-carried), and the square one is refused "too soft
+    to read", its members read from the true stiffness's response under the load: the rails, then the plate (R2's
+    reference soft modes named the carriages and the plate on the kinematic one, saying nothing of what is soft). R2
+    fix H1's hint stays where a path is still refused: its drive beside the path, the parts to add."""
     driven, still = refused
-    for c, line in ((driven, 8), (still, 9)):
-        assert not c.passed and c.code == "ill-conditioned", c.message
-        assert c.source and c.source.endswith(f"one.py:{line}"), c.source
-        m = c.message
-        assert "can't tell whether" in m and "under the short loads" in m, m
-        assert "the Load on one_stage.plate.flange_seat drives a free motion" in m, m
-        assert "carriages[0], carriages[1], carriages[2], carriages[3] slide along x on their rails" in m, m
-        assert "frame node" not in m and "guide slides" not in m and "its x" not in m, m
-        assert "rails[" in m, m  # what the load bends
-        assert "hold it along its rails" in m and "stiffer section" in m, m
-    assert f"over aicad's {fr.DRIVEN:g} for a drive" in driven.message and "square the load to it" in driven.message
-    assert "over aicad's cap of " in still.message and "square the load" not in still.message
+    assert driven.passed and driven.warns == "load-not-carried", driven.message
+    assert "slide along x on their rails, and no drive on the path holds them along it" in driven.message
+    assert not still.passed and still.code == "ill-conditioned", still.message
+    assert still.source and still.source.endswith("one.py:9"), still.source
+    m = still.message
+    assert "too soft to read (ill-conditioned)" in m and "the load bends " in m, m
+    assert "frame node" not in m and "guide slides" not in m and "its x" not in m, m
+    # the rails' shares tie to 5e-12; ties order by name (frame._ranked)
+    assert "the load bends rails[0], rails[1], plate most: stiffen them (a stiffer section) or shorten them" in m, m
+    assert ("; screw's drive beside the path (SFU1204: nut to bk) has parts off it: add nut, screw and bk to the path"
+            in m), m  # R2 fix H1's hint, on a path still refused (test_r2_h1_holds)

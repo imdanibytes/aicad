@@ -3,34 +3,21 @@ stubby block between long thin rods with every spring at the tip check's `RIGID`
 bound's pinned joint, an undriven slide), where the unscaled hold drove a sound frame's scaled pivot to 1e-13 and
 `Linear` raised a raw `LinAlgError` (49 of 600 such chains of 1000 x 8mm rods, 239 of 600 of 2000 x 6mm); on sound
 slender frames both read what a dense solve reads; and a load's verdict is its own, never its batch-mates'. Both raise
-`Unsolved`, both refuse `ill-conditioned`, or both solve alike: never a raw numpy exception. R2 fix A3: a load whose
-drive is within its own reach of rounding is refused (`Undecided`), per load; the solvers' rounding differs, so where
-one refuses such a load the other may read it undriven, never a mechanism (`assert_agree`)."""
+`Unsolved`, both refuse `ill-conditioned`, or both solve alike: never a raw numpy exception. (R2 fix A3's per-load
+refusal, `Undecided`, retired in R3 with the kinematic reference: each load is driven or not at rounding, so the two
+solvers agree per load, `assert_agree`.)"""
 import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import DRIVEN, FREE_LEAK, REACH_CAP, IllConditioned, Linear, Undecided, Unsolved, solve
+from aicad.structure.frame import IllConditioned, Linear, Unsolved, solve
 from tests.structure.test_fuzz_r2_linear import _chain, _rot, frames, slender, tip_loads
 
 def outcomes_linear(f, fixed, loads, ks=None, A=None, kept=None, modes=False):
-    """Per load: "mechanism" (with `modes`, its mode), "refused" (the frame: `IllConditioned`), its own `Undecided`
-    (R2 fix A3: a batch names its undecided loads, each then read alone for its own, the rest in a batch without
-    them) or its displacements, from one `keep=True` batch."""
+    """Per load: "mechanism" (with `modes`, its mode), "refused" (the frame: `IllConditioned`) or its displacements,
+    from one `keep=True` batch. (R2 fix A3's `Undecided`, a load's own refusal, retired in R3.)"""
     try:
         got = Linear(f, fixed).solve(loads, ks=ks, A=A, kept=kept, keep=True)
-    except Undecided as err:
-        out = [None] * len(loads)
-        for c in err.loads:
-            try:
-                Linear(f, fixed).solve([loads[c]], ks=ks, A=A, kept=kept, keep=True)
-            except Undecided as own:
-                out[c] = own
-        rest = [c for c in range(len(loads)) if c not in err.loads]
-        for c, o in zip(rest, outcomes_linear(f, fixed, [loads[c] for c in rest], ks, A, kept, modes) if rest else []):
-            out[c] = o
-        assert all(o is not None for o in out), out  # an undecided load is undecided alone too
-        return out
     except IllConditioned:
         return ["refused"] * len(loads)
     return [(("mechanism", m) if modes else "mechanism") if m is not None else u for m, u in zip(got.modes, got.u)]
@@ -43,34 +30,14 @@ def outcomes_solve(f, fixed, loads):
             out.append(solve(f, fixed, load).u)
         except Unsolved:
             out.append("mechanism")
-        except Undecided as err:
-            out.append(err)
         except IllConditioned:
             out.append("refused")
     return out
 
 
-def _undecided(e):
-    """An `Undecided` refusal is the rule's: its work over `DRIVEN` and within `FREE_LEAK` times its reach, or (R2 fix
-    A4, fix-A3-rereview I1) its work under `DRIVEN` and its reach over `REACH_CAP` (`capped`)."""
-    assert isinstance(e, Undecided), e
-    if e.capped:
-        assert e.work <= DRIVEN and e.reach > REACH_CAP, e
-    else:
-        assert DRIVEN < e.work <= FREE_LEAK * e.bound, e
-
-
 def assert_agree(got, want, rel=1e-5):
-    """Per load the same verdict and readings; R2 fix A3: a load one solver refuses as `Undecided` the other refuses
-    too or reads undriven (its rounding put the work under `DRIVEN`), never a mechanism nor a frame refusal."""
+    """Per load the same verdict and readings."""
     for g, w in zip(got, want):
-        if isinstance(g, Undecided) or isinstance(w, Undecided):
-            for e in (g, w):
-                if isinstance(e, Undecided):
-                    _undecided(e)
-                else:
-                    assert isinstance(e, np.ndarray), (g, w)
-            continue
         assert isinstance(g, str) == isinstance(w, str), (g, w)
         if isinstance(w, str):
             assert g == w, (g, w)

@@ -39,9 +39,15 @@ def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
     "is bounded, not modelled: rigid at its stiff end; at its soft end EN 1993-1-8's nominally pinned limit, "
     "S·L/(E·I) = 0.5 over the member it joins", "never pinned inside the band: pinned only in the outer bound",
     # the members
-    "x0.284 to x2", "0.10 to 0.15·I", "open wall's J",
+    # R3 Task 6: Misumi's It is its traced outline's solve (was "0.10 to 0.15·I", the typical band it replaces);
+    # R3 Task 10: a drawn T-slot reads its own solve (spec §2, since Task 5), the open wall only the class rule's
+    # fallback (was "open wall's J", R2's hold)
+    "x0.284 to x2", "from its solve to 0.10·I", "Vlasov's restrained warping at its stiff end",
+    "A drawn section reads its own solve, a drawn T-slot's too", "the open wall's ½∮t³/3",
     # reading a band, a break-even, a straddle
-    "sourced, given, derived, typical, unverified, placeholder, bounded, omitted", "no stiffness is printed without",
+    # R3 Task 8: "calibrated", a joint term scaled to a dial (tip_ok(measured=))
+    "sourced, given, calibrated, derived, typical, unverified, placeholder, bounded, omitted",
+    "no stiffness is printed without",
     "straddles (passes, warning stiffness-straddles)", "break-evens", "Read the top term before buying stiffer rails",
     # the accuracy evidence, the play, the first mode
     "11% to 2x off measured", "65-70%", "1.9x too stiff", "never multiplied into it", "play-exceeds",
@@ -64,9 +70,9 @@ def test_the_stiffness_page_covers_its_parts(words):
     # T12 I3: the remedy for play the cut reverses
     "A preloaded (double) nut takes the nut's out; firmware backlash compensation acts only where the commanded "
     "direction reverses, never where the cut's force reverses on the nut",
-    # fix-A2/A3/A4: ill-conditioned and its per-load and capped cases
-    "ill-conditioned: aicad can't tell a free motion from a soft one", "can't tell whether the tip's 30N along x",
-    "over aicad's cap of 1e-05", "decides: says it can't tell",
+    # fix-A2/A3/A4: ill-conditioned; R3 (spec §6): its two forms (the per-load and capped cases retired)
+    "ill-conditioned: aicad refuses rather than guess; one code, two forms", "can't tell a free motion from a soft one",
+    "too soft to read", "an estimated condition over aicad's 1e13", "decides: says it can't tell",
     # T2 I4: preload-exceeded per class
     "P0 by series and class, each range at its top (MGN Z1 0.02·C; HG Z0 0.02·C, ZA 0.07·C, ZB 0.1·C)",
     "an MGN's Z0 and \"unbranded\" state no preload and never warn",
@@ -76,7 +82,7 @@ def test_the_stiffness_page_covers_its_parts(words):
     "it is solved rigid at every band end: a moment past decompression only warns decompresses",
     "0.22 to 0.98mm across its 20-series row", "the load in the bracket's plane",
     # the worked example retold (fix-G1 report concern 2)
-    "the top term is its single brackets", "the beam rolls on them: a mechanism", "30.7 to 88.9µm along Y",
+    "the top term is its single brackets", "the beam rolls on them: a mechanism", "28.6 to 89.1µm along Y",
     "whole designs swapped, not each fix applied in turn",
 ])
 def test_the_page_says_how_to_act_on_its_report(words):
@@ -125,8 +131,9 @@ def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value,
 def test_the_page_states_its_signature_and_the_research_targets():
     text = _flat(stiffness_text())
     # R2 fix B2: tip_ok's cut= (the cutter at the cut's peak, the loop at the load)
+    # R3 Task 8: measured= (a dial test, mech.Dial)
     assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
-        "name=None)" in text
+        "measured=None, name=None)" in text
     assert TIP_EXAMPLE in stiffness_text()
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in text and "aluminium ±0.025mm at 15N is 0.6 N/µm" in text
     assert max(len(line) for line in stiffness_text().splitlines()) <= 116

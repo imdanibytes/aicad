@@ -392,8 +392,19 @@ ends settle it (`decides:`), each with its fix and a test. A fail names its top 
 `decides:`, which may pair the top term with another or leave it out. Read the top term before buying stiffer
 rails: on the router the cutter's stickout was first, so it took a shorter catalogue cutter (the Onsrud 63-620,
 32.8mm out: x0.35 to x0.375 the #201's term at the same force) at 0.04mm a tooth (on the DC52's listed 0.05mm of
-runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y it now passes; X is
-settled only by the left upright's plate band and the cutter together, Z by the base's plate band, which a dial
-settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
+runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y and Z it now passes
+(R3 reads its flat plates as superelements held where they are screwed); X is settled by the cutter at its stiff
+end, which a dial settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
 pivot in the beam's torsion, which a second bracket, a joining plate or a brace fix and stiffer rails do not
 (`aicad help stiffness`).
+
+Its plates are read as plates: a flat plate on the loop is a Ritz superelement, banded only by how its screw groups
+grip (three or more screws off one line rigid at their centres, to their mean), so a part meant to be a stiff plate
+is drawn flat with parallel faces, its ribs and bosses parts of their own; an angle (the router's foot brackets) keeps
+R2's far wider band and says "not a superelement" and why. Once the machine is built, a dial at the tip says where
+in its band it sits: `measured=[mech.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)]` on the same
+check scales the joints by one factor to the reading. A refusal, `calibration-out-of-range`, means the model misses
+a term (its message lists the omitted terms and what a dial reads that the model doesn't): add the term or check
+the test, never move the reading. A measured bracket coupon goes on the bracket, `Bracket("HBLFSN5",
+stiffness=700*N*m)`. examples/htmcnc is the check against a measured machine: X brackets its reading, Z centres
+within 2x, Y and the load-point split miss, each recorded rather than loosened.

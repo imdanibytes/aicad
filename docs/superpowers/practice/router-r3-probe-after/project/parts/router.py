@@ -1,0 +1,681 @@
+"""A desktop CNC router, R1's showcase: one ball-screw axis (lib/stage.py's `Stage`) built once and placed three
+times. A moving table on Y under a fixed gantry, X on the gantry's beam, Z on X's plate (Z nested in X: X exports
+Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`); every drive part is bought from
+`aicad.parts`: MGN12 rails and MGN12H carriages, SFU1204 ball screws on a BK10 (fixed, at the motor) and a BF10,
+Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V drivers, a 52mm 500W DC spindle with
+its ERM11 collet and an LMT Onsrud 63-620 (1/4in, one flute, 32.8mm out: R2's tip_ok named it, below), an MDF
+spoilboard, an igus series 08 drag chain on X,
+five Newport rated feet. W1: its seven cables, declared and cut to length: Z's motor and the spindle through X's chain,
+X's and Y's motors along the frame, all to the controller's board. W2: held by nine catalogue clips with their mounts
+cut (eight HT_MB4A screwed into tapped M3, one adhesive HT_MB3A), the chain cables sharing three of them as a bundle,
+no still span over its 250mm (two placed by span's proposals: the docstring's Layout).
+
+R3 probe, what changed (the paragraphs below are the router as it was before this work, where they say 30N, the
+Onsrud or a 12mm base: read this first). (1) The cutter: STUB_1F_26, the Onsrud 63-620's profile cut to 44mm overall, 26mm
+out of the ER11 (was 32.8): its term goes with the cube of the stickout. (2) The base 16mm (was 12): along Y and Z it was
+the first term (54 to 60% of the tip's give), now 40% of a third of the µm; its M5 screws one stock length longer (x20,
+x16), the bracket taps 14mm deep, so the base's short-engagement allow is gone. (3) A preloaded nut (lib/stage.py's
+PRELOADED: the SFU1204 with 0 play, assumed: the catalogue has none) on all three screws, since the nut's 50µm of play
+alone is over the aluminium's 25µm; its drag (about 40mN·m, THK's formula, not read by drives) is paid for by X's and Y's
+rapids at 60mm/s (was 100): 441mN·m available at 900rpm against 162 needed. (4) The tolerances are held at the finishing
+pass's forces, not the roughing 30N: wood 10N (cutting_force's finishing design point; the cut: a 6mm wall, 0.5mm of
+stock, 1.64N mean and 35N peak on the one flute), 6061 4N (a skim 1mm deep, 0.2mm of wall, 0.02mm a tooth: 0.29N mean,
+8.5N peak); roughing at 30N is checked to 0.25mm (`tip_ok rough`), so a finishing pass is left at least 0.5mm. (5) The first
+machine's dial (30N at the collet, mid-travel: X 0.11mm, Y 0.06, Z 0.05) against tip_ok at the collet (X 38.7 to 76.9µm,
+Y 26.5 to 43.1, Z 29.1 to 59.5): X and Y read about 33µm (30N / 0.9N/µm) more than the model's ends allow and Z reads in
+its band, so the spindle's nose carries a radial 0.9 N/µm (`NOSE_K`, Spindle(stiffness=)): fitted from the dial by hand,
+because measured= refuses it (the joints move the tip under two divisions of a 0.01mm dial). The tooth passing of the
+one flute at 12,000rpm is 200Hz; the lowest mode aicad gives is 39.6 to 41.2Hz (lumped); keep 10,000 to 12,000rpm.
+
+    aicad build parts/router.py                    77s cold, 3s cached (measured at R2 fix G1; lib/stage.py: one axis)
+    aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
+    aicad export parts/router.py --format cables   the cut list and the harness (out/cables/router.cuts.tsv)
+
+Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel, a moving table, 6061 plates, MGN12H,
+SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter, a spoilboard, a drag chain on X,
+rated feet; wood, MDF and plastics. Stated (nothing published decides them): the spindle's nose, 45mm from its clamp
+band to its collet nut's face (`NOSE`: no maker publishes it, measure yours); the cut, 30N (below); Z's
+counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Assumed: the controller's
+100 x 75mm board (the MKS DLC32's holes, kept). W1, the cables (spec §8): each motor's stock 300mm lead (LEAD_23HS22)
+to a JST_XH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
+spindle cable: running a 48V DC spindle on it is this example's choice, no datasheet covers DC spindle leads), its
+10.4A derived (500W in at 48V); every cable ending at the board in ferrules (FERRULE_05, FERRULE_15) on screw
+terminals at its edges (no drawing places a board's terminals: their places are this example's, Decision 18), unrated,
+so current says the ferrules are not checked. X's chain carries two cables side by side with a separator between,
+and series 08 publishes no separator: its 12mm bound holds any, so the chain-separator warning is allowed, saying so.
+
+The cut. cutting_force("hardwood", EndMill("C3D_201"), fz=0.04*mm, ap=2.5*mm, ae=6.35*mm) estimates 26N: a full-width
+slot 2.5mm deep in maple at 0.04mm a tooth (kc 273N/mm² by unit power, ±40%). The design point is 30N, the research's
+25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting). Every axis is driven against all of it,
+drives(..., force=30*N): along the slide, the conservative reading. A cut's peak is not its mean, and a cutter
+deflects with its peak (its own mode far above tooth passing), a frame with the mean (its modes under it: the R1
+research). So each tip_ok holds the loop at its design point and reads the cutter at its cut's peak at the router's
+feed (tip_ok(..., cut=tip_cut(...)), which passes the DC52's listed runout, 0.05mm: a feed a tooth under twice it cuts
+on one effective tooth, Rubeo and Schmitz). The feed is a router setting, `fz` (FZ): 0.04mm a tooth, 480mm/min on the
+Onsrud's one flute at the DC52's 12,000rpm. There the Onsrud's cut means 8.69N and peaks at 27.3N (30.5N with its
+radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.5mm deep (the R1 research's), 5.58N
+and 15.7N (17.5N: x1.17 at the 15N).
+
+The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
+The Onsrud 63-620 at 0.04mm a tooth reads X 34.7 to 186, Y 30.7 to 88.9 (a pass), Z 23.7 to 101. At three times that
+feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 50.2 to 302, Y 46.3 to 205;
+the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's 0.05mm
+and peaks at 81.9N too: X 93.1 to 591, Y 89.4 to 494; under 20µm of runout (a better collet) its three flutes all cut,
+27.3N: X 48.9 to 282, Y 45.1 to 185, level with the Onsrud at that feed rate. So the choice rests on the runout: on
+the DC52's listed 0.05mm the Onsrud at 0.04mm a tooth is the stiffest by far, its price a third of the #201's feed
+rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 23.6 to 101 with the #201: along the
+tool the cutter is a fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as
+the #201's three.
+
+Options. (1) Kinematics: a moving table (chosen: one central Y screw, no racking, the gantry never moves, Z's cables the
+only moving ones; its price the footprint) or a moving gantry (two Y screws or a cross-shaft, a lighter Y). (2) Guides:
+MGN12H (chosen) or MGN15 or HGR15 (stiffer: R2's tip_ok says the rails are a few percent of the tip's give, not
+the term that decides it). (3) Drive: a ball
+screw (chosen: η 0.91, a 4mm lead, the nut's 0.05mm of play: a preloaded nut takes it out where the cut reverses on
+it: The tip, below) or a belt (too soft to cut aluminium). (4)
+The axes as one class placed three times (chosen: one design, checked once in its own frame, its travel and parts
+exported) or three copies. (5) Z held when unpowered by a counterbalance (chosen: a 35N gas strut, bought, not
+modelled) or a braked motor (the PKP268D28M-L: its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN,
+and drives warns stall-thrust). (6) The spindle's cable across Z: a free span from the spindle's top to a clip on a
+mast over it, then X's chain (chosen: the span only lengthens and shortens with Z, 76.9mm of slack at its shortest) or a
+chain of its own (no room near Z for an R48 chain's 115mm bend: W1 Decision 29). (7) Each motor turned on its shaft
+(its square of screws allows any quarter turn) so its lead leaves toward its junction: Z's half round (toward the
+riser behind the chain's moving bracket), X's a quarter (toward the front, down the right upright's front face), Y's
+half round (toward -x, behind its motor plate); as built each lead left away from any place a junction fits.
+
+Pieces. Per axis (lib/stage.py): the bed (a floor and two ribs, the screw's trench between them), the moving plate with
+its nut's boss, the motor's plate. Y's plate is the table (340 x 340, an M6 grid) under the spoilboard; X's bed is the
+gantry's beam and its motor plate the right upright; Z's plate carries the spindle's cradle and two caps. The router's
+own: the base (585 x 544 x 12), the left upright, four foot brackets, the controller's printed tray and its board;
+W1: the chain's riser (a 6061 L, 124g: a shelf under the chain's moving bracket on a leg down X's plate's back face,
+two M4, a pad for Z's junction) and the cable mast (6061, 362g: a post up the plate's back face, two M4, a shelf over
+Z's motor with the spindle cable's clip under it, W2's: 40mm off the spindle's axis, as far as the shelf takes its
+footprint, for straight over it the span on to the chain can't turn its R49.5). Bought: 3 SFU1204 (cut 428, 410 and
+198mm) and their nuts, 3 BK10 and 3 BF10, 3 slit couplers 6.35 to 8mm, 3 23HS22-2804S, 6 MGN12 rails (2 x 500, 2 x
+450, 2 x 240) and 12 MGN12H, the DC52 spindle and an Onsrud 63-620, an igus 08.30.048 chain (18 links, 360mm) and its two
+mounting brackets (bought, not modelled: on the riser's shelf and the beam), 5 Newport M-SA2-FT-70, a 35N gas strut,
+M3 to M6 screws, M3 heat-set inserts; W2: 8 HT_MB4A and 1 HT_MB3A cable tie mounts, 8 HT_T50R and 1 HT_T18R ties, 8 M3
+screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
+at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
+the spindle's CF10_4G15C cut 1640mm (+102), Z's CF10_4X05C 1280mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the
+three motors' leads as they come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a
+coil to stow); to buy 1.74m of CF10_4G15C, 1.33m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at
+each junction), 12 FERRULE_05 and 4 FERRULE_15.
+
+Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
+the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. The gantry's beam (X's bed) along x
+between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 to 244.7), its rails' plane at y 134
+facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
+(1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
+under it. The machine is 596 x 590 x 585mm on its feet (Y's motor stands 46mm past the base at the back, the cable
+mast's shelf is its top) and 49.5kg. X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole
+(its lower run on the beam, its bend, its upper run back to its moving bracket on the riser, 33.5mm over X's plate).
+The cables (W2: each clip a catalogue clip, the cable at its axis: H + D/2 over its face, straight across it): Z's lead
+from its motor's side over to the junction on the riser's pad, 60mm behind the moving bracket, Z's cable straight on
+into the chain on its slot; the spindle's up from its top to its HT_MB4A under the mast's shelf, back down into the
+chain. Both leave the fixed bracket along the beam's top into one HT_MB4A screwed to it (X's `beam_clip`, 100mm
+toward the left upright), over its back edge, down the left upright's inner face behind the beam into another (`drop`,
+at z 285, y 205), onto the base into a third (`foot`), a 16mm bundle (Glenair) all the way, and apart to the board's
+back edge. span's proposals placed two of these: as W2 first wired it, the chain cables ran 251 and 264.3mm from the
+chain's fixed end to the upright, over 250mm (IET, d ≤ 9mm) with no face under the span's middle (it left the beam
+over its back edge), so the beam clip went on the beam's top and the drop 15mm lower (z 285 from 300: the span from the
+beam clip down to the drop must clear the beam, which it does not at 300 or at 270); and X's run along the base's
+front edge ran 424.5mm between its corner and left clips, for which span offered an HT_MB4A at x 46.2, pasted as
+offered (`x_cable_c1`; W2 fix E2: there it ran 1105mm³ into Y's bed, which no rule read then: it sits 11.4mm further
+out now, on a 40 x 12mm tab of the base's front edge, 3mm clear of the bed). Y's lead leaves its motor toward -x to a
+junction on the base behind the motor plate, its cable along the base's back edge on an adhesive HT_MB3A and on into
+the chain cables' foot clip, then to the board's back edge; X's lead leaves its motor toward the front to a junction on the right
+upright's front face, its cable down that face onto four HT_MB4A along the base's right side and front edge (the base
+10mm wider at the front for them), in front of Y's bed, and back up to the board's front edge.
+
+The cutter and the floors. Z's cradle sits for the cutter chosen (`end_mill`, ONSRUD_63_620 here): the cutter's
+stickout in the ERM11 less the #201's 45.5mm moves the cradle along Z's plate (lib/router_parts.py's `cradle_x`: the
+Onsrud's 32.8mm brings it 12.7mm down the plate; ZStage(insert=) grips the shank deeper, EndMill(insert=), and the
+cradle follows that too), so a #102
+(Router(end_mill=C3D_102): 20.1mm out, the cradle 25.4mm down the plate, 3.4mm past its end) ends 1mm into the
+spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x16 under a 7.5mm counterbore: 9.5mm
+into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
+if a copy stands its beds on extrusions.
+
+What it passes (332 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
+build that drives its screws, on the plate they go into). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
+motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
+beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
+once), the cables re-solved with it, the spindle's (which X and Z both move) proved apart over their whole box,
+nearest the riser at 5.15mm. covers on the 300 x 300 working area (0mm to spare: the travel is the area). drives on
+each axis, four results each: the torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 162,
+x1.0 (1.04), its 10.8kg moving mass carrying Z, the riser, the mast and the cables' ends; Z 93.1 against 894 at
+300rpm), the speed (critical speeds 9,556 to 56,157rpm and the DN limit 4,082rpm: x2.7),
+the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
+the holding (Z's 34.8N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
+screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
+clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
+motor plate. feet_ok: 9.3 to 10.3kg on each of five feet, within their 8 to 12kg, three under the gantry at the back
+where the centre of mass is (64mm behind the middle): six would carry 6 to 10kg each, under the window. cables_ok over
+the three axes, fourteen rules on each of the seven cables, six on the chain and six on each of the nine clips (W2):
+every stop on its part (each clip on its face by construction, the cable at its axis; each junction 2.75 to 5.15mm off
+its face; each terminal 2mm off the board, jointed to its tray) and every still span clear of the still frame; the
+spindle's span over Z at k_moving (R49.5: k·d + d/2), 76.9mm of slack at its shortest (-o z_pos=40mm), its longest at
+-o z_pos=-40mm; every other span at k_fixed (R30.25 to R42, the chain cables' shared spans R53: 5·9 + 16/2), nothing
+moving its ends apart, the slack on the terminal and moving spans alone; every still span within the IET's 250mm
+horizontal or 400mm vertical (d ≤ 9mm), each first clip at least 25mm from its terminal (NASA); each clip fits its
+bundle (16mm in each of the three the chain cables share: 7 + 9mm in the beam clip and the drop, 7 + 9 + 5.5mm in the
+foot, where Y's joins them; on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
+grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 300mm); 2.8A
+through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
+R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
+
+The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
+table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
+feet_ok reads the built pose, and there feet[2] carries 7.94kg (the back left), under its 8kg: a foot-load
+warning. The table's 5.3kg and X's 10.8kg move the centre of mass 65 x 33mm over the travel, more than five of these
+feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
+for the machine built mid-travel, the first command, where each is within its window.
+
+Skills. building-mechanisms: bought-in (aicad.parts throughout; the spindle's nose measured, NOSE; the controller's
+board assumed, labelled); guide-rods (none: MGN12 rails and MGN12H carriages, each rail screwed down its length, so
+nothing presses or floats; no LM8UU to retain either: the carriages hold their own balls); lead-screw (ball screws,
+each fixed in its BK10 at the motor and supported in its BF10, the nut bolted to the plate's boss, a slit coupler);
+motor-mount (each motor plate follows the nema_motor card, 6061; Z's and Y's motors turned half round and X's a
+quarter on their shafts for their leads, which the square of screws allows); stroke (turns over the three axes, each
+axis alone in its own frame, the cutter allowed into the spoilboard; covers on the working area); reach (every screw,
+the carriages' and the supports' at the stroke's ends, the riser's and the mast's from between the chain's runs);
+nut-traps (none: every screw goes into a tapped hole or a heat-set insert); load-path (feet_ok on rated feet; holds
+is R2's, with the tip's deflection); belt (none: ball screws); drive-sizing (drives on each axis at its stated cut
+and 48V, Z held by its 35N strut); pen-lift (none); cables (the motors' stock leads to JST_XH junctions by them, Z's
+on the chain's riser; the chain cables through X's chain on R48, their layout and separator its rules'; catalogue
+clips, HT_MB4A screwed into tapped M3 and one adhesive HT_MB3A, the chain cables sharing three and Y's joining them
+at the base's foot clip; cables_ok(self, by=[x, y, z])
+passing; the cut list and harness exported).
+
+The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
+Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
+derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 34.7 to 186µm (its first mode at most 37.7Hz), and only the left
+upright's plate band and the cutter's at their stiff ends together settle it (78.7µm; neither alone); Y passes even at
+its soft end, 30.7 to 88.9µm (at most 84.9Hz); Z straddles, 23.7 to 101µm (at most 32.2Hz): 1µm over, on a band edge,
+inside the foot brackets' approximate band (50 x 40 x 8mm angles read as plates, their in-plane x3.11 assumed) and
+their joints' EC3 limit (typical), the base at its stiff end settling it alone (45.1µm). At the aluminium point every
+axis straddles: X 18 to 97.3µm (no three terms settle it: with the cutter, the left upright and X's plate at their
+stiff ends it is still 34.8µm against 25), Y 16 to 48.8µm (the cutter settles it), Z 11.9 to 50.8µm (the base); and
+play alone, 56µm along each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204
+takes the nut's out; firmware backlash compensation acts only on commanded reversals, not where the cut reverses its
+force on the nut (climb milling, a slot's cross-feed). The straddles are allowed, saying why; the spindle's nose is
+left unstated, so its break-even shows (X's stiff end holds while it is over 0.46 N/µm).
+
+Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
+moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
+part's own screws reached and its straight way out verified): Y's under the spoilboard (its four M5 reached; the
+clamp grid's 36 M6 holes are left empty, reach(empty=), since clamps go in only to hold work; it lifts off along
++z), X's under the Z stage (its four M5 into X's plate reached, it comes off along +z
+in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, then the spindle, no screw holding it,
+lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
+failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
+
+Machinability (R2, the CNC lints, every machined part). Every blind tapped hole is drilled 0.5·D past its thread
+(Hubs, the cnc-tap-depth lint: lib/stage.py's `tap`), through where the plate is thinner than that, and no drill
+leaves less than 2.5mm under it (at 0.5mm cnc-thin-wall warned). Every screw into tapped 6061 engages 2·d (Nord-Lock's
+full strength in aluminium, the short-engagement warning; R2 fix F, the lint's own fix, one stock length longer): the
+BK10's and BF10's M6x40 12.5mm into a 13mm thread; the spindle caps' M5x40 (were x35, in the tip's load path) 14.2mm
+of a 20mm thread; the motors' M4x16 (were x12) and the motor plates' M5x20 (were x16, the beds' end taps 14mm deep);
+the foot brackets' M5x16 across (were x10) into the uprights, X's riser's M4x16 (were x12) and the tray's M4x10 (were
+x8), each into a tap run through its plate. Four joints stay under 2·d, each allowed with why, in the build that
+drives its screws (Router on the base, XStage and YStage on their plates; never in a part's class, which a variant
+reuses with other screws: R2 fix F2): Y's and
+Z's beds' M5x16 (were x12: 5.5mm, 1.1·d, under a 7mm thread) engage 9.5mm, 1.9·d, in the base and X's plate, tapped
+through; the foot brackets' M5x12 down engage 9.2mm, 1.84·d, in the base; the spoilboard's M5x20 8.2mm, 1.64·d, in
+the table: each 12mm plate, a longer stock screw would come out of its underside, where a knock burrs its thread. The back right foot stands at y 253, not 250: its M6 tap from below and the
+right bracket's M5 from above left 0.076mm between them at their threads' major diameters (cnc-thin-wall, an error
+under Hubs' 0.5mm). What stays as infos: the taps under M6 (Hubs recommends M6); X's motor plate's two 27.4deg knife
+edges, where the coupler's set-screw channel breaks out of the bed side by 0.45mm (cnc-acute-edge: the channel sits
+where the clamp screw is); the rail faces of the three beds, each pair skimmed to 0.025mm per 200mm (rail-datum,
+Hiwin); the table, X's and Z's plates and X's bed machined in three or four setups (cnc-setups); the stock each part
+comes from (cnc-stock). No inside corner, pocket, undercut or wall past a line: the three trenches read 192, 64 and
+84mm wide, 39 deep. The spoilboard is cut on the machine (`shop = "self"`: the recommended line is its error line).
+
+Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
+"""
+from aicad import *
+from aicad import hole
+from aicad.kits import mech
+from aicad.parts import (C3D_201, JST_XH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
+                         Spindle, cables_ok, cutting_force)
+
+from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
+                              CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
+                              XPlate, ZPlate, cradle_x)
+from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
+
+CUT = 30 * N                       # the roughing cut each axis is driven against (stated: see the docstring)
+# R3: the forces the tolerances are held at. The final dimension is set by the finishing pass, not the roughing one
+# (roughing leaves 0.4mm); each is a design point over the cut's own mean (cutting_force: wood finishing 1.64N mean,
+# 35N peak; 6061 0.29N mean, 8.5N peak), the frame at the design point, the cutter at the cut's peak
+FINISH_WOOD = 10 * N               # aicad's finishing design point (Sienci, typical): 6x the wood cut's mean
+FINISH_AL = 4 * N                  # 14x the aluminium skim's mean: what X holds to 0.025mm even at its soft end, Z mid-travel
+RAPID = 60 * mm / s                # X and Y rapids (were 100mm/s): a preloaded nut drags about 40mN·m (THK's formula, 7% of Ca)
+FZ_AL = 0.02 * mm                  # the aluminium skim's feed a tooth: 240mm/min at 12,000rpm
+FZ = 0.04 * mm                     # the router's feed a tooth, a setting (Router(fz=)): the docstring's "The cut"
+NOSE = 45 * mm                     # the DC52's clamp band's lower edge to its collet nut's face (measure yours)
+# R3: from the first machine's dial (30N at the collet at mid-travel: 0.11mm along X, 0.06 along Y, 0.05 along Z) against
+# tip_ok at the collet (X 38.7 to 76.9um, Y 26.5 to 43.1, Z 29.1 to 59.5): X and Y read 33um more than the model's soft
+# and stiff ends together allow, Z reads inside its band. 33um at 30N is 0.9 N/um, radial: put in the one term the
+# spindle's nose and clamp make, since measured= can't fit it (the joints move the dial under two divisions)
+NOSE_K = 0.9 * N / um
+Y_Z = DEPTH                        # the Y bed's floor on the base's top
+X_Y = 134 * mm                     # the beam's front face (the X rails' plane) in y: the spindle's axis over y = 0
+X_Z = 272.5 * mm                   # the X rails' centre height: the tip 1mm into the spoilboard at Z's low end
+SPOIL_TOP = Y_Z + TOP + SPOIL_T    # 90mm: the spoilboard's top over the base's
+UP_L = -250 * mm                   # the left upright's outer face (15mm: its inner face the beam's end, at -235)
+UP_R = 150 * mm + BK_SETBACK + MOTOR_FACE   # the right upright's outer face: X's motor plate, the motor's face
+CHAIN_Y = 60 * mm                  # the chain's lower run on the beam's top, its tray (X frame: the rib's face, y 60)
+CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
+BASE_T = 16 * mm                   # R3: the base plate's thickness (was 12): the base is the biggest term along Y and Z
+BASE_X0, BASE_X1 = -295 * mm, 290 * mm
+BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's clips
+FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 253 * mm)]
+Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
+TRAY_AT = (-235 * mm, -100 * mm)
+# R2 fix F2 (fix-F-rereview m5): why a screw standing out of a through tap matters, in each short-engagement allow
+BURR = "standing out unguarded, a knock burrs its thread, which then has to come back out through the tap"
+X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
+CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the base where it lies on it
+FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
+X_C1 = 46.2 * mm                   # W2 fix E2: X's run's middle clip, on a tab of the base ...
+TAB = (40 * mm, 12 * mm)           # ... 40 x 12mm out of its front edge (W2 fix E3: 3mm clear of Y's bed)
+BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
+# W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_XH housing on it)
+BASE_JOINS = {"y_join": ((-130 * mm, BACK_RUN, CF9_R), "-x")}
+
+
+# R3: a stub of our own in place of the Onsrud 63-620 (32.8mm out of the collet): the same 1/4in one-flute upcut, cut
+# 6.8mm shorter overall, so 26mm stands out of the ER11's 18mm grip (oal 44mm): the cutter's term goes with the
+# cube of the stickout (the probe's tip_ok: the cutter was the biggest term along X and the whole of Y's soft end)
+STUB = EndMillSpec("STUB_1F_26", shank=6.35 * mm, d=6.35 * mm, flute_l=9.525 * mm, oal=44 * mm, flutes=1,
+                   source="R3 probe: a custom stub of the LMT Onsrud 63-620's profile, 1/4in one flute upcut, oal 44mm "
+                          "(assumed: a shop would grind it from 63-620 stock)")
+
+
+class YStage(Stage):
+    """Y: the table, 340 x 340 on four MGN12H 150 apart, carrying the MDF spoilboard (its four M5 countersunk into the
+    table's margin) and nothing else: 5.3kg moving."""
+
+    stroke: Length = 300 * mm
+    cs: Length = 150 * mm
+    rail_len: Length = 500 * mm
+    rail_y: Length = 110 * mm
+    screw_len: Length = 428 * mm
+    plate_len: Length = 340 * mm
+    plate_width: Length = 340 * mm
+    bk_at = 52.5 * mm       # the carriages, 150 apart, stop 2.5mm short of the motor plate, the rails 0.2mm short
+    cut = CUT
+    speed = RAPID                   # R3: 60mm/s (was 100): headroom for the preloaded nut's drag torque
+    motor_turn = 180 * deg  # W1 Step 7: its lead leaves toward -x, to the junction behind its motor plate
+
+    def make_bed(self, lay):
+        return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
+                   bk_x=lay["x_bk"], bf_x=lay["x_bf"], bolt_ya=40 * mm, bolt_yb=100 * mm, bolt_za=-46 * mm,
+                   bolt_zb=-46 * mm, mount_x=Y_MOUNTS[0], mount_x2=Y_MOUNTS[1], mount_y=60 * mm)
+
+    def make_plate(self):
+        return Table(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm)
+
+    def make_motor_plate(self, lay):
+        return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-130 * mm, y_hi=130 * mm, z_lo=-DEPTH, z_hi=10 * mm,
+                          bolt_ya=40 * mm, bolt_yb=100 * mm, bolt_za=-46 * mm, bolt_zb=-46 * mm, slot_x=lay["x_set"])
+
+    def extras(self, lay):
+        self.spoil = Spoilboard().at(self.pos, 0 * mm, TOP)
+        # R2 fix F2: allowed here, where the screws are driven (extra_checks), on this stage's own table: an allow in
+        # Table's class would cover any screw a variant drives into its taps, with this reason
+        self.allow("short-engagement", on=self.plate, reason="the spoilboard's four M5x20 countersunk engage 8.2mm "
+                   "(1.64·d) in the 12mm table, the most a stock length gives: an M5x25 would come 1.2mm out of its "
+                   f"underside, {BURR}")
+
+    def extra_carried(self):
+        return [self.spoil]
+
+    def extra_ports(self):
+        self.port("spoil", self.spoil)
+
+    def payload(self):  # R2: the table's carriage screws go in before the spoilboard
+        return [self.spoil], None, None
+
+    def payload_empty(self):  # R2 H2: the clamp grid's holes hold work clamps, never the spoilboard
+        return [self.spoil.clamp]
+
+    def extra_checks(self):
+        yield screw_fits(M5_FLAT, 20 * mm, through=self.spoil.fix, into=self.plate.fix)
+        yield reach(self.spoil.fix)
+
+
+class ZStage(Stage):
+    """Z, on X's plate: 80mm of travel. Its plate's cradle and two caps clamp the spindle's band (its lower edge on the
+    cradle's lower face: the plate's `saddle`), the cutter in the spindle's ERM11 collet (the Onsrud 32.8mm out of the
+    nut, the #201 45.5mm). Its 3.55kg (34.8N along the slide) is held up by a 35N gas strut (bought, not modelled),
+    within the guides' 2.4N of friction of the weight (drives' holding: 32.5 to 37.2N holds it; 40N would lift it, 30N
+    let it fall)."""
+
+    stroke: Length = 80 * mm
+    cs: Length = 85 * mm
+    rail_len: Length = 240 * mm
+    rail_y: Length = 56 * mm
+    screw_len: Length = 198 * mm
+    plate_len: Length = 150 * mm
+    plate_width: Length = 165 * mm
+    bk_at = 43 * mm         # at Z's low end the BK10's screws clear the spindle's top with a plain key (by 4.5mm)
+    end_mill: EndMillSpec = C3D_201   # the cutter: the cradle follows its stickout (lib/router_parts.cradle_x)
+    insert: Length = 0 * mm           # how deep its shank sits in the collet (EndMill(insert=)); 0: as deep as it holds
+    accel = 500 * mm / s ** 2
+    speed = 20 * mm / s
+    cut = CUT
+    counter = 35 * N
+    motor_turn = 180 * deg  # W1: its lead leaves toward -x, over X's plate to the junction behind the chain
+
+    def make_bed(self, lay):
+        return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
+                   bk_x=lay["x_bk"], bf_x=lay["x_bf"], mount_x=112 * mm, mount_y=24 * mm)
+
+    def make_plate(self):
+        return ZPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm,
+                      cradle_x=cradle_x(self.end_mill, self.insert))
+
+    def make_motor_plate(self, lay):
+        return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-60 * mm, y_hi=60 * mm, z_lo=-DEPTH, z_hi=16 * mm,
+                          slot_x=lay["x_set"])
+
+    def extras(self, lay):
+        self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=NOSE_K)
+        joint(self.plate.saddle, self.spindle.clamp)
+        self.cutter = EndMill(spec=self.end_mill, collet=COLLET, insert=self.insert)
+        joint(self.spindle.nut, self.cutter.nut)
+        cx = self.pos + cradle_x(self.cutter)
+        self.cap_a = ClampCap().at(cx - CAP_X, 0 * mm, BORE_Z)
+        self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
+
+    def extra_carried(self):
+        return [self.spindle, self.cutter, self.cap_a, self.cap_b]
+
+    def extra_ports(self):
+        for name in ("spindle", "cutter", "cap_a", "cap_b"):
+            self.port(name, getattr(self, name))
+
+    def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
+        return [self.cap_a, self.cap_b, self.spindle], None, None
+
+    def extra_checks(self):
+        # R2 fix F: in the tip's load path, M5x40 (was x35), 14.2mm engaged, 2·d
+        yield screw_fits(M5, 40 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
+        yield screw_fits(M5, 40 * mm, through=self.cap_b.screws, into=self.plate.cap_taps_b)
+        yield reach(self.cap_a.screws)
+        yield reach(self.cap_b.screws)
+
+
+class XStage(Stage):
+    """X, on the gantry's beam (its bed): carries Z (turned 90deg, its travel along X's +y) and the drag chain for Z's
+    cables. The chain's fixed end is on the beam's top at mid-stroke, its moving end with the plate (`position=pos`),
+    drawn whole: its lower run lies on the beam (its tray: tray=self.bed), its bend at `chain.bend(pos)` and its
+    upper run back to the moving end. turns re-solves it at every step (Slide chains=): the lower run may rest on the
+    beam; anything else it meets fails."""
+
+    stroke: Length = 300 * mm
+    cs: Length = 100 * mm
+    rail_len: Length = 450 * mm
+    rail_y: Length = 46 * mm
+    screw_len: Length = 410 * mm
+    plate_len: Length = 150 * mm
+    plate_width: Length = 245 * mm
+    z_pos: Length = 0 * mm
+    end_mill: EndMillSpec = C3D_201
+    insert: Length = 0 * mm  # the cutter's grip in the collet (ZStage(insert=)); 0: as deep as it holds
+    mp_t = 15 * mm
+    left_ext = 10 * mm
+    cut = CUT
+    speed = RAPID                   # R3: 60mm/s (was 100): headroom for the preloaded nut's drag torque
+    motor_turn = -90 * deg  # W1 Step 7: its lead leaves toward the front, to the junction on the upright's front face
+
+    def make_bed(self, lay):
+        return Bed(x0=-self.rail_len / 2 - self.left_ext, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
+                   bk_x=lay["x_bk"], bf_x=lay["x_bf"], with_left=1 * mm)
+
+    def make_plate(self):
+        return XPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y)
+
+    def make_motor_plate(self, lay):
+        return RightUpright(x1=lay["x1"], t=self.mp_t, y_lo=-X_Z, y_hi=70 * mm, z_lo=-126 * mm, z_hi=34 * mm,
+                            tap_y=24 * mm - X_Z, tap_za=X_Y - BRACKET_Y[0], tap_zb=X_Y - BRACKET_Y[1],
+                            slot_x=lay["x_set"])
+
+    def extras(self, lay):
+        self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill, insert=self.insert).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
+        # R2 fix F2: allowed here, where Z's bed is screwed down (extra_checks), on this stage's own plate, not in
+        # XPlate's class, which variants reuse with their own screws
+        self.allow("short-engagement", on=self.plate, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in the 12mm "
+                   "plate, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm out "
+                   f"of the plate's back face (one of them 6mm short of the chain's riser), {BURR}")
+        self.chain = DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
+            0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
+        # W1 Task 9b: the riser under the chain's moving bracket, its mount (jointed to it), on the plate's back face;
+        # in the chain's frame at the port (its y across, X's -z; its z up, X's y), so the plate's back face is
+        # CHAIN_Z - CARRIAGE_TOP across and the riser's taps RISER_TAPS_Y - CHAIN_Y - (2·R + h/2) under the port
+        port_up = 2 * CHAIN.r.value * mm + CHAIN.outer_h.value * mm / 2
+        self.riser = ChainRiser(plate_v=CHAIN_Z - CARRIAGE_TOP, screw_w=RISER_TAPS_Y - CHAIN_Y - port_up)
+        joint(self.chain.moving, self.riser.seat)
+        self.mast = CableMast().at(self.pos, 0 * mm, 0 * mm)
+        # W2: the spindle cable's clip under the mast's shelf (screwed into its 8mm), 40mm off the spindle's axis, as
+        # far along -x as the shelf's face takes its 28mm footprint (the shelf's end is 55mm off the axis): straight
+        # over the spindle (x 0) the span on to the chain's moving bracket can't turn its R49.5 (126.4mm of the 133mm
+        # it needs); x -20 builds clean, and the cable turns up into the clip at every Z
+        self.sp_clip = Clip("HT_MB4A", on=self.mast, face="-y", at=xyz(x=-40 * mm, z=84 * mm), along="z", fix="screw")
+        # W2 Task 8: the chain cables' first shared clip, on the beam's top between the chain's fixed end and the left
+        # upright, so neither span from the chain to the upright runs over 250mm (span's proposal had no face under
+        # the span's middle, off the beam's back edge). Measured: x -100 is one of a range (-60 builds clean too); at
+        # x -140 the span from the chain's fixed end can't turn into it, nor the span on to the drop clear the beam
+        self.beam_clip = Clip("HT_MB4A", on=self.bed, face="+y", at=xyz(x=-100 * mm, z=CHAIN_Z), along="x",
+                              fix="screw")
+
+    def extra_carried(self):
+        return [self.z, self.riser, self.mast]
+
+    def payload(self):  # R2: X's carriage screws go in before the Z stage, its bed's M5 clear at either end of Z
+        return [self.z], None, any_of([self.z.travel.to(-40 * mm), self.z.travel.to(40 * mm)])
+
+    def chains(self):
+        return [self.chain]
+
+    def extra_ports(self):
+        self.port("z", self.z)
+        self.port("ztravel", self.z.travel)
+        self.port("cutter", self.z.cutter)
+        self.port("spindle", self.z.spindle)
+        self.port("chain", self.chain)
+        self.port("riser", self.riser)
+        self.port("mast", self.mast)
+        self.port("sp_clip", self.sp_clip)  # W2: the root's spindle cable passes it
+        self.port("beam_clip", self.beam_clip)  # W2 Task 8: and both chain cables this one
+        self.port("z_motor", self.z.motor)  # W1: its lead is a cable's end at the root (A1: exported level by level)
+
+    def extra_checks(self):
+        yield screw_fits(M5, 16 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
+        yield reach(self.z.bed.mount_taps, at=any_of([self.z.travel.to(-40 * mm), self.z.travel.to(40 * mm)]))
+        yield screw_fits(M4, 16 * mm, through=self.riser.screws, into=self.plate.riser_taps)  # W1 Task 9b
+        yield reach(self.riser.screws)
+        yield screw_fits(M4, 20 * mm, through=self.mast.screws, into=self.plate.mast_taps)
+        yield reach(self.mast.screws)
+
+
+class RightUpright(MotorPlate):
+    """X's motor plate, the gantry's right upright. W1 Step 7: the junction for X's motor's stock lead on its back
+    face (`x_join`, a JST_XH housing, n down the face: its extension runs on down to the base's back edge)."""
+
+    def build(self):
+        super().build()
+        self.x_join_frame = Datum.frame(at=(self.x1 + self.t - X_JOIN[0], X_JOIN[1] - X_Z, self.z_hi + 5 * mm),
+                                        normal="-y")
+        self.port("x_join", self.x_join_frame, hardware=JST_XH)
+
+
+class Base(Part):
+    """The base plate, 585 x 544 x 12 6061 (the biggest piece sent out): the Y bed's eight M5 taps, the foot brackets'
+    eight, the controller tray's four M4, and an M6 tap under each foot's stud."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, BASE_T).at(
+            (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2, -BASE_T)
+        # W2 fix E2: a tab 12mm out of the front edge under x_cable_c1, whose 28mm footprint fits nowhere between the
+        # edge and Y's bed (y -250) on X's run
+        self.tab = Box(TAB[0], TAB[1], BASE_T).at(X_C1, BASE_Y0 - TAB[1] / 2, -BASE_T)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        # R2 fix F: tapped through the 12mm plate (its whole thickness), so Y's bed's M5x16 engage 9.5mm
+        self.y_taps = Holes(hole.tapped(M5),
+                            at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
+                            ).through(self.top)
+        # (R2 fix F2: the screws into the base are short-engagement allowed in Router, which drives them)
+        for tag, x in (("r", UP_R + 26 * mm), ("l", UP_L - 26 * mm)):
+            for i, y in enumerate(BRACKET_Y):
+                setattr(self, f"bracket_taps_{tag}{i}", Holes(*tap(M5, 14 * mm),
+                                                             at=[xyz(x=x, y=y - 12 * mm), xyz(x=x, y=y + 12 * mm)]
+                                                             ).through(self.top))
+        tx, ty = TRAY_AT
+        # R2 fix F: tapped through, so the tray's M4x10 engage 8.2mm, 2·d
+        self.tray_taps = Holes(hole.tapped(M4),
+                               at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
+                               ).through(self.top)
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, -BASE_T), normal="-z")
+        self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
+        for name, (at, n) in BASE_JOINS.items():
+            setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
+            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+
+
+def tip_cut(end_mill: EndMillSpec, material: str = "hardwood", fz=FZ, spindle=None, runout=None):
+    """The cut whose peak a tip_ok reads the cutter at (R2 fix B2): the docstring's full-width slot at `fz` a tooth
+    (the router's feed, `Router.fz`), 2.5mm deep in wood, 0.5mm in 6061 (the R1 research's aluminium slot); its peak
+    on one effective tooth where fz is under twice the runout, the `spindle`'s listed one (the DC52's 0.05mm) unless
+    `runout=` is given. The loop stays at the design point: a frame whose modes sit under tooth passing responds to
+    the mean, the cutter (its own mode far above) to the peak."""
+    if material == "aluminium_6061":  # R3: the finishing skim: 1mm deep, 0.2mm of wall, at FZ_AL
+        return cutting_force(material, end_mill, fz=FZ_AL, ap=1 * mm, ae=0.2 * mm, spindle=spindle, runout=runout)
+    return cutting_force(material, end_mill, fz=fz, ap=6 * mm, ae=0.5 * mm, spindle=spindle, runout=runout)  # a wall
+
+
+class Router(Assembly):
+    """The machine; `z_pos`, `x_pos`, `y_pos` pose the axes; `end_mill` is the cutter (Z's cradle follows it): R2,
+    the Onsrud 63-620, 32.8mm out, the move tip_ok names (the #201's 45.5mm, `Router(end_mill=C3D_201)`, before it);
+    `fz` the router's feed a tooth, a setting, which the tip's cuts are read at (the docstring's "The cutter")."""
+
+    z_pos: Length = 0 * mm
+    x_pos: Length = 0 * mm
+    y_pos: Length = 0 * mm
+    end_mill: EndMillSpec = STUB
+    insert: Length = 0 * mm  # the cutter's grip in the collet (EndMill(insert=)): Z's cradle follows it too
+    fz: Length = FZ
+
+    def build(self):
+        self.base = Base()
+        self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -BASE_T) for x, y in FEET])
+        self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
+        self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill, insert=self.insert).at(0 * mm, X_Y, X_Z, axis="-y")
+        self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
+        self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
+        self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
+        self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
+        self.board = Board(spec=CONTROLLER)
+        joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
+        # W1: Z's motor's stock lead to a junction on the chain's riser, a chain cable from there; the spindle's cable
+        # up to the mast's clip, through the chain (the DC52 draws about 10.4A: 500W in at 48V, derived); both off the
+        # beam's top behind it, clipped down the left upright's inner face and on the base to the board's back edge
+        self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
+        # W2: Z's and the spindle's cables share three HT_MB4A (X's beam_clip, these two): the drop down the left
+        # upright's inner face and the foot on the base: a 16mm bundle (9 + 7mm, Glenair; the foot's 9 + 7 + 5.5mm with
+        # Y's cable is 16mm too) on HT_T50R ties, their shared spans at R53. The drop's z 285 and y 205 are what the
+        # span from the beam clip needs to clear the beam (x.bed): at z 300 or 270, or at y 185, it runs into it; y 225
+        # builds clean too. The foot's UP_L + 30: 10mm nearer the upright (UP_L + 20) the span down from the drop runs
+        # into the upright; y 110 to 170 and UP_L + 60 build clean
+        self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
+        self.foot = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_L + 30 * mm, y=140 * mm), along="y",
+                         fix="screw")
+        self.z_cable = Cable("CF10_4X05C", ends=(self.x.riser.z_join, self.tray.z_motor),
+                             via=[self.x.chain, self.x.beam_clip, self.drop, self.foot])
+        self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.tray.spindle), current=10.4 * A,
+                              via=[self.x.sp_clip, self.x.chain, self.x.beam_clip, self.drop, self.foot])
+        # W1 Step 7: X's and Y's motors' stock leads to junctions by them, CF9_4X05 extensions on to the board: X's
+        # from the right upright's front face along the base's right side and front edge to the board's front edge,
+        # Y's along the base's back edge behind its motor plate and forward beside the chain cables
+        self.x_lead = Cable("LEAD_23HS22", ends=(self.x.motor.lead, self.x.mplate.x_join))
+        # W2: X's extension on four HT_MB4A screwed to the base (its right side, its front corner, its front edge, and
+        # span's proposal between them), Y's on an adhesive HT_MB3A along the back edge (its 36 g/m: a few grams a
+        # span, of the 63g 3M's rule gives a 19mm base), then into the chain cables' foot clip with them. Measured:
+        # x_drop's y 20 is one of a range (-30 to 50 build clean; at 60 the span from the junction on the upright's
+        # front face runs into the upright, x.mplate); x_corner's FRONT_RUN + 45 likewise (0 to +60 build clean,
+        # measured at 0, +10 and +45 to +60 by 5, with x_cable_c1 3mm clear of Y's bed: W2 fix E3; at +70 the span on
+        # to x_cable_c1 runs into Y's bed); x_left's -180 likewise (-150 and -210 build clean)
+        self.x_drop = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=20 * mm), along="y",
+                           fix="screw")
+        self.x_corner = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=FRONT_RUN + 45 * mm),
+                             along="y", fix="screw")
+        self.x_left = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-180 * mm, y=FRONT_RUN), along="x",
+                           fix="screw")
+        # W2 Task 8: span's proposal, pasted as offered (its span from x_corner to x_left 424.5mm, over 250mm), at y
+        # -255.6. W2 fix E2: there it ran 1105mm³ into Y's bed (no rule read a clip's neighbours then: its clear rule
+        # fails it now, and span offers none on the run: no row fits between the base's edge and the bed), so it sits
+        # further out, on the base's tab, the run bending out to it: 3mm clear of the bed (W2 fix E3; 0.6mm at first,
+        # too little for a moulded clip on a bed screwed through clearance holes)
+        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 5 * mm), along="x",
+                               fix="screw")
+        self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.tray.x_motor),
+                             via=[self.x_drop, self.x_corner, self.x_cable_c1, self.x_left])
+        self.y_lead = Cable("LEAD_23HS22", ends=(self.y.motor.lead, self.base.y_join))
+        # y_back at BACK_RUN - 4.5: its 19mm footprint flush with the base's back edge (y 272), as far back as the
+        # tape lies on the face (3mm further it runs off: mount fails); x -175 is 45mm from Y's junction (x -130): at
+        # -150 the lead can't turn its R30.25 into the clip, and -185 builds clean
+        self.y_back = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=-175 * mm, y=BACK_RUN - 4.5 * mm), along="x")
+        self.y_cable = Cable("CF9_4X05", ends=(self.base.y_join, self.tray.y_motor), via=[self.y_back, self.foot])
+        self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
+                   "holds any of them")
+
+    def checks(self):
+        x, y, z = self.x.travel, self.y.travel, self.x.ztravel
+        yield mech.turns(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard
+        # the area on the table, which Y moves along +y: its corners are read where the parts are built, so they go
+        # with the table's own position (at any -o y_pos=) and the spindle's axis over x 0, y 0 at mid-travel
+        area = (xyz(x=-150 * mm, y=self.y_pos - 150 * mm, z=SPOIL_TOP),
+                xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
+        yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
+        yield feet_ok(self)
+        # R2: the tip's stiffness against the spoilboard over the 9 poses, the loop at the cut each axis is driven
+        # against and a wood tolerance, then at the research's aluminium point (0.025mm at 15N); the cutter at each
+        # cut's peak at the router's feed (R2 fix B2): the docstring's "The cut" and "The tip"
+        wood, aluminium = (tip_cut(self.end_mill, m, self.fz, self.x.spindle) for m in ("hardwood", "aluminium_6061"))
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=FINISH_WOOD, cut=wood, within=0.1 * mm, by=[x, y, z],
+                          name="tip_ok wood")
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=FINISH_AL, cut=aluminium, within=0.025 * mm,
+                          by=[x, y, z], name="tip_ok aluminium")
+        # R3: roughing at the 30N the axes are driven against, a slot 2.5mm deep: what it leaves for the finishing pass
+        rough = cutting_force("hardwood", self.end_mill, fz=self.fz, ap=2.5 * mm, ae=self.end_mill.d, spindle=self.x.spindle)
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=rough, within=0.25 * mm, by=[x, y, z],
+                          name="tip_ok rough")
+        yield from cables_ok(self, by=[x, y, z])
+        yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
+        yield reach(self.left.bed_screws)
+        for i, tag in enumerate("ab"):  # each foot bracket: two M5 across into its upright, two down into the base
+            left, right = self.brackets_l[i], self.brackets_r[i]
+            yield screw_fits(M5, 16 * mm, through=left.across, into=getattr(self.left, f"bracket_taps_{tag}"))
+            yield screw_fits(M5, 16 * mm, through=right.across, into=getattr(self.x.mplate, f"bracket_taps_{tag}"))
+            yield screw_fits(M5, 16 * mm, through=left.down, into=getattr(self.base, f"bracket_taps_l{i}"))  # R3: x16 (was x12)
+            yield screw_fits(M5, 16 * mm, through=right.down, into=getattr(self.base, f"bracket_taps_r{i}"))
+            for bracket in (left, right):
+                yield reach(bracket.across)
+                yield reach(bracket.down)
+        yield screw_fits(M4, 10 * mm, through=self.tray.screws, into=self.base.tray_taps)
+        yield reach(self.tray.screws, tool=ball_key())
+        yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
+        yield reach(self.board.mounting_holes)
+        yield screw_fits(M5, 20 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)  # R3: x20 (was x16) in the 16mm base
+        yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
+
+
+__main_part__ = Router

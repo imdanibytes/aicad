@@ -86,8 +86,15 @@ class Section:
     G: float
 
 
+def holds_j(spec) -> float:
+    """R3 final review: the J `holds` carries, a catalogue profile's conservative end (`ExtrusionSpec.strength_j`:
+    the solve x 0.93, or 0.1·I for a multi-module one), a spec of your own's J as given. Was `spec.j.value`."""
+    least = spec.strength_j()
+    return spec.j.value if least is None else least.value
+
+
 def section_of(spec) -> Section:
-    return Section(spec.area.value, spec.ix.value, spec.iy.value, spec.j.value, E_AL, G_AL)
+    return Section(spec.area.value, spec.ix.value, spec.iy.value, holds_j(spec), E_AL, G_AL)
 
 
 def _moment(r, F) -> np.ndarray:
@@ -364,7 +371,7 @@ def test_an_extrusions_member_is_its_catalog_section_of_your_own_too(name, kj, k
         assert frame.beams
         for b in frame.beams:
             assert (b.E, b.G) == (E_AL, G_AL)
-            assert b.J == pytest.approx(spec.j.value, rel=1e-12)
+            assert holds_j(spec) == spec.j.value and b.J == pytest.approx(spec.j.value, rel=1e-12)  # its own J
             assert b.A == pytest.approx(spec.area.value, rel=1e-12)
             assert sorted((b.Iy, b.Iz)) == pytest.approx(sorted((spec.ix.value, spec.iy.value)), rel=1e-9)
             assert b.Ay == b.Az == pytest.approx(KAPPA * spec.area.value, rel=1e-12)

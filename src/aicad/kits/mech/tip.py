@@ -11,6 +11,11 @@ tooth passing responds to the mean force. The cutter, its own mode far above, de
 is read at the peak (its spring divided by peak/load, exact for the series spring at the tip; the R1 research's
 "Router drive parts and tool tip" report, R2 fix B2).
 
+R3 (spec §5): `measured=` a dial test of the built machine, `mech.Dial(along="x", moved=0.06*mm, force=50*N,
+resolution=0.01*mm, at=None)` or a list, one a direction: the joint terms' stiffness is fitted by one factor so the
+band's centre reads the dial at its pose (`kernel.tip_calibrate`), and the check reads the joints on that factor's
+interval, every other term on its own band.
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
@@ -59,6 +64,7 @@ class TipOk(Declaration):
     teeth_text: tuple = ()  # (words, provenance): the cut's effective teeth and the runout that decided them
     teeth: int | None = None  # the cut's effective teeth (1: one effective tooth), None with no cut
     runout: float | None = None  # mm: the runout that decided them
+    measured: tuple = ()  # R3: the dial tests (`Dial`s, each `at` read as `_dial_pose`), one a direction
 
     def default_name(self) -> str:
         return f"tip_ok({short_name(self.tip.owner)}.{self.tip.name}, {short_name(self.work)})"
@@ -72,6 +78,73 @@ class TipOk(Declaration):
     def target(self) -> float:
         """Its target stiffness (N/mm): k, or the largest load over `within`."""
         return self.k.value if self.k is not None else self.force / self.within.value
+
+
+@dataclass(frozen=True, kw_only=True)
+class Dial:
+    """A dial test of the built machine (R3 spec §5), for `tip_ok(..., measured=)`: the tip moved `moved` (a length)
+    relative to the work under `force` (a force) pushed `along` one of the check's directions ("x", "y" or "z"), read
+    on a dial of `resolution` (its smallest division, a length), at the pose `at`: a slide's `to()` (or a tuple of
+    them) naming one of the check's poses, a pose's label as its report prints it, or None, the check's first pose.
+
+        yield mech.tip_ok(..., measured=[mech.Dial(along="x", moved=0.06*mm, force=50*N, resolution=0.01*mm)])
+
+    Its reading fits the joint terms' stiffness by one factor (`aicad help stiffness`)."""
+
+    along: str = ""
+    moved: object = None
+    force: object = None
+    resolution: object = None
+    at: object = None
+
+
+def _measured(measured, loads: tuple, source) -> tuple:
+    """`measured=` as a tuple of `Dial`s with their quantities checked and each `at` read (`_dial_pose`): a Dial or a
+    list of them, one a direction the check loads."""
+    if measured is None:
+        return ()
+    dials = list(measured) if isinstance(measured, (list, tuple)) else [measured]
+    labels = [label for label, _, _ in loads]
+    example = "measured=[mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]"
+    out, seen = [], set()
+    for dial in dials:
+        if not isinstance(dial, Dial):
+            raise _bad(f"tip_ok measured= is a mech.Dial or a list of them, one a direction ({example}), got "
+                       f"{value_text(dial)}", source)
+        if dial.along not in labels or dial.along.startswith("along "):
+            raise _bad(f"tip_ok measured= Dial along= is one of the directions this check loads "
+                       f"({', '.join(lb for lb in labels if not lb.startswith('along ')) or 'none: a vector load'}"
+                       f"), got {value_text(dial.along)}: {example}", source)
+        if dial.along in seen:
+            raise _bad(f"tip_ok measured= has two dials along {dial.along}: one a direction (calibration fits one "
+                       f"factor a direction)", source)
+        seen.add(dial.along)
+        moved = require(dial.moved, "length", "tip_ok measured= Dial moved= (how far the tip moved: moved=0.06*mm)",
+                        source)
+        force = require(dial.force, "force", "tip_ok measured= Dial force= (the force pushed: force=50*N)", source)
+        res = require(dial.resolution, "length", "tip_ok measured= Dial resolution= (the dial's smallest division: "
+                      "resolution=0.01*mm)", source)
+        for what, q in (("moved", moved), ("force", force), ("resolution", res)):
+            if not q.value > 0:
+                raise _bad(f"tip_ok measured= Dial {what}= is over 0, got {q}", source)
+        if res.value > moved.value / 2:
+            raise _bad(f"tip_ok measured= along {dial.along}: a dial of {res} resolution can't read {moved} to "
+                       f"calibrate the joints (its resolution is over half its reading): a finer dial (0.001*mm), or a "
+                       f"larger force so the tip moves at least twice the resolution", source)
+        out.append(Dial(along=dial.along, moved=moved, force=force, resolution=res, at=_dial_pose(dial.at, source)))
+    return tuple(out)
+
+
+def _dial_pose(at, source):
+    """A dial's `at`: None (the check's first pose), a pose's label (a str, as the report prints it), or a slide's
+    `to()` or a tuple of them read as `_poses` reads one (`(label, ((slide, position mm), ...))`), matched against the
+    check's poses when it is measured."""
+    if at is None or isinstance(at, str):
+        return at
+    if isinstance(at, list):
+        raise _bad("tip_ok measured= Dial at= is one pose: a slide's to() (self.x.travel.to(150*mm)), a tuple of "
+                   "them, or the pose's label as the report prints it", source)
+    return _poses(at, source)[0]
 
 
 def _loads(load, source) -> tuple[tuple, str]:
@@ -203,9 +276,10 @@ def _poses(at, source) -> tuple:
 
 
 @declares
-def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None,
+def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,
            name: str | None = None) -> TipOk:
-    """The tool tip's stiffness against the work (R2 spec §4). `tip` a frame port (`self.x.cutter.tip`); `work` the
+    """The tool tip's stiffness against the work (R2 spec §4). `tip` a frame port (`self.x.cutter.tip`; a dial at the
+    collet: tip=<head>.nut, `self.x.spindle.nut`, its nose still read between the spindle's body and it); `work` the
     part the work is held on (the spoilboard, a table): the force acts at the tip and, equal and opposite, at the
     tip's point carried into it, so the loop between them is what is checked (ISO 230-1), wherever the machine stands.
     `load` a force (along the checking assembly's x, y and z in turn), a `Cut` (`cutting_force`: the loop at its mean
@@ -214,7 +288,9 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     twice the runout; its own mode far above tooth passing, where a frame's sit under it); `within=` the deflection allowed (k = F/δ) or `k=` a stiffness, one of them; `by=` the slides
     that move the tip and the work (each at its two ends and its middle, a vertical one at its lowest only), or `at=`
     poses of your own; `torque=` the tightening torque of every face-to-face joint no `screw_fits(torque=)` in the
-    same checks() names (none stated: each such joint's band runs from closed to zero preload)."""
+    same checks() names (none stated: each such joint's band runs from closed to zero preload); R3: `measured=` a
+    `mech.Dial` or a list, one a direction: the joints' stiffness fitted to the dial (`Dial`, `aicad help
+    stiffness`)."""
     source = caller_source()
     if not (isinstance(tip, Port) and tip.kind in ("frame", "datum")):
         raise _bad(f"tip_ok tip is a tool's tip port, a child's frame port (self.x.cutter.tip), got "
@@ -250,5 +326,6 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
         if not torque.value > 0:
             raise _bad(f"tip_ok torque is the torque the screws are tightened to, over 0, got {torque}", source)
     the_cut = (load if isinstance(load, Cut) else cut) if peak else None
+    dials = _measured(measured, loads, source)
     return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth,
-                 getattr(the_cut, "teeth", None), getattr(the_cut, "runout", None), name=name, source=source)
+                 getattr(the_cut, "teeth", None), getattr(the_cut, "runout", None), dials, name=name, source=source)

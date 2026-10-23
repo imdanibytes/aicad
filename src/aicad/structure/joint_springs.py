@@ -191,34 +191,60 @@ def bounded(words: str, held: tuple, turn: tuple, member: str, loop: dict | None
                                                 f"bound)", (EC3_PINNED,) if freed else ())
 
 
-def series_of(size: float) -> int:
-    """A bracket's series from its leg (mm): the nearest of the table's 20, 30, 40 and 45."""
-    return min(BRACKET_ROWS, key=lambda s: abs(s - size))
+def series_of(size: float, series: int | None = None) -> int:
+    """A bracket's series from its leg (mm): the nearest of the table's 20, 30, 40 and 45. R3: a spec that states its
+    `series` (a long-leg bracket, a hobby 2028's 20 on its 28mm leg) is read by that, the nearest row to it."""
+    return min(BRACKET_ROWS, key=lambda s: abs(s - (size if series is None else series)))
 
 
-def bracket(size: float, count: int = 1, *, in_torsion: bool = False) -> Band:
+def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: int | None = None,
+            given: tuple = ()) -> Band:
     """A T-slot corner's rotational band (N·mm/rad) from `count` brackets of a `size` leg (mm, its series), in plane
     (dof 4: about the corner's axis), out of plane (dof 5) and in the member's torsion (dof 3): both the out-of-plane
     placeholder, 0.25x in plane, pinned to 1x (spec §2's row; the research: torsion at a bracket has no data, use the
     out-of-plane value). `in_torsion` names a single bracket in its member's torsion as a friction pivot about its
-    leg's screw, no basis with no torque (its words only: its soft end is pinned there as every bracket's is)."""
-    series = series_of(size)
+    leg's screw, no basis with no torque (its words only: its soft end is pinned there as every bracket's is).
+
+    R3 (spec §5): `given` each of the corner's brackets' stated in-plane stiffness (N·mm/rad, `Bracket(stiffness=)`,
+    a coupon's) or None, one a bracket (empty: none given). A given one replaces the table's row for that bracket,
+    its share of the corner's row (the row over `count`): the corner's in plane is the brackets' sum, in parallel, at
+    every end. Its out of plane and torsion stay the placeholder's 0.25x of it, pinned to 1x (a coupon loads its
+    plane only). Its kind is its weakest row's (`springs.KINDS`): every bracket given, its in-plane row is given but its
+    out of plane and torsion stay the placeholder (R3 Task 8 review: kind `placeholder`, those rows calibratable by a
+    dial, `kernel.tip_calibrate`); some given, the table's."""
+    series = series_of(size, series)
     c, lo, hi, kind = BRACKET_ROWS[series]
     if count >= 2:
         c, lo, hi = c * TWO_BRACKETS[0], lo * TWO_BRACKETS[1], hi * TWO_BRACKETS[2]
+    stated = [k for k in given if k is not None]
+    if stated:  # R3: each given bracket its own figure, every other its share of the table's corner row
+        rest = count - len(stated)
+        c, lo, hi = (sum(stated) + rest * v / count for v in (c, lo, hi))
     inf = math.inf
     out_c, out_lo, out_hi = (OUT_OF_PLANE[0] * c, OUT_OF_PLANE[1] * lo, OUT_OF_PLANE[2] * hi)
     twist = (out_hi, out_c, out_lo)  # the member's torsion: the out-of-plane placeholder (spec §2's row, research)
     stiff = (inf, inf, inf, twist[0], hi, out_hi)
     centre = (inf, inf, inf, twist[1], c, out_c)
     soft = (inf, inf, inf, twist[2], lo, out_lo)
-    words = (f"{count} {series}-series bracket{'s' if count > 1 else ''}: {c / 1e6:.3g} kN·m/rad in plane "
-             f"({lo / 1e6:.3g} to {hi / 1e6:.3g}; Güler & Karagülle's 45-series scaled by size³, derived), out of plane "
-             f"0.25x (placeholder)")
+    plural = 's' if count > 1 else ''
+    if stated and len(stated) == count:
+        words = (f"{count} {series}-series bracket{plural}: {c / 1e6:.3g} kN·m/rad in plane, given (Bracket(stiffness=), "
+                 f"a coupon's), out of plane and in torsion 0.25x it (placeholder: pinned at the soft end)")
+    elif stated:
+        words = (f"{count} {series}-series brackets: {c / 1e6:.3g} kN·m/rad in plane ({lo / 1e6:.3g} to "
+                 f"{hi / 1e6:.3g}; {len(stated)} given (Bracket(stiffness=), a coupon's), the rest Güler & Karagülle's "
+                 f"45-series scaled by size³, derived), out of plane 0.25x (placeholder)")
+    else:
+        words = (f"{count} {series}-series bracket{plural}: {c / 1e6:.3g} kN·m/rad in plane ({lo / 1e6:.3g} to "
+                 f"{hi / 1e6:.3g}; Güler & Karagülle's 45-series scaled by size³, derived), out of plane 0.25x "
+                 f"(placeholder)")
     if in_torsion and count == 1:
         words += ("; in its member's torsion a friction pivot about its leg's screw: 0.25x in plane (placeholder), "
                   "pinned at the soft end")
-    return Band(stiff, centre, soft, "placeholder" if count == 1 else kind, words, (GULER, JOINT_TABLE))
+    every = bool(stated) and len(stated) == count
+    kind = "placeholder" if every or count == 1 else kind  # every one given: its out-of-plane rows' placeholder
+    # a given figure is the user's (as `springs.nose`'s): no source of aicad's for it
+    return Band(stiff, centre, soft, kind, words, () if every else (GULER, JOINT_TABLE))
 
 
 def joining_plate(radii: list) -> float:

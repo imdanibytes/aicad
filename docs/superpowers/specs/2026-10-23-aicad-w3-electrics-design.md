@@ -1,0 +1,210 @@
+# W3: Electrics, the machine's power and its switches
+
+**Status:** drafted 2026-10-23 in a cloud session, on master `2e53f0f` (rebased on `ea04983`, R3's close-out). The user approved "electrical parts" as the next step toward the CNC router (project thread "Next step to the router"): limit switches, a power supply, a spindle controller, rated terminals, connectors and wire gauges, end-to-end current checks, a power budget that sizes the supply, and a check that each switch sits at the end of its axis's travel, all as general aicad features. Technical decisions are delegated to the controller (CLAUDE.md, "How work runs"). Parallel rules (roadmap addendum, 2026-10-23): W3 takes OCCT-080 to 089; spec §10, the roadmap, CLAUDE.md's Done/Next lines and project memory change only in the merge, after a rebase on `master`; R3's close-out docs (PR #7) may land first. Standing rules from the user: a model/measurement mismatch is always reported, never fitted or carved out; a render of the router at the milestone's close, showing how close it is and what is missing.
+
+It rests on:
+- **The W3 baseline probe** (`docs/superpowers/practice/electrical-probe-baseline/`, on master `2e53f0f`): a fresh Sonnet agent asked to finish the router's electrics (switches on each axis, a supply, the spindle's controller, the supply sized, every cable rated end to end). Its report and metrics are added when it ends; §11 takes its stuck points.
+- **Two research reports, written for W3:** `docs/superpowers/research/reports/Limit switches and homing.md` and `Power and wiring ratings.md`, with their notes in `research_notes/Electrical parts/`. Every catalogue value below comes from them, with its source.
+- **The carry-overs that name it:**
+  - W1: "limit switches, and a check that each trips at its stroke end (all three cable runs: FINDINGS, capability 8)"; "an electrical catalogue: controllers with connector ports (Decision 18), power supplies, the spindle's volts and amps"; "cable ampacity".
+  - The catalogue's own `NOT_YET` (`catalog/kinds.py`): "limit switches, endstops and sensors".
+  - The roadmap's capability map: "Electrical envelopes: controller boards (hole pattern), PSU, fans, glands, IEC inlet, microswitches".
+  - The router's own docstring: "the spindle's 10.4A on unrated ferrules (not checked)".
+
+## Why
+
+**The router moves, checks and has a fab pack, and it could not be switched on.** Its electrical side stops at its cables:
+- **It can't home.** No catalogue part is a limit switch, so no axis knows where it is. `aicad catalog "limit switch"` answers "not yet" with a template for a part of your own, and nothing checks that a switch of your own trips where it should.
+- **Its loads have no source.** Three NEMA 23s at 2.8A and a 500W spindle hang off a 100 x 75mm controller board. The board (the MKS DLC32) takes 12 to 24V; the docstring's "48V drivers" are nowhere in the model; there is no supply, no stepper driver and no spindle controller, so the BOM can't buy them and nothing says the supply is big enough.
+- **Its currents are checked at one link in four.** `cables_ok`'s `current` rule knows a motor's winding current and a cable's `current=`. It reads each end's crimp housing (`JST_XH`, 3A) and passes a terminal with no rating as "not checked": the spindle's 10.4A goes through `FERRULE_15` into a screw terminal nobody rated. The conductor itself is never rated: a 0.14mm² core would carry the spindle's 10.4A without a word. Nothing on the far side of a terminal (the socket it plugs into) carries a rating at all.
+
+So a builder ordering from the fab pack would get no switches, no supply, no drivers, and wiring whose ratings were never read.
+
+## Principles
+
+1. **Ratings are the maker's, each with its source; an unrated link is named, never passed silently.** Every amp, volt, watt and millimetre of travel comes from a datasheet (or is labelled typical or assumed, as W1's rows are). A link with no rating is reported "not checked" with what to fit instead, and `electrics_ok` counts those links, so "every link rated" is a pass condition a machine can be held to (§5).
+2. **Electrical facts sit on ports.** A part's electrical side is a property of the port a cable ends at: a supply's output, a driver's motor terminals, a switch's contacts, a board's limit input. Cables already join ports; W3 gives the ports volts, amps and roles, and every check reads the circuit the cables make.
+3. **One current, found once, read by every link.** The current through a cable comes from the loads beyond it on its circuit (a motor's winding, a spindle's power at its volts, a board's draw), found by walking the circuit from its source. The conductor, each terminal and each socket are all held to that one figure.
+4. **Geometry decides a switch, not a declaration.** Where a switch trips is measured: the striking face's distance from the switch's actuator along the slide, at the travel's end. A switch placed 3mm too far fails at its pose, with the shim or the move that fixes it.
+5. **General, not router-shaped.** Nothing in W3 knows about routers. A printer's endstops, a lift's supply and a robot arm's drivers use the same parts and checks.
+
+## What is there
+
+- **Cables** (`parts/cable_data.py`, `parts/cables.py`, `kernel/cable_checks.py`): `CableSpec` (od, cores, `mm2`, bend factors, life), `Terminal` (allowance, `rating` amps per contact, `pins`, `per_core`), `Cable(spec, ends=, via=, current=)`. A port two cables share is a junction. `cable_current(node, cable)` takes `current=`, then the largest `current=` of any cable joined through junctions, then the winding current of a `Nema` at an end. The `current` rule reads each end's terminal; `resistance` gives the loop's ohms over the cut (IEC 60228 class 5, three sizes).
+- **Ports** (`core/part.py:64`): `name`, `ref`, `hardware`, `load`. A cable's end is a port; its `hardware` is a `Terminal` on the cable's side. Nothing describes the device's side.
+- **Units** (`core/units.py`): `W` (power, R1) and `A` (current, W1). No volts, no temperature.
+- **Bought parts:** `Nema` (a `lead` port; `torque.current`, `resistance`, `inductance`), `Spindle` (a `lead` port; `power_in`, `power_out`, no volts), `Board` (four boards' outlines and holes; no electrical ports). `drives(..., supply=48)` reads a pull-out curve by supply volts, a plain number.
+- **Slides** (`kits/mech/slide.py`): `mech.Slide(part, along, range, at=, carried=, rides=, chains=)`; `slide.to(p)`; `turns` proves the range free of collisions and says nothing past its ends.
+- **The fab pack** (`kernel/fab_bom.py`): every `process = "none"` part with a spec is a bought row; cables come by the metre from `cables_ok`'s records, terminals and ferrules in the to-buy block, the harness as WireViz YAML (`kernel/cable_export.py`).
+- **The router** (`examples/router`): seven cables, all ending at the tray's four ferrule ports (`lib/router_parts.py:254`) beside an MKS DLC32 on a printed tray.
+
+## 1. Electrical parts in the catalogue (`aicad.parts`)
+
+A new pure data module, `parts/elec_data.py`, holds five kinds, each a `_BoughtIn` with sourced values in W1's style (a value of your own labelled given, every field checked at your line, a refusal naming the field):
+
+| Kind (`aicad catalog ...`) | Spec | What a row carries | Rows (from the research) |
+|---|---|---|---|
+| `limit_switch` (aliases: endstop, microswitch, limit switch, proximity sensor, homing sensor) | `SwitchSpec` | `family` (`lever`, `roller`, `plunger`, `inductive`); the body (l x w x h) and its mounting holes (d, positions, screw); a mechanical switch's actuator positions along its stroke from the mounting datum: free (`fp`), operating (`op`), release (`rp` = op + md), total travel (`tt`), and operating force; an inductive sensor's thread, length, rated distance `sn`, assured distance (`sa`, 0.81·sn unless published), a correction factor by target material, hysteresis and repeat accuracy; the contact's rating (A at V) and life; its output (`no`, `nc`, `npn_no`, ...) and supply window | Omron SS-5GL, SS-5GL13, SS-5GL2; D2F, D2F-L, D2F-L3 (roller); V-15, V-155, V-156 and V-153 -1C25; D2HW (plunger and long hinge lever); E2E-X4MD1 (M8 inductive, 2-wire); LJ12A3-4-Z/BX (M12 inductive, a reseller's figures with IEC 60947-5-2's bounds, labelled); EE-SX670 (slot) and TCST2103. The KW12-3 hobby switch is left out: no travel figures are published (the research) |
+| `power_supply` (psu, power supply, smps) | `SupplySpec` | output volts, amps and watts; the derating by ambient (°C, fraction) pairs; efficiency; the input window; outline and mounting holes (thread, positions, face); the output and input terminal blocks as `Socket`s | Mean Well LRS-350-24, LRS-350-48, LRS-600-24, LRS-600-48, RSP-500-48 (constant-current overload: Mean Well's choice for motor loads), SE-600-48. Each with its overload mode and peak (the LRS-350's 150% for 1s), inrush and input current. The derating curves are graphics: read off the plotted curve to the grid, labelled "read by eye" as R1's pull-out curves are |
+| `stepper_driver` (driver, stepper driver) | `DriverSpec` | input window (V), the phase current range (A, peak and RMS), its supply draw rule (§3.3), outline and holes, its power and motor terminals as `Socket`s, its control input (step, dir, enable) | Leadshine DM556 (its input window conflicts, 20-45V in its table and 20-50V in its text: the table's, the lower, is kept), DM542; StepperOnline DM556T. Supply draw: Gecko's ≤ 0.67 of phase current, Leadshine's 50 to 70% (§3.3) |
+| `speed_controller` (spindle controller, pwm controller, governor) | `ControllerSpec` | input window, its rated output current, the input it takes (PWM, 0-10V, knob), outline and holes, its sockets | the 500W kit's governor (0-100V DC, 6A, a 0-10V input; a reseller's), and the generic 10-50V PWM board (40A rated by one seller, 60A by another: the lower kept; a knob only, no external input). Both unbranded, labelled |
+| `socket` (terminal block, screw terminal, header) | `Socket` | the device's side of a connection: its `rating` (A per contact, at a stated volts), the conductors it takes (`wire`: mm² range, and the `Terminal`s that mate with it: ferrules up to a size, a housing's own header), pitch and pole count | a 5.08mm PCB screw terminal, a 3.5mm one, Mean Well's barrier strip, Phoenix PT 2.5 and UT 4, Wago 221, the JST XH, PH and VH headers, Micro-Fit and Mini-Fit Jr. headers |
+
+The existing rows gain what the research publishes:
+- **`CableSpec.amps`:** each core's current rating at 30°C from the maker's own table (igus prints one per datasheet: 10A at 0.5mm² to 21A at 1.5mm², and the families differ: CF5 12A and CF130.UL 14A at 0.75mm²), derated by ambient (IEC 60204-1's factors) and by loaded cores (VDE 0298-4 Table 26). A row whose maker gives none takes IEC 60204-1's column for its section, labelled; below 0.75mm² (no IEC figure) it is "not rated" (§4).
+- **`Terminal.wire`:** the conductor section a terminal takes (a ferrule's mm², a crimp contact's AWG range as mm²). `FERRULE_05` on a 1.5mm² core is refused by `cables_ok` (§4), naming `FERRULE_15`.
+- **Ferrules have no rating of their own:** Phoenix's AI datasheet, now opened, gives none, and its terminal blocks are rated at a stated section. So `FERRULE_*` stays `rating=None`, and `current` reads the socket it goes into instead of reporting it "not checked" (Decision 3). `PHOENIX_AI`'s note ("not opened") is corrected.
+- **Two W1 rows disagree with their own pages now,** and are reported, not quietly changed: `GX16_TYPICAL`'s Olimex page now says 20A where the row took 5A (the row keeps the sellers' 4 to 7A spread and adds the page's figure to its note: the lower stays), and `OZ_LEAD`'s URL is gone (the row keeps its archived figure, its note saying so).
+- **`ToolSpec.volts`:** a DC spindle's winding volts, so its current is `power_in / volts`, derived, and `Cable(current=10.4*A)` on the router goes away. The research found the DC52 row's 48V in doubt: the common 500W ER11 kit is a 100V motor on a 0-100V, 6A governor (two resellers), a 48V winding appears only in listing titles, and a 100V motor on 48V tops out near half speed (a forum report, 5000 of 12000rpm). The row states its winding with both sources, and the router takes the 100V kit (§8). An AC spindle (a VFD row) is "not checked" until W3 has a VFD (§9).
+- **`BoardSpec` electrical ports** for the four boards where their makers publish them: the supply input (window), the limit inputs (count, logic level, the header), the stepper outputs or driver sockets, the spindle output. A port no maker places is placed by assumption and labelled, as the tray's terminals are today (Decision 18 of W1).
+- **Units:** `V` (volts: W/A, so `48*V * 10*A` is 480W) joins `W` and `A` in `aicad`. Temperatures stay plain °C numbers (`ambient=40`), as `drives(supply=48)` takes volts today; `drives` also takes `supply=48*V`.
+
+`catalog/kinds.py` drops the limit switch from `NOT_YET` and gains a `KIND_QUERIES` entry per new kind.
+
+## 2. Electrical ports (`power=`)
+
+A port takes `power=`, its electrical role, read by every W3 check:
+
+```python
+self.port("dc_out", self.terminals_frame, hardware=MW_BARRIER, power=Power.out(48*V, 7.3*A))
+self.port("dc_in", self.in_frame, hardware=SCREW_508, power=Power.into((24*V, 50*V), feeds=["motor"]))
+self.port("motor", self.motor_frame, hardware=SCREW_508, power=Power.out(None, 4.2*A, set_by="motor"))
+self.port("x_limit", self.xlim_frame, hardware=JST_XH_HEADER, power=Power.signal("in", volts=3.3*V))
+self.port("contacts", self.pins_frame, hardware=QC_187, power=Power.signal("out", rating=(5*A, 30*V)))
+```
+
+- **`Power.out(volts, amps)`:** a source. A supply's output, a driver's motor terminals (`set_by="motor"`: its current is the motor's winding current, within the driver's range), a controller's spindle output.
+- **`Power.into(volts, *, amps=None, watts=None, feeds=(), efficiency=None)`:** a load or a pass-through. `volts` is the window it takes (one value or a (low, high) pair). It draws `amps`, or `watts / volts`, plus what its `feeds` (its own `out` ports) draw, through its `efficiency` (the maker's, or the research's typical figure, labelled).
+- **`Power.signal(direction, *, volts=None, rating=None)`:** a switch's contacts or a sensor's output (`"out"`), a board's input (`"in"`). It carries no budget, only a level and a rating.
+
+The catalogue's parts declare theirs from their specs: `PowerSupply`, `StepperDriver`, `SpeedController` and `LimitSwitch` (new parts, §3), `Board` (its spec's ports), `Nema` (its `lead` is `Power.into` at its winding current: the driver sets it), `Spindle` (its `lead` is `Power.into(volts, watts=power_in)` where its spec gives volts). A part of your own gives `power=` on its own ports.
+
+**Circuits.** Cables join ports; junctions join cables. A circuit is a connected set of ports and cables with exactly one `out` or a signal `out` and its `in`s. `aicad.kernel.circuits` (new) builds them once per build from the cables below the checking assembly, and finds:
+- each circuit's source, its volts, and its loads;
+- each cable's current: the sum of the loads beyond it from the source (a tree; a loop in a circuit is refused, naming the two cables that close it);
+- a supply's total draw: its circuits' loads, a pass-through's (a driver, a controller) its own draw plus its outputs' over its efficiency, recursively.
+
+A cable whose ends carry no `power=` stays a W1 cable: its current is `current=` or the motor rule, as today.
+
+## 3. The new parts
+
+All are bought parts (`process = "none"`) with W1/W2's port habits: `mount` (the hole pattern, `reach`able, with its screw as hardware), named electrical ports at their terminals (each with its `Socket` as hardware and its `power=`), and a body that is the maker's outline.
+
+### 3.1 `LimitSwitch(name)`
+
+Origin at the mounting face, its holes through the body, +z out of the face it mounts by. Ports: `mount`, `actuator` (a frame at the actuator's tip at its free position, n along its stroke, out of the switch), `contacts` (`Power.signal("out")`). The body is drawn as two solids: the case, and the actuator at its free position (the lever's swept envelope from free to total travel for a lever, a cylinder for a plunger, the sensing face for an inductive sensor). The actuator solid is named, so `turns` and `trips` can tell it from the case (§5).
+
+### 3.2 `PowerSupply(name)`, `StepperDriver(name)`, `SpeedController(name)`
+
+Each its maker's outline and holes. A supply's `dc_out` and `ac_in`, a driver's `dc_in`, `motor` and `control`, a controller's `dc_in`, `spindle` and `control`. Where a maker gives one output terminal pair for several wires (a Mean Well's three V+ screws), the port's `Socket` says how many conductors it takes.
+
+### 3.3 What a driver draws
+
+A chopper driver draws from its supply what its motor dissipates and delivers, not its phase current. Gecko puts the supply current at most at 0.67 of the phase current, and Leadshine at 50 to 70% for an unregulated supply (`Power and wiring ratings.md`, "Stepper drivers"). W3 takes Gecko's ceiling, the high end of both: a driver's `dc_in` draws 0.67 × its motor's set current at the supply's volts, labelled with Gecko's source. It already is the all-axes-moving case, so no diversity factor goes on top. Leadshine's advice that a regulated supply be oversized beyond that is quoted in the record as the stricter reading.
+
+## 4. `cables_ok`'s current, end to end
+
+The `current` rule reads every link a cable's current passes, each at the cable's current from §2:
+1. **The conductor:** `CableSpec.amps` × `grouped` where the cable rides a chain with others (the research's grouping factor), against the current. Over it fails, naming the catalogue cable that carries it (the smallest od that does). A cable with no rating is "not rated".
+2. **Each end's terminal:** a crimp housing's contact rating (`Terminal.rating`), derated by its pin count where the maker gives a table (Micro-Fit, Mini-Fit Jr.). A ferrule passes to its socket.
+3. **Each end's socket:** the port's `hardware` when it is a `Socket` (the device's side), its rating, and whether it takes the terminal and the conductor (`Socket.wire`, `Socket.takes`): a 1.5mm² ferrule in a 5.08mm block rated to 2.5mm² fits, a 2.5mm² one in a JST header doesn't.
+4. **The terminal fits its conductor:** `Terminal.wire` holds the cable's core section (a ferrule's size).
+
+The rule's record lists every link with its rating and source, and the links it could not rate. `allow("cable-current", reason=)` stays for a known over-current. `resistance` takes IEC 60228's other class 5 sizes the research gives, and adds the loop's volt drop at the cable's current against 3% of its circuit's volts (the research's figure for machine wiring; IEC 60204-1 13.5's 5% for the machine's whole run) as an info.
+
+## 5. `electrics_ok(machine, *, ambient=40, margin=None)`
+
+One declaration in the machine's `checks()`, yielding one record per rule, as `cables_ok` does:
+- **`supply`** (per supply): its circuits' total draw, all loads at once (no diversity: the research's sources disagree, and the conservative figure is the honest one), against its rating derated at `ambient` (its curve), with `margin` headroom: default 20%, the top of Jameco's "at least 10% to 20%"; Mean Well's own FAQ asks for 70% load (30%), which the record quotes as the stricter reading and `margin=0.3` adopts. Over fails, naming the catalogue supply that carries it, or a second supply.
+- **`volts`** (per load): its circuit's volts inside its `Power.into` window. A 48V supply on the DLC32's 12 to 24V input fails, naming a 24V supply or a buck converter of your own.
+- **`fed`** (per load): every `Power.into` port has a source. A motor's lead that reaches only a board's signal pins, or a spindle with no controller, fails.
+- **`wired`** (per switch): every `LimitSwitch` (and every `Power.signal("out")`) reaches an input, and the input fits it (the research's board fit): the header's supply against a powered sensor's window (the DLC32's 5V pin can't run a 6-36V LJ12A3), a 2-wire sensor's residual voltage against the input's pull-up (the E2E-X4MD1's 3V against the DLC32's 3.3V), and no input taking two signals unless its spec says it may (two NC switches in series on one pin is a fact the declaration states). NC wiring is the research's advice (grbl's wiki: a broken NC wire is caught); a NO switch on a hard limit warns `limit-no`.
+- **`rated`**: the count of links (conductor, terminal, socket) across the machine with no published rating. Each is listed. `electrics_ok(..., rated="all")` fails while any remains, for a design meant to be held to "every link rated"; the default lists them and passes.
+
+Each record names its source and its fix, as every W1 rule does. The machine's `ambient` is its enclosure's air (40°C default: the research's figure for an unvented electronics box, or the supply's own rated ambient, whichever is lower).
+
+## 6. `mech.trips(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=1*mm, seek_only=False)`
+
+The research (`Limit switches and homing.md`, "The check: four inequalities per switch") sets the check. Take `s` the slide's position, positive toward `end` (`"low"` or `"high"`), `s_end` the travel's end there, `s_hs` the hard stop, `s_op` where the switch operates once mounted, `t` its trip tolerance and `d = v² / (2a)` the stopping distance at the fastest speed that can reach it. Then:
+
+1. **No false trip inside the travel:** `s_op − t ≥ s_end`.
+2. **Trips in time:** `s_op + t + d ≤ s_hs`: the axis stops before its hard stop.
+3. **Not over-driven:** from the trip to the stop, the actuator is pressed at most 0.9 of its least overtravel (Omron's 90%). Head-on this is `s_hs − (s_op − t) ≤ 0.9·OT`; a dog that slides past a roller lever holds it on its flat, so the flat must run at least `t + d` past the trip; a proximity or slot sensor has no overtravel, only a gap: the target passes within its assured distance (`0.81·sn` × the target's material factor: aluminium 0.4 from both ifm and Pepperl+Fuchs) and never touches its face.
+4. **The pull-off clears the release band:** `pull_off > md` (a lever's movement differential; a sensor's hysteresis, ≤ 0.2·sn by IEC 60947-5-2 where the seller publishes none). grbl's and FluidNC's 1.0mm default fails an Omron V-156 (md 1.5mm), so the check says which `$27` to set.
+
+Each is measured, not declared:
+- **`s_op`:** a ray from the actuator's tip along its stroke (reversed) is cast against the `striker` (default: the slide's part and `carried`) at poses past `s_end`, giving the actuator's depression at each pose. The switch operates where the depression reaches its `op`. A ray that never meets the striker fails "not struck", naming how far off the ray the striker's nearest face lies. Sampling the depression, rather than assuming a face square to the stroke, covers a head-on lever, a sliding dog and a slanted face alike.
+- **`s_hs`:** the first pose past `s_end` where the slide's moving parts touch a still part other than the switch's actuator (the case counts), found by `turns`' own sweep, searched to the trip plus `d` plus 10mm. None found within that: the axis has room, and the record says so.
+- **`t`:** the switch's operating tolerance (the row's ±) plus its mount's: Omron's ±0.4mm general tolerance for holes on a printed host, the hole-position tolerance of the host's process for a machined one (the shop default F1 states), or `LimitSwitch(..., adjusted=True)` for a slotted mount set at assembly, where `t` is the switch's own ± alone and the build gets a `step_note` to set it.
+- **`v`, `a`:** `speed=` and `accel=`, or the `drives` declared on the same slide (its `speed` and `accel`): the axis's rapid. `seek_only=True` reads the homing seek instead (grbl's 500mm/min default, or `speed=`), for a machine whose soft limits keep rapids off the switch; the record says that the design depends on soft limits being on.
+
+The research's arithmetic for the router: at X and Y rapid (100mm/s at 1000mm/s², `d` = 5.0mm) every head-on lever in the catalogue fails rule 2 or 3 (SS-5GL's OT is 1.0mm, D2F-L's 0.55mm, D2HW's long hinge 2.5mm). So a head-on lever is a homing switch at seek speed behind soft limits, and a hard limit at rapid needs a dog with at least 5mm of flat or a proximity sensor. `trips` tells a designer which, at their own numbers.
+
+The record gives the trip position on the slide's scale, the pull-off, the stopping room left, the depression at the stop, and each figure's source. `turns` reads a `LimitSwitch`'s actuator solid against the strikers `trips` names as touching by design (its case stays checked): `trips` owns the contact. A switch carried by the slide and tripped by a still dog is the same check with the roles swapped.
+
+## 7. Outputs
+
+- **The fab pack's BOM** buys the new parts as bought rows (the spec's name, its maker in its source) with no new code beyond each spec's designation, and the sockets come with their devices (`supplied_with`).
+- **The cut list and harness** (`aicad export --format cables`): every new cable, each connector's pins from its socket's pole count, the supply and its loads as WireViz connectors with their ports' names.
+- **`aicad export --format fab`'s `GAPS.md`** lists every link `electrics_ok` couldn't rate.
+- **A power table** (`<root>.power.tsv` in the cables export, and in the fab pack): each supply, each load with its volts, amps and source, the total, the derated rating and the margin.
+
+## 8. Showcase: the router, switched on
+
+`examples/router` gains an electronics bay on the base beside the tray and three switches:
+- **Power:** by the research's arithmetic one 48V rail can't carry it: three steppers at Gecko's ceiling are about 270W and the spindle 500W, 770W, past any 600W supply at 20% headroom. So the spindle gets its own supply (its kit's governor, below), the drivers an LRS-350-48 (270W of 350, 77%: inside 20% headroom, outside Mean Well's 70%, and the record says both), and the DLC32 a 24V rail. `electrics_ok` holds each.
+- **The spindle's volts:** the catalogue carries both windings with their sources (`DC52_500W` at 100V, the kit most sellers ship; `DC52_500W_48V` from the listing titles). The router takes the 100V kit (the controller's choice; the user leaves part choices to the example, Decision 10): its own 0-100V governor is the speed controller, 5A at 500W, its 0-10V input driven from the board's spindle output, and its speed figures stay at 12000rpm.
+- **Drivers:** three DM556-class drivers; each motor's chain cable now ends at its driver's `motor` terminals instead of the tray. The board's step and direction signals reach the drivers on signal cables.
+- **The spindle:** its cable ends at the speed controller; the controller's PWM input at the board's spindle output.
+- **Switches:** one per axis at the end each axis homes to (the DLC32's X−, Y− and Z− inputs: one input per axis), on brackets of the router's own, each `mech.trips(...)` at the axis's rapid (no `seek_only`), each wired NC to its limit input through a clip-held cable. By the research's arithmetic a head-on lever can't stop X's or Y's 5.0mm rapid, so they take an Omron roller lever struck by a dog with a flat on the moving plate (or an inductive sensor, if the bay's 24V feeds it); Z's 0.4mm may take a long hinge lever on machined holes. `trips` decides, and the Outcome records what the first attempt failed.
+- **Every link rated:** `electrics_ok(self, rated="all")` passes, so no "not checked" is left on the router.
+- **Pins** in `tests/test_router.py`: the supply's draw and margin, each switch's trip position and stopping room, the new cut lengths.
+
+The plotter (`examples/plotter`) gains a supply for its EiBotBoard and its servo, so a second machine with a board-integrated driver runs `electrics_ok`.
+
+A render of the router (both ends of travel, the electronics bay in view) goes to the user at the close, with the list of what the router still lacks (Decision 9).
+
+## 9. Out of scope
+
+- **Mains wiring and electrical safety:** the IEC inlet, fuse, switch, earth bonding, creepage and clearance, an enclosure's IP rating. The supply's AC input is a port with no cable, named "not checked: mains" in `electrics_ok`'s record. The roadmap's design report keeps "electrical safety" in its honest limits.
+- **VFD spindles and AC motors,** closed-loop steppers' encoders, servo drives.
+- **Signal integrity:** shielding, noise, pull-ups, debounce. The research's NC-wiring advice goes in the help as advice.
+- **Thermal modelling of the enclosure:** `ambient` is given; nothing computes it from the bay's heat.
+- **Fuses and breakers** as a check (the research's sizing rule goes in the help as advice), and short-circuit current.
+- **Firmware settings** beyond `pull_off` and the seek speed: no Grbl `$` file.
+
+## 10. Success criteria
+
+1. **Units:**
+   - each catalogue row's values match its source (the research tables), each with its source;
+   - `Power`'s refusals name their fields; a circuit with two sources or a loop is refused naming the cables;
+   - the circuit walk gives each cable's current on fixtures: a star, a daisy chain, a pass-through, a junction;
+   - `current`'s four links on fixtures, each failing alone, each naming its fix;
+   - `electrics_ok`'s five rules each fail alone on a fixture and pass on its fix;
+   - `trips`'s five conditions each fail alone on a fixture (struck off-ray, trips inside the travel, pull-off under md, hard stop before the trip plus the stopping distance, crushed past tt) and pass on its fix, and the inductive case.
+2. **Properties (Hypothesis, `ci` and `fuzz` profiles):**
+   - a load added to a circuit never lowers a cable's current or a supply's draw;
+   - raising the current never turns a failing link into a passing one;
+   - the derated rating is monotone in `ambient`;
+   - `trips`: moving the switch away from the striker along the stroke moves the trip position by the same amount, and the pass region in its offset is one interval.
+3. **Real models:** the router and the plotter build clean with `electrics_ok`, and the router's every link is rated (`rated="all"`).
+4. **Speed:** the router's cold build grows by at most 8s against master, back to back (`electrics_ok` and three `trips`; the new cables' `cables_ok` rules).
+5. **Discovery:** `aicad catalog "limit switch"`, `psu`, `driver`, `speed controller` and `terminal block` find their kinds; `aicad help electrics` and `docs/guide/electrics.md` cover the model; `aicad help --find homing` and `--find "power budget"` lead to it; every refusal names its fix.
+6. **The after-probe:** a fresh agent with the baseline's brief unchanged, on the W3 branch: every number it reports is aicad's; fewer tool calls than the baseline; fewer stuck points, none of them the baseline's electrical ones.
+
+## 11. The baseline's stuck points
+
+Filled in when the baseline probe ends.
+
+## Decisions
+
+1. **Facts on ports, not a separate schematic.** A netlist beside the geometry would say the same things twice and drift. Cables already join ports, so a port's `power=` makes the circuit the cables draw. A schematic export (WireViz already) reads it.
+2. **All loads at once.** The budget sums every load at its rating. A diversity factor would need a duty cycle nobody declares; the research's sources disagree on one. The margin (given or default) is where a designer takes credit, labelled.
+3. **Ferrules inherit their socket's rating.** The maker says so; reporting a ferrule "not checked" forever would keep the router's spindle unrated whatever its block.
+4. **The hard stop is found, not declared.** `trips` sweeps past the range end for the first touch, as `turns` sweeps within it; a declared stop could be wrong, and the geometry has the answer.
+5. **`turns` leaves a switch's actuator to `trips`.** A homing switch's lever is pressed at the travel's end by design (Grbl's machine zero sits inside the switch's release band). Reading that as a collision would make every homed axis fail `turns`. The case stays checked, so a striker that hits the switch's body still fails.
+6. **`V` is a unit; °C is a number.** Volts multiply with amps into watts and are checked in `Power`. A temperature in aicad is only ever an ambient read against a derating table, so a plain number keeps it simple, as `supply=48` did.
+7. **W3, not "E2".** Electrics extend W1 and W2's cables, and the roadmap's E1 is frame strength.
+8. **OCCT IDs 080 to 089** (the parallel rule's next block).
+9. **A render at the close** (the user's standing rule, 2026-10-23): both ends of travel, the switches and the bay in view, with what the router still lacks.
+10. **The example picks its own parts.** The user (2026-10-23): aicad is a generic system and you model what you need with it. So the catalogue carries every sourced variant with its source, and the router's part choices are the controller's, recorded here and in the Outcome.

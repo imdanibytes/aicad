@@ -11,6 +11,7 @@ uv run aicad render  parts/enclosure.py --views iso,top --section xz:0 --labels
 uv run aicad export  parts/enclosure.py --format stl --part lid      # refused while errors remain
 uv run aicad export  parts/router.py --format stl --no-checks         # skip the checks for stl, 3mf, step
 uv run aicad export  parts/router.py --format cables                 # cables' cut list and WireViz harness
+uv run aicad export  parts/router.py --format fab                    # the fab pack: BOM, shop files, hole tables, cuts, build order (aicad help fab)
 uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
                                                         # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes

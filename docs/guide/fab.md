@@ -1,0 +1,69 @@
+# The fab pack: what a builder needs from the model
+
+`aicad export FILE --format fab [--out DIR]` writes `<out>/fab/` from a checked build: a bill of materials with every screw's length, one file per made part in its shop frame, the whole machine as an assembly STEP, hole tables, a cut list, and a verified build order, with a `README.md` index and a `GAPS.md` for everything it could not fill. Every fact in it is read from the model (the connection graph's screws, the hole features, the specs, the declarations). `aicad help fab` prints the same page, and `aicad://reference/fab` serves it over MCP.
+
+It builds with checks and runs the deferred `build_order` too, which takes minutes on a large model (an unchanged rebuild replays it from the check cache). It is refused with `--no-checks`, `--part` and `--each` (`bad-export-args`, each with its fix), and for a build with an error or a failing check (`export-blocked`, naming the first failure; a failing `build_order` with its own message).
+
+## The files
+
+| file | what it holds |
+|---|---|
+| `README.md` | the index, with the build's head (git SHA, aicad version, checks passed and allowed) |
+| `GAPS.md` | every value the pack could not fill, with what would fill it, and every allowed warning with its reason |
+| `bom.csv`, `bom.md`, `bom.json` | the bill of materials; columns `id, designation, qty, unit, process, material, stock, file, used on, source, note, comes with` |
+| `parts/` | one file per made part, named `<id>-<path>`: a machined part's STEP in its shop frame, a printed part's STL and 3MF in its print pose |
+| `<root>.step` | the whole machine as an XCAF assembly STEP: a product per part definition named `<id> <designation>`, an instance per placement, colour by process |
+| `holes/`, `holes.md` | a hole table per machined part (CSV, and Markdown for people) |
+| `cuts.tsv`, `cuts.md` | what is bought by length and how each end is machined; the cables' cut list after it |
+| `build-order.md` | the steps numbered across the tree, sub-assemblies first, each tagged `verified` |
+
+Ids go by kind in tree order: `P` made parts, `B` bought parts and `buy()` rows, `F` fasteners (by standard, size, length, head), `C` stock by length (rails, ball screws, extrusions, chains, cables). Alike parts (congruent in their own frames, same process and material) are one row, one file and one hole table, `used on` listing the instances; `Part(own_row=True)` keeps a part's own row. A model with no `Cable` has no cable block, and `README.md` says so.
+
+## The shop frame
+
+A made part's own axes turned so its stock blank's least side (its thickness) is Z and the longest of the others is X, the face of its first setup (`cnc-setups`) looking +Z, then moved so its box's least corner is the origin. Ties between equal sides go by the part's own axis order x, y, z. The same frame serves the part's STEP, the blank in the BOM (`X x Y x Z mm`) and its hole table. Override it with `Part(shop_frame=("+z", "+x"))`, the face that looks up and the long side. `bom.json` records the turn (`frame`: a 3x3 and a shift) so a reader can map back.
+
+## Every screw's length (rule C)
+
+1. A `screw_fits` that covers the screw: its declared length, `source: screw_fits`. Where it differs from the derived one the row says "declared 16, derived 12" (an info: a builder may choose longer).
+2. Else derived from the connection graph: the grip (the clamped plies less the head's bearing depth) plus the target engagement, rounded up to the stock length (ISO 4762). The target is 2·d into tapped aluminium (W2's `ENGAGE_ALU`), 1·d into steel, the insert's or pilot's own rule otherwise. It is capped by a blind hole's floor and, through a tap, by the tapped part's far face. Where no stock length reaches the target within the caps, the longest that still engages `min_engagement` is used and the row says short (`fab-screw-length`, info). `source: derived: grip G + engagement E (rule C)`.
+3. Else a gap in `GAPS.md` with its fix (`fab-screw-length`, a warning, allowable).
+
+Counting is from the graph, so a screw no check covers is still counted. Holes a `reach(empty=)` names (a clamp grid) are not screws. A bought part's own screws are "comes with" rows (a coupler's two clamp screws, a foot's stud, a ball nut with its screw). A clip's screws are counted from its mount; where its base is unpublished the row reads "length to suit" and `GAPS.md` gives the fix, `ClipSpec(base=<thickness at the hole>)`, and the note that `reach` and `build_order` do not see clip screws yet.
+
+## `buy`, `step_note` and `build_order`
+
+All three go in `checks()`; none counts as a check.
+
+```python
+class Router(Assembly):
+    def checks(self):
+        yield buy("Mean Well LRS-350-24", 1, why="the 24V supply")
+        yield buy("Loctite 243", 10, unit="ml", why="the lock nuts", source="https://www.loctite.com/")
+        yield step_note(self.bed, "press the heat-set inserts in first")
+        yield build_order(self, order=[self.base, self.bed], at=self.y.travel.to(150 * mm))
+```
+
+- `buy(designation, qty, *, unit="each", why, source=None)` is a BOM row for what the model draws no body for. Its row reads `source: declared`.
+- `step_note(part, text)` is a note printed under the build step that fits `part`.
+- `build_order(self, *, order=None, at=None)` plans the order the assembly's children go on by greedy disassembly read backwards, and verifies it (`states.verify`): each step's screws reached with the tool named, a straight way on (a carriage along its rail until clear of the rail's end), the parts held by `joint()` alone coming with it. Ties go `order=` first, then the part others stand on first, then the larger, then by name. `at=` is the positions the steps are verified in, as `reach(at=)` takes them. It is deferred: `aicad build` declares it and does not run it; the pack and `aicad build --only build_order` do. With none declared anywhere the pack runs a default on every assembly with more than one child that is not a cable. A failure is `no-build-order` (naming the parts no order frees and what blocks each) or, for an `order=` the plan cannot keep, `build-order-broken` at its first step.
+
+## The cut list
+
+Bought by length: `id, block, designation, length, end a, end b, stock, note`. A rail gives `E`, the first hole's distance from each end, against the maker's bounds (`fab-rail-end` warns outside them); a ball screw its journals by THK's shape and the end support that mates it; an extrusion each end's tap (`Extrusion(..., ends=("tap", None))` leaves an end plain) and its access holes; a drag chain its links. The stock length a part is cut from is in no spec yet: each row says `gap: see GAPS.md` and has a line there.
+
+## How to read a hole table
+
+Open the part's STEP from `parts/` (its shop frame: X long, Z thick, the origin its least corner), then its CSV in `holes/`. Columns: `hole, feature, face, x, y, z, kind, size, depth, seat, for`.
+
+- `hole` is the feature's letter (A the first `Holes`) and a number by face, then x, y; `feature` is its name and pattern index (`mount_taps[2]`).
+- `face` is the shop-frame normal the hole is drilled from (`+Z`, `-X`) and the setup that reaches it; `x, y, z` are the hole's mouth in the shop frame from the origin, whatever face it is on.
+- `kind` is clearance (with its fit), tapped, counterbore, countersink, bore (with its ISO 286 class), insert, pilot or plain.
+- `size` is the drill Ø, or for a tap its thread and tap drill (`M5x0.8, tap drill Ø4.2`); `depth` is `thru` or the drill depth, and a tap gives its thread depth and drill depth apart; `seat` is a counterbore's Ø and depth or a countersink's Ø and angle.
+- `for` is the screw's BOM id, or the fit a rail's hole or a bore is for.
+
+Positions are to ISO 2768-m unless noted (`[cnc] tolerance` in `project.toml` sets the words). Holes come from the features and the clips' mount holes, never the B-rep alone; a bore in the B-rep that none lists is an `unlisted-hole` warning with its position. Alike parts share one table, its section naming the instances it covers.
+
+## GAPS.md
+
+A table of gaps (where, what is missing, what would fill it) and a table of allowed warnings (code, where, reason). The pack never fills a gap with a guess: a bought part with no source, a clip screw's length to suit, a terminal's contact, a cut row's stock length and a screw no stock length fits are lines here.

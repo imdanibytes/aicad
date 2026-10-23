@@ -13,6 +13,7 @@ no still span over its 250mm (two placed by span's proposals: the docstring's La
     aicad build parts/router.py                    77s cold, 3s cached (measured at R2 fix G1; lib/stage.py: one axis)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
     aicad export parts/router.py --format cables   the cut list and the harness (out/cables/router.cuts.tsv)
+    aicad export parts/router.py --format fab      the fab pack (out/fab/: below), 1.5x a cold build
 
 Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel, a moving table, 6061 plates, MGN12H,
 SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter, a spoilboard, a drag chain on X,
@@ -73,11 +74,10 @@ own: the base (585 x 544 x 12), the left upright, four foot brackets, the contro
 W1: the chain's riser (a 6061 L, 124g: a shelf under the chain's moving bracket on a leg down X's plate's back face,
 two M4, a pad for Z's junction) and the cable mast (6061, 362g: a post up the plate's back face, two M4, a shelf over
 Z's motor with the spindle cable's clip under it, W2's: 40mm off the spindle's axis, as far as the shelf takes its
-footprint, for straight over it the span on to the chain can't turn its R49.5). Bought: 3 SFU1204 (cut 428, 410 and
-198mm) and their nuts, 3 BK10 and 3 BF10, 3 slit couplers 6.35 to 8mm, 3 23HS22-2804S, 6 MGN12 rails (2 x 500, 2 x
-450, 2 x 240) and 12 MGN12H, the DC52 spindle and an Onsrud 63-620, an igus 08.30.048 chain (18 links, 360mm) and its two
-mounting brackets (bought, not modelled: on the riser's shelf and the beam), 5 Newport M-SA2-FT-70, a 35N gas strut,
-M3 to M6 screws, M3 heat-set inserts; W2: 8 HT_MB4A and 1 HT_MB3A cable tie mounts, 8 HT_T50R and 1 HT_T18R ties, 8 M3
+footprint, for straight over it the span on to the chain can't turn its R49.5). Bought: the fab pack's BOM
+(below) lists every bought part from the tree, every screw and insert from its joint, and what the model draws no
+body for from the checks' buy(...): the igus chain's two mounting brackets (on the riser's shelf and the beam), Z's
+35N gas strut, a 48V driver for each motor; W2's clips and their ties are its cut list's, with 8 M3
 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
 the spindle's CF10_4G15C cut 1640mm (+102), Z's CF10_4X05C 1280mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the
@@ -217,6 +217,15 @@ Hiwin); the table, X's and Z's plates and X's bed machined in three or four setu
 comes from (cnc-stock). No inside corner, pocket, undercut or wall past a line: the three trenches read 192, 64 and
 84mm wide, 39 deep. The spoilboard is cut on the machine (`shop = "self"`: the recommended line is its error line).
 
+The fab pack (F1). `aicad export parts/router.py --format fab` writes out/fab/: the BOM (made parts, bought, the
+screws each joint's own, what comes with a part, stock by length, the buy(...) lines), a STEP per machined part and
+an STL and 3MF for the tray in their shop frames, the whole machine as one assembly STEP, a hole table per machined
+part (alike parts share one: the caps, the four foot brackets), the cut list, and the build order: the deferred
+build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
+verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
+cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_XH
+contact. The 332 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
@@ -308,6 +317,9 @@ class YStage(Stage):
     def extra_checks(self):
         yield screw_fits(M5_FLAT, 20 * mm, through=self.spoil.fix, into=self.plate.fix)
         yield reach(self.spoil.fix)
+        # F1: the pack's build order says it at the spoilboard's step (the probe's stuck point 9)
+        yield step_note(self.spoil, "the spoilboard is cut on the machine as its first job: drill its four "
+                        "countersunk holes by hand first, fit it, then surface it")
 
 
 class ZStage(Stage):
@@ -364,12 +376,19 @@ class ZStage(Stage):
     def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
         return [self.cap_a, self.cap_b, self.spindle], None, None
 
+    def fit_order(self):
+        # F1 Task 11 review m3: the caps clamp the spindle as soon as it is in its cradle, before the motor's end goes
+        # on (by volume alone the plan fitted the motor plate and the motor between them)
+        return [self.spindle, self.cap_b, self.cap_a, self.mplate, self.motor]
+
     def extra_checks(self):
         # R2 fix F: in the tip's load path, M5x40 (was x35), 14.2mm engaged, 2·d
         yield screw_fits(M5, 40 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
         yield screw_fits(M5, 40 * mm, through=self.cap_b.screws, into=self.plate.cap_taps_b)
         yield reach(self.cap_a.screws)
         yield reach(self.cap_b.screws)
+        yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
+                  "the docstring's option 5)")
 
 
 class XStage(Stage):
@@ -443,6 +462,11 @@ class XStage(Stage):
     def chains(self):
         return [self.chain]
 
+    def fit_order(self):
+        # F1 Task 11 review I1: the riser holds the chain's moving bracket, so it is screwed to the plate before the
+        # chain is laid (by volume alone the plan laid the chain first, its moving end on nothing)
+        return [self.riser, self.chain]
+
     def extra_ports(self):
         self.port("z", self.z)
         self.port("ztravel", self.z.travel)
@@ -462,6 +486,8 @@ class XStage(Stage):
         yield reach(self.riser.screws)
         yield screw_fits(M4, 20 * mm, through=self.mast.screws, into=self.plate.mast_taps)
         yield reach(self.mast.screws)
+        yield buy("igus 08.30.048 chain's mounting bracket", 2, why="the chain's two ends: its moving end on the "
+                  "riser's shelf, its fixed end on the beam (bought, not modelled)")
 
 
 class RightUpright(MotorPlate):
@@ -649,6 +675,15 @@ class Router(Assembly):
         yield reach(self.board.mounting_holes)
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
+        # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
+        # verified with Y at either end, where its bed's eight M5 are reached (deferred: a plain build skips it). The
+        # order is given (F1 Task 11 review m2): nothing checks what holds a part up (spec carry-over 4), so the plan
+        # alone stood the gantry on the base with no screw and fitted the left upright, the tray and the board before
+        # the right foot brackets that hold it; here each upright is bracketed down as it goes on
+        yield step_note(self.tray, "seat the heat-set inserts in the tray before it goes on")
+        yield build_order(self, order=[self.base, self.y, self.x, self.brackets_r[0], self.brackets_r[1], self.left,
+                                       self.brackets_l[0], self.brackets_l[1], self.tray],
+                          at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 
 __main_part__ = Router

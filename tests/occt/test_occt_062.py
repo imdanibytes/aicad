@@ -105,7 +105,8 @@ def test_a_grown_small_ellipse_cut_from_a_rectangle_segfaults_or_hangs():
     for args in ((2.5,), (2.6, "forward"), (2.6, "reversed", "nurbs"), (2.7, "reversed", "nurbs")):  # controls
         code, out = _run(*args)
         assert code == 0 and out[-1] == "returned, IsDone True", (args, code, out)
-    for t, wanted in ((2.6, "crash"), (2.7, "hang")):
+    # macOS arm64: t 2.6 crashes, t 2.7 hangs. Linux x86_64 (OCP 8.0.1): both crash (SIGSEGV, exit -11), run after run.
+    for t, wanted in ((2.6, "crash"), (2.7, "hang" if sys.platform == "darwin" else "crash")):
         code, out = _run(t)
         fixed = (f"{ENTRY} appears fixed in this OCCT version ({occt_version()}): re-check the guard at {GUARD} and "
                  f"the catalog entry (t {t}: exit {code}; stdout {out[-2:]})")

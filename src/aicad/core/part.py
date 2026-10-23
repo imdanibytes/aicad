@@ -514,6 +514,9 @@ def _plain_attribute(cls: type, name: str) -> bool:
     return False
 
 
+_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame")
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -526,6 +529,16 @@ class Part(Node):
     # E1: the part's temperature in use, °C (a number), as `aicad.process.service_temp_of` reads it; None defers to the
     # nearest ancestor, then 25°C
     service_temp: float | None = None
+    # F1: the class of the part this one comes with (a BallNut on its BallScrew: "BallScrew"), so the BOM lists it as
+    # a "comes with" row under that part, never as an item to buy apart; None: bought (or made) on its own
+    supplied_with: str | None = None
+    # F1: the fab pack's BOM name of a made part (default its path), a maker's SKU, whether alike parts keep one row
+    # each, and the shop frame's override (the part's own face that looks up, then its own long side): each a class
+    # attribute, also a constructor keyword (an instance attribute only when it differs from the class's)
+    designation: str | None = None
+    sku: str | None = None
+    own_row: bool = False
+    shop_frame: tuple | None = None
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
@@ -558,6 +571,7 @@ class Part(Node):
         # not the class; errors inside build() keep the class source.
         call_source = caller_source()
         object.__setattr__(self, "_call_source", call_source)
+        fab = {name: overrides.pop(name) for name in _FAB_ATTRIBUTES if name in overrides}
         unknown = set(overrides) - set(self._param_specs)
         if unknown:
             valid = ", ".join(sorted(self._param_specs)) or "none"
@@ -637,6 +651,9 @@ class Part(Node):
                         source=call_source,
                     )
                 object.__setattr__(self, name, value)
+        for name, value in fab.items():
+            if value != getattr(type(self), name):  # external state, as `Carriage(preload=)`: the build cache keys it
+                setattr(self, name, value)
 
     @property
     def owner(self) -> "Part | None":

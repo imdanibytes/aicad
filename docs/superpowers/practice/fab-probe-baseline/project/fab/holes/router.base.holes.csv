@@ -1,0 +1,31 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,z,x,-220.0,y,140.0,75.0,424.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+z,no
+H2,z,x,-180.0,y,-256.0,115.0,28.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+z,no
+H3,z,x,46.2,y,-267.0,341.2,17.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+z,no
+H4,z,x,241.2,y,-211.0,536.2,73.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+z,no
+H5,z,x,241.2,y,20.0,536.2,304.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+z,no
+H6,z,x,-277.0,y,-155.0,18.0,129.0,3.3 tap drill,tapped,M4x0.7 full depth,12.0,both faces,yes
+H7,z,x,-277.0,y,-45.0,18.0,239.0,3.3 tap drill,tapped,M4x0.7 full depth,12.0,both faces,yes
+H8,z,x,-193.0,y,-155.0,102.0,129.0,3.3 tap drill,tapped,M4x0.7 full depth,12.0,both faces,yes
+H9,z,x,-193.0,y,-45.0,102.0,239.0,3.3 tap drill,tapped,M4x0.7 full depth,12.0,both faces,yes
+H10,z,x,-276.0,y,113.0,19.0,397.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H11,z,x,-276.0,y,137.0,19.0,421.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H12,z,x,-276.0,y,223.0,19.0,507.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H13,z,x,-276.0,y,247.0,19.0,531.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H14,z,x,-60.0,y,-215.0,235.0,69.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H15,z,x,-60.0,y,-120.0,235.0,164.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H16,z,x,-60.0,y,120.0,235.0,404.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H17,z,x,-60.0,y,215.0,235.0,499.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H18,z,x,60.0,y,-215.0,355.0,69.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H19,z,x,60.0,y,-120.0,355.0,164.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H20,z,x,60.0,y,120.0,355.0,404.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H21,z,x,60.0,y,215.0,355.0,499.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H22,z,x,270.7,y,113.0,565.7,397.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H23,z,x,270.7,y,137.0,565.7,421.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H24,z,x,270.7,y,223.0,565.7,507.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H25,z,x,270.7,y,247.0,565.7,531.0,4.2 tap drill,tapped,M5x0.8 full depth,12.0,both faces,yes
+H26,z,x,-270.0,y,-240.0,25.0,44.0,5.0 tap drill,tapped,M6x1.0 full depth,12.0,both faces,yes
+H27,z,x,-270.0,y,250.0,25.0,534.0,5.0 tap drill,tapped,M6x1.0 full depth,12.0,both faces,yes
+H28,z,x,0.0,y,250.0,295.0,534.0,5.0 tap drill,tapped,M6x1.0 full depth,12.0,both faces,yes
+H29,z,x,266.0,y,-240.0,561.0,44.0,5.0 tap drill,tapped,M6x1.0 full depth,12.0,both faces,yes
+H30,z,x,266.0,y,253.0,561.0,537.0,5.0 tap drill,tapped,M6x1.0 full depth,12.0,both faces,yes

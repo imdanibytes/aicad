@@ -12,6 +12,7 @@ MakeRevol raises Standard_Failure ("NCollection_Sequence::Value").
 Pure OCP; asserts today's behaviour, so it fails once OCCT changes it.
 """
 import math
+import sys
 
 import OCP
 import pytest
@@ -74,9 +75,18 @@ def test_an_edge_a_hair_off_the_axis_sweeps_no_face(off):
 
 
 def test_an_edge_3e_5_off_the_axis_fails_the_sweep():
-    face, _ = profile([(0, 0), (10, 0), (10, 20), (3e-5, 20)])
-    # today: not done (expected: a solid with a thin cone face)
-    assert not BRepPrimAPI_MakeRevol(face, Z_AXIS, 2 * math.pi).IsDone(), NEAR_AXIS_GUARD
+    face, edges = profile([(0, 0), (10, 0), (10, 20), (3e-5, 20)])
+    op = BRepPrimAPI_MakeRevol(face, Z_AXIS, 2 * math.pi)
+    if sys.platform == "darwin":
+        # today on macOS arm64: not done (expected: a solid with a thin cone face)
+        assert not op.IsDone(), NEAR_AXIS_GUARD
+    else:
+        # Linux x86_64 (OCP 8.0.1): done and valid, as at 1e-5, with the same flaw: the near-axis edge (3e-5, 20) ->
+        # (0, 0) sweeps no face (the guard stays: it is still needed here, and for macOS's not-done)
+        assert op.IsDone(), NEAR_AXIS_GUARD
+        assert BRepCheck_Analyzer(op.Shape()).IsValid(), NEAR_AXIS_GUARD
+        assert len(subshapes(op.Shape(), TopAbs_FACE)) == 4, NEAR_AXIS_GUARD
+        assert op.Revol().Shape(edges[3]).IsNull(), NEAR_AXIS_GUARD
 
 
 def test_an_axial_edge_1e_7_off_the_axis_raises():

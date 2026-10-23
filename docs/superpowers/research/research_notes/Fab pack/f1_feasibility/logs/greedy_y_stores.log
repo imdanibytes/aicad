@@ -1,0 +1,40 @@
+[router build checks=False: 19.9s; before load 2.04 4.22 4.75; after load 2.03 4.08 4.69]
+desk=False tie=volume memo=True lazy=True stores=True
+at=None
+
+== router.y: 16 children (16 not cables; cables off first: none)
+   verify steps: 53, total 68.1s, per call 1.45s (max 15.6s), graph 0.0s; load 2.01 3.64 4.49
+   round 1: 16 left, removable: bf, motor, nut, spoil
+   round 2: 15 left, removable: bf, motor, spoil
+   round 3: 14 left, removable: motor, screw, spoil
+   round 4: 13 left, removable: bk, motor, spoil
+   round 5: 12 left, removable: coupler, motor, spoil
+   round 6: 11 left, removable: motor, spoil
+   round 7: 10 left, removable: mplate, spoil
+   round 8: 9 left, removable: spoil
+   round 9: 8 left, removable: carriages[0], carriages[1], carriages[2], carriages[3], plate
+   round 10: 7 left, removable: carriages[1], carriages[2], carriages[3], plate
+   round 11: 6 left, removable: carriages[2], carriages[3], plate
+   round 12: 5 left, removable: carriages[3], plate
+   round 13: 4 left, removable: plate
+   round 14: 3 left, removable: bed, rails[0], rails[1]
+   round 15: 2 left, removable: bed, rails[1]
+   round 16: 1 left, removable: bed
+   disassembly: nut (along -x); bf (along -x); screw (along -x); bk (along +z); coupler (along -x); motor (along +x); mplate (along +x); spoil (along +z); carriages[0] (along +x); carriages[1] (along +x); carriages[2] (along +x); carriages[3] (along +x); plate (along +z); rails[0] (along +z); rails[1] (along +z); bed (along +z)
+   BUILD ORDER: bed -> rails[1] -> rails[0] -> plate -> carriages[3] -> carriages[2] -> carriages[1] -> carriages[0] -> spoil -> mplate -> motor -> coupler -> bk -> screw -> bf -> nut
+   slowest steps: r1 mplate 15.6s fail; r1 screw 7.4s fail; r1 bk 5.5s fail; r11 carriages[2] (pick) 2.4s ok; r9 carriages[0] (pick) 2.3s ok; r9 carriages[2] 2.3s ok; r9 carriages[0] 2.2s ok; r10 carriages[1] (pick) 2.2s ok
+   seconds by part: mplate 15.7, screw 11.7, bk 6.6, coupler 5.3, carriages[2] 4.8, carriages[0] 4.7, carriages[3] 4.3, carriages[1] 4.2, bed 4.0, rails[1] 1.4, rails[0] 1.4, nut 1.1, bf 1.1, plate 0.9, motor 0.8, spoil 0.3
+   first failure of each part that failed at least once:
+     bed: round 1: tool-blocked: its screw router.y.rails[0].holes hole 3 at xyz(x=87.5mm, y=0mm) blocked by plate (24 blocked)
+     bk: round 1: no-straight-escape: +z past screw after 0.5mm; +x past coupler after 4.5mm; -x past screw after 0.5mm; +y past screw after 0.5mm; -y past screw after 0.5mm; -z past bed after 0.5mm
+     carriages[0]: round 1: tool-blocked: its screw router.y.plate.cscrews0 hole 0 at xyz(x=-85mm, y=-120mm) blocked by spoil (4 blocked)
+     carriages[1]: round 1: tool-blocked: its screw router.y.plate.cscrews1 hole 0 at xyz(x=65mm, y=-120mm) blocked by spoil (4 blocked)
+     carriages[2]: round 1: tool-blocked: its screw router.y.plate.cscrews2 hole 0 at xyz(x=-85mm, y=100mm) blocked by spoil (4 blocked)
+     carriages[3]: round 1: tool-blocked: its screw router.y.plate.cscrews3 hole 0 at xyz(x=65mm, y=100mm) blocked by spoil (4 blocked)
+     coupler: round 1: no-straight-escape: +x past motor after 6.1mm; +z past screw after 0.5mm; -x past screw after 0.5mm; +y past screw after 0.5mm; -y past screw after 0.5mm; -z past screw after 0.5mm
+     mplate: round 1: no-straight-escape: +x past motor after 0.5mm; -x past bed after 0.5mm; +z past motor after 0.6mm; +y past motor after 0.6mm; -y past motor after 0.6mm; -z past motor after 0.6mm
+     plate: round 1: tool-blocked: its screw router.y.plate.cscrews0 hole 0 at xyz(x=-85mm, y=-120mm) blocked by spoil (16 blocked)
+     rails[0]: round 1: tool-blocked: its screw router.y.rails[0].holes hole 3 at xyz(x=87.5mm, y=0mm) blocked by plate (12 blocked)
+     rails[1]: round 1: tool-blocked: its screw router.y.rails[1].holes hole 3 at xyz(x=87.5mm, y=0mm) blocked by plate (12 blocked)
+     screw: round 1: no-straight-escape: -x past bf after 0.5mm; +x past bk after 0.5mm; +z past bk after 0.5mm; +y past bk after 0.5mm; -y past bk after 0.5mm; -z past bk after 0.5mm
+   states.verify of the whole order: PASS in 15.0s; load 2.00 3.56 4.45

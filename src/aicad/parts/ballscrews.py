@@ -91,6 +91,7 @@ class BallNut(Part):
 
     process = "none"
     material = "steel"
+    supplied_with = "BallScrew"  # F1: the nut comes on its screw (the BOM's "comes with" row)
     spec: BallNutSpec = NUT_1204
 
     def __init__(self, name=None, **params):

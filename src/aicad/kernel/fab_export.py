@@ -1,0 +1,395 @@
+"""`aicad export --format fab` (F1 spec §6, plan Task 10): the fab pack, written under `<out>/fab/` from a checked build
+and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
+(`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the verified
+build order (`build_order`), and `GAPS.md` for what no writer could fill.
+
+The BOM's path -> row map (`fab_bom.Bom.row_of`) is built once and given to every writer, so a file name, a STEP
+product, a hole table, a cut row and a build step all name a part by one id. Alike parts (the four foot brackets) are
+one BOM row, one file and one hole table, which names the instances it covers.
+
+The pack is written into a temporary directory beside `fab/` and swapped in at the end, so a failed export leaves no
+half pack. Refused: `--no-checks`, `--part` and `--each` (`bad-export-args`, each with its fix, as `--format cables`
+does); a build with errors or a failing check (`export-blocked`, naming the first failure: a failing `build_order`
+among them, with its own message); a build that skipped the deferred `build_order` (`bad-export-args`); a build
+order that is not verified, as an assembly's default order is not (`no-build-order`, with the fix: declare
+`build_order(self, order=[...])` or `at=`).
+
+Kernel."""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from importlib import metadata
+from pathlib import Path
+
+from aicad.diagnostics import INFO, WARNING
+from aicad.errors import AicadError
+from aicad.fab.bom import bom_csv, bom_json, bom_md
+from aicad.fab.gaps import Gap, gaps_md
+from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
+from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
+
+FAB_DIR = "fab"
+NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
+             "--no-checks (aicad export FILE --format fab)")
+WHOLE_MODEL = ("--format fab writes the whole model's pack: drop {words} (aicad export FILE --format fab "
+               "[--out DIR])")
+NO_DEFERRED = ("this build skipped the deferred build_order ({skipped}), which the pack runs: build with deferred=True "
+               "(aicad export FILE --format fab does), or run aicad build --only build_order first")
+
+
+class FabBlocked(AicadError):
+    """The build has a failing check: a pack from it would carry what the check found wrong."""
+
+    code = "export-blocked"
+
+
+def _walk(node):
+    yield node
+    for child in node.children.values():
+        yield from _walk(child)
+
+
+def _refuse(result, part, each) -> None:
+    """The pack's refusals, in the order a user meets them (module docstring)."""
+    words = " and ".join(w for w, given in (("--part", part is not None), ("--each", each)) if given)
+    if words:
+        raise AicadError(WHOLE_MODEL.format(words=words), code=BAD_ARGS_CODE)
+    if getattr(result, "checked", True) is False:
+        raise AicadError(NO_CHECKS, code=BAD_ARGS_CODE)
+    blocked(result)
+    failed = [c for c in result.checks if not c.passed]
+    if failed:
+        first = failed[0]
+        n = len(failed)
+        raise FabBlocked(f"export refused: the build has {n} failing check{'s' if n != 1 else ''} to fix first; the "
+                         f"first, {first.path}.{first.name}: {first.message}")
+    if getattr(result, "deferred", None):
+        raise AicadError(NO_DEFERRED.format(skipped=", ".join(result.deferred)), code=BAD_ARGS_CODE)
+
+
+def _owed(root) -> list:
+    """The paths of the assemblies below `root` with more than one child that is not a cable: a build order is owed
+    each (declared, or the default the pack's run adds: `kernel.measure._default_orders`)."""
+    from aicad.kernel.measure import _is_cable
+
+    return [n.part.path for n in _walk(root)
+            if n.part.kind == "assembly" and sum(not _is_cable(c.part) for c in n.children.values()) > 1]
+
+
+def _needs_order(root) -> bool:
+    """Whether an assembly below `root` has more than one child that is not a cable: a build order is owed."""
+    return bool(_owed(root))
+
+
+def _plans(result) -> list:
+    """The build orders the build ran, sub-assemblies first (post-order of their nodes), each verified; a pack
+    never prints a step that is not (`no-build-order`)."""
+    from aicad.kernel.build_order import orders_of
+
+    plans = orders_of(result)
+    if not plans:
+        if _needs_order(result.built):
+            raise AicadError("the build ran no build_order: build with deferred=True so the pack can order the "
+                             "assemblies (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+        return []
+    missing = sorted(set(_owed(result.built)) - {p.node for p in plans})
+    if missing:  # every owed assembly gets its default where it declares none: one missing is a run that skipped it
+        raise AicadError(f"the build ran no build_order on {', '.join(missing)}: build with deferred=True so the pack "
+                         f"can order every assembly (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
+    bad = [p.node for p in plans if not p.verified]
+    if bad:
+        raise AicadError(f"no-build-order: the order of {', '.join(bad)} is not verified, and the pack prints no "
+                         f"step that is not; fix: give build_order(self, order=[...]) or at=", code="no-build-order")
+    post = {n.part.path: i for i, n in enumerate(_post(result.built))}
+    return sorted(plans, key=lambda p: post.get(p.node, len(post)))
+
+
+def _post(node):
+    for child in node.children.values():
+        yield from _post(child)
+    yield node
+
+
+def _git_sha(root) -> str:
+    """`git rev-parse --short HEAD` of the project root where it is a repo, else "not a git checkout"."""
+    try:
+        got = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                             timeout=10, check=True)
+        return got.stdout.strip() or "not a git checkout"
+    except (OSError, subprocess.SubprocessError):
+        return "not a git checkout"
+
+
+def _version() -> str:
+    try:
+        return metadata.version("aicad")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+# --- the build order ---------------------------------------------------------------------------------------------
+
+
+def _screw_ids(bom) -> dict:
+    """`"<through>|<into>|<screw>"` (a build-order step's joint) to the F ids of the fastener rows its screws are."""
+    from aicad.kernel.fab_screws import designation_of
+
+    out: dict = {}
+    for r in bom.screws:
+        ident = bom.fastener_ids.get(designation_of(r))
+        key = f"{r.path_a}|{r.path_b}|{r.screw.name}"
+        if ident is not None and ident not in out.setdefault(key, []):
+            out[key].append(ident)
+    return out
+
+
+def build_order_md(plans, bom, root_path: str) -> str:
+    """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
+    BOM ids of the part fitted and of the screws driven."""
+    screw_ids = _screw_ids(bom)
+    total = sum(len(p.steps) for p in plans)
+    lines = ["# Build order", ""]
+    if not plans:
+        return "\n".join(lines + ["No assembly in this model has more than one part to order: there is no build "
+                                  "order.", ""])
+    lines += [f"{total} steps in {len(plans)} assembl{'y' if len(plans) == 1 else 'ies'}, sub-assemblies first. Every "
+              f"step is verified by `states.verify`: its own screws reached with the tool named, a straight way on "
+              f"(a part riding a guide, along it), the parts held by `joint()` alone fitting with it. Not checked: "
+              f"bent paths, flexing parts, what remains held up. A part is fitted with the screws listed; the ids "
+              f"are `bom.csv`'s. Each step goes on with the parts of the steps before it in its section fitted (and "
+              f"no others); a step lists what is fitted only where that is not so.", ""]
+    n = 0
+    every_default = all(p.default for p in plans)
+    for plan in plans:
+        short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
+        lines += [f"## {short} ({len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''})", ""]
+        if plan.default:
+            lines += ["Default order: no build_order is declared in this model." if every_default else
+                      "Default order: no build_order is declared on this assembly.", ""]
+        on: list = []  # the parts the section's steps so far fitted
+        for s in plan.steps:
+            n += 1
+            row = bom.row_of.get(f"{plan.node}.{s.part}")
+            head = f"{row.id} {s.part}" if row is not None else s.part
+            bits = [s.words.partition(": ")[2] or s.words]
+            counts: dict = {}  # each fastener id's count over the step's joints (16 x F04, not 4 x F04 four times)
+            for joint, count in s.screws:
+                ident = "/".join(screw_ids.get(joint, ["?"]))
+                counts[ident] = counts.get(ident, 0) + count
+            if counts:
+                bits.append("screws " + ", ".join(f"{c} x {i}" for i, c in counts.items()))
+            bits.append(f"along {s.way}" if s.way != "no body to sweep" else s.way)
+            if s.pose != "as placed":
+                bits.append(f"at {s.pose}")
+            if s.screws_at and s.screws_at != (s.pose,):
+                bits.append(f"its screws driven at {' and '.join(s.screws_at)}")
+            if list(s.fitted) != on:  # what is on is the steps before it, said once in the head, but where it is not
+                bits.append(f"fitted: {', '.join(s.fitted) or 'none'}")
+            on = [*s.fitted, s.part, *s.companions]
+            if s.companions:
+                bits.append(f"with {', '.join(s.companions)}")
+            lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
+            lines += [f"    - note: {t}" for t in s.notes]
+        if plan.last:
+            lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# --- the pack ----------------------------------------------------------------------------------------------------
+
+
+def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
+    """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`:
+    the pack's own diagnostics (`fab-screw-length`, `unlisted-hole`, `fab-rail-end`) go through the model's allows as a
+    build's do, and each unallowed warning is a gap (an unallowed info is reported, not a gap); the build's allowed ones
+    are listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
+    ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
+    from aicad.diagnostics import PACK_CODES
+    from aicad._build import _apply_allows
+
+    applied = _apply_allows(result.built.part, list(diags), report_unused=True, pack=True)
+    unused = [d for d in applied if d.code == "unused-allow"]
+    applied = [d for d in applied if d.code != "unused-allow"]
+    unallowed = [d for d in applied if d.suppressed_reason is None]
+    gaps = [Gap(d.path, d.message, f"fix it as the message says, or allow('{d.code}', reason=...) if it is right")
+            for d in unallowed if d.level != INFO]
+    allowed = [d for d in result.diagnostics if d.suppressed_reason is not None]
+    allowed += [d for d in applied if d.suppressed_reason is not None]
+    unused = [d for d in unused if _unused_code(d) in PACK_CODES]
+    return allowed, gaps, unused, unallowed
+
+
+def _unused_code(d) -> str | None:
+    """The code an `unused-allow` diagnostic names (`allow('<code>'...`)."""
+    m = re.search(r"allow\('([^']+)'", d.message)
+    return m.group(1) if m else None
+
+
+def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
+    """`screw_ids` with, for each BOM row's first instance, the fastener ids of every alike instance joined (`F1, F2`),
+    so a hole table that covers four brackets does not show the first one's screws only. A graph screw's hole is keyed
+    `(part, holes path, index, number)`, matched across instances by what follows the part; a clip's mount
+    `(host, clip path)` by the clip's order among the host's clips."""
+    by_part: dict = {}
+    for key, ident in screw_ids.items():
+        by_part.setdefault(key[0], []).append((key, ident))
+    out = dict(screw_ids)
+    for r in made:
+        members = bom.members[r.id]
+        rep = members[0]
+        if len(members) < 2:
+            continue
+        rest: dict = {}  # the key below the part -> ids over the members, in member order
+        for m in members:
+            clips = sorted(k for k, _ in by_part.get(m, ()) if len(k) == 2)
+            for key, ident in by_part.get(m, ()):
+                tail = ("clip", clips.index(key)) if len(key) == 2 else key[1:]
+                ids = rest.setdefault(tail, [])
+                if ident not in ids:
+                    ids.append(ident)
+        rep_clips = sorted(k for k, _ in by_part.get(rep, ()) if len(k) == 2)
+        for tail, ids in rest.items():
+            key = rep_clips[tail[1]] if tail[0] == "clip" else (rep, *tail)
+            out[key] = ", ".join(ids)
+    return out
+
+
+def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True) -> str:
+    cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
+              "FILE --format cables`" if has_cables else
+              "no cables in this model: no cable block in cuts")
+    files = [("README.md", "this index"),
+             ("GAPS.md", "every gap the pack carries and every warning the model allowed, with its reason"),
+             ("bom.csv", "the bill of materials, one row per line (also `bom.md` for people, `bom.json` with each "
+                         "made part's shop frame)"),
+             ("bom.md", "the bill of materials by section, every row's source in its last column"),
+             ("bom.json", "the bill of materials as data: the head, the rows, each made part's shop frame"),
+             ("parts/", "one file per made part in its shop frame: STEP for a machined part, STL and 3MF for a "
+                        "printed one, named by BOM id"),
+             (f"{root_path}.step", "the whole machine as an XCAF assembly STEP: products named by BOM id, an instance "
+                                   "per placement, colour by process; parts of one BOM row whose shapes differ (one "
+                                   "cable designation routed two ways, a lead per motor) are separate products of one "
+                                   "name"),
+             *([("holes/", "one hole table (CSV) per machined part, named like its file"),
+                ("holes.md", "the hole tables for people, a section per part")] if has_holes else
+               [("holes.md", "no machined part in this model: no hole tables, and no `holes/`")]),
+             ("cuts.tsv", "what is bought by length and how each end is machined, the cables' cut list after it"),
+             ("cuts.md", "the same for people"),
+             ("build-order.md", "the numbered, verified build order")]
+    lines = [f"# Fab pack of {root_path}", "",
+             f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
+             f"{head['allowed']} allowed (`GAPS.md`). Every fact in these files is read from the checked model; a "
+             f"value the model could not give is a line in `GAPS.md`, never a blank.", "",
+             "| file | what it holds |", "|---|---|"]
+    lines += [f"| `{name}` | {what} |" for name, what in files]
+    lines += ["", cables, "", "`aicad help fab` explains each file's columns, the shop frame, the screw-length rule and "
+              "how to read a hole table.", ""]
+    return "\n".join(lines)
+
+
+def _count(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*") if p.is_file())
+
+
+def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = False) -> dict:
+    """Write `result`'s fab pack under `<out_dir>/fab/` (the module docstring) and return the reply:
+    `{"format": "fab", "dir", "files", "gaps", "warnings", "seconds", "counts", ...}` plus export's tail
+    (`failed_checks`, `note`)."""
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_cuts import cables_tsv, cut_rows
+    from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
+    from aicad.kernel.shop_frame import write_parts
+    from aicad.kernel.xcaf import write_xcaf
+    from aicad.profile import Profile
+
+    started = time.perf_counter()
+    _refuse(result, part, each)
+    profile = profile or getattr(result, "profile", None) or Profile()
+    plans = _plans(result)
+    root = result.built
+    root_path = root.part.path
+    bom = bom_build(result, profile)
+
+    made = [r for r in bom.rows if r.kind == "made"]
+    reps = {bom.members[r.id][0]: r.id for r in made}  # one file and one hole table per row, from its first instance
+    final = out_root(result, out_dir) / FAB_DIR
+    final.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=".fab-", dir=final.parent))
+    try:
+        write_parts(root, reps, tmp / "parts", profile)
+        missing = [r.file for r in made if not (tmp / r.file).is_file()]
+        if missing:
+            raise ExportFailed(f"the pack's part files do not match the BOM's file names ({', '.join(missing)}): an "
+                               f"aicad bug, report it")
+        names = {path: f"{row.id} {row.designation}" for path, row in bom.row_of.items()}
+        write_xcaf(root, names, tmp / f"{root_path}.step", profile)
+
+        screw_ids = _joined_screw_ids(bom, made, screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids))
+        tables, hole_diags = pack_hole_rows(root, profile, screw_ids, only=set(reps))
+        sections, hole_count = [], 0
+        for r in made:
+            rows = tables.get(bom.members[r.id][0])
+            if rows is None:  # a printed part has no hole table
+                continue
+            stem = Path(r.file).stem
+            _write(tmp / "holes" / f"{stem}.csv", holes_csv(rows).encode())
+            alike = bom.members[r.id]
+            covers = f" (one table for {len(alike)} alike parts: {', '.join(p[len(root_path) + 1:] for p in alike)})" \
+                if len(alike) > 1 else ""
+            sections.append((f"{r.id} {r.designation}{covers}", rows, Path(r.file).name))
+            hole_count += len(rows)
+        _write(tmp / "holes.md", (holes_md(sections, profile.cnc_tolerance) if sections else
+                                  holes_md([], profile.cnc_tolerance) + "\nNo machined part has a hole table.\n")
+               .encode())
+
+        stock_ids = {r.designation: r.id for r in bom.rows if r.kind == "stock"}
+        cuts, cut_diags, cut_gaps = cut_rows(result, stock_ids, profile)
+        cable_text = cables_tsv(result, stock_ids)
+        _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
+        _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
+
+        _write(tmp / "build-order.md", build_order_md(plans, bom, root_path).encode())
+
+        allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
+                                                                            *cut_diags])
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps]
+        passed = sum(1 for c in result.checks if c.passed)
+        head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
+                "passed": passed, "allowed": len(allowed)}
+        _write(tmp / "bom.csv", bom_csv(bom.rows).encode())
+        _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
+        _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
+        _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
+        has_cables = bool(cable_text.strip())
+        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections)).encode())
+        aside = None
+        if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
+            aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
+            os.replace(final, aside)
+        try:
+            os.replace(tmp, final)
+        except BaseException:
+            if aside is not None:
+                os.replace(aside, final)
+            raise
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    files = [{"path": str(p), "bytes": p.stat().st_size, "format": "fab", "part": root_path} for p in _count(final)]
+    kinds = {k: sum(1 for r in bom.rows if r.kind == k) for k in ("made", "bought", "fastener", "stock")}
+    out = {"format": "fab", "dir": str(final), "files": files,
+           "gaps": [{"where": g.where, "what": g.what, "fill": g.fill} for g in gaps],
+           "counts": {**kinds, "holes": hole_count, "plates": len(sections),
+                      "steps": sum(len(p.steps) for p in plans)},
+           "seconds": round(time.perf_counter() - started, 1)}
+    out = _tail(result, out)
+    # a warning the pack raised and nothing allowed counts with the build's own
+    out["warnings"] += sum(1 for d in unallowed if d.level == WARNING and d.suppressed_reason is None)
+    out["diagnostics"] = [d.to_dict() for d in [*unused, *(d for d in unallowed if d.level == INFO)]]
+    return out

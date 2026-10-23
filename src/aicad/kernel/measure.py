@@ -107,6 +107,13 @@ _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this ar
 OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
 
 
+# F1: where a run's deferred checks it declared and did not run are listed (`run_checks`' `skipped` when not given)
+SKIPPED: ContextVar = ContextVar("aicad_deferred_skipped", default=None)
+# F1: the records (buy, step_note) each node's checks() yielded as the run declared them, by the part's id, so a check
+# that prints them (build_order's step notes) reads them without running checks() again (user code, `_Watch`)
+_RECORDS: ContextVar = ContextVar("aicad_records", default=None)
+
+
 class _KernelFailure(Exception):
     """An OCCT call failed or did not finish; caught and turned into a result."""
 
@@ -118,7 +125,9 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
-               select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None) -> list[CheckResult]:
+               select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
+               deferred: bool = False, named: Callable[[str], bool] | None = None,
+               skipped: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -132,7 +141,14 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     With `store` (an `aicad.check_cache.CheckStore`) a check whose key it holds
     is replayed, and every other keyed one is stored as it is measured: a check
-    `select` keeps is keyed as in a full run (every check is still declared)."""
+    `select` keeps is keyed as in a full run (every check is still declared).
+
+    F1: a deferred declaration (`deferred = True` on its class: `build_order`)
+    is declared and not run, its `"<part>: <label>"` added to `skipped`, unless
+    `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
+    `--only build_order`) says to run it. Such a run declares a default one
+    on every assembly with more than one child that is not a cable and no
+    `build_order` of its own (the plan's Decision 3)."""
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
@@ -144,27 +160,33 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
+    records_token = _RECORDS.set({})
     graphs_token = _GRAPHS.set({})
     views_token = _VIEWS.set({})
     plans_token = _PLANS.set({})
     facts_token = _FACTS.set({})
     loops_token = _LOOPS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
+    run = (deferred, named, skipped if skipped is not None else SKIPPED.get())
+    defaults = deferred or (named is not None and named("build_order"))
     try:
-        if select is None:
+        if select is None and not defaults:
             for node in _walk(built):
                 _stage("checks", node.part)
-                results += _run_part(node, profile, on_error, store=store)
+                results += _run_part(node, profile, on_error, store=store, run=run)
         else:
             declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+            if defaults:
+                _default_orders(declared)
             # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
-            wants = select([label for _, _, labels in declared for label in labels],
-                           [d.function for _, (found, _), _ in declared for d in found])
+            wants = None if select is None else select([label for _, _, labels in declared for label in labels],
+                                                       [d.function for _, (found, _), _ in declared for d in found])
             for node, found, _ in declared:
                 _stage("checks", node.part)
-                results += _run_part(node, profile, on_error, found, wants, store)
+                results += _run_part(node, profile, on_error, found, wants, store, run=run)
     finally:
         _UNITS.reset(token)
+        _RECORDS.reset(records_token)
         _MASS.reset(mass_token)
         _GRAPHS.reset(graphs_token)
         _VIEWS.reset(views_token)
@@ -172,6 +194,22 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _FACTS.reset(facts_token)
         _LOOPS.reset(loops_token)
     return results
+
+
+def _default_orders(declared: list) -> None:
+    """F1 (Decision 3): a default `build_order` on every assembly with more than one child that is not a cable and
+    no `build_order` of its own, its label added (`declared`: `run_checks`' `(node, (found, error), labels)` rows).
+    Where none is declared anywhere that is every such assembly; where some are (the root's alone), the rest still
+    get theirs, so no sub-assembly's section is dropped from the pack."""
+    from aicad.fab.declare import BuildOrder
+
+    for node, (found, _), labels in declared:
+        if any(isinstance(d, BuildOrder) for d in found):
+            continue
+        if node.part.kind == "assembly" and sum(not _is_cable(c.part) for c in node.children.values()) > 1:
+            decl = BuildOrder(default=True, function="build_order")
+            found.append(decl)
+            labels.append(decl.label)
 
 
 def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[str, str | None, str | None]:
@@ -188,15 +226,16 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
 
 
 def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, wants=None,
-              store=None) -> list[CheckResult]:
+              store=None, run=(False, None, None)) -> list[CheckResult]:
     """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
-    keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure."""
+    keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure. `run`:
+    `run_checks`' `(deferred, named, skipped)`."""
     from aicad.checks import _CHECKING
 
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
         declared, error = found if found is not None else _declare(node, on_error)
-        return _run_part_checks(node, profile, on_error, declared, error, wants, store)
+        return _run_part_checks(node, profile, on_error, declared, error, wants, store, run)
     finally:
         _CHECKING.reset(token)
 
@@ -212,6 +251,34 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
     try:
         found = _declare(node, on_error)
         return found, [d.label for d in found[0]]
+    finally:
+        _CHECKING.reset(token)
+
+
+def records_of(node: Built) -> list:
+    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
+    that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
+    from aicad.checks import _CHECKING
+    from aicad.fab.declare import Record
+
+    seen = (_RECORDS.get() or {}).get(id(node.part))
+    if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
+        return list(seen[1])
+    token = _CHECKING.set(node.part)
+    try:
+        out = []
+        try:
+            declared_by = node.part.checks()
+            for d in () if declared_by is None or isinstance(declared_by, Declaration) else declared_by:
+                if isinstance(d, Record):
+                    out.append(d)
+        except AicadError as err:
+            if getattr(err, "code", None) == "bad-check-args" and str(err).startswith(("buy", "step_note")):
+                raise
+        except (Exception, SystemExit):  # noqa: BLE001 - the build reported it
+            pass
+        return out
     finally:
         _CHECKING.reset(token)
 
@@ -233,7 +300,16 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
                 f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
                 source=part._source,
             )
+        from aicad.fab.declare import Record
+
+        records = []
+        store = _RECORDS.get()
+        if store is not None:
+            store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
         for decl in declared_by:
+            if isinstance(decl, Record):
+                records.append(decl)
+                continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(
                     f"checks() must yield check declarations like min_wall(), got {decl!r}", code="not-a-check",
@@ -254,13 +330,24 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
 
 
 def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared: list[Declaration],
-                     error: tuple | None, wants=None, store=None) -> list[CheckResult]:
+                     error: tuple | None, wants=None, store=None, run=(False, None, None)) -> list[CheckResult]:
     part = node.part
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
+    deferred, named, skipped = run
+
+    def kept(decl) -> bool:
+        if wants is not None and not wants(decl.label, decl.function):
+            return False
+        if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(decl.label))):
+            if skipped is not None:  # F1: declared, run only by the pack or --only (`BuildResult.deferred`)
+                skipped.append(f"{part.path}: {decl.label}")
+            return False
+        return True
+
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
-               for decl in declared if wants is None or wants(decl.label, decl.function)]
+               for decl in declared if kept(decl)]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
@@ -467,6 +554,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             for slide in decl.slides:
                 _exported(node, slide, decl)
             return measure_tip_ok(view(node), decl, profile, declared or [])
+        if type(decl).__name__ == "BuildOrder":  # F1: the build order, run by the pack or --only (deferred)
+            from aicad.kernel.build_order import measure_build_order
+
+            return measure_build_order(node, decl, profile, declared)
         if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
             from aicad.kernel.feet import measure_feet
 

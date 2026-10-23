@@ -268,6 +268,24 @@ def mount_solid(built, clip):
     return shape
 
 
+def mount_hole(built, clip):
+    """`clip`'s screw hole in its host as placed in `built` (`parts.clips.MountHole`), from its mount's plan (`plan_of_
+    mount`) and its seat (`seat_of`): the mouth at the seat's origin, along −n into the host, both in the host's own
+    frame, the hole the plan's first cylinder; None where the plan drives no screw into a hole it cuts (an adhesive or
+    T-slot mount, a T-nut, a push mount). The pack's one reader of a clip's hole (the BOM's clip screws, the hole
+    tables): it is per build, never written into the recorded `MountCut`."""
+    from aicad import catalog
+    from aicad.parts.clips import MountHole
+
+    plan = plan_of_mount(built, clip)
+    cyl = next((s for s in plan.shapes if hasattr(s, "d")), None)
+    if plan.refused or plan.screw is None or cyl is None:
+        return None
+    seat = seat_of(built, clip)
+    return MountHole(tuple(seat.origin), tuple(-c + 0.0 for c in seat.n), getattr(catalog, plan.screw), cyl.d,
+                     cyl.top - cyl.bottom, clip.host.path)
+
+
 def mount_key(built, clip) -> str:
     """What a clip's mount depends on beyond its own body and place (the cut's cache key holds both): its row, its
     fixing and tie, and what `mount_plan` made of the host's process, its wall, the printed-hole allowance and the

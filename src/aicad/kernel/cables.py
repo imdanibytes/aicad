@@ -12,7 +12,7 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipe
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
@@ -396,7 +396,7 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
             pipes.append(pipe)
             for f in faces_of(pipe):
                 tags[FaceKey(f)] = tag
-    except Standard_Failure:
+    except OCCT_ERRORS:
         raise CableError(f"OpenCascade could not sweep {cable.path}: report the layout (aicad build --debug)",
                          source=cable.source) from None
     return compound, tags, pipes

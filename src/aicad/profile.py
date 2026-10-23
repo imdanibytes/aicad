@@ -13,7 +13,8 @@ FDM printer's settings, the fit allowances and the materials.
 - `[cnc]` (R2): `shop = "send-out"` (the default: a job shop, Hubs' feasible column the CNC lints' error line) or
   `"self"` (the machine cuts its own parts: the recommended column is), a part's own `shop` overriding it
   (`aicad.process.shop_of`); `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius
-  to (1.25 x its radius, Hubs' worked example), else unset.
+  to (1.25 x its radius, Hubs' worked example), else unset; `tolerance = "ISO 2768-m"` (F1), the general tolerance
+  the fab pack's hole tables head states, passed through as written.
 - `[fits]`: the catalog's fit allowances, shared by every process, and
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
@@ -113,6 +114,8 @@ class Profile:
     # R2: `[cnc] shop` ("send-out" or "self") and `[cnc] cutter` (the cutter's diameter, or None), the CNC lints'
     cnc_shop: str = "send-out"
     cnc_cutter: Quantity | None = None
+    # F1: `[cnc] tolerance`, the general tolerance the fab pack's hole tables state, passed through as written
+    cnc_tolerance: str = "ISO 2768-m"
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
     materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
@@ -143,7 +146,8 @@ class Profile:
                              ("safety", _bad_safety(get("safety")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"fdm.{key}")
-        for key, problem in (("shop", _bad_shop(get("cnc_shop"))), ("cutter", _bad_cutter(get("cnc_cutter")))):
+        for key, problem in (("shop", _bad_shop(get("cnc_shop"))), ("cutter", _bad_cutter(get("cnc_cutter"))),
+                             ("tolerance", _bad_tolerance(get("cnc_tolerance")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"cnc.{key}")
 
@@ -207,8 +211,9 @@ _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
                                                             "thread_clearance", "nut_allowance", "density", "process",
-                                                            "material", "materials", "cnc_shop", "cnc_cutter"}
-_CNC_KEYS = ("shop", "cutter")
+                                                            "material", "materials", "cnc_shop", "cnc_cutter",
+                                                            "cnc_tolerance"}
+_CNC_KEYS = ("shop", "cutter", "tolerance")
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -309,6 +314,12 @@ def _bad_shop(shop: object) -> str | None:
     from aicad.cnc_rules import shop_problem
 
     return shop_problem(shop)
+
+
+def _bad_tolerance(tolerance: object) -> str | None:
+    if isinstance(tolerance, str) and tolerance.strip():
+        return None
+    return "tolerance is the general tolerance the hole tables state, a string like \"ISO 2768-m\""
 
 
 def _bad_cutter(cutter: object) -> str | None:
@@ -491,6 +502,11 @@ def load_profile(path: Path | None) -> Profile:
             if problem is not None:
                 raise _bad(filename, "cnc.shop", problem)
             kwargs["cnc_shop"] = raw
+        elif key == "tolerance":
+            problem = _bad_tolerance(raw)
+            if problem is not None:
+                raise _bad(filename, "cnc.tolerance", problem)
+            kwargs["cnc_tolerance"] = raw
         else:
             value = _parse_quantity(raw, "length", filename, "cnc.cutter")
             problem = _bad_cutter(value)

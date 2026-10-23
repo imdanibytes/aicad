@@ -1,0 +1,396 @@
+"""The fab pack's BOM (F1 spec §1, plan Task 4): the rows of a built tree, every fact read from the build.
+
+- made parts: one row per `_same_body` class across the whole tree (same process and material, `own_row` never
+  merged), each with its blank in the shop frame (`shop_frame`) and its file;
+- bought parts: one row per designation (the spec's name, or its model), and the `buy` records' rows; a part that
+  comes with another (`supplied_with`: a ball nut on its screw) names it in `comes_with`;
+- fasteners: `fab_screws`' rows, a zero row where a kind is absent, what a bought part brings as `comes_with` rows;
+- stock by length: rails, ball screws, chains and extrusions by their length, belts by theirs; cables by the metre (or by their given
+  length) from `cables_ok`'s records, a gap where the build ran no checks.
+
+Kernel: it reads the evaluated build (`aicad.fab.bom` is the pure side)."""
+import re
+from dataclasses import dataclass, field, replace
+
+from aicad.core.units import Quantity
+from aicad.fab.bom import Row, ids
+from aicad.fab.gaps import Gap
+from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
+from aicad.kernel.shop_frame import file_label
+
+NO_SOURCE = "your own (no source given)"
+NO_SPEC = "no spec: the part's own model"
+
+
+def _leaves(node, parent=None):
+    """`(node, its parent)` for every part with a body of its own below `node`, in tree order (a Tool included: a
+    cutter is bought)."""
+    if node.local_body is not None:
+        yield node, parent
+    for child in node.children.values():
+        yield from _leaves(child, node)
+
+
+def _label(root, node) -> str:
+    """A part's name in `used on`: its pattern's path where it is one of a pattern (`rails`), else its own."""
+    made = node.part.__dict__.get("_pattern")
+    return _short(root, made[0].path if made else node.part.path)
+
+
+def _joined(labels) -> str:
+    return ", ".join(dict.fromkeys(labels))
+
+
+def _words(cls_name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", cls_name).lower()
+
+
+def _designation(part) -> str:
+    """A bought part's BOM name: its `designation`, else its spec's `model` where set, else the spec's `name`, else its
+    class."""
+    given = getattr(part, "designation", None)
+    if given:
+        return given
+    spec = getattr(part, "spec", None)
+    if spec is None:
+        return type(part).__name__
+    model = getattr(spec, "model", "")
+    return model if isinstance(model, str) and model else str(getattr(spec, "name", spec))
+
+
+def _spec_source(part) -> str:
+    """A bought part's source: its spec's first sourced value's `Source` (its URL first, then its title and place), else
+    the spec's own source text, else the plain statement that it has none."""
+    spec = getattr(part, "spec", None)
+    if spec is None:
+        return NO_SPEC
+    try:
+        for value in spec.values().values():
+            src = getattr(value, "source", None)
+            if src is not None:
+                return f"{src.url} ({src})" if src.url else str(src)
+    except (AttributeError, TypeError):
+        pass
+    own = getattr(spec, "source", "")
+    return str(own) if own else NO_SOURCE
+
+
+def _material(name: str) -> str:
+    return name.removeprefix("aluminium_")
+
+
+def _blank(node, frame, process: str, material: str) -> str:
+    """A made part's blank as `X x Y x Z mm, how` in its shop frame; a part with no shop frame (printed) its box in its
+    own axes, "printed"."""
+    from aicad.cnc_rules import stock_for
+    from aicad.kernel.shop_frame import _box_corners
+
+    if frame is None:
+        pts = _box_corners(node.local_body.shape)
+        size = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
+        return f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, printed"
+    x, y, z = (round(v, 2) + 0.0 for v in frame.size)
+    text = f"{x:g} x {y:g} x {z:g} mm"
+    if process == "cnc" and material.startswith("aluminium"):
+        how, plate = stock_for(z)
+        text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else
+                        f"{how} {plate:g}mm")
+    return text
+
+
+def _made(root, leaves, profile):
+    """The made rows: `(rows, the extension each file takes, each group's part paths)`, grouped by `_same_body`."""
+    from aicad.kernel.export import _same_body
+    from aicad.kernel.shop_frame import shop_frame
+    from aicad.process import machined, material_of, process_of
+
+    groups: list = []
+    for node, _ in leaves:
+        process = process_of(node.part, profile).value
+        if not (machined(node.part, profile) or process == "fdm"):  # the profile's [cnc] shop makes none machined
+            continue
+        material = material_of(node.part, profile).value
+        own = bool(node.part.own_row)
+        for g in groups:
+            if (g["process"], g["material"]) == (process, material) and not own and not g["own"] and \
+                    _same_body(g["nodes"][0], node):
+                g["nodes"].append(node)
+                break
+        else:
+            groups.append({"process": process, "material": material, "own": own, "nodes": [node]})
+    rows, exts, members = [], [], []
+    for g in groups:
+        first = g["nodes"][0]
+        printed = g["process"] == "fdm"
+        frame = None if printed else shop_frame(first, profile)
+        label = _short(root, first.part.path)
+        material = _material(str(g["material"] or ""))
+        rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
+                        _blank(first, frame, g["process"], str(g["material"] or "")), "",
+                        _joined(_label(root, n) for n in g["nodes"]), "model", "", None,
+                        None if frame is None else {"rotation": [list(r) for r in frame.rotation],
+                                                    "shift": list(frame.shift)}))
+        exts.append((label, "stl" if printed else "step"))
+        members.append([n.part.path for n in g["nodes"]])
+    return rows, exts, members
+
+
+def _cable_records(result) -> dict:
+    """`cables_ok`'s records by cable path (`cable_export._records`), none where the build ran no checks."""
+    from aicad.kernel.cable_export import _records
+
+    try:
+        return _records(result)[0]
+    except (AttributeError, KeyError, TypeError):
+        return {}
+
+
+def belt_length(node, parent) -> float | None:
+    """A `mech.Belt`'s length to buy (mm), solved in its assembly (`parent`) as placed: an open belt's cut (its path
+    and both clamps' engagement, in whole teeth: `Solved.purchase`, belt_ok's), a closed loop's pitch length; None for
+    any other part. F1 Task 11: a belt is bought by its length, so it is a stock row and a cut-list row."""
+    from aicad.kits.mech.belt import Belt
+
+    if not isinstance(node.part, Belt) or parent is None:
+        return None
+    from aicad.kernel.belts import solve_belt
+
+    return round(solve_belt(parent, node.part).purchase, 1)
+
+
+def _bought(root, leaves, result, profile):
+    """`(bought rows, stock rows, host of each, where each bought part is)`: the drawn bought parts grouped by
+    designation, a part with a `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the
+    metre; `hosts[key]` the keys of the rows a row comes with; `at[path]` a part's row key; and the gaps."""
+    from aicad.kernel.cables import is_cable
+    from aicad.process import machined, process_of
+
+    bought: dict = {}
+    stock: dict = {}
+    hosts: dict = {}
+    at: dict = {}
+    gaps: list = []
+    records = _cable_records(result)
+    nodes: dict = {}
+    for node, parent in leaves:
+        part = node.part
+        if process_of(part, profile).value != "none" or machined(part, profile):
+            continue
+        label = _label(root, node)
+        if is_cable(part):
+            spec = str(getattr(getattr(part, "spec", None), "name", type(part).__name__))
+            rec = records.get(part.path)
+            if rec is None:
+                key, name, unit, qty = ("stock", f"{spec} cable"), f"{spec} cable", "each", 1.0
+                gaps.append(Gap(_short(root, part.path), f"{spec} cable: its length is read from cables_ok's record, "
+                                                         f"and this build ran no checks",
+                                "build with checks (aicad build FILE), then export"))
+                note = "length unread: the build ran no checks"
+            else:
+                given = rec["given"].value
+                if given != "":
+                    mm = getattr(given, "value", given)
+                    name = f"{spec} cable {mm:g}mm"
+                    key, unit, qty = ("stock", name), "each", 1.0
+                    note = "given length, not cut"
+                else:
+                    name, unit = f"{spec} cable", "m"
+                    key = ("stock", name)
+                    qty = (rec["cut"].value.value + rec["band"].value.value) / 1000
+                    note = "metres: each cut plus its A-620 band"
+            entry = stock.setdefault(key, {"name": name, "unit": unit, "qty": 0.0, "labels": [], "part": part,
+                                           "note": note, "stock": "cut to length"})
+            entry["qty"] += qty
+            entry["labels"].append(label)
+            at[part.path] = key
+            nodes[part.path] = (key, node, parent)
+            continue
+        length = getattr(part, "length", None)
+        base = _designation(part)
+        belt = belt_length(node, parent)
+        if belt is not None:  # a belt by its length: an open one cut from a reel, a closed loop as one
+            loop = node.part.closed
+            name = f"{base} {_words(type(part).__name__)} {belt:g}mm{' loop' if loop else ''}"
+            key = ("stock", name)
+            entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
+                                           "note": "" if loop else "open: its path and both clamps' engagement",
+                                           "stock": "a closed loop" if loop else "cut to length"})
+        elif isinstance(length, Quantity):
+            name = f"{base} {_words(type(part).__name__)} {length.value:g}mm"
+            key = ("stock", name)
+            entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
+                                           "note": "", "stock": f"{length.value:g}mm uncut"})
+        else:
+            key = ("bought", base)
+            entry = bought.setdefault(key, {"name": base, "unit": "each", "qty": 0, "labels": [], "part": part,
+                                            "note": "", "stock": ""})
+        entry["qty"] += 1
+        entry["labels"].append(label)
+        if entry["qty"] == 1 and _spec_source(part) in (NO_SOURCE, NO_SPEC):  # a row with no source is a gap (Principle 1)
+            gaps.append(Gap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
+                            "give its spec a Source (a datasheet or catalogue page)"))
+        at[part.path] = key
+        nodes[part.path] = (key, node, parent)
+    for path, (key, node, parent) in nodes.items():
+        owner = getattr(node.part, "supplied_with", None)
+        if not owner:
+            continue
+        mine = [c for c in (parent.children.values() if parent is not None else ())]
+        found = [c.part.path for c in mine if owner in {k.__name__ for k in type(c.part).__mro__}]
+        if not found:
+            found = [p for p, (_, n, _) in nodes.items() if owner in {k.__name__ for k in type(n.part).__mro__}][:1]
+        for host in found:
+            hosts.setdefault(key, []).append(nodes[host][0])
+    rows = {}
+    for kind, table in (("bought", bought), ("stock", stock)):
+        for key, e in table.items():
+            qty = e["qty"] if isinstance(e["qty"], int) or e["unit"] != "each" else int(e["qty"])
+            qty = qty if isinstance(qty, int) else round(qty, 3)
+            rows[key] = Row("", kind, e["name"], qty, e["unit"], "none", "", e["stock"], "", _joined(e["labels"]),
+                            _spec_source(e["part"]), e["note"])
+    return ([rows[k] for k in bought], [rows[k] for k in stock], hosts, at, gaps)
+
+
+def _buys(root, profile) -> list:
+    """The `buy` records of every part in the tree (`records_of`), in tree order, one row per (designation, unit)."""
+    from aicad.fab.declare import Buy
+    from aicad.kernel.measure import records_of
+
+    merged: dict = {}
+
+    def walk(node):
+        for record in records_of(node):
+            if isinstance(record, Buy):
+                key = (record.designation, record.unit)
+                note = record.why + (f" ({record.spec})" if record.spec else "")
+                where = _short(root, node.part.path) if node is not root else ""
+                if key in merged:
+                    row = merged[key]
+                    merged[key] = replace(row, qty=row.qty + record.qty,
+                                          used_on=_joined(w for w in [*row.used_on.split(", "), where] if w),
+                                          note=row.note if note in row.note else f"{row.note}; {note}")
+                else:
+                    merged[key] = Row("", "bought", record.designation, record.qty, record.unit, "none", "", "", "",
+                                      where, "declared", note)
+        for child in node.children.values():
+            walk(child)
+
+    walk(root)
+    return list(merged.values())
+
+
+def _fastener_rows(root, profile):
+    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics)`: `fab_screws`' fasteners as BOM rows,
+    with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
+    `diagnostics` the screws' `fab-screw-length` findings (a screw no stock length fits is one, not a gap: the pack
+    lists it through the model's allows)."""
+    diags: list = []
+    screws, gaps = screw_rows(root, profile, diags)
+    clips = clip_screws(root)
+    specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
+    for c in clips:
+        spec = specs.get(c.path_a, "its clip")
+        if c.length is not None:  # spec §5: a clip's screws are reached by hand, whatever their length
+            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
+                                                   f"reach and build_order do not see clip screws yet, so it is "
+                                                   f"reached by hand",
+                            f"check by hand that a {c.screw.name} driver reaches it with the parts around it fitted"))
+        else:
+            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
+                                                   f"length to suit, {spec}'s base thickness at its hole is "
+                                                   f"unpublished; reach and build_order do not see clip screws yet, "
+                                                   f"so it is reached by hand",
+                            f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
+    found = fasteners(screws, clips, supplied_rows(root))
+    rows, comes = [], []
+    if not any(f.head is not None for f in found):
+        rows.append(Row("", "fastener", "screws: 0, none in the model", 0, "each", "", "", "", "", "", "model"))
+        comes.append(None)
+    for f in found:
+        if f.designation == WASHERS:
+            rows.append(Row("", "fastener", f"{WASHERS}: 0, none in the model", 0, "each", "", "", "", "", "",
+                            "model"))
+            comes.append(None)
+            continue
+        rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
+                        f.note))
+        comes.append(f.comes_with)
+    return rows, comes, gaps, screws, clips, diags
+
+
+@dataclass(frozen=True)
+class Bom:
+    """What `bom_build` read: `rows` (with ids), `gaps`, `row_of` (a part's path to its row, for every part with one:
+    made, bought and stock; one map for every writer, so a file name, a hole table, a cut row and a build step all use
+    the same id), `members` (a made row's id to the paths of the instances it covers, the first the one its file is
+    written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from), `fastener_ids` (a fastener
+    designation to its F id) and `diagnostics` (the screws' `fab-screw-length` findings, which the pack passes through
+    the model's allows)."""
+
+    rows: list
+    gaps: list
+    row_of: dict = field(default_factory=dict)
+    members: dict = field(default_factory=dict)
+    screws: list = field(default_factory=list)
+    clips: list = field(default_factory=list)
+    fastener_ids: dict = field(default_factory=dict)
+    diagnostics: list = field(default_factory=list)
+
+
+def bom_build(result, profile) -> Bom:
+    """The BOM of `result`'s build and the maps the pack's other writers share (`Bom`). Reads the build; changes
+    nothing."""
+    root = result.built
+    leaves = list(_leaves(root))
+    made, exts, member_paths = _made(root, leaves, profile)
+    drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
+    fast, comes, fgaps, screws, clips, diags = _fastener_rows(root, profile)
+    buys = _buys(root, profile)
+    rows = [*made, *drawn, *buys, *fast, *stock]
+    first_fastener = len(made) + len(drawn) + len(buys)
+    # ids by kind in this order, then each made part's file and what each row comes with, which name an id
+    done = ids(rows)
+    by_key: dict = {}
+    for r in done:
+        if r.kind in ("bought", "stock") and r.source != "declared":
+            by_key.setdefault((r.kind, r.designation), r)
+    out = []
+    for i, r in enumerate(done):
+        if r.kind == "made":
+            label, ext = exts[i]
+            r = replace(r, file=f"parts/{r.id}-{file_label(label)}.{ext}")
+        elif r.kind in ("bought", "stock") and r.source != "declared":
+            keys = hosts.get((r.kind, r.designation))
+            if keys:
+                r = replace(r, comes_with=", ".join(dict.fromkeys(
+                    f"{by_key[k].id} {by_key[k].designation}" for k in keys if k in by_key)) or None)
+        elif r.kind == "fastener":
+            path = comes[i - first_fastener]
+            if path is not None:
+                host = by_key.get(at.get(path))
+                r = replace(r, comes_with=f"{host.id} {host.designation}" if host else _short(root, path),
+                            source=f"comes with {host.id}" if host else r.source)
+                twin = next((j for j, o in enumerate(out) if o.kind == "fastener" and o.comes_with == r.comes_with
+                             and o.designation == r.designation), None)
+                if twin is not None:  # five feet's studs are one row, "used on" their feet
+                    o = out[twin]
+                    out[twin] = replace(o, qty=o.qty + r.qty, used_on=_joined([*o.used_on.split(", "), r.used_on]))
+                    continue
+        out.append(r)
+    final = ids(out)  # fasteners merged above are renumbered; comes_with names B and C ids, unchanged
+    keyed = {(r.kind, r.designation): r for r in final if r.kind in ("bought", "stock") and r.source != "declared"}
+    row_of, members = {}, {}
+    for row, paths in zip(final, member_paths):  # the made rows come first, in the groups' order
+        members[row.id] = list(paths)
+        row_of.update(dict.fromkeys(paths, row))
+    for path, key in at.items():
+        row_of[path] = keyed[key]
+    fastener_ids = {r.designation: r.id for r in final if r.kind == "fastener"}
+    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags)
+
+
+def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:
+    """The BOM of `result`'s build: its rows with ids (made, bought, fasteners, stock by length) and the gaps (a value
+    the pack could not fill). Reads the build; changes nothing."""
+    bom = bom_build(result, profile)
+    return bom.rows, bom.gaps

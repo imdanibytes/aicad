@@ -1,0 +1,15 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,x,y,-23.57,z,-40.57,248.93,85.43,3.3 tap drill,tapped,M4x0.7 full depth,15.0,both faces,yes
+H2,x,y,-23.57,z,6.57,248.93,132.57,3.3 tap drill,tapped,M4x0.7 full depth,15.0,both faces,yes
+H3,x,y,23.57,z,-40.57,296.07,85.43,3.3 tap drill,tapped,M4x0.7 full depth,15.0,both faces,yes
+H4,x,y,23.57,z,6.57,296.07,132.57,3.3 tap drill,tapped,M4x0.7 full depth,15.0,both faces,yes
+H5,x,y,0.0,z,-17.0,272.5,109.0,38.4,bore / channel (not a fastener size),,15.0,both faces,yes
+H6,x,y,-248.5,z,-113.0,24.0,13.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H7,x,y,-248.5,z,-89.0,24.0,37.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H8,x,y,-248.5,z,-3.0,24.0,123.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H9,x,y,-248.5,z,21.0,24.0,147.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H10,x,y,-46.0,z,-30.0,226.5,96.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,+x,yes
+H11,x,y,-46.0,z,-10.0,226.5,116.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,+x,yes
+H12,x,y,46.0,z,-30.0,318.5,96.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,+x,yes
+H13,x,y,46.0,z,-10.0,318.5,116.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,+x,yes
+H14,z,x,233.25,y,0.0,3.55,272.5,8.0,bore / channel (not a fastener size),,32.22,+z,no

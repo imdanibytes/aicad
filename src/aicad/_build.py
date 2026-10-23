@@ -42,8 +42,8 @@ from pathlib import Path
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
-from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source,
-                               format_result, sort_diagnostics)
+from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ERROR, INFO, PACK_CODES, SCHEMA, WARNING, Diagnostic,
+                               display_source, format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad import verdicts
@@ -51,7 +51,7 @@ from aicad.guides import matching, pointers
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
-from aicad.kernel.measure import run_checks
+from aicad.kernel.measure import SKIPPED, run_checks
 from aicad.kernel.cards import rule_names, run_follows
 from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
@@ -95,7 +95,11 @@ class BuildResult:
     `checks` are then empty and whose `ok` says nothing about them. `partial` is the record of a
     build that ran only some of its checks (`build(only=, skip=)`: `aicad build --only`, `--skip`),
     an `aicad.checks.Partial`: such a build is never `ok`, whatever ran, and `passed` says whether
-    what ran passed; None for a build of every check."""
+    what ran passed; None for a build of every check. `deferred` (F1) is the
+    deferred checks the build declared and did not run, `"<part>: <label>"`
+    each (`build_order`: the fab pack runs it, `aicad export --format fab`, as
+    does `aicad build --only build_order`); `to_dict()` gives it only when it
+    is not empty."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -112,6 +116,7 @@ class BuildResult:
     # the build's wall time (s), which `build()` sets; None for a result made by hand
     seconds: float | None = field(default=None, repr=False)
     check_cache: dict | None = field(default=None, repr=False)
+    deferred: list[str] = field(default_factory=list)
 
     @property
     def slowest(self) -> dict | None:
@@ -173,6 +178,8 @@ class BuildResult:
         slowest = self.slowest
         if slowest is not None:  # a build over a minute: `{"seconds", "groups", "hint"}`; any other leaves it out
             out["slowest"] = slowest
+        if self.deferred:  # F1: the deferred checks declared and not run (build_order); any other leaves it out
+            out["deferred"] = list(self.deferred)
         return out
 
     def __str__(self) -> str:
@@ -184,7 +191,7 @@ BuildResult.__module__ = "aicad"
 
 def build(
     part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
-    checks: bool = True, only=None, skip=None, refuse_unknown: bool = True,
+    checks: bool = True, only=None, skip=None, refuse_unknown: bool = True, deferred: bool = False,
 ) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -236,7 +243,12 @@ def build(
     with different fits), or recorded before these overrides applied, is
     not re-recorded in place: the build records a fresh copy of it
     (`_fresh_copy()`), so an older `BuildResult` keeps its feature graph
-    and its references keep resolving."""
+    and its references keep resolving.
+
+    `deferred` (F1) runs the deferred checks too (`build_order`), as the fab
+    pack does (`aicad export --format fab`): a plain build declares them, does
+    not run them, and lists them in `BuildResult.deferred`; `only=` naming one
+    runs it as well. The whole verdicts are cached apart for each."""
     started = time.perf_counter()  # the result's `seconds`: a build over a minute names its slowest checks
     profile = profile if profile is not None else Profile()
     chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown) if checks else None
@@ -244,11 +256,12 @@ def build(
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen)
+            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen, deferred=deferred)
         else:
             token = _overrides.set(overrides)
             try:
-                result = _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen)
+                result = _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen,
+                                deferred=deferred)
             finally:
                 _overrides.reset(token)
     result.seconds = time.perf_counter() - started
@@ -293,7 +306,7 @@ def _record_tree(part: Part) -> None:
 
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
-           checking: bool = True, chosen: CheckFilter | None = None) -> BuildResult:
+           checking: bool = True, chosen: CheckFilter | None = None, deferred: bool = False) -> BuildResult:
     stats = {"hits": [], "misses": []} if cache is not None else None
     kept = getattr(overrides, "kept", None)
     if kept is not None:
@@ -319,22 +332,25 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
     # the lints alone are not kept, nor a partial build's verdicts (the entry holds a whole build's)
-    key = _verdict_key(cache, built, stats, profile, debug) if checking and chosen is None else None
+    key = _verdict_key(cache, built, stats, profile, debug, deferred) if checking and chosen is None else None
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
     partial = None
+    skipped: list[str] = []  # F1: the deferred checks declared and not run
     if stored is not None:
         diagnostics, checks, linted, reads = stored
+        skipped = _stored_deferred(cache, key)
     else:
         reads = []
         token = verdicts._reads.set(reads)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
-                                                             stats)
+                                                             stats, deferred, skipped)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
+        _store_deferred(cache, key, skipped)
     if outer is not None:
         outer.extend(reads)
     checked = checking and (chosen is None or partial is not None)  # a refused filter (unknown-check) ran none
@@ -349,12 +365,13 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     check_stats = stats.pop("checks", None) if stats is not None else None
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
-                                    check_cache=check_stats), part)
+                                    check_cache=check_stats, deferred=skipped), part)
 
 
 def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking: bool = True,
               chosen: CheckFilter | None = None, cache=None,
-              stats: dict | None = None) -> tuple[list, list, bool, Partial | None]:
+              stats: dict | None = None, deferred: bool = False,
+              skipped: list | None = None) -> tuple[list, list, bool, Partial | None]:
     """`(diagnostics, checks, linted, partial)`: the lints, checks and card
     rules of `built` (the lints alone when not `checking`). Lints and checks
     fail separately: an error in one keeps the other. `linted` is False when
@@ -365,7 +382,9 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     check whose own key it holds is replayed (`aicad.check_cache`; a partial
     build's too: a check is keyed as in a full build), and `stats["checks"]`
     lists the replayed, measured and unkeyed checks (`{"hits", "misses",
-    "uncached"}`), which `_build` moves to `BuildResult.check_cache`."""
+    "uncached"}`), which `_build` moves to `BuildResult.check_cache`. F1:
+    `deferred` runs the deferred checks (`build_order`), as `--only` naming
+    one does; the others are added to `skipped`."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -392,7 +411,14 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     store = _check_store(cache, profile)
     try:
         with span("build.checks"):
-            checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None, store=store)
+            # F1: only what is asked for is passed (the deferred labels a run skips come back through `SKIPPED`)
+            extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
+            token = SKIPPED.set(skipped)
+            try:
+                checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
+                                    store=store, **extra)
+            finally:
+                SKIPPED.reset(token)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:
@@ -431,19 +457,22 @@ def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
             for c in checks if c.warns is not None and c.passed]
 
 
-def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debug: bool) -> str | None:
+def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debug: bool,
+                 deferred: bool = False) -> str | None:
     """The key `built`'s verdicts are cached under (`aicad.verdicts`), or
     None (not cached) without a cache that keys them, when a part was
     uncacheable, or when any node of the evaluated tree has no key: the
     root's key covers its whole tree only when every part in it is keyed.
     Nor when a part's class is defined inside a function: what its closure
     holds can change its `build()` or `checks()` and no key sees it. The key
-    holds the tree's allows (`_allow_material`)."""
+    holds the tree's allows (`_allow_material`), and F1's `deferred` (the
+    pack's verdicts, its deferred checks run, are never a plain build's)."""
     make = getattr(cache, "verdict_key", None)
     if (make is None or (stats or {}).get("uncacheable") or not _all_keyed(built)
             or any("<locals>" in type(p).__qualname__ for p in _recorded_parts(built.part))):
         return None
-    return make(built.key, profile, debug, _allow_material(built.part))
+    allows = _allow_material(built.part)
+    return make(built.key, profile, debug, [*allows, ["deferred checks run"]] if deferred else allows)
 
 
 def _allow_material(root: Part) -> list:
@@ -480,6 +509,33 @@ def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, check
     data = verdicts.dump(diagnostics, checks, linted, covered, reads)
     if data is not None:
         cache.put(key, data)
+
+
+def _deferred_key(key: str) -> str:
+    """The key of the deferred checks' labels stored beside the verdicts under `key` (F1)."""
+    import hashlib
+
+    return hashlib.sha256(f"deferred:{key}".encode()).hexdigest()
+
+
+def _stored_deferred(cache, key: str) -> list[str]:
+    """The deferred checks a build whose verdicts are stored under `key` declared and did not run (none stored:
+    none)."""
+    import json
+
+    data = cache.get(_deferred_key(key))
+    try:
+        labels = json.loads(data) if data is not None else []
+    except ValueError:
+        return []
+    return [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
+
+
+def _store_deferred(cache, key: str | None, labels: list[str]) -> None:
+    import json
+
+    if key is not None and labels:
+        cache.put(_deferred_key(key), json.dumps(labels).encode())
 
 
 def _load_angles(built) -> dict | None:
@@ -1096,7 +1152,8 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     return False
 
 
-def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True) -> list[Diagnostic]:
+def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True,
+                  pack: bool = False) -> list[Diagnostic]:
     """Suppress each diagnostic allowed by its own part or an ancestor, by
     path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
     the innermost allow wins. A scoped allow (`allow(code, on=x)`, M2d)
@@ -1106,7 +1163,8 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     With `report_unused` (the lints ran), each allow that suppressed nothing,
     including one shadowed by an inner allow of the same code, adds an info
     `unused-allow` at its part and its `allow()` line; each scoped allow on
-    its own."""
+    its own. F1: an allow for one of `PACK_CODES` (raised only by the fab
+    pack) is reported unused only with `pack` (the fab export, over the pack's diagnostics), never by a build."""
     parts = _allowing(root, {})
     if not parts:
         return diagnostics
@@ -1148,6 +1206,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 source=part.__dict__.get("_allow_sources", {}).get(code),
             )
             for path, part in parts.items() for code in allowances[path] if (path, code) not in used
+            and (pack or code not in PACK_CODES)
         ]
         out += [
             Diagnostic(
@@ -1156,7 +1215,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 f"{a.text}; remove it",
                 source=a.source,
             )
-            for path, a in scoped if id(a) not in used_scoped
+            for path, a in scoped if id(a) not in used_scoped and (pack or a.code not in PACK_CODES)
         ]
     return out
 

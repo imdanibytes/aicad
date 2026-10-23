@@ -82,7 +82,9 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
 7. **Files.** `aicad export FILE --format step --each` writes each machined
    part as its STEP, as modelled in its own axes, to
    `out/machine/<part path>.step` (printed parts go to `out/print/`); the CAM
-   program sets the work's zero.
+   program sets the work's zero. The shop's files: `aicad export FILE
+   --format fab` (a STEP per part in its shop frame, hole tables, the BOM with
+   every screw's length; `buy(...)` in `checks()` adds what has no body).
 
 ## Sounds like
 

@@ -1,0 +1,4 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,x,y,0.0,z,0.0,42.0,0.0,52.0,bore / channel (not a fastener size),,36.0,both faces,yes
+H2,z,x,0.0,y,-34.0,18.0,8.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,31.0,+z,yes
+H3,z,x,0.0,y,34.0,18.0,76.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,31.0,+z,yes

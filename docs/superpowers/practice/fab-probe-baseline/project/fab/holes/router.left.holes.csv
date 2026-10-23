@@ -1,0 +1,10 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,x,y,205.0,z,285.0,105.0,285.0,2.5 tap drill,tapped,M3x0.5 x 4.5 (derived: drill depth - 0.5D),6.0,+x,no
+H2,x,y,113.0,z,24.0,13.0,24.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H3,x,y,137.0,z,24.0,37.0,24.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H4,x,y,223.0,z,24.0,123.0,24.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H5,x,y,247.0,z,24.0,147.0,24.0,4.2 tap drill,tapped,M5x0.8 full depth,15.0,both faces,yes
+H6,x,y,144.0,z,226.5,44.0,226.5,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,-x,yes
+H7,x,y,144.0,z,318.5,44.0,318.5,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,-x,yes
+H8,x,y,164.0,z,226.5,64.0,226.5,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,-x,yes
+H9,x,y,164.0,z,318.5,64.0,318.5,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,15.0,-x,yes

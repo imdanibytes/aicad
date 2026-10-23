@@ -119,6 +119,8 @@ AICAD_HEAD = Source("aicad's own push-mount head", "a push mount's head above th
                          "ClipSpec of your own")
 BEHIND_LENGTH = 15.0  # mm: how far behind its panel a push mount's envelope reaches (AICAD_BEHIND); a wall deeper than the
 # panel's maximum plus this takes a fir tree's blind hole (`clip_rules.blind_from`)
+BASE_GIVEN = Source("given", "the clip base's thickness at its fixing hole, as given (`ClipSpec.with_base`)", "typical",
+                    note="given with its spec: no clip row publishes it")
 AICAD_BEHIND = Source("aicad's own envelope behind the panel", "a cylinder the hole's maximum plus 4mm across and 15mm "
                       "long", "typical",
                       note="assumed: makers mostly publish no envelope behind the panel (spec §1)")
@@ -159,7 +161,7 @@ FAMILIES = {
 _PAIRS = ("footprint", "bundle", "hole", "panel", "behind", "edge")  # (a, b) lengths; `values()` lists each half
 _HALVES = {"footprint": ("along", "across"), "bundle": ("min", "max"), "hole": ("min", "max"),
            "panel": ("min", "max"), "behind": ("across", "long"), "edge": ("min", "max")}
-_LENGTHS = ("width", "height", "tie_max", "fixing", "opening", "strap", "edge_height", "slot", "head")
+_LENGTHS = ("width", "height", "tie_max", "fixing", "opening", "strap", "edge_height", "slot", "head", "base")
 
 
 @dataclass(frozen=True, repr=False)
@@ -258,6 +260,7 @@ class ClipSpec(_BoughtIn):
     material: str = "nylon"
     reopenable: bool = False
     grips_wall: bool = False
+    base: Quantity | None = None  # F1: the base's thickness at its fixing hole, which its screw clamps (None: unpublished)
     source: str = field(default="", compare=False)
 
     @property
@@ -265,6 +268,15 @@ class ClipSpec(_BoughtIn):
         """Its values' sources, an unverified or assumed one's note with it; a row with none (TIE_SLOT: sized from its
         tie) its own `source`."""
         return _noted_sources(self) or self.source
+
+    def with_base(self, t: Quantity) -> "ClipSpec":
+        """This row with its base's thickness at its fixing hole given (F1, spec §1.3): `bought` then names its screw's
+        stock length by rule C (`clip_rules.bought`) instead of "length to suit". A plain length is labelled given."""
+        from dataclasses import replace
+
+        if isinstance(t, Quantity) and not isinstance(t, Sourced):
+            t = sourced(t, BASE_GIVEN)
+        return replace(self, base=t)
 
     def __post_init__(self):
         source = caller_source()

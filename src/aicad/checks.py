@@ -187,6 +187,11 @@ class CheckFilter:
         return (not self.only or any(n.startswith(self.only) for n in said)) and \
             not any(n.startswith(self.skip) for n in said)
 
+    def names(self, label: str) -> bool:
+        """F1: whether one of `only`'s prefixes starts `label` (a deferred check, `build_order`, runs when `--only`
+        names it: `kernel.measure.run_checks`' `named`)."""
+        return bool(self.only) and label.startswith(self.only)
+
     def text(self) -> str:
         """`--only cables_ok,turns --skip reach`."""
         return filter_text(self.only, self.skip)

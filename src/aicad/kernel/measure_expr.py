@@ -115,7 +115,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
@@ -572,7 +572,7 @@ class _Evaluator:
                 return self.prop(self.target(node.path), node.name, node.column)
             if isinstance(node, Call):
                 return self.call(node)
-        except (_KernelFailure, Standard_Failure) as err:
+        except (_KernelFailure, *OCCT_ERRORS) as err:
             raise NotMeasurable(f"the kernel failed to measure this ({err})", column=node.column) from None
         raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
 

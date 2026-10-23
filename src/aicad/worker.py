@@ -198,7 +198,7 @@ class Worker:
         action on that result: the reply is the build's (`result`, `text`,
         `cache`) plus the action's output as `action` (none for `build`)."""
         import aicad.project
-        from aicad.actions import run, runs_checks
+        from aicad.actions import run, runs_checks, runs_deferred
         from aicad.diagnostics import format_result
         from aicad.project import resolve_target
 
@@ -210,7 +210,7 @@ class Worker:
                 result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
                                                   cache=self.cache, debug=params["debug"],
                                                   checks=runs_checks(name, params), only=params.get("only"),
-                                                  skip=params.get("skip"))
+                                                  skip=params.get("skip"), deferred=runs_deferred(name, params))
             except SystemExit as err:  # second guard: user code must never end the worker
                 result = _exit_result(err, target)
                 result.cache, result.root = {"hits": [], "misses": []}, root

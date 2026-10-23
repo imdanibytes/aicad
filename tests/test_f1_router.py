@@ -1,0 +1,227 @@
+"""F1 Task 11 (spec §8, §10.3): the router's whole pack against the baseline probe's hand work: the fasteners its
+hand count gives, the hole tables its hand CSVs give (after the frame), the XCAF tree the feasibility study read,
+and a build order that verifies with X's carriages on before either upright. One pack per module (about 6 minutes
+on the Mac, 7 on a 4-CPU cloud box: a deferred build and the pack)."""
+import csv
+import itertools
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad.kernel.export import export
+from aicad.project import build_file
+
+ROUTER = Path(__file__).parent.parent / "examples" / "router"
+PROBE = Path(__file__).parent.parent / "docs" / "superpowers" / "practice" / "fab-probe-baseline" / "project" / "fab"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+
+HAND = {  # the probe's hand count (fab-probe-baseline/project/fab/bom.csv), by designation: qty
+    "ISO 4762 M3x10": 96, "ISO 4762 M3x12": 48, "ISO 4762 M3x8": 4, "ISO 4762 M4x10": 4, "ISO 4762 M4x16": 14,
+    "ISO 4762 M4x20": 20, "ISO 4762 M5x12": 8, "ISO 4762 M5x16": 20, "ISO 4762 M5x20": 16, "ISO 10642 M5x20": 4,
+    "ISO 4762 M5x40": 4, "ISO 4762 M6x40": 18,
+}
+DECLARED = {  # the docstring's bought-not-modelled lines, now buy(...) in the checks: designation -> (qty, used on)
+    "35N gas strut": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
+    "48V stepper driver": (3, "y, x, x.z"),
+}
+TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"
+
+
+@pytest.fixture(scope="module")
+def pack(tmp_path_factory):
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
+    result = build_file("parts/router.py", root=root, deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    reply = export(result, "fab", out_dir=root / "out")
+    assert "error" not in reply, reply
+    return root / "out" / "fab", reply, result
+
+
+def _rows(pack):
+    return json.loads((pack[0] / "bom.json").read_text())["rows"]
+
+
+def test_the_fasteners_match_the_probes_hand_count(pack):
+    got = {r["designation"]: r["qty"] for r in _rows(pack) if r["kind"] == "fastener" and not r.get("comes_with")}
+    assert {k: got.get(k) for k in HAND} == HAND, {k: (got.get(k), v) for k, v in HAND.items() if got.get(k) != v}
+
+
+def test_the_screws_the_graph_cannot_see_come_with_their_parts_or_are_gaps(pack):
+    rows = _rows(pack)
+    comes = [r for r in rows if r.get("comes_with")]
+    assert sum(r["qty"] for r in comes if "M3" in r["designation"]) == 6  # the couplers' clamp screws
+    assert sum(r["qty"] for r in comes if "M6" in r["designation"]) == 5  # the feet's studs
+    gaps = (pack[0] / "GAPS.md").read_text()
+    assert "HT_MB4A" in gaps and "length to suit" in gaps and "ClipSpec(base=" in gaps  # Decision 8
+    assert not [r for r in rows if r["designation"].startswith("ISO 4762 M6x20")]  # the clamp grid: not screws
+
+
+def test_the_docstrings_bought_lines_are_buy_rows(pack):
+    """Spec §1.2, §8: each docstring BOM line the model draws no body for is a buy(...), its row `source: declared`,
+    summed over the three stages where each stage declares its own."""
+    got = {r["designation"]: (r["qty"], r["used_on"]) for r in _rows(pack) if r["source"] == "declared"}
+    assert got == DECLARED, got
+    assert all(r["note"] for r in _rows(pack) if r["source"] == "declared")  # each says what it is for
+    doc = " ".join((ROUTER / "parts" / "router.py").read_text().split())
+    assert "Bought: 3 SFU1204" not in doc and "Bought: the fab pack's BOM" in doc
+
+
+def test_alike_parts_share_a_row(pack):
+    made = {r["used_on"]: r["qty"] for r in _rows(pack) if r["kind"] == "made"}
+    assert any("cap_a" in k and "cap_b" in k for k in made), made
+    assert any("brackets_l" in k and "brackets_r" in k and v == 4 for k, v in made.items()), made
+
+
+def test_the_machined_parts_are_twenty_with_their_files(pack):
+    made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
+    assert sum(r["qty"] for r in made) == 20
+    assert all((pack[0] / r["file"]).is_file() for r in made)
+
+
+def _table_of(pack, path: str) -> Path:
+    """The pack's hole table for the instance (or pattern) `path`: alike instances share their row's one table."""
+    [row] = [r for r in _rows(pack) if r["kind"] == "made" and path in r["used_on"].split(", ")]
+    return pack[0] / "holes" / f"{Path(row['file']).stem}.csv"
+
+
+def test_every_probe_hole_table_lines_up(pack):
+    """Each of the probe's hand tables (router.<path>.holes.csv: u, v from the part's min corner, on its axis) is
+    the pack's table for that part under one of the 48 signed axis permutations, every hole within 0.01mm and of the
+    same diameter, on the same axis. Two probe tables (cap_b, brackets_r) are instances whose alike twin's table the
+    pack shares: each lines up with that one table."""
+    tables = sorted((PROBE / "holes").glob("router.*.holes.csv"))
+    assert len(tables) == 18, tables
+    bad = {}
+    for probe in tables:
+        path = probe.name[len("router."):-len(".holes.csv")]
+        mine = _table_of(pack, path)
+        theirs = list(csv.DictReader(probe.open()))
+        ours = list(csv.DictReader(mine.open()))
+        missing = _aligned(theirs, ours, _box(pack[0] / "parts" / f"{mine.stem}.step"))
+        if missing:
+            bad[path] = missing
+    assert not bad, bad
+    assert len({_table_of(pack, p.name[len("router."):-len(".holes.csv")]) for p in tables}) == 16
+
+
+def test_the_assembly_step_reads_back_as_the_study_found(pack):
+    """The study's 47 products (43 parts, 4 assemblies) and 85 instances. Products are counted in the file: two
+    products may share a BOM name (X's and Y's CF9_4X05 cables are one stock row, two bodies; the three motor leads
+    likewise), so the read-back names alone count 44."""
+    from aicad.kernel.xcaf import read_back
+    text = (pack[0] / "router.step").read_text(encoding="latin-1")
+    products = re.findall(r"[=,(]\s*PRODUCT\s*\(\s*'([^']*)'", text)
+    assert len(products) == 47 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    tree = read_back(pack[0] / "router.step")
+    nodes = list(tree.walk())
+    assert len(nodes) - 1 == 85 and len({n.product for n in nodes}) == 44
+    assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
+
+
+def _steps(text: str) -> list[tuple[str, str]]:
+    """`(full path below the root, line)` for each numbered step of `build-order.md`: a step's part is named under
+    its section (`## x.z (18 steps)`), after its BOM id where it has one (`41. B02 carriages[0] (...)`)."""
+    out, node = [], ""
+    for line in text.splitlines():
+        head = re.match(r"## (\S+) \(\d+ steps?\)", line)
+        if head:
+            node = "" if head.group(1) == "router" else head.group(1) + "."
+            continue
+        if re.match(r"\d+\. ", line):  # a numbered step (not the head's "68 steps in 4 assemblies")
+            words = line.split()
+            name = words[2] if re.fullmatch(r"[PBFC]\d+", words[1]) else words[1]
+            out.append((node + name, line))
+    return out
+
+
+def test_the_build_order_verifies_with_xs_carriages_before_the_uprights(pack):
+    text = (pack[0] / "build-order.md").read_text()
+    steps = _steps(text)
+    assert steps and all(x.rstrip().endswith("verified") for _, x in steps)
+    assert "Default order" not in text  # the four are declared: the root's and each Stage's
+    assert [h for h in re.findall(r"^## (\S+)", text, re.MULTILINE)] == ["y", "x.z", "x", "router"], text
+    names = [n for n, _ in steps]
+    first_car = min(i for i, n in enumerate(names) if n.startswith("x.carriages"))
+    assert first_car < names.index("x.mplate") and first_car < names.index("left"), names
+    assert names.index("y.bed") < names.index("y.rails[0]") and names.index("base") < names.index("y"), names
+    for note in ("heat-set inserts", "on its square", "first job"):
+        assert note in text, note
+    notes = {n: [x for x in text.split(line, 1)[1].split("\n")[1:3] if x.strip().startswith("- note:")]
+             for n, line in steps}
+    assert "heat-set inserts" in " ".join(notes["tray"]) and "first job" in " ".join(notes["y.spoil"])
+    assert all("on its square" in " ".join(notes[f"{s}motor"]) for s in ("y.", "x.", "x.z.")), notes
+
+
+def test_no_unlisted_hole_and_every_hole_listed(pack):
+    """The probe's 417 rows by hand cover one of each pair of brackets and each cap: per instance, 425 holes, the
+    B-rep's 425 (Measured 5: 417 from features and the 8 clip taps)."""
+    out, reply, _ = pack
+    assert reply["warnings"] == 0, reply["warnings"]  # an unlisted-hole would be a warning, and a GAPS line
+    assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
+    assert "unlisted-hole" not in (out / "GAPS.md").read_text()
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (410, 16), reply["counts"]
+    per_instance = 0
+    for r in _rows(pack):
+        table = out / "holes" / f"{Path(r['file']).stem}.csv"
+        if r["kind"] == "made" and table.is_file():
+            per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
+    assert per_instance == 425
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 410  # 16 tables
+    assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
+
+
+def _box(step: Path) -> tuple[float, float, float]:
+    """The shop-frame part's extent (its least corner is the origin, Decision 14), read from its own STEP."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPControl import STEPControl_Reader
+
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(str(step)) == IFSelect_RetDone, step
+    reader.TransferRoots()
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(reader.OneShape(), box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()  # Get() is unbound in OCP 8.0.1 (OCCT-069)
+    assert max(abs(lo.X()), abs(lo.Y()), abs(lo.Z())) < 1e-6, (step, lo.X(), lo.Y(), lo.Z())
+    return hi.X(), hi.Y(), hi.Z()
+
+
+def _dia(text: str) -> float:
+    """A drill Ø: the probe's leading number ("2.5 tap drill", "5.5 thru + cbore ..."), the pack's `Ø` figure
+    ("M3x0.5, tap drill Ø2.5", "Ø5.5, normal fit for M5")."""
+    m = re.search(r"Ø([\d.]+)", text) or re.match(r"\s*([\d.]+)", text)
+    return float(m.group(1))
+
+
+def _aligned(theirs, ours, size) -> list:
+    """The probe rows no signed axis permutation of the pack's table matches: [] when one maps every probe row
+    (axis, u, v from the min corner, Ø) one to one onto a pack row (face axis, mouth, drill Ø) within 0.01mm. Else
+    the best permutation's unmatched probe rows, by id, so a difference can be read row by row."""
+    axes = "xyz"
+    best = None
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            def mapped(row, k, perm=perm, signs=signs):  # the probe frame's axis k from the pack's shop frame
+                v = float(row["xyz"[perm[k]]])
+                return v if signs[k] > 0 else size[perm[k]] - v
+            free = list(ours)
+            missing = []
+            for t in theirs:
+                a, u, v = axes.index(t["axis"]), axes.index(t["u_name"]), axes.index(t["v_name"])
+                want = (float(t["u_rel_min_corner"]), float(t["v_rel_min_corner"]), _dia(t["dia_mm"]))
+                hit = next((o for o in free if "XYZ".index(o["face"][1]) == perm[a]
+                            and abs(mapped(o, u) - want[0]) <= TOL and abs(mapped(o, v) - want[1]) <= TOL
+                            and abs(_dia(o["size"]) - want[2]) <= TOL), None)
+                if hit is None:
+                    missing.append(t["id"])
+                else:
+                    free.remove(hit)
+            if not missing and not free:
+                return []
+            if best is None or len(missing) < len(best):
+                best = missing or [f"pack rows left over: {[o['hole'] for o in free]}"]
+    return best

@@ -1,0 +1,5 @@
+id,axis,u_name,u,v_name,v,u_rel_min_corner,v_rel_min_corner,dia_mm,kind,thread,depth_mm,opens_on,through
+H1,x,y,-12.0,z,24.0,13.0,24.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,8.0,+x,no
+H2,x,y,12.0,z,24.0,37.0,24.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,8.0,+x,no
+H3,z,x,26.0,y,-12.0,26.0,13.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,8.0,+z,no
+H4,z,x,26.0,y,12.0,26.0,37.0,5.5 thru + cbore 10.0 x 5.2 deep,counterbore for M5 cap screw,,8.0,+z,no

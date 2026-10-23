@@ -258,6 +258,7 @@ def test_holds_refuses_a_load_it_cant_place_in_the_users_terms(refused):
     m = still.message
     assert "too soft to read (ill-conditioned)" in m and "the load bends " in m, m
     assert "frame node" not in m and "guide slides" not in m and "its x" not in m, m
-    assert "the load bends rails[1], rails[0], plate most: stiffen them (a stiffer section) or shorten them" in m, m
+    # the rails' shares tie to 5e-12; ties order by name (frame._ranked)
+    assert "the load bends rails[0], rails[1], plate most: stiffen them (a stiffer section) or shorten them" in m, m
     assert ("; screw's drive beside the path (SFU1204: nut to bk) has parts off it: add nut, screw and bk to the path"
             in m), m  # R2 fix H1's hint, on a path still refused (test_r2_h1_holds)

@@ -1,4 +1,61 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(uv run *)",
+      "Bash(uv sync *)",
+      "Bash(uv sync)",
+      "Bash(uv pip list *)",
+      "Bash(uv tree *)",
+
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git log)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git branch)",
+      "Bash(git rev-parse *)",
+      "Bash(git fetch *)",
+      "Bash(git ls-files *)",
+      "Bash(git blame *)",
+      "Bash(git stash list *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+
+      "Bash(ls *)",
+      "Bash(ls)",
+      "Bash(cat *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(wc *)",
+      "Bash(grep *)",
+      "Bash(rg *)",
+      "Bash(sort *)",
+      "Bash(uniq *)",
+      "Bash(cut *)",
+      "Bash(diff *)",
+      "Bash(stat *)",
+      "Bash(file *)",
+      "Bash(tree *)",
+      "Bash(du *)",
+      "Bash(df *)",
+      "Bash(pwd)",
+      "Bash(echo *)",
+      "Bash(date *)",
+      "Bash(date)",
+      "Bash(which *)",
+      "Bash(cd *)",
+
+      "Bash(ps *)",
+      "Bash(pgrep *)",
+      "Bash(nproc)",
+      "Bash(uptime)",
+      "Bash(free *)",
+      "Bash(time *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {

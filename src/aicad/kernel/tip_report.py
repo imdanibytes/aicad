@@ -20,7 +20,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.kernel.tip import _um, along_words, band_of, free_at, solve_pose, solved
 from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
-from aicad.structure.frame import Undecided
+from aicad.structure.frame import IllConditioned
 from aicad.structure.joint_springs import SLIP_MU
 
 TOP = 5  # terms printed; the record carries all
@@ -61,9 +61,9 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
     ends, hold direction `c` within `allowed` at every pose (T7 I6, the controller's decision: the fix that would
     settle a straddle, not the term that swings most). Every single term is tried, then pairs and threes of the
     `POOL` that lower the soft end most alone; with none, the three that do best (settled False). `memo` shares the
-    solves between directions (one solve reads all three). A mixed configuration aicad can't tell drives a free motion
-    or not (`Undecided`) gives `(None, the refusal, False)`: the verdict is decided already, so the check stands and
-    its deciding line says it can't tell (fix-D-rereview m4)."""
+    solves between directions (one solve reads all three). A mixed configuration aicad refuses (`IllConditioned`; R2's
+    `Undecided`, retired in R3, was one) gives `(None, the refusal, False)`: the verdict is decided already, so the
+    check stands and its deciding line says it can't tell (fix-D-rereview m4)."""
     terms = [t.key for t in loop.terms.values() if t.uncertain]
 
     def at(group, pose):
@@ -71,15 +71,15 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
         if key not in memo:
             try:
                 memo[key] = solve_pose(node, loop, decl, pose, lambda name: "stiff" if name in group else "soft")
-            except Undecided as err:
+            except IllConditioned as err:
                 memo[key] = err
-        if isinstance(memo[key], Undecided):
+        if isinstance(memo[key], IllConditioned):
             raise memo[key]
         return _along(node, decl, loop, memo[key], c, pose)
 
     try:
         return _search(terms, at, allowed, k, len(loop.poses))
-    except Undecided as err:
+    except IllConditioned as err:
         return None, err, False
 
 
@@ -359,7 +359,7 @@ def report(node, decl, loop, readings, profile):
         if solved(mid, c):
             try:  # the cutter at its own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
                 shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
-            except Undecided as err:
+            except IllConditioned as err:
                 shape = None
                 lines.append(f"  first mode {way}: can't tell ({err.message})")
             hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if solved(shape, c) else None

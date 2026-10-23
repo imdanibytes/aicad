@@ -64,9 +64,9 @@ def test_the_stiffness_page_covers_its_parts(words):
     # T12 I3: the remedy for play the cut reverses
     "A preloaded (double) nut takes the nut's out; firmware backlash compensation acts only where the commanded "
     "direction reverses, never where the cut's force reverses on the nut",
-    # fix-A2/A3/A4: ill-conditioned and its per-load and capped cases
-    "ill-conditioned: aicad can't tell a free motion from a soft one", "can't tell whether the tip's 30N along x",
-    "over aicad's cap of 1e-05", "decides: says it can't tell",
+    # fix-A2/A3/A4: ill-conditioned; R3 (spec §6): its two forms (the per-load and capped cases retired)
+    "ill-conditioned: aicad refuses rather than guess; one code, two forms", "can't tell a free motion from a soft one",
+    "too soft to read", "an estimated condition over aicad's 1e+13", "decides: says it can't tell",
     # T2 I4: preload-exceeded per class
     "P0 by series and class, each range at its top (MGN Z1 0.02·C; HG Z0 0.02·C, ZA 0.07·C, ZB 0.1·C)",
     "an MGN's Z0 and \"unbranded\" state no preload and never warn",

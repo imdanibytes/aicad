@@ -11,7 +11,7 @@ import pytest
 from aicad import build_file
 from aicad.kernel import tip, tip_report
 from aicad.kits.mech.belt import Belt
-from aicad.structure.frame import Undecided
+from aicad.structure.frame import IllConditioned
 from tests.mech.test_r2_tip_shared import IGNORE, ROUTER, SHARED
 
 
@@ -23,7 +23,9 @@ def root(tmp_path_factory):
 
 
 def _undecided():
-    return Undecided("the tip's 30N", "x.z moves", ["bed"], 2e-6, 1e-6, [0])
+    """A refusal in the report's extra solves: R2's `Undecided`, retired in R3 (spec §6); now R3's "too soft to
+    read", the refusal the solver can still make there."""
+    return IllConditioned(["bed"], reason="too-soft", condition=2e13)
 
 
 def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root, monkeypatch):
@@ -49,8 +51,8 @@ def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root
     assert after.status == before.status and after.warns == "stiffness-straddles", after.message
     heads = [[line for line in c.message.splitlines() if " N/µm (" in line] for c in (before, after)]
     assert heads[0] == heads[1], heads
-    assert "  decides: can't tell which terms settle it (can't tell whether the tip's 30N drives a free motion" \
-        in after.message, after.message
+    assert "  decides: can't tell which terms settle it (too soft to read (ill-conditioned)" \
+        in after.message, after.message  # R3: the too-soft refusal (was R2's Undecided)
     assert "test the loop itself, a dial at the tip" in after.message
     assert "  first mode along y: can't tell (" in after.message and "first mode along y ≤" not in after.message
 

@@ -35,9 +35,7 @@ from aicad.checks import FAIL, Input
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
-from aicad.errors import AicadError, caller_source
-from aicad.structure import frame as fr
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Undecided
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -1290,53 +1288,13 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
 
 
 def _runner(loop: Loop, decl, k: int, springs: list, A, kept):
-    """`run(loads, ks, which)`: `Linear.solve` at pose `k`, each load that drives a free motion marked (`keep`), and a
-    load aicad can't tell drives one or not (`Undecided`) refused in the tip's terms (`_undecided`: `which` the
-    loads' directions)."""
+    """`run(loads, ks, which)`: `Linear.solve` at pose `k`, each load that drives a free motion marked (`keep`). R3:
+    no load sits where aicad can't tell whether it drives one (the kinematic reference), so R2's `Undecided`
+    rewording is gone; a loop too soft to read is refused `ill-conditioned` by the solver, in its own words."""
     def run(loads, ks, which):
-        try:
-            return loop.linear.solve(loads, ks, A, kept, keep=True)
-        except Undecided as err:
-            raise _undecided(loop, decl, k, springs, loads, ks, list(which), err) from None
+        return loop.linear.solve(loads, ks, A, kept, keep=True)
 
     return run
-
-
-def _undecided(loop: Loop, decl, k: int, springs: list, loads: list, ks: list, which: list, err) -> Undecided:
-    """The refusal for `err` at pose `k`, reworded (fix-A3-rereview I2; A4's `Undecided.reason`): which direction's
-    load, the free motion it would drive (`_motion`: the parts that move, never a frame node), why aicad can't tell
-    (`err.reason`: over `DRIVEN` but within rounding's reach, or under it with the reach over its cap), and the fixes
-    that work (squaring the load only where it is over `DRIVEN`: a capped load's work is already under it)."""
-    i = err.loads[0] if err.loads else 0
-    c = which[i] if i < len(which) else which[0]
-    label, _, f = decl.loads[c]
-    mode = getattr(err, "motion", None)
-    if mode is None:  # the free motion the load works on, from the reference's
-        lin, n = loop.linear, len(loop.frame.nodes)
-        F = np.zeros(6 * n)
-        for node, v in loads[i].items():
-            F[6 * node:6 * node + 6] += v
-        Q = lin.free_motions(ks)
-        motion = lin.Z @ (Q @ (Q.T @ (lin.Z.T @ F)))
-        mode = (motion / max(float(np.abs(motion).max()), 1e-300)).reshape(n, 6)
-    what, fix = _motion(loop, np.asarray(mode, float), springs)
-    named = ", ".join(err.members[:3])
-    capped = bool(getattr(err, "capped", False))
-    reason = getattr(err, "reason", None) or (f"the load works {err.work:.1e} of itself on it, over aicad's "
-                                              f"{fr.DRIVEN:g} for a drive, but rounding could put up to "
-                                              f"{fr.FREE_LEAK * err.bound:.1e} there")
-    way = along_words(label)
-    message = (f"{way} at {loop.poses[k][0]}: can't tell whether the tip's {f:.3g}N {way} drives a free motion "
-               f"(ill-conditioned): {what}; {reason}: {fix or 'hold it (a drive, a joint, a support)'} if it is meant to "
-               f"be still" + ("" if capped else f"; if that motion is meant to run free, load the tip square to it "
-                                                f"instead of {way}")
-               + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""))
-    if hasattr(err, "reworded"):
-        return err.reworded(message)
-    out = Undecided.__new__(Undecided)
-    out.__dict__.update(err.__dict__)
-    AicadError.__init__(out, message, source=caller_source())
-    return out
 
 
 def _motion(loop: Loop, mode, springs=()) -> tuple[str, str | None]:

@@ -2,7 +2,7 @@
 spectral gap on a reference scaled to the frame. Where there is no clear gap, `tip_ok` fails `ill-conditioned` at its
 line, naming the members and a fix, rather than guess or raise a raw numpy error. The weak router, whose softest real
 mode sat 1.57x over the old reference's cut, now stands 412x over the new one, with its free motions 3.8e5 below its
-real ones."""
+real ones. R3 (spec §6): on the kinematic reference, 8.8e4x and 4.1e7."""
 import shutil
 from pathlib import Path
 
@@ -48,13 +48,12 @@ def weak_margins(tmp_path_factory):
         refs.append((b, max(float(rel[b - 1]), fr.ROUNDED) if b else 0.0, float(rel[b])))
         return got
 
-    def verdict(self, Fr, size, at=None):  # R2 fix A3: (work over DRIVEN, work over the load's own drive limit);
-        # R2 fix A4: per unit of the free motion at the loaded nodes (`_Free.scale`), (work over DRIVEN so, the reach
-        # over REACH_CAP)
+    def verdict(self, Fr, size, at=None):  # R2 fix A3: (work over DRIVEN); R2 fix A4: per unit of the free motion at
+        # the loaded nodes (`_Free.scale`), work over DRIVEN so; and the reach over the load (R3: `FREE_LEAK`'s limit
+        # and `REACH_CAP` retired with the grey band, so the limit is DRIVEN alone)
         if self.Q.shape[1]:
             work, bound, s = self.work(Fr), self.bound(Fr), self.scale(Fr, size, at)
-            drives.append((work / (fr.DRIVEN * size), work / (max(fr.DRIVEN, fr.FREE_LEAK * bound) * size),
-                           work / (fr.DRIVEN * s * size), bound / (fr.REACH_CAP * size)))
+            drives.append((work / (fr.DRIVEN * size), work / (fr.DRIVEN * s * size), bound / size))
         return real_verdict(self, Fr, size, at)
 
     mp = pytest.MonkeyPatch()
@@ -70,7 +69,9 @@ def weak_margins(tmp_path_factory):
 
 def test_the_weak_routers_real_modes_stand_well_over_the_cut_and_its_free_ones_well_under(weak_margins):
     """Measured: its softest real mode 4.1e-11 of its stiffest (412x the cut; the old reference's 1.57x), its free
-    motions at rounding (2.2e-16), 3.8e5 below the next mode (the gap needs 1e3)."""
+    motions at rounding (2.2e-16), 3.8e5 below the next mode (the gap needs 1e3). R3 (spec §6): on the kinematic
+    reference its softest real mode is 8.8e-9 (8.8e4x the cut) and its least gap 4.1e7, measured; the margins asserted
+    are R2's, which they clear by more."""
     c, refs, _ = weak_margins
     assert c.code != "ill-conditioned", c.message
     assert refs[:, 2].min() >= 100 * fr.FREE_CUT
@@ -84,12 +85,14 @@ def test_the_weak_routers_loads_are_far_from_the_drive_limit_either_way(weak_mar
     makes a mechanism, nor hides one, and no load sits where aicad can't tell. R2 fix A4, re-measured at 30ff991c
     (batch D's per-direction solves and plates): per unit of the free motion at the tip, an undriven load's work at
     most 0.0018 of `DRIVEN` (0.0008 on the whole motion), its reach at most 4.4e-7 (0.044 of `REACH_CAP`); a driven
-    one at least 18800x its limit."""
+    one at least 18800x its limit. R3 restated (spec §6: the limit is `DRIVEN` alone, `FREE_LEAK` and `REACH_CAP`
+    retired): measured on the kinematic reference, an undriven load's work per unit of the free motion at the tip at
+    most 3.1e-11 of itself (3.1e-5 of `DRIVEN`), a driven one's at least 0.39 (3.9e5x `DRIVEN`), every reach at most
+    1.1e-9 of the load."""
     _, _, drives = weak_margins
     under = drives[drives[:, 0] <= 1]
     over = drives[drives[:, 0] > 1]
     assert len(under) and len(over)
-    assert under[:, 0].max() <= 0.05 and over[:, 1].min() >= 100
-    # R2 fix A4: per unit of the free motion at the tip, the undriven loads still under 0.05 of DRIVEN, and their
-    # reach under half REACH_CAP (none refused as capped)
-    assert under[:, 2].max() <= 0.05 and under[:, 3].max() <= 0.5
+    assert under[:, 0].max() <= 0.05 and over[:, 0].min() >= 100
+    assert under[:, 1].max() <= 0.05 and over[:, 1].min() >= 100  # per unit of the free motion at the tip
+    assert drives[:, 2].max() <= 1e-8  # R3: each load's reach at rounding (R2's cap: 1e-5)

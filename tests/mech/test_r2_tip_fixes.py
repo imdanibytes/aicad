@@ -98,37 +98,40 @@ def test_each_direction_reads_on_its_own_where_another_drives_a_free_motion(proj
     assert abs(float(sol.u[1][loop.tip][1])) > 0
 
 
-def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_terms(tmp_path, monkeypatch):
-    """fix-A3-rereview I2: the undriven stage with `FREE_LEAK` raised so far that x's clear drive of the free slide
-    falls in the grey band: refused `ill-conditioned` naming the tip's load along x and the plate sliding along its
-    rails, with its drive to declare, never a frame node."""
+@pytest.fixture(scope="module")
+def too_soft(tmp_path_factory):
+    """The undriven stage with aicad's `TOO_SOFT` at 1, so every held solve is too soft to read (R3: R2 forced its
+    grey band here, `FREE_LEAK` at 1e30 or `REACH_CAP` at 1e-300, retired with it)."""
     from aicad.structure import frame
 
-    root = Path(shutil.copytree(ROUTER, tmp_path / "router", ignore=IGNORE))  # its own: no cached verdict replayed
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("s") / "router", ignore=IGNORE))
     (root / "parts" / "tipfixes.py").write_text(FIXES)
-    monkeypatch.setattr(frame, "FREE_LEAK", 1e30)
-    c = _tip(build_file("parts/tipfixes.py:Undriven", root=root, only=["tip_ok"]))
+    mp = pytest.MonkeyPatch()
+    mp.setattr(frame, "TOO_SOFT", 1.0)
+    try:
+        return _tip(build_file("parts/tipfixes.py:Undriven", root=root, only=["tip_ok"]))
+    finally:
+        mp.undo()
+
+
+def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_terms(too_soft):
+    """fix-A3-rereview I2: a refusal in the tip's terms at the check's line, never a frame node. R3 restated (spec §6:
+    R2's "can't tell whether the tip's 30N along x drives a free motion" is retired with the grey band): the loop
+    too soft to read is refused `ill-conditioned`, naming the members the load bends on the true stiffness and the
+    fix."""
+    c = too_soft
     assert c.status == "fail" and c.code == "ill-conditioned", c.message
-    assert ": along x at as built: can't tell whether the tip's 30N along x drives a free motion (ill-conditioned): " \
-           "plate slides along its rails; " in c.message, c.message
-    assert "declare its drive (mech.BallScrewPair" in c.message and "frame node" not in c.message
-    assert "over aicad's 1e-06 for a drive" in c.message  # m5: what is squared to what, said
-    assert "; if that motion is meant to run free, load the tip square to it instead of along x" in c.message
+    assert "too soft to read (ill-conditioned): " in c.message and "the load bends " in c.message, c.message
+    assert "stiffen them (a stiffer section) or shorten them, or hold the part they carry" in c.message
+    assert "frame node" not in c.message and c.source and "tipfixes.py:" in c.source, c.source
 
 
-def test_a_capped_refusal_never_says_to_square_the_load(tmp_path, monkeypatch):
-    """A4's capped refusal (the load works under `DRIVEN` on the free motion but its reach of rounding is over
-    `REACH_CAP`): `tip_ok` says why in A4's words and never offers squaring a load that already does no work on it."""
-    from aicad.structure import frame
-
-    root = Path(shutil.copytree(ROUTER, tmp_path / "router", ignore=IGNORE))  # its own: no cached verdict replayed
-    (root / "parts" / "tipfixes.py").write_text(FIXES)
-    monkeypatch.setattr(frame, "REACH_CAP", 1e-300)
-    c = _tip(build_file("parts/tipfixes.py:Undriven", root=root, only=["tip_ok"]))
-    assert c.status == "fail" and c.code == "ill-conditioned", c.message
-    assert "can't tell whether the tip's 30N along " in c.message and "under aicad's 1e-06 for a drive" in c.message
-    assert "square it" not in c.message and "square to it" not in c.message and "frame node" not in c.message, \
-        c.message
+def test_a_capped_refusal_never_says_to_square_the_load(too_soft):
+    """A4's capped refusal never offered squaring a load that already did no work on its free motion. R3 restated
+    (spec §6: the capped refusal is retired): the too-soft refusal, about the loop's stiffness, never offers squaring
+    the load either."""
+    m = too_soft.message
+    assert "square it" not in m and "square to it" not in m and "can't tell whether" not in m, m
 
 
 def _rod_axis(built_at: float, name: str = "carriage"):

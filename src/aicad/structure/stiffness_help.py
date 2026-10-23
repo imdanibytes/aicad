@@ -224,15 +224,16 @@ def stiffness_text() -> str:
         "  bad-check-args: no target, or both; a tip that is not a tip port. bad-load: a loop that does not close (where",
         "  the graph stops), a slide with nothing driving it at the stiff end, a belt-driven slide, a loop part with no",
         "  stiffness data (the material to add).",
-        "  ill-conditioned: aicad can't tell a free motion from a soft one, so it refuses rather than guess; one code,",
-        f"  three cases: the frame's softest motions sit under its cut ({frame.FREE_CUT:g} of its stiffest) with no "
-        f"{frame.FREE_GAP:g}x gap to set the free ones apart; a load whose work on a free motion is over aicad's "
-        f"{frame.DRIVEN:g} of itself for a drive but within {frame.FREE_LEAK:g}x its own reach of rounding (\"can't "
-        f"tell whether the tip's 30N along x drives a free motion\"); a load under that {frame.DRIVEN:g} whose reach "
-        f"of rounding is over aicad's cap of {frame.REACH_CAP:g} (rounding could hide a drive). Each names the motion "
-        "and the members it bends: hold the motion (a drive, a joint, a support) if it is meant to be still, load the "
-        "tip square to it if it is meant to run free (not the capped case), or give the slenderest of those members "
-        "a stiffer section or a shorter span. Met inside a straddle's search for its deciding set it never aborts the "
+        "  ill-conditioned: aicad refuses rather than guess; one code, two forms. It can't tell a free motion from a",
+        "  soft one: on its kinematic reference (every member at one stiffness of its own free motions) the frame's "
+        f"softest motions sit under its cut ({frame.FREE_CUT:g} of its stiffest) with no {frame.FREE_GAP:g}x gap to set "
+        "the free ones apart, which only geometry makes (a modelling error to look for). Or it is too soft to read: "
+        f"the loop's stiffness off its free motions has an estimated condition over aicad's {frame.TOO_SOFT:g} (its "
+        "deflection would be rounding: a wire-thin member). Each names the members it bends (the too-soft form from the "
+        "loop's own response under the load): hold the motion (a drive, a joint, a support) if it is meant to be "
+        "still, or give the slenderest of those members a stiffer section or a shorter span. A load drives a free "
+        f"motion when its work on it is over aicad's {frame.DRIVEN:g} of itself (a mechanism), else it leaves it "
+        "where it is. Met inside a straddle's search for its deciding set a refusal never aborts the "
         "check: decides: says it can't tell, and to test the loop itself.",
         "",
         "The accuracy",

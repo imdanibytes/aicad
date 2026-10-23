@@ -1,0 +1,30 @@
+# aicad: working rules for Claude
+
+aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine).
+
+## Where things are
+- **Main spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. §10 is the milestone record.
+- **Roadmap:** `docs/superpowers/roadmap-backcast-cnc-router.md`. The north star is a desktop CNC router.
+  - Done: R1, W1, W2, R2.
+  - Next: F1, the fab pack (BOM, STEP/STL, hole tables, cut list, build order). It is the finish line.
+- **Milestone specs and plans:** `docs/superpowers/specs/`, `docs/superpowers/plans/`. Each closed spec ends with an `## Outcome` that lists its carry-overs.
+- **Probes and after-probes:** `docs/superpowers/practice/`. **Research:** `docs/superpowers/research/`.
+- **OpenCascade issues:** `docs/superpowers/occt-issues.md`.
+
+## How work runs
+- Drive milestones end to end: spec, plan, then subagent-driven tasks with a review per task. Then fix batches, each re-reviewed; a final review; an after-probe against a fresh baseline; then the close-out docs and the merge.
+- Ask the user only on direction forks, outward or destructive actions, or big spends. Technical decisions are delegated.
+- Favour CAD capability over eval or process work. Cap polish loops: stop re-reviewing when the reviews turn up only edge cases.
+
+## Rules
+- **Branches:** work on a milestone branch. Merge to `master` with `--no-ff` only after a green full suite, then push `master` to `origin` (GitHub, private).
+  - On the user's Mac, also push to `gitea` (a Tailscale-only NAS backup). A cloud session can't reach gitea.
+- **CPU:** run one full suite at a time; it takes about 77 min. Kill only processes you started.
+- **Never leave code failing.** Fix a regression the milestone caused; don't loosen a test to pass it.
+- **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. The next free ID is 064.
+- **Research and probe agents** use plain HTTP fetches, not browser tools.
+- **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
+- **Build time:** the router's cold build is about 78s, and a milestone may add at most what its plan budgets. Speed work in general is deferred.
+- **No physics sim or MuJoCo export** unless the user asks.
+- **Never type the user's credentials.**

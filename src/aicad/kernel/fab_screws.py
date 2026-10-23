@@ -282,8 +282,6 @@ def clip_screws(root) -> list[ScrewRow]:
     from aicad import catalog
     from aicad.kernel.clips import mount_hole, plan_of_mount
     from aicad.parts.clip_rules import bought
-    from aicad.parts.clips import MountCut
-
     out = []
     for clip, node in _clips(root):
         plan = plan_of_mount(node, clip)
@@ -291,8 +289,7 @@ def clip_screws(root) -> list[ScrewRow]:
             continue
         items = bought(clip.spec, plan)
         others = tuple((kind, item, n) for kind, item, n, _ in items if kind != "screw")
-        cut = next((f for f in node.part._features if isinstance(f, MountCut) and f.tools[0] is clip), None)
-        hole = cut.hole if cut is not None and cut.hole is not None else mount_hole(node, clip)
+        hole = mount_hole(node, clip)
         for kind, item, n, why in items:
             if kind != "screw":
                 continue

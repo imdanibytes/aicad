@@ -272,7 +272,8 @@ def mount_hole(built, clip):
     """`clip`'s screw hole in its host as placed in `built` (`parts.clips.MountHole`), from its mount's plan (`plan_of_
     mount`) and its seat (`seat_of`): the mouth at the seat's origin, along −n into the host, both in the host's own
     frame, the hole the plan's first cylinder; None where the plan drives no screw into a hole it cuts (an adhesive or
-    T-slot mount, a T-nut, a push mount)."""
+    T-slot mount, a T-nut, a push mount). The pack's one reader of a clip's hole (the BOM's clip screws, the hole
+    tables): it is per build, never written into the recorded `MountCut`."""
     from aicad import catalog
     from aicad.parts.clips import MountHole
 

@@ -164,11 +164,10 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
             relative.append(rel)
             tool_keys.append(own)
         elif is_clip(tool):  # W2: its mount (`kernel.clips.mount_solid`), keyed by what sizes it
-            from aicad.kernel.clips import mount_hole, mount_key, mount_solid
+            from aicad.kernel.clips import mount_key, mount_solid
 
             node = built.children[tool.name]
             solid = mount_solid(built, tool)
-            cut.__dict__["_hole"] = mount_hole(built, tool)  # F1: its screw hole, for the pack (`MountCut.hole`)
             if solid is None:  # no feature (an adhesive base, a T-slot clip): nothing to cut
                 continue
             rel = _relative(inverse, node.placement)

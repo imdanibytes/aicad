@@ -339,7 +339,9 @@ class MountHole:
     """A screwed clip's hole in its host (F1, spec §1.3, §3): its mouth `point` on the host's face and its unit `axis`
     into the host, both in the host's own frame (the seat `MountCut` cuts its tap from); `screw` the catalogue `Bolt`
     it takes, `drill` its hole's diameter and `depth` how deep it is drilled (mm: a tap's d - P drill, an insert's
-    hole, a sheet's clearance), `host` the host's path."""
+    hole, a sheet's clearance), `host` the host's path. Read from a build (`kernel.clips.mount_hole(built, clip)`,
+    from that build's memoised seat and plan), never stored on the recorded `MountCut`: the model stays as
+    recorded, and the check cache keys a feature's state by value."""
 
     point: tuple
     axis: tuple
@@ -354,13 +356,6 @@ class MountCut(Cut):
     `parts.clip_rules.mount_plan` for the host's process and its wall at the clip, not the clip's body
     (`kernel.boolean.apply_cut`). Registered by `Clip` as `<clip>_mount`; its faces are `<host>`'s
     `<mount>.cut_by[<clip>]`."""
-
-    @property
-    def hole(self) -> MountHole | None:
-        """The screw hole the mount cut (F1: what the hole tables and the BOM's clip screws read), recorded from the
-        mount's plan where the kernel cut it (`kernel.clips.mount_hole`); None for a mount with no screw hole (an
-        adhesive or T-slot mount, a T-nut's, a push mount's) or one not cut yet."""
-        return self.__dict__.get("_hole")
 
     def code(self, counts: dict | None = None) -> str:
         clip_ = self.tools[0]

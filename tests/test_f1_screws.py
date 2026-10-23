@@ -183,13 +183,28 @@ class Clipped(Assembly):
 
 
 def test_a_clip_mount_records_its_tap_as_a_hole():
-    from aicad.parts.clips import MountCut, MountHole
+    from aicad.kernel.clips import mount_hole
+    from aicad.parts.clips import MountHole
 
     result = build(Clipped(), checks=False)
-    [cut] = [f for f in result.built.part._features if isinstance(f, MountCut)]  # the clip's assembly registers it
-    h = cut.hole
+    h = mount_hole(result.built, result.built.part.a)  # read from the build, never written into the model
     assert isinstance(h, MountHole) and h.screw.name == "M3" and h.host == "clipped.base", h
     assert h.point[:2] == pytest.approx((10.0, 10.0)) and h.axis == pytest.approx((0, 0, -1)) and h.drill == 2.5, h
+
+
+def test_a_build_leaves_the_recorded_mount_cut_as_it_was():
+    """The model layer is frozen once recorded: the kernel's cut writes nothing into the `MountCut` (whose state the
+    check cache keys by value, `check_cache._feature`), so a built model's features are a recorded one's."""
+    from aicad.parts.clips import MountCut
+
+    def cut_of(model):
+        [cut] = [f for f in model._features if isinstance(f, MountCut)]
+        return dict(vars(cut))
+
+    built, recorded = Clipped(), Clipped()
+    build(built, checks=False)
+    recorded.children  # recorded, not built
+    assert cut_of(built).keys() == cut_of(recorded).keys(), set(cut_of(built)) ^ set(cut_of(recorded))
 
 
 def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():

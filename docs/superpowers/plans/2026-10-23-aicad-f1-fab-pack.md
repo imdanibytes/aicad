@@ -155,7 +155,7 @@ Where the spec is silent, or conflicts with the code or with what was measured, 
    - nothing fits: `(None, True)`, a GAP (`fab-screw-length`, warning, allowable).
 5. **A declared length wins.** A screw covered by a `screw_fits` (its `through` is the declaration's `through`, its `into` in `_group(decl.into)`) takes the declared length, `source: screw_fits`. Where it differs from the derived one, the row says "declared 16, derived 12" and the export gives a `fab-screw-length` info.
 6. **Clip screws stay out of the graph.** Making them graph screws (spec §1.3's last paragraph, §5's "a clip's screws are graph screws like any") would change `kernel.connections.Graph`, which `holds` and `tip_ok` read. That is R3's territory, and it would change the router's check results. Instead:
-   - `MountCut` records its tap as `MountCut.hole`, a `MountHole(point, axis, screw, drill, depth, host)`;
+   - a clip's tap is read from the build as `kernel.clips.mount_hole(built, clip)`, a `MountHole(point, axis, screw, drill, depth, host)` (Task 2's review: never written into the recorded `MountCut`, whose state the check cache keys by value);
    - `fab_screws` counts the clip's screws from `clip_rules.bought(spec, plan)`, as `cable_export._clips` does;
    - the hole tables list them;
    - `reach` and `build_order` do not see them, so a clip's screws are reached by hand (a `GAPS` line, and a carry-over).
@@ -337,7 +337,7 @@ Project rules (as R2's):
 |---|---|---|
 | `OCCT_ERRORS`, `occt_error_classes()` | `aicad.kernel.occt_errors` | 1, 5 |
 | `derived_length(screw, grip, target, least, cap) -> (float \| None, bool)` | `aicad.hole.checks` | 2 |
-| `ClipSpec.base`; `MountHole(point, axis, screw, drill, depth, host)`; `MountCut.hole` | `aicad.parts.clip_data`, `aicad.parts.clips` | 2 |
+| `ClipSpec.base`; `MountHole(point, axis, screw, drill, depth, host)`; `mount_hole(built, clip)` | `aicad.parts.clip_data`, `aicad.parts.clips`, `aicad.kernel.clips` | 2 |
 | `Supplied(designation, qty, why, source)`; `_BoughtIn.supplied()`; `Part.supplied_with` | `aicad.parts.data`, `aicad.core.part` | 2 |
 | `Fastener(screw, length, head, qty, joints, source, note, comes_with)`, `ScrewRow`, `screw_rows(root, profile) -> (rows, gaps)`, `clip_screws(root)`, `RULE_C` | `aicad.kernel.fab_screws` | 2 |
 | codes `fab-screw-length` (1), `unlisted-hole` (5), `fab-rail-end` (6), `no-build-order`, `build-order-broken` (8); `PACK_CODES` | `aicad.diagnostics` | 2, 6, 7, 9 |
@@ -649,7 +649,7 @@ This task writes no file. Task 4 puts the rows in the BOM. The reader is `kernel
     - else `(None, True)`;
     - and `None` for an inch screw.
   - **`ClipSpec.base: Length | None = None`.**
-  - **`MountHole`**, a frozen dataclass of `point` and `axis` (in the host's frame), `screw` (a catalogue `Bolt`), `drill` (mm), `depth` (mm) and `host` (path). `MountCut.hole` gives it, or None for an adhesive or T-nut mount.
+  - **`MountHole`**, a frozen dataclass of `point` and `axis` (in the host's frame), `screw` (a catalogue `Bolt`), `drill` (mm), `depth` (mm) and `host` (path). `kernel.clips.mount_hole(built, clip)` gives it from a build, or None for an adhesive or T-nut mount (Task 2's review: not a `MountCut.hole` written by the cut).
   - **`Supplied`**, a frozen dataclass of `designation`, `qty`, `why` and `source`. `_BoughtIn.supplied() -> tuple[Supplied, ...]` gives `()` by default.
   - **`kernel.fab_screws`:**
     - `ScrewRow(screw, length, head, path_a, path_b, count, grip, engaged, source, note)`, one per joint and size;
@@ -971,7 +971,7 @@ def derived_length(screw, grip: float, target: float, least: float, cap: float |
 
 `ClipSpec.base` (`clip_data.py`) is a field with default `None`, plus `with_base(t)`. `clip_rules.bought`, where `spec.base` is set and `plan.thread` has a most: `derived_length(screw, base, lo, lo_least, hi)`. The words are "{n}mm under its head by rule C: the {base}mm base ({source}) + {lo}mm into {words}". Without a base, the text is as today.
 
-`MountCut` (`clips.py`) gains `hole`, a property that reads the mount's plan. Its `point` and `axis` are in the host's frame, the same frame and figures `MountCut` uses to cut its tap, so the study's 8 rows read back exactly.
+`kernel.clips.mount_hole(built, clip)` reads the mount's plan and seat from the build (Task 2's review: the cut writes nothing into the recorded `MountCut`). Its `point` and `axis` are in the host's frame, the same frame and figures `MountCut` uses to cut its tap, so the study's 8 rows read back exactly.
 
 `_BoughtIn.supplied()` returns `()`. `CouplerSpec.supplied()` returns `(Supplied(f"ISO 4762 {self.set_screw.name}x{len}", 2, "the clamp screws, supplied with the coupler", self.sources()[0]),)` when `self.clamped`, the length from the spec where published, else `"length as supplied"`. `FootSpec.supplied()` returns its stud.
 
@@ -2008,7 +2008,7 @@ Create `tests/test_fuzz_f1_holes.py`: over plates with 1 to 6 hole patterns at r
 - [ ] **Step 2: Run them and see them fail.** `uv run pytest tests/test_f1_holes.py tests/test_fuzz_f1_holes.py -q -p no:randomly`. Expected: `ModuleNotFoundError: No module named 'aicad.kernel.fab_holes'`.
 
 - [ ] **Step 3: Implement.**
-  - `hole_rows` walks `node.part`'s `Holes` features in declaration order and then its clip `MountHole`s (`MountCut` features, by host).
+  - `hole_rows` walks `node.part`'s `Holes` features in declaration order and then its clip `MountHole`s (`kernel.clips.mount_hole(assembly_built, clip)` for each clip whose host is the part, from the clip's assembly's `Built`).
     - For each feature, `hole_axes(node, holes)` gives its axes, and `HoleSpec.resolve(process, profile)` its sizes. A plain feature reads its own Ø and depth.
     - The mouth and the into direction come through `_world` in the part's own frame. The mouth is mapped by `frame.apply`, and the face is named by the into direction's opposite, mapped by the rotation.
     - The setup is the first axis in `setup_cover` that reaches the mouth's face.

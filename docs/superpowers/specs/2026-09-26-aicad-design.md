@@ -486,6 +486,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `assembly-feature` (error): an `Assembly` recorded a body feature (§3.1); the message says to put it in a `Part`
 - `frozen-feature` (error): a feature changed (`.on()`, `.through()`, an attribute) after its part was recorded
 - `frozen-part` (error): a param or public attribute set on a recorded part from outside its own `build()` (§5.3)
+- `gap-no-fill` (error) *(F1)*: a fab-pack writer gave a `Gap` with an empty `fill` (`aicad.fab.gaps`); every gap must name what would fill it. An internal guard: a user sees it only from their own code calling `gaps_md`.
 - `missing-build` (error): a `Part` subclass that does not define `build()`
 - `needs-body` (error): a feature, or a check, needs a body that the part does not have, e.g. `fits(x, inside=self)` in an `Assembly`
 - `unsupported-feature` (error): a feature type the kernel does not know how to evaluate

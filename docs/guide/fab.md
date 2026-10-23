@@ -35,7 +35,7 @@ Counting is from the graph, so a screw no check covers is still counted. Holes a
 
 All three go in `checks()`; none counts as a check.
 
-```python
+```python fragment
 class Router(Assembly):
     def checks(self):
         yield buy("Mean Well LRS-350-24", 1, why="the 24V supply")

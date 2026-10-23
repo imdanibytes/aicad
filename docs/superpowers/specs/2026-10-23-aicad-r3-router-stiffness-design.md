@@ -310,7 +310,7 @@ R3 was built in a cloud thread alongside F1, from master `07c99c7`, on branch `c
   - `test_m2c_examples`'s exactly-these check: `examples/htmcnc` was unregistered. PR #7 registers it, with its `.gitignore`.
   - `docs/guide/fab.md`'s doc block: F1's, fixed by PR #6.
   - `test_worker_actions`' unwritable out dir: the container runs as root, so a read-only directory is writable. It fails on `bca81a5` too.
-- The R3 fuzz files under `--hypothesis-profile=fuzz`: FUZZ-RESULT.
+- The R3 fuzz files under `--hypothesis-profile=fuzz` (11 files, 17 min): 33 passed, 1 failed. The long run found a dial whose resolution is the whole reading refused without naming a field to change; the message now ends "(resolution= at most moved=/2)" (PR #7), and the help property and `test_r3_measured.py` pass under the fuzz profile.
 
 The router's cold `aicad test`, on a fresh copy, back to back, OMP at one thread:
 

@@ -130,7 +130,8 @@ def _measured(measured, loads: tuple, source) -> tuple:
         if res.value > moved.value / 2:
             raise _bad(f"tip_ok measured= along {dial.along}: a dial of {res} resolution can't read {moved} to "
                        f"calibrate the joints (its resolution is over half its reading): a finer dial (0.001*mm), or a "
-                       f"larger force so the tip moves at least twice the resolution", source)
+                       f"larger force so the tip moves at least twice the resolution (resolution= at most moved=/2)",
+                       source)
         out.append(Dial(along=dial.along, moved=moved, force=force, resolution=res, at=_dial_pose(dial.at, source)))
     return tuple(out)
 

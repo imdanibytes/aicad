@@ -22,7 +22,7 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **CPU:** run one full suite at a time; it takes about 77 min. Kill only processes you started.
 - **Never leave code failing.** Fix a regression the milestone caused; don't loosen a test to pass it.
 - **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
-- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069 and R3 held 070–079, so the next free ID is 080.
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069; R3 used none of its 070–079 block, so the next free ID is 070.
 - **Research and probe agents** use plain HTTP fetches, not browser tools.
 - **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
 - **Build time:** the router's cold build is about 78s, and a milestone may add at most what its plan budgets. Speed work in general is deferred.

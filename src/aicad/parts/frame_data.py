@@ -427,6 +427,54 @@ def bracket(name: str = "HBLFSN5") -> BracketSpec:
     return BRACKETS[key]
 
 
+# --- R3 (HTMCNC, Task 9): the hobby "2028" bracket -------------------------------------------------------------------
+# HTMCNC's "Corner Bracket 28x20x28mm": legs 28, 20 wide, one hole a leg. Its listings publish no thickness, hole or
+# rating: those are labelled assumptions. Its leg is longer than its profile is wide, so its hole is not at half the
+# leg (BracketSpec.hole_at's rule, which BRACKETS holds to): it is a spec of its own, `Bracket(spec=BRACKET_2028)`,
+# kept out of BRACKETS.
+LISTINGS_2028 = Source("28 x 28 x 20mm die-cast corner brackets for 20-series profiles (vendor listings)",
+                       "'Dimensions (mm): 28x28x20', die-cast aluminium, for 20 x 20 profiles; two holes, 'one in "
+                       "each corner' (one a leg); 'Slightly taller than the standard 2020 Corner Bracket'", "typical",
+                       url="https://oe2.open-electronics.org/?p=43851",
+                       note="also https://handsontec.com/index.php/product/30x20mm-right-angle-bracket/ (the holes) and "
+                            "https://www.makerstore.com.au/?p=128197 (the 2028 name); HTMCNC's BOM: 'Corner Bracket "
+                            "28x20x28mm (with suitable T-slot nuts and M5 Bolts)'")
+BRACKET_2028_TYPICAL = Source("a 2028 bracket's leg and hole", "4mm thick (BRACKET_TYPICAL's 5 series); Ø5.5, ISO "
+                              "273's medium clearance for the M5 its BOM names, 10mm from the corner's outside face "
+                              "(a 20-series slot's centre)", "typical",
+                              note="assumed: no listing gives the leg's thickness or the hole's place; one reads its "
+                                   "hole as an oval about 6 x 8mm (https://superbtech.in/product/black-corner-bracket-"
+                                   "2028/), drawn round at its M5's medium clearance over its profile's slot centre, "
+                                   "where its screw sits")
+BRACKET_2028_RATING = Source(MISUMI_BRACKETS.title, "HBLFSN5's 1176N (die-cast, 5 series, one M5 a leg), by analogy",
+                             "typical", url=MISUMI_BRACKETS.url,
+                             note="assumed: the 2028's listings publish no load; a die-cast 20-series bracket with "
+                                  "one M5 a leg is rated as Misumi's own")
+
+
+@dataclass(frozen=True, repr=False)
+class LongLegBracketSpec(BracketSpec):
+    """A corner bracket whose legs are longer than its profile is wide (a hobby 2028 on a 20-series profile): its
+    holes at `hole_from` from the corner's outside face, its profile's slot centre, not at half its leg."""
+
+    hole_from: Quantity | None = None
+
+    @property
+    def part(self) -> str:
+        return f"Bracket(spec=frame_data.{self.name})"
+
+    @property
+    def hole_at(self) -> Quantity:
+        return self.hole_from
+
+
+BRACKET_2028 = LongLegBracketSpec("BRACKET_2028", sourced(6 * mm, LISTINGS_2028), M5, sourced(28 * mm, LISTINGS_2028),
+                                  sourced(20 * mm, LISTINGS_2028), sourced(4 * mm, BRACKET_2028_TYPICAL),
+                                  sourced(5.5 * mm, BRACKET_2028_TYPICAL), 1,
+                                  sourced(Quantity(1176, "force"), BRACKET_2028_RATING),
+                                  hole_from=sourced(10 * mm, BRACKET_2028_TYPICAL))
+
+
 # --- drag chains ------------------------------------------------------------------------------------------------------
 
 IGUS_08 = Source("igus E2 micro series 08", "inner height 15, outer 19.3, pitch 20; inner widths 10 to 50 (outer "
@@ -512,3 +560,4 @@ __all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15",
            "ExtrusionSpec", "IGUS_08_CHAINS", "OUTLINES", "Outline", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040",
            "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6",
            *BRACKETS, *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]
+__all__ += ["BRACKET_2028", "LongLegBracketSpec"]  # R3 Task 9: a spec of its own, outside BRACKETS

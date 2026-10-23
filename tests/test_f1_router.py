@@ -170,6 +170,7 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
     assert per_instance == 425
     assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 410  # 16 tables
+    assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 
 def _box(step: Path) -> tuple[float, float, float]:

@@ -178,3 +178,11 @@ def _step_box(path):
     lo, hi = box.CornerMin(), box.CornerMax()  # OCP 8.0.1: Bnd_Box.Get() is unbound (the study's pitfall 4)
     return (lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z())
 
+
+
+def test_a_pattern_index_is_no_bracket_in_a_file_name():
+    """The after-probe's stuck point 6: `P16-brackets_l[0].step` trips shops' tools and shell globs."""
+    from aicad.kernel.shop_frame import file_label
+    assert file_label("brackets_l[0]") == "brackets_l_0"
+    assert file_label("x.carriages[3].plate") == "x.carriages_3.plate"
+    assert file_label("x.z.cap_a") == "x.z.cap_a"

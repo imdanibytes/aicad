@@ -16,6 +16,7 @@ from aicad.core.units import Quantity
 from aicad.fab.bom import Row, ids
 from aicad.fab.gaps import Gap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
+from aicad.kernel.shop_frame import file_label
 
 NO_SOURCE = "your own (no source given)"
 NO_SPEC = "no spec: the part's own model"
@@ -357,7 +358,7 @@ def bom_build(result, profile) -> Bom:
     for i, r in enumerate(done):
         if r.kind == "made":
             label, ext = exts[i]
-            r = replace(r, file=f"parts/{r.id}-{label}.{ext}")
+            r = replace(r, file=f"parts/{r.id}-{file_label(label)}.{ext}")
         elif r.kind in ("bought", "stock") and r.source != "declared":
             keys = hosts.get((r.kind, r.designation))
             if keys:

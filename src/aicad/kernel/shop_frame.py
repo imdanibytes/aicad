@@ -1,5 +1,6 @@
 """F1 spec §2.1: a made part's shop frame (its blank's thickness on Z, the long side on X, its first setup's face
 up, its least corner at the origin), and one file per made part written in it. Kernel."""
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -122,6 +123,12 @@ def _short(root, path: str) -> str:
     return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
+def file_label(short: str) -> str:
+    """A short path as a file name: a pattern index `[0]` becomes `_0`, since shops' tools and shell globs trip on
+    square brackets (`brackets_l[0]` -> `brackets_l_0`)."""
+    return re.sub(r"\[(\d+)\]", r"_\1", short)
+
+
 def write_parts(root, ids, out: Path, profile) -> list:
     """Each machined part's (`process.machined`: cnc, or a non-printed part's own `shop = "self"`) local body turned
     by its frame to `<id>-<short path>.step` (`_step` under
@@ -138,14 +145,15 @@ def write_parts(root, ids, out: Path, profile) -> list:
             continue
         seen.add(path)
         ident, short = ids[path], _short(root, path)
+        stem = f"{ident}-{file_label(short)}"
         process = process_of(node.part, profile).value
         if machined(node.part, profile):
             frame = shop_frame(node, profile)
             moved = BRepBuilderAPI_Transform(node.local_body.shape, frame.trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"
             data = _step([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=moved))],
-                         f"{ident}-{short}")
-            file = out / f"{ident}-{short}.step"
+                         stem)
+            file = out / f"{stem}.step"
             _write(file, data)
             written.append((ident, path, file))
         elif process == "fdm":
@@ -153,7 +161,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
             bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
             for ext, writer in (("stl", _stl), ("3mf", _3mf)):
                 data, _ = writer(bodies, profile)
-                file = out / f"{ident}-{short}.{ext}"
+                file = out / f"{stem}.{ext}"
                 _write(file, data)
                 written.append((ident, path, file))
     return written

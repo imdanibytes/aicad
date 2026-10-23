@@ -1,0 +1,376 @@
+"""The fab pack's hole tables (F1 spec §3, the feasibility study §3, its `holes.py` ported): every hole of a machined
+part at its mouth in the shop frame, read from the part's `Holes` features and its clips' mount holes, never from the
+B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount lists is `unlisted-hole`.
+
+- `hole_rows`: one part's rows (letters by feature in declaration order, numbers by face, x, y) and its findings.
+- `pack_hole_rows`: every machined part below a root.
+- `brep_holes`: the B-rep's holes, concave cylinder and cone faces of at least half a turn grouped coaxially and
+  contiguously (a counterbore, a bore and a cone are one hole).
+- `screw_hole_ids`: the hole instances each screw uses, with the BOM id of its fastener row (the `for` column)."""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepTools import BRepTools
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
+from OCP.TopAbs import TopAbs_IN
+from OCP.gp import gp_Pnt
+
+from aicad.diagnostics import WARNING, Diagnostic
+from aicad.fab.tables import HoleRow
+from aicad.kernel.faces import faces_of
+
+TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
+FACE_ORDER = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")  # the order holes on different faces are numbered in
+KINDS = {"nut_trap": "nut trap", "belt_clamp": "belt clamp"}
+
+
+@dataclass(frozen=True)
+class BrepHole:
+    """One hole in a body's B-rep: `origin` and unit `dir` of its axis, `lo` and `hi` its extent along `dir` from
+    `origin` (mm), `radii` its distinct radii (bore, seat, cone), `faces` how many faces it has."""
+
+    origin: tuple
+    dir: tuple
+    lo: float
+    hi: float
+    radii: tuple
+    faces: int
+
+    @property
+    def length(self) -> float:
+        return self.hi - self.lo
+
+    def at(self, t: float) -> tuple:
+        return tuple(o + t * d for o, d in zip(self.origin, self.dir))
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _off_axis(p, origin, d) -> tuple[float, float]:
+    """`(how far p is off the axis through origin along d, p's coordinate along d)`."""
+    w = tuple(x - y for x, y in zip(p, origin))
+    t = _dot(w, d)
+    return math.sqrt(max(0.0, _dot(w, w) - t * t)), t
+
+
+def brep_holes(shape) -> list[BrepHole]:
+    """The holes in `shape`'s B-rep: its concave cylinder and cone faces that span at least half a turn (a fillet or
+    a boss is not a hole), grouped coaxially (parallel within 1e-6, axes within 0.01mm) and contiguously (touching
+    along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole."""
+    classifier = BRepClass3d_SolidClassifier(shape)
+    found = []
+    for f in faces_of(shape):
+        s = BRepAdaptor_Surface(f)
+        kind = s.GetType()
+        if kind not in (GeomAbs_Cylinder, GeomAbs_Cone):
+            continue
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
+        if u1 - u0 < math.pi - 1e-6:
+            continue
+        axis = s.Cylinder().Axis() if kind == GeomAbs_Cylinder else s.Cone().Axis()
+        o, d = axis.Location(), axis.Direction()
+        origin, direction = (o.X(), o.Y(), o.Z()), (d.X(), d.Y(), d.Z())
+        um, vm = (u0 + u1) / 2, (v0 + v1) / 2
+        p = s.Value(um, vm)
+        pt = (p.X(), p.Y(), p.Z())
+        dist, t = _off_axis(pt, origin, direction)
+        foot = tuple(oo + t * dd for oo, dd in zip(origin, direction))
+        radial = tuple((a - b) / dist for a, b in zip(pt, foot)) if dist > 1e-9 else (0, 0, 0)
+        probe = tuple(a - min(0.05, dist / 4) * b for a, b in zip(pt, radial))  # just toward the axis
+        classifier.Perform(gp_Pnt(*probe), 1e-7)
+        if classifier.State() == TopAbs_IN:
+            continue  # material on the axis side: a boss, a shaft
+        ends = []
+        for v in (v0, v1):
+            q = s.Value(um, v)
+            ends.append(_off_axis((q.X(), q.Y(), q.Z()), origin, direction)[1])
+        found.append({"origin": origin, "dir": direction, "r": dist, "lo": min(ends), "hi": max(ends)})
+    groups: list = []
+    for h in found:
+        for g in groups:
+            if abs(abs(_dot(g["dir"], h["dir"])) - 1) < 1e-6 and _off_axis(h["origin"], g["origin"], g["dir"])[0] < TOL:
+                lo, hi = _along(g, h)
+                if lo <= g["hi"] + TOL and hi >= g["lo"] - TOL:
+                    g["faces"].append(h)
+                    g["lo"], g["hi"] = min(g["lo"], lo), max(g["hi"], hi)
+                    break
+        else:
+            groups.append({"origin": h["origin"], "dir": h["dir"], "faces": [h], "lo": h["lo"], "hi": h["hi"]})
+    return [BrepHole(g["origin"], g["dir"], g["lo"], g["hi"], tuple(sorted({round(f["r"], 3) for f in g["faces"]})),
+                     len(g["faces"])) for g in groups]
+
+
+def _along(g, h) -> tuple[float, float]:
+    """`h`'s extent along `g`'s axis (from g's origin)."""
+    ts = [_off_axis(tuple(o + t * d for o, d in zip(h["origin"], h["dir"])), g["origin"], g["dir"])[1]
+          for t in (h["lo"], h["hi"])]
+    return min(ts), max(ts)
+
+
+# --- one part's rows --------------------------------------------------------------------------------------------
+
+
+def _letters(i: int) -> str:
+    """A, B, ... Z, AA, AB, ... for feature number `i` from 0."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def _g(x: float) -> str:
+    return f"{round(x, 3) + 0.0:g}"
+
+
+def _face_name(frame, n) -> str:
+    """The shop-frame name ("+Z") of the face whose outward normal is `n` in the part's own axes."""
+    v = np.array(frame.rotation, float) @ np.asarray(n, float)
+    k = int(np.argmax(np.abs(v)))
+    return ("+" if v[k] > 0 else "-") + "XYZ"[k]
+
+
+def _setups(node, frame) -> tuple:
+    """`(body, cover)`: the part's `cnc_brep` body and its setup cover (indices into `cnc_brep.AXES`), the shop
+    frame's up axis first (`shop_frame.setup_cover_of` makes both once per node)."""
+    from aicad.kernel import cnc_brep as brep
+    from aicad.kernel.shop_frame import setup_cover_of
+
+    body, cover = setup_cover_of(node)
+    return body, tuple(sorted(cover, key=lambda k: (brep.AXIS_NAMES[k] != frame.up, k)))
+
+
+def _setup_of(node, frame, n, point) -> str:
+    """The setup that cuts a hole drilled from `n` at `point` (part axes): the cover's axis along `n`, else the first
+    cover axis reaching the hole's wall (a bore from the other side of a through hole)."""
+    from aicad.kernel import cnc_brep as brep
+
+    body, cover = _setups(node, frame)
+    n = np.asarray(n, float)
+    for i, k in enumerate(cover):
+        if float(np.array(brep.AXES[k]) @ n) > 0.999:
+            return f"setup {i + 1}"
+    walls = [f for f in body.faces if f.kind == "cyl" and f.concave and f.axis is not None
+             and abs(abs(float(f.axis @ n)) - 1) < 1e-6
+             and _off_axis(tuple(point), tuple(f.centre), tuple(f.axis))[0] < TOL]
+    for i, k in enumerate(cover):
+        if any(k in brep.reached(body, f) for f in walls):
+            return f"setup {i + 1}"
+    return ""
+
+
+def _depth(holes, spec) -> str:
+    """`thru`, or the drill depth; a tap's thread and drill depths apart."""
+    drill = holes.depth
+    thread = None
+    if spec is not None and spec.purpose == "tapped":
+        tl = getattr(spec, "thread_length", None)
+        thread = tl.value if tl is not None else drill
+    if thread is not None:
+        return f"thread {_g(thread)}, drill {'thru' if drill is None else _g(drill)}"
+    return "thru" if drill is None else _g(drill)
+
+
+def _spec_cells(holes, resolved, spec) -> tuple:
+    """`(kind, size, seat, fit)` of a `Holes` feature's hole as the part's process builds it."""
+    from aicad.hole.checks import size_name
+
+    wall = resolved.segments[-1]
+    d = _g(wall.d)
+    kind = spec.seat if spec.purpose == "clearance" and spec.seat in ("counterbore", "countersink") else \
+        KINDS.get(spec.purpose, spec.purpose)
+    if spec.purpose == "tapped":
+        size = f"{spec.thread}, tap drill Ø{d}"
+    elif spec.purpose == "clearance":
+        size = f"Ø{d}, {spec.fit} fit for {size_name(spec.item)}"
+    elif spec.purpose == "insert":
+        size = f"Ø{d} for {spec.item.name}"
+    elif spec.purpose == "pilot":
+        size = f"Ø{d} pilot for {size_name(spec.item) if hasattr(spec.item, 'd') else spec.item}"
+    else:
+        size = f"Ø{d}"
+    seat = []
+    for s in resolved.segments[:-1]:
+        if s.shape == "cone":
+            seat.append(f"Ø{_g(s.d)} x {_g(s.angle)}°")
+        elif s.shape == "hex":
+            seat.append(f"hex {_g(s.d)} across flats x {_g(s.length)} deep")
+        else:
+            seat.append(f"Ø{_g(s.d)} x {_g(s.length)} deep")
+    fit = resolved.fit_class or (spec.fit if spec.purpose == "bore" else None)
+    return kind, size, "; ".join(seat), (f"{fit} fit" if fit else "")
+
+
+def _rows_of(node, frame, profile, screw_ids, holes) -> list:
+    """The rows of one `Holes` feature (no letters yet), sorted by face, x, y."""
+    from aicad.kernel.hole_checks import hole_axes
+    from aicad.process import process_of
+
+    spec = holes.spec
+    if spec is not None:
+        resolved = spec.resolve(process_of(node.part, profile).value, profile)
+        kind, size, seat, fit = _spec_cells(holes, resolved, spec)
+    else:
+        kind, size, seat, fit = "plain", f"Ø{_g(2 * holes.r)}", "", ""
+    depth = _depth(holes, spec)
+    out = []
+    for a in hole_axes(node, holes):
+        n = tuple(-c + 0.0 for c in a.direction)
+        x, y, z = frame.apply(a.point)
+        name = holes.name if a.index is None else f"{holes.name}[{a.index}]"
+        feature = f"{name}[{a.number}]" if a.index is None else (
+            name if len(holes.at) == 1 else f"{name} #{a.number}")
+        screw = screw_ids.get((node.part.path, holes.path, a.index, a.number), "")
+        out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, n, a.point), x, y, z, kind, size,
+                           depth, seat, screw or fit))
+    return out
+
+
+def _mount_row(node, frame, assembly, clip, screw_ids):
+    """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
+    from aicad.hole.checks import size_name
+    from aicad.kernel.clips import mount_hole, plan_of_mount
+
+    mount = mount_hole(assembly, clip)
+    if mount is None:
+        return None
+    plan = plan_of_mount(assembly, clip)
+    n = tuple(-c + 0.0 for c in mount.axis)
+    x, y, z = frame.apply(mount.point)
+    d, depth, name = _g(mount.drill), _g(mount.depth), size_name(mount.screw)
+    insert = plan.extra.get("insert")
+    if insert is not None:
+        kind, size, deep = "insert", f"Ø{d} for {insert.name}", depth
+    elif plan.engagement is not None:
+        pitch = mount.screw.pitch.value if getattr(mount.screw, "pitch", None) is not None else None
+        thread = f"{name}x{_g(pitch)}" if pitch is not None else name
+        kind, size, deep = "tapped", f"{thread}, tap drill Ø{d}", f"thread {depth}, drill {depth}"
+    else:
+        kind, size, deep = "clearance", f"Ø{d} for {name}", depth
+    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, n, mount.point), x, y, z,
+                   kind, size, deep, "", screw_ids.get((node.part.path, clip.path), "")), mount
+
+
+def _numbered(rows_by_feature) -> list:
+    """Letters per feature in order, numbers by (face, x, y) within it."""
+    out = []
+    for i, rows in enumerate(rows_by_feature):
+        letter = _letters(i)
+        ordered = sorted(rows, key=lambda r: (FACE_ORDER.index(r.face), round(r.x, 3), round(r.y, 3), round(r.z, 3)))
+        out += [HoleRow(f"{letter}{k + 1}", *_rest(r)) for k, r in enumerate(ordered)]
+    return out
+
+
+def _rest(r) -> tuple:
+    return (r.feature, r.face, r.setup, r.x, r.y, r.z, r.kind, r.size, r.depth, r.seat, r.for_)
+
+
+def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:
+    """`(rows, findings)` for one machined part `node` (a `Built`) in its shop `frame`: a row for each hole of each of
+    its `Holes` features in declaration order, then of the mounts of the clips screwed to it (`assembly`, the
+    `Built` that holds the part and its clips; `kernel.clips.mount_hole`); the positions are the mouths in the shop
+    frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
+    feature or mount lists is an `unlisted-hole` warning, never a row."""
+    from aicad.core.features import Holes
+    from aicad.kernel.hole_checks import hole_axes
+    from aicad.parts.clips import is_clip
+
+    groups, axes = [], []
+    for holes in node.part.features:
+        if isinstance(holes, Holes):
+            groups.append(_rows_of(node, frame, profile, screw_ids, holes))
+            axes += [(a.point, a.direction) for a in hole_axes(node, holes)]
+    if assembly is not None:
+        for child in assembly.children.values():
+            clip = child.part
+            if is_clip(clip) and clip.host.path == node.part.path:
+                got = _mount_row(node, frame, assembly, clip, screw_ids)
+                if got is not None:
+                    groups.append([got[0]])
+                    axes.append((got[1].point, got[1].axis))
+    return _numbered(groups), _unlisted(node, frame, axes)
+
+
+def _unlisted(node, frame, axes) -> list[Diagnostic]:
+    shape = node.local_body.shape
+    classifier = BRepClass3d_SolidClassifier(shape)
+    out = []
+    for g in brep_holes(shape):
+        def listed(p, d):
+            off, t = _off_axis(p, g.origin, g.dir)
+            return abs(abs(_dot(d, g.dir)) - 1) < 1e-6 and off < TOL and g.lo - TOL <= t <= g.hi + TOL
+
+        if any(listed(p, d) for p, d in axes):
+            continue
+        ends = [(g.at(g.hi), g.dir), (g.at(g.lo), tuple(-c for c in g.dir))]  # an end and its way out of the hole
+        open_ = []
+        for p, out_ in ends:
+            beyond = tuple(c + 0.05 * o for c, o in zip(p, out_))
+            classifier.Perform(gp_Pnt(*beyond), 1e-7)
+            if classifier.State() != TopAbs_IN:
+                open_.append((p, out_))
+        p, way = min(open_ or ends[:1], key=lambda e: FACE_ORDER.index(_face_name(frame, e[1])))
+        x, y, z = frame.apply(p)
+        d = _g(2 * min(g.radii))
+        face = _face_name(frame, way)
+        message = (f"{node.part.path}: a Ø{d} x {_g(g.length)} hole at ({_g(x)}, {_g(y)}, {_g(z)}) in the shop frame, "
+                   f"from {face}, is in no Holes feature: make it one (Holes({d}*mm).through(...)) so the shop's "
+                   f"table lists it, or allow('unlisted-hole', reason=...) to leave it out")
+        out.append(Diagnostic(WARNING, "unlisted-hole", node.part.path, message, source=node.part._source,
+                              location=tuple(node.to_world(p))))
+    return out
+
+
+# --- the whole pack ---------------------------------------------------------------------------------------------
+
+
+def pack_hole_rows(root, profile, screw_ids, frames=None) -> tuple[dict, list[Diagnostic]]:
+    """`({part path: rows}, findings)` for every machined part below `root` (a `cnc` part, or one with `shop =
+    "self"`, as `shop_frame.write_parts` picks them), in tree order. `frames` maps a part path to its `ShopFrame`
+    (`shop_frame.shop_frame`; made here where absent)."""
+    from aicad.kernel.export import _with_bodies
+    from aicad.kernel.shop_frame import shop_frame
+    from aicad.process import process_of, shop_of
+
+    parents = {}
+
+    def walk(node):
+        for child in node.children.values():
+            parents[child.part.path] = node
+            walk(child)
+
+    walk(root)
+    tables, found = {}, []
+    for node in _with_bodies(root):
+        path = node.part.path
+        if path in tables or not (process_of(node.part, profile).value == "cnc"
+                                  or shop_of(node.part, profile).value == "self"):
+            continue
+        frame = (frames or {}).get(path) or shop_frame(node, profile)
+        tables[path], diags = hole_rows(node, frame, profile, screw_ids, assembly=parents.get(path))
+        found += diags
+    return tables, found
+
+
+def screw_hole_ids(rows, clips, ids) -> dict:
+    """Each hole instance a screw uses, mapped to that screw's BOM id: `rows` (`fab_screws.screw_rows`) and `clips`
+    (`clip_screws`), `ids` a fastener designation's id ("ISO 4762 M5x16" to "F3"). The key is `(part path, Holes
+    path, pattern index, number)` for a graph screw's holes, `(host path, clip path)` for a clip's mount."""
+    from aicad.kernel.fab_screws import designation_of
+
+    out = {}
+    for r in rows:
+        ident = ids.get(designation_of(r))
+        if ident is not None:
+            out.update({key: ident for key in r.holes})
+    for c in clips:
+        ident = ids.get(designation_of(c))
+        if ident is not None and c.hole is not None:
+            out[(c.hole.host, c.path_a)] = ident
+    return out

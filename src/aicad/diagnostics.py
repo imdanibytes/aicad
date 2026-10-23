@@ -86,9 +86,11 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "cnc-acute-edge", "rail-datum",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
              # an info where the derived length is short of its target or a declared one differs
-             "fab-screw-length")
+             "fab-screw-length",
+             # F1: a B-rep hole no `Holes` feature or clip mount lists (`kernel.fab_holes`), raised by the pack only
+             "unlisted-hole")
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
-# build, which cannot use it (declared whole here; Tasks 6 and 7 register `unlisted-hole` and `fab-rail-end`)
+# build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 registers `fab-rail-end`)
 PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end"})
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part

@@ -26,7 +26,9 @@ class ScrewRow:
     gap; or a clip's "length to suit"), `head` ("socket", "flat"), `path_a` the part its head bears on and `path_b` the
     one it is driven into, `count`, `grip` and `engaged` (mm, the first screw's), `source` ("derived", "screw_fits",
     "clip"), `note` (a short screw's, a declared length that differs, a clip's words), `goes_into` the nuts and inserts
-    it takes ((kind, designation, per screw), ...), `hole` a clip screw's `MountHole`."""
+    it takes ((kind, designation, per screw), ...), `hole` a clip screw's `MountHole`, `holes` the hole instances its
+    screws use, `(part path, Holes path, pattern index, number)` for each clearance hole and each hole it is driven
+    into (the hole tables' `for` column reads them: `kernel.fab_holes.screw_hole_ids`)."""
 
     screw: object
     length: float | None
@@ -40,6 +42,7 @@ class ScrewRow:
     note: str = ""
     goes_into: tuple = ()
     hole: object = field(default=None, compare=False)
+    holes: tuple = field(default=(), compare=False)
 
 
 @dataclass
@@ -87,6 +90,35 @@ def mouth_of(unit, s):
         if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
             return mouth
     return None
+
+
+def hole_keys(root, s) -> tuple:
+    """The hole instances screw `s` uses, as the hole tables key them: `(part path, Holes path, pattern index,
+    number)` for its clearance hole and the hole it is driven into, each the instance whose axis the screw lies on."""
+    from aicad.kernel.hole_checks import _group, _off_axis, _world, hole_axes
+    from aicad.kernel.units import _below
+
+    keys = []
+    for holes in (s.through, *_group(s.into)):
+        unit = _below(root, holes.owner)
+        if unit is None:
+            continue
+        for a in hole_axes(unit, holes):
+            mouth, into, _ = _world(unit, a)
+            if abs(_dot(into, s.axis)) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+                keys.append((holes.owner.path, holes.path, a.index, a.number))
+    return tuple(keys)
+
+
+def designation_of(r) -> str:
+    """The BOM designation of `r`'s fastener row (a `ScrewRow`): "ISO 4762 M5x16", or its gap's words."""
+    from aicad.hole.checks import size_name
+
+    size = size_name(r.screw)
+    standard = STANDARDS.get(r.head, r.head)
+    return (f"{standard} {size}x{r.length:g}" if r.length is not None else
+            f"{standard} {size}, length to suit" if r.source == "clip" else
+            f"{standard} {size}, no stock length (GAP)")
 
 
 def _target(b, s, profile) -> tuple:
@@ -251,12 +283,13 @@ def screw_rows(root, profile) -> tuple[list[ScrewRow], list[Gap]]:
         bolt = _screw_of(s)
         key = (a, b, bolt.name, length, bolt.head)
         row = rows.get(key)
+        keys = hole_keys(root, s)
         if row is None:
             rows[key] = ScrewRow(bolt, length, bolt.head, a, b, 1, got.grip, None if length is None or
-                                 got.grip is None else length - got.grip, source, note, got.goes_into)
+                                 got.grip is None else length - got.grip, source, note, got.goes_into, holes=keys)
         else:
             rows[key] = ScrewRow(row.screw, row.length, row.head, a, b, row.count + 1, row.grip, row.engaged,
-                                 row.source, row.note, row.goes_into)
+                                 row.source, row.note, row.goes_into, holes=(*row.holes, *keys))
         if length is None:
             where = f"{_short(root, a)}–{_short(root, b)}"
             gaps.setdefault((where, got.gap), Gap(
@@ -358,10 +391,7 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
         suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
         key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:
-            designation = (f"{standard} {size}x{r.length:g}" if r.length is not None else
-                           f"{standard} {size}, length to suit" if r.source == "clip" else
-                           f"{standard} {size}, no stock length (GAP)")
-            merged[key] = Fastener(designation, standard, size, r.length, r.head, 0,
+            merged[key] = Fastener(designation_of(r), standard, size, r.length, r.head, 0,
                                    note="GAP: " + r.note if r.length is None and r.note else "")
         merged[key].qty += r.count
         j = joints.setdefault(key, {})

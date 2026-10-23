@@ -199,3 +199,20 @@ Corrected again before the first result (2026-10-23, still no HTMCNC tip_ok run)
 - Not modelled, because they carry nothing in a tip push: the motors and couplers, and the base's corner brackets (the bench holds both Y beams).
 
 Found after the first result:
+
+- **2026-10-23, the first result. Y and the X split miss; nothing here is changed.** Y's centre is 2.08× the
+  author's 0.10mm and X's corner share is 0.94 against 0.43. X brackets its reading and Z's centre is within 2×
+  (1.93×). The review found no modelling error: the X plate's four blocks tie both beams, the beams are flat as §3
+  says, each corner reads the bracket row once, and a hand check of Z agrees with the model (0.28 to 0.35mm against
+  0.33).
+  - **The gantry beams lying flat (§3, §9's fourth) was the suspected cause, and the alternative argues against it.**
+    With the beams' section turned on edge (the parts left where they are), Y's centre goes from 208 to 421µm and
+    Z's from 329 to 462µm. The horizontal couple that resists the Z stack's overhang loses more than the vertical
+    sag gains.
+  - **The likelier cause is what the model leaves out: the steel HGR15 rails screwed along each gantry beam.** A rail
+    is read as its guide only, so it adds nothing to the beam. Credited as a full composite section (an upper bound),
+    Y's centre is 99µm and Z's 173µm. The X split stays at 0.98.
+  - **Also wide: the 2040's torsion band.** Its soft end is 0.1·I on the weaker I (1358mm⁴), 4.2× under the It that
+    item publishes for its look-alike 40×20. Torsion is 30% of Y's centre and 39% of Z's.
+  - **The X split points below the gantry,** at the router mount and the router itself (§9's second). The pin tip
+    models neither the router's own give nor a clamp's slip, and no alternative here moves the split under 0.84.

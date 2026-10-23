@@ -44,4 +44,5 @@ pythonpath = ["."]
 # `crash` tests deliberately segfault a worker subprocess (a known OCCT
 # crash). The worker exits quietly on a fatal signal (no macOS crash report
 # or dialog), so they run with the suite; `-m crash` selects just them.
-markers = ["crash: runs an input that crashes OpenCascade in a worker subprocess"]
+markers = ["crash: runs an input that crashes OpenCascade in a worker subprocess",
+           "slow: a long test (minutes: a full machine build and its variants); -m \"not slow\" leaves it out"]

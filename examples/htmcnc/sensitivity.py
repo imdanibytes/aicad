@@ -199,18 +199,20 @@ def main():
         try:
             for axis in "xyz":
                 node, decl, loop, _ = cases[axis]
-                saved[axis] = list(loop.frame.beams)
-                for u in ("beam_lo", "beam_top"):
-                    for b in loop.terms[u].beams:
-                        loop.frame.beams[b] = change(loop.frame.beams[b])
+                if id(loop.frame) not in saved:  # the three cases share one loop's geometry (`tip.build_loop`)
+                    saved[id(loop.frame)] = (loop, list(loop.frame.beams))
+                    for u in ("beam_lo", "beam_top"):
+                        for b in loop.terms[u].beams:
+                            loop.frame.beams[b] = change(loop.frame.beams[b])
                 loop.reduced.clear()
                 readings = solve_loop(node, loop, decl)
                 now[axis] = band(readings)[1]
                 if axis == "x":
                     share = corner_share((node, decl, loop, readings))
         finally:
-            for axis, beams in saved.items():
-                cases[axis][2].frame.beams[:] = beams
+            for loop, beams in saved.values():
+                loop.frame.beams[:] = beams
+            for axis in "xyz":
                 cases[axis][2].reduced.clear()
         cells = [f"{_um(now[a])} ({now[a] / base[a] - 1:+.0%})" for a in "xyz"]
         p(f"| {label} | {' | '.join(cells)} | {share0:.2f} → {share:.2f} |")

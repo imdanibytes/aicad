@@ -45,7 +45,11 @@ FIXES = {
     "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),
     "joint": ("state its torque, screw_fits(..., torque=): closed below decompression it is rigid",
               "a dial across the joint"),
-    "plate": ("a thicker plate, or supports along its edges", "a dial on the plate under a known load"),
+    # R3 (spec §1, plan Task 4): a plate superelement's band is how its patches grip, so its fixes are its own
+    # thickness, more screws (a group of three or more off one line grips it at its screws), or its patches nearer
+    # the load (the span between them is what bends); a part that falls back to R2's band takes the same
+    "plate": ("a thicker plate, held at more screws (three or more off one line grip it at their screws), or screwed "
+              "nearer the load", "a dial on the plate under a known load"),
     "torsion": ("twin beams, or a closed section", "a dial at the tool under a known side load"),
     "guide": ("a stiffer preload class, a second rail, or blocks farther apart", "a dial at the carriage"),
     "drive": ("fixed–fixed supports, or a stiffer coupler", "a dial at the plate along the screw"),

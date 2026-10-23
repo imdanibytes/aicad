@@ -96,10 +96,15 @@ def two_z(project):
     return _tip(build_file("variants/weak_router.py:TwoZRails", root=project, only=["tip_ok"]))
 
 
-def test_before_the_move_x_and_y_straddle_on_the_cutter(before):
-    """The hand budget's expectation (the feasibility study §4): the #201's band decides both."""
-    assert before.warns == "stiffness-straddles", before.message
-    assert before.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in before.message
+def test_before_the_move_x_fails_and_y_straddles_on_the_cutter(before):
+    """The hand budget's expectation (the feasibility study §4): the #201's band decides both. R3 Task 4 (the router's
+    plates superelements, their stiff ends where they are screwed, not R2's x0.284 plate band): X's stiff end reads
+    103µm, over the 0.1mm, so X fails on the cutter even at its stiff end; Y still straddles, the cutter deciding it.
+    (Was `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
+    assert not before.passed, before.message
+    assert "along x even the stiff end moves 103µm, over 100µm: the top term is x.z.cutter" in before.message, \
+        before.message
+    assert "fails even at the stiff end: along x at " in before.message and "straddles: along y at " in before.message
     assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
     y = before.message[before.message.index("along y at "):]
     assert "decides: x.z.cutter (" in y, y
@@ -196,6 +201,7 @@ def test_the_help_pages_report_is_the_routers(after):
     flat = " ".join(after.message.split())
     x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
     lines = [" ".join(line.split()) for line in after.message[:after.message.index("along y at ")].splitlines()]
+    assert "cross:" not in y  # R3 Task 4: under 10% on the router; `CROSS` is the weak router's (below)
     at = 0
     for run in (" ".join(r.split()) for r in SAMPLE):
         cut = run.endswith("…")
@@ -203,7 +209,6 @@ def test_the_help_pages_report_is_the_routers(after):
                       if (lines[i].startswith(run[:-1].rstrip()) if cut else lines[i] == run)), None)
         assert found is not None, run
         at = found + 1
-    assert CROSS in y, y
     soft = float(y.split(" N/µm (")[1].split("µm–")[1].split("µm")[0])
     assert soft == pytest.approx(WORKED["router_soft"], rel=0.05), soft
     assert y.startswith("along y at ") and "passes even at the soft end: along y at " in flat
@@ -211,8 +216,14 @@ def test_the_help_pages_report_is_the_routers(after):
 
 def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
     """R2 fix G2: `aicad help stiffness`'s worked example: Z on two rails still fails on the brackets, and the weak
-    router's first modes are at most 7 to 12Hz (it warns low-first-mode), as the page says."""
+    router's first modes are at most 7 to 12Hz (it warns low-first-mode), as the page says. R3 Task 4: its cross line
+    (`CROSS`) is the weak router's along Y (the router's are each under 10%)."""
     import re
+
+    from aicad.structure.stiffness_help import CROSS
+
+    flat = " ".join(weak.message.split())
+    assert CROSS in flat[flat.index("along y at "):flat.index("along z at ")], flat
 
     assert "the top term is the brackets x.br_r–x.mplate" in two_z.message, two_z.message
     modes = [float(v) for v in re.findall(r"first mode along [xyz] ≤ ([\d.]+)Hz", weak.message)]

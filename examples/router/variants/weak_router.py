@@ -9,14 +9,15 @@ one MGN12 rail. It has no cables, clips or chain mounts (the strong router's). I
 fasteners: its stages' screws are the router's (R2 fix F's lengths, each engaging 2·d; Z's bed's M5x16 allowed as the
 router's are), its blocks' and brackets' taps run through. Its own checks are its tip's and its left bracket's screw:
 `tip_ok`, the router's wood check (30N against 0.1mm, the Onsrud read at its cut's peak at the router's feed), fails
-even at its stiff end along every axis: X 135µm (its first mode at most 11.9Hz), Y 853µm (7.9Hz), Z 340µm
-(7.81Hz). The two single brackets come first along Y and Z (each a friction pivot about its leg's screw, a
+even at its stiff end along every axis: X 223µm (its first mode at most 12Hz), Y 881µm (7.91Hz), Z 360µm
+(7.82Hz). The two single brackets come first along Y and Z (each a friction pivot about its leg's screw, a
 placeholder: a second bracket, a joining plate, or a brace), then their T-nut joints and the beam's torsion (It
 the warping solve on Misumi's traced outline, banded to a typical 0.1·I: its closed joint cells untested) and X's
-single rail's roll; the feet's joints first along X. At the soft end, both pivots free, the beam rolls on them: Y's
+single rail's roll; the feet's joints first along X (R3: the base a plate superelement, its stiff end where it is
+screwed, no longer R2's x0.284 plate band). At the soft end, both pivots free, the beam rolls on them: Y's
 and Z's soft ends are a mechanism. The design moves replace rotations with axial paths: `TwoZRails` (Z back on two
-rails) lowers the band a little (X 121µm, Y 833µm); the strong router's closed U beam on two rails between plate
-uprights screwed face to face (`parts/router.py`) is the move that counts (Y 27 to 89µm, a pass). First built in the feasibility study (its 192 lines, 90 of them copies
+rails) lowers the band a little (X 209µm, Y 861µm); the strong router's closed U beam on two rails between plate
+uprights screwed face to face (`parts/router.py`) is the move that counts (Y 28.6 to 89.1µm, a pass). First built in the feasibility study (its 192 lines, 90 of them copies
 of `Stage` and `Router`, here the `OneRail` mixin and `WeakRouter.build`).
 
 The beam sits over the screw, so X's drive keeps lib/stage.py's geometry (the screw 17mm behind the rails' plane, the

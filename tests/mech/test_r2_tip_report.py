@@ -142,9 +142,14 @@ def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
 
 
 def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
-    """60–70µm of play against 25 (the feasibility study §4): said beside the straddle, which leads."""
+    """60–70µm of play against 25 (the feasibility study §4): said beside the verdict, which leads. (R3 Task 4: its
+    plates superelements, X with the #201 fails even at its stiff end, 29.3µm (0.14–0.51 N/µm against 0.6), the
+    plates' stiff ends no longer R2's rigid bounds; Y and Z straddle. Was: a pass with the straddle's warning,
+    X 15.6µm at its stiff end.)"""
     c = tips["aluminium"]
-    assert c.passed and c.warns == "stiffness-straddles", c.message
+    assert not c.passed and c.message.startswith("tip_ok along x even the stiff end moves 29.3µm, over 25µm: "), \
+        c.message
+    assert "\nstraddles: along y at " in c.message and "\nstraddles: along z at " in c.message, c.message
     assert "along x play alone, " in c.message and "is over the 25µm allowed" in c.message, c.message
 
 
@@ -187,9 +192,11 @@ def test_each_secondary_warning_names_its_code_and_the_allow_that_covers_it(tips
                 line
         if "over μ·n·F_p" in line:
             assert line.endswith("(also slips: allow('stiffness-straddles', ...) covers it with this check)"), line
+    # R3 Task 4: the aluminium check fails (X at its stiff end), which no allow covers: each play line names its own
+    # code. Was: "(also play-exceeds: allow('stiffness-straddles', ...) covers it with this check)" on a straddle.
     play = [line for line in aluminium.splitlines() if "play alone" in line]
-    assert play and all(line.endswith("(also play-exceeds: allow('stiffness-straddles', ...) covers it with this "
-                                      "check)") for line in play), play
+    assert not tips["aluminium"].passed
+    assert len(play) == 3 and all(line.endswith("or allow more (play-exceeds)") for line in play), play
 
 
 def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(tips):
@@ -228,10 +235,12 @@ def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(ti
 
 
 def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):
-    """At the aluminium point X's soft end stays over 25µm with any three terms at their stiff ends: the report says
-    so and names the test that would settle it, a dial at the tip."""
-    x = _block(tips["aluminium"].message, "x")
-    assert "  decides: no set of up to three settles it (" in x and "test the loop itself, a dial at the tip under a known load" in x, x
+    """At the aluminium point Z's soft end stays over 25µm with any three terms at their stiff ends (the base, its
+    feet's joints and a bracket: still 25.7µm): the report says so and names the test that would settle it, a dial at
+    the tip. (R3 Task 4: was X's, which now fails at its stiff end.)"""
+    z = _block(tips["aluminium"].message, "z")
+    assert "  decides: no set of up to three settles it (" in z and "test the loop itself, a dial at the tip under a known load" in z, z
+    assert "the soft end is still 25.7µm, over the 25µm allowed" in z, z
 
 
 def test_the_four_checks_share_one_geometry_each_joint_at_its_own_torque(tips):

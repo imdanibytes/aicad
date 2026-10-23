@@ -392,8 +392,8 @@ ends settle it (`decides:`), each with its fix and a test. A fail names its top 
 `decides:`, which may pair the top term with another or leave it out. Read the top term before buying stiffer
 rails: on the router the cutter's stickout was first, so it took a shorter catalogue cutter (the Onsrud 63-620,
 32.8mm out: x0.35 to x0.375 the #201's term at the same force) at 0.04mm a tooth (on the DC52's listed 0.05mm of
-runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y it now passes; X is
-settled only by the left upright's plate band and the cutter together, Z by the base's plate band, which a dial
-settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
+runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y and Z it now passes
+(R3 reads its flat plates as superelements held where they are screwed); X is settled by the cutter at its stiff
+end, which a dial settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
 pivot in the beam's torsion, which a second bracket, a joining plate or a brace fix and stiffer rails do not
 (`aicad help stiffness`).

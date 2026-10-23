@@ -519,26 +519,29 @@ def _tip(router, name):
     return c
 
 
-def test_the_tip_straddles_along_x_and_z_and_passes_along_y(router):
+def test_the_tip_straddles_along_x_and_passes_along_y_and_z(router):
     """R2 spec §9, re-measured in R2 fix G1 with the router's cutter and feed (the Onsrud at 0.04mm a tooth, read at
     its cut's 30.5N peak resultant, x1.02, on the DC52's listed runout): the loop at the 30N design point against
-    0.1mm, X (34.7 to 186µm) and Z (23.7 to 101µm) straddle, Y passes even at its soft end (30.7 to 88.9µm). X takes
-    the left upright and the cutter together; Z the base alone. The spindle's nose is left unstated, its break-even
-    shown. (Was `test_the_tip_straddles_on_every_axis_the_cutter_settling_y_and_the_base_z`: at 0.12mm a tooth the
-    Onsrud's one flute peaked at 91.6N, x3.05, and Y straddled at 46.2 to 205µm; before that
-    `..._along_x_and_y_on_the_cutter_and_passes_along_z` and `..._on_every_axis_at_the_onsruds_peak`.)"""
+    0.1mm. R3 Task 4: the five flat plates are Ritz superelements, their band only how their screws grip. X straddles
+    (44.6 to 119µm), the cutter settling it alone; Y (28.6 to 89.1µm) and Z (36.2 to 71.6µm) pass even at their soft
+    ends: Z's 102µm soft end was R2's x3 plate band on the base. The spindle's nose is left unstated, its break-even
+    shown. (Was `test_the_tip_straddles_along_x_and_z_and_passes_along_y`: X 29.8 to 186µm, the left upright and the
+    cutter together; Z 22.4 to 102µm, the base alone. Before that
+    `test_the_tip_straddles_on_every_axis_the_cutter_settling_y_and_the_base_z`, `..._along_x_and_y_on_the_cutter_and_
+    passes_along_z` and `..._on_every_axis_at_the_onsruds_peak`.)"""
     c = _tip(router, "tip_ok wood")
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert c.message.startswith("tip_ok straddles: along x at "), c.message
-    assert "passes even at the soft end: along y at " in c.message and "straddles: along z at " in c.message
+    assert "passes even at the soft end: along y at " in c.message
+    assert "passes even at the soft end: along z at " in c.message
     x = c.message[:c.message.index("passes even at the soft end: along y at ")]
-    y = c.message[c.message.index("passes even at the soft end: along y at "):c.message.index("straddles: along z at ")]
-    z = c.message[c.message.index("straddles: along z at "):]
-    assert "  decides: left and x.z.cutter together (" in x, x
-    assert "  decides:" not in y, y
-    assert "  decides: base (at its stiff end it settles the straddle alone" in z, z
+    rest = c.message[c.message.index("passes even at the soft end: along y at "):]
+    assert "  decides: x.z.cutter (at its stiff end it settles the straddle alone" in x, x
+    assert "  decides:" not in rest, rest
     assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
     assert "x.z.spindle's nose (the stiff end holds only if it is over " in c.message
+    for plate in ("left", "x.mplate", "x.plate"):
+        assert f"{plate}: aluminium_6061, a plate (Ritz, its patches rigid at their screws to mean) (derived)" in x
 
 
 def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_peak(router):
@@ -592,12 +595,16 @@ def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(ro
         assert f"along {axis} play alone, 56µm, is over the 25µm allowed" in c.message
     assert "  decides: no set of up to three settles it (" in c.message
     reason = {d.code: d.suppressed_reason for d in router.diagnostics if d.suppressed_reason}["stiffness-straddles"]
-    wood = _tip(router, "tip_ok wood").message
-    z_soft = wood[wood.index("straddles: along z at "):].split("µm–")[1].split("µm")[0]
-    assert f"Z's soft end is {z_soft}µm against 100, on a band edge" in reason, (z_soft, reason)
+    # R3 Task 4: wood Z passes (was "Z's soft end is 102µm against 100, on a band edge"); aluminium Z, the base now a
+    # superelement, is settled by no three terms (was "the base Z")
+    assert "straddles: along z at " not in _tip(router, "tip_ok wood").message
+    z = c.message[c.message.index("straddles: along z at "):]
+    assert "  decides: no set of up to three settles it (" in z, z
+    assert "wood: X straddles until the cutter (its one flute's 0.6·D soft end, assumed) is at its stiff end" in \
+        reason, reason
     assert "the 56µm of play (the nut's 50, the guides' 3 + 3) is over the 25µm" in reason, reason
     assert "a preloaded (double-nut) SFU1204 does" in reason and "acting on commanded reversals only" in reason
-    assert "no three terms settle X, the cutter settles Y and the base Z" in reason, reason
+    assert "no three terms settle X or Z, the cutter settles Y" in reason, reason
 
 
 def _heads(c) -> dict:
@@ -626,23 +633,22 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
     doc = _flat(DOC)
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")
     w, a = _heads(wood), _heads(aluminium)
-    assert [w[k]["verdict"] for k in "xyz"] == ["straddles", "passes even at the soft end", "straddles"], w
+    # R3 Task 4: Z passes (the base a superelement); the cutter alone settles X
+    assert [w[k]["verdict"] for k in "xyz"] == ["straddles", "passes even at the soft end",
+                                                "passes even at the soft end"], w
     said = [f"X straddles, {w['x']['stiff']} to {w['x']['soft']}µm (its first mode at most {w['x']['mode']}Hz)",
-            f"together settle it ({w['x']['then']}µm; neither alone)",
+            f"settling it alone ({w['x']['then']}µm)",
             f"Y passes even at its soft end, {w['y']['stiff']} to {w['y']['soft']}µm (at most {w['y']['mode']}Hz)",
-            f"Z straddles, {w['z']['stiff']} to {w['z']['soft']}µm (at most {w['z']['mode']}Hz)",
-            f"settling it alone ({w['z']['then']}µm)",
+            f"Z passes even at its soft end, {w['z']['stiff']} to {w['z']['soft']}µm (at most {w['z']['mode']}Hz)",
             f"X {a['x']['stiff']} to {a['x']['soft']}µm (no three terms settle it",
             f"it is still {a['x']['still']}µm against 25",
             f"Y {a['y']['stiff']} to {a['y']['soft']}µm (the cutter settles it)",
-            f"Z {a['z']['stiff']} to {a['z']['soft']}µm (the base)",
+            f"Z {a['z']['stiff']} to {a['z']['soft']}µm (no three terms settle it",
+            f"is still {a['z']['still']}µm); and",
             f"The Onsrud 63-620 at 0.04mm a tooth reads X {w['x']['stiff']} to {w['x']['soft']}, Y {w['y']['stiff']} "
             f"to {w['y']['soft']} (a pass), Z {w['z']['stiff']} to {w['z']['soft']}."]
     missing = [text for text in said if text not in doc]
     assert not missing, missing
-    # R3 Task 5: the solved sections soften Z's soft end 101 -> 102µm (the class rules read non-rectangular solids
-    # stiff through Roark's equivalent rectangle, study A2)
-    assert float(w["z"]["soft"]) - 100 == pytest.approx(2, abs=0.5) and "Z straddles" in doc and "2µm over" in doc
     nose = re.search(r"x\.z\.spindle's nose \(the stiff end holds only if it is over (\S+) N/µm", wood.message)[1]
     assert f"X's stiff end holds while it is over {nose} N/µm" in doc, nose
     for c, words in ((wood, "means 8.69N and peaks at 27.3N (30.5N with its radial share: its term x1.02 at the 30N)"),

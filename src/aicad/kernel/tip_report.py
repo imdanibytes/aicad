@@ -33,8 +33,9 @@ def _k(n_mm: float) -> str:
     return f"{n_mm / 1000:.2g} N/µm"
 
 
-def _contributions(sol, c: int, f: float, beam_term: dict, springs: list) -> dict:
-    """Each term's part of the tip's motion along direction `c` (mm): 2E/F, its strain energy's share of the work."""
+def _contributions(sol, c: int, f: float, beam_term: dict, springs: list, plates=()) -> dict:
+    """Each term's part of the tip's motion along direction `c` (mm): 2E/F, its strain energy's share of the work
+    (R3: each plate superelement's, `plates` its terms' keys in `frame.supers`' order, `Loop.plates`)."""
     out: dict = {}
     for b, e in enumerate(sol.beam_energy[c]):
         key = beam_term.get(b)
@@ -42,6 +43,8 @@ def _contributions(sol, c: int, f: float, beam_term: dict, springs: list) -> dic
             out[key] = out.get(key, 0.0) + 2 * float(e) / f
     for s, e in zip(springs, sol.spring_energy[c]):
         out[s.term] = out.get(s.term, 0.0) + 2 * float(e) / f
+    for key, e in zip(plates, sol.super_energy[c] if len(plates) else ()):
+        out[key] = out.get(key, 0.0) + 2 * float(e) / f
     return out
 
 
@@ -270,6 +273,7 @@ def report(node, decl, loop, readings, profile):
     blocks, warns, fails, inputs = [], [], [], list(loop.inputs)
     verdicts = []
     beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
+    plates = [key for key, _ in loop.plates]
     memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
     for c, (label, _, f) in enumerate(decl.loads):
         way = along_words(label)
@@ -287,9 +291,9 @@ def report(node, decl, loop, readings, profile):
         mid = solve_pose(node, loop, decl, k)
         lo_sol = solve_pose(node, loop, decl, k, lambda key: "stiff")
         hi_sol = solve_pose(node, loop, decl, k, lambda key: "soft")
-        parts_mid = _contributions(mid, c, f, beam_term, springs) if solved(mid, c) else {}
-        parts_lo = _contributions(lo_sol, c, f, beam_term, springs) if solved(lo_sol, c) else {}
-        parts_hi = _contributions(hi_sol, c, f, beam_term, springs) if solved(hi_sol, c) else {}
+        parts_mid = _contributions(mid, c, f, beam_term, springs, plates) if solved(mid, c) else {}
+        parts_lo = _contributions(lo_sol, c, f, beam_term, springs, plates) if solved(lo_sol, c) else {}
+        parts_hi = _contributions(hi_sol, c, f, beam_term, springs, plates) if solved(hi_sol, c) else {}
         d_soft = soft[0] if soft is not None else math.inf
         verdict = ("fails even at the stiff end" if stiff[0] > allowed else
                    "passes even at the soft end" if d_soft <= allowed else "straddles")

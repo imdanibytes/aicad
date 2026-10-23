@@ -47,6 +47,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from aicad.errors import AicadError
+
 DEGREE = 16  # the plan's Decision 1: N 16 and N 28 agree within 1.3% on the router's tip (router_tip.out.txt)
 CAP = 2.0  # x the nominal thickness: a boss read as a stiffening, not as rigid (boss.out.txt; spec §1)
 DROP = 1e-12  # the orthonormalisation drops the mass matrix's eigenvalues under this of its largest (the study's)
@@ -69,6 +71,11 @@ KINDS = ("screws", "mean")
 
 class PlateError(ValueError):
     """A plate the superelement can't model, with words saying why (the kernel keeps R2's band and prints them)."""
+
+
+class PlateArgs(AicadError, ValueError):
+    """A `Plate`, `Patch` or `condense` given arguments outside what it takes: a caller's bug, the words saying which
+    (a `ValueError` too, so callers that catch one keep working)."""
 
 
 class PlateInvariant(AssertionError):
@@ -97,17 +104,17 @@ class Plate:
         o = np.asarray(self.origin, float).reshape(3)
         a, b = np.asarray(self.e1, float).reshape(3), np.asarray(self.e2, float).reshape(3)
         if abs(np.linalg.norm(a) - 1) > 1e-9 or abs(np.linalg.norm(b) - 1) > 1e-9 or abs(float(a @ b)) > 1e-9:
-            raise ValueError("Plate: e1 and e2 must be orthonormal")
+            raise PlateArgs("Plate: e1 and e2 must be orthonormal")
         tris = np.asarray(self.triangles, float)
         if tris.ndim != 3 or tris.shape[1:] != (3, 2) or not len(tris):
-            raise ValueError("Plate: triangles must be a (k, 3, 2) array of plate coordinates")
+            raise PlateArgs("Plate: triangles must be a (k, 3, 2) array of plate coordinates")
         if not (self.thickness > 0 and self.e > 0 and -1 < self.nu < 0.5):
-            raise ValueError("Plate: thickness and E must be positive and ν in (-1, 0.5)")
+            raise PlateArgs("Plate: thickness and E must be positive and ν in (-1, 0.5)")
         t = self.thickness_at
         if t is not None and not callable(t):
             t = np.asarray(t, float).reshape(-1)
             if len(t) != len(tris):
-                raise ValueError("Plate: thickness_at as an array has one value a triangle")
+                raise PlateArgs("Plate: thickness_at as an array has one value a triangle")
         for name, v in (("origin", o), ("e1", a), ("e2", b), ("triangles", tris), ("thickness_at", t)):
             object.__setattr__(self, name, v)
 
@@ -134,10 +141,10 @@ class Patch:
 
     def __post_init__(self):
         if self.kind not in KINDS:
-            raise ValueError(f"Patch: kind is one of {', '.join(KINDS)}")
+            raise PlateArgs(f"Patch: kind is one of {', '.join(KINDS)}")
         pts = np.asarray(self.points, float).reshape(-1, 3)
         if not len(pts):
-            raise ValueError("Patch: at least one point")
+            raise PlateArgs("Patch: at least one point")
         object.__setattr__(self, "node_point", np.asarray(self.node_point, float).reshape(3))
         object.__setattr__(self, "points", pts)
         for name in ("d", "weights"):
@@ -145,12 +152,12 @@ class Patch:
             if v is not None:
                 v = np.broadcast_to(np.asarray(v, float), (len(pts),)).copy()
                 if (v <= 0).any():
-                    raise ValueError(f"Patch: {name} must be positive")
+                    raise PlateArgs(f"Patch: {name} must be positive")
                 object.__setattr__(self, name, v)
         if self.axes is not None:
             ax = np.asarray(self.axes, float).reshape(-1, 3)
             if len(ax) != len(pts):
-                raise ValueError("Patch: one axis a point")
+                raise PlateArgs("Patch: one axis a point")
             object.__setattr__(self, "axes", ax / np.linalg.norm(ax, axis=1)[:, None])
 
 
@@ -353,9 +360,9 @@ def condense(plate: Plate, patches, coupling: str, degree: int = DEGREE) -> Plat
     off one line with no screw diameter for its washers (it can't hold its node's six motions: a plate held only at
     such points turns freely about their line), and patches that hold one field twice."""
     if coupling not in COUPLINGS:
-        raise ValueError(f"condense: coupling is one of {', '.join(COUPLINGS)}")
+        raise PlateArgs(f"condense: coupling is one of {', '.join(COUPLINGS)}")
     if degree < 2:
-        raise ValueError("condense: degree is at least 2")
+        raise PlateArgs("condense: degree is at least 2")
     patches = list(patches)
     if len(patches) < 2:
         raise PlateError("the plate is held at fewer than two places: it carries nothing between them (leave it "

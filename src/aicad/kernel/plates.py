@@ -437,7 +437,7 @@ class PlateMember:
         near = min(self.nodes.items(), key=lambda kv: float(np.linalg.norm(np.subtract(frame.nodes[kv[1]], p))))
         if float(np.linalg.norm(np.subtract(frame.nodes[near[1]], p))) < SAME:
             return near[1]
-        raise AssertionError(f"{self.name}: no plate node at {_xyz(p)}: every attach point is given to plate_member")
+        raise sp.PlateInvariant(f"{self.name}: no plate node at {_xyz(p)}: every attach point is given to plate_member")
 
     def words(self) -> str:
         """Its model in words (spec §1 "Its term")."""

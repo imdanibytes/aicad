@@ -831,16 +831,26 @@ def _shape(node, decl, profile) -> Loop:
         u, v = np.asarray(j.frame[1]), np.asarray(j.frame[2])
         pts = [(float((np.asarray(s.point) - j.point) @ u), float((np.asarray(s.point) - j.point) @ v))
                for s in j.screws]
-        corner = _bracket_corner(node, j, groups)
+        corner = _bracket_corner(node, j, groups, g, kinds)
+        if corner is not None and corner[1] == 0:  # R3 Task 9: a T-nut corner's other leg (its row is on the first)
+            frame.ties.append(Tie(ia, ib, tag=("bracket", (j.a, j.b))))
+            rigid.append(f"{j.a}–{j.b} (a bracket's leg in a T-nut: the corner's row is on its other leg)")
+            continue
         if corner is not None:  # a T-slot bracket's leg screwed to the other part: the joint table's row (spec §2)
-            bracket, count = corner
-            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True)
-            model = f"{', '.join(_bracket_names(node, j, groups))}: {band.model}"
+            bracket, count, peers = corner
+            series = getattr(bracket.spec, "series", None)  # R3 Task 9: a bracket that states its series
+            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series)
+            if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share
+                band = sp.Band(*(tuple(k / count for k in ks) for ks in (band.stiff, band.centre, band.soft)),
+                            band.kind, band.model, band.sources)
+            model = f"{', '.join(peers)}: {band.model}"
             rows = tuple(map(tuple, _axes_of(node, j.a if j.a in _brackets(node, (j.a, j.b)) else j.b)))
-            key = f"the brackets {'–'.join(sorted((j.a, j.b)))}"
+            key = (f"the brackets {'–'.join(sorted((j.a, j.b)))}" if count == 1
+                   else f"the brackets {', '.join(peers)}")  # one term for the corner's brackets
             terms[key] = Term(key, band.kind, model, cls="bracket", uncertain=True,
-                              short=f"{key}: {count} {bracket.spec.name} ({js.series_of(bracket.spec.leg.value)}-series"
-                                    f" row, a placeholder; a single one a friction pivot in torsion)")
+                              short=f"{key}: {count} {bracket.spec.name} "
+                                    f"({js.series_of(bracket.spec.leg.value, series)}-series row, a placeholder; a "
+                                    f"single one a friction pivot in torsion)")
             joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True, extra={"joint": j, "reading": None,
                                                                                         "bracket": True}))
             continue
@@ -1068,24 +1078,61 @@ def _brackets(node, units) -> list:
     return [u for u in units if isinstance(node.children[u].part, Bracket)]
 
 
-def _bracket_corner(node, j, groups) -> tuple | None:
-    """`(bracket part, count)` when screw group `j` is a T-slot bracket's leg screwed to a part that is not a T-nut
-    (the corner's other member): `count` the brackets joining the same two members there; else None."""
+def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
+    """`(bracket part, count, peers)` when screw group `j` is a T-slot bracket's leg screwed to a part that is not a
+    T-nut (the corner's other member): `count` the brackets joining the same two members there, `peers` their names,
+    sorted; else None.
+
+    R3 Task 9: a bracket whose two legs are both screwed into T-nuts (two extrusions' slots: HTMCNC's every corner) is
+    a corner too, read through each T-nut's extrusion (`_nut_holder`, given the graph `g`): the joint table's row goes
+    on one leg, the one whose extrusion's name sorts last (`count` and `peers` the brackets joining the same two
+    extrusions so), and the other leg is `(bracket part, 0, None)`, tied rigid. Was None for each leg: both read as
+    bounded joints, rigid to EC3's nominally pinned limit. With `count` over one the row (`js.bracket`'s) is the whole
+    corner's, so the caller splits it over its brackets."""
     from aicad.parts import TNut
 
     mine = _brackets(node, (j.a, j.b))
-    if not mine:
+    if len(mine) != 1:
         return None
     other = j.b if mine[0] == j.a else j.a
     if isinstance(node.children[other].part, TNut):
-        return None
+        if g is None:
+            return None
+        legs = _nut_legs(node, groups, mine[0], g, kinds)
+        if legs is None:
+            return None
+        here = legs[other]
+        there = next(h for n, h in legs.items() if n != other)
+        if here < there:
+            return node.children[mine[0]].part, 0, None
+        pair = {here, there}
+        peers = sorted(br for br in dict.fromkeys(b for gg in groups for b in _brackets(node, (gg.a, gg.b)))
+                       if (got := _nut_legs(node, groups, br, g, kinds)) is not None and set(got.values()) == pair)
+        return node.children[mine[0]].part, len(peers), peers
     same = [g for g in groups if other in (g.a, g.b) and _brackets(node, (g.a, g.b))
             and not isinstance(node.children[g.b if g.a in _brackets(node, (g.a, g.b)) else g.a].part, TNut)]
-    return node.children[mine[0]].part, len(same)
+    peers = sorted({b for g in same for b in _brackets(node, (g.a, g.b))})
+    return node.children[mine[0]].part, len(same), peers
 
 
-def _bracket_names(node, j, groups) -> list:
-    return [j.a if j.a in _brackets(node, (j.a, j.b)) else j.b]
+def _nut_holder(g, nut: str, kinds: dict) -> str | None:
+    """The extrusion a T-nut sits in: its one member neighbour held by a `joint()` (a T-nut in its slot)."""
+    held = [m for m in g.neighbours(nut) if kinds.get(m) == "member" and g.link(nut, m).jointed is not None]
+    return held[0] if len(held) == 1 else None
+
+
+def _nut_legs(node, groups, bracket: str, g, kinds) -> dict | None:
+    """`{T-nut: its extrusion}` for a bracket's two legs when both are screwed into T-nuts in two different
+    extrusions, else None."""
+    from aicad.parts import TNut
+
+    legs = [gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)]
+    if len(legs) != 2 or not all(isinstance(node.children[n].part, TNut) for n in legs):
+        return None
+    held = {n: _nut_holder(g, n, kinds) for n in legs}
+    if None in held.values() or len(set(held.values())) != 2:
+        return None
+    return held
 
 
 def _axes_of(node, u):

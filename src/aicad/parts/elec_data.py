@@ -30,6 +30,7 @@ from aicad.parts.data import PartError, _BoughtIn, _refuse
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
+_PDF_NOTE = "read from the PDF on the user's server (the cloud box's network policy denies the maker host)"
 HQ_KF301 = Source("HQonline, KEFA KF301-5.0-2P (distributor)", "pitch 5.00mm (KF301 often sold as 5.08), 16A, 300V, "
                   "1.5mm², AWG 22 to 14", "public",
                   url="https://www.hqonline.com/product-detail/terminal-blocks-kefa-kf301-5-0-2p-2500233995",
@@ -65,6 +66,18 @@ LEADSHINE_BLOCK = Source("Leadshine DM556 manual v1.0 (2009), connector P2", "P2
                          note="W3 Task 3 read the manual's text (WebFetch, text only): it names the pins but gives no "
                               "pitch, wire range or torque for the block (the PDF read on the user's server gives "
                               "none either): they stay unpublished")
+MW_LRS50_BLOCK = Source("Mean Well LRS-50 spec sheet (2025-04-07), terminal strip", "five positions: 1 AC/L, 2 AC/N, "
+                        "3 FG, 4 -V, 5 +V; pitch drawn 9.5 (8 on the lower pins)", "maker",
+                        url="https://www.meanwell.com/Upload/PDF/LRS-50/LRS-50-SPEC.PDF",
+                        note=_PDF_NOTE + "; no wire range or torque (the installation manual, not fetched); takes "
+                                         "ring lugs and ferrules: assumed, as the LRS-350's strip")
+MW_SPLIT_BLOCKS = Source("Mean Well RSP-500 (2025-09-26) and SE-600 (2024-09-30) spec sheets, terminal blocks",
+                         "RSP-500: TB1 AC in 3 positions, TB2 DC out 6 (1-3 -V, 4-6 +V); SE-600: input 3, output 6 "
+                         "(1-3 +V, 4-6 -V)", "maker",
+                         url="https://www.meanwell.com/Upload/PDF/RSP-500/RSP-500-SPEC.PDF",
+                         note=_PDF_NOTE + "; the SE-600's sheet is https://www.meanwell.com/Upload/PDF/SE-600/"
+                                          "SE-600-SPEC.PDF; no wire range or torque; takes ring lugs and ferrules: "
+                                          "assumed, as the LRS-350's strip")
 JST_PH_HEADER_SRC = Source("JST ePH header (ePH datasheet)", "2.0mm pitch, 2A with AWG 24, 100V", "maker",
                            url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf")
 JST_VH_HEADER_SRC = Source("JST eVH header (datasheet via Mouser)", "3.96mm pitch, 10A AC/DC with AWG 16 on the "
@@ -89,8 +102,6 @@ class Socket(_BoughtIn):
 
     kind: ClassVar[str] = "socket"
     aliases: ClassVar[tuple[str, ...]] = ("terminal block", "header", "socket", "pluggable block")
-    # whole phrases only: a bare "screw" stays the lead screws (the catalogue's lookup reads `phrases` whole)
-    phrases: ClassVar[tuple[str, ...]] = ("screw terminal", "screw terminals")
 
     name: str
     rating: float | None = None
@@ -169,6 +180,15 @@ class Socket(_BoughtIn):
         return f'self.port("terminals", Datum.frame(...), hardware={self.name})'
 
     @property
+    def phrases(self) -> tuple:
+        """Whole phrases the catalogue's lookup finds it by (a bare "screw" stays the lead screws): a screw-clamp
+        block's (its `what` says "screw"), so "screw terminal" and "screw terminal block" list those, never the crimp
+        headers or the lever splice (fix 1's re-review, minor 2)."""
+        if "screw" not in self.what.lower():
+            return ()
+        return ("screw terminal", "screw terminals", "screw terminal block", "screw terminal blocks")
+
+    @property
     def device(self) -> bool:
         """True for a block that is part of a device (a supply's strip, a driver's block): the maker rates the port
         and publishes no wire range, so it is not one a cable's builder can choose instead."""
@@ -217,11 +237,19 @@ class Socket(_BoughtIn):
             if "ring" not in self.takes:
                 return f"takes {self._ends()} ends, not {name} (a ring lug)"
         else:
-            return f"takes {self._ends()} ends, not {name} (a housing: crimp a ferrule or ring lug on the core instead)"
+            return f"takes {self._ends()} ends, not {name} (a housing: {self._instead()})"
         check = mm2 if mm2 is not None else (terminal.wire[0] if terminal is not None and terminal.wire else None)
         if self.wire is not None and check is not None and not (self.wire[0] - 1e-9 <= check <= self.wire[1] + 1e-9):
             return f"clamps {self.wire[0]:.3g} to {self.wire[1]:.3g}mm², not {check:g}mm² ({name})"
         return None
+
+    def _instead(self) -> str:
+        """What to put on a core in place of a housing, from what this socket takes (fix 1's re-review, minor 1)."""
+        crimp = [w for t, w in (("ferrule", "ferrule"), ("ring", "ring lug")) if t in self.takes]
+        bare = "bare" in self.takes
+        if crimp:
+            return f"crimp a {' or '.join(crimp)} on the core instead" + (", or leave it bare" if bare else "")
+        return "strip the core bare instead" if bare else f"crimp the cable with {self.mate}"
 
     def _ends(self) -> str:
         return ", ".join({"ring": "ring-lug", "mate": "housing"}.get(t, t) for t in self.takes)
@@ -282,6 +310,14 @@ SOCKETS = {s.name: s for s in (
     _socket("MW_BARRIER", None, None, None, ("ring", "ferrule"), MW_LRS_BLOCK, poles=9,
             what="a Mean Well LRS-350's nine-position barrier strip (L, N, FG, 3 x -V, 3 x +V): the output is rated "
                  "at the port, the strip's own rating, pitch and wire range are not published"),
+    _socket("MW_BARRIER_5", None, None, None, ("ring", "ferrule"), MW_LRS50_BLOCK, poles=5,
+            what="a Mean Well LRS-50's five-position barrier strip (L, N, FG, -V, +V): the output is rated at the "
+                 "port"),
+    _socket("MW_BARRIER_3", None, None, None, ("ring", "ferrule"), MW_SPLIT_BLOCKS, poles=3,
+            what="a Mean Well RSP-500's or SE-600's three-position AC input block (L, N, FG)"),
+    _socket("MW_BARRIER_6", None, None, None, ("ring", "ferrule"), MW_SPLIT_BLOCKS, poles=6,
+            what="a Mean Well RSP-500's or SE-600's six-position DC output block (3 x -V, 3 x +V): the output is rated "
+                 "at the port"),
     _socket("BLOCK_508_DEVICE", None, None, None, ("ferrule",), LEADSHINE_BLOCK, pitch=5.08, poles=6, ferrule_max=1.5,
             what="a stepper driver's screw terminal block (the DM556's P2: +Vdc, GND, A+, A-, B+, B-): rated at the "
                  "port; its pitch (5.08, assumed by W3 Task 2) and wire range are not published in the manual's text"),
@@ -568,6 +604,10 @@ _FIELD_PAIRS = {  # a SwitchSpec's numbers: example for a refusal
     "hole_pitch": "hole_pitch=9.5", "residual": "residual=3.0", "max_amps": "max_amps=0.3",
 }
 _FAMILIES = ("lever", "plunger", "inductive", "slot")
+_FAMILY_PHRASES = {"inductive": ("inductive sensor", "inductive sensors", "proximity sensor", "proximity sensors",
+                                 "inductive endstop", "inductive endstops"),
+                   "slot": ("optical endstop", "optical endstops", "slot sensor", "slot sensors", "optical sensor",
+                            "optical sensors")}
 _FORMS = ("contact", "npn", "pnp", "two_wire", "logic", "pwm", "analog")
 
 
@@ -668,6 +708,12 @@ class SwitchSpec(_ElecSpec):
             raise PartError(f"SwitchSpec {self.name}: fp= {self.fp:g}, the free position, is past op= {self.op:g}, "
                             f"the operating position (the pretravel fp - op is over 0): positions are mm from the "
                             f"mounting-hole centre, fp greater than op", source=src)
+        if (self.family in ("lever", "plunger") and None not in (self.fp, self.op, self.op_tol)
+                and self.fp - self.op <= self.op_tol + 1e-9):  # fix 2's re-review n2: a window from below zero
+            raise PartError(f"SwitchSpec {self.name}: its pretravel fp - op = {self.fp - self.op:g} is within op_tol= "
+                            f"{self.op_tol:g}, so it could operate at or before its free position (op_window's low "
+                            f"end {self.fp - self.op - self.op_tol:g}): check fp= (or pt=), op= and op_tol= against "
+                            f"its drawing", source=src)
         if self.family in ("inductive", "slot") and self.form == "contact":
             raise PartError(f"SwitchSpec {self.name}: a {self.family} sensor's form= is its output, one of "
                             f"{', '.join(f for f in _FORMS if f != 'contact')} (form=\"npn\"), not \"contact\"",
@@ -705,9 +751,31 @@ class SwitchSpec(_ElecSpec):
 
     @property
     def phrases(self) -> tuple:
-        """Its name as a plan or a shop may spell it ("LJ12A3-4-Z/BX"), found whole by `catalog.lookup`."""
+        """Found whole by `catalog.lookup`, and ranked first for it: its name as a plan or a shop may spell it, a
+        wiring code's slash ("LJ12A3-4-Z/BX": a letter code, a slash, a letter code; never "ss/5gl"), and its family's
+        phrases ("inductive sensor" lists the inductive rows before the levers; fix 2's re-review n5, n6)."""
         head, _, tail = self.name.lower().rpartition("-")
-        return (f"{head}/{tail}",) if head else ()
+        out = [f"{head}/{tail}"] if head and tail.isalpha() and head.rpartition("-")[2].isalpha() else []
+        return (*out, *_FAMILY_PHRASES.get(self.family, ()))
+
+    @property
+    def case(self) -> str:
+        """A lever's or plunger's case: its top over the holes' axis and that height's basis (`case_top`: the
+        maker's, or assumed and why); "" for a sensor."""
+        if self.family not in ("lever", "plunger") or self.op is None or self.ot is None:
+            return ""
+        top, _, src = case_top(self)
+        basis = src.note if src.note.startswith("assumed") else f"{src.title}: {src.where}"
+        return f"its top {top:g}mm over the holes' axis ({basis})"
+
+    @property
+    def post(self) -> str:
+        """The post its family locates by in place of a second hole (the D2HW's -C), "" for none."""
+        post = case_post(self) if self.family in ("lever", "plunger") else None
+        if post is None:
+            return ""
+        return (f"one {self.hole_d:g}mm hole for its screw and a {post[0]:g}mm post {self.hole_pitch:g} from it, "
+                f"{post[1]:g} long (a plain {post[0]:g}mm hole takes it; {post[2].note})")
 
     def factor(self, material: str) -> float | None:
         """The reduction factor for a target material (a name as `factors` lists it), None when it lists none."""
@@ -718,6 +786,9 @@ class SwitchSpec(_ElecSpec):
         if self.family in ("lever", "plunger"):
             out.update(op=f"{self.op:g} +/-{self.op_tol:g}mm", ot=f"{self.ot:g}mm", md=f"{self.md:g}mm",
                        fp=f"{self.fp:g}mm")
+            out["case"] = self.case  # fix 5 (review M4): the case's height and its basis, in the reply
+            if self.post:
+                out["post"] = self.post
         elif self.family == "inductive":
             out.update(sn=f"{self.sn:g}mm", sa=f"{self.sa:g}mm")
         elif self.gap is not None:
@@ -789,11 +860,13 @@ SWITCHES = {s.name: s for s in (
     _lever("V-153-1C25", "lever", "long hinge lever (lever 59.4 +/-0.8)", 15.2, 3.2, 2.0, 2.8, None, 0.69, OMRON_V,
            pt=9.0, **_V, what="an Omron V-153-1C25 basic switch, long hinge lever (OP +2.6/-3.2: 3.2 kept)"),
     _lever("D2HW_HINGE", "lever", "hinge lever (13 +/-0.3)", 11.5, 0.5, 1.6, 0.5, 12.8, 0.75, OMRON_D2HW, **_D2HW,
-           what="an Omron D2HW sealed (IP67) hinge-lever switch, no posts"),
+           what="an Omron D2HW sealed (IP67) hinge-lever switch, the -C mount (an M3 hole and a 3mm post)"),
     _lever("D2HW_LONG_HINGE", "lever", "long hinge lever (20 +/-0.3)", 13.3, 0.8, 2.5, 0.8, 15.5, 0.5, OMRON_D2HW,
-           **_D2HW, what="an Omron D2HW sealed (IP67) long-hinge-lever switch, no posts"),
+           **_D2HW, what="an Omron D2HW sealed (IP67) long-hinge-lever switch, the -C mount (an M3 hole and a 3mm "
+                         "post)"),
     _lever("D2HW_ROLLER", "lever", "simulated roller hinge lever", 15.2, 0.5, 1.9, 0.5, 16.5, 0.65, OMRON_D2HW,
-           **_D2HW, what="an Omron D2HW sealed (IP67) simulated-roller lever switch, no posts"),
+           **_D2HW, what="an Omron D2HW sealed (IP67) simulated-roller lever switch, the -C mount (an M3 hole and a "
+                         "3mm post)"),
     SwitchSpec("E2E-X4MD1", "inductive", sn=4.0, sa=3.2, hysteresis=0.6, factors=(("steel", 1.0), ("stainless", 0.7),
                ("aluminium", 0.4), ("brass", 0.4), ("copper", 0.3)), thread="M8", supply=(10, 30), form="two_wire",
                residual=3.0, max_amps=0.1, contact="NO", what="an Omron E2E-X4MD1 M8 unshielded inductive sensor, "
@@ -813,6 +886,69 @@ SWITCHES = {s.name: s for s in (
                field_sources={"max_amps": Source(VISHAY_TCST.title, "IF 60mA is the LED's forward current", "maker",
                                                  url=VISHAY_TCST.url, note="IF, not an output rating: none entered")}),
 )}
+
+
+# --- a switch's case: its top over the holes' axis, by its row's family (W3 Task 4; fix 5: by the row's origin) -------
+
+def _least_travel(origin: Source) -> float:
+    return min(s.op - s.ot for s in SWITCHES.values() if s.origin == origin and s.op is not None)
+
+
+SS_CASE = Source(OMRON_SS.title, "body 19.8 x 6.4; the text gives no height and no hole-to-top distance", "typical",
+                 url=OMRON_SS.url,
+                 note=f"assumed: the case's top at the family's least total-travel position (SS-5GL's op - ot = "
+                      f"{_least_travel(OMRON_SS):g} over the holes' axis), so no SS actuator enters its case; its "
+                      f"bottom one hole diameter (2.35) below the axis. Read the drawing before trusting a case height")
+V_CASE = Source(OMRON_V.title, "body 27.8 x 10.3 x 15.9 (drawing callouts); no hole-to-top distance", "typical",
+                url=OMRON_V.url,
+                note=f"assumed: the case's top at the family's least total-travel position (V-153-1C25's op - ot = "
+                     f"{_least_travel(OMRON_V):g} over the holes' axis), its 15.9 height below it")
+D2HW_CASE = Source(D2HW_MOUNT.title, "posts 3 below the body top; the -C's ear 18.5 overall with a 3 (0/-0.1) post and "
+                   "an M3 hole 3.3, 13 apart (mating: a 3 (+0.1/0) hole 1.5 min deep and an M3 tap)", "maker",
+                   url=D2HW_MOUNT.url,
+                   note="assumed: the -C's post and ear hole on the holes' axis, 3 below the top, the 18.5 centred on "
+                        "them, the M3 hole at +x and the post at -x (which side is not recorded); the post 1.5 long "
+                        "(not dimensioned: the -E's post, which mates the same 1.5mm-deep hole, is 1.5)")
+OWN_CASE = Source("your SwitchSpec", "no hole-to-top distance", "typical",
+                  note="assumed: the case's top at its own total-travel position (op - ot)")
+# a family's case by its row's `origin` (a spec of your own, origin None, takes its own: a name is never matched):
+# (origin, its top over the holes' axis (mm), its length where the row's body is not the case's, the Source)
+CASE_TOPS = ((OMRON_D2HW, 3.0, 18.5, D2HW_CASE), (OMRON_D2F, 5.0, None, D2F_MOUNT),
+             (OMRON_SS, _least_travel(OMRON_SS), None, SS_CASE), (OMRON_V, _least_travel(OMRON_V), None, V_CASE))
+# a family that locates by a moulded post in place of its second hole: (origin, the post's diameter, its length (mm),
+# the Source); the D2HW's -C: one M3 hole and a 3mm post 13 from it (Task 4 review I2)
+CASE_POSTS = ((OMRON_D2HW, 3.0, 1.5, D2HW_CASE),)
+
+
+def case_top(spec: "SwitchSpec") -> tuple:
+    """`(top, length or None, Source)`: a lever's or plunger's case top over its holes' axis (mm), by its row's family
+    (its `origin`: a row replaced from a catalogue row keeps it), else its own total travel (`OWN_CASE`)."""
+    return next(((t, o, s) for origin, t, o, s in CASE_TOPS if spec.origin is not None and spec.origin == origin),
+                (spec.op - spec.ot, None, OWN_CASE))
+
+
+def case_post(spec: "SwitchSpec") -> tuple | None:
+    """`(diameter, length, Source)` of the post its family locates by in place of a second hole, else None."""
+    return next(((d, h, s) for origin, d, h, s in CASE_POSTS if spec.origin is not None and spec.origin == origin),
+                None)
+
+
+# W3 fix 5 (Task 4 review M4): the boxes' assumed values, named in their catalogue replies ("assumed")
+BOX_TERMINALS = Source("a device's terminal positions", "on its terminal face, at mid-height", "typical",
+                       note="assumed: no drawing read places a terminal on its face; the strip's positions at its "
+                            "drawn pitch, centred across the face")
+BOX_MASS = Source("a device with no mass in its row", "pcb_assembly's effective density", "typical",
+                  note="assumed: the row publishes no mass; the box weighs as a populated board's envelope does "
+                       "(about a third of a Mean Well's real weight: weigh yours)")
+DRIVER_EARS = Source("a stepper driver's mounting ears", "Figure 1 draws the base holes 3 from each end, in the ears; "
+                     "it gives no ear thickness or length", "typical", url=DM556_OUTLINE.url,
+                     note="assumed: each end's ear 6 long (its hole 3 in) and 3 thick, the box's full height between "
+                          "them, so a screw through an ear grips 3mm: measure yours")
+
+
+def _assumed(*pairs) -> str:
+    """The catalogue's "assumed" line: each assumed value and its basis."""
+    return "; ".join(f"{what} ({src.note.removeprefix('assumed: ')})" for what, src in pairs)
 
 
 def switch(name: str = "SS-5GL") -> SwitchSpec:
@@ -948,7 +1084,13 @@ class SupplySpec(_ElecSpec):
         out["amps"] = f"{self.amps:g}A ({self.watts:g}W)"
         out["mode"] = (self.mode or "not published") + (f" ({self.mode_note})" if self.mode_note else "")
         out["curve"] = "read" if self.curve else "not read: rated at 25°C"
+        out["assumed"] = self.assumed
         return out
+
+    @property
+    def assumed(self) -> str:
+        """What its `PowerSupply` assumes, each with its basis (review M4): its terminals' places and its mass."""
+        return _assumed(("its terminals' places", BOX_TERMINALS), ("its mass", BOX_MASS))
 
 
 def _supply(name, volts, amps, watts, eff, src, *, adj=None, overload, mode=None, mode_note="", peak=None, inrush=None,
@@ -1045,7 +1187,7 @@ class DriverSpec(_ElecSpec):
         _check("DriverSpec", self.name, "mass", self.mass, "mass=280", source=src)
         _shape("DriverSpec", self.name, "size", self.size, "size=(118, 75.5, 34): mm", 3, source=src)
         _shape("DriverSpec", self.name, "holes", self.holes, "holes=(111, 69): mm", 2, source=src)
-        if self.socket not in SOCKETS:
+        if not (isinstance(self.socket, str) and self.socket in SOCKETS):
             raise PartError(f"DriverSpec {self.name}: socket is the catalogue socket of its motor terminals, one of "
                             f"{', '.join(SOCKETS)} (socket=\"BLOCK_508_DEVICE\"); got {value_text(self.socket)}",
                             source=src)
@@ -1067,7 +1209,22 @@ class DriverSpec(_ElecSpec):
         out["volts"] = f"{self.volts[0]:g} to {self.volts[1]:g}V"
         out["amps"] = f"{self.amps[0]:g} to {self.amps[1]:g}A peak"
         out["share"] = f"{self.share:g} of the motor's phase current (Gecko)"
+        out["assumed"] = self.assumed
         return out
+
+    @property
+    def ears(self) -> bool:
+        """Whether its `StepperDriver` is drawn with mounting ears (`DRIVER_EARS`): Figure 1's 118 long, its holes 112
+        apart (3 from each end, in the ears) and 22.5 across."""
+        return (self.holes is not None and tuple(self.holes) == (112, 22.5) and self.size is not None
+                and self.size[0] == 118 and self.size[2] > 4)
+
+    @property
+    def assumed(self) -> str:
+        """What its `StepperDriver` assumes, each with its basis (review M4): its terminals' places, its ears, its
+        mass where the row gives none."""
+        return _assumed(("its terminals' places", BOX_TERMINALS), *((("its ears", DRIVER_EARS),) if self.ears else ()),
+                        *((("its mass", BOX_MASS),) if not self.mass else ()))
 
 
 _DRIVER_SHARE = {"share": GECKO_SHARE}
@@ -1102,8 +1259,9 @@ def driver(name: str = "DM556") -> DriverSpec:
 class ControllerSpec(_ElecSpec):
     """A spindle speed controller as a catalogue row: `ac_in` True when it takes mains in (then `volts_in` is the
     mains window), `volts_in` and `volts_out` (low, high) volts, `amps` its output rating and `peak_amps` its
-    momentary maximum, `control` how the speed is set ("0-10V input or knob", "knob only"), `size` (length, width,
-    height) mm, `mass` grams. Checked at your line."""
+    momentary maximum, `control` how the speed is set ("0-10V input or knob", "knob only") and `control_volts` the
+    full scale of its external analog input (10 for 0 to 10V; None: it takes none, and a `SpeedController` then has
+    no `control` port), `size` (length, width, height) mm, `mass` grams. Checked at your line."""
 
     kind: ClassVar[str] = "speed_controller"
     aliases: ClassVar[tuple[str, ...]] = ("speed controller", "speed controllers", "spindle controller",
@@ -1116,6 +1274,7 @@ class ControllerSpec(_ElecSpec):
     ac_in: bool = False
     peak_amps: float | None = None
     control: str = ""
+    control_volts: float | None = None
     size: tuple | None = None
     mass: float | None = None
     what: str = ""
@@ -1126,6 +1285,12 @@ class ControllerSpec(_ElecSpec):
     def __post_init__(self):
         src = caller_source()
         self._base_checks("ControllerSpec", src)
+        if not isinstance(self.control, str):
+            raise PartError(f"ControllerSpec {self.name}: control is how its speed is set, text (control=\"0-10V input "
+                            f"or knob\"), with control_volts=10 where it takes an external analog input; got "
+                            f"{value_text(self.control)}", source=src)
+        _check("ControllerSpec", self.name, "control_volts", self.control_volts,
+               "control_volts=10: a 0 to 10V input's full scale", source=src)
         _check("ControllerSpec", self.name, "volts_in", self.volts_in, "volts_in=(10, 50)", pair=True, source=src)
         _check("ControllerSpec", self.name, "volts_out", self.volts_out, "volts_out=(0, 100)", pair=True, zero=True,
                source=src)
@@ -1147,14 +1312,22 @@ class ControllerSpec(_ElecSpec):
         out = {"what": self.what} if self.what else {}
         out["volts_out"] = f"{self.volts_out[0]:g} to {self.volts_out[1]:g}V ({self.amps:g}A)"
         out["control"] = self.control or "not published"
+        out["assumed"] = self.assumed
         return out
+
+    @property
+    def assumed(self) -> str:
+        """What its `SpeedController` assumes, each with its basis (review M4): its terminals' places, its mass where
+        the row gives none."""
+        return _assumed(("its terminals' places", BOX_TERMINALS), *((("its mass", BOX_MASS),) if not self.mass
+                                                                    else ()))
 
 
 PWM_OUT = Source(PWM_GOTRONIK.title, "10 to 50V in; output 0 to the supply", "typical", url=PWM_GOTRONIK.url,
                  note="derived: a PWM board's output swings from 0 to its input, so 0 to 50V from the 10 to 50V window")
 CONTROLLERS = {c.name: c for c in (
     ControllerSpec(name="KIT_GOVERNOR_500W", volts_in=(110, 240), volts_out=(0, 100), amps=6.0, ac_in=True,
-                   control="0-10V input or knob (MACH3)", size=(145, 91, 41),
+                   control="0-10V input or knob (MACH3)", control_volts=10.0, size=(145, 91, 41),
                    what="the 500W spindle kit's supply and governor: mains in, 0 to 100V DC out", origin=VXB_GOVERNOR,
                    field_sources={"size": GOVERNOR_SIZE}),
     ControllerSpec(name="PWM_10_50V_40A", volts_in=(10, 50), volts_out=(0, 50), amps=40.0, peak_amps=60.0,

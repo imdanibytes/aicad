@@ -238,10 +238,10 @@ def test_lookup_orders_are_pinned():
     drv = [i.kind for i in lookup("driver")]
     assert drv.index("stepper_driver") < drv.index("screwdriver")
     key = [i.kind for i in lookup("key")]
-    assert "hex_key" in key
+    assert key.index("hex_key") < key.index("contact")  # fix 5 (re-review n4): the order, not only membership
     assert all(not getattr(i, "bought_in", False) or i.kind not in ("limit_switch", "power_supply") for i in lookup("screw"))
     ctl = [i.kind for i in lookup("controller")]
-    assert "speed_controller" in ctl
+    assert ctl.index("board") < ctl.index("speed_controller")
 
 
 # --- m10: the CLI finds the new kinds -----------------------------------------------------------------------------------

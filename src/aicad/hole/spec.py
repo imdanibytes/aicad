@@ -157,6 +157,8 @@ class HoleSpec:
     teeth_on: str | None = None
     # R2: a tapped hole's thread length from its mouth (`hole.tapped(..., thread_length=)`), None: the hole's whole depth
     thread_length: Quantity | None = None
+    # W3 fix 5: a maker's stated hole whose drawing names its screw (`hole.clearance(M2, d=2*mm, named=True)`)
+    named: bool = False
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"

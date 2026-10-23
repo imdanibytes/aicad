@@ -670,9 +670,13 @@ def lookup(query: str) -> list[object]:
     # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_w3_fix2_rows.py
     # pins these orders so a later change is seen).
     # A kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
-    # of them the query) before the screwdrivers, whose alias it also is; the order is otherwise the catalogue's
-    return sorted(results, key=lambda i: 0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
-                  i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1)
+    # of them the query) before the screwdrivers, whose alias it also is; then (W3 fix 5, fix 2's re-review n5) an
+    # item whose own phrase is the whole query: "inductive sensor" lists the inductive rows before the kind's levers;
+    # the order is otherwise the catalogue's
+    return sorted(results, key=lambda i: (0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
+                                          i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1,
+                                          0 if getattr(i, "bought_in", False) and q in getattr(i, "phrases", ())
+                                          else 1))
 
 
 __all__ = [

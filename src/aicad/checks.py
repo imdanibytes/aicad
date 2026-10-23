@@ -854,7 +854,10 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose == "insert" else item
         if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
-            if not screw.d.value < holes.spec.bore_d.value:
+            # W3 fix 5: a hole whose maker names its screw (`named=True`) passes that screw's diameter at no clearance
+            named = getattr(holes.spec, "named", False) and screw.d.value <= holes.spec.bore_d.value + 1e-9 \
+                and screw.d.value <= bolt.d.value + 1e-9
+            if not (screw.d.value < holes.spec.bore_d.value or named):
                 raise ModelError(f"screw_fits: {screw.name} ({value_text(screw.d)}) does not pass through "
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",

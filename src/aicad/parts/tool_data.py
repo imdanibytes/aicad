@@ -554,9 +554,14 @@ DC52_48V_LISTING = Source("52mm spindle, ER11, '500W, DC48V, 12000RPM, 600mN.m' 
                           note="snippet titles only (the Walmart page failed to load): the winding voltage, the speed and the "
                                "0.6N·m torque are from the title; the 190W at the shaft is derived (T·ω0/4 = 0.6 x "
                                "1257 / 4); the body is the 100V kit's (same 52mm clamp)")
+DC52_48V_LOW = Source(DC52_48V_LISTING.title, "no low speed in the 48V listing's title", "typical",
+                      url=DC52_48V_LISTING.url,
+                      note="assumed: 3000rpm, as the 100V kit's low end (its governor's floor); the 48V listing "
+                           "gives none (fix 2's re-review n1)")
 DC52_500W = replace(DC52_500W, volts=sourced(100 * V, DC52_KIT_VOLTS))
 DC52_500W_48V = replace(DC52_500W, name="DC52_500W_48V", volts=sourced(48 * V, DC52_48V_LISTING),
-                        rpm_max=sourced(12000 * rpm, DC52_48V_LISTING), power_out=sourced(190 * W, DC52_48V_LISTING))
+                        rpm_max=sourced(12000 * rpm, DC52_48V_LISTING), power_out=sourced(190 * W, DC52_48V_LISTING),
+                        rpm_min=sourced(3000 * rpm, DC52_48V_LOW))
 SPINDLES = {h.name: h for h in (DC52_500W, DC52_500W_48V, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
                                 KRESS_800)}
 

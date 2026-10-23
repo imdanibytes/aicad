@@ -132,12 +132,14 @@ class Nema(Part):
 
 def _lead_power(s) -> Power | None:
     """W3: a motor's lead draws its winding current at the volts its driver sets (`Power.into(None, amps=)`); None
-    for a motor whose spec gives no winding current (no figure, no power)."""
+    for a motor whose spec gives no winding current (no figure, no power). Its source names the current's own
+    `Source` (the row's listing; fix 5, review M8), never its pull-out curve's."""
     current = getattr(s.torque, "current", None)
     if current is None:
         return None
-    src = getattr(s.torque, "source", None)
-    return Power.into(None, amps=current * A, source=f"its winding current{f' ({src.title})' if src else ''}")
+    src = getattr(s.torque, "current_source", None)
+    return Power.into(None, amps=current * A, source=f"its winding current {current:g}A "
+                                                    f"({src.title if src else 'no source given with it'})")
 
 
 class Coupler(Part):

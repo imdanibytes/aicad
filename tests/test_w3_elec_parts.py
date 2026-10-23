@@ -24,7 +24,13 @@ def test_a_lever_is_a_case_and_its_actuator():
     assert set(s.children) == {"case", "travel"}  # the port "actuator" is the contact frame: one namespace
     assert type(s.travel).supplied_with == "SwitchCase"
     assert s.ports["contacts"].power.role == "signal_out" and s.wiring == "nc" and not s.adjusted
-    assert s.ports["contacts"].power.rating == (2 * A, 12 * V)  # D2HW's 2A at 12VDC, the first DC row
+    # fix 5 (review M2): every DC row is kept; `rating` is the highest-volts row (it covers every circuit to 42V) and
+    # `rating_for` the row for a circuit's volts (D2HW's 2A at 12VDC for a 12V circuit)
+    p = s.ports["contacts"].power
+    assert p.ratings == ((2 * A, 12 * V), (1 * A, 24 * V), (0.5 * A, 42 * V))
+    assert p.rating == (0.5 * A, 42 * V)
+    assert p.rating_for(12 * V) == (2 * A, 12 * V) and p.rating_for(24 * V) == (1 * A, 24 * V)
+    assert p.rating_for(5 * V) == (2 * A, 12 * V) and p.rating_for(48 * V) is None
     assert s.ports["mount"].hardware.name == "M3"
 
 

@@ -689,7 +689,7 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                                     max(g for g, _ in grips), hi, lambda: thread if plate else
                                     _wall(i_built, ia, profile, walls))
         return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
-                                                  f"coaxial within {widest:.2f}mm{short or ''}",
+                                                  f"coaxial within {widest:.2f}mm{_named_note(decl)}{short or ''}",
                                              measured, expected, where, warns="short-engagement" if short else None),
                       t_built, i_built, len(grips), min(g for g, _ in grips), threaded)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
@@ -713,6 +713,18 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
                    f"{worst_pair}")
     return Outcome(FAIL, message, measured, expected, where)
+
+
+def _named_note(decl) -> str:
+    """W3 fix 5: the words of a passing fit through a maker's hole that its drawing names for this screw and that is
+    no wider than it (`hole.clearance(M2, d=2*mm, named=True)`): the screw goes in at no clearance, said, never
+    hidden."""
+    spec = decl.through.spec
+    if not getattr(spec, "named", False) or decl.screw.d.value < spec.bore_d.value - 1e-9:
+        return ""
+    return (f"; through {decl.through.path}, the maker's {spec.bore_d.value:g}mm hole named for "
+            f"{size_name(decl.screw)}: no clearance over its {decl.screw.d.value:g}mm nominal (the maker's call: an "
+            f"external thread's major diameter is at most its nominal)")
 
 
 def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: float, low: float, high: float,

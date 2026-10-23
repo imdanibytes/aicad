@@ -801,8 +801,22 @@ class BoardPort:
             raise PartError(f"BoardPort {self.name}: power is its aicad Power (Power.signal(\"in\", volts=3.3*V)), "
                             f"or None; got {value_text(self.power)}", source=src)
         if not isinstance(self.source, Source):
-            raise PartError(f"BoardPort {self.name}: source is the Source of its place and figures "
-                            f"(aicad.cards.Source), got {value_text(self.source)}", source=src)
+            raise PartError(f"BoardPort {self.name}: source is the Source of its place and figures, an "
+                            f"aicad.cards.Source (source=Source(\"its pin sheet\", \"J7, 5.0 pitch\", \"maker\")), "
+                            f"got {value_text(self.source)}", source=src)
+
+
+# a Board's own features and ports (aicad.parts.boards.Board.build): a BoardPort may not take one, nor its frame's
+BOARD_OWN = frozenset({"slab", "mounting_holes", "parts", "top_frame", "wells", "mounting", "top", "bottom", "spec"})
+
+
+def _board_names() -> frozenset:
+    """Every name a `Board` holds besides its ports': its own (`BOARD_OWN`), a part's reserved names and methods."""
+    from aicad.core.graph import MEASURE_NAMES, PART_ATTRIBUTES
+    from aicad.core.part import Part
+
+    return BOARD_OWN | Part._reserved | MEASURE_NAMES | PART_ATTRIBUTES | {"kind", "cuts", "designation", "sku",
+                                                                            "own_row", "shop_frame", "supplied_with"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -834,7 +848,23 @@ class BoardSpec(_BoughtIn):
         twice = sorted({n for n in names if names.count(n) > 1} | ({"mounting", "top", "bottom"} & set(names)))
         if twice:
             raise PartError(f"BoardSpec {self.name}: port {twice[0]} is named twice (a Board has mounting, top and "
-                            f"bottom of its own): rename it", source=caller_source())
+                            f"bottom of its own): rename it (name=\"{twice[0]}_2\")", source=caller_source())
+        # W3 fix 5 (Task 4 review M10): a Board's own names, and the `<name>_at` frame each port is on, are one
+        # namespace with its ports: a clash is refused here, at the spec's line, not at build with a namespace error
+        taken = _board_names()
+        for p in self.ports:
+            clash = next((n for n in (p.name, f"{p.name}_at") if n in taken or (n != p.name and n in names)), None)
+            if clash is not None:
+                raise PartError(f"BoardSpec {self.name}: port {p.name}: a Board names {clash} itself (its "
+                                f"{'frame for this port' if clash != p.name else 'own feature, port or attribute'}); "
+                                f"rename the port (name=\"{p.name}_in\")", source=caller_source())
+        # (Task 4 review M9) a port's connector lies on the board: 0 to its length along x, 0 to its width along y
+        for p in self.ports:
+            x, y = p.at[0].value, p.at[1].value
+            if not (-1e-9 <= x <= self.length.value + 1e-9 and -1e-9 <= y <= self.width.value + 1e-9):
+                raise PartError(f"BoardSpec {self.name}: port {p.name} at=({x:g}*mm, {y:g}*mm) is off the board "
+                                f"(0 to {self.length.value:g} along x, 0 to {self.width.value:g} along y, from its "
+                                f"lower-left corner): check at=", source=caller_source())
 
     @property
     def words(self) -> tuple[str, ...]:
@@ -978,6 +1008,7 @@ class MotorTorque:
     source: Source | None = None
     curves: tuple = ()  # R1: ((volts, ((rpm, fraction), ...)), ...), lowest supply first
     twin: str = ""  # R1: the model whose curves these are, when not its own
+    current_source: Source | None = None  # W3 fix 5: the winding current's Source (the row's), where not the curve's
 
     def pullout_at(self, rpm_value: float) -> float | None:
         """The fraction of holding torque at `rpm_value`, linear between the table's speeds; None past its last."""
@@ -1041,7 +1072,7 @@ def _motor(length, holding, spread, current, ohm, mh, rotor, rotor_spread, fract
     return MotorTorque(sourced(holding * N * m, MOONS, tolerance=(spread[0] * N * m, spread[1] * N * m)),
                        sourced(rotor * g * CM2, MOONS, tolerance=(rotor_spread[0] * g * CM2,
                                                                   rotor_spread[1] * g * CM2)),
-                       current, ohm, mh, tuple(zip(_RPMS, fractions)), MOONS)
+                       current, ohm, mh, tuple(zip(_RPMS, fractions)), MOONS, current_source=MOONS)
 
 
 MOTOR_TORQUE = {
@@ -1154,7 +1185,7 @@ class Nema23Model:
 def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False, lead=""):
     curve_src = NOVANTA_23 if not twin else TWIN
     torque = MotorTorque(sourced(holding * N * m, src), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh, None,
-                         curve_src, curves=curves, twin=twin)
+                         curve_src, curves=curves, twin=twin, current_source=src)
     return Nema23Model(name, sourced(length * mm, src), sourced(shaft * mm, src), torque,
                        sourced(holding * N * m, BRAKE_TYPICAL) if brake else None, lead)
 

@@ -172,8 +172,7 @@ def test_the_catalogues_import_lines_work_review_i4():
     from aicad.catalog import all_items
     parts = importlib.import_module("aicad.parts")
     for item in all_items():
-        if getattr(item, "bought_in", False) and item.import_name and type(item).__module__ in (
-                "aicad.parts.elec_data", "aicad.parts.cable_data"):
+        if getattr(item, "bought_in", False) and item.import_name:  # every module's, not only W3's (fix 5)
             assert getattr(parts, item.import_name) is item, item.name
 
 

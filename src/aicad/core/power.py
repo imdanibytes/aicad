@@ -10,7 +10,9 @@ Three forms, made only through their constructors:
   `(low, high)` window, or `None` for a load whose volts its source sets. What it draws: `amps`, else `watts / volts`;
   else, for a pass-through, `share` of its feeds' currents (Gecko's 0.67 for a chopper driver) or their watts over
   `efficiency × volts`. `ac=True` is a mains input: it has no cable and is recorded "not checked: mains".
-- `Power.signal("out", form="contact", rating=(5*A, 30*V))`: a signal output or input, its `form` one of
+- `Power.signal("out", form="contact", rating=(5*A, 30*V))`: a signal output or input (W3 fix 5: `ratings=` a
+  switch's every DC row, `((2*A, 12*V), (1*A, 24*V))`: `rating` is then the highest-volts row and `rating_for(volts)`
+  the row for a circuit's volts), its `form` one of
   `contact` (a mechanical switch), `npn`, `pnp`, `two_wire` (a 2-wire sensor), `logic`, `pwm`, `analog`; `volts` an
   input's pull-up level or an output's level, `supply` a powered sensor's window or a header's feed, `residual` a
   2-wire sensor's on-state volts, `shared=True` an input that may take two signals (two NC switches in series).
@@ -111,6 +113,7 @@ class Power:
     ac: bool = False
     peak: Quantity | None = None
     source: str | None = None
+    ratings: tuple = ()  # W3 fix 5: a switch's every (current, voltage) contact rating, lowest volts first
 
     def __post_init__(self):
         """A `Power` called directly is checked as its constructors would: a known role, volts a Quantity, a pair of
@@ -132,6 +135,16 @@ class Power:
         if self.volts is None:
             return None
         return self.volts if isinstance(self.volts, tuple) else (self.volts, self.volts)
+
+    def rating_for(self, volts: object) -> tuple[Quantity, Quantity] | None:
+        """W3 fix 5: the contact rating that covers a circuit of `volts` (a voltage): of the rows rated at `volts` or
+        more, the one with the most current (the lowest such row, as a maker's table runs); None where no row
+        reaches `volts` (or the port has no rating)."""
+        if not isinstance(volts, Quantity) or volts.dim != "voltage":
+            raise _bad(f"Power.rating_for takes the circuit's volts, a voltage like 24*V, got {value_text(volts)}")
+        rows = self.ratings or ((self.rating,) if self.rating is not None else ())
+        covering = [r for r in rows if r[1].value >= volts.value - 1e-9]
+        return max(covering, key=lambda r: (r[0].value, -r[1].value)) if covering else None
 
     @classmethod
     def out(cls, volts: object, amps: object, *, set_by: str | None = None, peak: object = None,
@@ -179,10 +192,13 @@ class Power:
     @classmethod
     def signal(cls, direction: object, *, volts: object = None, rating: object = None, form: str = "contact",
                supply: object = None, residual: object = None, shared: bool = False,
-               source: str | None = None) -> "Power":
+               source: str | None = None, ratings: object = None) -> "Power":
         """A signal port: `direction` `"in"` or `"out"`, its `form` (see the module), `volts` the pull-up or output
         level, `rating` a switch's `(current, voltage)` contact rating, `supply` a powered sensor's window or a
-        header's feed, `residual` a 2-wire sensor's on-state volts, `shared` an input that takes two signals."""
+        header's feed, `residual` a 2-wire sensor's on-state volts, `shared` an input that takes two signals. W3 fix
+        5: `ratings` a switch's every DC row instead of `rating`, `((2*A, 12*V), (1*A, 24*V), (0.5*A, 42*V))`: kept
+        lowest volts first, `rating` the highest-volts row (it covers every circuit up to its volts), `rating_for`
+        the row for a circuit's."""
         if direction not in ("in", "out"):
             raise _bad(f"Power.signal direction is \"in\" or \"out\", got {value_text(direction)}: "
                        f"Power.signal(\"out\", form=\"contact\", rating=(5*A, 30*V))")
@@ -198,18 +214,35 @@ class Power:
         if residual is not None:
             residual = _positive(residual, "voltage", "residual", "Power.signal(\"out\", form=\"two_wire\", "
                                  "residual=3*V)", form="Power.signal", zero=True)
-        if rating is not None:
-            ok = isinstance(rating, (tuple, list)) and len(rating) == 2
-            if not ok:
-                raise _bad(f"Power.signal rating is a (current, voltage) pair like rating=(5*A, 30*V), got "
-                           f"{value_text(rating)}")
-            for part, dim in zip(rating, ("current", "voltage")):
-                if not isinstance(part, Quantity) or part.dim != dim:
-                    raise _bad(f"Power.signal rating is (current, voltage) in that order like rating=(5*A, 30*V), "
-                               f"got {value_text(tuple(rating))}")
-            rating = (_positive(rating[0], "current", "rating", "rating=(5*A, 30*V)", form="Power.signal"),
-                      _positive(rating[1], "voltage", "rating", "rating=(5*A, 30*V)", form="Power.signal"))
+        if rating is not None and ratings is not None:
+            raise _bad("Power.signal takes rating= (one row) or ratings= (every row), not both: "
+                       "ratings=((2*A, 12*V), (1*A, 24*V))")
+        if ratings is not None:
+            if not (isinstance(ratings, (tuple, list)) and ratings):
+                raise _bad(f"Power.signal ratings is a switch's (current, voltage) rows like ratings=((2*A, 12*V), "
+                           f"(1*A, 24*V)), got {value_text(ratings)}")
+            ratings = tuple(sorted((_rating(r, "ratings") for r in ratings), key=lambda r: r[1].value))
+            rating = ratings[-1]
+        elif rating is not None:
+            rating = _rating(rating, "rating")
+            ratings = (rating,)
+        else:
+            ratings = ()
         if not isinstance(shared, bool):
             raise _bad(f"Power.signal shared is True for an input that may take two signals, got {value_text(shared)}")
         return cls("signal_" + direction, volts, form=form, rating=rating, supply=supply, residual=residual,
-                   shared=shared, source=source)
+                   shared=shared, source=source, ratings=ratings)
+
+
+def _rating(rating: object, field: str) -> tuple[Quantity, Quantity]:
+    """One `(current, voltage)` contact rating, each over 0, else `bad-power` naming `field`."""
+    ok = isinstance(rating, (tuple, list)) and len(rating) == 2
+    if not ok:
+        raise _bad(f"Power.signal {field} is a (current, voltage) pair like rating=(5*A, 30*V), got "
+                   f"{value_text(rating)}")
+    for part, dim in zip(rating, ("current", "voltage")):
+        if not isinstance(part, Quantity) or part.dim != dim:
+            raise _bad(f"Power.signal {field} is (current, voltage) in that order like rating=(5*A, 30*V), "
+                       f"got {value_text(tuple(rating))}")
+    return (_positive(rating[0], "current", field, "rating=(5*A, 30*V)", form="Power.signal"),
+            _positive(rating[1], "voltage", field, "rating=(5*A, 30*V)", form="Power.signal"))

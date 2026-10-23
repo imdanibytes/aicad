@@ -17,8 +17,10 @@ pos = st.floats(min_value=0.1, max_value=60, allow_nan=False)
 def levers(draw):
     op, ot, pt = draw(pos), draw(st.floats(0.05, 5)), draw(st.floats(0.1, 10))
     body = (draw(st.floats(4, 60)), draw(st.floats(2, 20)), draw(st.one_of(st.none(), st.floats(2, 40))))
+    # fix 5 (fix 2's re-review n2): a pretravel within op_tol is refused at SwitchSpec (its own test below)
     return SwitchSpec(name=draw(st.sampled_from(["MY_SWITCH", "SS-X", "V-X", "D2F-X", "D2HW_X"])),
-                      family=draw(st.sampled_from(["lever", "plunger"])), op=op, op_tol=draw(st.floats(0, 2)), ot=ot,
+                      family=draw(st.sampled_from(["lever", "plunger"])), op=op,
+                      op_tol=draw(st.floats(0, min(2.0, pt * 0.999))), ot=ot,
                       md=draw(st.floats(0.05, 3)), fp=op + pt, body=body, hole_d=draw(st.floats(1, 5)),
                       hole_pitch=draw(st.floats(2, 40)), source="fuzz")
 

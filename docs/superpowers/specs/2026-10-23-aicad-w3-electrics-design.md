@@ -194,7 +194,25 @@ A render of the router (both ends of travel, the electronics bay in view) goes t
 
 ## 11. The baseline's stuck points
 
-Filled in when the baseline probe ends.
+The baseline (Sonnet, on master `2e53f0f`) placed a supply, a speed controller and a roller-lever switch per axis with a dog on each plate, wrote its own `psu_margin` check, and recorded 13 stuck points. Each maps to a section:
+
+| # | Stuck point | W3 |
+|---|---|---|
+| 1 | No datasheets reachable (the proxy refused meanwell.com): every supply, controller and switch figure assumed | §1: sourced rows |
+| 2 | No conductor ampacity: `current=` read against the end terminals only | §4 link 1 |
+| 3 | No volt drop; no resistance for 0.14mm² | §4 (`resistance`, more IEC sizes, the drop) |
+| 4 | No supply budget: a hand `psu_margin` over numbers it supplied, the drivers' 2.33A its own estimate | §5 `supply`, §3.3 |
+| 5 | No supply, switch or controller parts: modelled by hand with made-up materials | §1, §3 |
+| 6 | `Terminal` mixes a ferrule and a block: no separate ratings | §1 `Socket`, Decision 3 |
+| 7 | `Cable(current=)` has no per-core split | §2: each circuit's current is per cable; a cable carrying several circuits (motor phases, a switch pair) is one current per core group: the plan decides whether W3 needs it or it is a carry-over |
+| 8 | A motor's or spindle's lead port takes no terminal hardware, so its end couldn't be rated | §2: the lead's `power=`; the lead's far end carries the terminal |
+| 9 | No motor current reachable in the model | §2: `Nema`'s lead is `Power.into` at its winding current |
+| 10 | `turns(allow=)` takes a cutter tip only: the switch went into `Slide(rides=)`, hiding its case | §6: `turns` leaves the actuator to `trips`, the case stays checked |
+| 11 | No hard-stop sweep: distances measured by hand at poses | §6: `s_hs` found by the sweep |
+| 12 | A part must be one connected solid: the lever overlapped its case | §3.1: the switch draws its actuator as its own named solid |
+| 13 | `cnc-small-hole` on the M2 switch taps needed an allow | §8: the router's switch mounts; a lint fix is out of scope |
+
+Its own design choices agree with the research: it chose a roller lever and a dog, not a head-on lever, and widened the base for the bay (needing a fifth foot). It ran 113 tool calls in 49m31s for $10.68 API-equivalent (`metrics.md`). It is a partial run: its full build had not finished when it handed back, so its partial builds (374 checks) are its last result.
 
 ## Decisions
 

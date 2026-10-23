@@ -235,3 +235,61 @@ def test_a_couplers_clamp_screws_and_a_foots_stud_come_with_them():
     assert n == 2 and coupler.startswith("ISO 4762 M3"), got  # its two clamp screws
     [(_, stud, n)] = [g for g in got if g[0] == "two.foot"]
     assert n == 1 and "M6" in stud, got
+
+
+# --- nuts and inserts: the holes that take them (review) --------------------------------------------------------
+
+class Under(Part):
+    """40 x 40 x 10 under z 0, an M5 clearance hole through it: a nut beyond."""
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.holes = Holes(hole.clearance(M5), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Trap(Part):
+    """40 x 40 x 15 printed under z 0, an M5 nut trap 12mm deep down its top."""
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 15 * mm).at(0 * mm, 0 * mm, -15 * mm)
+        self.holes = Holes(hole.nut_trap(M5), 12 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+def test_a_nut_beyond_takes_its_nut_and_a_pitch_and_gets_a_nut_row():
+    rows, _ = _joint(block=Under)
+    [r] = rows
+    # through the 6mm plate and the 10mm part (16), then the ISO 4032 nut (4.7) and a pitch (0.8): 21.5, so 25
+    assert (r.length, r.grip) == (25.0, pytest.approx(16.0)) and r.goes_into == (("nut", "ISO 4032 M5 nut", 1),), r
+    screw, nut, washers = fasteners(rows, [], [])
+    assert (screw.designation, nut.designation, nut.qty) == ("ISO 4762 M5x25", "ISO 4032 M5 nut", 1), (screw, nut)
+
+
+def test_a_nut_trap_reaches_a_pitch_past_its_nut_short_of_its_floor():
+    [r], _ = _joint(block=Trap)
+    # the nut at the trap's mouth: grip 6 + 4.7 = 10.7, a pitch past it (11.5) and no deeper than 6 + 12: 12
+    assert (r.length, r.grip) == (12.0, pytest.approx(10.7)) and r.goes_into[0][0] == "nut", r
+
+
+def test_an_insert_engages_its_length_less_1mm_and_gets_an_insert_row():
+    from aicad import M3
+    from aicad.catalog.data import M3_HEATSET
+
+    class P3(Plate):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 3 * mm)
+            self.holes = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    class Ins(Trap):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 15 * mm).at(0 * mm, 0 * mm, -15 * mm)
+            self.holes = Holes(hole.insert(M3_HEATSET), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    rows, _ = _joint(block=Ins, plate=P3)
+    [r] = rows
+    assert (r.length, r.engaged) == (8.0, pytest.approx(5.0)), r  # 3 + the insert's 5.7 - 1 = 7.7: 8, not 2·d's 10
+    [_, insert, _] = fasteners(rows, [], [])
+    assert (insert.designation, insert.qty) == ("M3_HEATSET heat-set insert", 1), insert

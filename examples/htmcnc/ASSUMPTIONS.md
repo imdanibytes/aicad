@@ -209,10 +209,39 @@ Found after the first result:
     With the beams' section turned on edge (the parts left where they are), Y's centre goes from 208 to 421µm and
     Z's from 329 to 462µm. The horizontal couple that resists the Z stack's overhang loses more than the vertical
     sag gains.
-  - **The likelier cause is what the model leaves out: the steel HGR15 rails screwed along each gantry beam.** A rail
-    is read as its guide only, so it adds nothing to the beam. Credited as a full composite section (an upper bound),
-    Y's centre is 99µm and Z's 173µm. The X split stays at 0.98.
+  - **A candidate, not shown to be the cause: the steel HGR15 rails screwed along each gantry beam,** which the model
+    leaves out. A rail is read as its guide only, so it adds nothing to the beam. Credited as a full composite section
+    (an upper bound), Y's centre is 99µm and Z's 173µm, but the X split stays at 0.98, so the rails don't account for
+    the load points. (Corrected by the review below, which found the bench error and every load-point miss.)
   - **Also wide: the 2040's torsion band.** Its soft end is 0.1·I on the weaker I (1358mm⁴), 4.2× under the It that
     item publishes for its look-alike 40×20. Torsion is 30% of Y's centre and 39% of Z's.
   - **The X split points below the gantry,** at the router mount and the router itself (§9's second). The pin tip
     models neither the router's own give nor a clamp's slip, and no alternative here moves the split under 0.84.
+
+- **2026-10-23, the review: the model didn't build §2's bench hold. Fixed.** §2 says the bench holds the Y beams'
+  bottom faces, but the model held each beam at one point: its middle seat's joint(). That was a model error, not a
+  change to the assumption.
+  - The fix: six M5 now come up through the bench at y ±90, ±180 and ±270 into T-nuts in each beam's bottom slot.
+    The loop reads them as six Bench–TNut joints a beam, beside the middle seat.
+  - Before and after, each band centre against the author's reading:
+
+    | | X | Y | Z | X split |
+    |---|---|---|---|---|
+    | Before (one seat a beam) | 162µm, 1.62× | 208µm, 2.08× | 329µm, 1.93× | 0.94, 2.2× |
+    | After (the fix) | 142µm, 1.42× | 204µm, 2.04× | 327µm, 1.92× | 0.88, 2.05× |
+
+    X still brackets its reading, Z is still within 2×, and Y and the X split still miss.
+  - **Every load-point push misses** (after the fix, at 70N, its centre against the author's reading):
+    - X gantry top corner: 175µm, 2.9×
+    - X plate: 120µm, 2.0×
+    - Y router middle: 97µm, 3.2×
+    - Y lower gantry rail: 182µm, 3.6×
+    - Z router top: 326µm, 2.5×
+    - Z plate: 270µm, 3.0×
+    - Z gantry top: 133µm, 4.4×
+
+    The model's gantry is softer than the author's at every point his dial touched. The reciprocity read now carries
+    each node's motion rigidly to its point.
+  - **No single cause is shown.** The candidates are the rails' omitted section, the 2040's torsion soft end and the
+    router mount's and router's own give. Only the rails were tried as an alternative: as an upper bound they bring
+    Y to 95µm and Z to 171µm, but they leave the X split at 0.92 (SENSITIVITY.md).

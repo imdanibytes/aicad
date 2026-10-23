@@ -217,3 +217,16 @@ def test_a_condensed_plate_is_a_super_as_it_is_and_reads_as_the_plate():
         got = lin.solve([load], supers=ks)
         assert float(got.u[0][4, 2]) == pytest.approx(want, rel=1e-8)
         assert float(got.super_energy[0, 0]) == pytest.approx(0.5 * 100 * want, rel=1e-8)
+
+
+def test_members_sharing_alike_are_named_in_name_order_however_rounding_falls():
+    """Task 2's follow-up: shares within `TIE` (1e-9, relative) of each other are a tie, ranked by name, so a message
+    never turns on rounding (the router stage's two rails share to 5e-12, and a change in their sections' last digits
+    swapped them). Clear of the tie, the larger share leads."""
+    assert fr.TIE == 1e-9
+    names = ["rails[1]", "rails[0]", "plate", "bed"]
+    for nudge in (+3e-12, -3e-12):
+        shares = np.array([0.2176 * (1 + nudge), 0.2176, 0.0672, 0.0672 * (1 - 1e-10)])
+        assert [names[b] for b in fr._ranked(shares, names)] == ["rails[0]", "rails[1]", "bed", "plate"]
+    shares = np.array([0.2176 * (1 + 1e-6), 0.2176, 0.0672, 0.01])
+    assert [names[b] for b in fr._ranked(shares, names)] == ["rails[1]", "rails[0]", "plate", "bed"]

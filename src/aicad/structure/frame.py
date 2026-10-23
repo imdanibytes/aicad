@@ -14,6 +14,7 @@ space, rotations scaled by one global length), so a load is driven or not at rou
 stiffness is too soft to read is refused `ill-conditioned` (`IllConditioned.reason` "too-soft") rather than guessed.
 Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
 import hashlib
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -203,7 +204,7 @@ def _super_K(K, n: int, tag) -> np.ndarray:
         raise AicadError(f"{what} is not symmetric: a stiffness is (its work is ½uᵀKu)")
     got = (got + got.T) / 2
     d = np.sqrt(np.maximum(np.abs(np.diag(got)), 1e-300 * max(top, 1e-300)))
-    with _one_thread():
+    with _bounded_blas():
         w = np.linalg.eigvalsh(got / d[:, None] / d[None, :])
     if not top > 0 or w[0] < -SUPER_NULL * w[-1]:
         raise AicadError(f"{what} is not positive semidefinite (its least scaled eigenvalue {w[0] / max(w[-1], 1e-300):.1e}"
@@ -217,17 +218,24 @@ def _super_K(K, n: int, tag) -> np.ndarray:
 
 
 _POOL: ThreadpoolController | None = None
+# R3 (Task 2's follow-up): `Linear.solve`'s BLAS threads, half the cores. Measured on the router's two `tip_ok` checks
+# (4 cores, warm section store; wood/aluminium seconds, alike conditions in each column): one build alone 31.5/11.8
+# with BLAS's own threads, 38.2/16.6 at 2, 43.7/19.3 at 1; two builds at once 261/251 (each) with BLAS's own threads,
+# its per-row triangular solves oversubscribing the cores (482s of `solve`), 40.9/14.9 at 2, 43.1/16.6 at 1. Half the
+# cores keeps two builds at once within 1.3x of one alone, and costs one alone the least of the bounded settings
+BLAS_THREADS = max(1, (os.cpu_count() or 2) // 2)
 
 
-def _one_thread():
-    """R3 (the plan's Task 2): a context in which BLAS runs on one thread, for the dense work in `Super`'s checks and
-    `Linear` (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x slower on a shared 4-core box). One
+def _bounded_blas():
+    """R3 (the plan's Task 2): a context in which BLAS runs on `BLAS_THREADS` threads, for the dense work in `Super`'s
+    checks and `Linear.solve` (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x slower on a shared
+    4-core box; the plan asked for one thread, and half the cores measured better, `BLAS_THREADS`). One
     controller, made on first use, its limit set per call (threadpoolctl's `threadpool_limits` re-reads the loaded
     libraries each time: 0.48ms a call, against 0.004ms here)."""
     global _POOL
     if _POOL is None:
         _POOL = ThreadpoolController()
-    return _POOL.limit(limits=1)
+    return _POOL.limit(limits=BLAS_THREADS)
 
 
 def _digest(K) -> bytes:
@@ -236,9 +244,9 @@ def _digest(K) -> bytes:
 
 
 def _single(method):
-    """`method` run under `_one_thread`."""
+    """`method` run under `_bounded_blas`."""
     def run(*args, **kwargs):
-        with _one_thread():
+        with _bounded_blas():
             return method(*args, **kwargs)
 
     run.__name__, run.__doc__, run.__qualname__ = method.__name__, method.__doc__, method.__qualname__
@@ -402,7 +410,7 @@ def _bent(motions, beams: list, kept: list, supers: list = ()) -> list:
         if np.isfinite(e).all() and e.sum() > 0:
             shares += e / e.sum()
     names: list = []
-    for b in np.argsort(-shares, kind="stable"):
+    for b in _ranked(shares, [_element_name(b, beams, kept, supers) for b in range(len(shares))]):
         if shares[b] <= 0:
             break
         if b >= len(kept):
@@ -417,6 +425,37 @@ def _bent(motions, beams: list, kept: list, supers: list = ()) -> list:
         if name not in names:
             names.append(name)
     return names
+
+
+# R3 (Task 2's follow-up): shares within this of each other, relative, are a tie, ranked by the members' names, so a
+# message never turns on rounding (the router stage's two rails share a load's energy to 5e-12 of each other, and a
+# change in their sections' last digits swapped them)
+TIE = 1e-9
+
+
+def _element_name(b, beams, kept, supers) -> str:
+    """Element `b`'s name for ordering ties (`_bent`'s order: beams, then `Super`s); "" where it has none."""
+    if b >= len(kept):
+        tag = supers[b - len(kept)][0].tag
+    else:
+        tag = beams[b].tag if beams[b] is not None else None
+    return _name(tag) if tag is not None else ""
+
+
+def _ranked(shares, names) -> list:
+    """The indices of `shares` largest first, shares within `TIE` (relative) of the first of their run ordered by name,
+    then index: a deterministic order however rounding falls."""
+    order = list(np.argsort(-np.asarray(shares), kind="stable"))
+    out, k = [], 0
+    while k < len(order):
+        top = float(shares[order[k]])
+        run = [order[k]]
+        k += 1
+        while k < len(order) and abs(float(shares[order[k]]) - top) <= TIE * abs(top):
+            run.append(order[k])
+            k += 1
+        out += sorted(run, key=lambda b: (names[b], b))
+    return out
 
 
 def _name(tag) -> str:
@@ -557,7 +596,7 @@ def _rigid_null(e, K, nodes) -> None:
     counted six)."""
     if max(e.nodes) >= len(nodes) or min(e.nodes) < 0:
         raise AicadError(f"a superelement ({_named(e.tag)}) is over nodes the frame does not have")
-    with _one_thread():
+    with _bounded_blas():
         R, _ = np.linalg.qr(_rigid([nodes[i] for i in e.nodes]))
         residual = float(np.linalg.norm(K @ R) / np.linalg.norm(K))
     if not residual < SUPER_RIGID:
@@ -1218,11 +1257,9 @@ class Linear:
     non-zero columns: a few dozen of the reduced space's), so a band end's K for it (`solve(..., supers=)`, the stiff
     and soft couplings) is a small block added to the reduced stiffness, as a spring's band end is: the same one
     Cholesky a solve, and no new classification (the kinematic reference holds a `Super` by its nodes' places alone).
-    `solve` and `free_motions` run on one BLAS thread (`_one_thread`), the reduction (`__init__`, `members`: a few
-    large products) on BLAS's own. Measured on the router's two `tip_ok` checks (R3 Task 2, 4 cores): two builds at
-    once took 530s each with `solve` threaded (its per-row triangular solves fighting over the cores: 482s of it) and
-    78s with it on one thread; `members` read 4.1s threaded and 12.4s on one thread alone, 9.0s and 11.9s two at once,
-    so it keeps BLAS's threads. One build alone pays for the guard on `solve` (17.7s threaded, 29s on one thread)."""
+    `solve` and `free_motions` run on `BLAS_THREADS` (half the cores: `_bounded_blas`, where the measurements are), the
+    reduction (`__init__`, `members`: a few large products) on BLAS's own: `members` read 4.1s threaded and 12.4s on
+    one thread with one build alone, 9.0s and 11.9s with two at once, so bounding it buys nothing."""
 
     def __init__(self, frame: Frame, fixed: dict):
         _checked(frame)

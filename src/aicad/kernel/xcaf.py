@@ -1,0 +1,291 @@
+"""The fab pack's assembly STEP (F1 spec §2.2, plan Task 5): a built tree written through XCAF
+(`STEPCAFControl_Writer`), and read back (`STEPCAFControl_Reader`), which is its test.
+
+- a product per sub-assembly and per part definition: parts of one class, one BOM name and congruent bodies in their
+  own frames (`export._same_body`) share a product, so 12 carriages are 12 instances of one product;
+- an instance per placement, named by its path, its location relative to its parent assembly;
+- each part product named `<id> <designation>` (from the BOM's rows, `names`), each assembly `<Class> <short path>`;
+- a colour per process (`COLOURS`), in sRGB both ways (`Quantity_TOC_RGB` is linear).
+
+The file's bytes depend only on the tree: a fixed header time stamp, the NAUO ids numbered again (OCCT-065,
+`aicad.fab.canon.renumber_nauo`) and the colour block written canonically (OCCT-066, `canonical_tail`).
+OCP 8.0.1 has no `TDF_LabelSequence` and binds `ColorTool.GetColor` for a shape only (OCCT-068), and a compound
+product's colour reads back on its solids (OCCT-067, `_colour_leaves`). The flat `--format step` is unchanged.
+
+Kernel: every OCP call of the fab pack's STEP is here. It reads the build and changes nothing in it."""
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
+from OCP.gp import gp_Pnt, gp_Trsf
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.OCP.collections import (
+    Sequence_TDF_Label,  # OCP 8.0.1: no OCP.TDF.TDF_LabelSequence (OCCT-068)
+)
+from OCP.Quantity import Quantity_Color, Quantity_TOC_sRGB
+from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
+from OCP.STEPControl import STEPControl_AsIs
+from OCP.TCollection import (
+    TCollection_AsciiString,
+    TCollection_ExtendedString,
+    TCollection_HAsciiString,
+)
+from OCP.TDataStd import TDataStd_Name
+from OCP.TDF import TDF_Label
+from OCP.TDocStd import TDocStd_Document
+from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_SOLID
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
+from OCP.XCAFApp import XCAFApp_Application
+from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentTool
+
+from aicad.fab.canon import canonical_tail, renumber_nauo
+from aicad.kernel.export import (
+    STEP_TIME_STAMP,
+    ExportFailed,
+    _quiet,
+    _same_body,
+    _scratch,
+    _step_settings,
+    _write,
+)
+from aicad.kernel.occt_errors import OCCT_ERRORS
+
+# Decision 15: machined steel blue, printed orange, bought grey, cables black
+COLOURS = {"cnc": "#4A78A8", "self": "#4A78A8", "fdm": "#E8892B", "sls": "#E8892B", "none": "#9A9A9A",
+           "cable": "#202020"}
+
+
+@dataclass(frozen=True)
+class XcafStats:
+    """What `write_xcaf` wrote: part products, assembly products, instances, `shared` (each part product with more
+    than one instance, `(name, instances)`, in tree order) and the seconds it took."""
+
+    products: int
+    assemblies: int
+    instances: int
+    shared: tuple[tuple[str, int], ...]
+    seconds: float
+
+
+@dataclass
+class Tree:
+    """A read-back node: `name` the instance's (the root's product name at the root), `product` its product's name,
+    `location` relative to its parent and `world` composed to the root, `colour` a part product's `#RRGGBB` (None for
+    an assembly or none read), `children` its instances in file order."""
+
+    name: str
+    product: str
+    location: gp_Trsf
+    children: list["Tree"] = field(default_factory=list)
+    world: gp_Trsf = field(default_factory=gp_Trsf)
+    colour: str | None = None
+    assembly: bool = False
+
+    def walk(self):
+        """This node and every node below it, depth-first in file order."""
+        yield self
+        for c in self.children:
+            yield from c.walk()
+
+
+def _rgb(hex_colour: str) -> tuple[float, float, float]:
+    h = hex_colour.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _hex(colour: Quantity_Color) -> str:
+    r, g, b = colour.Values(Quantity_TOC_sRGB)
+    return "#" + "".join(f"{min(255, max(0, round(v * 255))):02X}" for v in (r, g, b))
+
+
+def _short(root, path: str) -> str:
+    r = root.part.path
+    return path[len(r) + 1:] if path.startswith(r + ".") else path
+
+
+def _name(label, text: str) -> None:
+    TDataStd_Name.Set_s(label, TCollection_ExtendedString(text))
+
+
+def _relative(parent, child) -> gp_Trsf:
+    """`child`'s placement relative to `parent`'s (both map their own frame to the root's)."""
+    pw = parent.placement if parent.placement is not None else gp_Trsf()
+    cw = child.placement if child.placement is not None else gp_Trsf()
+    return pw.Inverted().Multiplied(cw)
+
+
+def _process(part, profile) -> str:
+    from aicad.kernel.cables import is_cable
+    from aicad.process import process_of
+
+    if is_cable(part):
+        return "cable"
+    return process_of(part, profile).value
+
+
+def build_doc(root, names: dict[str, str], profile):
+    """`(document, stats)`: `root`'s tree as an XCAF document. Reads the build; changes nothing in it."""
+    doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    XCAFApp_Application.GetApplication_s().InitDocument(doc)
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+    shapes.SetAutoNaming_s(False)  # the names are only those set here (study pitfall 9)
+    defs: list = []  # [built, product name, label, instances]: one product per part definition
+    count = {"assemblies": 0, "instances": 0}
+
+    def product_of(b):
+        name = names.get(b.part.path) or f"{type(b.part).__name__} {_short(root, b.part.path)}"
+        for d in defs:
+            if type(d[0].part) is type(b.part) and d[1] == name and _same_body(d[0], b):
+                d[3] += 1
+                return d[2]
+        label = shapes.AddShape(b.local_body.shape, False, False)
+        _name(label, name)
+        rgb = _rgb(COLOURS.get(_process(b.part, profile), COLOURS["none"]))
+        colours.SetColor(label, Quantity_Color(*rgb, Quantity_TOC_sRGB), XCAFDoc_ColorGen)
+        defs.append([b, name, label, 1])
+        return label
+
+    def assembly_of(b):
+        label = shapes.NewShape()
+        _name(label, f"{type(b.part).__name__} {_short(root, b.part.path)}")
+        count["assemblies"] += 1
+        if b.local_body is not None:  # a part with children: its own body is a component at its origin
+            own = shapes.AddComponent(label, product_of(b), TopLoc_Location())
+            _name(own, f"{b.part.path} (own body)")
+            count["instances"] += 1
+        for child in b.children.values():
+            if child.part.kind == "tool":  # a cutter is no part of the machine (the flat export leaves it out too)
+                continue
+            if child.children:
+                sub = assembly_of(child)
+            elif child.local_body is not None:
+                sub = product_of(child)
+            else:
+                continue
+            component = shapes.AddComponent(label, sub, TopLoc_Location(_relative(b, child)))
+            _name(component, child.part.path)
+            count["instances"] += 1
+        return label
+
+    assembly_of(root)
+    shapes.UpdateAssemblies()
+    shared = tuple((d[1], d[3]) for d in defs if d[3] > 1)
+    return doc, (len(defs), count["assemblies"], count["instances"], shared)
+
+
+def _write_doc(doc, name: str) -> str:
+    """The STEP text of `doc`, its header named `name` with the fixed time stamp, its NAUOs numbered again and its
+    colour block canonical."""
+    with _quiet(), _step_settings():
+        writer = STEPCAFControl_Writer()
+        writer.SetNameMode(True)
+        writer.SetColorMode(True)
+        if not writer.Transfer(doc, STEPControl_AsIs):
+            raise ExportFailed(f"{name}: the kernel could not transfer the assembly to STEP")
+        header = APIHeaderSection_MakeHeader(writer.ChangeWriter().Model())
+        header.SetName(TCollection_HAsciiString(name))
+        header.SetTimeStamp(TCollection_HAsciiString(STEP_TIME_STAMP))
+        file = _scratch(".step")
+        try:
+            if writer.Write(file) != IFSelect_RetDone:
+                raise ExportFailed(f"{name}: STEPCAFControl_Writer failed to write the assembly STEP")
+            text = Path(file).read_bytes().decode("latin-1")
+        finally:
+            os.unlink(file)
+    return canonical_tail(renumber_nauo(text))
+
+
+def write_xcaf(root, names: dict[str, str], path, profile) -> XcafStats:
+    """Write `root`'s tree (a `Built`) to `path` as an XCAF assembly STEP; `names` maps each part's path to its
+    product name, `<id> <designation>`. A kernel failure is `export-failed` naming the file."""
+    started = time.perf_counter()
+    name = f"{root.part.path}.step"
+    try:
+        doc, (products, assemblies, instances, shared) = build_doc(root, names, profile)
+        text = _write_doc(doc, name)
+    except OCCT_ERRORS as err:
+        raise ExportFailed(f"{name}: the kernel failed to write the assembly STEP ({err})") from None
+    _write(Path(path), text.encode("latin-1"))
+    return XcafStats(products, assemblies, instances, shared, time.perf_counter() - started)
+
+
+def _label_name(label) -> str:
+    attr = TDataStd_Name()
+    if label.FindAttribute(TDataStd_Name.GetID_s(), attr):
+        return TCollection_AsciiString(attr.Get()).ToCString()
+    return ""
+
+
+def _colour_of(colours, shape) -> str | None:
+    c = Quantity_Color()
+    if colours.GetColor(shape, XCAFDoc_ColorGen, c) or colours.GetColor(shape, XCAFDoc_ColorSurf, c):
+        return _hex(c)
+    return None
+
+
+def _colour_leaves(colours, shape) -> str | None:
+    """A part product's colour, by its shape (OCCT-068: the label overload is unbound). A compound's (a cable's) is
+    read back on its solids, never on the compound (OCCT-067, aicad-level): their one colour, where they agree."""
+    own = _colour_of(colours, shape)
+    if own is not None or shape.ShapeType() != TopAbs_COMPOUND:
+        return own
+    found, explorer = set(), TopExp_Explorer(shape, TopAbs_SOLID)
+    while explorer.More():
+        found.add(_colour_of(colours, explorer.Current()))
+        explorer.Next()
+    return found.pop() if len(found) == 1 else None
+
+
+def read_back(path) -> Tree:
+    """The tree of the XCAF STEP at `path` (`STEPCAFControl_Reader`): its root, each instance's name, product,
+    location, world placement and colour. A file it cannot read is `export-failed`."""
+    try:
+        with _quiet():
+            doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+            XCAFApp_Application.GetApplication_s().InitDocument(doc)
+            reader = STEPCAFControl_Reader()
+            reader.SetNameMode(True)
+            reader.SetColorMode(True)
+            if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.Transfer(doc):
+                raise ExportFailed(f"{path}: STEPCAFControl_Reader could not read the assembly STEP")
+        shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+        colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+        free = Sequence_TDF_Label()
+        shapes.GetFreeShapes(free)
+        if free.Length() != 1:
+            raise ExportFailed(f"{path}: {free.Length()} root shapes read back, not one")
+
+        def walk(node: Tree, label) -> None:
+            components = Sequence_TDF_Label()
+            shapes.GetComponents_s(label, components, False)
+            for i in range(1, components.Length() + 1):
+                c = components.Value(i)
+                ref = TDF_Label()
+                shapes.GetReferredShape_s(c, ref)
+                loc = shapes.GetLocation_s(c).Transformation()
+                assembly = shapes.IsAssembly_s(ref)
+                child = Tree(_label_name(c), _label_name(ref), loc, [], node.world.Multiplied(loc),
+                             None if assembly else _colour_leaves(colours, shapes.GetShape_s(ref)), assembly)
+                node.children.append(child)
+                if assembly:
+                    walk(child, ref)
+
+        top = free.Value(1)
+        tree = Tree(_label_name(top), _label_name(top), gp_Trsf(), assembly=True)
+        walk(tree, top)
+        return tree
+    except OCCT_ERRORS as err:
+        raise ExportFailed(f"{path}: the kernel failed to read the assembly STEP ({err})") from None
+
+
+def trsf_err(a: gp_Trsf | None, b: gp_Trsf | None) -> float:
+    """The largest distance, in mm, between where `a` and `b` (None: the identity) put the origin and a point 100mm
+    along each axis."""
+    a = a if a is not None else gp_Trsf()
+    b = b if b is not None else gp_Trsf()
+    return max(gp_Pnt(*p).Transformed(a).Distance(gp_Pnt(*p).Transformed(b))
+               for p in ((0, 0, 0), (100, 0, 0), (0, 100, 0), (0, 0, 100)))

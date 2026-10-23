@@ -932,6 +932,58 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ---
 
+## J. STEP assemblies (XCAF)
+
+### OCCT-065: `STEPCAFControl_Writer` numbers its NEXT_ASSEMBLY_USAGE_OCCURRENCE ids from a process-wide counter
+
+- **Operation / API:** `STEPCAFControl_Writer::Transfer` / `Write` of an XCAF document (`XCAFDoc_ShapeTool` assembly).
+- **Class:** nondeterminism.
+- **Symptom:** each `NEXT_ASSEMBLY_USAGE_OCCURRENCE('<n>', ...)` takes its id from a counter that runs across every writer in the process, so the same document written twice in one process gives two files: a two-box assembly's ids are 1, 2 on the first write and 3, 4 on the second; everything else is the same once every label is named (an unnamed product carries OCCT-037's "Open CASCADE STEP translator 8.0 <n>" too). The id's digit count also moves where the writer breaks its later lines (on the router `#3510 ,$` against `#3510, $` on the next line), so renumbering the text alone is not enough.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 5 (`NEXT_ASSEMBLY_USAGE_OCCURRENCE('171', ...)` on a second write of the router in one process).
+- **aicad's handling:** `kernel/xcaf.py` `_write_doc` passes the written text through `aicad.fab.canon.renumber_nauo` (ids 1, 2, ... in file order), then `canonical_tail`, which unwraps every entity (whitespace outside quoted strings removed). `tests/test_f1_xcaf.py::test_two_writes_in_one_process_are_identical`; `tests/test_fuzz_f1_xcaf.py::test_renumber_nauo_numbers_from_one_in_file_order` and `::test_where_the_writer_breaks_its_lines_does_not_matter`. The router's assembly STEP is byte-identical from a process's second write and another process's first (Task 5's Step 6).
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_065.py`: a named two-box assembly, colours off, written twice in one process by fresh writers: the NAUO ids of the second write start above the first's, and the files are otherwise identical.
+
+### OCCT-066: `STEPCAFControl_Writer` writes the colour block in an order that depends on the process
+
+- **Operation / API:** `STEPCAFControl_Writer` with `SetColorMode(True)`: the STYLED_ITEM, PRESENTATION_STYLE_ASSIGNMENT, COLOUR_RGB, ... entities and the MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION that lists them.
+- **Class:** nondeterminism.
+- **Symptom:** the style entities come out of a map keyed on shape pointers, so their order, and so their entity numbers, change from one process to the next; everything before them is in a stable order (with `SetColorMode(False)` two processes write identical bytes, the study's sha 0824d616...). A two-box assembly with two coloured products gave 4 distinct files in 5 processes; the router's two processes differed from about line 107,000 on. Two writes in one process differ too (two documents, two sets of pointers).
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 5.
+- **aicad's handling:** `aicad.fab.canon.canonical_tail` (called by `kernel/xcaf.py` `_write_doc`): the entities before the first style entity kept as written, the rest emitted again from their roots, sorted by a Merkle hash of their content (refs into the block by hash, refs out of it by number), each root's entities depth-first. A whole-file sort is not enough: identical entities keep a tie order that depends on the process. `tests/test_f1_xcaf.py::test_two_processes_write_identical_bytes`; `tests/test_fuzz_f1_xcaf.py::test_any_order_of_the_colour_block_canonicalises_to_the_same_text`. The router's file: 4,516,218 bytes, sha256 973206e1f9771332... from two processes.
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_066.py`: the coloured two-box assembly written in 5 subprocesses (fixed time stamp): the text before the colour block is the same in all, and the files are not all equal (it skips, "not reproduced in 5 runs (pointer order)", if they are).
+
+### OCCT-067: a colour set on a compound's product reads back on its solids, never on the compound (aicad-level: aicad read the compound)
+
+- **Operation / API:** `XCAFDoc_ColorTool::SetColor(label, colour, XCAFDoc_ColorGen)` on a product made by `XCAFDoc_ShapeTool::AddShape(compound, False, False)` (a simple shape, not an assembly), written by `STEPCAFControl_Writer` and read by `STEPCAFControl_Reader`; read back with `GetColor(shape, ...)`.
+- **Class:** wrong result (silent): aicad read "no colour" (documented STEP behaviour, so aicad-level).
+- **Symptom:** STEP has no style for a compound, so the writer styles each solid (two STYLED_ITEMs for a compound of two boxes) and the reader puts the colour on each solid: `GetColor(compound, XCAFDoc_ColorGen | XCAFDoc_ColorSurf, c)` is False on the read-back product, and True, with the written colour, on each of its solids. Setting the colour on each solid's sub-shape label as well (`AddSubShape`) changes nothing. A viewer shows the colour; only a reader asking the compound misses it. A cable's body is such a compound, so the study read the router's 7 cables as uncoloured.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfall 7 (left unresolved there).
+- **aicad's handling:** `kernel/xcaf.py` `_colour_leaves`: a part product's colour is read by its shape and, for a compound with none, from its solids (their one colour where they agree). The writer sets the colour on the product only. On the router all 82 leaf instances read back coloured, the 7 cables `#202020` (Task 5's Step 6); `tests/test_f1_xcaf.py::test_a_compounds_colour_is_read_from_its_solids` (a compound of two boxes through `_write_doc` and `read_back`) and `::test_colours_by_process_read_back_in_srgb` for single solids.
+- **Status:** handled (aicad-level).
+- **Found:** F1 Task 5 (2026-10-23).
+- **Upstream:** no: STEP's own model.
+- **Repro test:** `tests/occt/test_occt_067.py`: the compound of two boxes, coloured on its product (and, a second case, on each solid's sub-shape label too): on read-back the compound has no colour, each of its two solids has (0.2, 0.4, 0.6) in sRGB, and the file has 2 STYLED_ITEMs.
+
+### OCCT-068: OCP 8.0.1 binds `XCAFDoc_ColorTool::GetColor` for a shape only, and has no `TDF_LabelSequence` in `OCP.TDF`
+
+- **Operation / API:** OCP's bindings of `XCAFDoc_ColorTool::GetColor(const TDF_Label&, XCAFDoc_ColorType, Quantity_Color&)` and of `TDF_LabelSequence`.
+- **Class:** misleading error (`TypeError`, `AttributeError`).
+- **Symptom:** `ColorTool.GetColor(label, XCAFDoc_ColorGen, colour)` raises `TypeError: GetColor(): incompatible function arguments`: only the `TopoDS_Shape` overloads and the static `GetColor_s(colour_label, colour)` are bound. `OCP.TDF` has no `TDF_LabelSequence`; the sequence `GetFreeShapes` and `GetComponents_s` fill is `OCP.OCP.collections.Sequence_TDF_Label`.
+- **Trigger:** F1 Task 5; the feasibility study §2's pitfalls 1 and 2.
+- **aicad's handling:** `kernel/xcaf.py` imports `Sequence_TDF_Label` from `OCP.OCP.collections` and reads a product's colour through `GetColor(ShapeTool.GetShape_s(label), ...)` (`_colour_of`, `_colour_leaves`).
+- **Status:** handled.
+- **Found:** F1 feasibility study (2026-10-23); its repro F1 Task 5.
+- **Upstream:** no (OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_068.py`: `hasattr(OCP.TDF, "TDF_LabelSequence")` is False; `GetColor` by a coloured product's label raises `TypeError`, by its shape reads (0.2, 0.4, 0.6).
+
+---
+
 ## Quirks that are handled and not defects
 
 Behaviours that read like bugs but are documented OCCT semantics aicad had to learn (all handled): `GC_MakeArcOfCircle` through three points within `Precision::Confusion` has no result and its `Value()` raises (kept as a numbered entry, OCCT-047, like OCCT-044's documented placement, because it was found as a failure and has its own trigger test); `BRepBuilderAPI_MakeWire` copies every edge after the first, so `Edge()` is not `IsSame` the input (`milestone-2a-spike.md`); `BRepPrimAPI_MakeBox` face names differ from aicad's (its "Front" is local +X) (`ops.py`, M0 results); a shell reports a removed opening as *modified into* the rim; coplanar faces merge only after `ShapeUpgrade_UnifySameDomain`; `DraftAngle` reports a drafted face as `Generated`, sets an absolute angle from the pull direction (not added to the face's tilt); a positive OCCT draft angle moves a face on the n side into the material; `GeomAbs_Arc` shell joins insert a rounded inner face at a concave edge; Python iteration over OCCT lists is quadratic, so every list is read through `kernel.history.shapes_of`. `BRepExtrema_DistShapeShape` is slow against a planar face with many edges whose box holds the other shape: about 1.9s per planet against a 12/15/42 module 1.5 ring's two 253-edge end faces, classifying points against them, which is why `kernel/measure.py` `_divided` cuts large faces into pieces once per check before a `RigidSweep` or `PartDistance` measures (0.08s per pair, the same distance; G1 Task 6). `BRepOffsetAPI_MakePipeShell` with an auxiliary spine that turns back (a herringbone's helix, right hand then left) approximates every face swept after the kink (degree 10 by 12 spans in place of the exact cubic: 0.44s to build, each volume read 1.26s against 0.03s), whether the guide is two edges or one C0 B-spline; `sweeps._herringbone` sweeps one half and sews on its mirror in the middle plane instead (0.1s, every face exact; G2a Task 1). A boolean of a helical sweep with the body it was just fused into, whose flanks coincide with the tool's, is slow: `BRepAlgoAPI_Cut(tool, result)` (the boolean guard's defect reading) took 12.4s of an M10x30 thread's 13.5s; the helical guard reads the material from a fresh `Common(body, tool)` instead (`helix._material`, about 1s) and compares the body's change with it (OCCT-043). The solids of one argument group of a boolean are never intersected with each other (OCCT's documented precondition): a compound of per-turn sweeps touching at their caps, fused into a body, kept every cap between turns as a face inside the solid (39 `ends` faces for 2), so `helix._sewn` sews the turns into one solid first (G2a Task 2 fix round 1).
@@ -1006,3 +1058,7 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-062 | `BRepAlgoAPI_Cut` segfaults or hangs cutting a small grown one-edge ellipse (`MakeOffset`'s offset curve) from a rectangle | native crash | handled (avoided) | `test_occt_062.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-063 | `BRepAlgoAPI_Common` of a solid turned by a rotation with ~1e-215 entries and a plane loses the section's hole (200mm² for 196.86) | wrong geometry (silent) | open (unreached) | `test_occt_063.py` |
 | OCCT-064 | OCP's exception classes derive straight from `Exception` (Linux), so `except Standard_Failure` misses most of them | misleading error | handled | `test_occt_064.py` (aicad's guard: `tests/test_f1_occt_errors.py`) |
+| OCCT-065 | `STEPCAFControl_Writer` numbers its NAUO ids from a process-wide counter (and the id's digits move later line breaks) | nondeterminism | handled | `test_occt_065.py` (aicad's guard: `tests/test_f1_xcaf.py`, `tests/test_fuzz_f1_xcaf.py`) |
+| OCCT-066 | `STEPCAFControl_Writer` writes the colour block in a pointer order that differs between processes | nondeterminism | handled | `test_occt_066.py` (aicad's guard: `tests/test_f1_xcaf.py`, `tests/test_fuzz_f1_xcaf.py`) |
+| OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
+| OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |

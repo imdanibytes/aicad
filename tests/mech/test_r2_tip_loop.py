@@ -144,17 +144,18 @@ __main_part__ = TipRouter
 '''
 
 
-SOLVES = {}  # R3 Task 5: the section solves the router fixture's build ran (a cold store's: none when warm)
+SOLVES = {}  # R3 Task 5: the section solves the router fixture's build ran, and R3 Task 4's plate condensations
+# (`kernel.plates.spent`): a cold store's cost, none when warm
 
 
 @pytest.fixture(scope="module")
 def router(project):
-    from aicad.kernel import warping
+    from aicad.kernel import plates, warping
 
     (project / "parts" / "tiprouter.py").write_text(TIP)
-    before = warping.spent["seconds"]
+    before = warping.spent["seconds"] + plates.spent["seconds"]
     result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
-    SOLVES["seconds"] = warping.spent["seconds"] - before
+    SOLVES["seconds"] = warping.spent["seconds"] + plates.spent["seconds"] - before
     return result
 
 
@@ -190,6 +191,7 @@ def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
     """One reduction, 9 poses x 5 band ends a Cholesky each: measured while planning at about 7s (5.4s to build the
     loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while this fixture's
     loop slices (the suite's store is a fresh one, tests/conftest.py; none once warm). The figures R3 Task 5 measured
-    were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400."""
+    were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400. R3 Task 4's review:
+    less its plates' condensations too, a cold store's alike."""
     c = _tip(router)
     assert c.seconds - SOLVES["seconds"] < 30, (c.seconds, SOLVES)

@@ -347,8 +347,10 @@ def report(node, decl, loop, readings, profile):
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
             fix = _fix(node, decl, loop, top)[0]
+            held = [key for key, pm in loop.plates if pm.rigid and parts_lo.get(key, 0.0) > 0]
             fails.append(f"{way} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
-                         f"is {top}: {fix}")
+                         f"is {top}: {fix}" + ("; its stiff end takes its plates rigid at their screw centres (a "
+                                               "clamped washer may be stiffer)" if held else ""))
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
         bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
                   f"{_k(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")

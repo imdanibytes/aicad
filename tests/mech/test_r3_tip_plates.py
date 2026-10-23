@@ -7,11 +7,16 @@ invariant does not."""
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from aicad import build_file
+from aicad.kernel import plates as kp
 from aicad.kernel import tip
 from aicad.structure import plates as sp
+from aicad.structure.frame import Frame, Linear, Tie
+from tests.mech.test_fuzz_r3_tip_plates import _plate as box_plate
+from tests.mech.test_fuzz_r3_tip_plates import _screw
 from tests.mech.test_r2_tip_loop import IGNORE, ROUTER, STAGE
 
 PLATES = ("base", "left", "x.mplate", "x.plate", "y.plate")
@@ -81,14 +86,15 @@ def test_the_routers_flat_plates_are_superelements(router):
     # the moving plates' 50mm bosses are capped at 2·t, said so; the base's 8 M5 into Y's bed held rigidly
     for key in ("x.plate", "y.plate"):
         assert "its thickness capped at 2·t (24mm) over " in loop.terms[key].model, loop.terms[key].model
-    assert "(1 held rigidly at its screws at the stiff end, the rest mean)" in loop.terms["base"].model
+    assert ("(1 held rigid at its screw centres at the stiff end (a clamped washer may be stiffer), the rest mean)"
+            in loop.terms["base"].model), loop.terms["base"].model
     # a straddle may turn on them: their two couplings differ
     assert all(loop.terms[k].uncertain for k in PLATES)
     # the record says it, a plate's ranked line too
     words = {i.name: i.value for i in check.inputs}
     assert any(name.endswith(": base") and "(derived): base: aluminium_6061, a plate superelement" in value
                for name, value in words.items()), words
-    assert "left: aluminium_6061, a plate (Ritz, its patches rigid at their screws to mean) (derived)" in \
+    assert "left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived)" in \
         check.message, check.message
 
 
@@ -185,3 +191,135 @@ def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatc
     monkeypatch.setattr(kp, "plate_member", broken)
     with pytest.raises(sp.PlateInvariant):
         tip._plate(b, data, (0.0, 1.0), axis, 69000.0, sources, "left")
+
+
+def test_the_box_and_the_slices_read_the_routers_members_alike(tmp_path_factory, monkeypatch):
+    """Review fix 5: whether a member would be banded as a plate is read from its box (`tip._box_reads_plate`); on
+    every router member that passes the faces' half of the gate, R2's slices read it the same (built here with no
+    superelement, `_plate` refusing every one after reading the box)."""
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("box") / "router", ignore=IGNORE))
+    box = {}
+    loops = []
+
+    def plate(b, data, reduction, axis, e, sources, u):
+        try:
+            n, t, _, _ = kp.faces(b)
+        except sp.PlateError:
+            return None, ""
+        if getattr(type(b.part), "catalog_section", None) is None:
+            box[u] = tip._box_reads_plate(b, n, t, axis)[0]
+        return None, ""
+
+    real = tip._shape
+    monkeypatch.setattr(tip, "_plate", plate)
+    monkeypatch.setattr(tip, "_shape", lambda node, decl, profile: loops.append(real(node, decl, profile))
+                        or loops[-1])
+    build_file("parts/router.py", root=root, only=["tip_ok wood"])
+    terms = loops[0].terms
+    assert set(PLATES) <= set(box), box
+    slices = {u: terms[u].cls == "plate" for u in box}
+    assert box == slices, (box, slices)
+
+
+# --- the kernel's half on small plates (review fix 9) ---------------------------------------------------------------
+
+
+def _group(x, y, z, r=10.0, n=3):
+    return tuple(_screw((x + r * np.cos(2 * np.pi * i / n), y + r * np.sin(2 * np.pi * i / n), z)) for i in range(n))
+
+
+def test_a_footprint_in_a_bore_grows_until_three_points_off_one_line_hold():
+    """A point over a Ø40 bore: the 8mm ring lies in the hole, so it doubles (16, then 32mm) until three of its
+    points are on the plate; one over plain plate keeps the 8mm ring and its foot."""
+    geom = kp.gate(box_plate(200.0, 160.0, 6.0, [(0.0, 0.0, 20.0)], False))
+    span = 2 * np.hypot(100.0, 80.0)
+    plain = kp._footprint(geom, span, np.array((60.0, 40.0, -3.0)))
+    assert len(plain) == sp.RING + 1
+    assert np.allclose(np.linalg.norm(plain[1:, :2] - (60.0, 40.0), axis=1), kp.FOOTPRINT)
+    bore = kp._footprint(geom, span, np.array((0.0, 0.0, -3.0)))
+    radii = np.linalg.norm(bore[:, :2], axis=1)
+    assert len(bore) == sp.RING and np.allclose(radii, 4 * kp.FOOTPRINT), radii  # 32mm: past the 20mm radius
+    with pytest.raises(kp.PlateError, match="in a hole wider than half its span"):
+        kp._footprint(kp.gate(box_plate(200.0, 160.0, 6.0, [(0.0, 0.0, 70.0)], False)), span,
+                      np.array((0.0, 0.0, -3.0)))
+
+
+def test_a_rail_holds_its_screws_near_the_carriage_and_at_least_four():
+    """A rail's screws every 20mm: those within `RAIL_NEAR` (45mm) of the carriage's place in the plate's plane hold
+    it there (five); past the rail's end, where fewer than `RAIL_MIN` are, the nearest four."""
+    geom = kp.gate(box_plate(300.0, 120.0, 8.0, [], False))
+    span = 2 * np.hypot(150.0, 60.0)
+    rail = kp.Source("rail", tuple(_screw((x, 30.0, -4.0)) for x in np.arange(-120.0, 121.0, 20.0)), "the rail")
+    mid, _ = kp._patch(geom, span, np.array((0.0, 30.0, -20.0)), [rail])
+    assert mid.kind == "mean" and sorted(mid.points[:, 0]) == [-40.0, -20.0, 0.0, 20.0, 40.0]
+    end, _ = kp._patch(geom, span, np.array((140.0, 30.0, -20.0)), [rail])
+    assert sorted(end.points[:, 0]) == [60.0, 80.0, 100.0, 120.0]
+
+
+def test_riders_on_one_patch_ride_on_a_rigid_arm_and_a_store_round_trip_reads_the_same(monkeypatch, tmp_path):
+    """Two nodes on the very same screws (a nut at two poses) are one patch: the second rides on the first by a rigid
+    arm, the superelement over the masters only. A second `plate_member` on the same plate reads its Ks from the
+    store (no condensation), equal to the first's."""
+    monkeypatch.setenv("AICAD_CACHE_DIR", str(tmp_path))
+    part = box_plate(200.0, 160.0, 6.0, [], False)
+    nut = kp.Source("screws", _group(40.0, 20.0, -3.0), "the nut")
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a joint")),
+              (np.array((40.0, 20.0, -10.0)), nut), (np.array((40.0, 20.0, -30.0)), nut)]
+    before = dict(kp.spent)
+    first = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
+    assert not first.stored and kp.spent["condensations"] == before["condensations"] + 2  # its stiff and soft ends
+    assert kp.spent["seconds"] > before["seconds"]
+    assert len(first.patches) == 2 and [m is None for _, m in first.points] == [True, True, False]
+    frame = Frame()
+    first.place(frame)
+    arms = [t for t in frame.ties if t.tag == ("arm", "plate")]
+    assert len(arms) == 1 and len(first.super.nodes) == 2
+    assert (arms[0].i, arms[0].j) == (first.nodes[kp._key(attach[1][0])], first.nodes[kp._key(attach[2][0])])
+    ground = frame.node((-60.0, -40.0, -40.0))
+    frame.ties.append(Tie(ground, first.super.nodes[0], arm=True, tag="ground"))
+    F = np.array((0.0, 0.0, 10.0, 0.0, 0.0, 0.0))
+    rider = first.nodes[kp._key(attach[2][0])]
+    sol = Linear(frame, {ground: range(6)}).solve([{rider: F}], supers=[first.k("stiff")])
+    assert float(F @ sol.u[0][rider]) > 0 and sol.super_energy[0].sum() == pytest.approx(sol.work[0], rel=1e-6)
+    n = kp.spent["condensations"]
+    second = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
+    assert second.stored and kp.spent["condensations"] == n
+    assert np.array_equal(second.stiff, first.stiff) and np.array_equal(second.soft, first.soft)
+    assert second.rigid == first.rigid == (0,)
+
+
+def test_the_centre_is_the_middle_of_the_two_ends_compliance():
+    """Review fix 4: the centre's compliance is the two ends' mean on the motions that strain it; its null space the
+    six rigid motions still; between the two ends."""
+    part = box_plate(200.0, 160.0, 6.0, [], False)
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a")),
+              (np.array((50.0, 30.0, -3.0)), kp.Source("joint", _group(50.0, 30.0, -3.0, n=4), "b")),
+              (np.array((60.0, -50.0, -3.0)), kp.Source("point", (), "the tip"))]
+    pm = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
+    nodes = np.array([q.node_point for q in pm.patches])
+    q, _ = np.linalg.qr(sp._rigid(nodes), mode="complete")
+    rigid, p = q[:, :6], q[:, 6:]
+    c = pm.centre
+    assert np.linalg.norm(c @ rigid) < 1e-12 * np.linalg.norm(c)
+    inv = lambda k: np.linalg.inv(p.T @ k @ p)
+    assert np.allclose(inv(c), (inv(pm.stiff) + inv(pm.soft)) / 2, rtol=1e-8, atol=1e-12 * np.abs(inv(pm.soft)).max())
+    scale = np.linalg.norm(p.T @ pm.stiff @ p)
+    assert np.linalg.eigvalsh(p.T @ (pm.stiff - c) @ p).min() > -1e-9 * scale
+    assert np.linalg.eigvalsh(p.T @ (c - pm.soft) @ p).min() > -1e-9 * scale
+
+
+def test_a_bounded_joint_reads_a_plates_turn_and_a_line_of_screws_is_held_over_washers():
+    """Review fixes 7 and 8: a plate's own rotational stiffness at an attach point (its other nodes held) is finite
+    and positive about every row; a joint's three screws on one line are held over washers, said so."""
+    part = box_plate(200.0, 160.0, 6.0, [], False)
+    line = tuple(_screw((x, 30.0, -3.0)) for x in (40.0, 50.0, 60.0))
+    attach = [(np.array((-60.0, -40.0, -3.0)), kp.Source("joint", _group(-60.0, -40.0, -3.0), "a")),
+              (np.array((50.0, 30.0, -3.0)), kp.Source("joint", line, "b"))]
+    pm = kp.plate_member(part, attach, 69000.0, 0.33, "plate")
+    assert pm.rigid == (0,) and pm.one_or_two == 1
+    assert "1 group of one or two screws (or on one line) held over its washers" in pm.words(), pm.words()
+    turn = pm.turn(attach[1][0], np.eye(3))
+    assert all(0 < k < np.inf for k in turn), turn
+    # a joint between two other parts scales by the loop's softest member: a plate's softest node about each row
+    anywhere = pm.turn(None, np.eye(3))
+    assert anywhere == tuple(min(a, b) for a, b in zip(turn, pm.turn(attach[0][0], np.eye(3)))), anywhere

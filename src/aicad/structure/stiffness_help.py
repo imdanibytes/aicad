@@ -16,13 +16,15 @@ WORKED = {"weak": 881, "two_z": 861, "router": 28.6, "router_soft": 89.1}  # R3 
 # R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
-# report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements
+# report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements (its review: the
+# centre their compliance's middle, the first mode and the closing forces re-read)
 SAMPLE = (
     "tip_ok straddles: along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm: 0.25–0.67 N/µm (44.6µm–119µm at "
     "30N, …",
     "1. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
     "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 39%",
-    "2. left: aluminium_6061, a plate (Ritz, its patches rigid at their screws to mean) (derived) 6.06µm–11.1µm 13%",
+    "2. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived) 6.06µm–11.1µm "
+    "13%",
     "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's nose (the stiff end holds only if it is over 0.54 "
     "N/µm: Spindle(..., stiffness=)); x.screw's motor's holding stiffness (the stiff end holds only if it is over "
     "0.219N·m/rad: Nema(..., holding=))",
@@ -32,8 +34,8 @@ SAMPLE = (
     "stickout: …",
     "terms: 14 derived, 1 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.67 N/µm (rigid)",
-    "first mode along x ≤ 57.5Hz (Rayleigh, an upper bound)",
-    "stays closed: the joint left–x.bed (4 M5) with ≥ 54.9N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.2N a "
+    "first mode along x ≤ 56.9Hz (Rayleigh, an upper bound)",
+    "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
 # R3 Task 4: the router's reports print no cross line now (each under 10% of its direction's motion); the weak

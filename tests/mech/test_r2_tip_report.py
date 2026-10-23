@@ -145,10 +145,14 @@ def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
     """60–70µm of play against 25 (the feasibility study §4): said beside the verdict, which leads. (R3 Task 4: its
     plates superelements, X with the #201 fails even at its stiff end, 29.3µm (0.14–0.51 N/µm against 0.6), the
     plates' stiff ends no longer R2's rigid bounds; Y and Z straddle. Was: a pass with the straddle's warning,
-    X 15.6µm at its stiff end.)"""
+    X 21.9µm at its stiff end.)"""
     c = tips["aluminium"]
     assert not c.passed and c.message.startswith("tip_ok along x even the stiff end moves 29.3µm, over 25µm: "), \
         c.message
+    # review fix 1: the stiff end takes its plates rigid at their screw centres, not a proven bound: the fail says so
+    head = c.message.split("\n")[0]
+    assert head.endswith("; its stiff end takes its plates rigid at their screw centres (a clamped washer may be "
+                         "stiffer)"), head
     assert "\nstraddles: along y at " in c.message and "\nstraddles: along z at " in c.message, c.message
     assert "along x play alone, " in c.message and "is over the 25µm allowed" in c.message, c.message
 

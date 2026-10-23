@@ -17,7 +17,8 @@ height over the facing triangles its line crosses (pockets and bosses; `structur
 
 **The patches** (spec §1 "Its attachments"), one a distinct attach point, by what attaches there (`Source`):
 - a screw group's joint: its screws (kind "screws": rigid at its screw centres at the stiff end when three or more
-  are off one line; a group of one or two mean over washer rings, `structure.plates`);
+  are off one line, the stiff end's coupling, not a proven bound: a clamped washer and its contact may be stiffer,
+  said in the term's words; a group of one or two mean over washer rings, `structure.plates`);
 - a carriage's plate: the carriage's screws into it, mean; a rail's holder at a pose: the rail's screws within
   `RAIL_NEAR` of the carriage there in the plate's plane (at least the nearest `RAIL_MIN`), mean;
 - a drive's holder: its fixed support's or its nut's screws into it, mean;
@@ -28,9 +29,8 @@ A screw point further off the plate than `structure.plates`' reach is left out o
 another part's face); a patch left with none takes the footprint at its node's foot. Nodes whose patches are the very
 same points (a drive's nut seen at each pose, a carriage's plate at each) ride on the first by a rigid arm.
 
-**The band**: the stiff end `structure.plates.condense(..., "stiff")`, the soft end `"soft"`, the centre their mean
-stiffness (aicad's choice: the band's middle; both share the six rigid motions as their null space, so the mean does);
-the outer bounds the stiff ("rigid") and soft ("pinned") ends. Both ends are stored (`solve_store`, `plates/`) under a
+**The band**: the stiff end `structure.plates.condense(..., "stiff")`, the soft end `"soft"`, the centre the middle of
+their compliance (`compliance_mean`, R2's members' rule) on the motions that strain it; the outer bounds the stiff ("rigid") and soft ("pinned") ends. Both ends are stored (`solve_store`, `plates/`) under a
 key over the plate's geometry (its frame, its domain's and its facing triangles, its thickness), its patches, E, ν,
 `structure.plates.DEGREE` and `VERSION`: a rebuild reads them back, never condensing again."""
 import math
@@ -50,8 +50,26 @@ RAIL_NEAR = 45.0  # mm: a rail's screws this near a carriage's place in the plat
 RAIL_MIN = 4  # at least this many of the rail's screws, the nearest (the study's)
 SAME = 1e-6  # mm: attach points this near are one point (the members' rule)
 SPREAD = 0.01  # the couplings' Ks differing by over this (relative, Jacobi-scaled) make the term uncertain (spec)
-VERSION = (f"aicad.kernel.plates 1: degree {sp.DEGREE}, cap {sp.CAP}, ring {sp.RING}, axial {sp.AXIAL}, reach "
-           f"{sp.REACH}, drop {sp.DROP}, rank {sp.RANK}, deflection {DEFLECTION}, footprint {FOOTPRINT}")
+
+
+def _version() -> str:
+    """The store's version: a hash of every constant of this module and `structure.plates` (DEGREE, CAP, RING,
+    COLLINEAR, IN_PLANE, CONSISTENT, NULL_CUT, ... and the gate's and patches' own) and of the source of
+    `structure.plates`' Gauss-order rule and condensation (`_gauss`, `condense`), so a change to any reads none of
+    the old Ks back."""
+    import hashlib
+    import inspect
+
+    def constants(ns):
+        return repr(sorted((k, v) for k, v in ns.items()
+                           if k.isupper() and isinstance(v, (int, float, str, tuple)) and not isinstance(v, bool)))
+
+    text = constants(vars(sp)) + constants(globals()) + inspect.getsource(sp._gauss) + inspect.getsource(sp.condense)
+    return "aicad.kernel.plates 2: " + hashlib.sha256(text.encode()).hexdigest()[:20]
+
+
+VERSION = _version()
+spent = {"condensations": 0, "seconds": 0.0}  # this process's condensations (store misses) and their wall time
 
 
 class PlateError(sp.PlateError):
@@ -333,7 +351,7 @@ class PlateMember:
     over the masters' nodes in order), `points` (each attach point and the master it rides on, or itself), `patches`
     (the masters'), `rigid` (the patches held rigidly at the stiff end), `capped` and `t_max` (`structure.plates`'),
     `stored` (read from the solve store). Placed (`place`): `nodes` (point key -> frame node), its `super` and its
-    `index` in `frame.supers`. `beams` none: a joint it carries reads no turn from it (`joint_springs.member_turn`)."""
+    `index` in `frame.supers`. `beams` none: a bounded joint into it reads its `turn` instead (`joint_springs.member_turn`'s)."""
 
     name: str
     built: object
@@ -352,10 +370,16 @@ class PlateMember:
     super: object = None
     index: int = -1
     beams: list = field(default_factory=list)
+    _centre: object = field(default=None, repr=False)
 
     @property
     def centre(self) -> np.ndarray:
-        return (self.stiff + self.soft) / 2
+        """The band's centre: the middle of the two ends' compliance (R2's members' rule, `member_bands.MemberBand
+        .factor`), on the motions that strain it (the six rigid motions at its nodes, both ends' null space, kept its
+        null space): between the two ends."""
+        if self._centre is None:
+            self._centre = compliance_mean(self.stiff, self.soft, np.array([q.node_point for q in self.patches]))
+        return self._centre
 
     def k(self, end: str) -> np.ndarray:
         """Its K at a band end ("stiff", "centre", "soft") or an outer bound ("rigid" the stiff, "pinned" the soft)."""
@@ -385,6 +409,26 @@ class PlateMember:
         self.index = len(frame.supers)
         frame.supers.append(self.super)
 
+    def turn(self, p, rows) -> tuple:
+        """Its own rotational stiffness at attach point `p` about each of `rows` (N·mm/rad), what
+        `joint_springs.member_turn` reads off a beam: the soft end's K at that point's node with its other nodes
+        held, a moment there turning it (its translation free, as a cantilever's E·I/L). `p` None (or a point it
+        isn't held at: a joint between two other parts scaled by the loop's softest member): the softest of its
+        nodes about each row."""
+        masters = [q for q, m in self.points if m is None]
+        at = next((m if m is not None else q for q, m in self.points if p is not None and _key(q) == _key(p)), None)
+        which = range(len(masters)) if at is None else [next(k for k, q in enumerate(masters)
+                                                             if _key(q) == _key(at))]
+        out = []
+        for r in rows:
+            r = np.asarray(r, float)
+            ks = []
+            for i in which:
+                q = float(r @ np.linalg.inv(self.soft[6 * i:6 * i + 6, 6 * i:6 * i + 6])[3:, 3:] @ r)
+                ks.append(math.inf if q <= 0 else 1.0 / q)
+            out.append(min(ks))
+        return tuple(out)
+
     def attach(self, frame, p, tag=None) -> int:
         """The frame node at attach point `p` (every point the loop attaches here has one)."""
         got = self.nodes.get(_key(p))
@@ -398,18 +442,35 @@ class PlateMember:
     def words(self) -> str:
         """Its model in words (spec §1 "Its term")."""
         n, m = len(self.patches), len(self.rigid)
-        out = (f"Ritz, degree {sp.DEGREE}, {self.geometry.words()}, {n} patches ({m} held rigidly at "
-               f"{'its' if m == 1 else 'their'} screws at the stiff end, the rest mean)" if m else
+        out = (f"Ritz, degree {sp.DEGREE}, {self.geometry.words()}, {n} patches ({m} held rigid at "
+               f"{'its' if m == 1 else 'their'} screw centres at the stiff end (a clamped washer may be stiffer), "
+               f"the rest mean)" if m else
                f"Ritz, degree {sp.DEGREE}, {self.geometry.words()}, {n} patches (each mean at both ends: no group of "
                f"three or more screws off one line)")
         if self.capped > 0:
             out += (f"; its thickness capped at {sp.CAP:g}·t ({sp.CAP * self.geometry.t:.3g}mm) over {self.capped:.0%}"
                     f" of its area, its thickest {self.t_max:.3g}mm (a boss read as a stiffening, not rigid: assumed)")
         if self.one_or_two:
-            out += (f"; {self.one_or_two} one- or two-screw group{'s' if self.one_or_two > 1 else ''} held over "
+            out += (f"; {self.one_or_two} group{'s' if self.one_or_two > 1 else ''} of one or two screws (or on one "
+                    f"line) held over "
                     f"{'their' if self.one_or_two > 1 else 'its'} washers: a moment there doesn't converge in degree "
                     f"(a log singularity), its rotation read at degree {sp.DEGREE}")
         return out + "; bent about its mid-plane (a one-sided pocket's offset not modelled)"
+
+
+def compliance_mean(stiff: np.ndarray, soft: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+    """The K whose compliance is the middle of `stiff`'s and `soft`'s (6n x 6n over `nodes`, both with the six rigid
+    motions as their null space): on the motions orthogonal to those (an orthonormal complement P), (P'·K·P)⁻¹ of each
+    averaged and inverted back (Jacobi-scaled), P·K·P' again: the same null space, between the two ends."""
+    q, _ = np.linalg.qr(sp._rigid(np.asarray(nodes, float)), mode="complete")
+    p = q[:, 6:]
+    a, b = p.T @ stiff @ p, p.T @ soft @ p
+    d = 1.0 / np.sqrt(np.maximum(np.diag(a), 1e-300))
+    s = d[:, None] * d[None, :]
+    mean = (np.linalg.inv(a * s) + np.linalg.inv(b * s)) / 2
+    k = np.linalg.inv((mean + mean.T) / 2) / s  # back from the scaled motions
+    out = p @ ((k + k.T) / 2) @ p.T
+    return (out + out.T) / 2
 
 
 def _key(p) -> tuple:
@@ -434,18 +495,18 @@ def plate_member(b, attach: list, e: float, nu: float, name: str = "") -> PlateM
                 break
         else:
             grouped.append((p, [src]))
-    points, patches, seen, ones = [], [], {}, 0
+    points, patches, seen, joined = [], [], {}, []
     for p, srcs in grouped:
         patch, _ = _patch(geom, span, p, srcs)
-        key = (patch.kind, (np.round(patch.points, 3) + 0.0).tobytes())  # + 0.0: -0.0 and 0.0 one patch
+        key = (patch.kind,) + tuple(b"-" if v is None else (np.round(np.asarray(v, float), 3) + 0.0).tobytes()
+                                    for v in (patch.points, patch.d, patch.axes, patch.weights))  # + 0.0: -0.0 is 0.0
         if key in seen:
             points.append((p, seen[key]))
             continue
         seen[key] = p
         points.append((p, None))
         patches.append(patch)
-        if any(s.kind == "joint" for s in srcs) and len(patch.points) < 3:
-            ones += 1
+        joined.append(any(s.kind == "joint" for s in srcs))
     if len(patches) < 2:
         raise PlateError("it is held at fewer than two places on the loop: it carries nothing between them")
     key = solve_store.digest(VERSION, *geom.fingerprint(), repr((float(e), float(nu))).encode(),
@@ -456,12 +517,22 @@ def plate_member(b, attach: list, e: float, nu: float, name: str = "") -> PlateM
         rigid = tuple(int(i) for i in np.atleast_1d(got["rigid"]))
         capped, t_max, stored = float(got["capped"]), float(got["t_max"]), True
     else:
+        import time
+
+        t0 = time.perf_counter()
         plate = geom.plate(e, nu)
         hi = sp.condense(plate, patches, "stiff")
         lo = hi if not hi.rigid else sp.condense(plate, patches, "soft")
+        spent["condensations"] += 1 + (lo is not hi)
+        spent["seconds"] += time.perf_counter() - t0
         stiff, soft, rigid, capped, t_max, stored = hi.K, lo.K, hi.rigid, hi.capped, hi.t_max, False
         solve_store.put("plates", key, {"stiff": stiff, "soft": soft, "rigid": np.array(rigid, int),
                                         "capped": capped, "t_max": t_max})
+    # a joint's group held over washers: one of screws not rigid at the stiff end (one or two, or on one line, its
+    # in-plane screws' axial points counted, `structure.plates`' own rule), or a mean one whose points lie on a line
+    plane = np.array([geom.e1, geom.e2]).T
+    ones = sum(1 for i, (patch, j) in enumerate(zip(patches, joined)) if j and (
+        i not in rigid if patch.kind == "screws" else sp._collinear((patch.points - geom.origin) @ plane, span)))
     return PlateMember(name or getattr(b, "unit", None) or b.part.name, b, e, geom, stiff, soft, points, patches,
                        rigid, capped, t_max, stored, ones)
 

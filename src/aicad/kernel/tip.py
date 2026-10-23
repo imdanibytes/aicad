@@ -786,7 +786,7 @@ def _shape(node, decl, profile) -> Loop:
                 terms[u] = Term(u, "derived", f"{u}: {data.name}, a plate superelement ({pm.words()})", [], None,
                                 "plate", loose, plate=pm,
                                 short=f"{u}: {data.name}, a plate (Ritz, its patches "
-                                      + ("rigid at their screws to mean)" if loose else "mean)"))
+                                      + ("rigid at their screw centres to mean)" if pm.rigid else "mean)"))
                 continue
             first = len(frame.beams)
             members[u] = build_member(frame, b, e_u, attach[u],
@@ -992,12 +992,10 @@ def _shape(node, decl, profile) -> Loop:
 def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> tuple:
     """R3 (spec §1): `(PlateMember, "")` for a member `member_bands.plate` would band that passes the gate and
     condenses; else `(None, why)`, `why` what keeps it from being a superelement (the gate's words, a printed part's,
-    the condensation's refusal), "" for a catalogue section or a part read as a beam. Whether it would be banded is
-    read from its box, its extent along `axis` its length and its other two its section's, the one along the plate's
-    normal its thickness (a boss stands proud of it; R2's median slice is the plate). A
+    the condensation's refusal, a box read as a beam: `_shape` says it only where R2's slices band it as a plate
+    all the same), "" for a catalogue section. Whether it would be banded is read from its box (`_box_reads_plate`;
+    on the router's members the two readings agree, tests/mech/test_r3_tip_plates.py). A
     `structure.plates.PlateInvariant` is a bug, never a fallback: it propagates."""
-    from aicad.kernel.faces import extent_along
-    from aicad.kernel.members import own_axes
     from aicad.kernel.plates import faces, plate_member
     from aicad.structure.data import NU, Printed
     from aicad.structure.plates import PlateError
@@ -1008,6 +1006,24 @@ def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> 
         n, t, _, _ = faces(b)
     except PlateError as err:
         return None, str(err)
+    plate, box = _box_reads_plate(b, n, t, axis)
+    if not plate:  # only said where R2's slices band it as a plate all the same (`_shape`): the two readings differ
+        return None, f"its box ({box}) reads as a beam where its slices read a plate"
+    if isinstance(data, Printed) or reduction != (0.0, 1.0):
+        return None, "a printed part: its walls over a core are no uniform plate"
+    try:
+        return plate_member(b, sources, e, NU.value, u), ""
+    except PlateError as err:
+        return None, str(err)
+
+
+def _box_reads_plate(b, n, t: float, axis) -> tuple:
+    """`(plate, words)`: whether `member_bands.plate` bands a part of `b`'s box, its extent along `axis` its length
+    and its other two its section's, the one along the plate's normal `n` its thickness `t` (a boss stands proud of
+    it; R2's median slice is the plate); `words` the box's."""
+    from aicad.kernel.faces import extent_along
+    from aicad.kernel.members import own_axes
+
     o = np.asarray(b.to_world((0.0, 0.0, 0.0)), float)
     dims = []
     for a in own_axes(b):
@@ -1016,14 +1032,8 @@ def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> 
     min(dims, key=lambda d: -abs(float(d[0] @ n)))[1] = t
     along = max(dims, key=lambda d: abs(float(d[0] @ axis)))
     rest = [d[1] for d in dims if d is not along]
-    if mb.plate(max(rest), min(rest), along[1]) is None:
-        return None, f"read as a beam from its box ({max(rest):.3g} x {min(rest):.3g}mm, {along[1]:.3g}mm long)"
-    if isinstance(data, Printed) or reduction != (0.0, 1.0):
-        return None, "a printed part: its walls over a core are no uniform plate"
-    try:
-        return plate_member(b, sources, e, NU.value, u), ""
-    except PlateError as err:
-        return None, str(err)
+    return (mb.plate(max(rest), min(rest), along[1]) is not None,
+            f"{max(rest):.3g} x {min(rest):.3g}mm, {along[1]:.3g}mm long")
 
 
 def _peaked(band, peak: tuple) -> tuple:
@@ -1115,11 +1125,16 @@ def _bounded(j, members: dict, frame) -> object:
     member it joins, about the rows E1's pinned bound frees; where it joins two members, the softer about those rows
     (the soft side); where it joins none (two blocks), the loop's softest member, said so; where the member it joins
     cannot scale a freed row (it has no beams), the loop's softest member that can (`joint_springs.bounded`'s `loop`:
-    fix-C3-report concern 1, T4 I3's never pinned inside the band)."""
+    fix-C3-report concern 1, T4 I3's never pinned inside the band). R3: a plate superelement's turn is its condensed
+    soft K's at the joint's node, its other nodes held (`PlateMember.turn`)."""
+    from aicad.kernel.plates import PlateMember
+
     freed = [d - 3 for d in range(3, 6) if d not in j.held("pinned")] or [0, 1, 2]
     joined = [x for x in (j.a, j.b) if x in members]
 
     def turn(x):
+        if isinstance(members[x], PlateMember):  # R3: a superelement, its condensed K's turn at the joint
+            return members[x].turn(j.point, j.frame)
         return js.member_turn([b.beam for b in members[x].beams], frame.nodes, j.frame)
 
     turns = {x: turn(x) for x in joined or members}

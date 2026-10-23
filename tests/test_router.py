@@ -541,7 +541,7 @@ def test_the_tip_straddles_along_x_and_passes_along_y_and_z(router):
     assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
     assert "x.z.spindle's nose (the stiff end holds only if it is over " in c.message
     for plate in ("left", "x.mplate", "x.plate"):
-        assert f"{plate}: aluminium_6061, a plate (Ritz, its patches rigid at their screws to mean) (derived)" in x
+        assert f"{plate}: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived)" in x
 
 
 def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_peak(router):

@@ -176,9 +176,10 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode at most 57.5Hz), the cutter at
-its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm (at most 74.1Hz); Z passes
-even at its soft end, 36.2 to 71.6µm (at most 32.9Hz). R3 reads the five flat plates (the base, the left upright, X's
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode at most 56.9Hz), the cutter at
+its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm (at most 71.6Hz); Z passes
+even at its soft end, 36.2 to 71.6µm (at most 31.8Hz). The first modes are loose upper bounds until R3 Task 7:
+Rayleigh's quotient puts each part's mass at one of its nodes, a plate's at an attach node. R3 reads the five flat plates (the base, the left upright, X's
 motor plate, X's and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the
 screws grip, where R2 banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the aluminium
 point every axis straddles: X 22.9 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left

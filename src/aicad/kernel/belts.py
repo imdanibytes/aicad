@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.kernel.evaluate import Built, port_frame
@@ -401,7 +401,7 @@ def band_shape(solved: Solved):
         pipe.Build()
         if not pipe.IsDone() or not pipe.MakeSolid():
             raise failed
-    except Standard_Failure:
+    except OCCT_ERRORS:
         raise failed from None
     return pipe.Shape()
 

@@ -71,7 +71,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_Gravity
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
 from OCP.StlAPI import StlAPI_Writer
@@ -212,7 +212,7 @@ def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[
         if name == "3mf":
             return _3mf(bodies, profile)
         return _step(bodies, path_name), None
-    except Standard_Failure as err:
+    except OCCT_ERRORS as err:
         raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
 
 
@@ -301,7 +301,7 @@ def _same_body(a, b) -> bool:
         if not op.IsDone():
             return False
         shared = volume_props(op.Shape()).Mass()
-    except Standard_Failure:
+    except OCCT_ERRORS:
         return False
     return abs(shared - va) <= tolerance
 

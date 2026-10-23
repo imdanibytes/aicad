@@ -782,6 +782,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate for upstream report (a box with a hole and one rotation, pure OCP).
 - **Repro test:** `tests/occt/test_occt_063.py`: at ε 2.0244e-215 and 1e-300 the section has one wire and 200mm²; at ε 0 and 1e-100 two wires and 196.8584mm².
 
+### OCCT-064: OCP's exception classes derive straight from `Exception`, so `except Standard_Failure` misses most of them
+
+- **Operation / API:** every OCP exception class (`Standard_ConstructionError`, `Standard_DomainError`, `Standard_RangeError`, `StdFail_NotDone`, ...), caught at aicad's kernel sites.
+- **Class:** misleading error (wrong type caught).
+- **Symptom:** on Linux x86_64 with OCP 8.0.1 each class's MRO is (itself, `Exception`, `BaseException`, `object`), so `gp_Dir(0, 0, 0)` raises a `Standard_ConstructionError` that `except Standard_Failure` does not catch; on macOS they arrive as `Standard_Failure`. A kernel failure a site meant to turn into an aicad error escapes as a raw OCP exception.
+- **Trigger:** found by the controller while planning F1.
+- **aicad's handling:** `kernel/occt_errors.py`: `OCCT_ERRORS`, every exception class the OCP modules define, built once by introspection, used at every `except` site (`belts`, `cards`, `export`, `measure_expr`, `cables`). `tests/test_f1_occt_errors.py` fails naming any class the tuple misses and any `except Standard_Failure` under `src/aicad`.
+- **Status:** handled.
+- **Found:** F1 Task 1 (2026-10-23).
+- **Upstream:** no (it is OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_064.py`: on Linux, `gp_Dir(0, 0, 0)` raises `Standard_ConstructionError`, which is not a `Standard_Failure`; nor are `Standard_DomainError`, `Standard_RangeError` or `StdFail_NotDone`.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -993,3 +1005,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-061 | `MakeOffset(Intersection)` past a dumbbell's neck, on its plane turned over, is done with one self-crossing loop (−9% to −18%) | wrong geometry (detected) | handled (avoided) | `test_occt_061.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-062 | `BRepAlgoAPI_Cut` segfaults or hangs cutting a small grown one-edge ellipse (`MakeOffset`'s offset curve) from a rectangle | native crash | handled (avoided) | `test_occt_062.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-063 | `BRepAlgoAPI_Common` of a solid turned by a rotation with ~1e-215 entries and a plane loses the section's hole (200mm² for 196.86) | wrong geometry (silent) | open (unreached) | `test_occt_063.py` |
+| OCCT-064 | OCP's exception classes derive straight from `Exception` (Linux), so `except Standard_Failure` misses most of them | misleading error | handled | `test_occt_064.py` (aicad's guard: `tests/test_f1_occt_errors.py`) |

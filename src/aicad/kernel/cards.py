@@ -26,7 +26,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
-from OCP.Standard import Standard_Failure
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopAbs import TopAbs_IN, TopAbs_ON
 from OCP.gp import gp_Pnt
 
@@ -82,7 +82,7 @@ def _measuring(what: str):
         if err.code in INTERNAL:
             raise
         raise not_measurable(str(err)) from err
-    except (_KernelFailure, Standard_Failure) as err:
+    except (_KernelFailure, *OCCT_ERRORS) as err:
         raise not_measurable(f"the kernel failed to measure {what} ({err})") from err
 
 

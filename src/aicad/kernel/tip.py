@@ -762,7 +762,8 @@ def _shape(node, decl, profile) -> Loop:
             cls = "member" if band is None else ("torsion" if band.torsion != (1.0, 1.0) else "plate")
             terms[u] = Term(u, "derived" if band is None else band.kind,
                             f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else
-                                                          f"; {beam}" if beam else ""),
+                                                          f"; {beam}" if beam else "")
+                            + (f"; {members[u].torsion}" if members[u].torsion else ""),
                             list(range(first, len(frame.beams))), band, cls, band is not None)
             terms[u].short = (f"{u}: {data.name}" + ("" if band is None else
                                                      f", a plate banded x{band.weak[0]:g} to x{band.weak[1]:.3g}"

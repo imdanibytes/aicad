@@ -76,7 +76,7 @@ def test_the_stiffness_page_covers_its_parts(words):
     "it is solved rigid at every band end: a moment past decompression only warns decompresses",
     "0.22 to 0.98mm across its 20-series row", "the load in the bracket's plane",
     # the worked example retold (fix-G1 report concern 2)
-    "the top term is its single brackets", "the beam rolls on them: a mechanism", "30.7 to 88.9µm along Y",
+    "the top term is its single brackets", "the beam rolls on them: a mechanism", "30.8 to 89µm along Y",
     "whole designs swapped, not each fix applied in turn",
 ])
 def test_the_page_says_how_to_act_on_its_report(words):

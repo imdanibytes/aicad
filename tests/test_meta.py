@@ -103,8 +103,10 @@ def _imports(tree: ast.AST, module: str) -> set[str]:
 
 @pytest.mark.parametrize("module, path", PURE_MODULES, ids=[name for name, _ in PURE_MODULES])
 def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
+    """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.kernel.warping`."""
     imported = _imports(ast.parse(path.read_text()), module)
-    bad = {m for m in imported if m == "OCP" or m.startswith(("OCP.", "aicad.kernel")) or m == "aicad.kernel"}
+    bad = {m for m in imported if m in ("OCP", "aicad.kernel", "sectionproperties", "shapely")
+           or m.startswith(("OCP.", "aicad.kernel", "sectionproperties.", "shapely."))}
     assert not bad, f"{module} imports {sorted(bad)}"
 
 

@@ -6,7 +6,7 @@ the core the region inside the walls) and several regions of one station taken a
 moment). mm, mm², mm⁴. Pure: numpy only."""
 import functools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -189,7 +189,10 @@ class Section:
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
     a round's, exact; "erosion" the face less each wall's strip, by booleans, where neither offset is taken (R2 fix
     C3: never the equivalent rectangle's, as "rectangle" was)); `cite`, a catalog
-    section's sources as text (R1: the section's, its J's)."""
+    section's sources as text (R1: the section's, its J's). R3 (spec §2): `j_source`, how its J was found in words (the
+    kernel's warping solve with its mesh, an exact rule, or the class rule and why the solve failed; "" where no slice
+    chose it); `cw` its warping constant (mm⁶) and `shear_centre` (a point, world, like `centre`), both the solve's,
+    None where nothing solved it."""
 
     area: float
     centre: tuple
@@ -210,6 +213,9 @@ class Section:
     hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
     core: str = ""
     cite: tuple = ()  # R1: a catalog section's (how its section is known, how its J is), as its record names them
+    j_source: str = ""
+    cw: float | None = None
+    shear_centre: tuple | None = None
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
@@ -338,6 +344,7 @@ def composite(sections: list, normal) -> Section:
         near = np.min(np.linalg.norm(mine[:, None, :] - others[None, :, :], axis=2), axis=1) < GAP
         gap += list(mine[near])
     holes = [p for s in sections for p in world(s, s.hole_edge)]
-    return make(A, c, normal, S, "composite", sum(s.j for s in sections), A_eff, S_eff,
+    made = make(A, c, normal, S, "composite", sum(s.j for s in sections), A_eff, S_eff,
                 [p for piece in pieces for p in piece], sum(s.holes for s in sections) + len(sections) - 1,
                 gap + holes)
+    return replace(made, j_source="the sum of its pieces' J (each twisting alone)")

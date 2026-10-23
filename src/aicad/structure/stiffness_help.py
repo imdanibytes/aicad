@@ -12,13 +12,13 @@ TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, 
 # with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (R2 fix
 # G1, the Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
 # "router_soft" the router's soft end along Y (R2 fix G2: the page says the pass's whole band)
-WORKED = {"weak": 1120, "two_z": 1100, "router": 30.7, "router_soft": 88.9}
+WORKED = {"weak": 1120, "two_z": 1100, "router": 30.8, "router_soft": 89.0}
 # R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
 # report (spaces collapsed)
 SAMPLE = (
-    "tip_ok straddles: along x at x.plate -150mm, y.plate 150mm, x.z.plate -40mm: 0.16–0.87 N/µm (34.7µm–186µm at "
+    "tip_ok straddles: along x at x.plate -150mm, y.plate 150mm, x.z.plate -40mm: 0.16–0.87 N/µm (34.6µm–186µm at "
     "30N, …",
     "1. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
     "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 29%",
@@ -34,10 +34,10 @@ SAMPLE = (
     "terms: 13 derived, 1 typical, 8 unverified, 9 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.87 N/µm (rigid)",
     "first mode along x ≤ 37.7Hz (Rayleigh, an upper bound)",
-    "stays closed: the joint left–x.bed (4 M5) with ≥ 53N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 43.2N a "
+    "stays closed: the joint left–x.bed (4 M5) with ≥ 53N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 43.1N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
-CROSS = "cross: 9.13µm across it at the centre (15%)"  # the same report, along y
+CROSS = "cross: 9.17µm across it at the centre (15%)"  # the same report, along y
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 BRACE_K = 15e3  # N/mm: a brace's axial path, two T-nuts at about 30kN/mm in series with the strut (the research's)

@@ -73,7 +73,8 @@ class MemberBeam:
 class Member:
     """A path part made frame members: `name`, `built`, `axis`, `e` and `g` (MPa), its `groups` (per station, its
     `Group`s), `nodes` ((chain's first group key, height) -> frame node), `beams` (`MemberBeam`s), `slices` (how many
-    stations it cut), `chains` (per chain: its group keys, its node heights, its nodes)."""
+    stations it cut), `chains` (per chain: its group keys, its node heights, its nodes), `torsion` (R3: how its
+    regions' J was found, in words, `torsion_words`; "" for a catalog section, whose J its record names)."""
 
     name: str
     built: Built
@@ -85,6 +86,7 @@ class Member:
     beams: list = field(default_factory=list)
     slices: int = 0
     chains: list = field(default_factory=list)  # (group keys, node heights, nodes) per chain
+    torsion: str = ""
 
     @property
     def length(self) -> float:
@@ -176,6 +178,26 @@ def _group(raw: list, axis) -> list:
     return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
+def torsion_words(sections: list) -> str:
+    """R3 (spec §2, §10.2: a solved section names its kind and its mesh): how a sliced member's regions' J was found,
+    in words: how many of them the warping solve read (its solver and mesh), how many an exact rule (a plain rectangle,
+    a circle, an annulus), and how many fell back to the class rule, with the first failure's words (R3 plan Decision
+    7: never silent)."""
+    solved = [s.j_source for s in sections if s.j_source.startswith("the warping solve")]
+    failed = [s.j_source for s in sections if s.j_source.startswith("the class rule")]
+    exact = len(sections) - len(solved) - len(failed)
+    parts = []
+    if solved:
+        how = solved[0].removeprefix("the warping solve (").split(":")[0]  # "sectionproperties 3.10.2, mesh A/400"
+        parts.append(f"the warping solve ({how}) at {len(solved)}")
+    if exact:
+        parts.append(f"an exact rule (Roark's rectangle, πd⁴/32) at {exact}")
+    if failed:
+        parts.append(f"{failed[0]} at 1" if len(failed) == 1 else
+                     f"the class rule at {len(failed)} (the first {failed[0].removeprefix('the class rule, ')})")
+    return f"J by {', '.join(parts)} of its {len(sections)} slices' regions" if parts else ""
+
+
 def _cited(source) -> str:
     """A catalog value's source as its record names it: a `Source` by `structure.data.cite` and what it states, else
     the spec's own text."""
@@ -228,6 +250,7 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     else:
         raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name, source_of(b.part)))
                for s, w in stations(b.shape, axis, n)]
+        m.torsion = torsion_words([sec for _, _, regions in raw for sec in regions])
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}

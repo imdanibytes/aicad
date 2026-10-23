@@ -188,7 +188,9 @@ def test_a_sliding_joint_is_re_placed_at_each_pose(monkeypatch, name):
     mid, moved = ({r.pose: r.delta for r in readings if r.end == "centre"} for readings in got)
     assert mid[0] < 0.9 * mid[1], mid  # pose 0 at -60mm, pose 1 at mid-span
     assert moved == pytest.approx(mid, rel=1e-3), (mid, moved)
-    assert mid == pytest.approx({0: 0.0272, 1: 0.0591}, rel=5e-3), mid  # the re-review's 27.2 and 59.1µm
+    # the re-review's 27.2 and 59.1µm; R3 Task 5: 27.34 and 59.39, the end blocks' slices (solid, not rectangles)
+    # solved where Roark's equivalent rectangle read them 1.17 to 1.40x stiff (study A2's known miss)
+    assert mid == pytest.approx({0: 0.02734, 1: 0.05939}, rel=5e-3), mid
 
 
 def test_a_belt_driven_slide_on_the_loop_is_refused_naming_r3(tmp_path):

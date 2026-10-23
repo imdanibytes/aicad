@@ -144,10 +144,18 @@ __main_part__ = TipRouter
 '''
 
 
+SOLVES = {}  # R3 Task 5: the section solves the router fixture's build ran (a cold store's: none when warm)
+
+
 @pytest.fixture(scope="module")
 def router(project):
+    from aicad.kernel import warping
+
     (project / "parts" / "tiprouter.py").write_text(TIP)
-    return build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
+    before = warping.spent["seconds"]
+    result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
+    SOLVES["seconds"] = warping.spent["seconds"] - before
+    return result
 
 
 def test_the_routers_loop_leaves_its_dangling_branches_out(router):
@@ -176,6 +184,7 @@ def test_the_router_straddles_along_x_y_and_z_over_nine_poses(router):
 
 def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
     """One reduction, 9 poses x 5 band ends a Cholesky each: measured while planning at about 7s (5.4s to build the
-    loop, 0.9s to solve) on the router."""
+    loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while it slices (the
+    suite's store is a fresh one, tests/conftest.py: about 57s for the router's 111 solves; none once warm)."""
     c = _tip(router)
-    assert c.seconds < 30, c.seconds
+    assert c.seconds - SOLVES["seconds"] < 30, (c.seconds, SOLVES)

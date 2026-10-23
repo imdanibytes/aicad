@@ -16,7 +16,7 @@ typical 0.1 to 0.15·I: Misumi publishes none) and X's single rail's roll; the f
 soft end, both pivots free, the beam rolls on them: Y's and Z's soft ends are a mechanism. The design moves replace
 rotations with axial paths: `TwoZRails` (Z back on two rails) lowers the band a little (X 125µm, Y 1.1e+03µm); the
 strong router's closed U beam on two rails between plate uprights screwed face to face (`parts/router.py`) is the
-move that counts (Y 30.7 to 88.9µm, a pass). First built in the feasibility study (its 192 lines, 90 of them copies
+move that counts (Y 30.8 to 89µm, a pass). First built in the feasibility study (its 192 lines, 90 of them copies
 of `Stage` and `Router`, here the `OneRail` mixin and `WeakRouter.build`).
 
 The beam sits over the screw, so X's drive keeps lib/stage.py's geometry (the screw 17mm behind the rails' plane, the

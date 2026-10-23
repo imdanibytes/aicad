@@ -640,7 +640,9 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
             f"to {w['y']['soft']} (a pass), Z {w['z']['stiff']} to {w['z']['soft']}."]
     missing = [text for text in said if text not in doc]
     assert not missing, missing
-    assert float(w["z"]["soft"]) - 100 == pytest.approx(1, abs=0.5) and "Z straddles" in doc and "1µm over" in doc
+    # R3 Task 5: the solved sections soften Z's soft end 101 -> 102µm (the class rules read non-rectangular solids
+    # stiff through Roark's equivalent rectangle, study A2)
+    assert float(w["z"]["soft"]) - 100 == pytest.approx(2, abs=0.5) and "Z straddles" in doc and "2µm over" in doc
     nose = re.search(r"x\.z\.spindle's nose \(the stiff end holds only if it is over (\S+) N/µm", wood.message)[1]
     assert f"X's stiff end holds while it is over {nose} N/µm" in doc, nose
     for c, words in ((wood, "means 8.69N and peaks at 27.3N (30.5N with its radial share: its term x1.02 at the 30N)"),

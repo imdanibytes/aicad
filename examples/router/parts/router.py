@@ -40,13 +40,13 @@ radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.
 and 15.7N (17.5N: x1.17 at the 15N).
 
 The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
-The Onsrud 63-620 at 0.04mm a tooth reads X 34.7 to 186, Y 30.7 to 88.9 (a pass), Z 23.7 to 101. At three times that
+The Onsrud 63-620 at 0.04mm a tooth reads X 34.6 to 186, Y 30.8 to 89 (a pass), Z 23.8 to 102. At three times that
 feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 50.2 to 302, Y 46.3 to 205;
 the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's 0.05mm
 and peaks at 81.9N too: X 93.1 to 591, Y 89.4 to 494; under 20µm of runout (a better collet) its three flutes all cut,
-27.3N: X 48.9 to 282, Y 45.1 to 185, level with the Onsrud at that feed rate. So the choice rests on the runout: on
+27.3N: X 48.8 to 282, Y 45.2 to 186, level with the Onsrud at that feed rate. So the choice rests on the runout: on
 the DC52's listed 0.05mm the Onsrud at 0.04mm a tooth is the stiffest by far, its price a third of the #201's feed
-rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 23.6 to 101 with the #201: along the
+rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 23.7 to 102 with the #201: along the
 tool the cutter is a fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as
 the #201's three.
 
@@ -175,13 +175,13 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 34.7 to 186µm (its first mode at most 37.7Hz), and only the left
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 34.6 to 186µm (its first mode at most 37.7Hz), and only the left
 upright's plate band and the cutter's at their stiff ends together settle it (78.7µm; neither alone); Y passes even at
-its soft end, 30.7 to 88.9µm (at most 84.9Hz); Z straddles, 23.7 to 101µm (at most 32.2Hz): 1µm over, on a band edge,
+its soft end, 30.8 to 89µm (at most 84.9Hz); Z straddles, 23.8 to 102µm (at most 32.2Hz): 2µm over, on a band edge,
 inside the foot brackets' approximate band (50 x 40 x 8mm angles read as plates, their in-plane x3.11 assumed) and
-their joints' EC3 limit (typical), the base at its stiff end settling it alone (45.1µm). At the aluminium point every
+their joints' EC3 limit (typical), the base at its stiff end settling it alone (45.3µm). At the aluminium point every
 axis straddles: X 18 to 97.3µm (no three terms settle it: with the cutter, the left upright and X's plate at their
-stiff ends it is still 34.8µm against 25), Y 16 to 48.8µm (the cutter settles it), Z 11.9 to 50.8µm (the base); and
+stiff ends it is still 34.8µm against 25), Y 16.1 to 48.8µm (the cutter settles it), Z 12 to 50.9µm (the base); and
 play alone, 56µm along each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204
 takes the nut's out; firmware backlash compensation acts only on commanded reversals, not where the cut reverses its
 force on the nut (climb milling, a slot's cross-feed). The straddles are allowed, saying why; the spindle's nose is
@@ -605,7 +605,7 @@ class Router(Assembly):
         # a new straddle (wood Y passes today) is a re-read of the report, not a free pass
         self.allow("stiffness-straddles", reason="wood: X straddles until the left upright's plate band and the "
                    "cutter's (its one flute's 0.6·D soft end, assumed) are at their stiff ends together; Z's soft end "
-                   "is 101µm against 100, on a band edge within the foot brackets' approximate plate band and their "
+                   "is 102µm against 100, on a band edge within the foot brackets' approximate plate band and their "
                    "joints' EC3 limit, the base settling it: a dial at the tip under a known side load says where each "
                    "sits; aluminium: no three terms settle X, the cutter settles Y and the base Z, and the 56µm of "
                    "play (the nut's 50, the guides' 3 + 3) is over the 25µm: the cut reverses its force on the nut "

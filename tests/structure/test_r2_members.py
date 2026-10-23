@@ -1,7 +1,7 @@
 """R2 Task 5 (spec §3, §11.1 "Plates", §11.3 "A drawn 40x40"): the plate band's coefficients against aicad's E·I
 member (Batista within 1%, the corner rule's 1.78 and Li et al.'s 1.71, the stiff end 0.284), which members are
-plates, a typical It's band, a drawn T-slot section held to its open wall's J (never Bredt's), and `_core`'s wrong
-offset loop refused and read loop by loop (OCCT-053)."""
+plates, a typical It's band, a drawn T-slot section read open (never Bredt's; R3: its J its own solve), and
+`_core`'s wrong offset loop refused and read loop by loop (OCCT-053)."""
 import numpy as np
 import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
@@ -111,15 +111,19 @@ def _t_slot(bore: bool):
     return TopoDS.Face(walk.Current())
 
 
-def test_a_drawn_t_slot_section_is_held_to_its_open_walls_j():
-    """E1's classifier read the bored section closed, 7.61cm⁴ (Bredt): at least 2.56x its own J, 4.0x item's 1.88."""
+def test_a_drawn_t_slot_section_reads_its_own_solve():
+    """E1's classifier read the bored section closed, 7.61cm⁴ (Bredt): at least 2.56x its own J, 4.0x item's 1.88.
+    R3 (spec §2, plan Task 5): R2 held it to its outline's open wall, 3.27cm⁴ bored or not, 10 to 11.5% over its own
+    warping solve (study A2: a class rule's known miss, on the unsafe side); it now reads the solve, 2.94cm⁴ bored and
+    2.98 plain (the study's 2.933 and 2.973 at its finest mesh, A/400 converging from above)."""
     bored, plain = region(_t_slot(True), Z), region(_t_slot(False), Z)
-    assert bored.kind == plain.kind == "open"
-    assert bored.j == pytest.approx(plain.j) and bored.j / 1e4 < 3.3  # the outline's open wall: 3.27cm⁴
+    assert bored.kind == plain.kind == "open"  # the class still names it: open, never Bredt's closed cell
+    assert bored.j / 1e4 == pytest.approx(2.933, rel=0.01) and plain.j / 1e4 == pytest.approx(2.973, rel=0.01)
+    assert bored.j < plain.j and bored.j_source.startswith("the warping solve")
     assert bored.j < 76080 / 2.3
-    # R2 fix C, T5 m5: and not collapsed: spec §3 compares it with item's 1.88cm⁴; the open wall reads 1.74x it, a
-    # stated choice (the outline's wall, not a Prandtl solve), so between item's figure and Bredt's
-    assert bored.j / 1e4 > 2.5 and bored.j / 18800 == pytest.approx(1.74, abs=0.02)
+    # R2 fix C, T5 m5: and not collapsed: spec §3 compares it with item's 1.88cm⁴ for the real profile, whose drawing
+    # this simplifies; the drawn section's solve reads 1.56x it (R2's open wall 1.74x)
+    assert bored.j / 18800 == pytest.approx(1.565, abs=0.02)
 
 
 def test_a_tube_is_still_a_closed_cell():

@@ -85,6 +85,23 @@ def test_solve_and_linear_decide_every_load_alike_on_random_frames(frame, by):
     assert_agree(outcomes_linear(f, fixed, [load]), outcomes_solve(f, fixed, [load]), rel=1e-6)
 
 
+@given(angles, rods, blocks, st.integers(0, 2), st.floats(-9.0, 0.0))
+def test_a_welded_chain_has_no_free_motion_and_reads_alike_in_both_solvers(turn, rod, block, which, tilt):
+    """The review of R3 Task 1: springless frames on the kinematic reference too. Welded rod-block-rod chains (no
+    springs, no free dof), rods down to 2mm, turned anyhow: no free motion, and every load finite in both solvers and
+    alike to `READ` (E1's relative cut called a welded 1.2mm wire's loads across mechanisms)."""
+    from tests.structure.test_r3_kinematic import welded
+
+    f, fixed, tip, R = welded(_rot(*turn), rod, block)
+    assert Linear(f, fixed).free_motions().shape[1] == 0
+    th = 10.0 ** tilt
+    v = np.cos(th) * R[:, which] + np.sin(th) * R[:, (which + 1) % 3]
+    loads = [{tip: np.r_[30 * v, 0, 0, 0]}] + tip_loads(R, tip)
+    got, want = outcomes_linear(f, fixed, loads), outcomes_solve(f, fixed, loads)
+    assert all(isinstance(u, np.ndarray) for u in got), got
+    assert_agree(got, want, rel=READ)
+
+
 def _beside(ball: bool):
     """The fuzz profile's two false mechanisms: a 100mm 20x40 beam held at the ground, a second beside it at its end,
     free (a zero spring, nothing tied) or on a ball joint (its three turns free), and a 1 N·mm moment on the held

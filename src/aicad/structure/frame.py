@@ -63,9 +63,15 @@ ROUNDED = float(np.finfo(float).eps)
 # of the largest exactly and bounds the rest by the softest of them (aicad's: measured on both routers, the reach so
 # bounded is the exact sum over every mode to 3 digits)
 SOFT_KEEP = 1e-4
-# R3: a computed free motion's entries carry about r·ε of rounding (r its dofs), what `_Free.bound` adds for the
-# motion's own rounding; aicad's margin over it, 10, stands 4x over the worst measured (2.3r·ε: the fuzz profile's
-# random frames, where a load on a held beam read a false drive of a free one beside it)
+# R3: a computed free motion's entries carry about r·ε of rounding (r its dofs: the eigen and QR steps are backward
+# stable to a modest multiple of r·ε, Householder's bound), so a load on nodes the free motion does not move still
+# does up to that much work on it, per unit of itself, which `_Free.bound` adds to the rounding's reach as ENTRY·r·ε·|F|.
+# The margin, 10, is the worst measured rounded up 4x: the fuzz profile's random frames, where a load on a held beam
+# did 1.5r·ε and 2.3r·ε of work on the free beam beside it (`test_fuzz_r3_kinematic._beside`) and read a false drive.
+# It is the work's floor, not the share's (`_Free.share`, the free motion's size at the loaded nodes, carries the same
+# r·ε but is compared with DRIVEN of the load, so its floor would be ENTRY·r·ε/DRIVEN, the floor `_Free.scale` takes
+# from `bound` already); at the router's 1164 reduced dofs it is 2.6e-12 of the load, 4e5x under DRIVEN, so it never
+# hides a drive
 ENTRY = 10.0
 # R2 fix A4 (fix-A3-rereview m3): a drive is judged per free motion, its work over the free motion's own size at the
 # loaded nodes (`_Free.share`: a unit slide of m nodes moves each by 1/√m, so a load on one of them registered 1/√m of
@@ -78,7 +84,12 @@ KIN_SCALE = 1.0
 # R3 (spec §6, the study's C decision 3): the true stiffness is too soft to read when its held Cholesky fails its pivot
 # test or its estimated condition passes TOO_SOFT: a backward-stable solve's error is about ε·κ, 2e-3 at 1e13
 # (aicad's: the study's readings at κ 2e12 to 4.3e12 matched a 50-digit solve to 1e-5 to 1e-4, 1e-2 on one moment, and
-# its 1000 x 0.5mm hair, κ past 1e15, read 2.27e8mm or a false mechanism)
+# its 1000 x 0.5mm hair, κ past 1e15, read 2.27e8mm or a false mechanism). The limit is on the estimate (`_condition`),
+# a lower bound that reads under the true condition: by 1.8x to 2.1x on 1000mm wires of 0.7 to 0.9mm, welded or sprung
+# (measured: true κ 4.1e12 to 1.8e13), and by 2.6x to 6.5x on the R3 review's 0.9mm hairs (a true 2.4e13 estimated at
+# 3.7e12 to 4.6e12). So a frame is read up to a true condition of about 2e13 to 6.5e13, and those read were measured
+# within 2e-4 to 1e-3 of a 50-digit solve, the margin accepted; the frames past it (the hair, 6.9e13 estimated 3.35e13)
+# are refused
 TOO_SOFT = 1e13
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
@@ -222,25 +233,31 @@ class IllConditioned(AicadError):
       free motion can't be told from a soft one; on the kinematic reference (R3) only geometry can make one, so it says
       a modelling error. `members` the members those modes bend, softest first; `low` the softest mode's scaled
       eigenvalue over the largest.
-    - "too-soft" (R3, spec §6): the true stiffness off its free motions is too soft to read (`TOO_SOFT`): its held
-      Cholesky fails its pivot test, or its estimated condition (`condition`, inf where the factor failed) passes
-      aicad's, so the deflection would be rounding. `members` the members the load bends most, read from the true
-      stiffness's response under it (never the reference's soft modes); `low` None.
+    - "too-soft" (R3, spec §6): the true stiffness off its free motions is too soft to read, so the deflection would
+      be rounding: its held Cholesky fails (`why` "factor"), a pivot of it is at rounding (`SINGULAR`, "pivot"), or
+      its estimated condition (`condition`, inf where the factor failed) passes `TOO_SOFT` ("condition"). The limit is
+      on the estimate, a lower bound measured 1.8x to 6.5x under the true condition (`TOO_SOFT`'s note). `members` the
+      members the load bends most, read from the true stiffness's response under it (never the reference's soft
+      modes); `low` None.
     R2's third form, a load whose drive rounding could hide (`Undecided`), retired with the kinematic reference (R3:
     each load's reach of rounding at most 1.4e-9 of it, so no load sits between rounding and `DRIVEN`)."""
 
     code = "ill-conditioned"
 
     def __init__(self, members: list, low: float | None = None, high: float | None = None, reason: str = "no-gap",
-                 condition: float | None = None):
+                 condition: float | None = None, why: str | None = None):
         named = ", ".join(members[:3]) if members else "its members"
         if reason == "too-soft":
-            how = ("its factor failed (not positive definite at rounding)" if condition is None or
-                   not np.isfinite(condition) else f"its estimated condition {condition:.1e}")
+            if why is None:
+                why = "condition" if condition is not None and np.isfinite(condition) else "factor"
+            how = {"factor": "its factor failed: not positive definite at rounding",
+                   "pivot": f"a pivot of its factor at rounding, under aicad's {tens(SINGULAR)} of the largest",
+                   "condition": f"its estimated condition {condition or 0:.1e}, over aicad's limit of "
+                                f"{tens(TOO_SOFT)}"}[why]
             message = (f"too soft to read (ill-conditioned): under the load the frame's stiffness is conditioned past "
-                       f"what aicad reads ({how}, over aicad's {TOO_SOFT:g}), so its deflection would be rounding; the "
-                       f"load bends {named} most: stiffen them (a stiffer section) or shorten them, or hold the part "
-                       f"they carry (a joint, a drive, a support)")
+                       f"what aicad reads ({how}), so its deflection would be rounding; the load bends {named} most: "
+                       f"stiffen them (a stiffer section) or shorten them, or hold the part they carry (a joint, a "
+                       f"drive, a support)")
         else:
             at = (lambda v: "rounding" if v <= ROUNDED else f"{v:.1e}")
             span = at(high) if at(low) == at(high) else f"{at(low)} to {at(high)}"
@@ -250,6 +267,13 @@ class IllConditioned(AicadError):
                        f"shorter span, or hold the motion they allow (a joint, a drive, a support)")
         super().__init__(message, source=caller_source())
         self.members, self.low, self.reason, self.condition = list(members), low, reason, condition
+        self.why = why if reason == "too-soft" else None
+
+
+def tens(x: float) -> str:
+    """A power of ten as aicad writes its limits (1e13, 1e-12), any other value as `:g`."""
+    p = round(float(np.log10(x))) if x > 0 else None
+    return f"1e{p}" if p is not None and x == 10.0 ** p else f"{x:g}"
 
 
 class _Ambiguous(Exception):
@@ -264,17 +288,17 @@ class _Ambiguous(Exception):
 class _TooSoft(Exception):
     """R3: `_read` found the true stiffness too soft to read (`TOO_SOFT`): `condition` its estimate (inf where the
     factor failed), `response` the loads' response on the true stiffness (columns, on the space it was given; mapped
-    by its caller), for the members it bends."""
+    by its caller), for the members it bends; `why` which test refused it ("factor", "pivot" or "condition")."""
 
-    def __init__(self, condition, response=None):
+    def __init__(self, condition, response=None, why="condition"):
         super().__init__("too soft to read")
-        self.condition, self.response = condition, response
+        self.condition, self.response, self.why = condition, response, why
 
 
 def _bent(motions, beams: list, kept: list) -> list:
     """The members `motions` (columns on the frame's 6n dofs) bend, by their share of each motion's strain energy on
     the members' true stiffness (`kept`), summed, largest first (a beam's `tag`, its first item when a tuple: a
-    member's name)."""
+    member's name; a beam None is left unnamed)."""
     shares = np.zeros(len(kept))
     for u in np.asarray(motions).T:
         e = np.array([0.5 * float((T @ u[idx]) @ (kl @ (T @ u[idx]))) for T, kl, idx in kept])
@@ -284,6 +308,8 @@ def _bent(motions, beams: list, kept: list) -> list:
     for b in np.argsort(-shares, kind="stable"):
         if shares[b] <= 0:
             break
+        if beams[b] is None:
+            continue
         tag = beams[b].tag
         name = _name(tag) if tag is not None else f"the member between frame nodes {beams[b].i} and {beams[b].j}"
         if name not in names:
@@ -303,7 +329,7 @@ def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
 def _too_soft(err: _TooSoft, beams: list, kept: list) -> IllConditioned:
     """The "too-soft" refusal for `err` (its response on the frame's 6n dofs), naming the members the load bends
     most on the true stiffness."""
-    return IllConditioned(_bent(err.response, beams, kept), reason="too-soft", condition=err.condition)
+    return IllConditioned(_bent(err.response, beams, kept), reason="too-soft", condition=err.condition, why=err.why)
 
 
 def _skew(r):
@@ -432,32 +458,27 @@ def _stiffness(k, tag) -> np.ndarray:
     return got
 
 
-def _equilibrium(K, F, Z, Kref=None):
+def _equilibrium(K, F, Z, Kref):
     """The displacements on the constrained space `Z` (columns): `(u, None)`, or `(None, motion)` when a free motion
     there is one the loads drive (the loads' projection on the free motions, mapped back: unit largest component).
     R2: a free motion is driven when the load's work on it is over `DRIVEN` of the load's own size (|F|), not of the
-    largest generalised force. `Kref` (a frame with springs): the kinematic reference (R3, `kinematic`), whose free
-    motions are the true stiffness's and are classified once; K is solved on their complement by Cholesky, with no
-    relative cut, so a soft spring is never read as a mechanism, and where K is too soft to read there (`_read`) the
+    largest generalised force. `Kref`: the kinematic reference (R3, `kinematic`, with any springs), whose free motions
+    are the true stiffness's and are classified once; K is solved on their complement by Cholesky, with no relative
+    cut, so a soft member or spring is never read as a mechanism, and where K is too soft to read there (`_read`) the
     frame is refused (`_TooSoft`, its response on the frame's dofs, for `solve` to name). R2 fix A4: the drive judged
-    per free motion at the loaded nodes (`_Free.scale`)."""
+    per free motion at the loaded nodes (`_Free.scale`). (R3 review: a frame with no springs too, where E1's relative
+    cut on K called a welded 1000 x 1.2mm wire's loads across it mechanisms.)"""
     if Z.shape[1] == 0:  # every dof held: nothing moves
         return np.zeros(K.shape[0]), None
     Kr = Z.T @ K @ Z
     Fr = Z.T @ F
     size = max(float(np.linalg.norm(F)), 1e-300)
-    if Kref is not None:
-        try:
-            x, motion = _referenced(Kr, Z.T @ Kref @ Z, Fr, size, Z[_loaded(F, K.shape[0] // 6)])
-        except _Ambiguous as err:  # its motions on the frame's dofs, for `solve` to name
-            raise _Ambiguous(Z @ err.motions, err.low, err.high) from None
-        except _TooSoft as err:  # its response on the frame's dofs, for `solve` to name
-            raise _TooSoft(err.condition, Z @ err.response.reshape(Z.shape[1], -1)) from None
-        if motion is not None:
-            motion = Z @ motion
-            return None, motion / np.abs(motion).max()
-        return Z @ x, None
-    x, motion = _relative(Kr, Fr, size)
+    try:
+        x, motion = _referenced(Kr, Z.T @ Kref @ Z, Fr, size, Z[_loaded(F, K.shape[0] // 6)])
+    except _Ambiguous as err:  # its motions on the frame's dofs, for `solve` to name
+        raise _Ambiguous(Z @ err.motions, err.low, err.high) from None
+    except _TooSoft as err:  # its response on the frame's dofs, for `solve` to name
+        raise _TooSoft(err.condition, Z @ err.response.reshape(Z.shape[1], -1), err.why) from None
     if motion is not None:
         motion = Z @ motion
         return None, motion / np.abs(motion).max()
@@ -527,14 +548,17 @@ class _Free:
         """A load's work on the free motions (`Fr` on the reduced space): |QᵀF|."""
         return float(np.linalg.norm(self.Q.T @ Fr)) if self.Q.shape[1] else 0.0
 
-    def bound(self, Fr) -> float:
+    def bound(self, Fr, size: float | None = None) -> float:
         """The work rounding can put on the free motions from this load: ε·spread·|y|, y = Σ_j v_j (v_jᵀF_s)/λ_j over
         the modes above the free run (F_s = F/d; the modes past `SOFT_KEEP` bounded by the softest of them), and R3
         the free motions' own rounding, `ENTRY`·r·ε an entry over r dofs (the eigen and QR steps' backward error,
-        Householder's r·ε, with aicad's margin), times |F|: on the kinematic reference the soft modes' share is so
-        small that this one decides (the fuzz profile: a 1 N·mm moment on a held beam beside a free one, or beside one
-        on a ball joint, did 4.5ε and 34ε of work on the computed free motions that move none of its node, 1.5r·ε and
-        2.3r·ε, over the soft modes' 4ε, and read a false mechanism)."""
+        Householder's r·ε, with aicad's margin), times the load's size: on the kinematic reference the soft modes'
+        share is so small that this one decides (the fuzz profile: a 1 N·mm moment on a held beam beside a free one,
+        or beside one on a ball joint, did 4.5ε and 34ε of work on the computed free motions that move none of its
+        node, 1.5r·ε and 2.3r·ε, over the soft modes' 4ε, and read a false mechanism). The size is the load's own,
+        |F| (`size`), where given, never only the reduced |Fr|: a load locked to the ground by ties reduces to rounding
+        of itself (ZᵀF at ε·|F|), and against |Fr| that rounding's work on a free motion beside it read as a drive (R3
+        review: E1's locked-load repro, `test_r2_springs`, once springless frames took the kinematic reference)."""
         if not self.Q.shape[1]:
             return 0.0
         Fr = np.asarray(Fr, float)
@@ -542,7 +566,8 @@ class _Free:
         y2 = float(np.sum(((self.soft.T @ Fs) / self.rel) ** 2)) if self.soft.shape[1] else 0.0
         if np.isfinite(self.tail):
             y2 += (float(np.linalg.norm(Fs)) / self.tail) ** 2
-        return ROUNDED * (self.spread * float(np.sqrt(y2)) + ENTRY * len(self.d) * float(np.linalg.norm(Fr)))
+        load = max(float(np.linalg.norm(Fr)), size or 0.0)
+        return ROUNDED * (self.spread * float(np.sqrt(y2)) + ENTRY * len(self.d) * load)
 
     def share(self, at) -> float:
         """R2 fix A4 (fix-A3-rereview m3): the most a unit free motion moves the loaded nodes, σ_max of the free
@@ -557,7 +582,7 @@ class _Free:
         most 1 (the whole motion: never a looser test than `DRIVEN` of the load itself)."""
         if not self.Q.shape[1]:
             return 1.0
-        return min(1.0, max(self.share(at), self.bound(Fr) / (DRIVEN * size)))
+        return min(1.0, max(self.share(at), self.bound(Fr, size) / (DRIVEN * size)))
 
     def verdict(self, Fr, size, at=None) -> str:
         """A load's (`Fr`, of size |F| `size`, on the nodes whose rows are `at`): "driven" when its work on the free
@@ -700,14 +725,16 @@ def _read(K, B):
     try:
         d, L = _cholesky(K)
     except np.linalg.LinAlgError:
-        raise _TooSoft(np.inf, _response(K, B)) from None
+        raise _TooSoft(np.inf, _response(K, B), "factor") from None
     probe = np.random.default_rng(0).standard_normal(len(d))  # fixed: the same frame reads the same
     G = np.column_stack([B / d[:, None], probe])
     Y = _triangular(L, G)
     condition = _condition(L, K / d[:, None] / d[None, :], G, Y)
     X = Y[:, :B.shape[1]] / d[:, None]
-    if float(np.diag(L).min()) ** 2 <= SINGULAR or not condition <= TOO_SOFT:
-        raise _TooSoft(condition, X)
+    if float(np.diag(L).min()) ** 2 <= SINGULAR:
+        raise _TooSoft(condition, X, "pivot")
+    if not condition <= TOO_SOFT:
+        raise _TooSoft(condition, X, "condition")
     return X[:, 0] if vector else X
 
 
@@ -886,21 +913,20 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     current state's solution only as far as the first released tie that closes (engaging it). It stops when every
     engaged one-way tie presses and every released one stands open, or after `passes` passes (default 8 + 4 per
     one-way tie; `Solution.converged` False). Where constraints are redundant (two ties on one motion), the forces
-    between them are the least-squares split (`lstsq`): any split balances, and this one is the even one. With
-    springs, free motions are classified on the kinematic reference (R3, spec §6): a frame with no clear gap there, or
-    one too soft to read at any state the loop solves, is refused `IllConditioned` ("no-gap" or "too-soft")."""
+    between them are the least-squares split (`lstsq`): any split balances, and this one is the even one.
+    Springs or none, free motions are classified on the kinematic reference (R3, spec §6): a frame with no clear gap
+    there, or one too soft to read at any state the loop solves, is refused `IllConditioned` ("no-gap" or
+    "too-soft")."""
     _checked(frame)
     n = len(frame.nodes)
     Km, kept = _members(frame)
     K = _add_springs(Km, frame.springs) if frame.springs else Km
     P, slaves = _condense(frame, fixed, n)
     # R2: with springs, free motions are classified once on a reference (`_equilibrium`); R3: the kinematic one, every
-    # member and every spring's non-zero dofs at one stiffness of their own null space (`kinematic`)
-    Kref = None
-    if frame.springs:
-        ell = _length_scale(frame)
-        Kref = _add_springs(kinematic(frame, ell), frame.springs,
-                            [reference(s.k, _spring_scale(ell)) for s in frame.springs])
+    # member and every spring's non-zero dofs at one stiffness of their own null space (`kinematic`), springs or none
+    ell = _length_scale(frame)
+    Kref = _add_springs(kinematic(frame, ell), frame.springs,
+                        [reference(s.k, _spring_scale(ell)) for s in frame.springs])
     F = np.zeros(6 * n)
     for node, f in loads.items():
         F[6 * node:6 * node + 6] += f
@@ -957,10 +983,8 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         return out
 
     def balance(Z):
-        """`(u, motion)`: R2, with springs, free motions classified on the reference (its own call without: E1's);
-        no clear gap there, or a stiffness too soft to read, refused, naming what it bends."""
-        if Kref is None:
-            return _equilibrium(K, F, Z)
+        """`(u, motion)`: free motions classified on the kinematic reference (R3); no clear gap there, or a stiffness
+        too soft to read, refused, naming what it bends."""
         try:
             return _equilibrium(K, F, Z, Kref)
         except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference
@@ -1050,7 +1074,7 @@ class Linear:
     band end's stiffness is too soft to read off the reference's free motions (`_read`) it is refused `IllConditioned`
     "too-soft", naming the members its loads bend, unless the band end's own null space is larger than the reference's
     (a member band zeroing a beam): then the relative cut on it decides each load not driven, as E1's did, so a load's
-    verdict is its own, never its batch's. Without springs, no reference: the relative cut, as `solve`. A Cholesky that
+    verdict is its own, never its batch's. Springs or none (R3 review), the same reference, as `solve`. A Cholesky that
     did not throw is never taken as proof (`_read`'s pivot test). Out of `tip_ok`'s range (springs near zero, 1e-12 of
     typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then reading rounding."""
 
@@ -1126,7 +1150,7 @@ class Linear:
         spring's non-zero dofs at the kinematic scale."""
         kvec = self._kvec(ks)
         base = self.A_kin if A_kin is None else A_kin
-        if not self.springs:
+        if not self.springs:  # the members alone (R3 review: springs or none, every frame on the reference)
             return base
         ref = np.concatenate([reference(k, _spring_scale(self.ell)) for k in kvec.reshape(-1, 6)])
         return base + (self.H.T * ref) @ self.H
@@ -1178,28 +1202,23 @@ class Linear:
         X = np.zeros((r, len(loads)))
         kept = self.kept if kept is None else kept
         if r:
-            if not len(kvec):  # no springs, no reference: the relative cut, load by load, as `solve`
-                X = self._relatives(Kr, Fr, sizes, modes, keep, range(len(loads)))
-            else:
-                free = self._classified(ks)
-                Q = free.Q
-                for c in range(len(loads)):  # R2 fix A4: each load's drive judged per free motion at its own nodes
-                    if free.verdict(Fr[:, c], sizes[c], self.Z[_loaded(F[:, c], n)]) == "driven":
-                        self._mark(Q @ (Q.T @ Fr[:, c]), modes, c, keep)
-                live = [c for c in range(len(loads)) if modes[c] is None]
-                if live:
-                    try:
-                        got = _read(_hold(Kr, Q), Fr[:, live])
-                        X[:, live] = got - Q @ (Q.T @ got) if Q.shape[1] else got
-                    except _TooSoft as err:
-                        if not self._freer(ks, A, kept, Q.shape[1]):
-                            beams = self.frame.beams if len(kept) == len(self.frame.beams) else \
-                                [Beam(int(idx[0]) // 6, int(idx[6]) // 6, 0, 0, 0, 0, 0, 0, 0, 0, (0, 1, 0))
-                                 for _, _, idx in kept]
-                            raise _too_soft(_TooSoft(err.condition, self.Z @ err.response), beams, kept) from None
-                        # the band end frees a motion the reference holds (a member band zeroing a beam): the
-                        # relative cut on it decides each load the reference's motions don't
-                        X = X + self._relatives(Kr, Fr, sizes, modes, keep, live)
+            free = self._classified(ks)
+            Q = free.Q
+            for c in range(len(loads)):  # R2 fix A4: each load's drive judged per free motion at its own nodes
+                if free.verdict(Fr[:, c], sizes[c], self.Z[_loaded(F[:, c], n)]) == "driven":
+                    self._mark(Q @ (Q.T @ Fr[:, c]), modes, c, keep)
+            live = [c for c in range(len(loads)) if modes[c] is None]
+            if live:
+                try:
+                    got = _read(_hold(Kr, Q), Fr[:, live])
+                    X[:, live] = got - Q @ (Q.T @ got) if Q.shape[1] else got
+                except _TooSoft as err:
+                    if not self._freer(ks, A, kept, Q.shape[1]):
+                        raise _too_soft(_TooSoft(err.condition, self.Z @ err.response, err.why), self._beams(kept),
+                                        kept) from None
+                    # the band end frees a motion the reference holds (a member band zeroing a beam): the
+                    # relative cut on it decides each load the reference's motions don't
+                    X = X + self._relatives(Kr, Fr, sizes, modes, keep, live)
         driven = np.array([m is not None for m in modes], bool)
         U = self.Z @ X
         U[:, driven] = np.nan
@@ -1214,6 +1233,17 @@ class Linear:
         forces = [[-kk[s] * D[c, s] for s in range(len(self.springs))] for c in range(len(loads))]
         work = 0.5 * np.einsum("im,im->m", F, U)
         return LinearSolution([U[:, c].reshape(n, 6) for c in range(len(loads))], beams, springs, forces, work, modes)
+
+    def _beams(self, kept) -> list:
+        """The frame's beams beside `kept` (a band end's members, `(T, kl, idx)` each), for `_bent` to name: the
+        frame's own where they are one for one, else each the frame's beam on the same two nodes, None where there is
+        none (R3 review: tagless stand-ins named a member "the member between frame nodes i and j")."""
+        if len(kept) == len(self.frame.beams):
+            return self.frame.beams
+        on = {}
+        for b in self.frame.beams:
+            on.setdefault(frozenset((b.i, b.j)), b)
+        return [on.get(frozenset((int(idx[0]) // 6, int(idx[6]) // 6))) for _, _, idx in kept]
 
     def _freer(self, ks, A, kept, free: int) -> bool:
         """Whether a band end's own null space is larger than the reference's (`free` motions): only a band end with

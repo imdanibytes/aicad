@@ -53,7 +53,7 @@ def _hidden():
     return f, fixed, tip, {tip: np.r_[30 * v, 0, 0, 0]}
 
 
-def test_a_drive_rounding_could_hide_under_driven_is_refused_never_read_finite():
+def test_a_drive_r2s_rounding_hid_is_a_mechanism_in_both_solvers():
     """I1: the repro's load, square to R2's computed free motion. R3 restated (spec §6; R2 refused it `Undecided`,
     capped, in both solvers): a mechanism in both, the drive R2's rounding hid (1.4e-5 of itself on the exact free
     motion, the study's C3 item 4). Neither reads it finite, as before."""
@@ -61,7 +61,7 @@ def test_a_drive_rounding_could_hide_under_driven_is_refused_never_read_finite()
     assert _kinds(verdicts(f, fixed, load)) == ["mechanism", "mechanism"]  # R3: mechanisms (were refused)
 
 
-def test_the_reach_cap_is_aicads():
+def test_the_reach_cap_and_free_leak_are_retired_and_driven_is_aicads():
     """R3 restated (spec §6): `REACH_CAP` and `FREE_LEAK` retired with the grey band (each load's reach on the
     kinematic reference at most 1.4e-9 of it, 700x under `DRIVEN`); `DRIVEN` aicad's 1e-6."""
     assert not hasattr(fr, "REACH_CAP") and not hasattr(fr, "FREE_LEAK") and fr.DRIVEN == 1e-6
@@ -152,7 +152,7 @@ def _verdicts(monkeypatch):
 TIPPED = np.array([49.721, 48.084, -1000.0, -13794.053, -12220.541, 0.0])  # one corner lifts; three carry it
 
 
-def test_an_undecided_start_of_the_release_loop_is_provisional_when_the_loop_moves_on(monkeypatch):
+def test_each_state_of_the_release_loop_on_three_corners_is_decided_undriven(monkeypatch):
     """m2: with every corner engaged, a corner pulls, is released, and the loop ends on the three that carry it. R3
     restated (spec §6; at 9d6d5c4d this test patched the first state undecided and checked the loop moved on from it):
     no state can be undecided now; each is decided, undriven, and the solution is the frame's."""
@@ -163,16 +163,6 @@ def test_an_undecided_start_of_the_release_loop_is_provisional_when_the_loop_mov
     assert got.converged and got.released == [corners[3]]
 
 
-def test_an_undecided_state_the_release_loop_ends_on_is_refused(monkeypatch):
-    """m2: R3 restated (spec §6; this test patched the last state undecided and checked the loop refused there):
-    every verdict the loop takes is "driven" or "undriven", never a third."""
-    f, ground, top, corners = _corners(TIPPING_AT)
-    calls = _verdicts(monkeypatch)
-    with pytest.raises(Unsolved):
-        solve(f, {ground: range(6)}, {top: TIPPING})
-    assert calls and set(calls) <= {"driven", "undriven"}, calls
-
-
 # a block on four corners tipped past one edge: the loop releases one corner, then a second, steps along the free
 # tilt until a released corner closes, then frees the last and finds the block tips (a mechanism)
 TIPPING_AT = ((16.14041000202488, -12.086004062979361), (4.574801844594944, -4.2508084351914555),
@@ -180,15 +170,18 @@ TIPPING_AT = ((16.14041000202488, -12.086004062979361), (4.574801844594944, -4.2
 TIPPING = np.array([-23.844, 22.319, -1000.0, 11134.052, 16505.871, 0.0])
 
 
-def test_an_undecided_drive_mid_loop_is_a_step_as_a_drive_is_and_the_loop_goes_on(monkeypatch):
+def test_a_drive_mid_loop_is_a_step_and_the_loop_reaches_the_frames_mechanism(monkeypatch):
     """m2: the mid-way drive steps on, closes a corner, and the loop reaches the frame's own verdict: a mechanism, its
     third and last states driven, five in all. R3 restated (spec §6; this test also patched the third and the last
-    state undecided, the first stepping on as the drive did and the last refused): those states are the drive's."""
+    state undecided, the first stepping on as the drive did and the last refused): those states are the drive's, and
+    every verdict the loop takes is "driven" or "undriven", never a third (folded in from R2's test that the loop
+    refused an undecided state it ended on)."""
     f, ground, top, corners = _corners(TIPPING_AT)
     calls = _verdicts(monkeypatch)
     with pytest.raises(Unsolved):
         solve(f, {ground: range(6)}, {top: TIPPING})
     assert calls[2] == "driven" and calls[-1] == "driven" and len(calls) == 5, calls
+    assert set(calls) <= {"driven", "undriven"}, calls
 
 
 def _stage(tmp_path_factory, lines: list[str], name: str):
@@ -236,7 +229,10 @@ def refused(tmp_path_factory):
     """The stage's drive off the path, 30N turned 0.01 toward the rails and square to them. R3: with no grey band to
     force (R2 set `FREE_LEAK` at 1e30 and `REACH_CAP` at 0 here), aicad's `TOO_SOFT` at 1 makes every held solve too
     soft to read, so the square load, which the solver must read, is refused; the turned one drives the rails, decided
-    before any stiffness is read."""
+    before any stiffness is read. Forced, since no stage path is too soft naturally within reason (the R3 review asked
+    for one): the square load's path estimates a condition of 1.6e5 to 1.7e6 (measured), 6e6x under `TOO_SOFT`, and
+    the softest material aicad has (printed plastic, a hundredth of the rails' steel) brings it nowhere near; only a
+    wire-thin member does (`test_r3_kinematic`'s hairs), which the stage has none of and its drive hint needs."""
     root = _stage(tmp_path_factory, [_off_path(_tilted(1e-2)), _off_path(_tilted(0.0))], "r")
     mp = pytest.MonkeyPatch()
     mp.setattr(fr, "TOO_SOFT", 1.0)

@@ -190,12 +190,100 @@ def test_a_wire_too_soft_to_read_is_refused_naming_it_in_both_solvers(free, at):
         assert "frame node" not in err.message and "can't tell a free motion" not in err.message
 
 
+def test_the_too_soft_refusal_names_the_test_that_refused_it():
+    """The review of R3 Task 1: the message said "over aicad's 1e+13" whichever test refused, a failed pivot test
+    with its estimate under the limit too. Each trigger in its own words, the limits as aicad writes them."""
+    by = {why: IllConditioned(["rod"], reason="too-soft", condition=c, why=why).message
+          for why, c in (("factor", np.inf), ("pivot", 2.0e11), ("condition", 3.35e13))}
+    assert "its factor failed: not positive definite at rounding" in by["factor"], by["factor"]
+    assert "a pivot of its factor at rounding, under aicad's 1e-12 of the largest" in by["pivot"], by["pivot"]
+    assert "its estimated condition 3.4e+13, over aicad's limit of 1e13" in by["condition"], by["condition"]
+    assert all("+13" not in m.replace("3.4e+13", "") for m in by.values())
+    assert "limit of" not in by["pivot"] and "limit of" not in by["factor"]
+    f, fixed, tip, R = slender(np.eye(3), rod=(1000.0, 0.5), block=(20.0, 100.0), free=(3,), at=2)
+    with pytest.raises(IllConditioned) as err:
+        solve(f, fixed, tip_loads(R, tip)[1])
+    assert err.value.why == "condition" and "over aicad's limit of 1e13" in err.value.message, err.value.message
+
+
 def test_a_wire_still_readable_reads_finite():
     """1000 x 1.0mm wires (κ 4.3e12, under aicad's 1e13) read finite: kilometres at 30N across, honest, within 1e-4
     of 50 digits (the study: 3.4e-5); their verdict check fails them on any target."""
     f, fixed, tip, R = slender(np.eye(3), rod=(1000.0, 1.0), block=(20.0, 100.0), free=(0,), at=0)
     u = Linear(f, fixed).solve([tip_loads(R, tip)[1]]).u[0]
     assert float(np.abs(u).max()) == pytest.approx(1.422e7, rel=1e-3)
+
+
+def welded(R, rod, block=(20.0, 100.0)):
+    """`slender`'s chain welded: rod, block and rod sharing their nodes, no springs and so no free dof, along R's
+    first column from a fixed node. `(frame, fixed, tip, R)`."""
+    R = np.asarray(R, float)
+    x, y = R[:, 0], R[:, 1]
+    f = Frame()
+    nodes, pos = [f.node((0, 0, 0))], 0.0
+    for i, (L, side) in enumerate((rod, block, rod)):
+        pos += L
+        nodes.append(f.node(tuple(pos * x)))
+        A, Iy, Iz, J = _section(side, side)
+        f.beams.append(Beam(nodes[-2], nodes[-1], E, G, A, Iy, Iz, J, KAPPA * A, KAPPA * A, tuple(y),
+                            tag=(("rod", "block", "rod")[i],)))
+    return f, {nodes[0]: range(6)}, nodes[-1], R
+
+
+# (rods, turn, the forces' tolerance against 50 digits): the review of R3 Task 1's springless repros, read finite; the
+# wires to `HARD`'s 1e-3 (ε·κ, measured 2.1e-5 to 2e-4), the rods to `test_long_thin_rods_are_not_mechanisms`' 2e-4
+# (8.3e-5)
+WELDED = [((1000.0, 1.2), np.eye(3), 1e-3), ((1000.0, 1.0), np.eye(3), 1e-3), ((1000.0, 0.7), np.eye(3), 1e-3),
+          ((1800.0, 2.0), _rot(0.3, 0.7, 1.1), 2e-4)]
+
+
+@pytest.mark.parametrize("rod, R, tol", WELDED, ids=[f"{w[0][0]:g} x {w[0][1]:g}" for w in WELDED])
+def test_a_welded_chain_with_no_free_dof_reads_finite_in_both_solvers(rod, R, tol):
+    """The review of R3 Task 1 (spec §6: every element on the kinematic reference, springs or none): a welded
+    rod-block-rod cantilever has no free motion, yet with no springs both solvers took E1's relative cut on the true
+    stiffness and called the loads across it (1 and 2) mechanisms, down from 1000 x 1.2 wires to the turned 1800 x 2
+    rods, while the same chain with one null spring beside it read 3.5e6mm on the 1800 x 2. Now no free motion and
+    every load finite, alike in both solvers (to 2.3e-13 of the largest reading), its forces' readings within `tol`
+    of 50 digits and the moment's within 1e-3 (measured 3.2e-7 to 1.1e-4)."""
+    f, fixed, tip, Rm = welded(R, rod)
+    loads = tip_loads(Rm, tip)
+    assert Linear(f, fixed).free_motions().shape[1] == 0
+    got, want = outcomes_linear(f, fixed, loads), outcomes_solve(f, fixed, loads)
+    assert_agree(got, want, rel=SLENDER)
+    for c, load in enumerate(loads):
+        truth = exact(f, fixed, load, 0)
+        assert float(np.abs(got[c] - truth).max()) <= (1e-3 if c == 3 else tol) * float(np.abs(truth).max()), c
+
+
+def test_a_welded_hair_too_soft_to_read_is_refused_as_its_sprung_twin_is():
+    """1000 x 0.5mm hairs welded (no springs): with E1's relative cut its loads across read mechanisms and the rest
+    finite; on the kinematic reference it is refused "too-soft" in both solvers, naming the rods, as the same chain
+    on springs is (its estimated condition 2.3e13)."""
+    f, fixed, tip, R = welded(np.eye(3), (1000.0, 0.5))
+    loads = tip_loads(R, tip)
+    with pytest.raises(IllConditioned) as lin:
+        Linear(f, fixed).solve(loads, keep=True)
+    with pytest.raises(IllConditioned) as sol:
+        solve(f, fixed, loads[1])
+    for err in (lin.value, sol.value):
+        assert err.reason == "too-soft" and err.members[0] == "rod", (err.reason, err.members)
+
+
+def test_a_band_end_without_one_of_the_frames_beams_names_its_real_members():
+    """The review of R3 Task 1: a band end on other beams than the frame's (`Linear.members`, one beam fewer) refused
+    "too-soft" named its members from tagless stand-ins ("the member between frame nodes 2 and 3"); now from the
+    frame's beam on the same nodes. The welded hair with a brace doubling its block, the band end without the brace
+    (the same free motions: none)."""
+    f, fixed, tip, R = welded(np.eye(3), (1000.0, 0.5))
+    block = f.beams[1]
+    f.beams.append(Beam(block.i, block.j, E, G, block.A, block.Iy, block.Iz, block.J, block.Ay, block.Az, block.y,
+                        tag=("brace",)))
+    lin = Linear(f, fixed)
+    A, kept = lin.members(f.beams[:3])
+    with pytest.raises(IllConditioned) as err:
+        lin.solve(tip_loads(R, tip)[1:2], A=A, kept=kept)
+    assert err.value.reason == "too-soft" and err.value.members[0] == "rod", err.value.members
+    assert "frame node" not in err.value.message, err.value.message
 
 
 def _bar(L=500.0, side=20.0, J=None):

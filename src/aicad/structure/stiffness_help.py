@@ -228,7 +228,7 @@ def stiffness_text() -> str:
         "  soft one: on its kinematic reference (every member at one stiffness of its own free motions) the frame's "
         f"softest motions sit under its cut ({frame.FREE_CUT:g} of its stiffest) with no {frame.FREE_GAP:g}x gap to set "
         "the free ones apart, which only geometry makes (a modelling error to look for). Or it is too soft to read: "
-        f"the loop's stiffness off its free motions has an estimated condition over aicad's {frame.TOO_SOFT:g} (its "
+        f"the loop's stiffness off its free motions has an estimated condition over aicad's {frame.tens(frame.TOO_SOFT)} (its "
         "deflection would be rounding: a wire-thin member). Each names the members it bends (the too-soft form from the "
         "loop's own response under the load): hold the motion (a drive, a joint, a support) if it is meant to be "
         "still, or give the slenderest of those members a stiffer section or a shorter span. A load drives a free "

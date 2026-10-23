@@ -114,7 +114,7 @@ def too_soft(tmp_path_factory):
         mp.undo()
 
 
-def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_terms(too_soft):
+def test_a_loop_too_soft_to_read_is_refused_in_the_tips_terms(too_soft):
     """fix-A3-rereview I2: a refusal in the tip's terms at the check's line, never a frame node. R3 restated (spec §6:
     R2's "can't tell whether the tip's 30N along x drives a free motion" is retired with the grey band): the loop
     too soft to read is refused `ill-conditioned`, naming the members the load bends on the true stiffness and the
@@ -126,7 +126,7 @@ def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_term
     assert "frame node" not in c.message and c.source and "tipfixes.py:" in c.source, c.source
 
 
-def test_a_capped_refusal_never_says_to_square_the_load(too_soft):
+def test_the_too_soft_refusal_never_says_to_square_the_load(too_soft):
     """A4's capped refusal never offered squaring a load that already did no work on its free motion. R3 restated
     (spec §6: the capped refusal is retired): the too-soft refusal, about the loop's stiffness, never offers squaring
     the load either."""

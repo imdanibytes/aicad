@@ -194,3 +194,47 @@ def test_the_profiles_tolerance_is_a_cnc_key_defaulting_to_iso_2768_m(tmp_path):
     f.write_text("[cnc]\ntolerance = 3\n")
     with pytest.raises(ProfileError, match="cnc.tolerance"):
         load_profile(f)
+
+
+# --- review: a turned frame, a thread shorter than its drill, a clip's mouth ------------------------------------------
+
+class Turned(Part):
+    """50 (x) by 10 (y) by 40 (z) at (75..125, 25..35, 5..45), its thickness along y: the shop frame stands it on its
+    +y face with the long side along X, so shop X = x - 75, shop Y = 45 - z, shop Z = y - 25 and the -y face is -Z."""
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(50 * mm, 10 * mm, 40 * mm).at(100 * mm, 30 * mm, 5 * mm)
+        self.t = Holes(hole.tapped(M5, thread_length=8 * mm), 11 * mm, at=[xyz(x=90 * mm, z=15 * mm)]
+                       ).through(self.body.back)
+        self.b = Holes(hole.bore(8 * mm, fit="snug"), at=[xyz(x=115 * mm, z=35 * mm)]).through(self.body.front)
+
+
+def _turned():
+    class A(Assembly):
+        def build(self):
+            self.p = Turned()
+
+    r = build(A(), checks=False)
+    node = r.built.children["p"]
+    return hole_rows(node, shop_frame(node, r.profile), r.profile, {})[0]
+
+
+def test_a_turned_part_lists_each_mouth_in_the_shop_frame_with_the_face_it_is_drilled_from():
+    t, b = _turned()
+    assert (t.face, t.x, t.y, t.z) == ("+Z", pytest.approx(15.0), pytest.approx(30.0), pytest.approx(10.0)), t
+    assert (b.face, b.x, b.y, b.z) == ("-Z", pytest.approx(40.0), pytest.approx(10.0), pytest.approx(0.0, abs=1e-9)), b
+
+
+def test_a_taps_thread_depth_and_drill_depth_are_two_numbers_and_a_bores_class_is_named():
+    t, b = _turned()
+    assert t.depth == "thread 8, drill 11", t
+    assert (b.kind, b.for_) == ("bore", "H7 fit"), b
+
+
+def test_a_clips_mount_is_listed_at_its_mouth_on_the_hosts_face(rows):
+    got, _ = rows
+    [m] = [g for g in got if g.feature.startswith("c mount")]
+    # the plate's shop frame shifts its centre (0, 0) to (40, 30); the clip is at x=20, y=-5 on the +z face (z=12)
+    assert (m.face, m.x, m.y, m.z) == ("+Z", pytest.approx(60.0), pytest.approx(25.0), pytest.approx(12.0)), m

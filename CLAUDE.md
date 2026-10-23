@@ -13,6 +13,7 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 
 ## How work runs
 - Drive milestones end to end: spec, plan, then subagent-driven tasks with a review per task. Then fix batches, each re-reviewed; a final review; an after-probe against a fresh baseline; then the close-out docs and the merge.
+- After each milestone, share renders of `examples/router` (iso, front, top, from-x-y+z at 1600x1200, the probe pose `-o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm`) in `/mnt/project-files/renders/<milestone>/`, with what the milestone added and what is still missing against the roadmap's end state.
 - Ask the user only on direction forks, outward or destructive actions, or big spends. Technical decisions are delegated.
 - Favour CAD capability over eval or process work. Cap polish loops: stop re-reviewing when the reviews turn up only edge cases.
 

@@ -63,8 +63,8 @@ LEADSHINE_BLOCK = Source("Leadshine DM556 manual v1.0 (2009), connector P2", "P2
                          "B-; 5.6A peak at the output (rated at the port, not the block)", "maker",
                          url="https://cdn.shopify.com/s/files/1/0250/8347/8109/files/DM556.pdf",
                          note="W3 Task 3 read the manual's text (WebFetch, text only): it names the pins but gives no "
-                              "pitch, wire range or torque for the block (its Figure 1 values did not come through, "
-                              "nor did the StepperOnline DM556T or Leadshine DM332E copies'): they stay unpublished")
+                              "pitch, wire range or torque for the block (the PDF read on the user's server gives "
+                              "none either): they stay unpublished")
 JST_PH_HEADER_SRC = Source("JST ePH header (ePH datasheet)", "2.0mm pitch, 2A with AWG 24, 100V", "maker",
                            url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf")
 JST_VH_HEADER_SRC = Source("JST eVH header (datasheet via Mouser)", "3.96mm pitch, 10A AC/DC with AWG 16 on the "
@@ -379,6 +379,15 @@ class _ElecSpec(_BoughtIn):
 
 # --- sources ----------------------------------------------------------------------------------------------------------
 
+_PDF = ("read from the PDF on the user's server (the cloud box's network policy denies the maker host)")
+
+
+def _mw_curve(series, date, where) -> Source:
+    """A Mean Well family's derating curve, read from its SPEC sheet's page 3 (page 2 for the SE-600)."""
+    return Source(f"Mean Well {series} datasheet ({date})", where, "maker",
+                  url=f"https://www.meanwell.com/Upload/PDF/{series}/{series}-SPEC.PDF", note=_PDF)
+
+
 OMRON_SS = Source("Omron SS subminiature basic switches (en-ss)", "operating characteristics at 0.49N; positions from "
                   "the mounting-hole centre", "maker", url="https://omronfs.omron.com/en_US/ecb/products/pdf/en-ss.pdf",
                   note=f"{_DAY}; text extraction: the body's 19.8 x 6.4 is a drawing callout, unlabelled; general "
@@ -424,12 +433,15 @@ VISHAY_TCST = Source("Vishay TCST2103", "gap 3.1mm, aperture 1mm, body 24.5 x 6.
 
 MW_LRS350 = Source("Mean Well LRS-350 spec sheet (2025-09-12)", "model table, overload, inrush, input current, outline",
                    "maker", url="https://www.meanwell.com/Upload/PDF/LRS-350/LRS-350-SPEC.PDF",
-                   note=f"{_DAY}; the derating curve is a graphic: WebFetch returns its axis ticks only, so no curve "
-                        "is entered (derating not read)")
-MW_LRS350_HOLES = Source(MW_LRS350.title, "bottom holes: 4-M4 L=3 on a centred 150 x 50mm rectangle", "maker",
-                         url=MW_LRS350.url,
-                         note="inferred from callouts: 32.5 + 150 + 32.5 = 215 along the length, 32.5 + 50 + 32.5 = "
-                              "115 across; the drawing's callouts are unlabelled (Arrow's conversion gives the same)")
+                   note=f"{_DAY}; the outline 215 x 115 x 30 is the p2 table and the p4 drawing (case 207A, +/-1); the "
+                        f"derating curve is MW_LRS350_CURVE's")
+MW_LRS350_HOLES = Source("Mean Well LRS-350 datasheet (2025-09-12)", "p4 drawing: bottom 4 x M4, L = 3, at x = 32.5 "
+                         "and 182.5 from the terminal end (150 apart), rows 32.5 and 82.5 across the 115 width (50 "
+                         "apart); both long sides 4 x M4 in total, L = 5, at x = 32.5 and 182.5, 12.5 up from the base "
+                         "(no row field for the sides)", "maker", url=MW_LRS350.url, note=_PDF)
+MW_LRS350_CURVE = _mw_curve("LRS-350", "2025-09-12", "p3 derating curve: (-25C, 100%) to (50C, 100%) to (70C, 60%); the "
+                            "50C knee is on a labelled tick, 60% at 70C read by eye. Low line (no row field): (90VAC, "
+                            "80%) to (100VAC, 100%), 100% to 264VAC, read by eye")
 MW_LRS350_MODE = Source(MW_LRS350.title, "protection: hiccup mode, auto-recovery (the family's table)", "maker",
                         url=MW_LRS350.url,
                         note="one fetch of the 48V column read 'shut down and latch off, re-power to recover' (unsure "
@@ -438,8 +450,14 @@ MW_PEAK = Source(MW_LRS350.title, "note 7: 150% peak load capability for up to 1
                  url=MW_LRS350.url)
 MW_LRS600 = Source("Mean Well LRS-600 spec sheet (2025-09-12)", "model table", "maker",
                    url="https://www.meanwell.com/Upload/PDF/LRS-600/LRS-600-SPEC.PDF",
-                   note=f"{_DAY}; fan on at RTH3 >= 50C, off at <= 40C; note 9: 4 minutes' cool-down before restart "
-                        "after a protection; derating curve not readable (axis ticks only)")
+                        note=f"{_DAY}; fan on at RTH3 >= 50C, off at <= 40C; note 9: 4 minutes' cool-down before restart "
+                        "after a protection; outline 225 x 124 x 41 (p2, p4, case 292)")
+MW_LRS600_HOLES = _mw_curve("LRS-600", "2025-09-12", "p4 drawing: bottom 4 x M4, L = 3, at x = 33.5 and 183.5 (150 "
+                            "apart), rows 37.5 and 87.5 from one long edge (50 apart); sides 8 x M4 (4 per side), L = "
+                            "6, at x = 26.7 and 186.7 (160 apart), rows 13 and 31 up (no row field for the sides)")
+MW_LRS600_CURVE = _mw_curve("LRS-600", "2025-09-12", "p3 derating curve, the 24V and 48V models: (-20C, 100%) to (45C, "
+                            "100%) to (65C, 60%), knees and the 60% level on dashed guide lines (the 5V model's knee "
+                            "is at 40C). Low line (no row field): (90VAC, 80%) to (100VAC, 100%), read by eye")
 MW_LRS600_MODE = Source(MW_LRS600.title, "OVER LOAD: 'Constant current limiting, unit will shutdown after 3 sec. "
                         "re-power "
                         "on to recover'; OVER VOLTAGE and OVER TEMPERATURE: 'Shut down o/p voltage, re-power on to "
@@ -456,16 +474,34 @@ MW_RSP500_MODE = Source("Mean Well RSP-500 spec sheet (2025-09-26)", "protection
                         note="the sheet's table (the research); FAQ Q9 only recommends this kind for motor loads")
 MW_RSP500 = Source("Mean Well RSP-500 spec sheet (2025-09-26)", "model table", "maker",
                    url="https://www.meanwell.com/Upload/PDF/RSP-500/RSP-500-SPEC.PDF",
-                   note=f"{_DAY}; the base thread '5-M4 L=4mm' is unclear in the extraction; derating curve not "
-                        "readable")
+                   note=f"{_DAY}; outline 230 x 127 x 40.5 (p2, p3, case 226A, +/-1)")
+MW_RSP500_HOLES = _mw_curve("RSP-500", "2025-09-26", "p3 drawing: bottom 5 x M4, L = 4: corners at x = 39.3 and 199 "
+                            "(159.7 apart), 19 and 108 from one long edge (89 apart); the fifth at x = 88, 69 from "
+                            "that edge (no row field for it); sides 4 x M4 per side, L = 5, at x = 40 and 210 (170 "
+                            "apart), rows 12.5 and 30.5 up")
+MW_RSP500_CURVE = _mw_curve("RSP-500", "2025-09-26", "p3 derating curve: (-30C, 100%) to (50C, 100%) to (70C, 50%); 50% "
+                            "at 70C read by eye. Low line (no row field): (85VAC, 80%) to (100VAC, 100%), read by eye")
 MW_SE600 = Source("Mean Well SE-600 spec sheet (2024-09-30)", "model table", "maker",
                   url="https://www.meanwell.com/Upload/PDF/SE-600/SE-600-SPEC.PDF",
-                  note=f"{_DAY}; derating curve not readable")
+                  note=f"{_DAY}; outline 247 x 127 x 63.5 (p1, p2, case 926A); the terminal blocks stand 14 proud at "
+                       f"the input end and 17 at the output end")
+MW_SE600_HOLES = _mw_curve("SE-600", "2024-09-30", "p2 drawing: none in the base; each long side 4 x M3, L = 4, on "
+                           "lines 11 and 231 from the input end (220 apart), rows 30 and 50 from one face edge (20 "
+                           "apart; the two side views are drawn mirrored); base_thread counts one side's four")
+MW_SE600_CURVE = _mw_curve("SE-600", "2024-09-30", "p2 derating curve: (-20C, 100%) to (40C, 100%) to (60C, 60%); 60% "
+                           "at 60C read by eye. Low line (no row field, switch-selected 115/230): the others about "
+                           "92% at 90 (180)VAC to 100% at 100 (200)VAC; the 5V 80% to 100%, read by eye")
 MW_LRS50 = Source("Mean Well LRS-50 spec sheet (2025-04-07)", "model table: 12V 4.2A, 24V 2.2A; 110 to 150% overload, "
                   "99 x 82 x 30mm, 2-M3, -30 to +70C", "maker",
                   url="https://www.meanwell.com/Upload/PDF/LRS-50/LRS-50-SPEC.PDF",
-                  note=f"{_DAY}; the thread depths (L=3.0 and L=5) are not assigned to the holes in the extraction; "
-                       "inrush is 45A at 230VAC cold start; derating curve not readable")
+                  note=f"{_DAY}; inrush is 45A at 230VAC cold start; outline 99 x 82 x 30 (p2, p4, case 239A)")
+MW_LRS50_HOLES = _mw_curve("LRS-50", "2025-04-07", "p4 drawing: bottom 2 x M3, L = 3.0, at x = 20.5 and 75.5 (55 "
+                           "apart), 40.5 from one long edge (one row: no row field for the pair), and a 3.5mm hole "
+                           "4.5 from the terminal end near the far edge; side 2 x M3, L = 5, at x = 10 and 84 (74 "
+                           "apart), 15 up, and a 3.5mm hole 6.5 from the end")
+MW_LRS50_CURVE = _mw_curve("LRS-50", "2025-04-07", "p3 derating curve at 230VAC: (-30C, 100%) to (50C, 100%) to (70C, "
+                           "60%), knees read by eye on ticks. At 100VAC only (no row field): (-30C, 75%) to (-25C, "
+                           "100%), the 5V model's knee at 40C. Low line: (85VAC, 80%) to (100VAC, 100%), read by eye")
 MW_LRS50_MODE = Source(MW_LRS50.title, "OVER LOAD: 'Protection type : Hiccup mode, recovers automatically after fault "
                        "condition is removed'; OVER VOLTAGE: 'Shut down o/p voltage, re-power on to recover'", "maker",
                        url=MW_LRS50.url, note=f"{_DAY}, by WebFetch of the sheet's text")
@@ -476,13 +512,28 @@ DM556_MANUAL = Source("Leadshine DM556 manual v1.0 (2009)", "supply 20/36/45VDC 
                       "+50VDC' in the text; 0.5 to 5.6A peak, 4.0A RMS; about 280g; the supply may be 'typically "
                       "50%-70% of motor current'", "maker",
                       url="https://cdn.shopify.com/s/files/1/0250/8347/8109/files/DM556.pdf",
-                      note=f"{_DAY}; the 45V of the table is kept (its text's 50V noted); the outline and hole "
-                           "positions are in Figure 1, whose values did not come through WebFetch's text (nor from "
-                           "Leadshine's DM332E manual or the StepperOnline DM556T copy): not read")
+                      note=f"{_DAY}; the 45V of the table is kept (its text's 50V noted); the outline and holes are "
+                           "DM556_OUTLINE's")
+DM556_OUTLINE = Source("Leadshine DM556 datasheet (manual V1.0; file date not recorded)", "p3, Figure 1: 118 x 75.5 x "
+                       "34 (118 over the side ears); base 4 x 3.5mm, 112 apart lengthwise, rows 25.3 and 47.8 from "
+                       "one long edge (22.5 apart); side mounting (recommended): open slots 4.5 wide in the end ears, "
+                       "9.25 from the top face, 112 apart (no row field for the slots)", "maker",
+                       url="https://cdn.shopify.com/s/files/1/0250/8347/8109/files/DM556.pdf", note=_PDF)
+DM556T_OUTLINE = Source("StepperOnline DM556T datasheet (manual; file date not recorded)", "p4, Figure 1 and section "
+                        "2.3: the same drawing as the DM556: 118 x 75.5 x 34, base 4 x 3.5mm, 112 apart, rows 25.3 "
+                        "and 47.8 (22.5 apart); side slots 4.5 wide, 9.25 from the top face, 112 apart", "maker",
+                        url="https://forum.linuxcnc.org/media/kunena/attachments/25467/DM556T.pdf",
+                        note=_PDF + "; a LinuxCNC forum mirror of the maker's manual")
+DM542T_OUTLINE = Source("StepperOnline DM542T datasheet (manual; file date not recorded)", "p4, Figure 1: 118 x 75.5 "
+                        "x 25.5 as drawn; base holes as the DM556 (4 x 3.5mm, 112 apart, rows 25.3 and 47.8); side "
+                        "slots 4.5 wide, 14 up from the base face, 112 apart", "maker",
+                        url="https://www.stepperonline.co.uk/download/DM542T.pdf",
+                        note=_PDF + "; caution: the height 25.5 is lower than the DM556's 34, as drawn: check it "
+                                    "against a unit before the bay depends on it")
 DM556T_MANUAL = Source("StepperOnline DM556T manual (2017, robu.in copy)", "20 to 50VDC (24 to 48 typical), 1.8 to "
                        "5.6A peak, 4.0A RMS, about 300g, operating 0 to 50C", "maker",
                        url="https://aws.robu.in/wp-content/uploads/2021/12/DM556T.pdf",
-                       note=f"{_DAY}; same 50 to 70% supply rule; outline in Figure 1: not read")
+                       note=f"{_DAY}; same 50 to 70% supply rule; outline and holes are DM556T_OUTLINE's")
 DM542T_LISTING = Source("Ozrobotics listing sidebar (StepperOnline DM542T; the page now 404s)", "DM542T 1.0 to 4.5A "
                         "18 to 50VDC", "typical", url="https://www.ozrobotics.com/",
                         note="a reseller's sidebar seen in the research; assumed: the figures are StepperOnline's "
@@ -690,15 +741,28 @@ _SS_AC, _SS_NOTE = ((125, 5.0), (250, 3.0)), "none published (SS-5F: 5A 30VDC)"
 _SS = dict(ac=_SS_AC, dc_note=_SS_NOTE, body=(19.8, 6.4, None), hole_d=2.35, hole_pitch=9.5,
            fixing="M2.3, 0.23 to 0.26 N·m",
            sources={"body": OMRON_SS})
-_D2F = dict(ac=((125, 3.0),), dc=((30, 2.0),), body=(12.8, 5.8, 6.0), fixing="M2, 0.08 to 0.1 N·m",
-            sources={"body": TME_D2F})
+D2F_MOUNT = Source("Omron D2F datasheet (en-d2f; file date not recorded)", "p3 to p5: 2 x 2mm (+0.12/0) through holes, "
+                   "6.5 +/-0.15 apart, M2 screws; 5 from the hole axis to the housing top (p4); body 12.7 x 5.8 "
+                   "+/-0.15, overall height about 6.5 read by eye (not dimensioned); default tolerance +/-0.4",
+                   "maker", url=OMRON_D2F.url, note=_PDF)
+_D2F = dict(ac=((125, 3.0),), dc=((30, 2.0),), body=(12.7, 5.8, 6.5), hole_d=2.0, hole_pitch=6.5,
+            fixing="M2, 0.08 to 0.1 N·m", sources={"body": D2F_MOUNT, "hole_d": D2F_MOUNT, "hole_pitch": D2F_MOUNT})
 V15_PT = Source(OMRON_V.title, "V-15-1C25 pin plunger: PT 1.2, OT 1.0, MD 0.4, OP 14.7 +/-0.4", "maker",
                 url=OMRON_V.url,
                 note="from the research notes' read of the V table (switches.md section 1: PT 1.2); the report's table "
                      "printed no PT for it")
 _V = dict(ac=((250, 15.0),), dc=((125, 0.6), (250, 0.3)), body=(27.8, 10.3, 15.9), hole_d=3.1, hole_pitch=22.2,
           fixing="M3, 0.39 to 0.59 N·m", dc_note="", sources={"body": OMRON_V})
-_D2HW = dict(ac=((125, 0.1),), dc=((12, 2.0), (24, 1.0), (42, 0.5)), ip="IP67", fixing="M3 tap or 2.4mm posts")
+D2HW_MOUNT = Source("Omron D2HW datasheet (en-d2hw; file date not recorded)", "p6 and p8 (+/-0.2 unless stated): body "
+                    "13.3 x 5.3; height 6.5 for the post and M3-screw models (-B, -E, -C), 7 for -A (base mount, no "
+                    "holes); -B (long post) and -E (short post): moulded posts 2.6 +/-0.05 diameter, 8 +/-0.1 apart, "
+                    "3 below the body top, into 2.4 (+0.1/0) holes, 1.5 min deep (-E) or 5 min (-B); -C adds an ear "
+                    "(18.5 overall) with a 3 (0/-0.1) post and an M3 hole 3.3 +/-0.15, 13 +/-0.1 apart (mating: a 3 "
+                    "(+0.1/0) hole 1.5 min deep and an M3 tap). hole_d and hole_pitch are the -C's M3 ear", "maker",
+                    url=OMRON_D2HW.url, note=_PDF)
+_D2HW = dict(ac=((125, 0.1),), dc=((12, 2.0), (24, 1.0), (42, 0.5)), ip="IP67", body=(13.3, 5.3, 6.5), hole_d=3.3,
+             hole_pitch=13.0, fixing="M3 tap (-C ear) or 2.4mm posts, 8 apart (-B, -E)",
+             sources={"body": D2HW_MOUNT, "hole_d": D2HW_MOUNT, "hole_pitch": D2HW_MOUNT})
 
 SWITCHES = {s.name: s for s in (
     _lever("SS-5GL", "lever", "hinge lever", 8.8, 0.8, 1.0, 1.0, 13.6, 0.49, OMRON_SS, **_SS,
@@ -868,7 +932,7 @@ class SupplySpec(_ElecSpec):
                 return None, f"past the maker's working range ({self.temp[1]:g}C)"
             return 1.0, "derating not read: rated at 25°C"
         pts = self.curve
-        how = self.source_of("curve").note or "read by eye"
+        how = "read by eye" if "read by eye" in self.source_of("curve").where else "the maker's curve"
         if ambient <= pts[0][0]:
             return 1.0, f"full rating up to {pts[0][0]:g}C ({how})"
         if ambient > pts[-1][0]:
@@ -888,23 +952,28 @@ class SupplySpec(_ElecSpec):
 
 
 def _supply(name, volts, amps, watts, eff, src, *, adj=None, overload, mode=None, mode_note="", peak=None, inrush=None,
-            ac_amps=None, size, base_thread=None, holes=None, cooling="", temp, what="", sources=None):
+            ac_amps=None, size, base_thread=None, holes=None, cooling="", temp, curve=None, what="", sources=None):
     return SupplySpec(name=name, volts=volts, amps=amps, watts=watts, efficiency=eff, adj=adj, overload=overload,
                       mode=mode, mode_note=mode_note, peak=peak, inrush=inrush, ac_amps=ac_amps, size=size,
-                      base_thread=base_thread, holes=holes, cooling=cooling, temp=temp, what=what, origin=src,
+                      base_thread=base_thread, holes=holes, cooling=cooling, temp=temp, curve=curve, what=what, origin=src,
                       field_sources=dict(sources or {}))
 
 
 _LRS350 = dict(overload=(110, 140), mode="hiccup", peak=(150, 1.0), inrush=(60, 60), ac_amps=(6.8, 3.4),
                size=(215, 115, 30), base_thread=(4, "M4", 3), holes=(150, 50), cooling="convection", temp=(-25, 70),
-               sources={"holes": MW_LRS350_HOLES, "mode": MW_LRS350_MODE, "peak": MW_PEAK})
+               curve=((-25, 1.0), (50, 1.0), (70, 0.6)),
+               sources={"holes": MW_LRS350_HOLES, "base_thread": MW_LRS350_HOLES, "curve": MW_LRS350_CURVE,
+                        "mode": MW_LRS350_MODE, "peak": MW_PEAK})
 _LRS600 = dict(overload=(105, 150), mode="shutdown", mode_note="constant current limiting, off after 3 seconds, "
                "re-power to recover; 4 minutes' cool-down before restart (note 9)",
                inrush=(35, 60), ac_amps=(12, 7.5), size=(225, 124, 41), base_thread=(4, "M4", 3),
-               cooling="fan on at 50C, off at 40C (RTH3)", temp=(-20, 65),
-               sources={"mode": MW_LRS600_MODE, "ac_amps": MW_LRS600_AC})
+               holes=(150, 50), cooling="fan on at 50C, off at 40C (RTH3)", temp=(-20, 65),
+               curve=((-20, 1.0), (45, 1.0), (65, 0.6)),
+               sources={"mode": MW_LRS600_MODE, "ac_amps": MW_LRS600_AC, "holes": MW_LRS600_HOLES,
+                        "base_thread": MW_LRS600_HOLES, "curve": MW_LRS600_CURVE})
 _LRS50 = dict(overload=(110, 150), mode="hiccup", inrush=(None, 45), ac_amps=(0.95, 0.56), size=(99, 82, 30),
-              base_thread=(2, "M3", None), temp=(-30, 70), sources={"mode": MW_LRS50_MODE})
+              base_thread=(2, "M3", 3.0), temp=(-30, 70), curve=((-30, 1.0), (50, 1.0), (70, 0.6)),
+              sources={"mode": MW_LRS50_MODE, "base_thread": MW_LRS50_HOLES, "curve": MW_LRS50_CURVE})
 
 SUPPLIES = {s.name: s for s in (
     _supply("LRS-350-24", 24, 14.6, 350.4, 0.88, MW_LRS350, adj=(21.6, 28.8), **_LRS350,
@@ -916,12 +985,17 @@ SUPPLIES = {s.name: s for s in (
             what="a Mean Well LRS-600-48, 48V 12.5A"),
     _supply("RSP-500-48", 48, 10.5, 504, 0.895, MW_RSP500, overload=(105, 130), mode="constant_current",
             mode_note="the kind Mean Well's FAQ Q9 (MW_FAQ_MOTOR) recommends for motor loads", inrush=(20, 40),
-            size=(230, 127, 40.5),
-            base_thread=(5, "M4", 4), cooling="fan", temp=(-30, 70), sources={"mode": MW_RSP500_MODE},
+            size=(230, 127, 40.5), base_thread=(5, "M4", 4), holes=(159.7, 89), cooling="fan", temp=(-30, 70),
+            curve=((-30, 1.0), (50, 1.0), (70, 0.5)),
+            sources={"mode": MW_RSP500_MODE, "holes": MW_RSP500_HOLES, "base_thread": MW_RSP500_HOLES,
+                     "curve": MW_RSP500_CURVE},
             what="a Mean Well RSP-500-48, 48V 10.5A, constant-current limiting"),
     _supply("SE-600-48", 48, 12.5, 600, 0.88, MW_SE600, overload=(105, 125), mode="latch",
             mode_note="shut down o/p voltage, re-power on to recover", inrush=(30, 60), ac_amps=(12, 7.5),
-            size=(247, 127, 63.5), base_thread=(4, "M3", 4), temp=(-20, 60), what="a Mean Well SE-600-48, 48V 12.5A"),
+            size=(247, 127, 63.5), base_thread=(4, "M3", 4), holes=(220, 20), temp=(-20, 60),
+            curve=((-20, 1.0), (40, 1.0), (60, 0.6)),
+            sources={"holes": MW_SE600_HOLES, "base_thread": MW_SE600_HOLES, "curve": MW_SE600_CURVE},
+            what="a Mean Well SE-600-48, 48V 12.5A"),
     _supply("LRS-50-12", 12, 4.2, 50.4, 0.86, MW_LRS50, **_LRS50, what="a Mean Well LRS-50-12, 12V 4.2A"),
     _supply("LRS-50-24", 24, 2.2, 52.8, 0.88, MW_LRS50, **_LRS50,
             what="a Mean Well LRS-50-24, 24V 2.2A (the DLC32's supply)"),
@@ -1000,14 +1074,18 @@ _DRIVER_SHARE = {"share": GECKO_SHARE}
 
 DRIVERS = {d.name: d for d in (
     DriverSpec(name="DM556", volts=(20, 45), amps=(0.5, 5.6), rms=4.0, share=0.67, mass=280.0,
+               size=(118, 75.5, 34), holes=(112, 22.5),
                what="a Leadshine DM556 digital stepper driver (20 to 45V per the table, +50V in its text)",
-               origin=DM556_MANUAL, field_sources=_DRIVER_SHARE),
+               origin=DM556_MANUAL,
+               field_sources=_DRIVER_SHARE | {"size": DM556_OUTLINE, "holes": DM556_OUTLINE}),
     DriverSpec(name="DM556T", volts=(20, 50), amps=(1.8, 5.6), rms=4.0, share=0.67, mass=300.0, temp=(0, 50),
+               size=(118, 75.5, 34), holes=(112, 22.5),
                what="a StepperOnline DM556T driver (20 to 50V, 24 to 48 typical)", origin=DM556T_MANUAL,
-               field_sources=_DRIVER_SHARE),
-    DriverSpec(name="DM542T", volts=(18, 50), amps=(1.0, 4.5), share=0.67,
+               field_sources=_DRIVER_SHARE | {"size": DM556T_OUTLINE, "holes": DM556T_OUTLINE}),
+    DriverSpec(name="DM542T", volts=(18, 50), amps=(1.0, 4.5), share=0.67, size=(118, 75.5, 25.5),
+               holes=(112, 22.5),
                what="a StepperOnline DM542T driver (a reseller's sidebar figures)", origin=DM542T_LISTING,
-               field_sources=_DRIVER_SHARE),
+               field_sources=_DRIVER_SHARE | {"size": DM542T_OUTLINE, "holes": DM542T_OUTLINE}),
 )}
 
 

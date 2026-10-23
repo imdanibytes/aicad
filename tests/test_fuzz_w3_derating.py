@@ -11,8 +11,8 @@ ambient = st.floats(min_value=-30, max_value=100, allow_nan=False)
 
 @given(names, ambient, ambient)
 def test_a_curveless_row_is_rated_flat_within_its_working_range_and_not_outside_it(name, a, b):
-    """No catalogue row has a curve read yet (Task 3: the graphic gave axis ticks only), so this checks the unread
-    answer: 1.0 inside the maker's range, None outside it, never a number that rises. Interpolation is the next test's."""
+    """Every catalogue row has its curve now (fix batch 3), so this checks the unread
+    answer for a row that has none: 1.0 inside the maker's range, None outside it, never a number that rises. Interpolation is the next test's."""
     s = SUPPLIES[name]
     lo, hi = sorted((a, b))
     f1, f2 = s.derate(lo)[0], s.derate(hi)[0]

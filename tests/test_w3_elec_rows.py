@@ -65,7 +65,7 @@ def test_the_lrs350_48_row():
     s = supply("LRS-350-48")
     assert (s.volts, s.amps, s.watts, s.efficiency, s.overload, s.peak) == (48, 7.3, 350.4, 0.89, (110, 140), (150, 1.0))
     assert s.size == (215, 115, 30) and s.holes == (150, 50) and s.base_thread == (4, "M4", 3)
-    assert "inferred from callouts" in s.source_of("holes").note and s.mode == "hiccup"
+    assert "p4 drawing" in s.source_of("holes").where and s.mode == "hiccup"
 
 
 def test_the_dm556_row():
@@ -94,8 +94,8 @@ def test_the_derating_starts_at_one_and_never_rises():
     assert s.derate(25)[0] == 1.0
     fr = [s.derate(t)[0] for t in range(25, 71, 5)]
     assert all(f is not None for f in fr) and fr == sorted(fr, reverse=True)
-    assert s.derate(80)[0] is None and "working range" in s.derate(80)[1]
-    assert "derating not read" in s.derate(40)[1]  # no curve: the web fetch gave axis ticks only
+    assert s.derate(80)[0] is None and "last point" in s.derate(80)[1]
+    assert s.curve is not None and "derating not read" not in s.derate(40)[1]  # fix batch 3: the curve is read
 
 
 def test_a_curve_is_interpolated_and_past_its_end_not_rated():

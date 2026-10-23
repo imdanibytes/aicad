@@ -5,3 +5,5 @@ fab/assembly/
 fab/step/
 fab/stl/
 __pycache__/
+fab/parts/
+fab/router.step

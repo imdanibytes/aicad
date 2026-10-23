@@ -1,0 +1,68 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,cscrews0[0],+Z (setup 1),85,50,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A2,cscrews0[1],+Z (setup 1),85,70,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A3,cscrews0[2],+Z (setup 1),105,50,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A4,cscrews0[3],+Z (setup 1),105,70,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B1,cscrews1[0],+Z (setup 1),235,50,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B2,cscrews1[1],+Z (setup 1),235,70,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B3,cscrews1[2],+Z (setup 1),255,50,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B4,cscrews1[3],+Z (setup 1),255,70,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C1,cscrews2[0],+Z (setup 1),85,270,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C2,cscrews2[1],+Z (setup 1),85,290,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C3,cscrews2[2],+Z (setup 1),105,270,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C4,cscrews2[3],+Z (setup 1),105,290,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D1,cscrews3[0],+Z (setup 1),235,270,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D2,cscrews3[1],+Z (setup 1),235,290,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D3,cscrews3[2],+Z (setup 1),255,270,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D4,cscrews3[3],+Z (setup 1),255,290,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+E1,flange_taps[3],-X (setup 3),155,154,20,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+E2,flange_taps[4],-X (setup 3),155,158.686,8.686,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+E3,flange_taps[2],-X (setup 3),155,158.686,31.314,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+E4,flange_taps[5],-X (setup 3),155,181.314,8.686,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+E5,flange_taps[1],-X (setup 3),155,181.314,31.314,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+E6,flange_taps[0],-X (setup 3),155,186,20,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F08
+F1,nut_bore[0],-X (setup 3),155,170,20,bore,Ø24,thru,,H7 fit
+G1,access_holes[0],+Z (setup 1),157.5,60,62,plain,Ø8,thru,,
+G2,access_holes[1],+Z (setup 1),157.5,280,62,plain,Ø8,thru,,
+G3,access_holes[2],+Z (setup 1),182.5,60,62,plain,Ø8,thru,,
+G4,access_holes[3],+Z (setup 1),182.5,280,62,plain,Ø8,thru,,
+H1,grid[0],+Z (setup 1),45,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H2,grid[1],+Z (setup 1),45,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H3,grid[2],+Z (setup 1),45,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H4,grid[3],+Z (setup 1),45,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H5,grid[4],+Z (setup 1),45,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H6,grid[5],+Z (setup 1),45,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H7,grid[6],+Z (setup 1),95,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H8,grid[7],+Z (setup 1),95,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H9,grid[8],+Z (setup 1),95,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H10,grid[9],+Z (setup 1),95,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H11,grid[10],+Z (setup 1),95,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H12,grid[11],+Z (setup 1),95,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H13,grid[12],+Z (setup 1),145,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H14,grid[13],+Z (setup 1),145,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H15,grid[14],+Z (setup 1),145,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H16,grid[15],+Z (setup 1),145,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H17,grid[16],+Z (setup 1),145,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H18,grid[17],+Z (setup 1),145,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H19,grid[18],+Z (setup 1),195,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H20,grid[19],+Z (setup 1),195,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H21,grid[20],+Z (setup 1),195,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H22,grid[21],+Z (setup 1),195,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H23,grid[22],+Z (setup 1),195,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H24,grid[23],+Z (setup 1),195,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H25,grid[24],+Z (setup 1),245,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H26,grid[25],+Z (setup 1),245,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H27,grid[26],+Z (setup 1),245,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H28,grid[27],+Z (setup 1),245,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H29,grid[28],+Z (setup 1),245,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H30,grid[29],+Z (setup 1),245,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H31,grid[30],+Z (setup 1),295,45,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H32,grid[31],+Z (setup 1),295,95,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H33,grid[32],+Z (setup 1),295,145,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H34,grid[33],+Z (setup 1),295,195,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H35,grid[34],+Z (setup 1),295,245,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+H36,grid[35],+Z (setup 1),295,295,62,tapped,"M6x1, tap drill Ø5","thread 8, drill 11",,
+I1,fix[0],+Z (setup 1),10,10,62,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F01
+I2,fix[1],+Z (setup 1),10,330,62,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F01
+I3,fix[2],+Z (setup 1),330,10,62,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F01
+I4,fix[3],+Z (setup 1),330,330,62,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F01

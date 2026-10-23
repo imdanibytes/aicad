@@ -1293,8 +1293,8 @@ def _resistance(node, decl, f: Facts):
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:
-        return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228's class 5 values for 0.5, 0.75 and 1.5mm² only: "
-                      f"not checked"), None, ()
+        return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228's class 5 values for "
+                      f"{', '.join(f'{k:g}' for k in cr.RESISTANCE)}mm² only: not checked"), None, ()
     motors = [m for m in _motors(cable) if m.spec.torque.resistance]
     share = "" if not motors else (f", {100 * ohm / motors[0].spec.torque.resistance:.0f}% of "
                                    f"{rel(node, motors[0])}'s {motors[0].spec.torque.resistance:g}Ω winding")

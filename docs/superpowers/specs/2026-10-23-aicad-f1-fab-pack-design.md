@@ -17,6 +17,40 @@ It rests on:
   - **W1:** the cut list F1 takes in.
 - **The roadmap's "The outputs" section** (`docs/superpowers/roadmap-backcast-cnc-router.md`): a STEP of the whole machine with its assembly structure, plus one per made part; a BOM in CSV, JSON and Markdown (bought items with designation, quantity, rating and optional SKU; made parts with process, material and stock size); and a cut list (extrusion lengths, end taps per end). The roadmap's drawings, setup sheets, G-code, DXF and design report are not F1 (§9).
 
+## Changes after the feasibility study
+
+The feasibility study (§7 task 1, run before the plan on `d5b8269`) is at `docs/superpowers/research/research_notes/Fab pack/f1_feasibility.md`, with its scripts and logs in `f1_feasibility/`. It answered four questions. Each section below carries the change it makes.
+
+1. **`build_order` is run by the pack, not by the build (§5, §7, Decision 1).**
+   - **The cost:** greedy disassembly with `states.verify`'s step (memoised, re-testing a part only when its blocker comes off) took about 263s unloaded on the router's root and three stages. Y took 67.5s (53 verify steps), X 66.1s (63), Z 100.1s (57) and the root 43.5s (46). Verifying an order already found costs about 72s.
+   - **Against the budget:** either figure is past R2's 30s cap on the cold build, which is the trigger §7 set for splitting §5 off as F2.
+   - **Why F1 keeps it anyway:** the cap guards the build loop an agent iterates in, and the build order isn't part of that loop. So F1 keeps §5 and moves it out of the cold build. `build_order(...)` is a declaration that `aicad build` records and does not run. The pack runs it (or `aicad build --only build_order`), and its result is kept in the check cache, keyed on its subtree, so an unchanged rebuild replays it.
+   - **The new budget:** the router's cold build grows by at most 5s (the declarations and the screw rows). `export --format fab` on the router adds at most 300s over its build, measured on its own.
+   - **What it saves:** the split would have cost the brief's fifth deliverable, the one the probe could least do by hand.
+2. **Greedy is sufficient, as Decision 2 argued:** 0 monotonicity breaks in 436 steps over 7 runs. Two of §5's details change:
+   - **Supports:** the tie-break by volume made Y, not the base, the root's foundation. By name, Y's rails went on before its bed. Both orders verify, because what remains is not checked as held. So **the tie-break is support-first**: a part that others stand on (a contact whose normal points up into them, in the checking assembly's axes) comes off last. Then volume, then name.
+   - **`at=`:** the root disassembles only with `at=` set to Y's travel positions. y.bed's mount screws are under y.plate as placed, so `build_order` takes `at=` as `reach` does.
+3. **X's carriages before the uprights needs a guided way out (§5).**
+   - **Why the verifier misses it today:** the modelled MGN12H lifts straight off its rail, and `_travel` sweeps only the part's own extent plus 5mm, so a 50mm slide along a 450mm rail passes.
+   - **Swept until clear:** a carriage is blocked by `x.mplate` after 257.5mm and by `left` after 162.8mm. Those are the probe's 4.7 and 10mm, the rail ending short of each upright.
+   - **The fix:** F1 adds a **guided way out** to `states`. A part riding a guide (a `Carriage` on its `Rail`, a nut on its screw, or a part on a `Slider` joint) leaves only along its guide, swept until clear of the guide's end rather than by its own extent. `reach`'s existing states keep passing or are listed in the Outcome.
+4. **The XCAF STEP works and is cheaper than the flat file (§2.2).**
+   - **The tree:** 47 products (43 parts, 4 assemblies) and 85 instances, the 12 carriages one `MGN12H` product.
+   - **Speed and size:** it writes in 1.7s against the flat export's 8.0 to 8.4s, and is 4.56MB against 6.81MB.
+   - **The read-back:** the tree, names, every instance and every placement match the build, within 7e-28mm.
+   - **A fixed time stamp is not enough for identical bytes.** The NAUO ids come from a process-wide counter, and the colour block's order is keyed by pointer. The writer renumbers the NAUOs and writes the colour block in a canonical order (`canon.py`, 0.4s). The study lists seven OCP 8.0.1 problems, which the plan's task names.
+   - **Product names** are `<id> <designation>`: a designation alone collides (three `MGN12` rail lengths).
+   - **Congruent parts** already share a product (`cap_a`/`cap_b`, the four brackets, the eight clips), and the study found no others.
+5. **Holes:** 8 of 425 are missed, and they are exactly the clip taps (§3). Every feature hole lies on its B-rep axis at 0.000mm, and the plain `Holes(d)` features resolve through `hole_axes`. So the hole tables need only §1.3's clip mount hole. `unlisted-hole` stays as the guard.
+6. **The screw-length rule is the router's own (§1.3).**
+   - **The spec's rule fails:** "the shortest stock length past the grip that engages `min_engagement`" disagrees with 200 of the 256 declared screws, always shorter, because `min_engagement` is 1·d into a tap.
+   - **The rule that agrees** with all 256: **2·d into tapped aluminium** (W2's `ENGAGE_ALU`, R2's `short-engagement`), 1·d into steel, the insert's or pilot's own rule otherwise. It is capped by a blind floor and, through a tap, by the tapped part's far face. Where nothing reaches the target engagement within the caps, the longest stock length that still engages `min_engagement`, with a `fab-screw-length` info naming it as short.
+   - **The probe's hand count holds:** 20 M5x16, 16 M5x20, 96 M3x10.
+7. **Counting from the graph needs two corrections (§1.3).**
+   - **Phantom screws:** the graph pairs the spoilboard's 36 empty clamp-grid holes as screws. The BOM leaves out what a `reach(empty=)` names.
+   - **Screws the graph doesn't see:** the clip screws (fixed by the mount's hole), the couplers' clamp screws (holes on one part) and the feet's M6 studs (a stud, not a clearance hole). A bought part's own screws come from its spec (`_BoughtIn.screws`: the coupler's two M3 clamp screws, supplied with it), and a stud from `Foot`'s spec, as BOM rows `supplied_with` their part. The BOM's fastener section lists them apart, as "comes with".
+8. **Counts:** the root has 29 children, 22 of them not cables. Y has 16, X 21 and Z 19. The router has 20 machined parts: 19 in 6061 and the MDF spoilboard.
+
 ## Why
 
 **The router checks, and nobody could build it from what aicad writes.** It builds clean at 332 checks. Its tip, drives, feet, cables and every screw's reach are checked. But the baseline probe spent its run reconstructing facts aicad already holds and does not write down:
@@ -77,14 +111,14 @@ The probe's pack is good. It is a person's pack, though, and aicad checked none 
 
 A screw's length is decided in this order:
 1. **A `screw_fits` that covers it** (the same holes): its declared length, `source: screw_fits`.
-2. **Else derived:** the shortest stock length (`fitting_length`) past the screw's grip, read from the connection graph's `through` and `clamped` plies (with `bearing_depth`'s rule for its head), that engages at least `min_engagement` and stops short of a blind hole's floor. `source: derived`.
+2. **Else derived:** the screw's grip is read from the connection graph's `through` and `clamped` plies, with `bearing_depth`'s rule for its head. Its length is the stock length past that grip that engages the target, capped by a blind hole's floor and, through a tap, by the tapped part's far face. The target is 2·d into tapped aluminium, 1·d into steel, and the insert's or pilot's own rule otherwise (`min_engagement`). Where no stock length reaches the target within the caps, the length is the longest that still engages `min_engagement`, with a `fab-screw-length` info naming it as short. This rule agrees with all 256 of the router's declared screws (the feasibility study, item 6). `source: derived`.
 3. **Else a gap:** "no stock length fits M3 into a 3.5mm blind tap past a 6.0mm grip: shortest 10 (bottoms by 0.5)". It is a warning, `fab-screw-length`, allowable.
 
 Where 1 and 2 disagree, the declared length wins and the row says so ("declared 16, derived 12"). A disagreement is an info, not a warning: a builder may choose a longer screw.
 
 **Clip screws** (W2's carry-over): `ClipSpec(base=)`, the base's thickness at its fixing hole, so clip screws get stock lengths through rule 2. Where a clip has no `base=`, the row stays "length to suit" with its range, as today, and is listed in `GAPS`. `HT_SCREW`'s three TDS split per sheet. The clip's mount records its tap as a hole (§3), so `reach` and the hole tables see it.
 
-**Counting** comes from the graph's screws, never from a message. A screw no check covers is still counted, listed under its joint, and its length is derived. The coupler's clamp screws and the feet's M6 studs are examples.
+**Counting** comes from the graph's screws, never from a message. A screw no check covers is still counted, listed under its joint, and its length is derived. Holes a `reach(empty=)` names are not screws, so the spoilboard's 36 clamp-grid holes are left out. Screws the graph can't see come from the bought part's spec, as "comes with" rows: the couplers' clamp screws (`_BoughtIn.screws`) and the feet's studs.
 
 ## 2. Files for the shop
 
@@ -145,9 +179,13 @@ FreeCAD is not installed in CI. The read-back test is the check, and the probe's
 
 ## 5. The build order
 
-`build_order(self, *, order=None, at=None)`, a check declared in an assembly's `checks()`, plans and verifies the order its children go on, one sub-assembly at a time:
+`build_order(self, *, order=None, at=None)` is a declaration in an assembly's `checks()`. `aicad build` records it and doesn't run it: it costs about 263s on the router (the feasibility study, item 1). The pack runs it, or `aicad build --only build_order` does, and its result is kept in the check cache, keyed on its subtree. It plans and verifies the order the assembly's children go on, one sub-assembly at a time. `at=` is the poses the assembly is built in, as `reach` takes them: the root is built with Y moved off its mount screws.
 - **The plan is greedy disassembly, read backwards.** From the assembly as modelled, it takes off any child that `states.verify` passes (its own fastening screws reached, a straight way out, its `joint()`-only parts coming with it), one at a time, until none remain. Removability is monotone: taking a part off only unblocks a tool or a way out (R2 §7, Whitney's subset rule). So a one-part-at-a-time order with straight moves exists exactly when the greedy one finds one, whatever it picks first. This is not assembly-sequence planning in the NP-complete sense R2 §10 ruled out: F1 never partitions an assembly into sub-assemblies. It takes the model's own hierarchy as given.
-- **Ties** are broken by the agent's `order=` (a partial list it wants respected), then by what holds the most weight first (largest volume last off), then by name, so the result is deterministic.
+- **Ties** are broken in this order, so the result is deterministic:
+  1. the agent's `order=`, a partial list it wants respected;
+  2. supports first: a part others stand on comes off last (a contact whose normal points up into them, in the checking assembly's axes);
+  3. volume, then name.
+- **A guided way out:** a part riding a guide (a `Carriage` on its `Rail`, a nut on its screw, a part on a `Slider` joint) leaves only along its guide. It is swept until clear of the guide's end, not by its own extent plus `CLEAR`. That is how X's carriages are found to go on before either upright. The same rule applies to `reach`'s states.
 - **Sub-assemblies** are built on the bench first, each by its own `build_order` (or a default one, see below), and then go on as one unit. A sub-assembly that can't be built as one unit on the bench is reported: X's carriages must go on the rails before either upright, which the probe found by hand. If the order needs the parent's parts, the check says which.
 - **The record** is the order. For each step it gives:
   - what goes on, and in which pose;
@@ -159,7 +197,7 @@ FreeCAD is not installed in CI. The read-back test is the check, and the probe's
   - `no-build-order` names the parts no order frees and what blocks each (`x.left: its screws into x.bed are blocked by x.z.plate along -x`), with a proposal where `states.propose` finds one;
   - an `order=` the plan can't keep fails `build-order-broken`, naming the first step that breaks.
 - **What it does not check** (the record's `LIMITS`, as states' own): straight moves only, rigid parts, what remains not checked as held up (a part standing on one taken off). Threading a ball screw through its nut and supports is a straight move along its own axis, which the sweep already tests.
-- **Cost:** a verify per candidate per round, O(n²) per assembly in the worst case. The router's root has about 30 children, and a stage about 15. The plan's prototype measures it and sets the budget. The check is keyed on its subtree like `reach` (the check cache), so an unchanged rebuild replays it.
+- **Cost:** a verify per candidate, re-tested only when its blocker comes off. On the router that is 46 to 63 steps per assembly (root 29 children, Y 16, X 21, Z 19) and about 263s in all (the feasibility study). It is keyed on its subtree like `reach`, so an unchanged rebuild replays it.
 
 **`reach`'s clip screws** (W2's carry-over): with §2's `MountCut` hole, a clip's screws are graph screws like any, so `reach` and `build_order` see them.
 
@@ -212,9 +250,12 @@ The plan expects about 10 tasks:
 9. **The command, `GAPS`, the help and the skills;** the router's own `buy`, `step_note` and `build_order` declarations, so `examples/router` writes its whole pack.
 10. **The after-probe,** the final review, the fuzz run, the suite, the budget and the close.
 
-**The split if it runs long:** if the plan passes about 14 tasks, or `build_order` measures past the budget on the router, §5 splits off as F2. F1 still writes the BOM, files, holes and cuts, and the build order stays the probe's hand list with reach's checks.
+**The split if it runs long:** if the plan passes about 14 tasks, §5 splits off as F2. F1 still writes the BOM, files, holes and cuts, and the build order stays the probe's hand list with reach's checks. The cost trigger fired in the feasibility study, and was answered by running `build_order` in the pack rather than in the build ("Changes after the feasibility study", item 1).
 
-**Budget:** `build_order` is the only new check, so the router's cold build may grow by what the prototype measures, capped at 30s (R2's cap) against master. The export itself is not in the cold build: it is timed on its own and reported.
+**Budget:**
+- the router's cold build grows by at most 5s against master, back to back (the new declarations and nothing else);
+- `aicad export --format fab` on the router adds at most 300s over its own build, measured on its own;
+- a second export of an unchanged router replays `build_order` from the cache in under 10s.
 
 ## 8. Showcase
 
@@ -258,7 +299,7 @@ The plotter (`examples/plotter`) writes its pack too, as the second machine. It 
    - `examples/router` and `examples/plotter` write their whole packs;
    - the router's pack matches the probe's hand work where both cover a fact, or the Outcome says why;
    - its build order verifies.
-4. **Speed:** the router's cold build grows by at most the plan's budget against master, back to back, and `build_order` replays from the check cache.
+4. **Speed:** the router's cold build grows by at most 5s against master, back to back. The pack adds at most 300s over the build, and `build_order` replays from the check cache.
 5. **Discovery:**
    - `aicad help fab` covers the pack;
    - every refusal names its fix;
@@ -271,7 +312,7 @@ The plotter (`examples/plotter`) writes its pack too, as the second machine. It 
 
 ## Decisions
 
-1. **The pack is an export, and the order is a check.** The BOM, files, holes and cuts read the build, so they are an export format, like cables. The order has to be verified and is expensive, so it is a check: cached, reported in the build, and allowable.
+1. **The pack is an export, and the order is a declaration the pack runs.** The BOM, files, holes and cuts read the build, so they are an export format, like cables. The order has to be verified, and at about 263s it is too expensive for the build loop. So it is declared in `checks()`, cached like a check and allowable, but run only by the pack or by `--only build_order` (amended after the feasibility study, item 1).
 2. **Greedy disassembly, not search.** Monotone removability makes greedy complete for single-part straight moves, so F1 needs no search. The partitioning R2 §10 rules out is avoided by taking the model's hierarchy as the sub-assemblies.
 3. **Lengths derived where nothing declares them,** rather than refusing. The probe's pack needed a length for every screw, and the graph's grip is exact for straight stacks. A derived length is labelled as such, and `screw_fits` still checks what it declares.
 4. **XCAF, not a hand-written STEP tree.** OCP ships the writer, and the read-back test pins it.

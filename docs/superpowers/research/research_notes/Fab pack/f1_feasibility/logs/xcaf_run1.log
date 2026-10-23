@@ -1,0 +1,49 @@
+[router build checks=False: 20.0s; before load 2.22 2.84 3.76; after load 2.44 2.85 3.75]
+[xcaf pass 1: doc 1.02s, write 0.62s, 4679831 bytes, sha 5c1280037134cc65; load 2.44 2.85 3.75]
+[xcaf pass 2: doc 1.02s, write 0.63s, 4679831 bytes, sha 5c1280037134cc65; load 2.44 2.85 3.75]
+[canonical colour block: 0.43s; sha b44930cbf4c1c56a (compare across two runs of this script)]
+stats: {'part_products': 43, 'asm_products': 4, 'instances': 85}
+shared products (one product, several instances):
+  ('NEWPORT_M_SA2_FT_70', 'router.feet[0]'): 5 -> router.feet[0], router.feet[1], router.feet[2], router.feet[3], router.feet[4]
+  ('MGN12', 'router.y.rails[0]'): 2 -> router.y.rails[0], router.y.rails[1]
+  ('MGN12H', 'router.y.carriages[0]'): 12 -> router.y.carriages[0], router.y.carriages[1], router.y.carriages[2], router.y.carriages[3], router.x.carriages[0], router.x.carriages[1], router.x.carriages[2], router.x.carriages[3], router.x.z.carriages[0], router.x.z.carriages[1], router.x.z.carriages[2], router.x.z.carriages[3]
+  ('MGN12', 'router.x.rails[0]'): 2 -> router.x.rails[0], router.x.rails[1]
+  ('BK10', 'router.y.bk'): 3 -> router.y.bk, router.x.bk, router.x.z.bk
+  ('BF10', 'router.y.bf'): 3 -> router.y.bf, router.x.bf, router.x.z.bf
+  ('SFU1204', 'router.y.nut'): 3 -> router.y.nut, router.x.nut, router.x.z.nut
+  ('COUPLER_SLIT_25_6_35X8', 'router.y.coupler'): 3 -> router.y.coupler, router.x.coupler, router.x.z.coupler
+  ('23HS22-2804S', 'router.y.motor'): 3 -> router.y.motor, router.x.motor, router.x.z.motor
+  ('MGN12', 'router.x.z.rails[0]'): 2 -> router.x.z.rails[0], router.x.z.rails[1]
+  ('ClampCap router.x.z.cap_a', 'router.x.z.cap_a'): 2 -> router.x.z.cap_a, router.x.z.cap_b
+  ('HT_MB4A', 'router.x.sp_clip'): 8 -> router.x.sp_clip, router.x.beam_clip, router.drop, router.foot, router.x_drop, router.x_corner, router.x_left, router.x_cable_c1
+  ('FootBracket router.brackets_l[0]', 'router.brackets_l[0]'): 4 -> router.brackets_l[0], router.brackets_l[1], router.brackets_r[0], router.brackets_r[1]
+without SetTimeStamp the header differs: True
+[flat export: 7.73s, 6806823 bytes; load 2.48 2.85 3.74] ratio xcaf/flat 0.67
+[read back 1.24s; load 2.41 2.82 3.72] roots ['Router router'], instances 85, products 46
+expected instances 85, read 85, missing [], duplicate names []
+worst placement error 7.01e-28mm (at router.y.motor)
+carriage instances 12, distinct products 1, names ['MGN12H']
+colours on leaf products: {(0.62, 0.66, 0.72): 20, (0.25, 0.3, 0.38): 54, (0.95, 0.55, 0.15): 1, None: 7}
+  e.g. instance 'router.base' -> product 'Base router.base'  colour (0.62, 0.66, 0.72)
+  e.g. instance 'router.feet[0]' -> product 'NEWPORT_M_SA2_FT_70'  colour (0.25, 0.3, 0.38)
+  e.g. instance 'router.feet[1]' -> product 'NEWPORT_M_SA2_FT_70'  colour (0.25, 0.3, 0.38)
+  e.g. instance 'router.feet[2]' -> product 'NEWPORT_M_SA2_FT_70'  colour (0.25, 0.3, 0.38)
+  e.g. instance 'router.feet[3]' -> product 'NEWPORT_M_SA2_FT_70'  colour (0.25, 0.3, 0.38)
+  e.g. instance 'router.feet[4]' -> product 'NEWPORT_M_SA2_FT_70'  colour (0.25, 0.3, 0.38)
+leaves with no colour read back: ['router.z_lead', 'router.z_cable', 'router.sp_cable', 'router.x_lead', 'router.x_cable', 'router.y_lead', 'router.y_cable']
+times: [(1.0183415749997948, 0.6216537620002782, 'load 2.44 2.85 3.75', '5c1280037134cc65', 4679831), (1.0152036649997171, 0.6307920210001612, 'load 2.44 2.85 3.75', '5c1280037134cc65', 4679831)] flat 7.72645995799985 read 1.2402553450001506
+congruent leaf bodies (volume and principal moments), and whether _same_body shares them:
+  5 x ['Foot']: same frame True: router.feet[0], router.feet[1], router.feet[2], router.feet[3], router.feet[4]
+  2 x ['Rail']: same frame True: router.y.rails[0], router.y.rails[1]
+  12 x ['Carriage']: same frame True: router.y.carriages[0], router.y.carriages[1], router.y.carriages[2], router.y.carriages[3], router.x.carriages[0], router.x.carriages[1], router.x.carriages[2], router.x.carriages[3], router.x.z.carriages[0], router.x.z.carriages[1], router.x.z.carriages[2], router.x.z.carriages[3]
+  3 x ['EndSupport']: same frame True: router.y.bk, router.x.bk, router.x.z.bk
+  3 x ['EndSupport']: same frame True: router.y.bf, router.x.bf, router.x.z.bf
+  3 x ['BallNut']: same frame True: router.y.nut, router.x.nut, router.x.z.nut
+  3 x ['Coupler']: same frame True: router.y.coupler, router.x.coupler, router.x.z.coupler
+  3 x ['Nema']: same frame True: router.y.motor, router.x.motor, router.x.z.motor
+  2 x ['Rail']: same frame True: router.x.rails[0], router.x.rails[1]
+  2 x ['Rail']: same frame True: router.x.z.rails[0], router.x.z.rails[1]
+  2 x ['ClampCap']: same frame True: router.x.z.cap_a, router.x.z.cap_b
+  8 x ['Clip']: same frame True: router.x.sp_clip, router.x.beam_clip, router.drop, router.foot, router.x_drop, router.x_corner, router.x_left, router.x_cable_c1
+  4 x ['FootBracket']: same frame True: router.brackets_l[0], router.brackets_l[1], router.brackets_r[0], router.brackets_r[1]
+bodies placed by the read-back instance chain against Built.body boxes: 0 mismatches

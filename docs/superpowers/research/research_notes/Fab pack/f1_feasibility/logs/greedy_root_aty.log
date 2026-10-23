@@ -1,0 +1,38 @@
+ 01:20:20 up  1:09,  0 user,  load average: 1.63, 1.97, 3.06
+[router build checks=False: 19.3s; before load 1.66 1.97 3.05; after load 1.74 1.97 3.04]
+desk=False tie=volume memo=True lazy=True
+at=any_of(y.travel.to(-150mm), y.travel.to(150mm))
+
+== router: 29 children (22 not cables; cables off first: sp_cable, x_cable, x_lead, y_cable, y_lead, z_cable, z_lead)
+   verify steps: 46, total 43.5s, per call 1.65s (max 24.2s), graph 0.0s; load 2.04 2.03 3.01
+   round 1: 22 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], drop, feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left, y, y_back
+   round 2: 21 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], drop, feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left, y
+   round 3: 20 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_cable_c1, x_corner, x_drop, x_left, y
+   round 4: 19 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_corner, x_drop, x_left, y
+   round 5: 18 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_drop, x_left, y
+   round 6: 17 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], foot, left, x, x_left, y
+   round 7: 16 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, x_left, y
+   round 8: 15 left, removable: board, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, y
+   round 9: 14 left, removable: board, brackets_l[1], brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, y
+   round 10: 13 left, removable: board, brackets_r[0], brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, y
+   round 11: 12 left, removable: board, brackets_r[1], feet[0], feet[1], feet[2], feet[3], feet[4], left, x, y
+   round 12: 11 left, removable: board, feet[0], feet[1], feet[2], feet[3], feet[4], left, x, y
+   round 13: 10 left, removable: board, feet[0], feet[1], feet[2], feet[4], left, x, y
+   round 14: 9 left, removable: board, feet[0], feet[1], feet[2], left, x, y
+   round 15: 8 left, removable: board, feet[1], feet[2], left, x, y
+   round 16: 7 left, removable: board, feet[2], left, x, y
+   round 17: 6 left, removable: board, left, x, y
+   round 18: 5 left, removable: base, left, tray, x, y
+   round 19: 4 left, removable: base, left, x, y
+   round 20: 3 left, removable: base, x, y
+   round 21: 2 left, removable: x, y
+   round 22: 1 left, removable: y
+   disassembly: y_back (along +z); drop (along +z); x_cable_c1 (along +z); x_corner (along +z); x_drop (along +z); foot (along +z); x_left (along +z); brackets_l[0] (along +z); brackets_l[1] (along +z); brackets_r[0] (along +z); brackets_r[1] (along +z); feet[3] (along -z); feet[4] (along -z); feet[0] (along -z); feet[1] (along -z); feet[2] (along -z); board (along +z); tray (along +z); left (along -x); base (along -z); x (along +z); y (along +z)
+   BUILD ORDER: y -> x -> base -> left -> tray -> board -> feet[2] -> feet[1] -> feet[0] -> feet[4] -> feet[3] -> brackets_r[1] -> brackets_r[0] -> brackets_l[1] -> brackets_l[0] -> x_left -> foot -> x_drop -> x_corner -> x_cable_c1 -> drop -> y_back
+   slowest steps: r1 y 24.2s ok; r1 x 7.1s ok; r1 left 3.1s ok; r18 base 1.4s ok; r20 base (pick) 1.1s ok; r1 base 0.8s fail; r1 brackets_l[1] 0.6s ok; r11 brackets_r[1] (pick) 0.5s ok
+   seconds by part: y 24.2, x 7.1, base 3.3, left 3.2, brackets_r[1] 1.1, brackets_l[1] 1.1, brackets_r[0] 1.0, brackets_l[0] 0.9, tray 0.8, feet[2] 0.2, feet[4] 0.1, board 0.1, feet[3] 0.1, feet[1] 0.1, feet[0] 0.1, y_back 0.0, drop 0.0, x_cable_c1 0.0, x_corner 0.0, foot 0.0, x_drop 0.0, x_left 0.0
+   first failure of each part that failed at least once:
+     base: round 1: tool-blocked: its screw router.tray.screws hole 3 at xyz(x=55mm, y=42mm) blocked by board (1 blocked)
+     tray: round 1: tool-blocked: its screw router.tray.screws hole 3 at xyz(x=55mm, y=42mm) blocked by board (1 blocked)
+   states.verify of the whole order: PASS in 4.5s; load 2.04 2.03 3.00
+ 01:21:29 up  1:11,  0 user,  load average: 2.04, 2.03, 3.00

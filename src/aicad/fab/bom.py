@@ -1,0 +1,116 @@
+"""The fab pack's bill of materials (F1 spec §1): `Row`, their ids and the three formats. Pure Python: the rows are
+read from the build by `aicad.kernel.fab_bom`."""
+import csv
+import io
+import json
+from dataclasses import asdict, dataclass, replace
+
+PREFIX = {"made": "P", "bought": "B", "fastener": "F", "stock": "C"}
+COLUMNS = ("id", "designation", "qty", "unit", "process", "material", "stock", "file", "used on", "source", "note",
+           "comes with")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One BOM row. `kind` is "made", "bought", "fastener" or "stock" (a length of stock); `qty` in `unit` ("each",
+    "m", "ml"); `stock` a made part's blank in its shop frame, or a length of stock's uncut length; `file` a made part's
+    file under the pack; `used_on` the instances or joints; `source` where the row comes from ("model", the spec's
+    source, "declared", "derived: ...", "screw_fits"); `comes_with` the row a part or screw comes with ("B07 SFU1204");
+    `frame` a made part's shop frame, `{"rotation": 3x3, "shift": 3}`."""
+
+    id: str
+    kind: str
+    designation: str
+    qty: float
+    unit: str
+    process: str
+    material: str
+    stock: str
+    file: str
+    used_on: str
+    source: str
+    note: str = ""
+    comes_with: str | None = None
+    frame: dict | None = None
+
+
+def ids(rows) -> list[Row]:
+    """`rows` with ids by kind in the order given: P (made), B (bought), F (fasteners), C (stock by length), numbered
+    from 01, two digits and three past 99."""
+    count = dict.fromkeys(PREFIX, 0)
+    out = []
+    for r in rows:
+        count[r.kind] += 1
+        out.append(replace(r, id=f"{PREFIX[r.kind]}{count[r.kind]:02d}"))
+    return out
+
+
+def _qty(r: Row) -> str:
+    return f"{r.qty:g}"
+
+
+def _cells(r: Row) -> list[str]:
+    return [r.id, r.designation, _qty(r), r.unit, r.process, r.material, r.stock, r.file, r.used_on, r.source, r.note,
+            r.comes_with or ""]
+
+
+def bom_csv(rows) -> str:
+    """Every row, one line each, under `COLUMNS` (CRLF line ends, as the csv module writes)."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(COLUMNS)
+    for r in rows:
+        writer.writerow(_cells(r))
+    return out.getvalue()
+
+
+def bom_json(rows, head: dict) -> str:
+    """`{"head": head, "rows": [...]}`, keys sorted, two-space indent."""
+    return json.dumps({"head": head, "rows": [asdict(r) for r in rows]}, sort_keys=True, indent=2,
+                      ensure_ascii=False) + "\n"
+
+
+def _cell(text) -> str:
+    return " ".join(str(text).replace("|", "\\|").split())
+
+
+def _table(rows, columns) -> list[str]:
+    """A GitHub table of `rows` under `columns`, ((header, getter), ...)."""
+    lines = ["| " + " | ".join(h for h, _ in columns) + " |", "|" + "|".join("---" for _ in columns) + "|"]
+    lines += ["| " + " | ".join(_cell(get(r)) for _, get in columns) + " |" for r in rows]
+    return lines
+
+
+def bom_md(rows, head: dict) -> str:
+    """The BOM as Markdown: made parts, bought parts, fasteners, what parts come with, stock by length and `buy`'s
+    rows, each a table with its source in the last column; the head line names the build and aicad's version."""
+    def col(name, get):
+        return name, get
+
+    ident = [col("id", lambda r: r.id), col("designation", lambda r: r.designation)]
+    tail = [col("used on", lambda r: r.used_on), col("note", lambda r: r.note), col("source", lambda r: r.source)]
+    made = [*ident, col("qty", _qty), col("process", lambda r: r.process), col("material", lambda r: r.material),
+            col("stock", lambda r: r.stock), col("file", lambda r: r.file), *tail]
+    plain = [*ident, col("qty", _qty), col("unit", lambda r: r.unit), *tail]
+    comes = [*ident, col("qty", _qty), col("comes with", lambda r: r.comes_with or ""), col("note", lambda r: r.note),
+             col("source", lambda r: r.source)]
+    stock = [*ident, col("qty", _qty), col("unit", lambda r: r.unit), col("stock", lambda r: r.stock), *tail]
+    free = [r for r in rows if not r.comes_with]
+    sections = [
+        ("Made parts", [r for r in free if r.kind == "made"], made),
+        ("Bought parts", [r for r in free if r.kind == "bought" and r.source != "declared"], plain),
+        ("Fasteners", [r for r in free if r.kind == "fastener"], plain),
+        ("Comes with", [r for r in rows if r.comes_with], comes),
+        ("Stock by length", [r for r in free if r.kind == "stock"], stock),
+        ("Bought, not drawn (buy)", [r for r in free if r.kind == "bought" and r.source == "declared"], plain),
+    ]
+    say = [f"build {head.get('sha', 'unknown')}" if head.get("sha") else "",
+           f"aicad {head['version']}" if head.get("version") else ""]
+    lines = [f"# Bill of materials{' of ' + str(head['root']) if head.get('root') else ''}", "",
+             ", ".join(s for s in say if s) + (". " if any(say) else "") + "Every row's source is in its last column.",
+             ""]
+    for title, found, columns in sections:
+        lines += [f"## {title}", ""]
+        lines += _table(found, columns) if found else ["None."]
+        lines.append("")
+    return "\n".join(lines)

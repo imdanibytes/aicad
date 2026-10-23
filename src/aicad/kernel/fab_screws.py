@@ -275,6 +275,19 @@ def _clips(root):
                 yield child.part, node
 
 
+def _graph_name(kind: str, item: str, plan) -> str:
+    """A clip's nut or insert under the name `_derive` gives the same item in the graph, so one item is one BOM row
+    (`M3 nut` is `ISO 4032 M3 nut`, `M3_HEATSET` is `M3_HEATSET heat-set insert`); a T-nut keeps its catalogue name."""
+    from aicad import catalog
+    from aicad.hole.checks import size_name
+
+    if kind == "nut":
+        return f"{NUT} {size_name(getattr(catalog, plan.screw))} nut"
+    if kind == "insert":
+        return f"{item} heat-set insert"
+    return item
+
+
 def clip_screws(root) -> list[ScrewRow]:
     """Each screwed clip's screw (`clip_rules.bought` on its mount's plan, `kernel.clips.plan_of_mount`), beside its
     `MountHole`, with the nut, insert or T-nut it goes into: "length to suit" (length None) where the clip's base is
@@ -288,7 +301,7 @@ def clip_screws(root) -> list[ScrewRow]:
         if plan.refused:
             continue
         items = bought(clip.spec, plan)
-        others = tuple((kind, item, n) for kind, item, n, _ in items if kind != "screw")
+        others = tuple((kind, _graph_name(kind, item, plan), n) for kind, item, n, _ in items if kind != "screw")
         hole = mount_hole(node, clip)
         for kind, item, n, why in items:
             if kind != "screw":
@@ -342,7 +355,8 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
     for r in [*rows, *clips]:
         size = size_name(r.screw)
         standard = STANDARDS.get(r.head, r.head)
-        key = ("screw", standard, size, r.length, r.head)
+        suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
+        key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:
             designation = (f"{standard} {size}x{r.length:g}" if r.length is not None else
                            f"{standard} {size}, length to suit" if r.source == "clip" else

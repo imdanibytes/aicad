@@ -293,3 +293,46 @@ def test_an_insert_engages_its_length_less_1mm_and_gets_an_insert_row():
     assert (r.length, r.engaged) == (8.0, pytest.approx(5.0)), r  # 3 + the insert's 5.7 - 1 = 7.7: 8, not 2·d's 10
     [_, insert, _] = fasteners(rows, [], [])
     assert (insert.designation, insert.qty) == ("M3_HEATSET heat-set insert", 1), insert
+
+
+# --- F1 Task 4: one item is one row (Task 2's review) ------------------------------------------------------------
+
+def test_a_clips_nut_and_insert_carry_the_graphs_names():
+    """The graph names a nut `ISO 4032 M3 nut` and an insert `M3_HEATSET heat-set insert`; a clip's mount buys the same
+    items under `M3 nut` and `M3_HEATSET`, which would list each twice: the clip's rows take the graph's names."""
+    from aicad.kernel.fab_screws import clip_screws
+
+    class Sheet(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 2 * mm).at(0 * mm, 0 * mm, -2 * mm)
+
+    class Printed(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+
+    class Both(Assembly):
+        def build(self):
+            self.s, self.p = Sheet(), Printed().at(100 * mm, 0 * mm, 0 * mm)
+            self.a = Clip("HT_MB4A", on=self.s, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+            self.b = Clip("HT_MB4A", on=self.p, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+
+    result = build(Both(), checks=False)
+    got = [item for r in clip_screws(result.built) for item in r.goes_into]
+    assert got == [("nut", "ISO 4032 M3 nut", 1), ("insert", "M3_HEATSET heat-set insert", 1)], got
+
+
+def test_a_clips_length_to_suit_and_a_graph_gap_of_one_size_stay_two_rows():
+    from aicad import M3
+    from aicad.kernel.fab_screws import ScrewRow
+
+    gap = ScrewRow(M3, None, "socket", "r.a", "r.b", 2, 3.0, None, "derived", "no stock length fits")
+    suit = ScrewRow(M3, None, "socket", "r.clip", "r.b", 1, None, None, "clip", "length to suit")
+    out = [f for f in fasteners([gap], [suit], []) if f.size == "M3"]
+    assert sorted((f.designation, f.qty) for f in out) == [("ISO 4762 M3, length to suit", 1),
+                                                           ("ISO 4762 M3, no stock length (GAP)", 2)], out

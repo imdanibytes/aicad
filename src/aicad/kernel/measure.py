@@ -216,6 +216,31 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
         _CHECKING.reset(token)
 
 
+def records_of(node: Built) -> list:
+    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
+    that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
+    from aicad.checks import _CHECKING
+    from aicad.fab.declare import Record
+
+    token = _CHECKING.set(node.part)
+    try:
+        out = []
+        try:
+            declared_by = node.part.checks()
+            for d in () if declared_by is None or isinstance(declared_by, Declaration) else declared_by:
+                if isinstance(d, Record):
+                    out.append(d)
+        except AicadError as err:
+            if getattr(err, "code", None) == "bad-check-args" and str(err).startswith("buy"):
+                raise
+        except (Exception, SystemExit):  # noqa: BLE001 - the build reported it
+            pass
+        return out
+    finally:
+        _CHECKING.reset(token)
+
+
 def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
     """`(declared, error)`: every check `node`'s part declares (its `checks()`, expanded, and the checks its specs
     and seams bring), and `(message, source, code)` when its `checks()` failed (what it declared before kept)."""
@@ -233,7 +258,11 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
                 f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
                 source=part._source,
             )
+        from aicad.fab.declare import Record
+
         for decl in declared_by:
+            if isinstance(decl, Record):
+                continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(
                     f"checks() must yield check declarations like min_wall(), got {decl!r}", code="not-a-check",

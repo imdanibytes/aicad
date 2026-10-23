@@ -21,8 +21,18 @@ from pathlib import Path
 
 import numpy as np
 
+from aicad.errors import AicadError
+
 KINDS = ("sections", "plates")
 _KEY = re.compile(r"[0-9a-f]{64}")
+
+
+class StoreArgs(AicadError, ValueError):
+    """A kind or key the store doesn't take: a caller's bug (a `ValueError` too)."""
+
+
+class StoreValueType(AicadError, TypeError):
+    """A value the store can't keep (it keeps numbers, strings and arrays): a caller's bug (a `TypeError` too)."""
 
 
 def store_dir() -> Path:
@@ -48,9 +58,9 @@ def digest(*parts: str | bytes) -> str:
 
 def _path(kind: str, key: str) -> Path:
     if kind not in KINDS:
-        raise ValueError(f"the solve store has no kind {kind}; its kinds are {', '.join(KINDS)}")
+        raise StoreArgs(f"the solve store has no kind {kind}; its kinds are {', '.join(KINDS)}")
     if not isinstance(key, str) or not _KEY.fullmatch(key):
-        raise ValueError("a solve store key is a sha256 hex digest (solve_store.digest)")
+        raise StoreArgs("a solve store key is a sha256 hex digest (solve_store.digest)")
     return store_dir() / kind / f"{key}.npz"
 
 
@@ -73,7 +83,7 @@ def put(kind: str, key: str, value: dict) -> None:
     for k, v in value.items():
         a = np.asarray(v)
         if a.dtype.kind not in "biufcU":
-            raise TypeError(f"a solve store value is numbers, strings and arrays; {k} is a {type(v).__name__}")
+            raise StoreValueType(f"a solve store value is numbers, strings and arrays; {k} is a {type(v).__name__}")
         arrays[k] = a
     tmp = None
     try:

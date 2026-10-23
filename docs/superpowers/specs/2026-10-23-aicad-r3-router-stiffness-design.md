@@ -192,3 +192,135 @@ There are three tracks: the solver (§6, then the frame's multi-node element), t
 - **Calibration scales joints only.** The research puts 60 to 70% of the compliance there, and the joint bands carry most of the model error. Scaling every term would let a dial test hide a missing term; refusing outside 0.3 to 3× keeps it visible.
 - **The kinematic reference before the superelement,** because the superelement's null space enters the reference, so the reference's form is settled first. **One global length**, because per-beam lengths made a real frame's reference ill-conditioned.
 - **A persistent section cache outside the project.** Sections are geometry, not design state: the same 2040 in two projects is one solve. Keeping it outside `.aicad` means "cold build" keeps meaning "this project's checks re-run", not "every section on this machine re-solved".
+
+## Outcome
+
+R3 was built in a cloud thread alongside F1, from master `07c99c7`, on branch `claude/project-thread-3ismqv` (draft PR #4). Master moved twice during R3: first with the roadmap's parallel-tracks addendum and the project allowlist (merged in at `e4ca9d1`), then with F1 (`83dddcf`, merged in at `7e013e1`). R3 merged second. The branch is 77 commits plus the merges. Against master after F1 it is 228 files, +46,082/−1,292; the research notes and feasibility studies make up most of the rest.
+
+**How it ran.**
+- Plan Tasks 1 to 10 were each built by a subagent and reviewed by a fresh one. Every review asked for changes, and each fix batch was re-read by the controller.
+- The reviews found:
+  - Task 1: welded rods read as mechanisms, because springless frames still used E1's relative cut.
+  - Task 2: a BLAS guard that raised the thread count instead of capping it.
+  - Task 3: a quadrature order blind to aspect ratio, up to ×3875 wrong on narrow plates.
+  - Task 6: an It band inverted on the compliance.
+  - Task 7: a first mode held at the work, so the 10kg base swung on Y's guides; it read 20Hz where the bench-held figure is 34Hz.
+  - Task 8: a mixed corner that scaled its given brackets, and soft ends calibrated on rows the dial never loaded.
+  - Task 9: the bench holding HTMCNC's Y beams at one point where its assumptions said their bottom faces.
+- The final whole-branch review (`07c99c7..e4ca9d1`) found no Critical and five Important. Its fix batch (`5989488`) did three things:
+  - made `holds` take the conservative end of a catalogue section's torsion band (below);
+  - corrected the docs on the kinematic reference;
+  - removed two pickles from the research folder.
+- The after-probe found one more gap: the dial refusal said nothing about where the reading sat. That was fixed before merge (`9386bc7`, as cherry-picked).
+- Tasks 4, 6, 8 and 9 ran partly in parallel: Task 8 in its own worktree, cherry-picked in, and the others on files the rest did not touch.
+
+**What shipped** (§1 to §7):
+- **Plates as superelements (§1):**
+  - Every gated plate on `tip_ok`'s loop is one Ritz `Super`, degree 16, condensed to its patches.
+  - The router's five plates qualify. The four foot brackets fall back to R2's band, saying why ("cover 41% … under 80%: an angle").
+  - A screw group of three or more off one line is rigid at its screw centres at the stiff end and an RBE3 mean at the soft. Any other patch is a mean at both ends (a group of one or two over a 12-point washer ring).
+  - The centre is the mean of the two ends' compliances.
+  - K is stored by a key over the geometry, the patches, the material and a hash of every constant in both plate modules.
+- **Sections solved (§2):**
+  - Every slice except a rectangle, circle or annulus is solved by sectionproperties at A/200, with the class rule as the labelled fallback.
+  - The six Misumi profiles have traced outlines (`parts/extrusion_outlines.json`), solved once at A/2000 (`tools/solve_extrusions.py`).
+  - `tip_ok` bands the solved J: ±7% on a single-module profile, the solve to 0.1·I on a multi-module one. It credits restrained warping at the stiff end only (Vlasov, mid-span or end form by where torque enters), and names the shear centre.
+  - The solves persist in a store outside the project (`$AICAD_CACHE_DIR` or the user cache).
+- **The first mode as a band (§3):** each part is a 6×6 lumped mass at its centre with its own inertia. The line reads "first mode 34.2Hz (lumped; Dunkerley 22.8 ≤ f ≤ Rayleigh 63.8)", and the ordering is asserted. `low-first-mode` warns on the lumped mode.
+- **Validation (§4):** `examples/htmcnc` and `tests/test_r3_htmcnc.py` (below).
+- **Calibration (§5):**
+  - `tip_ok(measured=mech.Dial(...))` fits one factor on the joints' rotation rows, less any given share, at the dial's pose.
+  - Outside 0.3 to 3× it refuses with `calibration-out-of-range` (new, an error), naming the omitted terms and the stiffness each would need.
+  - A dial the joints barely move is refused as `bad-check-args`, and the refusal says where the reading sits against the band.
+  - `Bracket(stiffness=)` takes a coupon's N·m/rad.
+- **The kinematic reference (§6):** every element on a reference scaled by one global length (the median beam). `REACH_CAP`, `FREE_LEAK` and Undecided are gone. "Too soft to read" (`TOO_SOFT` 1e13 on the estimate) is `ill-conditioned`.
+- **Help (§7):** `help stiffness` gains Members (the superelement), Sections, the first mode's reading, Calibrating with a dial, the coupon and Validation. `help structure`, `help cutting`, building-mechanisms, the guides and main spec §4.2 follow.
+
+**The router, before and after** (30N in wood against 0.1mm, 15N in 6061 against 0.025mm; the build's figures, pinned by `test_the_docstrings_tip_numbers_are_the_builds`):
+
+| | R2 (master) | R3 |
+|---|---|---|
+| Wood X | 34.7 to 186µm, straddles; settled by the left upright and the cutter together | 44.6 to 119µm, straddles; the cutter alone settles it |
+| Wood Y | 30.7 to 88.9µm, passes | 28.6 to 89.1µm, passes |
+| Wood Z | 23.7 to 101µm, straddles; the base settles it | 36.2 to 71.6µm, **passes** |
+| 6061 X / Y / Z | 18 to 97.3 / 16 to 48.8 / 11.9 to 50.8µm | 22.9 to 63.8 / 14.9 to 48.9 / 18.2 to 35.9µm, all straddle |
+| First mode | Rayleigh ≤ 37.7 / 84.9 / 32.2Hz | lumped 34.2 / 35.2 / 34.2Hz, held at its feet |
+
+- **The band narrows where the plates decided it.** X and Z soft ends fall by a third because the plates are no longer R2's ×3 out-of-plane band. Their stiff ends rise because the stiff end is no longer a rigid plate.
+- **Y did not narrow:** its soft end is set by the cutter and the nut, not the plates.
+- **`low-first-mode`:** held at its feet the router reads 34Hz, so it no longer warns, and §10.3's allow is moot.
+- **The #201 fixture** (`test_r2_tip_report`) now fails along X even at its stiff end (29.3µm against 25), where it straddled before.
+
+**HTMCNC (§4).** It is reconstructed from its parts list and plate stock.
+- Every unknown was fixed in `examples/htmcnc/ASSUMPTIONS.md` (`5e98226`). It was corrected twice before the first `tip_ok`, for buildability: slot pitches against BK12's 46mm holes, and the nut's flange against the cross members.
+- The freeze held from the first result (`a487734`).
+- Against the author's dial, at the corrected bench hold:
+
+| Axis | Model band | Centre against reading | Verdict |
+|---|---|---|---|
+| X | 88 to 201µm | 1.42× (0.10mm) | the band brackets it |
+| Y | 137 to 242µm | 2.04× (0.10mm) | **misses**, pinned |
+| Z | 225 to 390µm | 1.92× (0.17mm) | within 2× |
+
+- The load-point splits miss by 2.0 to 4.4×. X's corner carries 0.88 of the tip's give against the author's 0.43.
+- No bug in the kernel or the model was found, by loop dumps and hand checks (`SENSITIVITY.md`). The three most sensitive assumptions move the centres by at most 8%.
+- Turning the beams on edge makes Y and Z worse.
+- The steel rails' section, unmodelled, is a candidate but is not shown to be the cause: as a full composite upper bound it brings Y to 95µm but leaves X's split at 0.92. The router's own give on a pin tip cannot be modelled.
+- **The miss stands as the result:** on this machine the model reads about 2× soft along Y and puts X's give in the gantry, where the author's dial puts it below.
+
+**Departures from this spec:**
+- The section mesh is A/200, not A/400. They agree to 0.32%, and A/200 errs stiff by at most that (the controller's call, Task 5's review).
+- The first mode holds the root at its feet, as well as the work. Each part's mass is carried as the mean of rigid carries from all its own nodes, not its nearest node; that is conservative by 6 to 8%.
+- The plate's stiff end is rigid at the screw centres, which is not a proven bound: a clamped washer and contact can be stiffer. So on a loop of plates, "fails even at its stiff end" assumes this coupling. The fail line says so, and a truly rigid outer bound is a carry-over.
+- Carriage and drive-support patches of three or more screws are a mean over their centres, with no washer ring.
+- `holds` reads the conservative end of a catalogue section's torsion band (the solve less 7%, or 0.1·I_min on a multi-module profile). The catalogue's J is the solve. The catalogue's J values changed in place, which the spec required, though the parallel rule asks for additive changes.
+- The kinematic reference covers frames with no springs too, replacing E1's relative cut.
+- `Linear` runs BLAS on half the cores, a cap and never a raise. The plan asked for one.
+- `Bracket(stiffness=)` reads kind `placeholder`, by its weakest row: its out-of-plane and torsion rows stay the 0.25× placeholder.
+- Calibration widens a soft end only on rows that carry at least 1% of the joints' energy at the dial's pose.
+- Brackets screwed into T-nuts on both legs read the corner's bracket row (new). A corner of several brackets reads one term, with the count's row split over them. R2 gave each bracket the whole row, a bug.
+
+**Carry-overs:**
+- None for dial fitting: Daniel chose refuse-and-report with no opt-in fit of an omitted term ("a mismatch is a mismatch", 2026-10-23). Adding the omitted term itself (a stated spindle nose) stays the user's move.
+- A true stiff-end bound for plate patches (clamped washers and contact).
+- The 2040's torsion soft end: 0.1·I_min is 4.2× under item's published 40×20 on a non-square profile.
+- A rail screwed along a member as a composite section.
+- The router's own compliance on a pin tip.
+- A `tip_ok` push at an arbitrary point; HTMCNC's load-point series is read by reciprocity in its test.
+- Z high in the default pose set, and a per-pose table.
+- Feet and bench compliance in the first mode, and more modes than the first.
+- A preloaded nut in the catalogue, with its drag in `drives`.
+- Measured 2028 bracket data.
+- The warping form per pose.
+- An exact condition estimate for "too soft".
+- The Triangle crash reported upstream.
+- §9 unchanged, including `holds` on superelements and the LongMill.
+
+**The after-probe** (`docs/superpowers/practice/router-r3-probe-after/COMPARISON.md`):
+- Fresh Sonnet agents ran one brief against a fresh baseline on master `bca81a5`. The brief was R2's accuracy item plus a dial reading and a chatter question.
+- The after-probe took 63 calls in 39m 30s ($4.42) against the baseline's 47 in 45m 21s ($3.58). Both had nine stuck points; R2's after-probe took 111 calls and had 12.
+- R3's narrower bands turned the dial into a finding: X and Y beyond the soft end, a missing radial compliance at the spindle. The baseline judged the same readings mostly inside R2's wide bands.
+- The probe's two R3 stuck points (a dial refusal with no comparison, and no nose at a nut tip) were fixed before merge.
+
+**The suite and the budget:** PR #4 merged before the full suite finished, so the suite ran afterwards on master's code (F1 and R3 together, at `7e013e1` with the fixes below), in three parts on the 4-CPU Linux box:
+- Part 1: 4448 passed, 2 failed. Both are `test_m2d_lint_criterion`, which needs commit `f6ab7e0` that the cloud clone lacks; they fail on `bca81a5` too.
+- Part 2: 4156 passed.
+- Part 3: 4892 passed, 4 failed:
+  - `test_errors`'s stray-builtin check: R3's sites in `structure/plates.py`, `kernel/solve_store.py` and `kernel/plates.py` now raise `AicadError` subclasses (PR #7); F1's site in `fab/gaps.py` is fixed by F1's PR #6.
+  - `test_m2c_examples`'s exactly-these check: `examples/htmcnc` was unregistered. PR #7 registers it, with its `.gitignore`.
+  - `docs/guide/fab.md`'s doc block: F1's, fixed by PR #6.
+  - `test_worker_actions`' unwritable out dir: the container runs as root, so a read-only directory is writable. It fails on `bca81a5` too.
+- The R3 fuzz files under `--hypothesis-profile=fuzz`: FUZZ-RESULT.
+
+The router's cold `aicad test`, on a fresh copy, back to back, OMP at one thread:
+
+| Tree | Run 1 | Run 2 |
+|---|---|---|
+| Before F1 and R3 (`bca81a5`) | 248.9s | 252.5s |
+| F1 only (`83dddcf`) | 258.7s | 255.5s |
+| F1 and R3, solve store cold | 264.0s | 270.3s |
+| F1 and R3, solve store warm | 233.8s | 228.7s |
+
+With the store warm, R3 is about 26s faster than F1-only master, inside its +10s budget, and the combined build is under the pre-F1 figure. With the store cold (a first build on a machine) it is about 10s slower, at the budget's edge. These are Linux figures; the 78s in CLAUDE.md is the Mac's.
+
+R3 used none of its OCCT block (070 to 079). The Triangle segfault met in Task 5 is not OpenCascade's; `occt-issues.md` notes it without an ID.

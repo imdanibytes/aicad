@@ -66,7 +66,9 @@ def test_a_short_span_plates_in_plane_end_is_labelled_an_assumed_extrapolation()
 def test_a_typical_it_is_a_band_of_ten_to_fifteen_percent_of_i():
     spec = EXTRUSIONS["HFS5-4040"]
     i_min = min(spec.ix.value, spec.iy.value)
-    band = mb.torsion(spec.j.value, i_min, typical=True)
+    # R3 Task 6: the catalogue's J is now its traced outline's solve (tests/structure/test_r3_warping_band.py); a
+    # typical 0.1·I, still a J of your own's band, is read here on that J. Was `spec.j.value`, then 0.1·I
+    band = mb.torsion(0.1 * i_min, i_min, typical=True)
     assert band.torsion == pytest.approx((0.1 / 0.15, 1.0))  # the J carried is 0.1·I: its stiff end 0.15·I
     assert band.kind == "typical" and "no warping credit" in band.model
     assert mb.torsion(18800.0, 139600.0, typical=False).torsion == (1.0, 1.0)

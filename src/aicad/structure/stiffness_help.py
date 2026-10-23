@@ -12,32 +12,32 @@ TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, 
 # with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (R2 fix
 # G1, the Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
 # "router_soft" the router's soft end along Y (R2 fix G2: the page says the pass's whole band)
-WORKED = {"weak": 1120, "two_z": 1100, "router": 30.8, "router_soft": 89.0}
+WORKED = {"weak": 853, "two_z": 833, "router": 27, "router_soft": 89.0}
 # R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
 # report (spaces collapsed)
 SAMPLE = (
-    "tip_ok straddles: along x at x.plate -150mm, y.plate 150mm, x.z.plate -40mm: 0.16–0.87 N/µm (34.6µm–186µm at "
+    "tip_ok straddles: along x at x.plate -150mm, y.plate 150mm, x.z.plate -40mm: 0.16–1 N/µm (29.8µm–186µm at "
     "30N, …",
     "1. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
-    "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 29%",
-    "2. left: aluminium_6061, a plate banded x0.284 to x3 (derived) 3.08µm–34.9µm 18%",
-    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's nose (the stiff end holds only if it is over 0.46 "
+    "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 30%",
+    "2. left: aluminium_6061, a plate banded x0.284 to x3 (derived) 2.87µm–34.9µm 18%",
+    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's nose (the stiff end holds only if it is over 0.43 "
     "N/µm: Spindle(..., stiffness=)); x.screw's motor's holding stiffness (the stiff end holds only if it is over "
-    "0.186N·m/rad: Nema(..., holding=))",
+    "0.173N·m/rad: Nema(..., holding=))",
     "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13); y.plate on y.bed's rails ≤ 3µm (Hiwin "
     "Z0's clearance); x.z.plate on x.z.bed's rails ≤ 3µm (Hiwin Z0's clearance)",
     "decides: left and x.z.cutter together (at their stiff ends they settle the straddle, the soft end then 78.7µm; "
     "no one of them alone does): left: a thicker plate, or supports along its edges; test: a dial on the plate under "
     "a known load; …",
     "terms: 13 derived, 1 typical, 8 unverified, 9 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
-    "y.plate -150mm, x.z.plate -40mm (pinned) to 0.87 N/µm (rigid)",
-    "first mode along x ≤ 37.7Hz (Rayleigh, an upper bound)",
-    "stays closed: the joint left–x.bed (4 M5) with ≥ 53N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 43.1N a "
+    "y.plate -150mm, x.z.plate -40mm (pinned) to 1 N/µm (rigid)",
+    "first mode along x ≤ 38.3Hz (Rayleigh, an upper bound)",
+    "stays closed: the joint left–x.bed (4 M5) with ≥ 50.6N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 45.5N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
-CROSS = "cross: 9.17µm across it at the centre (15%)"  # the same report, along y
+CROSS = "cross: 7.45µm across it at the centre (13%)"  # the same report, along y
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 BRACE_K = 15e3  # N/mm: a brace's axial path, two T-nuts at about 30kN/mm in series with the strut (the research's)
@@ -171,8 +171,11 @@ def stiffness_text() -> str:
         f"x{OUT_OF_PLANE_SOFT:g} out of it, x{STIFF:g} its stiff end (support along all four edges, Batista), x"
         f"{SOFT_IN_PLANE:g} and x{OUT_OF_PLANE_SOFT:g} its soft (corner points, Batista's and Li's plate solutions; "
         "point ties, the base's plate FE). Read across its short span (wider than it is long) it is bounded, its "
-        "soft end the feasibility study's Ritz factor at its aspect. An extrusion's It is 0.10 to 0.15·I (typical), a "
-        "drawn T-slot's held to its open wall's J, never Bredt's closed reading.",
+        "soft end the feasibility study's Ritz factor at its aspect. A Misumi extrusion's It is the warping solve on "
+        "its traced outline: a single-module profile's (2020, 3030) ±7% (derived), a multi-module one's from its "
+        "solve to 0.10·I (typical: its closed joint cells untested). An open thin-walled member joined at both ends "
+        "by spread screw patterns takes Vlasov's restrained warping at its stiff end, St Venant's alone at its soft; "
+        "a drawn T-slot's held to its open wall's J, never Bredt's closed reading.",
         "",
         "Reading the report: one block a direction, at its worst pose (runs of the router's wood check along x, as",
         "aicad build parts/router.py prints them in examples/router)",

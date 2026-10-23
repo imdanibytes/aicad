@@ -8,8 +8,10 @@ The numbers come from docs/superpowers/research/research_notes/Router drive part
 frame_motors_chains.md (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import json
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
@@ -46,16 +48,97 @@ END_TAP = Source("an extrusion's end taps", "15mm of thread in each module's bor
                  note="assumed: Misumi's drawings give the bores (Ø4.2 on the 5 series, '4-Ø4.2' on the 4040; Ø6.8 on "
                       "the 6 series), not their thread nor its depth: M5 is Ø4.2's tap drill's thread and M8 Ø6.8's")
 
+# --- traced outlines (R3 spec §2, plan Task 6) --------------------------------------------------------------------
+
+OUTLINES_JSON = Path(__file__).with_name("extrusion_outlines.json")  # R3's research, copied whole (its "format")
+TRACED = Source("R3 research: Misumi's profiles traced from their catalogue drawings", "extrusion_outlines.md and "
+                ".json (retrieved 2026-10-23): each dimension stated (read from the drawing or its PDF text) or "
+                "inferred (fitted to Misumi's A, or the simplest closed void matching it)", "typical",
+                url="docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.md",
+                note="derived: built exactly (lines and arcs) from the dimensions and read back from the B-rep; "
+                     "areas within 1.5% of Misumi's but HFS5-4040's +5.8% (its interior unknown); the joint voids "
+                     "of the multi-module profiles are inferred, never read")
+
+
+@dataclass(frozen=True)
+class Outline:
+    """A catalogue profile's traced outline: `outer` one closed loop, `holes` its bores and closed voids, each a
+    tuple of segments `("line", (x0, y0), (x1, y1))` or `("arc", (cx, cy), r, a0, a1, "ccw" | "cw")` (degrees), mm
+    in the profile's own centred axes (x along its `w`, y along its `h`); `dimensions` each `(what, mm, status)`, its
+    status "stated ..." or "inferred: ...", as the trace's notes give it; `area` the traced area (mm², the trace's
+    check), against `published` Misumi's."""
+
+    name: str
+    outer: tuple
+    holes: tuple
+    dimensions: tuple
+    area: float
+    published: float
+    source: Source = TRACED
+
+
+def _segment(seg: dict) -> tuple:
+    if "line" in seg:
+        (x0, y0), (x1, y1) = seg["line"]
+        return ("line", (x0, y0), (x1, y1))
+    a = seg["arc"]
+    return ("arc", tuple(a["c"]), a["r"], a["a0"], a["a1"], a["dir"])
+
+
+def _outlines() -> dict:
+    """The six Misumi profiles' traced outlines (`OUTLINES_JSON`), by name."""
+    data = json.loads(OUTLINES_JSON.read_text(encoding="utf-8"))
+    out = {}
+    for p in data["profiles"]:
+        loops = p["outline"]
+        out[p["name"]] = Outline(p["name"], tuple(map(_segment, loops["outer"])),
+                                 tuple(tuple(map(_segment, h)) for h in loops["holes"]),
+                                 tuple((d["dim"], d["value_mm"], d["status"]) for d in p["dimensions"]),
+                                 p["checks"]["A_mm2"], p["published"]["A_mm2"])
+    return out
+
+
+OUTLINES = _outlines()
+
+# Each profile's warping solve on its traced outline, run once by tools/solve_extrusions.py (the kernel never solves a
+# catalogue section while it builds): J (mm⁴), C_w (mm⁶, about the shear centre) and the mesh's elements. The shear
+# centre is the centroid (each profile is symmetric about both its axes: the solve's offsets are under 1µm).
+SOLVED_WITH = "aicad-warping-1|sectionproperties 3.10.2|cytriangle 3.0.2|chord 0.01mm|mesh A/2000"
+SOLVED = {  # name: (J, C_w, elements)
+    "HFS5-2020": (810.79, 8.1137e4, 3208),
+    "HFS5-2040": (7892.8, 8.657e5, 3143),
+    "HFS5-2080": (22630, 1.1718e7, 3271),
+    "HFS5-4040": (38504, 7.6612e5, 3251),
+    "HFS6-3030": (3968.2, 8.3371e5, 3131),
+    "HFS6-3060": (33182, 7.8942e6, 3297),
+}
+TORSION_SOLVED = Source("a warping solve on Misumi's traced outline (R3)", "sectionproperties' FE (Prandtl-Saint-"
+                        "Venant and the warping function) on the single-module profile's traced outline", "typical",
+                        url="tools/solve_extrusions.py",
+                        note=f"derived: {SOLVED_WITH}; Misumi publishes no It; banded ±7% in tip_ok, the error of "
+                             f"item's two profiles traced and solved the same way against their published It (−5.3%, "
+                             f"−6.9%)")
+TORSION_SOLVED_CELLS = Source("a warping solve on Misumi's traced outline (R3), joint cells closed",
+                              "sectionproperties' FE on the multi-module profile's traced outline, its joint voids "
+                              "inferred from "
+                              "Misumi's area (closed cells: 0.43 to 0.88·I)", "typical",
+                              url="tools/solve_extrusions.py",
+                              note=f"derived: {SOLVED_WITH}; no fixture has a closed joint cell (item's look-alike "
+                                   f"40x20 publishes an It 27% under the traced 2040's), so tip_ok bands it from the "
+                                   f"solve at its stiff end to the typical 0.1·I at its soft end")
+
 
 @dataclass(frozen=True, repr=False)
 class ExtrusionSpec(_BoughtIn):
     """An aluminium T-slot extrusion: `w` (along its own x) x `h` (along y) on a `grid` (Misumi's module), a slot
     `slot` wide centred on each module of each side, `slot_depth` deep (modelled a straight channel); its section's
     `area`, `ix` (about its own x: its height bends about it, a 2040's strong axis) and `iy`, its torsion constant `j`
-    (`holds` names its source: Misumi's is a labelled typical 0.1 of the smaller I, as Misumi publishes none; a
-    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each module's bore
-    tapped `tap` at each end (`taps()`: the bore its drill, END_TAP's assumption). Found in the catalog by its name or
-    its size ("2040"), whole."""
+    (`holds` names its source: Misumi publishes none, so R3 gives each Misumi profile the warping solve on its traced
+    outline, `SOLVED`, a single-module one's `TORSION_SOLVED` and a multi-module one's `TORSION_SOLVED_CELLS`, which
+    tip_ok bands; a profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each
+    module's bore tapped `tap` at each end (`taps()`: the bore its drill, END_TAP's assumption). Found in the catalog
+    by its name or its size ("2040"), whole. R3: a catalogue profile's `outline` (`OUTLINES`) and `cw`, None for one
+    of your own."""
 
     kind: ClassVar[str] = "extrusion"
     aliases: ClassVar[tuple[str, ...]] = ("extrusion", "t-slot", "tslot", "aluminium extrusion", "aluminum extrusion",
@@ -78,6 +161,22 @@ class ExtrusionSpec(_BoughtIn):
     @property
     def part(self) -> str:
         return f'Extrusion("{self.name}", length=...)'
+
+    @property
+    def outline(self) -> "Outline | None":
+        """R3: its traced outline (`OUTLINES`), a catalogue profile's; None for a spec of your own."""
+        return OUTLINES.get(self.name) if EXTRUSIONS.get(self.name) == self else None
+
+    @property
+    def cw(self) -> float | None:
+        """R3: its warping constant (mm⁶), the solve on its traced outline (`SOLVED`); None for a spec of your own."""
+        return SOLVED[self.name][1] if self.outline is not None else None
+
+    @property
+    def modules(self) -> int:
+        """Its modules (a 2020 one, a 2040 two, a 4040 four): over one, its joint cells are closed."""
+        g = self.grid.value
+        return max(1, round(self.w.value / g)) * max(1, round(self.h.value / g))
 
     @property
     def words(self) -> tuple[str, ...]:
@@ -137,13 +236,15 @@ class ExtrusionSpec(_BoughtIn):
 
 def _profile(name, w, h, grid, slot, depth, kg, area, i_a, i_b, tap, source) -> ExtrusionSpec:
     """Misumi's (Ix, Iy) as `i_a`, `i_b` (cm⁴): the larger about the part's own x (its height h, the longer side,
-    along y)."""
+    along y); its J the warping solve on its traced outline (`SOLVED`, R3), a multi-module one's labelled so."""
     ix, iy = max(i_a, i_b), min(i_a, i_b)
     v = lambda x: sourced(x * mm, source)  # noqa: E731
+    cells = round(w / grid) * round(h / grid) > 1
     return ExtrusionSpec(name, v(w), v(h), v(grid), v(slot), sourced(depth * mm, SLOT_TYPICAL),
                          sourced(Quantity(area, "area"), source), sourced(Quantity(ix * 1e4, "L4 M0 T0 A0"), source),
                          sourced(Quantity(iy * 1e4, "L4 M0 T0 A0"), source),
-                         sourced(Quantity(0.1 * iy * 1e4, "L4 M0 T0 A0"), TORSION_TYPICAL),
+                         sourced(Quantity(SOLVED[name][0], "L4 M0 T0 A0"),
+                                 TORSION_SOLVED_CELLS if cells else TORSION_SOLVED),
                          sourced(kg * 1000 * g / m, source), tap)
 
 
@@ -408,6 +509,6 @@ def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
 ITEMS = [*EXTRUSIONS.values(), *TNUTS.values(), *BRACKETS.values(), *CHAINS.values()]
 globals().update(IGUS_08_CHAINS)  # IGUS_08_20_R38 ... importable by name
 __all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15", "ChainSpec", "EXTRUSIONS",
-           "ExtrusionSpec", "IGUS_08_CHAINS", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040", "HFS5_2080", "HFS5_4040",
-           "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6", *BRACKETS,
+           "ExtrusionSpec", "IGUS_08_CHAINS", "OUTLINES", "Outline", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040",
+           "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6", *BRACKETS,
            *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]

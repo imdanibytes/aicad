@@ -125,7 +125,8 @@ def test_the_drawn_t_slot_against_the_study(bore, study):
     s = warping.solve_section(_t_slot(bore), Z)
     assert s.j == pytest.approx(study, rel=0.01)
     assert s.cw == pytest.approx(6.72e6, rel=0.02) and np.linalg.norm(s.shear_centre) < 0.01
-    assert s.mesh > 100 and "the warping solve (sectionproperties 3.10" in s.source and "A/400" in s.source
+    # R3 Task 6 (Task 5's review): the slices' mesh is A/200 (was "A/400")
+    assert s.mesh > 100 and "the warping solve (sectionproperties 3.10" in s.source and "A/200" in s.source
 
 
 def test_an_angles_shear_centre_is_at_its_corner():
@@ -264,7 +265,7 @@ def test_a_members_words_name_how_its_j_was_found():
     solved, rect = region(_t_slot(True), Z), region(_rect(-20, 20, -5, 5), Z)
     failed = dataclasses.replace(solved, j_source="the class rule, the open wall's ½∮t³/3 (the solve failed: X)")
     words = torsion_words([solved, solved, rect, failed])
-    assert words == ("J by the warping solve (sectionproperties 3.10.2, mesh A/400) at 2, an exact rule (Roark's "
+    assert words == ("J by the warping solve (sectionproperties 3.10.2, mesh A/200) at 2, an exact rule (Roark's "
                      "rectangle, πd⁴/32) at 1, the class rule, the open wall's ½∮t³/3 (the solve failed: X) at 1 of "
                      "its 4 slices' regions"), words
     assert torsion_words([failed, failed]).startswith("J by the class rule at 2 (the first the open wall's")

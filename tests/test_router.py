@@ -682,3 +682,20 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
     assert (f"Its {len(router.checks)} checks pass, its ten warnings allowed" in guide and len(allowed) == 10
             and "seven short-engagement on four joints" in guide), (len(router.checks), len(allowed))
+
+
+def test_the_x_beds_open_u_takes_vlasovs_warping_at_its_stiff_end(router):
+    """R3 Task 6 (spec §2): the X bed's U (C_w/(J·d²) 0.21, open thin-walled) is held at both ends by four M5 face to
+    face into the uprights (spread), the carriages' torque entering at mid-span at the middle pose: its twist x0.344
+    at its stiff end (the study's 0.372 at 500mm; it is 465mm long), St Venant's at its soft end. Its shear centre,
+    30mm off its centroid, is named, not modelled. The Y bed is open too, but screwed down through its floor in one
+    group at its middle: no warping credit, its shear centre named."""
+    wood = _tip(router, "tip_ok wood")
+    x_bed = _input(wood, "along x: x.bed")
+    assert "open thin-walled (C_w 1.77e+09mm⁶ on J 5.98e+05mm⁴): its twist x0.344 at the stiff end (Vlasov's, both " \
+           "ends' warping held by their spread joints, the torque entering at mid-span" in x_bed.value, x_bed.value
+    assert "St Venant's alone at the soft end; its shear centre 29.8mm off its centroid: a transverse load's twist is " \
+           "not modelled" in x_bed.value
+    assert "x.bed: aluminium_6061, warping x0.344 to x1 (derived)" in wood.message
+    y_bed = _input(wood, "along z: y.bed")
+    assert "Vlasov" not in y_bed.value and "its shear centre 25mm off its centroid" in y_bed.value, y_bed.value

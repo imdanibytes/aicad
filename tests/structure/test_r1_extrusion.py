@@ -34,7 +34,9 @@ def test_holds_reads_the_catalog_section(post):
     assert c.passed, c.message
     record = " ".join(str(i.value) + " " + (i.source or "") for i in c.inputs)
     # batch 3 (T5-I1): the J's own source and rule, the section's maker named; no "(catalog)" beside a typical J
-    assert "J 742mm⁴ (an open T-slot profile's torsion constant, typical, assumed: It about 0.1 of its smaller I)" \
+    # R3 Task 6: Misumi's J is the warping solve on its traced outline, labelled derived (was "J 742mm⁴ (an open
+    # T-slot profile's torsion constant, typical, assumed: It about 0.1 of its smaller I)")
+    assert "J 811mm⁴ (a warping solve on Misumi's traced outline (R3), typical, derived: sectionproperties' FE" \
         in record and "(catalog)" not in record, record
     assert "the maker's catalogue section: Misumi aluminium extrusions, 5 series (slot 6), maker" in record, record
     assert "A 183mm²" in record and "I1 7.42e+03mm⁴" in record

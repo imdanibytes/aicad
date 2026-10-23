@@ -135,7 +135,8 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     assert "the top term is the brackets x.br_r–x.mplate: a second bracket, a joining plate, or a brace" in \
         weak.message, weak.message
     assert _stiff(weak, "y") > 400  # the research's 400-600µm of beam torsion alone
-    assert "x.bed: extrusion_hfs5_4040, It 0.10 to 0.15·I (typical)" in weak.message
+    # R3 Task 6: the 4040's It is its traced outline's solve, banded to 0.1·I (was "It 0.10 to 0.15·I (typical)")
+    assert "x.bed: extrusion_hfs5_4040, It solved to 0.1·I (typical)" in weak.message
     brackets = [i for i in weak.inputs if i.name.startswith("along y: the brackets ")]
     assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
                                       for i in brackets), [i.name for i in weak.inputs]

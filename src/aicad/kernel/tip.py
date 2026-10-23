@@ -747,6 +747,10 @@ def _shape(node, decl, profile) -> Loop:
     for k in range(len(poses)):
         add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)])
 
+    joints_of: dict = {}  # R3: each part's screw groups, `(point, pattern)`: where its warping is held (`_warping`)
+    for j in groups:
+        for x in (j.a, j.b):
+            joints_of.setdefault(x, []).append((np.asarray(j.point, float), j.pattern))
     frame = Frame()
     members, bodies, terms = {}, {}, {}
     for u in units:
@@ -758,18 +762,18 @@ def _shape(node, decl, profile) -> Loop:
             first = len(frame.beams)
             members[u] = build_member(frame, b, member_modulus(data, b.part, profile, axis_u, b), attach[u],
                                       walls_t=walls_t, phi=phi, axis=axis_u, g=getattr(data, "g", None) and data.g.value)
-            band, beam = _member_band(members[u], b)
+            band, beam = _member_band(members[u], b, joints_of.get(u, ()), attach[u])
             cls = "member" if band is None else ("torsion" if band.torsion != (1.0, 1.0) else "plate")
             terms[u] = Term(u, "derived" if band is None else band.kind,
-                            f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else
-                                                          f"; {beam}" if beam else "")
+                            f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else "")
+                            + (f"; {beam}" if beam else "")
                             + (f"; {members[u].torsion}" if members[u].torsion else ""),
                             list(range(first, len(frame.beams))), band, cls, band is not None)
             terms[u].short = (f"{u}: {data.name}" + ("" if band is None else
                                                      f", a plate banded x{band.weak[0]:g} to x{band.weak[1]:.3g}"
                                                      + (" (read across its short span: bounded)"
                                                         if band.kind == "bounded" else "")
-                                                     if cls == "plate" else ", It 0.10 to 0.15·I"))
+                                                     if cls == "plate" else f", {band.short}"))
         elif role[u] == "block":
             p = attach[u][0] if attach[u] else np.asarray(node.children[u].to_world((0.0, 0.0, 0.0)), float)
             bodies[u] = frame.node(p)
@@ -1059,20 +1063,70 @@ def _bounded(j, members: dict, frame) -> object:
                       over if joined else f"{over}, the loop's softest member (neither part it joins is one)", loop=loop)
 
 
-def _member_band(m, b) -> tuple:
+def _warping(m, j: float, cw: float, depth: float, joints, attach):
+    """R3 (spec §2): a member's warping band (`member_bands.warping_band`), or None: where it is open and thin-walled
+    (`member_bands.thin_walled`) and both its ends are joined to the loop by a spread pattern (a screw group within its
+    section's depth of the end face: one further in leaves the end free to warp). The torque's entry (the spec's
+    "where the loop's torque enters") is the attach points between those end zones (a carriage's at each pose, a
+    drive's, a joint along it): mid-span where one lies in the middle half of the span, else at an end. A member held
+    at both ends twists most with the torque at mid-span, the pose that sets its worst reading; an end pose, which the
+    mid-span form overcredits, twists it less (a(L − a)/L)."""
+    if not mb.thin_walled(j, cw, depth):
+        return None
+    lo, hi = m.start, m.start + m.length
+    along = lambda p: float(np.asarray(p, float) @ m.axis)  # noqa: E731
+    ends = [along(p) for p, pattern in joints if pattern == "spread"]
+    if not (any(h <= lo + depth for h in ends) and any(h >= hi - depth for h in ends)):
+        return None
+    inside = [along(p) for p in attach if lo + depth < along(p) < hi - depth]
+    mid = any(lo + m.length / 4 <= h <= hi - m.length / 4 for h in inside)
+    return mb.warping_band(j, cw, m.e, m.g, m.length, "mid-span" if mid else "end")
+
+
+def _sliced_torsion(m) -> tuple:
+    """`(j, cw, depth, offset, open_)`: a sliced member's J and C_w over its single-region stations whose region the
+    warping solve read (each as the beams integrate a stiffness, L over Σ w/x: the safe side for C_w), their median
+    depth (largest extent), their shear centre's median offset from their centroid (mm), and whether the class rule
+    reads most of them "open"; zeros where the solve read under half its length (an exact rule's rectangles, a
+    composite's pieces: no C_w to integrate)."""
+    rows = [(g.w, g.section) for groups in m.groups if len(groups) == 1 for g in groups]
+    solved = [(w, s) for w, s in rows if s.cw is not None and s.cw > 0 and s.j > 0 and s.shear_centre is not None]
+    span = sum(groups[0].w for groups in m.groups if groups)
+    length = sum(w for w, _ in solved)
+    if not solved or length < span / 2:
+        return 0.0, 0.0, 0.0, 0.0, False
+    j = length / sum(w / s.j for w, s in solved)
+    cw = length / sum(w / s.cw for w, s in solved)
+    depth = float(np.median([max(s.extent(np.asarray(s.e1)), s.extent(np.asarray(s.e2))) for _, s in solved]))
+    offset = float(np.median([np.linalg.norm(np.subtract(s.shear_centre, s.centre)) for _, s in solved]))
+    return j, cw, depth, offset, sum(w for w, s in solved if s.kind == "open") >= length / 2
+
+
+SHEAR_CENTRE = 0.10  # x its depth: an open section's shear centre this far off its centroid is named (spec §2)
+
+
+def _member_band(m, b, joints=(), attach=()) -> tuple:
     """`(band, why)`: a member's band, a plate's bending (`member_bands.plate`: any plate-like member, an upright on two
-    feet as much as a table on four blocks: point supports, which the band covers), or a typical extrusion's torsion,
+    feet as much as a table on four blocks: point supports, which the band covers), or a catalogue extrusion's
+    torsion (R3: Misumi's solved It banded, `member_bands.torsion`), with R3's warping band on an open thin-walled
+    member joined at both ends (`_warping`: `joints` its screw groups' `(point, pattern)`, `attach` its attach points),
     else None; `why` a sliced member with no band reads as a beam, by its median slice (fix-D-rereview m1: the
-    spindle's mount, its boss and cradle over half its length, read "derived" as if certain), else ""."""
+    spindle's mount, its boss and cradle over half its length, read "derived" as if certain), and an open section's
+    shear centre off its centroid (spec §2: named, not modelled), else ""."""
     catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:
         sec = catalog(b.part)
-        typical = getattr(getattr(b.part.spec, "j", None), "source", None)
-        from aicad.parts.frame_data import TORSION_TYPICAL
+        spec = b.part.spec
+        source = getattr(getattr(spec, "j", None), "source", None)
+        from aicad.parts.frame_data import TORSION_SOLVED, TORSION_SOLVED_CELLS, TORSION_TYPICAL
 
-        if typical is TORSION_TYPICAL:
-            return mb.torsion(sec["j"], min(sec["ix"], sec["iy"]), typical=True), ""
-        return None, ""
+        i_min = min(sec["ix"], sec["iy"])
+        band = (mb.torsion(sec["j"], i_min, typical=True) if source is TORSION_TYPICAL else
+                mb.torsion(sec["j"], i_min, solved="single") if source is TORSION_SOLVED else
+                mb.torsion(sec["j"], i_min, solved="cells") if source is TORSION_SOLVED_CELLS else None)
+        cw = getattr(spec, "cw", None)
+        warp = _warping(m, sec["j"], cw, max(sec["w"], sec["h"]), joints, attach) if cw else None
+        return (band if warp is None else mb.with_warping(band, warp)), ""
     widths, depths = [], []
     for groups in m.groups:
         for grp in groups:
@@ -1089,7 +1143,13 @@ def _member_band(m, b) -> tuple:
     slice_ = f"its median slice {width:.3g} x {depth:.3g}mm"
     why = (f"{slice_} under {mb.PLATE_RATIO:g}x as wide as deep" if width < mb.PLATE_RATIO * depth else
            f"{m.length:.3g}mm long, {mb.BEAM_ASPECT:g}x or more {slice_}'s width")
-    return None, f"read as a beam, no plate band: {why}"
+    j, cw, d, offset, open_ = _sliced_torsion(m)
+    centre = (f"; its shear centre {offset:.3g}mm off its centroid: a transverse load's twist is not modelled"
+              if (open_ or mb.thin_walled(j, cw, d)) and offset > SHEAR_CENTRE * d else "")
+    warp = _warping(m, j, cw, d, joints, attach)
+    if warp is not None:
+        return warp, centre.removeprefix("; ")
+    return None, f"read as a beam, no plate band: {why}{centre}"
 
 
 def _reached(adj: dict, s: str) -> set:

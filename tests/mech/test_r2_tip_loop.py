@@ -184,7 +184,8 @@ def test_the_router_straddles_along_x_y_and_z_over_nine_poses(router):
 
 def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
     """One reduction, 9 poses x 5 band ends a Cholesky each: measured while planning at about 7s (5.4s to build the
-    loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while it slices (the
-    suite's store is a fresh one, tests/conftest.py: about 57s for the router's 111 solves; none once warm)."""
+    loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while this fixture's
+    loop slices (the suite's store is a fresh one, tests/conftest.py; none once warm). The figures R3 Task 5 measured
+    were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400."""
     c = _tip(router)
     assert c.seconds - SOLVES["seconds"] < 30, (c.seconds, SOLVES)

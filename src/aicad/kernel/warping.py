@@ -13,8 +13,9 @@ oriented. The study's areas agreed with OCCT's to 0.02% at its 5µm; the plan's 
 a section's J far less, and halves the boundary's vertices (which bound the mesh from below: a 1024-gon disc meshed
 in 5204 elements, 2.7s).
 
-The solve (`_solve`): meshed at a largest triangle of A/`MESH` (A/400: A/200 agreed within 0.32% over the router's 241
-sections, and J converges from above, so a coarse mesh is the unsafe side; study A1), then sectionproperties'
+The solve (`_solve`): meshed at a largest triangle of A/`MESH` (A/200: R3 Task 5's review solved all 111 of the
+router's solved sections at both, and A/200 read 0 to +0.32% over A/400, 18s faster on a cold store; J converges from
+above, so a coarse mesh errs stiff by at most that; study A1's 241 sections agreed as closely), then sectionproperties'
 geometric and warping analyses, single-threaded (R3 plan: dense work under `threadpool_limits(1)`; threadpoolctl is
 the plan's Task 2 dependency, and without it the solve runs as it is). Measured here on 3.14: a 40 x 10 rectangle
 within 0.01% of Roark's, a 100 x 1 strip within 0.6% of bt³/3 (0.04% of Roark's end-corrected form), 0.33 to 0.37s
@@ -49,7 +50,8 @@ from aicad.structure.sections import _basis
 
 CHORD = 0.01  # mm: an arc's pieces stand at most this far off it (sagitta; the plan's figure, the study used 0.005)
 CURVE_PIECES = 64  # pieces a curved edge other than an arc takes (an ellipse's, a spline's: the study's)
-MESH = 400  # the largest triangle is the section's area over this (spec §2; study A1)
+MESH = 200  # the largest triangle is the section's area over this (spec §2 allows A/200: within 0.32% of A/400 on
+# the router's sections, Task 5's review, and 18s faster cold)
 PRECISION = 1e-3  # mm: the normalised polygon's grid (1µm; spec §2)
 AREA_MATCH = 2e-2  # x the face's area: how far the polygon's area may stray from OCCT's (aicad's choice: the chord
 # takes 0.84% of a Ø3 round's area, so a small D-shaped pin's outline stays in; a broken conversion is far past it)
@@ -78,9 +80,10 @@ class Solved:
 
 @functools.cache
 def version() -> str:
-    """The solver's version string, part of every key: aicad's rule, sectionproperties' version (read from its
-    metadata, no import), the chord and the mesh."""
-    return f"{RULE}|sectionproperties {_solver()}|chord {CHORD:g}mm|mesh A/{MESH}"
+    """The solver's version string, part of every key: aicad's rule, sectionproperties' and its mesher cytriangle's
+    versions (read from their metadata, no import), the chord and the mesh."""
+    return (f"{RULE}|sectionproperties {_solver()}|cytriangle {_dist_version('cytriangle')}|chord {CHORD:g}mm|"
+            f"mesh A/{MESH}")
 
 
 @functools.cache
@@ -140,6 +143,55 @@ def polygon(face, normal):
     return orient(poly)
 
 
+def _traced(loop) -> list:
+    """A traced loop's points in order (`aicad.parts.frame_data.Outline`'s segments): a line by its start, an arc
+    ("ccw" or "cw" from `a0` to `a1`, degrees) by pieces of sagitta ≤ `CHORD`, as `_ring` walks an OCCT wire."""
+    pts = []
+    for seg in loop:
+        if seg[0] == "line":
+            pts.append(tuple(map(float, seg[1])))
+            continue
+        _, (cx, cy), r, a0, a1, turn = seg
+        sweep = (a1 - a0) % 360.0 if turn == "ccw" else -((a0 - a1) % 360.0)
+        sweep = sweep or (360.0 if turn == "ccw" else -360.0)  # a whole circle: its start is its end
+        step = 2 * math.acos(1 - CHORD / r) if CHORD < r else math.pi / 4
+        k = max(2, math.ceil(abs(math.radians(sweep)) / min(step, math.pi / 4)))
+        for i in range(k):
+            t = math.radians(a0 + sweep * i / k)
+            pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
+    return pts
+
+
+def outline_polygon(outer, holes=()):
+    """R3 Task 6: a traced outline (a catalogue profile's, `frame_data.OUTLINES`, or a fixture's) as the shapely
+    Polygon a slice's face becomes (`polygon`): its arcs at the same chord, valid and oriented."""
+    from shapely.geometry import Polygon
+    from shapely.geometry.polygon import orient
+
+    poly = Polygon(_traced(outer), [_traced(h) for h in holes])
+    if not poly.is_valid:
+        poly = poly.buffer(0)
+    if poly.geom_type != "Polygon" or poly.is_empty:
+        raise SolveFailed(f"its outline is not one polygon once made valid ({poly.geom_type})")
+    return orient(poly)
+
+
+CATALOGUE_MESH = 2000  # a catalogue outline's mesh (A/2000): solved once, not per build, so finer than a slice's;
+# within 0.2% of the research's 0.1mm² solves on the six Misumi profiles, where A/200 read 0.3 to 1.0% stiff
+
+
+def solve_outline(outer, holes=(), mesh: float = CATALOGUE_MESH) -> Solved:
+    """R3 Task 6: a traced outline's warping solve (`outline_polygon`), fresh (never the store's: the catalogue's
+    data are made from it once, `tools/solve_extrusions.py`, and tested against it), at A/`mesh`; its shear centre's
+    offset in the outline's own axes."""
+    poly = outline_polygon(outer, holes)
+    canonical, (mx, my) = normalised(poly)
+    _apart(canonical)
+    j, cw, scx, scy, n = _solve(canonical, mesh)
+    return Solved(j, max(float(cw), 0.0), (mx * scx, my * scy), n,
+                  f"the warping solve (sectionproperties {_solver()}, mesh A/{mesh:g}: {n} elements)")
+
+
 def normalised(poly) -> tuple:
     """`(canonical, (sx, sy))`: `poly` with its centroid at the origin, snapped to `PRECISION`, and of it and its three
     mirrors through the centroid the one with the least WKB (each normalised: its rings' start and order fixed),
@@ -174,9 +226,9 @@ def _apart(poly) -> None:
                 raise SolveFailed(f"a hole touches {what} on a {PRECISION * 1e3:g}µm grid (a mesh there crashes)")
 
 
-def _solve(poly) -> tuple:
-    """`(j, cw, scx, scy, elements)` of `poly` by sectionproperties at a largest triangle of A/`MESH`: the shear
-    centre's offset from the centroid in the polygon's own coordinates."""
+def _solve(poly, mesh: float | None = None) -> tuple:
+    """`(j, cw, scx, scy, elements)` of `poly` by sectionproperties at a largest triangle of A/`mesh` (`MESH`): the
+    shear centre's offset from the centroid in the polygon's own coordinates."""
     from sectionproperties.analysis import Section
     from sectionproperties.pre.geometry import Geometry
 
@@ -188,7 +240,7 @@ def _solve(poly) -> tuple:
         limits = threadpool_limits(1)
     try:
         g = Geometry(geom=poly)
-        g.create_mesh(mesh_sizes=[poly.area / MESH])
+        g.create_mesh(mesh_sizes=[poly.area / (mesh or MESH)])
         s = Section(g)
         s.calculate_geometric_properties()
         s.calculate_warping_properties()

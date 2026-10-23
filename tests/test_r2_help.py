@@ -39,7 +39,8 @@ def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
     "is bounded, not modelled: rigid at its stiff end; at its soft end EN 1993-1-8's nominally pinned limit, "
     "S·L/(E·I) = 0.5 over the member it joins", "never pinned inside the band: pinned only in the outer bound",
     # the members
-    "x0.284 to x2", "0.10 to 0.15·I", "open wall's J",
+    # R3 Task 6: Misumi's It is its traced outline's solve (was "0.10 to 0.15·I", the typical band it replaces)
+    "x0.284 to x2", "from its solve to 0.10·I", "Vlasov's restrained warping at its stiff end", "open wall's J",
     # reading a band, a break-even, a straddle
     "sourced, given, derived, typical, unverified, placeholder, bounded, omitted", "no stiffness is printed without",
     "straddles (passes, warning stiffness-straddles)", "break-evens", "Read the top term before buying stiffer rails",
@@ -76,7 +77,7 @@ def test_the_stiffness_page_covers_its_parts(words):
     "it is solved rigid at every band end: a moment past decompression only warns decompresses",
     "0.22 to 0.98mm across its 20-series row", "the load in the bracket's plane",
     # the worked example retold (fix-G1 report concern 2)
-    "the top term is its single brackets", "the beam rolls on them: a mechanism", "30.8 to 89µm along Y",
+    "the top term is its single brackets", "the beam rolls on them: a mechanism", "27 to 89µm along Y",
     "whole designs swapped, not each fix applied in turn",
 ])
 def test_the_page_says_how_to_act_on_its_report(words):

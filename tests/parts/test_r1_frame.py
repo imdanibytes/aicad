@@ -20,7 +20,10 @@ def test_the_profiles_are_misumis(name, area, ix, iy, kg_m, tap):
     s = fd.extrusion(name)
     assert s.area.value == pytest.approx(area) and s.ix.value == pytest.approx(ix) and s.iy.value == pytest.approx(iy)
     assert s.mass_per_m.value == pytest.approx(kg_m * 1000) and s.tap.name == tap
-    assert s.j.value == pytest.approx(0.1 * iy) and s.j.source is fd.TORSION_TYPICAL  # labelled: none published
+    # R3 Task 6 (spec §2): Misumi publishes no It, so its J is the warping solve on its traced outline, labelled a
+    # single-module or a multi-module (closed joint cells) solve. Was 0.1·iy, `TORSION_TYPICAL`
+    assert s.j.value == fd.SOLVED[name][0] and s.j.source is (fd.TORSION_SOLVED if name != "HFS5-2040" else
+                                                               fd.TORSION_SOLVED_CELLS)
     assert s.ix.source.kind == "maker"
 
 

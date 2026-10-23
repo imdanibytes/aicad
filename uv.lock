@@ -14,6 +14,7 @@ dependencies = [
     { name = "build123d" },
     { name = "numpy" },
     { name = "pillow" },
+    { name = "threadpoolctl" },
 ]
 
 [package.optional-dependencies]
@@ -34,6 +35,7 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.2.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=10.1" },
+    { name = "threadpoolctl", specifier = ">=3.7.0" },
 ]
 provides-extras = ["mcp"]
 

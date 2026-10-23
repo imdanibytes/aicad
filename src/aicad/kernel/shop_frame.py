@@ -95,7 +95,7 @@ def shop_frame(node, profile) -> ShopFrame:
     else:
         order = sorted(range(3), key=lambda i: (round(float(ext[i]) / TIE), i))
         thin = order[0]
-        a, b = sorted((i for i in range(3) if i != thin), key=lambda i: (-round(float(ext[i]) / TIE), i))
+        a = min((i for i in range(3) if i != thin), key=lambda i: (-round(float(ext[i]) / TIE), i))
         up, long = _first_up(node, thin), "+" + "xyz"[a]
     z, x = np.array(AXIS[up], float), np.array(AXIS[long], float)
     y = np.cross(z, x)

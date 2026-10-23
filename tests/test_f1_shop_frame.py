@@ -18,6 +18,14 @@ class Upright(Part):
                           ).through(self.body.back)
 
 
+class Flipped(Upright):
+    """The same plate with its taps entering from -y, so -y is the face the one setup looks at."""
+
+    def build(self):
+        self.body = Box(50 * mm, 10 * mm, 40 * mm).at(100 * mm, 30 * mm, 5 * mm)
+        self.taps = Holes(hole.tapped(M5), 8 * mm, at=[xyz(x=90 * mm, z=10 * mm)]).through(self.body.front)
+
+
 class Turned(Upright):
     shop_frame = ("-y", "+z")
 
@@ -59,6 +67,18 @@ def test_the_tapped_face_looks_up():
     node, profile = _built(Upright)
     f = shop_frame(node, profile)
     assert f.up == "+y", f  # its taps go in from +y: the one setup, so +y is the face that looks up
+
+
+def test_the_first_setup_picks_the_sign_of_the_face_up_and_it_looks_up_without_a_mirror():
+    for cls, face in ((Upright, "+y"), (Flipped, "-y")):
+        node, profile = _built(cls)
+        f = shop_frame(node, profile)
+        assert f.up == face, (cls.__name__, f)
+        ys = sorted({c[1] for c in _corners(node)})
+        top = ys[-1] if face == "+y" else ys[0]
+        corner = next(c for c in _corners(node) if c[1] == top)
+        assert f.apply(corner)[2] == pytest.approx(f.size[2], abs=1e-9), (cls.__name__, f)  # that face is at the top
+        assert np.linalg.det(np.array(f.rotation)) == pytest.approx(1.0)
 
 
 def test_the_override_names_the_face_up_and_the_long_side():
@@ -119,6 +139,26 @@ def test_the_attributes_key_the_build_cache(tmp_path):
 
     assert key(Upright()) != key(Upright(shop_frame=("-y", "+z")))
     assert key(Upright()) == key(Upright(shop_frame=None))  # the class's own value: no instance state
+
+
+def test_the_attributes_key_the_check_cache():
+    from aicad.check_cache import _Context, _canon
+
+    def canon(**kw):
+        return _canon(Upright(**kw), _Context(None))  # one call line, so the recorded call source is the same
+
+    base = canon()
+    for name, value in (("shop_frame", ("-y", "+z")), ("designation", "Upright plate"), ("sku", "X-1"),
+                        ("own_row", True)):
+        assert canon(**{name: value}) != base, name
+    assert canon(shop_frame=None, own_row=False) == base
+
+
+def test_the_step_product_is_named_by_id_and_designation(tmp_path):
+    r = build(Kit(), checks=False)
+    written = write_parts(r.built, {"kit.upright": "P01", "kit.printed": "P02"}, tmp_path, r.profile)
+    text = next(p for _, _, p in written if p.suffix == ".step").read_text()
+    assert "'P01 upright'" in text
 
 
 def _corners(node):

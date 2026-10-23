@@ -170,8 +170,8 @@ def _contacts(result, records) -> tuple[list, list]:
         got = records.get(cable.path)
         if got is None:
             continue
-        for i, port in enumerate(cable.ends):
-            term = port.hardware
+        for i in range(2):
+            term = cable.terminal_at(i)  # W3 (Decision 10): at a Socket port, what the end is crimped with
             if isinstance(term, Terminal) and not term.per_core:
                 used[term.name] += int(got.get(f"terminal {'ab'[i]} count").value) if got.get(
                     f"terminal {'ab'[i]} count") is not None else 1

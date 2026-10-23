@@ -112,6 +112,21 @@ SKIPPED: ContextVar = ContextVar("aicad_deferred_skipped", default=None)
 # F1: the records (buy, step_note) each node's checks() yielded as the run declared them, by the part's id, so a check
 # that prints them (build_order's step notes) reads them without running checks() again (user code, `_Watch`)
 _RECORDS: ContextVar = ContextVar("aicad_records", default=None)
+# W3 (Decision 8): each model root's circuits (`aicad.parts.circuits`), walked once per run, by the root's id
+_CIRCUITS: ContextVar = ContextVar("aicad_circuits", default=None)
+
+
+def circuits_for(root):
+    """`root`'s `Circuits` (W3, Decision 8): walked once per run (`run_checks` keeps them), fresh outside one."""
+    from aicad.parts.circuits import circuits
+
+    store = _CIRCUITS.get()
+    if store is None:
+        return circuits(root)
+    found = store.get(id(root))
+    if found is None or found[0] is not root:
+        found = store[id(root)] = (root, circuits(root))
+    return found[1]
 
 
 class _KernelFailure(Exception):
@@ -165,6 +180,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     views_token = _VIEWS.set({})
     plans_token = _PLANS.set({})
     facts_token = _FACTS.set({})
+    circuits_token = _CIRCUITS.set({})
     loops_token = _LOOPS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     run = (deferred, named, skipped if skipped is not None else SKIPPED.get())
@@ -192,6 +208,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _VIEWS.reset(views_token)
         _PLANS.reset(plans_token)
         _FACTS.reset(facts_token)
+        _CIRCUITS.reset(circuits_token)
         _LOOPS.reset(loops_token)
     return results
 

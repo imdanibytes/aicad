@@ -459,13 +459,13 @@ def _gap(node: Built, b: Built, point) -> float:
 def _stop_kind(cable, port) -> str:
     """"clip" (a clip, or a chain's external clamp), "exit" (a part's own lead), "junction" (an end another cable
     shares) or "end"."""
-    from aicad.parts.cables import _same, is_exit, model_cables
+    from aicad.parts.cables import is_exit, joins, model_cables
 
     if not any(port is p for p in cable.ends):
         return "clip"
     if is_exit(port):
         return "exit"
-    return "junction" if any(_same(port, q) for c in model_cables(cable) if c is not cable for q in c.ends) else "end"
+    return "junction" if any(joins(port, q) for c in model_cables(cable) if c is not cable for q in c.ends) else "end"
 
 
 def _reach(cable, port) -> tuple:
@@ -777,19 +777,25 @@ def _clear(node, decl, f: Facts):
 
 def end_terms(cable) -> list:
     """Each end's `(name, allowance mm, provenance, source, terminal or None)` (W1 spec §1, Decision 17): a part's
-    own exit 0 (its lead starts there), a `Terminal`'s allowance, any other end (no terminal, a panel `Connector`)
-    10mm typical."""
+    own exit 0 (its lead starts there), a `Terminal`'s allowance (W3, Decision 10: `Cable.terminal_at`, the port's own
+    or, at a `Socket` port, the one it is crimped with), any other end (no terminal, a panel `Connector`) 10mm
+    typical."""
     from aicad.catalog import Connector
-    from aicad.parts.cable_data import PLAIN_END, Terminal
+    from aicad.parts.cable_data import PLAIN_END
     from aicad.parts.cables import is_exit
 
     out = []
-    for port in cable.ends:
+    for i, port in enumerate(cable.ends):
         hw = port.hardware
+        term, why = cable.terminal_choice(i)
         if is_exit(port):  # none taken: a rule (Decision 17), not a measure
             out.append((f"{port_origin(port).owner.name}'s exit", 0.0, "derived", "its lead starts there", None))
-        elif isinstance(hw, Terminal):
-            out.append((hw.name, hw.allowance.value, _kind(hw.allowance), _source(hw.allowance, hw.source), hw))
+        elif term is not None:
+            source = _source(term.allowance, term.source)
+            out.append((term.name, term.allowance.value, _kind(term.allowance),
+                        f"{source}; at {hw.name}: {why}" if why else source, term))
+        elif why:  # a socket with no terminal found: a plain end, saying why
+            out.append((f"{hw.name} ({why}: a plain end)", PLAIN_END.value, "typical", PLAIN_END.source.title, None))
         else:
             what = (f"{hw.name} (a panel connector)" if isinstance(hw, Connector) else "a plain end" if hw is None
                     else f"{getattr(hw, 'name', type(hw).__name__)} (not a terminal: a plain end)")
@@ -798,15 +804,16 @@ def end_terms(cable) -> list:
 
 
 def _joined(cable) -> tuple:
-    """`cable` and every cable in the model joined to it through junctions (ports two cables end at), in turn."""
-    from aicad.parts.cables import _same, model_cables
+    """`cable` and every cable in the model joined to it through junctions (ports two cables end at; never a `Socket`
+    port, W3 Decision 9), in turn."""
+    from aicad.parts.cables import joins, model_cables
 
     others = model_cables(cable)
     group, todo = {id(cable): cable}, [cable]
     while todo:
         c = todo.pop()
         for other in others:
-            if id(other) not in group and any(_same(p, q) for p in c.ends for q in other.ends):
+            if id(other) not in group and any(joins(p, q) for p in c.ends for q in other.ends):
                 group[id(other)] = other
                 todo.append(other)
     return tuple(group.values())
@@ -827,9 +834,31 @@ def _motors(cable) -> list:
 
 def cable_current(node: Built, cable) -> tuple:
     """`(amps, where from)` (Decision 20): `cable`'s own `current=` when given (a driver set below the winding's
-    current lowers it); else the largest of the `current=` of each cable joined to it (in series through a junction)
-    and the winding current of a motor at an end of any of them, named below `node`; `(None, "")` when none is
-    known."""
+    current lowers it; W3 Decision 12: the circuit's own figure beside it); else, on a power circuit (W3, Decision 8:
+    `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
+    cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
+    named below `node`; `(None, "")` when none is known. A circuit the walk refuses (two sources, a loop) raises its
+    refusal (`bad-cable`) here, never at record time."""
+    from aicad.kernel.measure import circuits_for
+    from aicad.parts.cables import CableError
+
+    root = cable
+    while root.owner is not None:
+        root = root.owner
+    walk = circuits_for(root)
+    refused = walk.refused(cable)
+    if refused is not None:
+        raise CableError(f"{rel(node, cable)} is on a circuit aicad can't walk: {refused}", source=cable.source)
+    circuit = walk.of(cable)
+    if circuit is not None and circuit.kind == "power":
+        found = walk.current(cable)
+        own = circuit.currents[id(cable)]
+        from_ = f"the circuit from {rel(node, circuit.source.owner)}.{circuit.source.name}"
+        if found.given:
+            figure = "no figure" if own.amps is None else f"{own.amps.value:g}A"
+            return cable.current, f"{rel(node, cable)}'s current=; {from_}'s {figure}"
+        if found.amps is not None:
+            return found.amps.value, f"{from_}: {found.rule}"
     if cable.current is not None:
         return cable.current, f"{rel(node, cable)}'s current="
     best = (None, "")

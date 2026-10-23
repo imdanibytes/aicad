@@ -137,14 +137,18 @@ def _spec(spec, source):
 
 
 class Cable(Part):
-    """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None, span=None)` (W1 spec §3): a cable
+    """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None, span=None, terminals=(None,
+    None))` (W1 spec §3): a cable
     `spec` (a catalogue name, `aicad catalog cable`, or a `CableSpec`) from `ends[0]` to `ends[1]` (frame ports: it
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
     `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20); `span` a support
-    spacing of your own (W2: up to 610mm; else the IET table's for its diameter). A child part
-    (`process = "none"`); its body is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
+    spacing of your own (W2: up to 610mm; else the IET table's for its diameter). `terminals` (W3, Decision 10) what
+    each end is crimped with where its port is a `Socket` (a device's block or header): a `Terminal`, its catalogue name,
+    or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
+    hardware is a `Terminal` (W1's form) only None or that terminal. A child part (`process = "none"`); its body is the
+    kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
@@ -159,7 +163,8 @@ class Cable(Part):
 
         return alongside(self)
 
-    def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None):
+    def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
+                 terminals=(None, None)):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -220,9 +225,10 @@ class Cable(Part):
                 raise CableError(f"span is the most a still span may run between its supports, over 0mm and never past "
                                  f"{SPAN_CAP.value:g}mm ({SPAN_CAP.source.title}, 11-146), got {span}", source=source)
             span = span.value
+        terminals = _terminals(terminals, ends, source)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
-                            ("_span", span)):
+                            ("_span", span), ("_terminals", terminals)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -277,6 +283,30 @@ class Cable(Part):
     def span(self) -> float | None:
         """mm: the support spacing stated with `span=` (W2), else None (the IET table's)."""
         return self.__dict__.get("_span")
+
+    @property
+    def terminals(self) -> tuple:
+        """W3: `terminals=` as given, each a `Terminal` or None."""
+        return self.__dict__.get("_terminals", (None, None))
+
+    def terminal_at(self, i: int):
+        """W3 (Decision 10): the `Terminal` end `i` is crimped with, or None (a plain end, a panel connector, a part's
+        own lead): a `Terminal` port's own; at a `Socket` port the one given in `terminals=`, else the socket's mating
+        housing for a header, else the ferrule of the core's own section for a block that takes ferrules."""
+        return self.terminal_choice(i)[0]
+
+    def terminal_choice(self, i: int) -> tuple:
+        """`(terminal or None, why)`: `terminal_at(i)` and how it was chosen ("given with terminals=", "<socket>'s
+        mate", "chosen by its core", or why none is; "" at a port that is not a socket)."""
+        from aicad.parts.cable_data import Terminal
+
+        port, given = self._ends[i], self.terminals[i]
+        hw = port.hardware
+        if is_socket(port):
+            if given is not None:
+                return given, "given with terminals="
+            return socket_default(hw, self._spec)
+        return (hw if isinstance(hw, Terminal) else None), ""
 
     @property
     def chains(self) -> tuple:
@@ -343,19 +373,101 @@ def _same(p, q) -> bool:
     return port_origin(p) is port_origin(q)
 
 
+def is_socket(port) -> bool:
+    """W3 (Decision 9): whether `port`'s hardware is a `Socket` (a device's block or header): it takes any number of
+    cables, in either sense, and is never a junction."""
+    from aicad.parts.elec_data import Socket
+
+    return isinstance(port.hardware, Socket)
+
+
+def joins(p, q) -> bool:
+    """Whether ports `p` and `q` are one junction: the same port, not a `Socket` (Decision 9)."""
+    return _same(p, q) and not is_socket(p) and not is_socket(q)
+
+
+def socket_default(sock, spec) -> tuple:
+    """`(terminal or None, why)` for a cable `spec` ending at `sock` with no `terminals=` entry (Decision 10): a header's
+    mating housing; else, for a block that takes ferrules, the catalogue ferrule of the core's own section ("chosen by
+    its core"); else None, saying what to give."""
+    from aicad.parts.cable_data import TERMINALS
+    from aicad.parts.data import PartError
+
+    if "mate" in sock.takes:
+        try:
+            return TERMINALS[sock.mate] if sock.mate in TERMINALS else _named_terminal(sock.mate), f"{sock.name}'s mate"
+        except PartError:
+            return None, f"{sock.name}'s mate {sock.mate} is not in the catalogue: give terminals="
+    mm2 = None if spec.mm2 is None else spec.mm2.value
+    if "ferrule" in sock.takes and mm2 is not None:
+        fits = [t for t in TERMINALS.values() if t.form == "ferrule" and t.wire is not None
+                and t.wire[0] - 1e-9 <= mm2 <= t.wire[1] + 1e-9]
+        if fits:
+            return min(fits, key=lambda t: t.wire[1] - t.wire[0]), "chosen by its core"
+    if "bare" in sock.takes:
+        return None, f"a bare core into {sock.name}"
+    what = "its core's section is unpublished" if mm2 is None else f"no catalogue ferrule is for {mm2:g}mm² cores"
+    return None, f"{what}: give terminals= (what that end is crimped with into {sock.name})"
+
+
+def _named_terminal(name: str):
+    from aicad.parts.cable_data import terminal
+
+    return terminal(name)
+
+
+def _terminals(terminals, ends, source) -> tuple:
+    """`terminals=` checked against the ends' ports (Decision 10): two entries, each a `Terminal`, a catalogue name or
+    None; at a `Socket` port any terminal, at a `Terminal` port only None or that terminal, elsewhere only None."""
+    from aicad.parts.cable_data import TERMINALS, Terminal
+
+    if not isinstance(terminals, (list, tuple)) or len(terminals) != 2:
+        raise CableError(f"terminals= is (a, b): what each end is crimped with where its port is a Socket (a Terminal, "
+                         f"its catalogue name, or None for the socket's mate or the ferrule for the core), "
+                         f"terminals=(\"FERRULE_15\", None); got {value_text(terminals)}", source=source)
+    out = []
+    for i, (entry, port) in enumerate(zip(terminals, ends)):
+        if isinstance(entry, str):
+            key = entry.strip().upper()
+            if key not in TERMINALS:
+                raise CableError(f"terminals=: end {i}'s {value_text(entry)} is not a catalogue terminal: "
+                                 f"{', '.join(TERMINALS)} (aicad catalog terminal), a Terminal(...) of your own, or "
+                                 f"None", source=source)
+            entry = TERMINALS[key]
+        elif entry is not None and not isinstance(entry, Terminal):
+            raise CableError(f"terminals=: end {i} is a Terminal, its catalogue name (\"FERRULE_15\") or None, got "
+                             f"{_got(entry)}", source=source)
+        hw = port.hardware
+        if entry is not None and not is_socket(port):
+            if isinstance(hw, Terminal):
+                if entry != hw:
+                    raise CableError(f"terminals=: end {i}'s port {_below_root(str(port))} has its own terminal "
+                                     f"{hw.name} (its hardware=): terminals= names what an end is crimped with at a "
+                                     f"Socket port; give None there, or {hw.name}, or change the port's hardware=",
+                                     source=source)
+            else:
+                what = "no hardware" if hw is None else f"hardware {getattr(hw, 'name', type(hw).__name__)}"
+                raise CableError(f"terminals=: end {i}'s port {_below_root(str(port))} has {what}, not a Socket: "
+                                 f"terminals= names what an end is crimped with at a Socket port; give None there, "
+                                 f"and the port hardware={entry.name} for a terminal of its own", source=source)
+        out.append(entry)
+    return tuple(out)
+
+
 def end_sense(cable) -> int:
     """How the cable arrives at its `ends[1]`: −1, along −n (it leaves that port along n, as at any end), or +1 at a
     junction where another cable starts (its `ends[0]`): the run goes on through it along n. `bad-cable` for a port
-    two cables both start or both end at."""
+    two cables both start or both end at. A `Socket` port is never a junction (W3, Decision 9): any number of cables
+    end at it, in either sense, and each arrives against its n."""
     others = [c for c in model_cables(cable) if c is not cable]
     for i, port in enumerate(cable.ends):
         for other in others:
-            if _same(port, other.ends[i]):
+            if joins(port, other.ends[i]):
                 both = "start" if i == 0 else "end"
                 raise CableError(f"{port} joins {cable.path} and {other.path}, which both {both} there: a junction "
                                  f"joins the end of one (its ends[1]) to the start of the other (its ends[0]), its n "
                                  f"the way the run goes on through it", source=cable.source)
-    return 1 if any(_same(cable.ends[1], other.ends[0]) for other in others) else -1
+    return 1 if any(joins(cable.ends[1], other.ends[0]) for other in others) else -1
 
 
 def is_exit(port) -> bool:

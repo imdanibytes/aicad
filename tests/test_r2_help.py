@@ -39,8 +39,11 @@ def test_stiffness_is_a_topic_on_the_cli_and_the_mcp(capsys):
     "is bounded, not modelled: rigid at its stiff end; at its soft end EN 1993-1-8's nominally pinned limit, "
     "S·L/(E·I) = 0.5 over the member it joins", "never pinned inside the band: pinned only in the outer bound",
     # the members
-    # R3 Task 6: Misumi's It is its traced outline's solve (was "0.10 to 0.15·I", the typical band it replaces)
-    "x0.284 to x2", "from its solve to 0.10·I", "Vlasov's restrained warping at its stiff end", "open wall's J",
+    # R3 Task 6: Misumi's It is its traced outline's solve (was "0.10 to 0.15·I", the typical band it replaces);
+    # R3 Task 10: a drawn T-slot reads its own solve (spec §2, since Task 5), the open wall only the class rule's
+    # fallback (was "open wall's J", R2's hold)
+    "x0.284 to x2", "from its solve to 0.10·I", "Vlasov's restrained warping at its stiff end",
+    "A drawn section reads its own solve, a drawn T-slot's too", "the open wall's ½∮t³/3",
     # reading a band, a break-even, a straddle
     # R3 Task 8: "calibrated", a joint term scaled to a dial (tip_ok(measured=))
     "sourced, given, calibrated, derived, typical, unverified, placeholder, bounded, omitted",

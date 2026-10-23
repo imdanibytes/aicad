@@ -3,8 +3,12 @@ and its two ends, the springs (guides, drives, the cutter, the spindle's nose, t
 row's evidence, the members' bands, the kinds, how to read a report (quoted from the router's own build) and act on a
 straddle (which line to follow, the allow, every fix), the refusals, the accuracy evidence, the play, the first mode,
 the cheapest missing measurement (a bracket coupon) and a worked weak-to-stiff example (the router's variants:
-tests/test_r2_weak_router.py holds its numbers and the quoted report to the built ones). The constants are read from
-the tables they describe. Pure Python."""
+tests/test_r2_weak_router.py holds its numbers and the quoted report to the built ones). R3 (spec §7, plan Task 10):
+the plate superelement, its term and its fallback; the section solve, its store and the warping band; how to read
+the first mode's line; calibrating with a dial (measured=) and what its refusal means; the coupon's procedure; and
+the validation machine (examples/htmcnc), told without its figures (tests/test_r3_htmcnc.py holds them). The
+constants are read from the tables they describe; the kernel's (the gate, the mesh, the shear centre's 10%) are
+held to theirs by tests/test_r3_help.py. Pure Python."""
 
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
@@ -39,6 +43,7 @@ SAMPLE = (
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
 MODE_SAMPLE = next(line for line in SAMPLE if line.startswith("first mode "))  # the page's first mode, the build's
+PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("2. left: "))  # R3 Task 10: a plate superelement's term
 # R3 Task 4: the router's reports print no cross line now (each under 10% of its direction's motion); the weak
 # router's along y does
 CROSS = "cross: 3.27e+03µm across it at the centre (66%)"  # the weak router's report, along y
@@ -65,6 +70,8 @@ def stiffness_text() -> str:
     from aicad.structure.joint_springs import (BRACKET_ROWS, K_SCREW, NUT_FACTOR, OUT_OF_PLANE, PINNED_LIMIT,
                                                SLIP_MU, T_NUT_SLIP, TWO_BRACKETS, brace)
     from aicad.structure.member_bands import BEAM_ASPECT, OUT_OF_PLANE_SOFT, PLATE_RATIO, SOFT_IN_PLANE, STIFF
+    from aicad.structure.plates import CAP as PLATE_CAP
+    from aicad.structure.plates import DEGREE as PLATE_DEGREE
     from aicad.structure.springs import (CLEARANCE_SOFTER, FEW_SOFT, FLUTE_STIFF, GUIDE_LATERAL, GUIDE_REVERSE,
                                          KINDS, MMC_FLUTES, PRELOAD_HOLDS, PRELOAD_P0, PUSH_PULL, WHOLE_SOFT)
     from aicad.structure.tip_data import (ACCURACY, CALIBRATION, CLASSES, FIRST_MODE_FLAG, FIXES, GUIDE_PLAY,
@@ -178,17 +185,61 @@ def stiffness_text() -> str:
         "the band: pinned only in the outer bound.",
         "",
         "Members",
-        "  Beams as holds reads them (aicad help structure). A plate (a section at least "
-        f"{PLATE_RATIO:g}x as wide as deep, shorter than {BEAM_ASPECT:g}x its width along its member) is banded, as "
-        f"factors on its member's bending compliance: x{STIFF:g} to x{SOFT_IN_PLANE:g} in its plane and "
-        f"x{OUT_OF_PLANE_SOFT:g} out of it, x{STIFF:g} its stiff end (support along all four edges, Batista), x"
-        f"{SOFT_IN_PLANE:g} and x{OUT_OF_PLANE_SOFT:g} its soft (corner points, Batista's and Li's plate solutions; "
-        "point ties, the base's plate FE). Read across its short span (wider than it is long) it is bounded, its "
-        "soft end the feasibility study's Ritz factor at its aspect. A Misumi extrusion's It is the warping solve on "
-        "its traced outline: a single-module profile's (2020, 3030) ±7% (derived), a multi-module one's from its "
-        "solve to 0.10·I (typical: its closed joint cells untested). An open thin-walled member joined at both ends "
-        "by spread screw patterns takes Vlasov's restrained warping at its stiff end, St Venant's alone at its soft; "
-        "a drawn T-slot's held to its open wall's J, never Bredt's closed reading.",
+        "  Beams as holds reads them (aicad help structure), sliced along their length, each slice's J the section",
+        "  solve's (Sections, below).",
+        "  A plate on the loop is a superelement, not sliced: a member (a section at least "
+        f"{PLATE_RATIO:g}x as wide as deep, shorter than {BEAM_ASPECT:g}x its width along its member) that passes the "
+        "plate gate (its two largest flat faces face away from each other and cover at least 80% of its flat area, and its "
+        "volume over its outline's area times its thickness is at most 1.2) is one Ritz solve over its real outline "
+        f"(Kirchhoff bending and plane-stress membrane, a degree-{PLATE_DEGREE} Legendre basis, its through-holes as "
+        f"holes, its thickness the solid's own at each point, a boss capped at {PLATE_CAP:g}·t), condensed to the "
+        "places the loop holds it: one multi-node element in the frame (a Super), its strain energy a term like any "
+        "other. Its band is how its patches grip, not where it is held (the solve sees that): a screw group of three "
+        "or more screws off one line is held rigid at its screw centres at the stiff end and by their mean (RBE3) at "
+        "the soft; a group of one or two screws, a carriage's screws and a drive support's are mean at both ends, "
+        "over their washers. The stiff end is that coupling's, not a proven bound: a clamped washer and its contact "
+        "may be stiffer, and the term says so. A held rotation, a rigid ring or a rigid disc is never used (each "
+        "locks the plate). The centre is the middle of the two ends' compliance.",
+        f"  Reading its term (the report's \"{PLATE_SAMPLE.split(' (derived)')[0]}\"): kind derived, its band the two "
+        "couplings, \"to mean\" the soft end; its patches all mean at both ends where no group holds it rigid. Its "
+        "record's words name the degree, the outline, the patches (how many held rigid), a thickness cap (a boss read "
+        "as a stiffening, not rigid), a one- or two-screw group carrying a moment (it doesn't converge in degree: a "
+        "log singularity), and that it bends about its mid-plane (a one-sided pocket's offset is not modelled). Its "
+        "fix and test are the plate's (below): a thicker plate, more screws in a group, or its patches nearer the load.",
+        "  The fallback: a part the gate refuses (an angle such as the router's foot brackets, a rib or a boss over the "
+        "gate's 1.2, a printed part, one held at under two places on the loop) keeps R2's plate band, as factors on its member's "
+        f"bending compliance: x{STIFF:g} to x{SOFT_IN_PLANE:g} in its plane and x{OUT_OF_PLANE_SOFT:g} out of it, "
+        f"x{STIFF:g} its stiff end (support along all four edges, Batista), x{SOFT_IN_PLANE:g} and "
+        f"x{OUT_OF_PLANE_SOFT:g} its soft (corner points, Batista's and Li's plate solutions; point ties, the base's "
+        "plate FE); read across its short span (wider than it is long) it is bounded, its soft end the feasibility "
+        "study's Ritz factor at its aspect. Its term says so: \"<part>: <material>, a plate banded "
+        f"x{STIFF:g} to x… (not a superelement)\", the record's words ending \"not a superelement (<why>)\", the gate's own reason. That band "
+        "is far wider than a superelement's (R2's ends a factor of ten apart): a flat plate, its faces parallel and its ribs or bosses in "
+        "a part of their own, is read by the solve instead.",
+        "",
+        "Sections",
+        "  Each slice's torsion constant J is the warping-function solve's (sectionproperties, Prandtl–Saint-Venant by "
+        "finite elements, meshed at a largest triangle of A/200), with its warping constant C_w and its shear centre, "
+        "on every slice but a plain rectangle (Roark's, exact enough) and a circle or an annulus (πd⁴/32, exact). A "
+        "drawn section reads its own solve, a drawn T-slot's too: the solve is of the section drawn, so it is that "
+        "part's J (a catalogue Extrusion with its maker's It stays the recommended path). The class rule (Roark's "
+        "equivalent rectangle, the open wall's ½∮t³/3, Bredt for a closed cell) is only the fallback where the solve "
+        "fails, and the term's record says why.",
+        "  Solves are kept in the solve store, outside the project: $AICAD_CACHE_DIR, else the user cache "
+        "(~/.cache/aicad, ~/Library/Caches/aicad on macOS), sections/ and plates/ (the plates' condensed stiffness), "
+        "keyed by the normalised outline (moved or mirrored, the same key) and the solver's version. A design's "
+        "sections are solved once per machine, shared across projects; the store only saves time, never decides a "
+        "result, and may be deleted.",
+        "  A Misumi extrusion's It is the warping solve on its traced outline (Misumi publishes none): a single-module "
+        "profile's (2020, 3030) ±7% (derived: the error of item's two profiles traced and solved the same way), a "
+        "multi-module one's from its solve to 0.10·I (typical: its closed joint cells untested). A profile of your own "
+        "gives its maker's It.",
+        "  Warping: an open thin-walled member joined at both ends by spread screw patterns takes Vlasov's restrained "
+        "warping at its stiff end (its twist with both ends' warping held, the torque entering at mid-span or at an "
+        "end, where the loop's torque enters), St Venant's alone at its soft: restrained warping only stiffens, and a "
+        "hobby joint seldom stops a section warping. Closed, solid and round sections take none. An open section whose "
+        "shear centre lies more than 10% of its depth off its centroid says so in its term (\"a transverse load's "
+        "twist is not modelled\": the frame's beams lie on their centroids).",
         "",
         "Reading the report: one block a direction, at its worst pose (runs of the router's wood check along x, as",
         "aicad build parts/router.py prints them in examples/router)",
@@ -225,8 +276,10 @@ def stiffness_text() -> str:
         "  partner, or no set of up to three may settle it (the router's aluminium x: then the line says so and names",
         "  the dial at the tip); on the router's wood x the cutter is first (39%) and settles it alone at its stiff",
         "  end. In turn: (1) apply a deciding term's fix, or state the torque a",
-        "  joint asks for; (2) or run its test: a dial says where in its band the machine sits (aicad takes a measured",
-        "  Spindle(..., stiffness=) and Nema(..., holding=) today, R3's measured= the rest); (3) or allow it in the",
+        "  joint asks for; (2) or run its test: a dial says where in its band the machine sits (aicad takes a measured "
+        "Spindle(..., stiffness=) and Nema(..., holding=) for those terms, a coupon's Bracket(..., stiffness=) for a "
+        "bracket's row, and a dial at the tip of the built machine, measured=, for every joint at once: below); (3) "
+        "or allow it in the",
         "  build that yields the check, the reason naming what decides each direction and the test that settles it:",
         "    self.allow(\"stiffness-straddles\", reason=\"x: the cutter decides it; a dial at the tip under a known "
         "side load says where it sits\")",
@@ -285,10 +338,23 @@ def stiffness_text() -> str:
         f"{MODE_OMITS}. Static stiffness governs where a wall is cut, so a pass under the flag is allowable with a "
         "reason that says so. Chatter is not predicted (no source "
         "gives a hobby machine's damping).",
+        "  Reading the line: the lumped figure is the one to act on, and the one the flag reads. Dunkerley's and "
+        "Rayleigh's are bounds on that same model's mode, not on the machine's: every term sits at its band's centre, "
+        "so the line is not a band over the stiffness bands, and the machine's own mode can sit outside it where the "
+        "model leaves something out (the omissions above all lower it). Dunkerley far under the lumped figure means "
+        "the model's higher modes sit near its first (its trace sums them all); Rayleigh far over it, that the static "
+        "shape under the cut is not the mode's. What raises it: the terms the static report ranks first along that "
+        "direction are the usual place to start (it is the same loop), or lighten what rides farthest out on it; a part's mass is read from its material and its solid.",
         "",
         "The cheapest missing measurement",
         "  The joints carry most of the band. A bracket coupon settles a row: two 2020 pieces, one bracket, a",
-        f"  {COUPON_ARM:g}mm arm and a dial indicator, the load in the bracket's plane: 1kg on the arm's end moves it "
+        f"  {COUPON_ARM:g}mm arm and a dial indicator, the load in the bracket's plane. The procedure: clamp one piece "
+        "to the bench along its length; screw the other to its end at right angles with the one bracket, its screws "
+        "at the torque you build with, into the same T-nuts; set the dial on the clamped piece (not the bench), its "
+        f"stylus at the arm's end, {COUPON_ARM:g}mm from the corner, square to the arm in the bracket's plane; hang the "
+        "load at that point, read, take it off and read again (the zero should return: if not, the joint slipped, and "
+        "a slipping joint is no stiffness), and repeat three times, the mean the reading. "
+        f"1kg on the arm's end moves it "
         f"about {coupon_tip():.1f}mm at the table's central figure ({coupon_tip('stiff'):.2f} to "
         f"{coupon_tip('soft'):.2f}mm across its 20-series row, {BRACKET_ROWS[20][1] / 1e6:g} to "
         f"{BRACKET_ROWS[20][2] / 1e6:g} kN·m/rad; the research reads a 2020 corner at about 1). Its reading is a "
@@ -297,8 +363,54 @@ def stiffness_text() -> str:
         f"{COUPON_LOAD * (COUPON_ARM / 1000) ** 2 / (coupon_tip() / 1000):.0f}N·m/rad. State it on each bracket of "
         f"that kind, Bracket(\"HBLFSN5\", stiffness={COUPON_LOAD * (COUPON_ARM / 1000) ** 2 / (coupon_tip() / 1000):.0f}"
         "*N*m): tip_ok reads it in place of the table's row for that bracket in plane (out of plane and in "
-        "torsion still 0.25x it, a placeholder pinned at its soft end, so its kind is placeholder). A dial at the tip of the built machine instead calibrates every "
-        "joint at once (measured=).",
+        "torsion still 0.25x it, a placeholder pinned at its soft end, so its kind is placeholder). A dial at the tip "
+        "of the built machine instead calibrates every joint at once (measured=, below).",
+        "",
+        "Calibrating with a dial (measured=)",
+        "  The test: the machine built, the dial's stand on the work's table (on the work, not the bench, or the dial "
+        "reads the bench too), its stylus at the tool's tip along one of the check's directions; the axes at one of "
+        "the check's poses (by=: a slide's ends and middle; name it at= by a slide's to(), or by its label as the "
+        "report prints it); a known push at the tip along the stylus (a spring scale, or a weight over a pulley), "
+        "large enough to move the tip at least twice the dial's division; push once first to take up the play, zero "
+        "the dial, push, read and release, three times, one way only (a push both ways adds the play, which the fit "
+        "would count as joint give), the mean the reading. Then:",
+        "    mech.tip_ok(..., measured=[mech.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm, "
+        "at=self.x.travel.to(0*mm))])",
+        "  The fit scales the joint terms (face-to-face, bracket and bounded joints, less what Bracket(stiffness=) "
+        "gives) by one factor s so the band's centre reads the dial, every other term at its centre: the research puts "
+        "60 to 70% of a machine's compliance in its joints, and they carry most of the model's error. Scaling every "
+        "term instead would let a dial hide a missing one. The report's accuracy line for that direction becomes "
+        "\"calibrated: joints ×s (s0 to s1) ... from a dial of ...\": s0 to s1 the dial's division read through the "
+        "fit, the joints the dial loads named, the rows it barely loads and the placeholder rows on their own bands; "
+        "a term all of whose rows took the interval reads kind calibrated. The other directions keep the accuracy "
+        "line, so dial each direction you rely on.",
+        f"  A refusal is a finding. calibration-out-of-range means no factor in {CALIBRATION[0]:g} to "
+        f"{CALIBRATION[1]:g}x makes the model read the dial: the model misses a term, and scaling the joints further "
+        "would hide it. Its message says which way. A dial softer than the model with its joints at 0.3x: a "
+        "compliance the model leaves out, and the message lists each omitted term with the stiffness that alone would "
+        "make up the gap (state it: Spindle(..., stiffness=), Nema(..., holding=)), and what a dial reads that the "
+        "model doesn't (play, the bench, the dial's own stand). A dial stiffer than the model with its joints at 3x: "
+        "a term read too soft (it names the largest others), or the dial isn't reading the loop the check models "
+        "(where the dial and the push sit). Fix the model or the test; never move the reading, the pose or the force "
+        "until it fits. bad-check-args: a dial whose division is over half its reading (a finer dial, or a larger "
+        "push), a direction the check doesn't load or two dials along one, a pose that is none of the check's, a "
+        "direction with no joint term to scale, or a dial the joints move under two of its divisions across 0.3 to 3x.",
+        "",
+        "Validation: a measured machine (examples/htmcnc)",
+        "  aicad's own check of tip_ok against a real machine: HTMCNC's all-aluminium build, whose author measured its "
+        "tip with a dial along X, Y and Z and at points up the frame. Its geometry is unpublished, so it is a "
+        "reconstruction from its parts list and plate stock, every unknown fixed in examples/htmcnc/ASSUMPTIONS.md "
+        "(each with its rule) and committed before its first tip_ok ran; nothing moved after a result was seen. The "
+        "criterion is the research's: each axis's band brackets the reading, or its centre lies within 2x of it.",
+        "  The honest result: X's band brackets its reading; Z's centre is within 2x of its reading; Y's centre misses "
+        "by more than 2x, and so does the load-point split (how much of X's give the author found at the gantry's "
+        "top, against the model's). The misses are pinned as the recorded result, not loosened "
+        "(tests/test_r3_htmcnc.py has the figures); ASSUMPTIONS.md's closing notes record what was found after the "
+        "first result and what the model leaves out, and examples/htmcnc/SENSITIVITY.md the sensitivity to its three "
+        "likeliest assumptions and the alternatives tried (sensitivity.py writes it).",
+        "  What it means for your machine: the band is the model's, held to one machine on two axes of three; a pass "
+        "is conditional on what the model includes. A dial on your own machine (measured=) is the way to hold the "
+        "model to it, and a refusal there is the model telling you it misses a term.",
         "",
         "Worked: a weak router made stiff (examples/router/variants/weak_router.py; whole designs swapped, not each",
         "fix applied in turn)",

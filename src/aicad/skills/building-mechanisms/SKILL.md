@@ -22,7 +22,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] nut-traps: A nut is held in hole.nut_trap (screw_fits into it), its print orientation stated: a top-loaded pocket opens away from the bed, a captive one has its slot.
 - [ ] load-path: holds(...) passes on each belt loop (its towers and what joins them) and on the heaviest load path, and belt_ok's frame rule passes, with no force typed that the model has (aicad help structure); a load hangs from no screw in tension: a flange nut's flange under the carriage.
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
-- [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it). A NEMA 23 states its supply (supply=48); a ball screw is a mech.BallScrewPair with its supports and coupler, its speed, thrust and holding results pass with no stall-thrust or backdrives warning (a vertical axis held by a brake or counter=); a cutting force is stated (force=), from cutting_force, never assumed. A machine that cuts checks its tip with that force and a stated tolerance: mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...): it covers the check's other warnings, so the reason speaks to each); its top term is read before buying stiffer rails, and no stiffness is typed but a measured Spindle(..., stiffness=) (aicad help stiffness); no tip_ok on a machine that does not cut.
+- [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it). A NEMA 23 states its supply (supply=48); a ball screw is a mech.BallScrewPair with its supports and coupler, its speed, thrust and holding results pass with no stall-thrust or backdrives warning (a vertical axis held by a brake or counter=); a cutting force is stated (force=), from cutting_force, never assumed. A machine that cuts checks its tip with that force and a stated tolerance: mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...): it covers the check's other warnings, so the reason speaks to each); its top term is read before buying stiffer rails, and no stiffness is typed but a measured one (Spindle(..., stiffness=), a coupon's Bracket(..., stiffness=), a dial's measured=[mech.Dial(...)]; aicad help stiffness); no tip_ok on a machine that does not cut.
 - [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
 - [ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables), the cable chosen first and the chain by bend's message; a stock lead ends at a junction on the carriage before the chain (a port both cables share, hardware=JST_XH), never in it; every cable held by catalogue clips (Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"): aicad help clips), along= the way the cable runs, cables that run together sharing a clip, no part of your own with a port; span's proposals pasted where a still span runs too long; each terminal sits on its part (seated); yield from cables_ok(self, by=[...]) passes, every motion that moves an end, a clip or a chain listed; aicad export --format cables writes the cut list and the harness.
 
@@ -91,6 +91,13 @@ More in `resources/sounds-like.md`.
 - holds() is a frame of beams, not FEA: a solid block says "not a beam: needs FEA"; for strength its joints are
   bounded (rigid, pinned), not known (aicad help structure). tip_ok bands each joint's stiffness; one it has no
   row for is rigid to EN 1993-1-8's nominally pinned limit, pinned only in the outer bound (aicad help stiffness).
+- tip_ok solves a flat plate on its loop (a Ritz superelement, banded by how its screws grip) and each slice's
+  torsion (a warping solve); an angle, a rib or a printed part keeps a far wider plate band, its term saying "not a
+  superelement" and why: a plate meant to be stiff is flat, its faces parallel. Its first mode is the lumped
+  model's, between Dunkerley's and Rayleigh's bounds on the same model (the bands' centres), not the machine's.
+- tip_ok's band is a model's. Held to a measured machine (examples/htmcnc) it brackets or centres within 2x on
+  two axes of three and misses on the third. A dial on the built machine (measured=) scales the joints to it; a
+  calibration-out-of-range refusal means the model misses a term: find it, never move the reading.
 
 ## Resources
 
@@ -107,11 +114,15 @@ More in `resources/sounds-like.md`.
 - `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.
 - `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
   tip, the cut, turns(allow=), covers, drag chains, feet_ok.
-- `aicad help stiffness`: the tool tip's stiffness: tip_ok, its loop, springs and joints, the bands, break-evens
-  and play, reading its report (the router's, quoted) and acting on a straddle, and a weak router made stiff.
+- `aicad help stiffness`: the tool tip's stiffness: tip_ok, its loop, springs and joints, plates as superelements
+  and their fallback, the section solve, the bands, break-evens and play, reading its report (the router's, quoted)
+  and acting on a straddle, the first mode's line, the bracket coupon, calibrating with a dial (measured=) and what
+  its refusal means, the validation machine (examples/htmcnc), and a weak router made stiff.
 - `aicad help cables`: a cable run: Cable, junctions before the chain, clamps, cables_ok's rules, the cut list and
   the harness (aicad export --format cables); `aicad help clips`: catalogue clips, their mounts, bundles, spans and
   proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
   x 80mm of travel on a moving table, Z counterbalanced, 49.5kg on five rated feet, seven cables cut to length
   and held by nine catalogue clips, 332 checks.
+- `examples/htmcnc` (in aicad's repository): a measured aluminium router reconstructed, its assumptions fixed before
+  its first tip_ok (ASSUMPTIONS.md), held against its author's dial: tip_ok's validation, misses and all.

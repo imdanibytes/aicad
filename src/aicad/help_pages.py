@@ -345,7 +345,7 @@ TOPICS = (
     ("structure", "aicad.structure:structure_text",
      "holds(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
     ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
-     "tip_ok: the tool tip's loop, its springs, the joint table, bands, break-evens, play and the accuracy evidence"),
+     "tip_ok: the tip's loop, springs, joints, plates and sections, bands, the first mode, a dial, validation"),
     ("project", "aicad.help_pages:project_text",
      "every project.toml key: its default and the lint or check that reads it"),
 )

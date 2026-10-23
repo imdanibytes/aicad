@@ -55,7 +55,7 @@ def test_an_order_the_plan_cannot_keep_is_broken_at_its_first_step():
 
     _, c = _order(Bad)
     assert not c.passed and c.code == "build-order-broken", c.message
-    assert c.message.startswith("build_order: step 2, bracket after lid: ") and "lid" in c.message, c.message
+    assert c.message.startswith("build_order: order= entry 2, bracket after lid: ") and "lid" in c.message, c.message
 
 
 def test_the_broken_orders_fix_names_its_blocker_and_works():
@@ -88,7 +88,7 @@ def test_an_order_with_a_part_over_the_screws_of_one_after_it_is_broken_naming_t
 
     _, c = _order(Caged)
     assert not c.passed and c.code == "build-order-broken", c.message
-    assert c.message.startswith("build_order: step 2, lid after over: ") and "blocked by over" in c.message, c.message
+    assert c.message.startswith("build_order: order= entry 2, lid after over: ") and "blocked by over" in c.message, c.message
     assert "fix:" in c.message, c.message
 
 
@@ -440,3 +440,53 @@ def test_holds_up_keeps_ground_and_parts_held_elsewhere_and_drops_a_hanger():
     # the riser holds up the chain (it is screwed to the plate), not the plate; a loose block, no screw, is ground
     assert _holds_up(stands, screwed, bottoms) == {("lid", "base"), ("chain", "riser"), ("box", "loose")}
     assert ("lid", "base") not in _holds_up(stands, screwed, {**bottoms, "base": 12.0})  # off the ground: it hangs
+
+
+# --- the final review's fixes -------------------------------------------------------------------------------------
+
+class RootOnly(Assembly):
+    """A build_order on the root alone: its sub-assembly (r2's Bench, which declares none) still gets its default."""
+
+    def build(self):
+        from tests.reach.test_r2_states import Bench as Plain
+
+        self.bench = Plain()
+        self.spare = Base().at(400 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_an_order_on_the_root_alone_still_orders_each_sub_assembly_by_default():
+    from aicad.kernel.build_order import orders_of
+
+    r = build(RootOnly(), deferred=True)
+    assert r.ok, [c.message for c in r.checks if not c.passed]
+    plans = {p.node: p for p in orders_of(r)}
+    assert set(plans) == {"root_only", "root_only.bench"}, plans
+    assert plans["root_only.bench"].default and not plans["root_only"].default
+    assert build(RootOnly()).deferred == ["root_only: build_order"]  # a plain build adds no default
+
+
+def test_the_pack_writes_the_sub_assemblys_default_section(tmp_path):
+    from aicad.kernel.export import export
+
+    reply = export(build(RootOnly(), deferred=True), "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    text = (tmp_path / "fab" / "build-order.md").read_text()
+    assert "## bench (" in text and "## root_only (" in text, text
+    assert text.count("Default order: no build_order is declared on this assembly.") == 1, text
+
+
+def test_a_joint_only_rider_listed_in_order_is_told_to_leave_it_out():
+    """`top` goes on with `lid` (joint() alone): listing it fails, and the fix is to leave it out, not to list it
+    earlier; the number is order='s entry, said as such."""
+    class Bad(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.lid, self.top])
+
+    _, c = _order(Bad)
+    assert not c.passed and c.code == "build-order-broken", c.message
+    assert c.message.startswith("build_order: order= entry 2, top after lid: "), c.message
+    assert "fix: leave top out of order=: it goes on with lid (joint() alone)" in c.message, c.message
+    assert "list top earlier" not in c.message, c.message

@@ -146,9 +146,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     F1: a deferred declaration (`deferred = True` on its class: `build_order`)
     is declared and not run, its `"<part>: <label>"` added to `skipped`, unless
     `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
-    `--only build_order`) says to run it. Where no `build_order` is declared
-    anywhere, such a run declares a default one on every assembly with more
-    than one child that is not a cable (the plan's Decision 3)."""
+    `--only build_order`) says to run it. Such a run declares a default one
+    on every assembly with more than one child that is not a cable and no
+    `build_order` of its own (the plan's Decision 3)."""
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
@@ -197,13 +197,15 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
 
 def _default_orders(declared: list) -> None:
-    """F1 (Decision 3): where no `build_order` is declared anywhere, one on every assembly with more than one child
-    that is not a cable, its label added (`declared`: `run_checks`' `(node, (found, error), labels)` rows)."""
+    """F1 (Decision 3): a default `build_order` on every assembly with more than one child that is not a cable and
+    no `build_order` of its own, its label added (`declared`: `run_checks`' `(node, (found, error), labels)` rows).
+    Where none is declared anywhere that is every such assembly; where some are (the root's alone), the rest still
+    get theirs, so no sub-assembly's section is dropped from the pack."""
     from aicad.fab.declare import BuildOrder
 
-    if any(isinstance(d, BuildOrder) for _, (found, _), _ in declared for d in found):
-        return
     for node, (found, _), labels in declared:
+        if any(isinstance(d, BuildOrder) for d in found):
+            continue
         if node.part.kind == "assembly" and sum(not _is_cable(c.part) for c in node.children.values()) > 1:
             decl = BuildOrder(default=True, function="build_order")
             found.append(decl)

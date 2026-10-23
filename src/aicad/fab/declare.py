@@ -85,8 +85,8 @@ class BuildOrder(Declaration):
     """`build_order(self, ...)`'s declaration (F1 spec §5): the order the checking assembly's direct children go on,
     planned by greedy disassembly and verified (`kernel.build_order`). `order` the children an agent wants in that
     order (a partial build order); `at` the positions each step is verified in (`reach`'s `at=`; None: the union of
-    the assembly's own `reach` positions); `default` True for the one the pack runs where no build_order is declared
-    anywhere. Deferred: a plain build declares it and does not run it; `aicad export --format fab` and `aicad build
+    the assembly's own `reach` positions); `default` True for the one the pack runs on an assembly that declares no
+    build_order. Deferred: a plain build declares it and does not run it; `aicad export --format fab` and `aicad build
     --only build_order` do."""
 
     order: tuple = ()

@@ -279,14 +279,22 @@ def _buys(root, profile) -> list:
 
 
 def _fastener_rows(root, profile):
-    """`(rows, the part path each comes with, gaps, screws, clips)`: `fab_screws`' fasteners as BOM rows, with a zero
-    row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from."""
-    screws, gaps = screw_rows(root, profile)
+    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics)`: `fab_screws`' fasteners as BOM rows,
+    with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
+    `diagnostics` the screws' `fab-screw-length` findings (a screw no stock length fits is one, not a gap: the pack
+    lists it through the model's allows)."""
+    diags: list = []
+    screws, gaps = screw_rows(root, profile, diags)
     clips = clip_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
     for c in clips:
-        if c.length is None:
-            spec = specs.get(c.path_a, "its clip")
+        spec = specs.get(c.path_a, "its clip")
+        if c.length is not None:  # spec §5: a clip's screws are reached by hand, whatever their length
+            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
+                                                   f"reach and build_order do not see clip screws yet, so it is "
+                                                   f"reached by hand",
+                            f"check by hand that a {c.screw.name} driver reaches it with the parts around it fitted"))
+        else:
             gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
                                                    f"length to suit, {spec}'s base thickness at its hole is "
                                                    f"unpublished; reach and build_order do not see clip screws yet, "
@@ -306,7 +314,7 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
                         f.note))
         comes.append(f.comes_with)
-    return rows, comes, gaps, screws, clips
+    return rows, comes, gaps, screws, clips, diags
 
 
 @dataclass(frozen=True)
@@ -314,8 +322,9 @@ class Bom:
     """What `bom_build` read: `rows` (with ids), `gaps`, `row_of` (a part's path to its row, for every part with one:
     made, bought and stock; one map for every writer, so a file name, a hole table, a cut row and a build step all use
     the same id), `members` (a made row's id to the paths of the instances it covers, the first the one its file is
-    written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from) and `fastener_ids` (a fastener
-    designation to its F id)."""
+    written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from), `fastener_ids` (a fastener
+    designation to its F id) and `diagnostics` (the screws' `fab-screw-length` findings, which the pack passes through
+    the model's allows)."""
 
     rows: list
     gaps: list
@@ -324,6 +333,7 @@ class Bom:
     screws: list = field(default_factory=list)
     clips: list = field(default_factory=list)
     fastener_ids: dict = field(default_factory=dict)
+    diagnostics: list = field(default_factory=list)
 
 
 def bom_build(result, profile) -> Bom:
@@ -333,7 +343,7 @@ def bom_build(result, profile) -> Bom:
     leaves = list(_leaves(root))
     made, exts, member_paths = _made(root, leaves, profile)
     drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
-    fast, comes, fgaps, screws, clips = _fastener_rows(root, profile)
+    fast, comes, fgaps, screws, clips, diags = _fastener_rows(root, profile)
     buys = _buys(root, profile)
     rows = [*made, *drawn, *buys, *fast, *stock]
     first_fastener = len(made) + len(drawn) + len(buys)
@@ -375,7 +385,7 @@ def bom_build(result, profile) -> Bom:
     for path, key in at.items():
         row_of[path] = keyed[key]
     fastener_ids = {r.designation: r.id for r in final if r.kind == "fastener"}
-    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids)
+    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags)
 
 
 def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:

@@ -191,7 +191,7 @@ FreeCAD is not installed in CI. The read-back test is the check, and the probe's
   - the screws driven, by BOM id and count, with the tool `reach` chose (a 4mm hex key);
   - the parts already fitted;
   - the step's own notes from a `step_note(part, text)` declaration (press the heat-set inserts first; turn the motor on its square).
-- **The pack's `build-order.md`** numbers the steps across the tree, sub-assemblies first, and tags every step `verified`. A sub-assembly no `build_order` declares gets one by default from `export --format fab`, but only when the agent declares none anywhere. The record says so, and it costs the export the run.
+- **The pack's `build-order.md`** numbers the steps across the tree, sub-assemblies first, and tags every step `verified`. A sub-assembly no `build_order` declares gets one by default from `export --format fab`, whether or not the agent declares others (amended in the final review's fixes: with "only when none anywhere", a `build_order` on the root alone silently dropped every Stage's section). The record says so, and it costs the export the run.
 - **A failure:**
   - `no-build-order` names the parts no order frees and what blocks each (`x.left: its screws into x.bed are blocked by x.z.plate along -x`), with a proposal where `states.propose` finds one;
   - an `order=` the plan can't keep fails `build-order-broken`, naming the first step that breaks.

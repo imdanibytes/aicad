@@ -336,3 +336,118 @@ def test_a_clips_length_to_suit_and_a_graph_gap_of_one_size_stay_two_rows():
     out = [f for f in fasteners([gap], [suit], []) if f.size == "M3"]
     assert sorted((f.designation, f.qty) for f in out) == [("ISO 4762 M3, length to suit", 1),
                                                            ("ISO 4762 M3, no stock length (GAP)", 2)], out
+
+
+# --- the final review's fixes -------------------------------------------------------------------------------------
+
+def _after_a_buy(declare):
+    """`_joint` with a `buy` and a `step_note` yielded before `declare(self)`: records and a build_order refuse outside
+    `_CHECKING`, so `declarations()` must read them as a build does or lose every declaration after them."""
+    from aicad import build_order, buy, step_note
+
+    def all_of(a):
+        yield buy("Loctite 243", 10, unit="ml", why="the screws")
+        yield step_note(a.plate, "the screws: snug")
+        yield build_order(a)
+        yield declare(a)
+
+    block = Block
+
+    class J(Assembly):
+        def build(self):
+            self.block = block()
+            self.plate = Plate()
+
+        def checks(self):
+            yield from all_of(self)
+
+    return J
+
+
+def test_a_screw_fits_after_a_buy_is_still_seen():
+    from aicad.kernel.fab_screws import declarations
+
+    J = _after_a_buy(lambda a: screw_fits(M5, 20 * mm, through=a.plate.holes, into=a.block.taps))
+    result = build(J(), checks=False)
+    fits, _ = declarations(result.built)
+    assert len(fits) == 1, fits
+    [r], _ = screw_rows(result.built, result.profile)
+    assert (r.length, r.source) == (20.0, "screw_fits"), r
+
+
+def test_a_reach_empty_after_a_buy_is_still_seen():
+    from aicad.kernel.fab_screws import declarations
+
+    J = _after_a_buy(lambda a: reach(a.plate.holes, empty=[a.block.taps]))
+    result = build(J(), checks=False)
+    _, empties = declarations(result.built)
+    assert len(empties) == 1, empties
+    rows, _ = screw_rows(result.built, result.profile)
+    assert rows == [], rows
+
+
+def _one_clip():
+    from aicad.parts import Clip
+
+    class Sheet(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 2 * mm).at(0 * mm, 0 * mm, -2 * mm)
+
+    class OneClip(Assembly):
+        """An HT_MB4A screwed through a 2mm sheet with a nut beyond: its tip unblocked, its height known, no base."""
+
+        def build(self):
+            self.s = Sheet()
+            self.a = Clip("HT_MB4A", on=self.s, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+
+    return OneClip
+
+
+def test_a_clip_screw_with_a_length_is_not_said_to_be_length_to_suit():
+    from aicad.kernel.fab_screws import clip_screws
+
+    result = build(_one_clip()(), checks=False)
+    clips = clip_screws(result.built)
+    assert [c.length for c in clips] == [10.0], clips
+    [screw] = [f for f in fasteners([], clips, []) if f.head is not None]
+    assert screw.designation == "ISO 4762 M3x10", screw
+    assert "length to suit" not in screw.source and "full height" in screw.source, screw.source
+
+
+def test_the_packs_diagnostics_say_short_differs_and_nothing_fits():
+    """Decisions 4 and 5: with `diags`, a screw no stock length fits is a `fab-screw-length` warning (and no Gap), a
+    short one and a declared length that differs are infos; each names its fix."""
+    from aicad.kernel.fab_screws import screw_rows as rows_of
+
+    def diags_of(**kw):
+        block = type("B", (Block,), kw.pop("block", {}))
+        declare = kw.pop("declare", None)
+
+        class J(Assembly):
+            def build(self):
+                self.block = block()
+                self.plate = Plate()
+
+            def checks(self):
+                if declare is not None:
+                    yield declare(self)
+
+        result = build(J(), checks=False)
+        out: list = []
+        _, gaps = rows_of(result.built, result.profile, out)
+        return out, gaps
+
+    out, gaps = diags_of(block={"depth": 4.0})
+    assert not gaps and [(d.level, d.code, d.path) for d in out] == [("warning", "fab-screw-length", "j.block")], out
+    assert out[0].message.startswith("plate–block: no stock length fits M5") and "fix: " in out[0].message, out
+    out, _ = diags_of(block={"depth": 8.0})
+    assert [(d.level, d.code) for d in out] == [("info", "fab-screw-length")], out
+    assert "M5x12 is short" in out[0].message and "fix: " in out[0].message, out
+    out, _ = diags_of(declare=lambda a: screw_fits(M5, 20 * mm, through=a.plate.holes, into=a.block.taps))
+    assert [(d.level, d.code) for d in out] == [("info", "fab-screw-length")], out
+    assert "screw_fits declares M5x20, rule C derives M5x16" in out[0].message, out
+    out, _ = diags_of()  # 16 by rule C: nothing to say
+    assert out == [], out

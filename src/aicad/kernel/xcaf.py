@@ -177,6 +177,13 @@ def build_doc(root, names: dict[str, str], profile):
     return doc, (len(defs), count["assemblies"], count["instances"], shared)
 
 
+_FIX_WRITE = ("fix: export each part alone (aicad export FILE --part <path> --format step) to find the part whose "
+              "shape the kernel cannot write, and report it as an OCCT issue with this model "
+              "(docs/superpowers/occt-issues.md)")
+_FIX_READ = ("fix: open the file in another STEP reader to see whether it or the kernel's reader is wrong, and report "
+             "it as an OCCT issue with this file (docs/superpowers/occt-issues.md)")
+
+
 def _write_doc(doc, name: str) -> str:
     """The STEP text of `doc`, its header named `name` with the fixed time stamp, its NAUOs numbered again and its
     colour block canonical."""
@@ -185,14 +192,14 @@ def _write_doc(doc, name: str) -> str:
         writer.SetNameMode(True)
         writer.SetColorMode(True)
         if not writer.Transfer(doc, STEPControl_AsIs):
-            raise ExportFailed(f"{name}: the kernel could not transfer the assembly to STEP")
+            raise ExportFailed(f"{name}: the kernel could not transfer the assembly to STEP; {_FIX_WRITE}")
         header = APIHeaderSection_MakeHeader(writer.ChangeWriter().Model())
         header.SetName(TCollection_HAsciiString(name))
         header.SetTimeStamp(TCollection_HAsciiString(STEP_TIME_STAMP))
         file = _scratch(".step")
         try:
             if writer.Write(file) != IFSelect_RetDone:
-                raise ExportFailed(f"{name}: STEPCAFControl_Writer failed to write the assembly STEP")
+                raise ExportFailed(f"{name}: STEPCAFControl_Writer failed to write the assembly STEP; {_FIX_WRITE}")
             text = Path(file).read_bytes().decode("latin-1")
         finally:
             os.unlink(file)
@@ -208,7 +215,7 @@ def write_xcaf(root, names: dict[str, str], path, profile) -> XcafStats:
         doc, (products, assemblies, instances, shared) = build_doc(root, names, profile)
         text = _write_doc(doc, name)
     except OCCT_ERRORS as err:
-        raise ExportFailed(f"{name}: the kernel failed to write the assembly STEP ({err})") from None
+        raise ExportFailed(f"{name}: the kernel failed to write the assembly STEP ({err}); {_FIX_WRITE}") from None
     _write(Path(path), text.encode("latin-1"))
     return XcafStats(products, assemblies, instances, shared, time.perf_counter() - started)
 
@@ -251,13 +258,13 @@ def read_back(path) -> Tree:
             reader.SetNameMode(True)
             reader.SetColorMode(True)
             if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.Transfer(doc):
-                raise ExportFailed(f"{path}: STEPCAFControl_Reader could not read the assembly STEP")
+                raise ExportFailed(f"{path}: STEPCAFControl_Reader could not read the assembly STEP; {_FIX_READ}")
         shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
         colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
         free = Sequence_TDF_Label()
         shapes.GetFreeShapes(free)
         if free.Length() != 1:
-            raise ExportFailed(f"{path}: {free.Length()} root shapes read back, not one")
+            raise ExportFailed(f"{path}: {free.Length()} root shapes read back, not one; {_FIX_READ}")
 
         def walk(node: Tree, label) -> None:
             components = Sequence_TDF_Label()
@@ -279,7 +286,7 @@ def read_back(path) -> Tree:
         walk(tree, top)
         return tree
     except OCCT_ERRORS as err:
-        raise ExportFailed(f"{path}: the kernel failed to read the assembly STEP ({err})") from None
+        raise ExportFailed(f"{path}: the kernel failed to read the assembly STEP ({err}); {_FIX_READ}") from None
 
 
 def trsf_err(a: gp_Trsf | None, b: gp_Trsf | None) -> float:

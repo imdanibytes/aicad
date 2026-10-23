@@ -201,7 +201,7 @@ class Step:
 @dataclass(frozen=True)
 class Plan:
     """A build order: `node` the assembly's path, `steps` in the order they go on, `verified` (the whole order
-    verified by `states.verify`), `default` (the pack's, where no build_order is declared), `seconds` and `calls`
+    verified by `states.verify`), `default` (the pack's, on an assembly that declares no build_order), `seconds` and `calls`
     (the steps run) of the plan, `last` the children fitted last (cables, belts)."""
 
     node: str
@@ -609,12 +609,17 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     if found.broken is not None:
         i, part, previous, r = found.broken
         after = f" after {previous}" if previous is not None else " first"
-        # what blocks a part taken off must come off before it: it goes on after the part, so the part is listed
-        # before it
-        before = f"before {', '.join(r.blockers)}" if r.blockers else "earlier"
-        fix = (f"fix: list {part} {before} in order= (it goes on before what blocks it), or leave it out of order= "
-               f"(build_order(self, order=[...]))")
-        return plan, ("build-order-broken", f"{decl.label}: step {i + 1}, {part}{after}: {r.why}; {fix}")
+        if part in riders and part not in freed:  # held by joint() alone: it has no step of its own to list
+            fix = (f"fix: leave {part} out of order=: it goes on with {riders[part]} (joint() alone), in "
+                   f"{riders[part]}'s step")
+        else:
+            # what blocks a part taken off must come off before it: it goes on after the part, so the part is listed
+            # before it
+            before = f"before {', '.join(r.blockers)}" if r.blockers else "earlier"
+            fix = (f"fix: list {part} {before} in order= (it goes on before what blocks it), or leave it out of "
+                   f"order= (build_order(self, order=[...]))")
+        # numbered by order='s entries, not by build step: the parts order= leaves out take steps of their own
+        return plan, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
     if found.stuck is not None:
         return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
     parts = [cand[k] for k, _, _ in found.off]

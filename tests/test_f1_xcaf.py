@@ -7,6 +7,7 @@ import textwrap
 import pytest
 
 from aicad import Assembly, Box, Part, Pose, build, deg, mm
+from aicad.kernel import xcaf
 from aicad.kernel.export import ExportFailed
 from aicad.kernel.xcaf import COLOURS, read_back, write_xcaf
 
@@ -227,3 +228,26 @@ def test_two_cables_of_one_spec_on_different_routes_are_two_products(tmp_path):
     assert ("C01 CF9_4X05 cable", 2) not in stats.shared, stats
     vols = {n: round(volume_props(c.local_body.shape).Mass(), 1) for n, c in (("one", one), ("two", two))}
     assert vols["one"] != vols["two"], vols
+
+
+def test_every_export_failed_names_a_fix():
+    """Messages name a fix that works (Global Constraints): each of xcaf's `ExportFailed` says what to do."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(xcaf))
+    raised = [n for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)
+              and getattr(n.exc.func, "id", None) == "ExportFailed"]
+    assert len(raised) == 6, len(raised)
+    for n in raised:
+        text = ast.unparse(n.exc.args[0])
+        assert "_FIX_WRITE" in text or "_FIX_READ" in text, text
+    for fix in (xcaf._FIX_WRITE, xcaf._FIX_READ):
+        assert fix.startswith("fix: ") and "report it as an OCCT issue with this" in fix, fix
+
+
+def test_an_unreadable_step_says_how_to_report_it(tmp_path):
+    bad = tmp_path / "bad.step"
+    bad.write_text("not a step file")
+    with pytest.raises(ExportFailed, match=r"bad\.step: .*fix: .*report it as an OCCT issue with this file"):
+        xcaf.read_back(bad)

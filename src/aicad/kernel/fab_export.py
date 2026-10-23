@@ -24,7 +24,7 @@ import time
 from importlib import metadata
 from pathlib import Path
 
-from aicad.diagnostics import WARNING
+from aicad.diagnostics import INFO, WARNING
 from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import Gap, gaps_md
@@ -70,12 +70,18 @@ def _refuse(result, part, each) -> None:
         raise AicadError(NO_DEFERRED.format(skipped=", ".join(result.deferred)), code=BAD_ARGS_CODE)
 
 
-def _needs_order(root) -> bool:
-    """Whether an assembly below `root` has more than one child that is not a cable: a build order is owed."""
+def _owed(root) -> list:
+    """The paths of the assemblies below `root` with more than one child that is not a cable: a build order is owed
+    each (declared, or the default the pack's run adds: `kernel.measure._default_orders`)."""
     from aicad.kernel.measure import _is_cable
 
-    return any(n.part.kind == "assembly" and sum(not _is_cable(c.part) for c in n.children.values()) > 1
-               for n in _walk(root))
+    return [n.part.path for n in _walk(root)
+            if n.part.kind == "assembly" and sum(not _is_cable(c.part) for c in n.children.values()) > 1]
+
+
+def _needs_order(root) -> bool:
+    """Whether an assembly below `root` has more than one child that is not a cable: a build order is owed."""
+    return bool(_owed(root))
 
 
 def _plans(result) -> list:
@@ -89,6 +95,10 @@ def _plans(result) -> list:
             raise AicadError("the build ran no build_order: build with deferred=True so the pack can order the "
                              "assemblies (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
         return []
+    missing = sorted(set(_owed(result.built)) - {p.node for p in plans})
+    if missing:  # every owed assembly gets its default where it declares none: one missing is a run that skipped it
+        raise AicadError(f"the build ran no build_order on {', '.join(missing)}: build with deferred=True so the pack "
+                         f"can order every assembly (aicad export FILE --format fab does)", code=BAD_ARGS_CODE)
     bad = [p.node for p in plans if not p.verified]
     if bad:
         raise AicadError(f"no-build-order: the order of {', '.join(bad)} is not verified, and the pack prints no "
@@ -152,11 +162,13 @@ def build_order_md(plans, bom, root_path: str) -> str:
               f"are `bom.csv`'s. Each step goes on with the parts of the steps before it in its section fitted (and "
               f"no others); a step lists what is fitted only where that is not so.", ""]
     n = 0
+    every_default = all(p.default for p in plans)
     for plan in plans:
         short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
         lines += [f"## {short} ({len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''})", ""]
         if plan.default:
-            lines += ["Default order: no build_order is declared in this model.", ""]
+            lines += ["Default order: no build_order is declared in this model." if every_default else
+                      "Default order: no build_order is declared on this assembly.", ""]
         on: list = []  # the parts the section's steps so far fitted
         for s in plan.steps:
             n += 1
@@ -192,8 +204,9 @@ def build_order_md(plans, bom, root_path: str) -> str:
 
 def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`:
-    the pack's own warnings (`unlisted-hole`, `fab-rail-end`) go through the model's allows as a build's do; the build's allowed ones are
-    listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
+    the pack's own diagnostics (`fab-screw-length`, `unlisted-hole`, `fab-rail-end`) go through the model's allows as a
+    build's do, and each unallowed warning is a gap (an unallowed info is reported, not a gap); the build's allowed ones
+    are listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
     ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
     from aicad.diagnostics import PACK_CODES
     from aicad._build import _apply_allows
@@ -203,7 +216,7 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     applied = [d for d in applied if d.code != "unused-allow"]
     unallowed = [d for d in applied if d.suppressed_reason is None]
     gaps = [Gap(d.path, d.message, f"fix it as the message says, or allow('{d.code}', reason=...) if it is right")
-            for d in unallowed]
+            for d in unallowed if d.level != INFO]
     allowed = [d for d in result.diagnostics if d.suppressed_reason is not None]
     allowed += [d for d in applied if d.suppressed_reason is not None]
     unused = [d for d in unused if _unused_code(d) in PACK_CODES]
@@ -341,7 +354,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         _write(tmp / "build-order.md", build_order_md(plans, bom, root_path).encode())
 
-        allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*hole_diags, *cut_diags])
+        allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
+                                                                            *cut_diags])
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
@@ -377,5 +391,5 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     out = _tail(result, out)
     # a warning the pack raised and nothing allowed counts with the build's own
     out["warnings"] += sum(1 for d in unallowed if d.level == WARNING and d.suppressed_reason is None)
-    out["diagnostics"] = [d.to_dict() for d in unused]
+    out["diagnostics"] = [d.to_dict() for d in [*unused, *(d for d in unallowed if d.level == INFO)]]
     return out

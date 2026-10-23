@@ -155,7 +155,7 @@ def test_a_failing_build_order_blocks_with_its_own_message(tmp_path):
     [broken] = [c for c in result.checks if not c.passed]
     out = export(result, "fab", out_dir=tmp_path)
     assert out["error"]["code"] == "export-blocked", out
-    assert broken.message in out["error"]["message"] and "step 2, bracket after lid" in out["error"]["message"], out
+    assert broken.message in out["error"]["message"] and "order= entry 2, bracket after lid" in out["error"]["message"], out
     assert not (tmp_path / "fab").exists()
 
 
@@ -534,3 +534,88 @@ def test_the_readme_and_help_say_alike_rows_can_share_a_product_name(pack):
     assert "separate products of one name" in (out / "README.md").read_text()
     text = " ".join(fab_text().split())
     assert "separate products sharing one name" in text and "X's and Y's CF9_4X05" in text, text
+
+
+# --- the final review's fixes: fab-screw-length through the allows, every owed order, clip screws in GAPS ---------
+
+def _short_tap(*allows):
+    from tests.test_f1_screws import Block
+    from tests.test_f1_screws import Plate as Clamped
+
+    class Shallow(Block):
+        depth = 4.0  # no stock M5 fits past the 6mm plate into a 4mm blind tap
+
+        def build(self):
+            super().build()
+            self.allow("cnc-tap-depth", reason="short on purpose")
+
+    class Joint(Assembly):
+        def build(self):
+            self.block = Shallow()
+            self.plate = Clamped()
+            for code in allows:
+                self.allow(code, reason=f"because {code}")
+
+    return Joint()
+
+
+def _build_warnings(result) -> int:
+    return sum(1 for d in result.diagnostics if d.level == "warning" and d.suppressed_reason is None)
+
+
+def test_a_screw_no_stock_length_fits_is_an_unallowed_warning_and_a_gap(tmp_path):
+    result = build(_short_tap(), deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    found = [g for g in reply["gaps"] if "no stock length fits M5" in g["what"]]
+    assert len(found) == 1 and "allow('fab-screw-length'" in found[0]["fill"], reply["gaps"]
+    assert reply["warnings"] == _build_warnings(result) + 1, reply
+
+
+def test_an_allowed_fab_screw_length_is_listed_as_allowed_and_no_warning(tmp_path):
+    result = build(_short_tap("fab-screw-length"), deferred=True)
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    assert not [g for g in reply["gaps"] if "no stock length fits" in g["what"]], reply["gaps"]
+    gaps = (tmp_path / "fab" / "GAPS.md").read_text()
+    assert "| fab-screw-length | block | because fab-screw-length |" in gaps, gaps
+    assert not [d for d in reply["diagnostics"] if d["code"] == "unused-allow"], reply["diagnostics"]
+    assert reply["warnings"] == _build_warnings(result), reply
+
+
+def test_a_short_screw_is_an_info_the_pack_reports_and_not_a_gap(tmp_path):
+    from tests.test_f1_screws import Block
+    from tests.test_f1_screws import Plate as Clamped
+
+    class Eight(Block):
+        depth = 8.0
+
+        def build(self):
+            super().build()
+            self.allow("cnc-tap-depth", reason="short on purpose")
+
+    class Joint(Assembly):
+        def build(self):
+            self.block = Eight()
+            self.plate = Clamped()
+
+    result = build(Joint(), deferred=True)
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    infos = [d for d in reply["diagnostics"] if d["code"] == "fab-screw-length"]
+    assert len(infos) == 1 and infos[0]["level"] == "info" and "is short" in infos[0]["message"], reply["diagnostics"]
+    assert not [g for g in reply["gaps"] if "short" in g["what"]], reply["gaps"]
+
+
+
+def test_a_clip_screw_with_a_stock_length_is_still_a_gaps_line_for_reach(tmp_path):
+    """Spec §5: reach and build_order do not see a clip's screws, whatever their length: GAPS says so per clip."""
+    from tests.test_f1_screws import _one_clip
+
+    result = build(_one_clip()(), deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    found = [g for g in reply["gaps"] if "reach and build_order do not see clip screws yet" in g["what"]]
+    assert len(found) == 1 and found[0]["where"] == "a" and "length to suit" not in found[0]["what"], reply["gaps"]

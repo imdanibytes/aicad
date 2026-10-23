@@ -216,15 +216,19 @@ def _derive(root, s, profile) -> _Derived:
 
 def declarations(root) -> tuple[list, list]:
     """`(screw_fits, empties)`: every node's `ScrewFits` and its `Reach` declarations with `empty=` (no check runs:
-    `kernel.measure._declare`), each with its node."""
-    from aicad.checks import Reach, ScrewFits
+    `kernel.measure._declare`, under `_CHECKING` as a build declares them), each with its node."""
+    from aicad.checks import _CHECKING, Reach, ScrewFits
     from aicad.kernel.measure import _declare
 
     fits, empties = [], []
     for node in _walk(root):
         if not node.children:
             continue
-        found, _ = _declare(node, _quiet)
+        token = _CHECKING.set(node.part)  # as the checks run: buy, step_note and build_order refuse outside it
+        try:
+            found, _ = _declare(node, _quiet)
+        finally:
+            _CHECKING.reset(token)
         fits.extend((node, d) for d in found if isinstance(d, ScrewFits))
         empties.extend(d for d in found if isinstance(d, Reach) and d.empty)
     return fits, empties
@@ -254,9 +258,23 @@ def _short(root, path: str) -> str:
     return path[len(r) + 1:] if path.startswith(r + ".") else path
 
 
-def screw_rows(root, profile) -> tuple[list[ScrewRow], list[Gap]]:
+def _length_diag(level: str, s, where: str, message: str, source=None):
+    """A `fab-screw-length` diagnostic at the part screw `s` is driven into (an allow there or on an assembly above it
+    covers it), once per joint, size and message."""
+    from aicad.diagnostics import Diagnostic
+
+    owner = s.into.owner
+    return Diagnostic(level, "fab-screw-length", owner.path, f"{where}: {message}",
+                      source=source or getattr(owner, "_source", None))
+
+
+def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow], list[Gap]]:
     """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint and size in
-    graph order, and a `Gap` for each joint whose screws no stock length fits."""
+    graph order, and a `Gap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
+    4 and 5) each finding is a `fab-screw-length` diagnostic appended there instead: a warning where no stock length
+    fits (no `Gap`: the pack lists it in GAPS through the model's allows), an info where the derived length is short
+    or a declared one differs from it."""
+    from aicad.diagnostics import INFO, WARNING
     from aicad.kernel.connections import Graph
     from aicad.kernel.states import _empty
     from aicad.kernel.units import view
@@ -264,23 +282,41 @@ def screw_rows(root, profile) -> tuple[list[ScrewRow], list[Gap]]:
     fits, empties = declarations(root)
     rows: dict = {}
     gaps: dict = {}
+    said: dict = {}  # the pack's diagnostics, once per (code's level, part, message)
+
+    def say(level, s, where, message, source=None):
+        d = _length_diag(level, s, where, message, source)
+        said.setdefault((d.level, d.path, d.message), d)
+
     for s in Graph(view(root)).all_screws:
         if any(_empty(s, d) for d in empties):
             continue
         got = _derive(root, s, profile)
         d = declared_for(fits, s)
         length, source, note = got.length, "derived", got.note
+        a, b = s.through.owner.path, s.into.owner.path
+        bolt = _screw_of(s)
+        where = f"{_short(root, a)}–{_short(root, b)}"
         if d is not None:
             declared = d.length.value
             if got.length is not None and abs(declared - got.length) > 1e-9:
                 note = f"declared {declared:g}, derived {got.length:g}"
+                say(INFO, s, where, f"screw_fits declares {bolt.name}x{declared:g}, rule C derives "
+                                    f"{bolt.name}x{got.length:g} (grip {_mm(got.grip)}mm); fix: screw_fits"
+                                    f"({bolt.name}, {got.length:g}*mm, ...) for the derived length, or "
+                                    f"allow('fab-screw-length', reason=...) if {declared:g} is meant", d.source)
             elif got.length is None:
                 note = f"declared {declared:g}, derived none"
+                say(INFO, s, where, f"screw_fits declares {bolt.name}x{declared:g}, and rule C finds no stock length "
+                                    f"({got.gap}); fix: check the declared length by hand, or "
+                                    f"allow('fab-screw-length', reason=...) if {declared:g} is meant", d.source)
             else:
                 note = ""
             length, source = declared, "screw_fits"
-        a, b = s.through.owner.path, s.into.owner.path
-        bolt = _screw_of(s)
+        elif got.length is not None and got.note.startswith("short"):
+            say(INFO, s, where, f"{bolt.name}x{got.length:g} is {got.note}; fix: a deeper tap or hole for a full "
+                                f"engagement, screw_fits({bolt.name}, <length>, through=..., into=...) for a length "
+                                f"you choose, or allow('fab-screw-length', reason=...) if it holds")
         key = (a, b, bolt.name, length, bolt.head)
         row = rows.get(key)
         keys = hole_keys(root, s)
@@ -291,10 +327,15 @@ def screw_rows(root, profile) -> tuple[list[ScrewRow], list[Gap]]:
             rows[key] = ScrewRow(row.screw, row.length, row.head, a, b, row.count + 1, row.grip, row.engaged,
                                  row.source, row.note, row.goes_into, holes=(*row.holes, *keys))
         if length is None:
-            where = f"{_short(root, a)}–{_short(root, b)}"
-            gaps.setdefault((where, got.gap), Gap(
-                where, got.gap, f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, "
-                                f"through=..., into=...) for a length you choose"))
+            fill = (f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, through=..., "
+                    f"into=...) for a length you choose")
+            if diags is None:
+                gaps.setdefault((where, got.gap), Gap(where, got.gap, fill))
+            else:
+                say(WARNING, s, where, f"{got.gap}; fix: {fill}, or allow('fab-screw-length', reason=...) if it is "
+                                       f"right")
+    if diags is not None:
+        diags.extend(said.values())
     return list(rows.values()), list(gaps.values())
 
 
@@ -440,6 +481,8 @@ def _source_of(rows, kind: str) -> str:
             return _mm(lo) if hi - lo < 1e-6 else f"{_mm(lo)} to {_mm(hi)}"
         parts.append(f"derived: grip {span([r.grip for r in derived])} + engagement "
                      f"{span([r.engaged for r in derived])} ({RULE_C})")
-    if clipped:
+    if any(r.length is None for r in clipped):
         parts.append("the clip's mount (length to suit: its base is unpublished)")
+    if any(r.length is not None for r in clipped):  # the base unpublished, taken at the clip's height: a stock length
+        parts.append("the clip's mount (its base taken at the clip's full height: the shortest stock length past it)")
     return "; ".join(parts) or "derived"

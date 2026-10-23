@@ -100,7 +100,7 @@ The probe's pack is good. It is a person's pack, though, and aicad checked none 
 ### 1.1 Grouping
 
 - **Made parts:** one row per distinct body. Alike pattern instances already count as one (`_same_body`). F1 extends that rule to alike parts across the tree (`cap_a` and `cap_b`, `brackets_l` and `brackets_r`): congruent bodies, same process, same material. A part keeps its own row where the agent says so (`Part(own_row=True)`, for a part with an unmodelled difference: a hand-fitted shim).
-- **Bought parts:** one row per spec name, plus the length for a cut-to-length item (§4). Sub-parts a spec brings with it, such as the nut that comes on the ball screw, are rows of their own only when the maker sells them apart (`_BoughtIn.supplied_with`, a new field). The nut comes with the screw; the BK10's lock nut and its bearings come with the BK10.
+- **Bought parts:** one row per spec name, plus the length for a cut-to-length item (§4). Sub-parts a spec brings with it, such as the nut that comes on the ball screw, are listed as "comes with" rows under their part, never as items to buy apart. A part class says which part it comes with (`BallNut.supplied_with = "BallScrew"`), and a spec lists the screws it brings (`_BoughtIn.supplied()`: the coupler's two clamp screws, a foot's stud). The nut comes with the screw; the BK10's lock nut and its bearings come with the BK10.
 - **Fasteners:** one row per (standard, size, length, head). Nuts, washers, T-nuts and heat-set inserts get their own rows from the holes that take them (`nut_trap`, a clearance with a nut beyond, `insert`). A model with none prints a zero row ("washers: 0, none in the model"), so an empty section is never silent.
 
 ### 1.2 Things bought that the model doesn't draw
@@ -151,8 +151,7 @@ FreeCAD is not installed in CI. The read-back test is the check, and the probe's
 | `hole` | `A1`, `A2`, …, by feature (`A` the first `Holes`), then by position |
 | `feature` | its feature's name (`mount_taps`), and its pattern index |
 | `face` | the face it is drilled from, by its outward normal in the shop frame (`+Z`, `-X`), and the setup that reaches it (`cnc-setups`) |
-| `x`, `y` | its centre on that face, in the shop frame, from the origin (§2.1) |
-| `z` | the face's own level, so a hole on a step or a pocket floor reads true |
+| `x`, `y`, `z` | the hole's mouth in the shop frame, from the origin (§2.1), whatever face it is on; `face` says which way it points (amended while planning: "x, y on that face" was ambiguous for side faces) |
 | `kind` | `clearance` (with its fit: close, normal, loose), `tapped`, `counterbore`, `countersink`, `bore` (with its ISO 286 class), `insert`, `pilot`, `plain` |
 | `size` | the drill Ø; for a tapped hole its thread (`M5x0.8`) and tap drill (Ø4.2) |
 | `depth` | `thru`, or the drill depth; for a tapped hole the thread depth and the drill depth apart |
@@ -199,7 +198,7 @@ FreeCAD is not installed in CI. The read-back test is the check, and the probe's
 - **What it does not check** (the record's `LIMITS`, as states' own): straight moves only, rigid parts, what remains not checked as held up (a part standing on one taken off). Threading a ball screw through its nut and supports is a straight move along its own axis, which the sweep already tests.
 - **Cost:** a verify per candidate, re-tested only when its blocker comes off. On the router that is 46 to 63 steps per assembly (root 29 children, Y 16, X 21, Z 19) and about 263s in all (the feasibility study). It is keyed on its subtree like `reach`, so an unchanged rebuild replays it.
 
-**`reach`'s clip screws** (W2's carry-over): with §2's `MountCut` hole, a clip's screws are graph screws like any, so `reach` and `build_order` see them.
+**`reach`'s clip screws** (W2's carry-over) stay out of the connection graph, which `holds` and `tip_ok` read: changing the graph would change the router's checks, and R3 is working there. The clip's mount records its hole (§1.3), so the BOM counts the clip's screws and the hole tables list them. `reach` and `build_order` don't see them yet, and the pack's `GAPS` says so (amended while planning, the plan's Decision 6).
 
 ## 6. The command
 
@@ -284,7 +283,7 @@ The plotter (`examples/plotter`) writes its pack too, as the second machine. It 
 ## 10. Success criteria
 
 1. **Units:**
-   - a screw's derived length is the shortest stock length past its grip that engages `min_engagement` and stops short of a blind floor, on fixtures: through, blind, counterbored, countersunk, into an insert, with a nut beyond;
+   - a screw's derived length follows §1.3's rule (2·d into tapped aluminium, capped by a blind floor or a through tap's far face, else the longest that engages `min_engagement`), on fixtures: through, blind, counterbored, countersunk, into an insert, with a nut beyond;
    - grouping counts alike parts across patterns and classes;
    - the shop frame puts the blank's long side on X and its thickness on Z;
    - the XCAF file reads back with its tree, names and placements;

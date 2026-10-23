@@ -11,6 +11,21 @@ It rests on:
   - The roadmap's capability map: "Electrical envelopes: controller boards (hole pattern), PSU, fans, glands, IEC inlet, microswitches".
   - The router's own docstring: "the spindle's 10.4A on unrated ferrules (not checked)".
 
+## Changes from the plan
+
+The plan (`docs/superpowers/plans/2026-10-23-aicad-w3-electrics.md`, "Decisions made while planning") measured the code and changed the sketch below in these places; the plan's text wins where the two differ:
+- **The budget** is +8s on the Mac or +10% of master back to back on the same machine: the cloud box builds the router in about 200s, where +8s is inside run-to-run noise (plan Decision 30).
+- **Conductors under 0.75mm²** take VDE 0298-4 group 2 (it matches CF5 exactly) rather than "not rated"; IEC 60204-1's B2 is quoted as a second figure (conduit, not a chain). Grouping is 0.8 for two loaded cables in a chain, applied and labelled unsourced for three or more (Decisions 6, 7).
+- **`Power`** lives in `aicad.core.power`; `Power.into(share=)` carries the driver's 0.67; `Power.signal` gains `form`, `supply`, `residual` and `shared` (Decisions 2 to 4).
+- **`LimitSwitch` is an assembly** of a case and an actuator (a part is one connected solid, and `turns` pairs parts); `turns` learns a pressed pair through `RigidSweep.pressed`, passing only where a sibling `trips` names the switch (Decisions 19, 23).
+- **Circuits are pure** (`aicad.parts.circuits`). A socket port takes several cables and is never a junction; `Cable(terminals=)` names what each end is crimped with at a socket. One circuit per cable: the per-core split is a carry-over (Decisions 8 to 11).
+- **A device's own terminal block** takes the maker's port rating when the block itself is unrated (Mean Well's barrier strip, the DM556's blocks) (Decision 14).
+- **Signal circuits** carry 5mA (5V over grbl's least pull-up, 1kΩ), are checked for fit, and are not counted by `rated` (Decision 13).
+- **Volt drop** is an info line with no threshold: the 3% figure is not in the research (Decision 16).
+- **`trips` speed and acceleration** are given where no `drives` on the slide sits in the same `checks()` (the router's stages hold theirs) (Decision 23).
+- **The router** states `margin=0.1` (Jameco's lower bound) for the spindle governor's 5.0A of 6A (83%), with its reason; its three junctions move from JST_XH to JST_VH, since XH doesn't take a 0.5mm² core (Decision 29, Task 6). LRS-50-24 and LRS-50-12 rows join for the board and the plotter.
+- **The spindle's speed signal:** if the DLC32's spindle output is PWM only against the governor's 0-10V input, the router models the converter it needs as a part of its own (labelled) and the record reports the mismatch; the user leaves such choices to the example (Decision 10 below).
+
 ## Why
 
 **The router moves, checks and has a fab pack, and it could not be switched on.** Its electrical side stops at its cables:
@@ -48,7 +63,7 @@ A new pure data module, `parts/elec_data.py`, holds five kinds, each a `_BoughtI
 | `power_supply` (psu, power supply, smps) | `SupplySpec` | output volts, amps and watts; the derating by ambient (°C, fraction) pairs; efficiency; the input window; outline and mounting holes (thread, positions, face); the output and input terminal blocks as `Socket`s | Mean Well LRS-350-24, LRS-350-48, LRS-600-24, LRS-600-48, RSP-500-48 (constant-current overload: Mean Well's choice for motor loads), SE-600-48. Each with its overload mode and peak (the LRS-350's 150% for 1s), inrush and input current. The derating curves are graphics: read off the plotted curve to the grid, labelled "read by eye" as R1's pull-out curves are |
 | `stepper_driver` (driver, stepper driver) | `DriverSpec` | input window (V), the phase current range (A, peak and RMS), its supply draw rule (§3.3), outline and holes, its power and motor terminals as `Socket`s, its control input (step, dir, enable) | Leadshine DM556 (its input window conflicts, 20-45V in its table and 20-50V in its text: the table's, the lower, is kept), DM542; StepperOnline DM556T. Supply draw: Gecko's ≤ 0.67 of phase current, Leadshine's 50 to 70% (§3.3) |
 | `speed_controller` (spindle controller, pwm controller, governor) | `ControllerSpec` | input window, its rated output current, the input it takes (PWM, 0-10V, knob), outline and holes, its sockets | the 500W kit's governor (0-100V DC, 6A, a 0-10V input; a reseller's), and the generic 10-50V PWM board (40A rated by one seller, 60A by another: the lower kept; a knob only, no external input). Both unbranded, labelled |
-| `socket` (terminal block, screw terminal, header) | `Socket` | the device's side of a connection: its `rating` (A per contact, at a stated volts), the conductors it takes (`wire`: mm² range, and the `Terminal`s that mate with it: ferrules up to a size, a housing's own header), pitch and pole count | a 5.08mm PCB screw terminal, a 3.5mm one, Mean Well's barrier strip, Phoenix PT 2.5 and UT 4, Wago 221, the JST XH, PH and VH headers, Micro-Fit and Mini-Fit Jr. headers |
+| `socket` (terminal block, screw terminal, header) | `Socket` | the device's side of a connection: its `rating` (A per contact, at a stated volts), the conductors it takes (`wire`: mm² range, and the `Terminal`s that mate with it: ferrules up to a size, a housing's own header), pitch and pole count | a 5.08mm PCB screw terminal, a 3.5mm one, Mean Well's barrier strip, Phoenix PT 2,5 and UT 2,5, Wago 221, the JST XH, PH and VH headers, Micro-Fit and Mini-Fit Jr. headers |
 
 The existing rows gain what the research publishes:
 - **`CableSpec.amps`:** each core's current rating at 30°C from the maker's own table (igus prints one per datasheet: 10A at 0.5mm² to 21A at 1.5mm², and the families differ: CF5 12A and CF130.UL 14A at 0.75mm²), derated by ambient (IEC 60204-1's factors) and by loaded cores (VDE 0298-4 Table 26). A row whose maker gives none takes IEC 60204-1's column for its section, labelled; below 0.75mm² (no IEC figure) it is "not rated" (§4).

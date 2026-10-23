@@ -184,8 +184,8 @@ def build_order_md(plans, bom, root_path: str) -> str:
 
 
 def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
-    """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`: the pack's own warnings
-    (`unlisted-hole`, `fab-rail-end`) go through the model's allows as a build's do; the build's allowed ones are
+    """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`:
+    the pack's own warnings (`unlisted-hole`, `fab-rail-end`) go through the model's allows as a build's do; the build's allowed ones are
     listed as they are. The deferred build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
     ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
     from aicad.diagnostics import PACK_CODES

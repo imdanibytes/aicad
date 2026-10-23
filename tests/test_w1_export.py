@@ -17,7 +17,7 @@ RIG = '''from dataclasses import replace
 
 from aicad import Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok, frame_data as fd
 
 LEAD = Nema(17, lead="LEAD_17HS19").record().lead_frame.at  # the lead port in the motor's own frame
 
@@ -41,11 +41,11 @@ class Carriage(Part):
     def build(self):
         self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
         # W1 fix batch 3 (seated): an arm back from the plate and a hanger down beside the junction, 5mm off it (in
-        # the JST_XH's 10mm), clear of the cables through it along x
+        # the JST_VH's 10mm), clear of the cables through it along x
         self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
         self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
         self.j_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
 
 
 class SideBase(Base):
@@ -100,13 +100,13 @@ class Given(Rig):
 
 
 class HousedBase(Base):
-    """The base's terminal a 3-pin JST XH (the catalogue's JST_XH gives no pin count: its sizes run 2 to 16)."""
+    """The base's terminal a 3-pin JST VH (the catalogue's JST_VH gives no pin count: its sizes run 2 to 16)."""
 
     def build(self):
         self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
         self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
-        self.port("t", self.t_frame, hardware=replace(JST_XH, pins=3))
+        self.port("t", self.t_frame, hardware=replace(JST_VH, pins=3))
 
 
 class Housed(Rig):
@@ -190,7 +190,10 @@ def test_a_row_per_cable_with_its_terms(written):
     result, _, folder = written
     lines = (folder / "rig.cuts.tsv").read_text().splitlines()
     # W1 fix batch 4 (final review m8): no milestone's name in what a builder reads
-    assert lines[0].startswith("# rig: cut list: lengths from cables_ok's records") and lines[1] == "# warnings: none"
+    # W3: the current rule reads the conductor too: the 17HS19's stock lead (an assumed AWG 24: 1.74A at 40°C) under
+    # its 2A winding warns (W3 Task 2's carry-over (a))
+    assert lines[0].startswith("# rig: cut list: lengths from cables_ok's records") and \
+        lines[1] == "# warnings: cable-current at rig: cables_ok(lead): current", lines[1]
     assert "W1" not in (folder / "rig.cuts.tsv").read_text() + (folder / "rig.harness.yml").read_text()
     head = lines[2].split("\t")
     rows = {r.split("\t")[0]: dict(zip(head, r.split("\t"))) for r in lines[3:5]}
@@ -198,7 +201,7 @@ def test_a_row_per_cable_with_its_terms(written):
     assert rows["rig.z"]["cut mm"] == f"{records['rig.z']['cut'].value:g}"  # each by its full path, as export's
     z = rows["rig.z"]
     assert (z["spec"], z["cores"], z["mm2"], z["od mm"]) == ("CF10_4X05C", "4", "0.5", "7 (sourced)")
-    assert z["end a"] == "JST_XH" and z["end a mm"] == "10 (typical)" and z["end b mm"] == "11 (sourced)"
+    assert z["end a"] == "JST_VH" and z["end a mm"] == "10 (typical)" and z["end b mm"] == "11 (sourced)"
     assert z["slack"] == "0.05 (typical)" and z["band mm"] == "51" and z["g/m"] == "68"
     assert z["clamp marks from end a"].startswith("chain.moving 167.5mm; chain.fixed ")
     lead = rows["rig.lead"]  # the 17HS19's own 1000mm lead: not cut
@@ -216,7 +219,7 @@ def test_the_to_buy_and_chains_blocks(written):
     assert buy[0] == "item\tquantity\tunit"
     z = records["rig.z"]  # W1 fixes (task 7 minor 3): its cut and its A-620 band, which a cut may come out long by
     assert f"CF10_4X05C\t{round((z['cut'].value + z['band'].value) / 1000, 2):g}\tm" in buy
-    assert "JST_XH\t2\tterminals" in buy and "FERRULE_05\t4\tferrules" in buy  # W1 fixes: one on each of 4 cores
+    assert "JST_VH\t2\tterminals" in buy and "FERRULE_05\t4\tferrules" in buy  # W1 fixes: one on each of 4 cores
     assert not any(b.startswith("LEAD_17HS19") for b in buy)
     assert "# not bought by the metre: rig.lead (LEAD_17HS19, 1000mm stock lead)" in text
     chains = text.split("# chains\n")[1].splitlines()
@@ -233,9 +236,9 @@ def test_the_harness_is_wirevizs_keys_straight_through(written):
     assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
     assert all(set(c) <= WIREVIZ_KEYS["cable"] for c in harness["cables"].values())
     assert harness["connectors"]["rig.carriage.j"] == {
-        "pincount": 4, "type": "JST_XH", "pinlabels": ["A+", "A-", "B+", "B-"],
-        "notes": "4 pins, one per core used: aicad's catalogue gives JST_XH no pin count (a 3-pin one: hardware="
-                 "replace(JST_XH, pins=3))"}
+        "pincount": 4, "type": "JST_VH", "pinlabels": ["A+", "A-", "B+", "B-"],
+        "notes": "4 pins, one per core used: aicad's catalogue gives JST_VH no pin count (a 3-pin one: hardware="
+                 "replace(JST_VH, pins=3))"}
     lead, z = harness["cables"]["rig.lead"], harness["cables"]["rig.z"]
     assert lead["colors"] == ["BK", "GN", "RD", "BU"] and "gauge" not in lead and lead["length"] == 1.0
     assert z == {"wirecount": 4, "length": _records(result)["rig.z"]["cut"].value / 1000, "type": "CF10_4X05C",
@@ -253,7 +256,7 @@ def test_the_harness_reads_a_housings_pins_and_cuts_back_a_core_it_has_none_for(
     out = export(build_file("parts/rig.py:Housed", root=project), "cables", out_dir=tmp_path)
     assert "error" not in out, out
     harness = json.loads((tmp_path / "cables" / "housed.harness.yml").read_text())
-    assert harness["connectors"]["housed.base.t"] == {"pincount": 3, "type": "JST_XH"}
+    assert harness["connectors"]["housed.base.t"] == {"pincount": 3, "type": "JST_VH"}
     assert harness["connections"][1] == [{"housed.carriage.j": [1, 2, 3]}, {"housed.z": [1, 2, 3]},
                                          {"housed.base.t": [1, 2, 3]}]
     assert harness["cables"]["housed.z"]["notes"] == "core 4 cut back at both ends: housed.base.t takes 3 pins"
@@ -376,7 +379,8 @@ def test_the_header_names_each_warnings_line(project, tmp_path):
     out = export(build_file("parts/rig.py:Unclamped", root=project), "cables", out_dir=tmp_path)
     assert "error" not in out, out
     header = (tmp_path / "cables" / "unclamped.cuts.tsv").read_text().splitlines()[1]
-    assert header == "# warnings: cable-clamp at unclamped: cables_ok(z): strain", header
+    assert header == ("# warnings: cable-current at unclamped: cables_ok(lead): current; cable-clamp at unclamped: "
+                      "cables_ok(z): strain"), header  # W3: the lead's conductor under its 2A (see above)
 
 
 def test_a_cable_two_cables_ok_check_is_written_once(project, tmp_path):

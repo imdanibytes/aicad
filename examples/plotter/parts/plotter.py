@@ -249,6 +249,9 @@ class Plotter(Assembly):
                                        "(L/d under 2): no beam to read in them, and the frame round them holds")
         self.allow("capacity-unknown", reason="the bed axis' front rod pressed in its left end block (the guide-rods "
                                               "rule) carries under 2N of the bed's weight; aicad has no press-fit data")
+        self.allow("cable-current", reason="the 17HS19's stock leads at its 2A winding: their gauge is unpublished, "
+                                           "and their 1.74A at 40°C rests on an assumed AWG 24 (VDE 0298-4 group 2); "
+                                           "the board's driver current is not modelled yet")
 
     def checks(self):
         x, y = self.x, self.y

@@ -312,7 +312,11 @@ def test_zs_lead_reaches_its_junction(router):
     reaches = _cable(router, "z_lead", "reaches")
     assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in reaches.message, \
         reaches.message
-    assert "2.8A (x.z.motor's winding): JST_XH rated 3A" in _cable(router, "z_cable", "current").message
+    # W3: the current rule reads every link, and XH does not hold a 0.5mm² core: the junction is a JST_VH (7A), and
+    # the conductor comes first, rated at 40°C with the chain's grouping (Z's and the spindle's cables loaded in it)
+    current = _cable(router, "z_cable", "current").message
+    assert current.startswith("2.8A (x.z.motor's winding): CF10_4X05C rated 6.96A at 40°C (igus CF10") and \
+        "JST_VH rated 7A (JST eVH" in current, current
 
 
 def test_the_sweep_re_solves_its_cables(router):
@@ -499,14 +503,16 @@ def test_the_still_cables_pass_through_nothing(router):
 def test_x_and_y_motors_leads_reach_their_junctions(router):
     """W1 Step 7: X's motor turned a quarter round on its shaft (its lead toward the front, to a junction on the right
     upright's front face), Y's half round (toward -x, to one on the base behind its motor plate): each stock lead
-    reaches, a CF9_4X05 extension on to the board; the motor's 2.8A through each junction's JST_XH. The spindle's
+    reaches, a CF9_4X05 extension on to the board; the motor's 2.8A through each junction's JST_VH (W3: XH does not
+    hold a 0.5mm² core) and the CF9_4X05's own 8.7A at 40°C. The spindle's
     cable carries its stated 10.4A (500W in at 48V), its ferrules unrated (the W1 Task 9 review's minor 4)."""
     for lead, cable in (("x_lead", "x_cable"), ("y_lead", "y_cable")):
         reaches = _cable(router, lead, "reaches")
         assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in \
             reaches.message, reaches.message
         current = _cable(router, cable, "current").message
-        assert "2.8A" in current and "JST_XH rated 3A" in current, current
+        assert current.startswith("2.8A (") and "CF9_4X05 rated 8.7A at 40°C (igus CF9" in current and \
+            "JST_VH rated 7A" in current, current  # W3: every link, the junction on JST_VH
         assert "R30.25 (k_fixed)" in _cable(router, cable, "turn").message  # W2 spec §6: k·d + d/2
     assert _cable(router, "sp_cable", "current").message.startswith("10.4A (sp_cable's current=)")
 

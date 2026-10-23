@@ -77,7 +77,9 @@ is not (its version is fixed, as for the build cache).
   `N`, or is joined to one at a junction, names it (`Cable.cache_mates`): the outer cable shapes its body, so every
   check over `N`'s tree is measured every build (`no_interference`, `turns`, `reach`, `holds`, the clip and cable
   rules: any of them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree
-  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`),
+  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`;
+  W3: its `current` and `resistance` rules also the cables on its circuit and across a pass-through, a driver's
+  motor cable for its feed, `circuit_cables`, and its `ambient`),
   a clip's and a chain's rules the cables through them;
 - a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).

@@ -213,6 +213,10 @@ STOPPING = frozenset({
     "bad-point",
     # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
     "no-straight-escape",
+    # W3: a cables_ok current rule's failure: a terminal that does not hold its core, a socket that does not take the
+    # terminal or the section, more conductors than a socket's poles take (Decision 15: a crimp that does not hold is
+    # not a judgement call, so it is not allowable)
+    "cable-fit",
     # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",

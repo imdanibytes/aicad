@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, EndMill, collet, drag_chain, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
@@ -138,7 +138,7 @@ class ChainRiser(Part):
     chain's mount, which turns proves clear of the chain's whole sweep once): a 6mm shelf under the bracket's 66mm,
     from the plate's back face to the chain's far side, on a 6mm leg down the plate's back face with two M4 into it
     (their heads on the leg's face toward the beam: the key comes in between the chain's runs), and a pad 60mm
-    behind the bracket with the junction for Z's motor cable on it (`z_join`, a JST_XH pair, n along the run: the
+    behind the bracket with the junction for Z's motor cable on it (`z_join`, a JST_VH pair, n along the run: the
     stock lead ends there, the chain cable goes on straight into the bracket on its slot). The igus bracket on the
     shelf is bought, not modelled. In the chain's frame at its moving port: u along the runs, v across (+v toward
     the beam's back), w up off the beam. `plate_v` is the plate's back face across, `screw_w` the screws' height
@@ -163,7 +163,7 @@ class ChainRiser(Part):
         self.screws = Holes(hole.clearance(M4), at=[xyz(x=x, z=self.screw_w) for x in RISER_TAPS_X]
                             ).through(self.back)
         self.z_join_frame = Datum.frame(at=(-60 * mm, SLOT_Z, 0 * mm), normal="+x")
-        self.port("z_join", self.z_join_frame, hardware=JST_XH)
+        self.port("z_join", self.z_join_frame, hardware=JST_VH)
 
 
 class CableMast(Part):

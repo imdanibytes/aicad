@@ -177,9 +177,9 @@ _CUTTING = (
 
 
 # W1: `aicad help cables`, its worked axis built by tests/test_w1_discovery.py
-CABLE_EXAMPLE = '''from aicad import Assembly, Box, Datum, Length, Part, mm
+CABLE_EXAMPLE = '''from aicad import A, Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain, Nema, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, Cable, DragChain, Nema, cables_ok
 
 H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + its link's height / 2
 
@@ -199,8 +199,9 @@ class Base(Part):
 
 
 class Carriage(Part):
-    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it, on a
-    hanger down from an arm off the plate: 5mm off the hanger (within JST_XH's 10mm), beside the cables' run."""
+    """The moving plate; a junction (a JST VH pair: it holds the chain cable's 0.5mm² cores, an XH does not) 150mm
+    behind the chain's moving bracket, in line with it, on a hanger down from an arm off the plate: 5mm off the hanger
+    (within JST_VH's 10mm), beside the cables' run."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -210,7 +211,7 @@ class Carriage(Part):
         self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
         self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
         self.join_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
-        self.port("join", self.join_frame, hardware=JST_XH)
+        self.port("join", self.join_frame, hardware=JST_VH)
 
 
 class Axis(Assembly):
@@ -225,7 +226,8 @@ class Axis(Assembly):
         self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos - 250 * mm, 128.15 * mm, (H + 34.5) * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])
-        self.motor_lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join))
+        # its driver set to 1.5A: the stock lead's gauge is unpublished, rated 1.74A at 40°C on an assumed AWG 24
+        self.motor_lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join), current=1.5 * A)
         self.chain_cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.base.terminal), via=[self.chain])
 
     def checks(self):
@@ -322,12 +324,12 @@ _CABLES = (
         "step reached and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
     "",
     "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
-    "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",
+    "carriage before the chain, shared with the chain cable's start (its terminal a JST VH pair), and run the chain",
     "cable from there (two cables that both start, or both end, at one port are bad-cable). A junction's n is the way",
     "the run goes on through it, lead to chain: the lead arrives along n and the chain cable leaves along it (a",
     "terminal's n points out toward its cable instead). Pointed back, the cable turns back there; the failing line",
     "says so first:",
-    "  self.port(\"join\", Datum.frame(at=..., normal=\"+x\"), hardware=JST_XH)  # the chain is on +x of it",
+    "  self.port(\"join\", Datum.frame(at=..., normal=\"+x\"), hardware=JST_VH)  # the chain is on +x of it",
     "  self.z_lead = Cable(\"LEAD_23HS22\", ends=(self.motor.lead, self.carriage.join))",
     "  self.z_cable = Cable(\"CF10_4X05C\", ends=(self.carriage.join, self.tray.z_motor), via=[self.chain])",
     "A motor's lead leaves one side (-y in its own axes): Nema(..., lead_at=\"+x\") puts it on another of the four,",

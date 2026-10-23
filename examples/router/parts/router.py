@@ -21,7 +21,7 @@ rated feet; wood, MDF and plastics. Stated (nothing published decides them): the
 band to its collet nut's face (`NOSE`: no maker publishes it, measure yours); the cut, 30N (below); Z's
 counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Assumed: the controller's
 100 x 75mm board (the MKS DLC32's holes, kept). W1, the cables (spec §8): each motor's stock 300mm lead (LEAD_23HS22)
-to a JST_XH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
+to a JST_VH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
 spindle cable: running a 48V DC spindle on it is this example's choice, no datasheet covers DC spindle leads), its
 10.4A derived (500W in at 48V); every cable ending at the board in ferrules (FERRULE_05, FERRULE_15) on screw
 terminals at its edges (no drawing places a board's terminals: their places are this example's, Decision 18), unrated,
@@ -83,7 +83,7 @@ screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6m
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
 the spindle's CF10_4G15C cut 1640mm (+102), Z's CF10_4X05C 1280mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the
 three motors' leads as they come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a
-coil to stow); to buy 1.74m of CF10_4G15C, 1.33m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at
+coil to stow); to buy 1.74m of CF10_4G15C, 1.33m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_VH housings (a pair at
 each junction), 12 FERRULE_05 and 4 FERRULE_15.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
@@ -147,7 +147,8 @@ horizontal or 400mm vertical (d ≤ 9mm), each first clip at least 25mm from its
 bundle (16mm in each of the three the chain cables share: 7 + 9mm in the beam clip and the drop, 7 + 9 + 5.5mm in the
 foot, where Y's joins them; on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
 grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 300mm); 2.8A
-through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
+through each junction's JST_VH (rated 7A, AWG 22 to 16: W3, XH does not hold a 0.5mm² core), the spindle's 10.4A
+on unrated ferrules (not checked); the chain bends at
 R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
@@ -167,7 +168,7 @@ axis alone in its own frame, the cutter allowed into the spoilboard; covers on t
 the carriages' and the supports' at the stroke's ends, the riser's and the mast's from between the chain's runs);
 nut-traps (none: every screw goes into a tapped hole or a heat-set insert); load-path (feet_ok on rated feet; holds
 is R2's, with the tip's deflection); belt (none: ball screws); drive-sizing (drives on each axis at its stated cut
-and 48V, Z held by its 35N strut); pen-lift (none); cables (the motors' stock leads to JST_XH junctions by them, Z's
+and 48V, Z held by its 35N strut); pen-lift (none); cables (the motors' stock leads to JST_VH junctions by them, Z's
 on the chain's riser; the chain cables through X's chain on R48, their layout and separator its rules'; catalogue
 clips, HT_MB4A screwed into tapped M3 and one adhesive HT_MB3A, the chain cables sharing three and Y's joining them
 at the base's foot clip; cables_ok(self, by=[x, y, z])
@@ -230,7 +231,7 @@ an STL and 3MF for the tray in their shop frames, the whole machine as one assem
 part (alike parts share one: the caps, the four foot brackets), the cut list, and the build order: the deferred
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
-cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_XH
+cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
 contact. The 332 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
@@ -238,7 +239,7 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import (C3D_201, JST_XH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
+from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
                          Spindle, cables_ok, cutting_force)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
@@ -270,7 +271,7 @@ FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, betw
 X_C1 = 46.2 * mm                   # W2 fix E2: X's run's middle clip, on a tab of the base ...
 TAB = (40 * mm, 12 * mm)           # ... 40 x 12mm out of its front edge (W2 fix E3: 3mm clear of Y's bed)
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
-# W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_XH housing on it)
+# W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_VH housing on it)
 BASE_JOINS = {"y_join": ((-130 * mm, BACK_RUN, CF9_R), "-x")}
 
 
@@ -499,13 +500,13 @@ class XStage(Stage):
 
 class RightUpright(MotorPlate):
     """X's motor plate, the gantry's right upright. W1 Step 7: the junction for X's motor's stock lead on its back
-    face (`x_join`, a JST_XH housing, n down the face: its extension runs on down to the base's back edge)."""
+    face (`x_join`, a JST_VH housing, n down the face: its extension runs on down to the base's back edge)."""
 
     def build(self):
         super().build()
         self.x_join_frame = Datum.frame(at=(self.x1 + self.t - X_JOIN[0], X_JOIN[1] - X_Z, self.z_hi + 5 * mm),
                                         normal="-y")
-        self.port("x_join", self.x_join_frame, hardware=JST_XH)
+        self.port("x_join", self.x_join_frame, hardware=JST_VH)
 
 
 class Base(Part):
@@ -541,7 +542,7 @@ class Base(Part):
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_VH)
 
 
 def tip_cut(end_mill: EndMillSpec, material: str = "hardwood", fz=FZ, spindle=None, runout=None):

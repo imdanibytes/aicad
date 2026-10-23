@@ -179,7 +179,8 @@ class Step:
     the `at=` position's label), `screws` its fastening screws by joint, `("<through part>|<into part>|<screw>",
     count)` each (the pack's BOM ids are matched by joint: `kernel.fab_screws.screw_rows`), `tool` the tools in words,
     `fitted` the children already on, `notes` its `step_note`s, `companions` the children that come with it
-    (`joint()` alone), `way` the way it goes on (in the assembly's axes), `words` its line's words."""
+    (`joint()` alone), `way` the way it goes on (in the assembly's axes), `words` its line's words, `screws_at` the
+    positions its screws are driven in (each in one: "as placed", or an `at=` position's label)."""
 
     part: str
     pose: str
@@ -190,10 +191,11 @@ class Step:
     companions: tuple
     way: str
     words: str = ""
+    screws_at: tuple = ()
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
-                tuple(self.notes), tuple(self.companions), self.way, self.words)
+                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at))
 
 
 @dataclass(frozen=True)
@@ -229,8 +231,8 @@ def orders_of(result) -> list:
         if not c.passed or not isinstance(m, (tuple, list)) or not m or m[0] != TAG:
             continue
         _, node, verified, default, calls, last, steps = m
-        out.append(Plan(node, tuple(Step(*s[:8], words=s[8]) for s in steps), bool(verified), bool(default),
-                        c.seconds, int(calls), tuple(last)))
+        out.append(Plan(node, tuple(Step(*s[:8], words=s[8], screws_at=tuple(s[9])) for s in steps), bool(verified),
+                        bool(default), c.seconds, int(calls), tuple(last)))
     return out
 
 
@@ -241,13 +243,14 @@ def orders_of(result) -> list:
 class _Off:
     """The kernel's record of one child taken off: its fastening `screws` (`kernel.connections.Screw`), the
     world `direction` it left along (None: no body), how far (`travel`), the guide it slid along, the position it was
-    taken off in (None: as placed)."""
+    taken off in (None: as placed), the positions its screws were reached in (each in one at least: `screws_at`)."""
 
     screws: tuple
     direction: tuple | None
     travel: float
     along: str
     at: object
+    screws_at: tuple = ()
 
 
 class _Ctx:
@@ -277,15 +280,18 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
     gone = movers | comps
     screws = [s for s in S._holding(g, gone, left) if not S._empty(s, decl)]
     if screws:
-        heads, _ = S._screw_heads(node, ctx.flat, screws)
-        blocked, broke = None, None
-        for at in ctx.positions:
+        heads, count = S._screw_heads(node, ctx.flat, screws)
+        blocked, broke, used = None, None, []
+        for at in ctx.positions:  # each position measures only the screws none before it reached
             one = _reach(node, replace(decl, at=at, tool=None, room=None), ctx.profile, brief=True,
-                         left=left | ctx.cables, heads=heads)
+                         left=left | ctx.cables, heads=heads, only=None if blocked is None else set(blocked))
             if one.blocked is None:  # a belt cannot run there: it measures nothing
                 broke = broke or one.result
                 continue
+            was = count if blocked is None else len(blocked)
             blocked = dict(one.keys) if blocked is None else {k: v for k, v in blocked.items() if k in one.keys}
+            if len(blocked) < was:  # it reached a screw none before it did: the step drives it there
+                used.append(at)
             if not blocked:
                 break
         if blocked is None and broke is not None:
@@ -300,6 +306,8 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
                            (key,))
             keys = tuple(dict.fromkeys(k for k in blocked.values() if k is not None and k not in gone))
             return Try(False, gone, f"{name}: its screw {label} is blocked by {key}{more}", keys)
+    else:
+        used = []
     tried, clear, broke = [], None, None
     for at in ctx.positions:
         try:
@@ -347,7 +355,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
         return Try(False, gone, f"{name}: no straight way out: it comes off " + "; ".join(said), tuple(keys))
     d, length, along, at = clear
     way = "no body to sweep" if d is None else f"along {S._local_way(node, d)}"
-    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at))
+    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used)))
 
 
 # --- the declaration's reading -------------------------------------------------------------------------------------
@@ -573,7 +581,9 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         words, joints, tools = _screws_text(node, k, o.screws if o is not None else ())
         way = "no body to sweep" if o is None or o.direction is None else S._local_way(node, tuple(-c for c in o.direction))
         pose = "as placed" if o is None or o.at is None else o.at.label
-        steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words))
+        at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
+        steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
+                          at))
         fitted += [k, *comps]
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
                 tuple(last))
@@ -614,6 +624,8 @@ def _text(decl, plan: Plan) -> str:
         bits = [s.words, f"along {s.way}" if s.way != "no body to sweep" else s.way]
         if s.pose != "as placed":
             bits.append(f"at {s.pose}")
+        if s.screws_at and s.screws_at != (s.pose,):  # not all where it goes on: where each screw is driven
+            bits.append(f"its screws driven at {' and '.join(s.screws_at)}")
         bits.append(f"fitted: {', '.join(s.fitted) or 'none'}")
         if s.companions:
             bits.append(f"with {', '.join(s.companions)}")

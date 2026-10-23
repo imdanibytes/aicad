@@ -347,3 +347,40 @@ def test_the_check_cache_re_measures_it_when_a_reach_declaration_it_reads_change
 def test_the_check_cache_replays_it_when_nothing_it_reads_changes(tmp_path):
     stats, before, after = _replayed(tmp_path, lambda: None)
     assert stats["hits"] == ["keyed: build_order"] and before == after, stats
+
+
+class Strip(Part):
+    """30 x 40 x 3 at z 40 over the lid's x -30 screw; on a slide along x, at 60mm it is over the other."""
+
+    def build(self):
+        self.plate = Box(30 * mm, 40 * mm, 3 * mm).at(-30 * mm, 0 * mm, 40 * mm)
+
+
+class Shuttle(Assembly):
+    """The lid on the posts, a strip on a slide over one of its screws at either end of the slide: the lid's screws
+    are driven one at each end, the strip there before the lid (order=)."""
+
+    def build(self):
+        from aicad.kits import mech
+
+        self.base = Base()
+        self.lid = Lid()
+        self.roof = Strip()
+        self.slide = mech.Slide(self.roof, along="+x", range=(0 * mm, 60 * mm))
+
+    def checks(self):
+        from aicad import any_of
+
+        yield build_order(self, order=[self.roof, self.lid],
+                          at=any_of([self.slide.to(0 * mm), self.slide.to(60 * mm)]))
+
+
+def test_a_step_whose_screws_need_two_positions_names_both():
+    """Principle 4: the step is verified in the state it prints. The lid's way on is clear at the first position, but
+    one of its screws is reached only at the other: the step says where each is driven."""
+    from aicad.kernel.build_order import orders_of
+    r, c = _order(Shuttle)
+    assert c.passed, c.message
+    [lid] = [s for s in orders_of(r)[0].steps if s.part == "lid"]
+    assert lid.pose == "roof at 0mm" and lid.screws_at == ("roof at 0mm", "roof at 60mm"), lid
+    assert "its screws driven at roof at 0mm and roof at 60mm" in c.message, c.message

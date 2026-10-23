@@ -11,15 +11,20 @@ numpy arrays.
   `DROP` of its largest dropped: a box's basis over a holed or L-shaped outline is near-dependent there; the study's
   L-shape lost rigid modes without it).
 - **Integration:** collapsed (Duffy) Gauss-Legendre on each triangle of the domain, at most `degree + 3` points a
-  direction (exact for the mass matrix's degree 2N), fewer on a small triangle: q·h/L + 2, at least 2 (the study's
-  adaptive order, within 0.002% of the full order on its holed, windowed and L-shaped plates, `quadrature.out.txt`).
+  direction (exact for the mass matrix's degree 2N), fewer on a small triangle: in each box direction its share of
+  the box's side times that, + 2, at least 2 (the study's adaptive order, within 0.002% of the full order on its
+  holed, windowed and L-shaped plates, `quadrature.out.txt`, taken per direction so a narrow strip keeps its order
+  across its width).
 - **Thickness:** the plate's nominal t, or the kernel's chord at each point (a pocket, a boss), capped at `CAP`·t: a
   full-thickness Kirchhoff section through a boss is too stiff and converges slowly (`boss.out.txt`: capped at 2·t,
   converged to 0.2%). The cap's share of the area is reported.
 - **Couplings** (a `Patch` per attach node; spec §1 "Its attachments"): a screw group (`kind="screws"`) of three or
   more non-collinear screws is held rigidly at its screw centres at the band's stiff end (u, v and w at each equal the
   node's rigid motion there: never the field's rotation, which locks); at the soft end, and for any `kind="mean"`
-  patch, the RBE3 mean: the patch's weighted least-squares rigid motion is the node's (six rows). A patch of fewer
+  patch, the RBE3 mean: the patch's weighted least-squares rigid motion is the node's (six rows), over the same
+  screw centres. The spec's soft end adds the washer ring; it is left out here (departure, the controller's
+  decision): with the ring the soft end read stiffer than the stiff end about the normal (Task 3's review: the
+  difference's least eigenvalue −2.7%), and the study's router numbers used the centres alone. A patch of fewer
   than three non-collinear points takes a washer ring (`RING` points at radius d round each screw) and is mean at
   both ends: rigid rings lock (the study's `router_tip_rings_N16.out.txt`). A screw whose axis lies in the plate's
   plane adds points `AXIAL`·d either way along it. A node off the mid-plane is carried by an exact rigid offset. There
@@ -27,7 +32,8 @@ numpy arrays.
 - **Condensation:** exact, through the SVD null space of the coupling rows (no penalty, no augmented Lagrangian: the
   study's fast path made spurious modes, `router_tip_fast_N16.out.txt`), the six rigid motions then projected out.
   Asserted on every plate: exactly six eigenvalues of the Jacobi-scaled K under `NULL_CUT` of its largest, and
-  |K·R|/|K| under `RIGID_TOL` (R the rigid motions, orthonormal). The dense work runs on one BLAS thread
+  |K·R|/|K| under `RIGID_TOL` (R the rigid motions, orthonormal); a breach is `PlateInvariant` (a bug), never a
+  `PlateError` (a plate the superelement can't model, which the kernel falls back from). The dense work runs on one BLAS thread
   (threadpoolctl: threaded OpenBLAS ran the study's 975-square Cholesky 60x slower on a shared 4-core box).
 
 The stiff end's constraints are a subset of the soft end's on the same points (a field equal to the node's rigid
@@ -63,6 +69,11 @@ KINDS = ("screws", "mean")
 
 class PlateError(ValueError):
     """A plate the superelement can't model, with words saying why (the kernel keeps R2's band and prints them)."""
+
+
+class PlateInvariant(AssertionError):
+    """The condensation broke its own invariant (six rigid motions exactly, none leaking): a numerical bug in this
+    module, never a fallback to R2's band."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -254,12 +265,16 @@ def _box(tris: np.ndarray):
     return q, (lo + hi) / 2, float(hi[0] - lo[0]) / 2, float(hi[1] - lo[1]) / 2
 
 
-def _gauss(tris: np.ndarray, qmax: int):
-    """Collapsed Gauss-Legendre (Duffy) points and weights on each triangle, q points a direction where q·h/L + 2
-    (h the triangle's longest edge, L the outline's span) clamped to [2, qmax]; also each point's triangle."""
-    span = float(np.max(tris.reshape(-1, 2).max(axis=0) - tris.reshape(-1, 2).min(axis=0)))
-    h = np.max(np.linalg.norm(tris - np.roll(tris, 1, axis=1), axis=2), axis=1)
-    qs = np.clip(np.ceil(qmax * h / span).astype(int) + 2, 2, qmax) if len(tris) > 2 else np.full(len(tris), qmax)
+def _gauss(tris: np.ndarray, qmax: int, hx: float, hy: float):
+    """Collapsed Gauss-Legendre (Duffy) points and weights on each triangle (in box coordinates, the box's half-sides
+    hx and hy), also each point's triangle. A triangle takes q = qmax·max(wx/2hx, wy/2hy) + 2 points a direction
+    (wx, wy its extents), clamped to [2, qmax]: the degree-N basis has about N/2 waves across each side of the box, so
+    a triangle spanning a share of a side sees that share of them, in each direction on its own (a triangle across a
+    narrow strip's whole width spans all of its waves there however short it is: the longest edge over the outline's
+    span gave a 600 x 60 strip 3 points across and read it 5 to 16% stiff)."""
+    ext = tris.max(axis=1) - tris.min(axis=1)
+    share = np.max(ext / (2 * np.array([hx, hy])), axis=1)
+    qs = np.clip(np.ceil(qmax * share - 1e-9).astype(int) + 2, 2, qmax)
     pts, wts, owner = [], [], []
     for q in np.unique(qs):
         idx = np.flatnonzero(qs == q)
@@ -343,7 +358,8 @@ def condense(plate: Plate, patches, coupling: str, degree: int = DEGREE) -> Plat
         raise ValueError("condense: degree is at least 2")
     patches = list(patches)
     if len(patches) < 2:
-        raise PlateError("the plate is held at fewer than two places: it carries nothing between them")
+        raise PlateError("the plate is held at fewer than two places: it carries nothing between them (leave it "
+                         "out of the loop's stiffness)")
     t0 = time.perf_counter()
     with threadpool_limits(1):
         out = _condense(plate, patches, coupling, degree)
@@ -360,7 +376,7 @@ def _condense(plate: Plate, patches: list, coupling: str, degree: int) -> dict:
     tris = plate.triangles @ q.T - c
 
     # the integration points and the thickness there
-    x, wt, owner = _gauss(tris, degree + 3)
+    x, wt, owner = _gauss(tris, degree + 3, hx, hy)
     t_at = plate.thickness_at
     if t_at is None:
         t = np.full(len(wt), float(plate.thickness))
@@ -446,7 +462,8 @@ def _condense(plate: Plate, patches: list, coupling: str, degree: int) -> dict:
     try:
         chol = np.linalg.cholesky((sn + sn.T) / 2)
     except np.linalg.LinAlgError:
-        raise PlateError("the patches leave the plate free to move: hold it at three places not on one line")
+        raise PlateInvariant("the field's energy on the coupling's null space is not positive definite: every "
+                             "patch holds six motions, so a field motion escaped the quadrature")
     z = -np.linalg.solve(chol.T, np.linalg.solve(chol, kn.T @ cp))
     cmap = cp + null @ z
     kq = cmap.T @ kf @ cmap
@@ -467,7 +484,7 @@ def _condense(plate: Plate, patches: list, coupling: str, degree: int) -> dict:
     ev = np.linalg.eigvalsh(kw / d[:, None] / d[None, :])
     count = int((ev < NULL_CUT * ev[-1]).sum())
     if count != 6 or residual >= RIGID_TOL:
-        raise PlateError(f"the condensed plate has {count} free motions, not the six rigid ones (|K·rigid|/|K| "
+        raise PlateInvariant(f"the condensed plate has {count} free motions, not the six rigid ones (|K·rigid|/|K| "
                          f"{residual:.1e}): a patch holds less than its node's six motions")
     return dict(K=kw, nodes=world, coupling=coupling, degree=degree, rigid=tuple(rigid), coefs=3 * m, gauss=len(wt),
                 capped=capped, t_max=t_max, null=count, residual=residual)
@@ -480,10 +497,9 @@ def _points(p: Patch, k: int, frame: np.ndarray, origin: np.ndarray, tris: np.nd
     local = (p.points - origin) @ frame.T
     pts, w = local[:, :2], np.ones(len(local)) if p.weights is None else p.weights
     reach = REACH * span if p.d is None else np.maximum(REACH * span, p.d)
-    hx, hy = np.max(np.abs(tris.reshape(-1, 2)), axis=0)
-    outside = (np.abs(pts[:, 0]) > hx * (1 + 1e-9)) | (np.abs(pts[:, 1]) > hy * (1 + 1e-9))
-    if outside.any() or (_distance(tris, pts) > reach).any():
-        raise PlateError(f"patch {k} lies outside the plate: its points are off the plate's outline")
+    if (_distance(tris, pts) > reach).any():  # one reach, the box's included: the basis is smooth just past it
+        raise PlateError(f"patch {k} lies outside the plate: its points are off the plate's outline (couple only the "
+                         "points on this plate; a node off it rides on its patch by its own offset)")
     if p.axes is not None and p.d is not None:  # a screw in the plate's plane: points along it (those on the plate)
         a = p.axes @ frame.T
         side = np.flatnonzero(np.abs(a[:, 2]) < IN_PLANE)
@@ -506,6 +522,6 @@ def _points(p: Patch, k: int, frame: np.ndarray, origin: np.ndarray, tris: np.nd
         w = np.concatenate([w, np.full(len(ring), float(np.mean(w)))])
         if _collinear(pts, span):
             raise PlateError(f"patch {k}'s screws and their washers lie on one line: it can't hold its node's six "
-                             "motions")
+                             "motions (couple it over more of the plate round its screws)")
     held = p.kind == "screws" and coupling == "stiff" and not small
     return pts, w, held

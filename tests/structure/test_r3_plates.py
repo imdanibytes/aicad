@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from aicad.structure import member_bands as mb
-from aicad.structure.plates import CAP, DEGREE, Patch, Plate, PlateError, condense
+from aicad.structure.plates import CAP, DEGREE, Patch, Plate, PlateError, PlateInvariant, condense
 
 NU = 0.3
 E_UNIT = 12 * (1 - NU ** 2)  # D = 1 at t = 1
@@ -94,9 +94,10 @@ def corners_point(degree, coupling="soft"):
 
 def edges_mean(degree, k=10):
     """Batista's simply supported square: each edge a row of `k` mean patches (half-discs 0.9 of their half-spacing),
-    each node pinned in translation (rotations free), under q = 1. Ten a row is the most a degree-16 field tells apart
-    (eleven hold one field twice and are refused); the error is the supports' spacing, falling with k (8: 1.5%, 9:
-    1.2%, 10: 0.92%), not the plate's."""
+    each node pinned in translation (rotations free), under q = 1. Ten a row is the most a degree-16 field tells apart:
+    eleven put more w and ∂w/∂x rows on one line than the field's degree-16 trace along it can separate, so they hold
+    one field twice and are refused. The 0.92% is the supports' spacing (w is free between them), not the plate: it
+    falls with k (8: 1.5%, 9: 1.2%, 10: 0.92%) and the rigid edge row below reads Batista to 1e-6."""
     s = np.linspace(-0.5, 0.5, k + 1)[:-1] + 0.5 / k
     edge = [mean_disc(x, y, 0.45 / k) for v in s for x, y in ((v, -0.5), (v, 0.5), (-0.5, v), (0.5, v))]
     pats = edge + [uniform(), mean_disc(0, 0, 0.01)]
@@ -259,6 +260,68 @@ def test_a_boss_is_capped_at_twice_the_thickness_and_the_cap_reported():
     assert w[0] < w[1]
 
 
+# --- a strip against beam theory --------------------------------------------------------------------------------------
+
+L_STRIP, B_STRIP, T_STRIP = 1000.0, 40.0, 4.0
+G_AL = E_AL / (2 * (1 + NU_AL))
+
+
+def strip_end(x, z=0.0):
+    """A screw group across the strip's end at x: two columns 2mm apart, four screws each."""
+    inward = -2.0 if x > 0 else 2.0
+    return Patch((x, 0, z), [(x + dx, y, 0.0) for dx in (0.0, inward) for y in (-15, -5, 5, 15)], "screws")
+
+
+def strip_compliance(coupling, z=0.0, plate=None, degree=DEGREE):
+    """The free end node's 6 x 6 compliance, the other end's node held in all six."""
+    plate = plate or Plate((0, 0, 0), X, Y, grid(L_STRIP, B_STRIP, 100, 4), T_STRIP, E_AL, NU_AL)
+    k = condense(plate, [strip_end(-L_STRIP / 2), strip_end(L_STRIP / 2, z)], coupling, degree).K
+    return np.linalg.inv(k[6:, 6:])
+
+
+A_S, IZ_S, IY_S = B_STRIP * T_STRIP, T_STRIP * B_STRIP ** 3 / 12, B_STRIP * T_STRIP ** 3 / 12
+BEAM = {  # (dof, compliance): a cantilever of the strip's section, L its node-to-node length
+    "axial": (0, L_STRIP / (E_AL * A_S)),
+    "in-plane bending with shear": (1, L_STRIP ** 3 / (3 * E_AL * IZ_S) + L_STRIP / (5 / 6 * G_AL * A_S)),
+    "out-of-plane bending": (2, L_STRIP ** 3 / (3 * E_AL * IY_S)),
+    "torsion, G·bt³/3": (3, L_STRIP / (G_AL * B_STRIP * T_STRIP ** 3 / 3)),
+    "about the normal": (5, L_STRIP / (E_AL * IZ_S)),
+}
+
+
+def test_a_strip_reads_beam_theory_in_every_direction_within_two_percent():
+    """1000 x 40 x 4, its ends screw groups, the soft end (mean): the membrane (axial, in-plane bending and the moment
+    about the normal), the bending and the twist against a cantilever's closed forms (at degree 16: 0.998, 0.999,
+    0.995, 0.999, 0.999); the stiff end is the stiffer in each, by 0.5 to 2.5%."""
+    soft, stiff = strip_compliance("soft"), strip_compliance("stiff")
+    for name, (dof, beam) in BEAM.items():
+        assert abs(soft[dof, dof] / beam - 1) < 0.02, (name, soft[dof, dof] / beam)
+        assert 0.95 < stiff[dof, dof] / soft[dof, dof] < 1.0, (name, stiff[dof, dof] / soft[dof, dof])
+
+
+def test_a_node_off_the_strips_mid_plane_reads_its_lever_within_two_percent():
+    """The free end's node 30mm over the mid-plane, pulled along the strip: L/EA + h²·L/EI (0.996 at degree 16)."""
+    c = strip_compliance("soft", z=30.0)[0, 0]
+    beam = L_STRIP / (E_AL * A_S) + 30.0 ** 2 * L_STRIP / (E_AL * IY_S)
+    assert abs(c / beam - 1) < 0.02, c / beam
+
+
+@pytest.mark.parametrize("degree", [DEGREE, 24])
+def test_a_narrow_strip_gridded_across_its_width_integrates_at_full_order(degree):
+    """600 x 60 on 30 x 3 cells against the same strip as two triangles (full order everywhere): the order is taken
+    per direction, so the cells' 20mm across 60 keep their points across the width (by the longest edge over the
+    span they had 3 or 4, and read the strip 5% stiff at degree 16, 16% at 24)."""
+    def tip(tris):
+        plate = Plate((0, 0, 0), X, Y, tris, 6.0, E_AL, NU_AL)
+        ends = [Patch((x, 0, 0), [(x + dx, y, 0.0) for dx in (0.0, -2.0 if x > 0 else 2.0) for y in (-20, 0, 20)],
+                      "mean") for x in (-300.0, 300.0)]
+        k = condense(plate, ends, "soft", degree).K
+        return np.diag(np.linalg.inv(k[6:, 6:]))
+
+    rect = np.array([[[-300, -30], [300, -30], [300, 30]], [[-300, -30], [300, 30], [-300, 30]]], float)
+    assert np.allclose(tip(grid(600, 60, 30, 3)), tip(rect), rtol=1e-4, atol=0)
+
+
 # --- the frame --------------------------------------------------------------------------------------------------------
 
 
@@ -335,3 +398,21 @@ def test_bad_arguments_are_value_errors():
         Patch((0, 0, 0), [(0, 0, 0)], "disc")
     with pytest.raises(ValueError, match="orthonormal"):
         Plate((0, 0, 0), X, X, SQUARE, 1.0, 1.0, 0.3)
+
+
+def test_a_point_just_past_the_edge_is_on_the_plate_by_the_same_reach_as_a_hole():
+    """A screw 1mm past the plate's edge (its centre on the edge's chamfer, say) is within the reach a screw in its
+    own hole has, past the box as anywhere else."""
+    pats = screwed()[:4] + [Patch((151.0, 0, 0), [(151.0, -10, 0), (151.0, 10, 0), (140.0, 0, 0)], "screws", d=5.0)]
+    assert condense(plate_300x200(), pats, "stiff").rigid == (0, 1, 2, 3, 4)
+
+
+def test_a_broken_invariant_is_a_bug_not_a_fallback(monkeypatch):
+    """The internal checks raise `PlateInvariant` (an AssertionError), never `PlateError`, which the kernel turns into
+    R2's band: a numerical bug can't pass as a plate the superelement can't model."""
+    import aicad.structure.plates as plates
+
+    assert issubclass(PlateInvariant, AssertionError) and not issubclass(PlateInvariant, PlateError)
+    monkeypatch.setattr(plates, "RIGID_TOL", 0.0)
+    with pytest.raises(PlateInvariant, match="free motions"):
+        condense(plate_300x200(), screwed(), "soft")

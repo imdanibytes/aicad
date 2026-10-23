@@ -177,4 +177,4 @@ def test_the_catalog_json_prints_a_row(capsys):
     assert main(["catalog", "LRS-350-48", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["items"] and out["items"][0]["kind"] == "power_supply"
-    assert math.isclose(7.3, 7.3)
+    assert out["items"][0]["name"] == "LRS-350-48"

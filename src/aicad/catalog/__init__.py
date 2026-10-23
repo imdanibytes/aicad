@@ -665,7 +665,11 @@ def lookup(query: str) -> list[object]:
             continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
-    # W3: a kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
+    # W3 (a deviation from the plan, which asked for KIND_QUERIES' order): a narrow rule, not a general ranking. It
+    # reorders only a one-word query that is an alias and one word of a multi-word kind; "controller" still lists the
+    # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_w3_fix2_rows.py
+    # pins these orders so a later change is seen).
+    # A kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
     # of them the query) before the screwdrivers, whose alias it also is; the order is otherwise the catalogue's
     return sorted(results, key=lambda i: 0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
                   i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1)

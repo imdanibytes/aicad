@@ -297,7 +297,7 @@ def socket(name: str = "KF301_508") -> Socket:
     return SOCKETS[key]
 
 
-# --- the W3 Task 3 rows: switches, supplies, drivers, speed controllers ------------------------------------------------
+# --- the W3 Task 3 rows: switches, supplies, drivers, speed controllers -----------------------------------------------
 
 _DAY = "retrieved 2026-10-23"
 
@@ -322,6 +322,18 @@ def _check(owner: str, name: str, what: str, value, example: str, *, pair: bool 
                         f"{value_text(value)}", source=source)
 
 
+def _shape(owner: str, name: str, what: str, value, example: str, n: int, *, gaps: bool = False, source=None) -> None:
+    """A tuple of `n` numbers over 0 (None for a gap with `gaps`), or None: not published."""
+    if value is None:
+        return
+    ok = isinstance(value, (tuple, list)) and len(value) == n and all(
+        (gaps and v is None) or (_num_ok(v) and v > 0) for v in value)
+    if not ok:
+        raise PartError(f"{owner} {name}: {what} is {n} numbers over 0 ({example})"
+                        f"{', None where not published' if gaps else ''}, or None: not published; got "
+                        f"{value_text(value)}", source=source)
+
+
 @dataclass(frozen=True, repr=False)
 class _ElecSpec(_BoughtIn):
     """What the four electrical specs share: `origin` (the row's `Source`, None for your own) and `field_sources`
@@ -331,7 +343,8 @@ class _ElecSpec(_BoughtIn):
         own = self.field_sources.get(field_name) or self.origin
         if own is not None:
             return own
-        return Source(self.source or "your own (no source given)", f"{field_name} given with {type(self).__name__}(...)",
+        return Source(self.source or "your own (no source given)", f"{field_name} given with "
+                      f"{type(self).__name__}(...)",
                       "typical", note="given by the author")
 
     def numbers(self) -> list[str]:
@@ -353,12 +366,18 @@ class _ElecSpec(_BoughtIn):
         if not isinstance(self.source, str):
             raise PartError(f"{owner} {self.name}: source is your text naming where its values come from "
                             f"(source=\"its datasheet\"), got {value_text(self.source)}", source=source)
+        if not isinstance(self.field_sources, dict) or not all(
+                isinstance(k, str) and isinstance(v, Source) for k, v in self.field_sources.items()):
+            raise PartError(f"{owner} {self.name}: field_sources is a dict of a field's name to its Source "
+                            f"(aicad.cards.Source), {{\"op\": Source(...)}}; got {value_text(self.field_sources)}",
+                            source=source)
+        object.__setattr__(self, "field_sources", dict(self.field_sources))  # never the caller's own dict
         if self.origin is not None and not isinstance(self.origin, Source):
             raise PartError(f"{owner} {self.name}: origin is the row's Source (aicad.cards.Source), or None: your "
                             f"source= text; got {value_text(self.origin)}", source=source)
 
 
-# --- sources ------------------------------------------------------------------------------------------------------------
+# --- sources ----------------------------------------------------------------------------------------------------------
 
 OMRON_SS = Source("Omron SS subminiature basic switches (en-ss)", "operating characteristics at 0.49N; positions from "
                   "the mounting-hole centre", "maker", url="https://omronfs.omron.com/en_US/ecb/products/pdf/en-ss.pdf",
@@ -379,7 +398,8 @@ OMRON_D2HW = Source("Omron D2HW sealed ultra-subminiature switches (en-d2hw)", "
                     note=f"{_DAY}; one table gives the AC rating as 100VAC, another 125VAC (125 kept)")
 OMRON_FAQ_STROKE = Source("Omron (Aratas) FAQ E20006", "a lever's stroke is (FP-OP) + OT", "maker",
                           url="https://www.aratas.com/us-en/faq/switches/FAQE20006")  # pretravel = fp - op
-OMRON_E2E = Source("Omron E2E-X4MD1 (M8, unshielded)", "Sn 4mm +/-10%, set 0 to 3.2mm, differential 15% max, 10 to 30VDC, "
+OMRON_E2E = Source("Omron E2E-X4MD1 (M8, unshielded)", "Sn 4mm +/-10%, set 0 to 3.2mm, differential 15% max, "
+                   "10 to 30VDC, "
                    "2-wire NO, leakage 0.8mA, residual 3V", "maker",
                    url="https://www.fa.omron.co.jp/product/item/E2E-X4MD1_5M/en/pdf/", note=_DAY)
 PHIPPS_LJ12 = Source("Phipps Electronics LJ12A3-4 series (reseller)", "M12x1x60, Sn 4mm, set 0 to 3.2mm, 6 to 36VDC, "
@@ -387,6 +407,8 @@ PHIPPS_LJ12 = Source("Phipps Electronics LJ12A3-4 series (reseller)", "M12x1x60,
                      url="https://phippselectronics.com/support/lj12a3-4-proximity-sensor-series",
                      note="a reseller: no maker datasheet located; length 60 (Phipps, Iduino) against PiShop's 64; "
                           "hysteresis and repeatability unpublished")
+OMRON_E2E_HYST = Source(OMRON_E2E.title, "differential 15% max of the sensing distance", "maker", url=OMRON_E2E.url,
+                        note="derived: 15% x Sn 4mm = 0.6mm")
 IEC_INDUCTIVE = Source("Pepperl+Fuchs glossary, citing EN/IEC 60947-5-2", "0 < Sa <= 0.81*Sn, hysteresis <= 0.2*Sr, "
                        "repeat accuracy <= 0.1*Sr", "standard", url="https://pepperl-fuchs.com/usa/en/39764.htm",
                        note="the bound where a seller publishes nothing: assumed: the part meets it at its limit")
@@ -418,6 +440,20 @@ MW_LRS600 = Source("Mean Well LRS-600 spec sheet (2025-09-12)", "model table", "
                    url="https://www.meanwell.com/Upload/PDF/LRS-600/LRS-600-SPEC.PDF",
                    note=f"{_DAY}; fan on at RTH3 >= 50C, off at <= 40C; note 9: 4 minutes' cool-down before restart "
                         "after a protection; derating curve not readable (axis ticks only)")
+MW_LRS600_MODE = Source(MW_LRS600.title, "OVER LOAD: 'Constant current limiting, unit will shutdown after 3 sec. "
+                        "re-power "
+                        "on to recover'; OVER VOLTAGE and OVER TEMPERATURE: 'Shut down o/p voltage, re-power on to "
+                        "recover'", "maker", url=MW_LRS600.url,
+                        note=f"{_DAY}, by WebFetch of the sheet's text (its summary, whose assignment of the "
+                             "second and "
+                             "third recovery lines to over-voltage and over-temperature is by order); note 9: about 4 "
+                             "minutes' cool-down before restart. 'shutdown' here means the output latches off")
+MW_LRS600_AC = Source(MW_LRS600.title, "AC current (typ.) 12A/115VAC, 7.5A/230VAC", "maker", url=MW_LRS600.url,
+                      note="the research flagged a column ambiguity in the extraction (the 24V and 48V columns share "
+                           "the figures); both rows carry the same pair")
+MW_RSP500_MODE = Source("Mean Well RSP-500 spec sheet (2025-09-26)", "protection: constant current limiting", "maker",
+                        url="https://www.meanwell.com/Upload/PDF/RSP-500/RSP-500-SPEC.PDF",
+                        note="the sheet's table (the research); FAQ Q9 only recommends this kind for motor loads")
 MW_RSP500 = Source("Mean Well RSP-500 spec sheet (2025-09-26)", "model table", "maker",
                    url="https://www.meanwell.com/Upload/PDF/RSP-500/RSP-500-SPEC.PDF",
                    note=f"{_DAY}; the base thread '5-M4 L=4mm' is unclear in the extraction; derating curve not "
@@ -430,6 +466,9 @@ MW_LRS50 = Source("Mean Well LRS-50 spec sheet (2025-04-07)", "model table: 12V 
                   url="https://www.meanwell.com/Upload/PDF/LRS-50/LRS-50-SPEC.PDF",
                   note=f"{_DAY}; the thread depths (L=3.0 and L=5) are not assigned to the holes in the extraction; "
                        "inrush is 45A at 230VAC cold start; derating curve not readable")
+MW_LRS50_MODE = Source(MW_LRS50.title, "OVER LOAD: 'Protection type : Hiccup mode, recovers automatically after fault "
+                       "condition is removed'; OVER VOLTAGE: 'Shut down o/p voltage, re-power on to recover'", "maker",
+                       url=MW_LRS50.url, note=f"{_DAY}, by WebFetch of the sheet's text")
 MW_FAQ_MOTOR = Source("Mean Well FAQ Q9 (motor loads)", "use supplies with constant current limiting protection",
                       "maker", url="https://www.meanwell.com/es/qa.aspx?c=10")
 
@@ -447,7 +486,8 @@ DM556T_MANUAL = Source("StepperOnline DM556T manual (2017, robu.in copy)", "20 t
 DM542T_LISTING = Source("Ozrobotics listing sidebar (StepperOnline DM542T; the page now 404s)", "DM542T 1.0 to 4.5A "
                         "18 to 50VDC", "typical", url="https://www.ozrobotics.com/",
                         note="a reseller's sidebar seen in the research; assumed: the figures are StepperOnline's "
-                             "DM542T, not Leadshine's DM542; the URL is the shop's front page (the product page is gone)")
+                             "DM542T, not Leadshine's DM542; the URL is the shop's front "
+                             "page (the product page is gone)")
 GECKO_SHARE = Source("Geckodrive G201X manual rev 5 (2010-09-13), logosfoundation.org copy", "'maximum supply current "
                      "is 67% of the motor's rated phase current'", "maker",
                      url="https://www.logosfoundation.org/instrum_gwr/bug/datasheets/G201X_Motor_Drive.pdf",
@@ -493,8 +533,10 @@ class SwitchSpec(_ElecSpec):
     (length, width, height) or None; `hole_d` and `hole_pitch` the mounting holes. Checked at your line."""
 
     kind: ClassVar[str] = "limit_switch"
-    aliases: ClassVar[tuple[str, ...]] = ("limit switch", "endstop", "microswitch", "micro switch", "proximity sensor",
-                                          "homing sensor")
+    aliases: ClassVar[tuple[str, ...]] = ("limit switch", "limit switches", "endstop", "endstops", "end stop",
+                                          "end stops", "microswitch", "microswitches", "micro switch",
+                                          "micro switches", "proximity sensor", "inductive sensor", "optical endstop",
+                                          "homing sensor", "sensor", "sensors")
 
     name: str
     family: str
@@ -550,7 +592,8 @@ class SwitchSpec(_ElecSpec):
                             f"(form=\"contact\"), got {value_text(self.form)}", source=src)
         for what in ("ac", "dc"):
             v = getattr(self, what)
-            if not (isinstance(v, tuple) and all(isinstance(r, tuple) and len(r) == 2 and _num_ok(r[0]) and _num_ok(r[1])
+            if not (isinstance(v, tuple) and all(isinstance(r, tuple) and len(r) == 2 and _num_ok(r[0])
+                                                 and _num_ok(r[1])
                                                  and r[0] > 0 and r[1] > 0 for r in v)):
                 raise PartError(f"SwitchSpec {self.name}: {what} is the contact rating as (volts, amps) pairs, "
                                 f"{what}=((125, 5.0), (250, 3.0)), or () when the maker gives none (then say why in "
@@ -566,16 +609,31 @@ class SwitchSpec(_ElecSpec):
                             source=src)
         if self.fp is None and self.pt is not None and self.op is not None:
             object.__setattr__(self, "fp", round(self.op + self.pt, 6))
+        elif self.fp is not None and self.pt is not None and self.op is not None and abs(
+                self.fp - (self.op + self.pt)) > 1e-6:
+            raise PartError(f"SwitchSpec {self.name}: fp= {self.fp:g} and pt= {self.pt:g} disagree (fp = op + pt = "
+                            f"{self.op + self.pt:g}): give one of them", source=src)
+        if self.family in ("lever", "plunger") and self.fp is not None and self.op is not None and self.fp <= self.op:
+            raise PartError(f"SwitchSpec {self.name}: fp= {self.fp:g}, the free position, is past op= {self.op:g}, "
+                            f"the operating position (the pretravel fp - op is over 0): positions are mm from the "
+                            f"mounting-hole centre, fp greater than op", source=src)
+        if self.family in ("inductive", "slot") and self.form == "contact":
+            raise PartError(f"SwitchSpec {self.name}: a {self.family} sensor's form= is its output, one of "
+                            f"{', '.join(f for f in _FORMS if f != 'contact')} (form=\"npn\"), not \"contact\"",
+                            source=src)
+        if self.sn is not None and self.sa is not None and self.sa > self.sn:
+            raise PartError(f"SwitchSpec {self.name}: sa= {self.sa:g}, the assured sensing distance, is at most sn= "
+                            f"{self.sn:g} (IEC 60947-5-2: 0.81 x sn); sn=4.0, sa=3.2", source=src)
         need = {"lever": ("op", "op_tol", "ot", "md", "fp"), "plunger": ("op", "op_tol", "ot", "md", "fp"),
                 "inductive": ("sn", "supply"), "slot": ("gap",)}[self.family]
         lacking = [n for n in need if getattr(self, n) is None]
-        if lacking and self.origin is None:
+        if lacking:
             raise PartError(f"SwitchSpec {self.name}: a {self.family} switch needs {', '.join(need)}; missing "
                             f"{', '.join(lacking)} (e.g. SwitchSpec(name=\"MY_SWITCH\", family=\"lever\", op=8.8, "
                             f"op_tol=0.8, ot=1.0, md=1.0, fp=13.6, source=\"its datasheet\"))", source=src)
         if self.family == "inductive" and self.sa is None and self.sn is not None:
             object.__setattr__(self, "sa", round(0.81 * self.sn, 6))
-            self.field_sources.setdefault("sa", IEC_INDUCTIVE)
+            self.field_sources.setdefault("sa", IEC_INDUCTIVE)  # a copy (see _base_checks)
 
     @property
     def part(self) -> str:
@@ -593,6 +651,12 @@ class SwitchSpec(_ElecSpec):
             raise PartError(f"SwitchSpec {self.name}: op_window needs op, op_tol and fp (the free position): give "
                             f"fp= (or pt=) on SwitchSpec(...)", source=caller_source())
         return (round(self.fp - self.op - self.op_tol, 6), round(self.fp - self.op + self.op_tol, 6))
+
+    @property
+    def phrases(self) -> tuple:
+        """Its name as a plan or a shop may spell it ("LJ12A3-4-Z/BX"), found whole by `catalog.lookup`."""
+        head, _, tail = self.name.lower().rpartition("-")
+        return (f"{head}/{tail}",) if head else ()
 
     def factor(self, material: str) -> float | None:
         """The reduction factor for a target material (a name as `factors` lists it), None when it lists none."""
@@ -613,15 +677,25 @@ class SwitchSpec(_ElecSpec):
 
 def _lever(name, family, actuator, op, tol, ot, md, fp, of, src, *, pt=None, ac=(), dc=(), dc_note="", ip="",
            body=None, hole_d=None, hole_pitch=None, fixing="", what="", sources=None, contact="SPDT"):
-    return SwitchSpec(name, family, actuator, op, tol, ot, md, fp, pt, of, ac, dc, dc_note, ip, body, hole_d, hole_pitch,
-                      fixing, what=what, contact=contact, origin=src, field_sources=dict(sources or {}))
+    fields_from = dict(sources or {})
+    if pt is not None and fp is None:  # Omron gives PT (the pretravel), not FP
+        fields_from.setdefault("fp", Source(src.title, f"{src.where.split(';')[0]}: PT {pt:g}", src.kind, url=src.url,
+                                            note="derived: FP = OP + PT (Omron gives PT, not FP)"))
+    return SwitchSpec(name=name, family=family, actuator=actuator, op=op, op_tol=tol, ot=ot, md=md, fp=fp, pt=pt,
+                      of=of, ac=ac, dc=dc, dc_note=dc_note, ip=ip, body=body, hole_d=hole_d, hole_pitch=hole_pitch,
+                      fixing=fixing, what=what, contact=contact, origin=src, field_sources=fields_from)
 
 
 _SS_AC, _SS_NOTE = ((125, 5.0), (250, 3.0)), "none published (SS-5F: 5A 30VDC)"
-_SS = dict(ac=_SS_AC, dc_note=_SS_NOTE, body=(19.8, 6.4, None), hole_d=2.35, hole_pitch=9.5, fixing="M2.3, 0.23 to 0.26 N·m",
+_SS = dict(ac=_SS_AC, dc_note=_SS_NOTE, body=(19.8, 6.4, None), hole_d=2.35, hole_pitch=9.5,
+           fixing="M2.3, 0.23 to 0.26 N·m",
            sources={"body": OMRON_SS})
 _D2F = dict(ac=((125, 3.0),), dc=((30, 2.0),), body=(12.8, 5.8, 6.0), fixing="M2, 0.08 to 0.1 N·m",
             sources={"body": TME_D2F})
+V15_PT = Source(OMRON_V.title, "V-15-1C25 pin plunger: PT 1.2, OT 1.0, MD 0.4, OP 14.7 +/-0.4", "maker",
+                url=OMRON_V.url,
+                note="from the research notes' read of the V table (switches.md section 1: PT 1.2); the report's table "
+                     "printed no PT for it")
 _V = dict(ac=((250, 15.0),), dc=((125, 0.6), (250, 0.3)), body=(27.8, 10.3, 15.9), hole_d=3.1, hole_pitch=22.2,
           fixing="M3, 0.39 to 0.59 N·m", dc_note="", sources={"body": OMRON_V})
 _D2HW = dict(ac=((125, 0.1),), dc=((12, 2.0), (24, 1.0), (42, 0.5)), ip="IP67", fixing="M3 tap or 2.4mm posts")
@@ -641,7 +715,8 @@ SWITCHES = {s.name: s for s in (
            what="an Omron D2F-L2 hinge-roller lever switch"),
     _lever("D2F-L3", "lever", "simulated roller lever", 8.5, 1.2, 0.5, 0.45, 13.0, 0.78, OMRON_D2F, **_D2F,
            what="an Omron D2F-L3 simulated-roller lever switch"),
-    _lever("V-15-1C25", "plunger", "pin plunger", 14.7, 0.4, 1.0, 0.4, None, 1.96, OMRON_V, pt=1.2, **_V,
+    _lever("V-15-1C25", "plunger", "pin plunger", 14.7, 0.4, 1.0, 0.4, None, 1.96, OMRON_V, pt=1.2,
+           **_V | {"sources": _V["sources"] | {"pt": V15_PT}},
            what="an Omron V-15-1C25 basic switch, pin plunger (no 30VDC rating: 125VDC 0.6A)"),
     _lever("V-155-1C25", "lever", "short hinge roller lever (lever 34 +/-0.8)", 20.7, 0.6, 0.8, 0.6, None, 2.35,
            OMRON_V, pt=1.6, **_V, what="an Omron V-155-1C25 basic switch, short hinge roller lever"),
@@ -658,21 +733,26 @@ SWITCHES = {s.name: s for s in (
     SwitchSpec("E2E-X4MD1", "inductive", sn=4.0, sa=3.2, hysteresis=0.6, factors=(("steel", 1.0), ("stainless", 0.7),
                ("aluminium", 0.4), ("brass", 0.4), ("copper", 0.3)), thread="M8", supply=(10, 30), form="two_wire",
                residual=3.0, max_amps=0.1, contact="NO", what="an Omron E2E-X4MD1 M8 unshielded inductive sensor, "
-               "2-wire NO", origin=OMRON_E2E, field_sources={"factors": IFM_FACTORS, "hysteresis": OMRON_E2E}),
+               "2-wire NO", origin=OMRON_E2E, field_sources={"factors": IFM_FACTORS, "hysteresis": OMRON_E2E_HYST}),
     SwitchSpec("LJ12A3-4-Z-BX", "inductive", sn=4.0, sa=3.2, hysteresis=0.8, factors=(("steel", 1.0),
                ("stainless", 0.7), ("aluminium", 0.4), ("brass", 0.4), ("copper", 0.3)), thread="M12", length=60.0,
                supply=(6, 36), form="npn", max_amps=0.3, contact="NO", what="a generic LJ12A3-4-Z/BX M12 inductive "
                "sensor, NPN NO (length 60; PiShop says 64)", origin=PHIPPS_LJ12,
                field_sources={"factors": IFM_FACTORS, "hysteresis": IEC_INDUCTIVE}),
     SwitchSpec("EE-SX670", "slot", gap=5.0, differential=0.025, supply=(5, 24), form="npn", max_amps=0.1,
-               hole_d=3.2, what="an Omron EE-SX670 slot sensor, 5mm slot, NPN", origin=OMRON_EESX),
-    SwitchSpec("TCST2103", "slot", gap=3.1, aperture=1.0, body=(24.5, 6.3, 10.8), form="logic", max_amps=0.06,
-               what="a Vishay TCST2103 slot sensor (phototransistor), 3.1mm gap, 1mm aperture", origin=VISHAY_TCST),
+               residual=0.8, hole_d=3.2, what="an Omron EE-SX670 slot sensor, 5mm slot, NPN", origin=OMRON_EESX,
+               field_sources={"residual": Source(OMRON_EESX.title, "NPN output residual voltage 0.8V", "maker",
+                                                 url=OMRON_EESX.url, note="switches.md section 3")}),
+    SwitchSpec("TCST2103", "slot", gap=3.1, aperture=1.0, body=(24.5, 6.3, 10.8), form="logic",
+               what="a Vishay TCST2103 slot sensor (a bare phototransistor behind an LED: no output rating is given; "
+               "the LED's forward current IF is 60mA), 3.1mm gap, 1mm aperture", origin=VISHAY_TCST,
+               field_sources={"max_amps": Source(VISHAY_TCST.title, "IF 60mA is the LED's forward current", "maker",
+                                                 url=VISHAY_TCST.url, note="IF, not an output rating: none entered")}),
 )}
 
 
 def switch(name: str = "SS-5GL") -> SwitchSpec:
-    key = name.strip().upper() if isinstance(name, str) else None
+    key = name.strip().upper().replace("/", "-") if isinstance(name, str) else None
     if key not in SWITCHES:
         _refuse("LimitSwitch", name, ", ".join(SWITCHES) + " (aicad catalog limit switch)",
                 'SwitchSpec(name="MY_SWITCH", family="lever", op=8.8, op_tol=0.8, ot=1.0, md=1.0, fp=13.6, '
@@ -695,7 +775,8 @@ class SupplySpec(_ElecSpec):
     `derate(ambient)` is the fraction of the rating at an ambient, with its basis. Checked at your line."""
 
     kind: ClassVar[str] = "power_supply"
-    aliases: ClassVar[tuple[str, ...]] = ("power supply", "psu", "smps", "mains supply")
+    aliases: ClassVar[tuple[str, ...]] = ("power supply", "power supplies", "psu", "psus", "smps",
+                                          "mains supply")
 
     name: str
     volts: float
@@ -733,9 +814,30 @@ class SupplySpec(_ElecSpec):
         for what, example in (("adj", "adj=(43.2, 52.8)"), ("overload", "overload=(110, 140)"),
                               ("temp", "temp=(-25, 70)")):
             v = getattr(self, what)
-            if v is not None and not (isinstance(v, tuple) and len(v) == 2 and all(_num_ok(x) for x in v) and v[0] <= v[1]):
+            if v is not None and not (isinstance(v, tuple) and len(v) == 2 and all(_num_ok(x) for x in v)
+                                      and v[0] <= v[1]):
                 raise PartError(f"SupplySpec {self.name}: {what} is a (low, high) pair ({example}), or None: not "
                                 f"published; got {value_text(v)}", source=src)
+        if abs(self.watts - self.volts * self.amps) > 0.02 * self.watts:
+            raise PartError(f"SupplySpec {self.name}: watts= {self.watts:g} is not volts x amps = "
+                            f"{self.volts * self.amps:g} (to 2%): the rated power is the product (24V x 10A = 240W)",
+                            source=src)
+        if self.adj is not None and not self.adj[0] <= self.volts <= self.adj[1]:
+            raise PartError(f"SupplySpec {self.name}: adj= {value_text(self.adj)}, the output trim window, holds "
+                            f"its volts= {self.volts:g} (adj=(21.6, 28.8) for 24V)", source=src)
+        _shape("SupplySpec", self.name, "peak", self.peak, "peak=(150, 1.0): percent, seconds", 2, source=src)
+        _shape("SupplySpec", self.name, "inrush", self.inrush, "inrush=(60, 60): amps at 115V, at 230V", 2, gaps=True,
+               source=src)
+        _shape("SupplySpec", self.name, "ac_amps", self.ac_amps, "ac_amps=(6.8, 3.4): amps at 115V, at 230V", 2,
+               gaps=True, source=src)
+        _shape("SupplySpec", self.name, "size", self.size, "size=(215, 115, 30): mm", 3, source=src)
+        _shape("SupplySpec", self.name, "holes", self.holes, "holes=(150, 50): mm along, across", 2, source=src)
+        bt = self.base_thread
+        if bt is not None and not (isinstance(bt, (tuple, list)) and len(bt) == 3 and isinstance(bt[0], int)
+                                   and not isinstance(bt[0], bool) and bt[0] > 0 and isinstance(bt[1], str)
+                                   and (bt[2] is None or (_num_ok(bt[2]) and bt[2] > 0))):
+            raise PartError(f"SupplySpec {self.name}: base_thread is (count, thread, depth), base_thread=(4, \"M4\", "
+                            f"3), the depth None where not published, or None; got {value_text(bt)}", source=src)
         if self.mode is not None and self.mode not in _MODES:
             raise PartError(f"SupplySpec {self.name}: mode is how it protects itself, one of {', '.join(_MODES)} "
                             f"(mode=\"hiccup\"), or None: not published; got {value_text(self.mode)}", source=src)
@@ -759,6 +861,8 @@ class SupplySpec(_ElecSpec):
         if not _num_ok(ambient):
             raise PartError(f"SupplySpec {self.name}: derate takes an ambient temperature in C (derate(40)), got "
                             f"{value_text(ambient)}", source=caller_source())
+        if self.temp is not None and ambient < self.temp[0]:
+            return None, f"below the maker's working range ({self.temp[0]:g}C)"
         if self.curve is None:
             if self.temp is not None and ambient > self.temp[1]:
                 return None, f"past the maker's working range ({self.temp[1]:g}C)"
@@ -785,18 +889,22 @@ class SupplySpec(_ElecSpec):
 
 def _supply(name, volts, amps, watts, eff, src, *, adj=None, overload, mode=None, mode_note="", peak=None, inrush=None,
             ac_amps=None, size, base_thread=None, holes=None, cooling="", temp, what="", sources=None):
-    return SupplySpec(name, volts, amps, watts, eff, adj, overload, mode, mode_note, peak, inrush, ac_amps, size,
-                      base_thread, holes, cooling, temp, None, what, src, sources or {})
+    return SupplySpec(name=name, volts=volts, amps=amps, watts=watts, efficiency=eff, adj=adj, overload=overload,
+                      mode=mode, mode_note=mode_note, peak=peak, inrush=inrush, ac_amps=ac_amps, size=size,
+                      base_thread=base_thread, holes=holes, cooling=cooling, temp=temp, what=what, origin=src,
+                      field_sources=dict(sources or {}))
 
 
 _LRS350 = dict(overload=(110, 140), mode="hiccup", peak=(150, 1.0), inrush=(60, 60), ac_amps=(6.8, 3.4),
                size=(215, 115, 30), base_thread=(4, "M4", 3), holes=(150, 50), cooling="convection", temp=(-25, 70),
                sources={"holes": MW_LRS350_HOLES, "mode": MW_LRS350_MODE, "peak": MW_PEAK})
-_LRS600 = dict(overload=(105, 150), mode="shutdown", mode_note="4 minutes' cool-down before restart (note 9)",
+_LRS600 = dict(overload=(105, 150), mode="shutdown", mode_note="constant current limiting, off after 3 seconds, "
+               "re-power to recover; 4 minutes' cool-down before restart (note 9)",
                inrush=(35, 60), ac_amps=(12, 7.5), size=(225, 124, 41), base_thread=(4, "M4", 3),
-               cooling="fan on at 50C, off at 40C (RTH3)", temp=(-20, 65))
-_LRS50 = dict(overload=(110, 150), inrush=(None, 45), ac_amps=(0.95, 0.56), size=(99, 82, 30),
-              base_thread=(2, "M3", None), temp=(-30, 70))
+               cooling="fan on at 50C, off at 40C (RTH3)", temp=(-20, 65),
+               sources={"mode": MW_LRS600_MODE, "ac_amps": MW_LRS600_AC})
+_LRS50 = dict(overload=(110, 150), mode="hiccup", inrush=(None, 45), ac_amps=(0.95, 0.56), size=(99, 82, 30),
+              base_thread=(2, "M3", None), temp=(-30, 70), sources={"mode": MW_LRS50_MODE})
 
 SUPPLIES = {s.name: s for s in (
     _supply("LRS-350-24", 24, 14.6, 350.4, 0.88, MW_LRS350, adj=(21.6, 28.8), **_LRS350,
@@ -807,8 +915,9 @@ SUPPLIES = {s.name: s for s in (
     _supply("LRS-600-48", 48, 12.5, 600, 0.92, MW_LRS600, adj=(45.6, 52.8), **_LRS600,
             what="a Mean Well LRS-600-48, 48V 12.5A"),
     _supply("RSP-500-48", 48, 10.5, 504, 0.895, MW_RSP500, overload=(105, 130), mode="constant_current",
-            mode_note="the kind Mean Well's FAQ Q9 recommends for motor loads", inrush=(20, 40), size=(230, 127, 40.5),
-            base_thread=(5, "M4", 4), cooling="fan", temp=(-30, 70), sources={"mode": MW_FAQ_MOTOR},
+            mode_note="the kind Mean Well's FAQ Q9 (MW_FAQ_MOTOR) recommends for motor loads", inrush=(20, 40),
+            size=(230, 127, 40.5),
+            base_thread=(5, "M4", 4), cooling="fan", temp=(-30, 70), sources={"mode": MW_RSP500_MODE},
             what="a Mean Well RSP-500-48, 48V 10.5A, constant-current limiting"),
     _supply("SE-600-48", 48, 12.5, 600, 0.88, MW_SE600, overload=(105, 125), mode="latch",
             mode_note="shut down o/p voltage, re-power on to recover", inrush=(30, 60), ac_amps=(12, 7.5),
@@ -836,7 +945,7 @@ class DriverSpec(_ElecSpec):
     read), `socket` the catalogue socket of its motor terminals. Checked at your line."""
 
     kind: ClassVar[str] = "stepper_driver"
-    aliases: ClassVar[tuple[str, ...]] = ("stepper driver", "driver", "motor driver", "dm556")
+    aliases: ClassVar[tuple[str, ...]] = ("stepper driver", "stepper drivers", "driver", "drivers", "motor driver")
 
     name: str
     volts: tuple
@@ -860,6 +969,12 @@ class DriverSpec(_ElecSpec):
         _check("DriverSpec", self.name, "amps", self.amps, "amps=(0.5, 5.6)", pair=True, source=src)
         _check("DriverSpec", self.name, "rms", self.rms, "rms=4.0", source=src)
         _check("DriverSpec", self.name, "mass", self.mass, "mass=280", source=src)
+        _shape("DriverSpec", self.name, "size", self.size, "size=(118, 75.5, 34): mm", 3, source=src)
+        _shape("DriverSpec", self.name, "holes", self.holes, "holes=(111, 69): mm", 2, source=src)
+        if self.socket not in SOCKETS:
+            raise PartError(f"DriverSpec {self.name}: socket is the catalogue socket of its motor terminals, one of "
+                            f"{', '.join(SOCKETS)} (socket=\"BLOCK_508_DEVICE\"); got {value_text(self.socket)}",
+                            source=src)
         _check("DriverSpec", self.name, "temp", self.temp, "temp=(0, 50)", pair=True, zero=True, source=src)
         if self.volts is None or self.amps is None:
             raise PartError(f"DriverSpec {self.name}: volts and amps are (low, high) pairs (volts=(20, 45), "
@@ -884,13 +999,15 @@ class DriverSpec(_ElecSpec):
 _DRIVER_SHARE = {"share": GECKO_SHARE}
 
 DRIVERS = {d.name: d for d in (
-    DriverSpec("DM556", (20, 45), (0.5, 5.6), 4.0, 0.67, 280.0, None, None, None, "BLOCK_508_DEVICE",
-               "a Leadshine DM556 digital stepper driver (20 to 45V per the table, +50V in its text)", DM556_MANUAL,
-               _DRIVER_SHARE),
-    DriverSpec("DM556T", (20, 50), (1.8, 5.6), 4.0, 0.67, 300.0, None, None, (0, 50), "BLOCK_508_DEVICE",
-               "a StepperOnline DM556T driver (20 to 50V, 24 to 48 typical)", DM556T_MANUAL, _DRIVER_SHARE),
-    DriverSpec("DM542T", (18, 50), (1.0, 4.5), None, 0.67, None, None, None, None, "BLOCK_508_DEVICE",
-               "a StepperOnline DM542T driver (a reseller's sidebar figures)", DM542T_LISTING, _DRIVER_SHARE),
+    DriverSpec(name="DM556", volts=(20, 45), amps=(0.5, 5.6), rms=4.0, share=0.67, mass=280.0,
+               what="a Leadshine DM556 digital stepper driver (20 to 45V per the table, +50V in its text)",
+               origin=DM556_MANUAL, field_sources=_DRIVER_SHARE),
+    DriverSpec(name="DM556T", volts=(20, 50), amps=(1.8, 5.6), rms=4.0, share=0.67, mass=300.0, temp=(0, 50),
+               what="a StepperOnline DM556T driver (20 to 50V, 24 to 48 typical)", origin=DM556T_MANUAL,
+               field_sources=_DRIVER_SHARE),
+    DriverSpec(name="DM542T", volts=(18, 50), amps=(1.0, 4.5), share=0.67,
+               what="a StepperOnline DM542T driver (a reseller's sidebar figures)", origin=DM542T_LISTING,
+               field_sources=_DRIVER_SHARE),
 )}
 
 
@@ -911,7 +1028,8 @@ class ControllerSpec(_ElecSpec):
     height) mm, `mass` grams. Checked at your line."""
 
     kind: ClassVar[str] = "speed_controller"
-    aliases: ClassVar[tuple[str, ...]] = ("speed controller", "spindle controller", "pwm controller", "governor")
+    aliases: ClassVar[tuple[str, ...]] = ("speed controller", "speed controllers", "spindle controller",
+                                          "pwm controller", "governor", "governors")
 
     name: str
     volts_in: tuple
@@ -933,6 +1051,10 @@ class ControllerSpec(_ElecSpec):
         _check("ControllerSpec", self.name, "volts_in", self.volts_in, "volts_in=(10, 50)", pair=True, source=src)
         _check("ControllerSpec", self.name, "volts_out", self.volts_out, "volts_out=(0, 100)", pair=True, zero=True,
                source=src)
+        _shape("ControllerSpec", self.name, "size", self.size, "size=(145, 91, 41): mm", 3, source=src)
+        if not isinstance(self.ac_in, bool):
+            raise PartError(f"ControllerSpec {self.name}: ac_in is True when it takes mains in, False for a DC "
+                            f"input (ac_in=True); got {value_text(self.ac_in)}", source=src)
         _check("ControllerSpec", self.name, "amps", self.amps, "amps=6.0", source=src)
         _check("ControllerSpec", self.name, "peak_amps", self.peak_amps, "peak_amps=60", source=src)
         if self.volts_in is None or self.volts_out is None or self.amps is None:
@@ -950,13 +1072,18 @@ class ControllerSpec(_ElecSpec):
         return out
 
 
+PWM_OUT = Source(PWM_GOTRONIK.title, "10 to 50V in; output 0 to the supply", "typical", url=PWM_GOTRONIK.url,
+                 note="derived: a PWM board's output swings from 0 to its input, so 0 to 50V from the 10 to 50V window")
 CONTROLLERS = {c.name: c for c in (
-    ControllerSpec("KIT_GOVERNOR_500W", (110, 240), (0, 100), 6.0, True, None, "0-10V input or knob (MACH3)",
-                   (145, 91, 41), None, "the 500W spindle kit's supply and governor: mains in, 0 to 100V DC out",
-                   VXB_GOVERNOR, {"size": GOVERNOR_SIZE}),
-    ControllerSpec("PWM_10_50V_40A", (10, 50), (0, 50), 40.0, False, 60.0, "knob only (no external input)",
-                   (145, 91, 41), 380.0, "a generic 10 to 50V PWM motor speed controller, 40A rated (60A momentary)",
-                   PWM_GOTRONIK, {"size": GOVERNOR_SIZE, "mass": GOVERNOR_SIZE}),
+    ControllerSpec(name="KIT_GOVERNOR_500W", volts_in=(110, 240), volts_out=(0, 100), amps=6.0, ac_in=True,
+                   control="0-10V input or knob (MACH3)", size=(145, 91, 41),
+                   what="the 500W spindle kit's supply and governor: mains in, 0 to 100V DC out", origin=VXB_GOVERNOR,
+                   field_sources={"size": GOVERNOR_SIZE}),
+    ControllerSpec(name="PWM_10_50V_40A", volts_in=(10, 50), volts_out=(0, 50), amps=40.0, peak_amps=60.0,
+                   control="knob only (no external input)", size=(145, 91, 41), mass=380.0,
+                   what="a generic 10 to 50V PWM motor speed controller, 40A rated (60A momentary)",
+                   origin=PWM_GOTRONIK,
+                   field_sources={"size": GOVERNOR_SIZE, "mass": GOVERNOR_SIZE, "volts_out": PWM_OUT}),
 )}
 
 

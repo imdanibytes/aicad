@@ -10,11 +10,18 @@ ambient = st.floats(min_value=-30, max_value=100, allow_nan=False)
 
 
 @given(names, ambient, ambient)
-def test_a_catalogue_rows_derating_never_rises(name, a, b):
+def test_a_curveless_row_is_rated_flat_within_its_working_range_and_not_outside_it(name, a, b):
+    """No catalogue row has a curve read yet (Task 3: the graphic gave axis ticks only), so this checks the unread
+    answer: 1.0 inside the maker's range, None outside it, never a number that rises. Interpolation is the next test's."""
+    s = SUPPLIES[name]
     lo, hi = sorted((a, b))
-    f1, f2 = SUPPLIES[name].derate(lo)[0], SUPPLIES[name].derate(hi)[0]
-    assert f2 is None or (f1 is not None and f2 <= f1 + 1e-12)
-    assert f1 is None or 0 < f1 <= 1
+    f1, f2 = s.derate(lo)[0], s.derate(hi)[0]
+    if s.curve is None:
+        for t, f in ((lo, f1), (hi, f2)):
+            assert (f == 1.0) if s.temp[0] <= t <= s.temp[1] else f is None
+    else:
+        inside = s.temp[0] <= lo and hi <= s.temp[1]
+        assert not inside or f2 is None or (f1 is not None and f2 <= f1 + 1e-12)
 
 
 @st.composite

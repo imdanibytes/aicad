@@ -12,7 +12,11 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   (away from what each holds it to), its contact faces' normals and the six axes in turn, the first clear one named.
   It travels its own extent along that direction plus `CLEAR` (5mm, a design choice) clear of what remains
   (`_travel`); a blocker is named as an edge of the directional blocking graph ("lid comes off along +z only past
-  shelf");
+  shelf"). F1 (spec §5, the guided way out): a part riding a guide still in place (`guides`: a Carriage on its Rail,
+  a BallNut on its BallScrew, either way round, or a `Link.slides` pair) is tried along the guide's axis only, both
+  ways, the shorter slide first, swept until its box is past the guide's along it plus `CLEAR` (`_clear_length`),
+  the guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail"). Belts are left out of
+  every sweep, as cables are;
 - **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
   cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
   (fitted last, and flexible).
@@ -61,6 +65,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
+from aicad.kernel.connections import graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
@@ -75,6 +80,8 @@ SIX = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0
 # what a verified state does not check (review T9 I2: a part left holding nothing is not caught in general; the
 # part a target screw is driven into is refused, `_needed`)
 LIMITS = "straight lines only, rigid parts, no flexing covers, what remains not checked as held"
+UP = math.cos(math.pi / 4)  # F1: a contact's normal with z over this points up into the part standing on it
+PARALLEL = 1 - 1e-6  # F1: a guide's axis and a direction this close to it (cos) are one line
 
 
 def _dot(a, b) -> float:
@@ -224,6 +231,7 @@ class Off:
     note: str = ""  # instead of a sweep: "already off (...)" (a companion of an earlier part), "off (no body ...)"
     unplaced: int = 0  # its fastening screws whose clearance hole's axis was not found: not reached, said so
     empty: int = 0  # the screw places joining it to what remains that `empty=` leaves empty: not fastening
+    guide: str = ""  # F1: the guide it slid along until clear of (its name), when it rides one
 
 
 @dataclass(frozen=True)
@@ -278,6 +286,106 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     return frozenset(found)
 
 
+@dataclass(frozen=True)
+class Guide:
+    """F1: a mover's guide (spec §5's guided way out): `kind` "rail" (a Carriage on its Rail), "screw" (a BallNut on
+    its BallScrew) or "rod" (a graph slide: a bearing or bore on its rod); `axis` the guide's line, in the world."""
+
+    mover: str
+    guide: str
+    axis: tuple
+    kind: str
+
+
+def _guide_kind(a, b) -> str | None:
+    """"rail" for a Carriage and a Rail, "screw" for a BallNut and a BallScrew (either way round), else None."""
+    from aicad.parts import BallNut, BallScrew, Carriage, Rail
+
+    for one, two, kind in ((Carriage, Rail, "rail"), (BallNut, BallScrew, "screw")):
+        if (isinstance(a, one) and isinstance(b, two)) or (isinstance(a, two) and isinstance(b, one)):
+            return kind
+    return None
+
+
+def _line(unit, kind) -> tuple:
+    """The world line of a guide pair's member `unit`: a rail's or carriage's own +x, a screw's or nut's own +z."""
+    v = _turn((1.0, 0.0, 0.0) if kind == "rail" else (0.0, 0.0, 1.0), unit.placement)
+    n = math.sqrt(_dot(v, v))
+    return tuple(c / n for c in v)
+
+
+def guides(node, g, movers: frozenset, left: frozenset) -> list:
+    """The guides each of `movers` rides that are still in place (not in `movers` or `left`): a Carriage and the Rail
+    it is jointed to or seated on (its channel touching it, as the router's are placed by `at_each`), a BallNut and
+    its BallScrew (jointed, or the screw in its bore), each either way round (a rail drawn out of a carriage that
+    stays slides along it too), their lines parallel; a `Link.slides` pair (the slide's own axis)."""
+    out = []
+    for m in sorted(k for k in movers if k in g.kids):
+        for r in sorted(g.kids):
+            if r in movers or r in left or g.boxes[m].IsOut(g.boxes[r]):
+                continue
+            a, b = g.kids[m], g.kids[r]
+            kind = _guide_kind(a.part, b.part)
+            if kind is not None:
+                link = g.link(m, r)
+                if not (g.joined(m, r) or link.contacts or link.touch is not None or link.slides):
+                    continue
+                axis = _line(b, kind)
+                if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
+                    continue
+                out.append(Guide(m, r, axis, kind))
+                continue
+            for slid in g.link(m, r).slides:
+                out.append(Guide(m, r, tuple(slid.axis), "rod"))
+                break
+    return out
+
+
+def supports(node, g, keys: frozenset) -> frozenset:
+    """F1 (spec §5's ties): the units in `keys` another unit in `keys` stands on: a contact between them whose normal,
+    in `node`'s axes, points up into the stander (z > cos 45°)."""
+    place = node.placement
+    back = None if place is None else place.Inverted()
+    found = set()
+    ks = sorted(k for k in keys if k in g.kids)
+    for i, a in enumerate(ks):
+        for b in ks[i + 1:]:
+            if g.boxes[a].IsOut(g.boxes[b]):
+                continue
+            for c in g.link(a, b).contacts:
+                z = _turn(c.normal, back)[2]  # out of c.a into c.b
+                if z > UP:
+                    found.add(c.a)
+                elif z < -UP:
+                    found.add(c.b)
+    return frozenset(found)
+
+
+def _span(bodies: list, d) -> tuple[float, float]:
+    """The least and greatest of `bodies`' boxes along `d`."""
+    lo, hi = math.inf, -math.inf
+    for m in bodies:
+        a, b = m.box.CornerMin(), m.box.CornerMax()
+        for x in (a.X(), b.X()):
+            for y in (a.Y(), b.Y()):
+                for z in (a.Z(), b.Z()):
+                    p = _dot((x, y, z), d)
+                    lo, hi = min(lo, p), max(hi, p)
+    return lo, hi
+
+
+def _clear_length(mine: list, guide_bodies: list, d) -> float:
+    """How far along `d` until every mover's box is past every guide body's box (their extents along d), + CLEAR."""
+    return _span(guide_bodies, d)[1] - _span(mine, d)[0] + CLEAR
+
+
+def _belts(node) -> frozenset:
+    """F1 (Decision 23): the belts' keys below `node`, left out of every sweep as the cables are (fitted last)."""
+    from aicad.kits.mech.belt import Belt
+
+    return frozenset(k for k, u in _units_of(node).items() if isinstance(u.part, Belt))
+
+
 def _holding(g, movers: frozenset, left: frozenset, skip=frozenset()) -> list:
     """The graph's screws with one end in `movers` and the other in what remains (neither left out), but those whose
     ids are in `skip` (the targets': never a part's own fastening screws, review T9 I2)."""
@@ -298,8 +406,6 @@ def _needed(node, decl, g=None) -> dict:
     plies it clamps between (`Screw.clamped`, final review m9: with one off the part it holds sits over a gap), each
     to the words of why (`bracket.screw is driven into`, `bracket.screw clamps`; review T9 I2: with it off the screw
     holds nothing)."""
-    from aicad.kernel.connections import graph
-
     g = graph(view(node)) if g is None else g
     out = {}
     for s in _target_screws(g, decl):
@@ -353,7 +459,8 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     """`(moves, bodies)` at `at`: every unit's `_Body` but those in `left` and the cables, and the desk."""
     moves, bands = scene(node, decl, at)
     out = []
-    for unit, shape, box, trsf in _bodies(node, moves, bands, left | _cables(node, replace(decl, cables=False))):
+    out_ = left | _cables(node, replace(decl, cables=False)) | _belts(node)
+    for unit, shape, box, trsf in _bodies(node, moves, bands, out_):
         placed = shape if trsf is None else shape.Moved(TopLoc_Location(trsf))
         out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf)))
     if decl.desk:
@@ -362,13 +469,19 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     return moves, out
 
 
-def _candidates(node, g, movers: frozenset, remaining: list, screws: list, declared) -> list:
+def _candidates(node, g, movers: frozenset, remaining: list, screws: list, declared, guided=None) -> list:
     """The directions a part is tried along, in turn (world unit vectors, each once): `declared` alone, else away from
     what each fastening screw holds it to, away from each contact's other face, then the six axes of the checking
-    node."""
+    node. F1: `guided` (its `Guide`s), each guide's axis both ways only."""
     if declared is not None:
         return [declared]
     found = []
+    if guided:
+        for gd in guided:
+            for v in (gd.axis, tuple(-c for c in gd.axis)):
+                if not any(_dot(v, w) > 1 - 1e-9 for w in found):
+                    found.append(v)
+        return found
 
     def add(v):
         n = math.sqrt(_dot(v, v))
@@ -404,14 +517,7 @@ def _sweep(movers: list, others: list, d, length: float):
 
 
 def _extent(movers: list, d) -> float:
-    lo, hi = math.inf, -math.inf
-    for m in movers:
-        a, b = m.box.CornerMin(), m.box.CornerMax()
-        for x in (a.X(), b.X()):
-            for y in (a.Y(), b.Y()):
-                for z in (a.Z(), b.Z()):
-                    p = _dot((x, y, z), d)
-                    lo, hi = min(lo, p), max(hi, p)
+    lo, hi = _span(movers, d)
     return hi - lo
 
 
@@ -430,8 +536,6 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
     verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
     own trials)."""
-    from aicad.kernel.connections import graph
-
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -530,15 +634,25 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
             mine = [b for b in bodies if b.key in gone]
             others = [b for b in bodies if b.key not in gone]
             if not mine:  # nothing of it has a body: nothing to sweep
-                clear, note = (None, 0.0), "off (no body to sweep)"
+                clear, note = (None, 0.0, ""), "off (no body to sweep)"
                 break
             remaining = [k for k in g.kids if k not in gone and k not in left]
             world = None if way is None else _turn(way, node.placement)
-            for d in _candidates(node, g, gone, remaining, screws, world):
-                length = _extent(mine, d) + CLEAR
-                hit = _sweep(mine, others, d, length)
+            ride = guides(node, g, gone, left)
+            ways = _candidates(node, g, gone, remaining, screws, world, guided=ride)
+            plans = []
+            for d in ways:
+                # F1: along a guide it rides, until clear of the guide's end, the guide no obstacle along its line
+                along = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL}
+                rails = [b for b in others if b.key in along]
+                length = _clear_length(mine, rails, d) if rails else _extent(mine, d) + CLEAR
+                plans.append((d, length, [b for b in others if b.key not in along], _names(along)))
+            if ride and world is None:  # the nearer clear end first: the shorter slide
+                plans.sort(key=lambda p: p[1])
+            for d, length, past, along in plans:
+                hit = _sweep(mine, past, d, length)
                 if hit is None:
-                    clear = (d, length)
+                    clear = (d, length, along)
                     break
                 tried.append((d, hit))
             if clear is not None:
@@ -571,9 +685,9 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
             limits = "" if found.endswith(f"checked: {LIMITS}") else f"; checked: {LIMITS}"  # an offer says it
             message = f"{name} has {told} out: it comes off " + "; ".join(said) + f"; fix: {found}{limits}"
             return fail(i, message, "no-straight-escape", keys)
-        d, length = clear
+        d, length, along = clear
         offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced,
-                        len(emptied)))
+                        len(emptied), along))
         left = left | gone
     return Verdict(tuple(offs), left=left)
 
@@ -624,6 +738,8 @@ def words(node, offs, brief: bool = False) -> str:
             screws = (f"its {held}: {len(o.screws) - o.unplaced} reached, {o.unplaced} unchecked (its clearance "
                       f"hole's axis not found)")
         how = "declared" if o.declared else "clear"
+        if o.guide:  # F1: slid along its guide until clear of its end
+            how = f"declared, clear of {o.guide}" if o.declared else f"clear of {o.guide}"
         came = f", {', '.join(o.companions)} with it (joint() alone)" if o.companions else ""
         if brief:
             out.append(f"{o.name} ({screws}; along {_local_way(node, o.direction)}{came})")

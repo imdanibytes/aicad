@@ -5,8 +5,8 @@ that fixed it ([research], [convention], [practice]), and two corrections made b
 docstring restates them; ASSUMPTIONS is the record.
 
 The machine (ASSUMPTIONS §1 to §5; units mm; the bench top z = 0, +X right along the gantry, +Y back, +Z up):
-- **Base.** Two HFS5-2080 x 600 on edge at x ±300 to ±320 (the Y beams), their bottom slots jointed to a rigid
-  bench (`Bench`, the check's work: the bench holds the beams' bottom faces); three HFS5-2040 x 600 cross members on
+- **Base.** Two HFS5-2080 x 600 on edge at x ±300 to ±320 (the Y beams), their bottom slots held by a rigid
+  bench (`Bench`, the check's work: a seat at each beam's middle and six M5 up into T-nuts every 90mm along it); three HFS5-2040 x 600 cross members on
   edge between them at y -290, 0, +290, their tops the bed at z 40. The cross members carry no load in a tip push:
   both beams are held.
 - **Y.** One HGR15 x 600 on each beam's top face (x ±310, z 80) on HNTT5-4 T-nuts, two HGH15CA a rail 80 apart, a
@@ -55,8 +55,8 @@ both Y beams); the screws' heads that lie under a rail or a jaw are counterbored
 rails' screws have no `screw_fits`: an HGR15's M4 into an HNTT5-4 has no stock length (an M4x16 bottoms out 0.3mm at
 the slot's floor: a washer under each head in the build), and each Z rail has one hole unscrewed, which screw_fits'
 one-to-one pairing refuses. aicad reads each rail's screws from its coaxial holes all the same, and a rail is rigid to
-what holds it. The bench's top is 0.03mm under the beams (`lib.htmcnc_parts.HOLD_GAP`), so each hold reads as a rigid
-joint, not as a contact that only pushes. The Z nut's flats clear the X plate's front by
+what holds it. The bench's top is 0.03mm under the beams (`lib.htmcnc_parts.HOLD_GAP`), so the middle seat reads as a
+rigid joint, not as a contact that only pushes (review fix: the first result held each beam at that seat alone). The Z nut's flats clear the X plate's front by
 0.5mm.
 
     aicad build parts/htmcnc.py
@@ -69,8 +69,8 @@ from aicad.kits import mech
 from aicad.parts import (HGR15, BallNut, BallScrew, Bracket, Carriage, EndSupport, Extrusion, Rail, Spindle, TNut,
                          frame_data, tool_data)
 
-from lib.htmcnc_parts import (Z_BOTTOM, Bench, FrontJaw, Jaw, Pin, XAdapter, XAdapterBF, XNutBracket, XPlate, YAdapter,
-                              YAdapterBF, YCarriagePlate, YNutBracket, ZPlate)
+from lib.htmcnc_parts import (HOLD_YS, Z_BOTTOM, Bench, FrontJaw, Jaw, Pin, XAdapter, XAdapterBF, XNutBracket, XPlate,
+                              YAdapter, YAdapterBF, YCarriagePlate, YNutBracket, ZPlate)
 
 HEAD = dataclasses.replace(tool_data.MAKITA_RT0701C, collet="ROUTER_6MM")   # ASSUMPTIONS §1: the 6mm collet
 NOSE = 40 * mm              # ASSUMPTIONS §5: the band's lower edge to the collet nut's face
@@ -123,6 +123,9 @@ class HTMCNC(Assembly):
         joint(self.bench.seat_r, self.ybeam_r.slot_ny0)
         self.ybeam_l = Extrusion("HFS5-2080", length=600 * mm)
         joint(self.bench.seat_l, self.ybeam_l.slot_ny0)
+        for tag in ("r", "l"):  # the bench's screws along each beam's bottom slot (Bench; review fix)
+            setattr(self, f"hold_nuts_{tag}", TNut("HNTT5-5").on(getattr(self, f"ybeam_{tag}").slot_ny0).at_each(
+                [Pose(0 * mm, y, 0 * mm) for y in HOLD_YS]))
         for i, y in enumerate((-290 * mm, 0 * mm, 290 * mm)):
             setattr(self, f"cross{i}", Extrusion("HFS5-2040", length=600 * mm).at(-300 * mm, y, 20 * mm, axis="+x"))
 
@@ -290,6 +293,8 @@ class HTMCNC(Assembly):
             def g(n, tag=tag):
                 return getattr(self, f"{n}_{tag}")
 
+            yield screw_fits(M5, 20 * mm, through=getattr(self.bench, f"hold_screws_{tag}"),
+                             into=[n.thread for n in g("hold_nuts")])
             for i in range(2):
                 yield screw_fits(M4, 12 * mm, through=getattr(g("yplate"), f"cscrews{i}"), into=g("ycar")[i].taps)
             yield screw_fits(M5, 20 * mm, through=g("ynut_bracket").screws, into=g("yplate").bracket_taps)

@@ -39,15 +39,18 @@ def _side(x) -> float:
 
 
 HOLD_GAP = 0.03 * mm        # the bench's top under its seats: see Bench
+HOLD_YS = (-270 * mm, -180 * mm, -90 * mm, 90 * mm, 180 * mm, 270 * mm)  # the bench's screws along each Y beam
 
 
 class Bench(Part):
-    """The bench: rigid (`process = "none"`, a bought block), 900 x 700 x 20 under the base. Each Y beam's bottom slot
-    is jointed to a seat on it (`seat_r`, `seat_l`, z = 0): the bench holds the beams' bottom faces (ASSUMPTIONS.md
-    §2, "The bench"). It is `tip_ok`'s work: the dial's base stands on it. Its top is `HOLD_GAP` (0.03mm) under the
-    seats, so each hold is read as what it is, a `joint()` between touching parts (rigid: aicad reads parts a joint
-    puts within 0.05mm as touching), not as a contact of flush faces (within 0.01mm), which pushes but never pulls
-    and holds nothing."""
+    """The bench: rigid (`process = "none"`, a bought block), 900 x 700 x 20 under the base. It holds the Y beams'
+    bottom faces (ASSUMPTIONS.md §2, "The bench") along their length: each beam's bottom slot is jointed to a seat
+    on it at its middle (`seat_r`, `seat_l`, z = 0), and six M5 come up through it from below every 90mm either side
+    (`hold_screws_r`, `_l`, at y ±90, ±180, ±270) into T-nuts in that slot. It is `tip_ok`'s work: the dial's base
+    stands on it. Its top is `HOLD_GAP` (0.03mm) under the seats, so the middle hold is read as what it is, a
+    `joint()` between touching parts (rigid: aicad reads parts a joint puts within 0.05mm as touching), not as a
+    contact of flush faces (within 0.01mm), which pushes but never pulls and holds nothing. (Review fix: the first
+    result held each beam at its middle seat alone.)"""
 
     process = "none"
     material = "steel"
@@ -58,6 +61,10 @@ class Bench(Part):
         self.seat_l_frame = Datum.frame(at=(-310 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("seat_r", self.seat_r_frame)
         self.port("seat_l", self.seat_l_frame)
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, -20 * mm - HOLD_GAP), normal="-z")
+        for tag, x in (("r", 310 * mm), ("l", -310 * mm)):
+            setattr(self, f"hold_screws_{tag}", Holes(hole.clearance(M5, seat="counterbore"),
+                                                      at=[xyz(x=x, y=y) for y in HOLD_YS]).through(self.under))
 
 
 class YAdapter(Part):
@@ -275,9 +282,9 @@ class Jaw(Part):
     """A router clamp's jaw (ASSUMPTIONS.md §5): half a 25 x 50 x 200 bar, 100 (X) x 50 (Z) x 25 (Y), from `z0` up,
     a Ø65 arc 20 deep in its face toward the router's axis (y -140.5). A back jaw (y -103 to -128) is screwed to the
     Z plate by four M6 from its front, counterbored, at x ±38 and 12.5 and 37.5 up (`screws`), and takes the front
-    jaw's two M6 (M6x60, across the 25mm between the jaws) in taps at x ±44, 25 up (`front_taps`; correction 2: two,
+    jaw's two M6 (M6x65, across the 25mm between the jaws) in taps at x ±44, 25 up (`front_taps`; correction 2: two,
     not four, between the back jaw's own); its `saddle` (the arc's lower edge on the router's axis, n -z) seats the
-    router's clamp band. A front jaw (`FrontJaw`, y -153 to -178) is screwed to it through `screws` at x ±46."""
+    router's clamp band. A front jaw (`FrontJaw`, y -153 to -178) is screwed to it through `screws` at x ±44."""
 
     process = "cnc"
     material = "aluminium_6061"

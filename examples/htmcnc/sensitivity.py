@@ -88,8 +88,10 @@ def band(readings):
 
 
 def at(node, loop, decl, unit, point, d, scale):
-    """P's deflection along `d` under the tip case's load (reciprocity), at the frame node nearest P on `unit`, at
-    each band end: `((stiff, centre, soft) mm scaled, the node's distance mm)`."""
+    """P's deflection along `d` under the tip case's load (reciprocity), at the frame node nearest P on `unit`, carried
+    rigidly to P (u + θ × (P − node)), at each band end: `((stiff, centre, soft) mm scaled, the node's distance mm)`.
+    Reciprocity holds for a linear loop: it assumes the jaws' contacts (and every other contact on the loop) keep
+    their state, closed or open, under both loadings, the push at P and the tip's."""
     from aicad.kernel.tip import solve_pose, solved
 
     p, d, along = np.asarray(point, float), np.asarray(d, float), np.asarray(decl.loads[0][1], float)
@@ -104,7 +106,8 @@ def at(node, loop, decl, unit, point, d, scale):
         if not solved(sol, 0):
             reads.append(None)
             continue
-        u = np.asarray(sol.u[0][n][:3]) - np.asarray(sol.u[0][loop.work_nodes[0]][:3])
+        un, uw = np.asarray(sol.u[0][n], float), np.asarray(sol.u[0][loop.work_nodes[0]], float)
+        u = un[:3] + np.cross(un[3:6], p - place[n]) - uw[:3]   # the node's motion carried rigidly to P
         reads.append(float(u @ along) * scale)   # F·d at P read along d at the tip = P's along d under F·d there
     return tuple(reads), float(np.linalg.norm(place[n] - p))
 
@@ -130,8 +133,9 @@ def _sha() -> str:
         return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True,
                               check=False).stdout.strip()
 
-    dirty = git("status", "--porcelain", "--", ".", ":!SENSITIVITY.md")
-    return git("rev-parse", "--short", "HEAD") + (" (with uncommitted changes in examples/htmcnc)" if dirty else "")
+    dirty = git("status", "--porcelain", "--", ".", ":!SENSITIVITY.md", str(HERE.parent.parent / "src" / "aicad"))
+    return git("rev-parse", "--short", "HEAD") + (" (with uncommitted changes in examples/htmcnc or src/aicad)"
+                                                  if dirty else "")
 
 
 def _um(v):

@@ -278,7 +278,8 @@ def _poses(at, source) -> tuple:
 @declares
 def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,
            name: str | None = None) -> TipOk:
-    """The tool tip's stiffness against the work (R2 spec §4). `tip` a frame port (`self.x.cutter.tip`); `work` the
+    """The tool tip's stiffness against the work (R2 spec §4). `tip` a frame port (`self.x.cutter.tip`; a dial at the
+    collet: tip=<head>.nut, `self.x.spindle.nut`, its nose still read between the spindle's body and it); `work` the
     part the work is held on (the spoilboard, a table): the force acts at the tip and, equal and opposite, at the
     tip's point carried into it, so the loop between them is what is checked (ISO 230-1), wherever the machine stands.
     `load` a force (along the checking assembly's x, y and z in turn), a `Cut` (`cutting_force`: the loop at its mean

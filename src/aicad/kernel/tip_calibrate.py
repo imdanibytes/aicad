@@ -7,7 +7,10 @@ in-plane figure is a measurement already, so a spring's given share stays (`Pose
 rest scales, k(s) = k_given + s·(k_centre − k_given); a bracket's out-of-plane and torsion rows are placeholders, given
 or not, and scale. A term with no row left to scale (a rigid joint) is no key. A check with no key on its loop, or
 whose keys don't move the tip along the dial's direction at its pose, is refused `bad-check-args`, as is a dial that
-can't see them: their whole swing across 0.3 to 3x under `SWING` of its divisions.
+can't see them: their whole swing across 0.3 to 3x under `SWING` of its divisions. That refusal still sets the reading
+against the model's band at the dial's pose (`_blind`): past its soft end, the gap and what the model omits with the
+stiffness each would need (`calibration-out-of-range`'s words, `_softer`); under its stiff end, the terms that may
+read too soft (`_stiffer`); inside it, that the dial agrees with the model but can't narrow it.
 
 **The fit.** With every other term at its band's centre and the cutter at its own stiffness (a dial's push is static:
 no cut's peak), the tip's compliance along the dial's direction at its pose, c(s), falls as s rises. Its shares at
@@ -314,18 +317,20 @@ def fit(node, loop, decl, dial) -> Fit:
     rows = _row_energy(loop, sol1, c, k, keys)
     cj = sum(2 * e * share for e, share in rows.values()) / f / f  # −dc/d(ln s) at s = 1: the joints' scalable part
     if not cj > 1e-9 * abs(c1):
-        raise CalibrationError(f"tip_ok measured= {way}: the loop's joints ({', '.join(keys[:3])}) don't move the tip "
-                               f"{way} at the dial's pose ({loop.poses[k][0]}), so a dial there can't calibrate them: "
-                               f"measure along a direction they carry, or check it without measured=", "bad-check-args")
+        raise CalibrationError(_blind(node, loop, decl, dial, c, k, (
+            f"tip_ok measured= {way}: the loop's joints ({', '.join(keys[:3])}) don't move the tip {way} at the dial's "
+            f"pose ({loop.poses[k][0]}), so a dial there can't calibrate them: measure along a direction they carry, "
+            f"or check it without measured=. "), c1, sol1, f), "bad-check-args")
     cr = c1 - cj
     estimate = cj / (target - cr) if target > cr else math.inf
     lo_c, hi_c = comp(RANGE[0]), comp(RANGE[1])
     swing = (lo_c - hi_c) * force
-    if swing < SWING * res:
-        raise CalibrationError(f"tip_ok measured= {way}: this dial can't read the joints {way}: they move the tip only "
-                               f"{_um(swing)} across {RANGE[0]:g}× to {RANGE[1]:g}× at {force:.3g}N, under {SWING} "
-                               f"divisions of its {_um(res)} resolution: a finer dial, a larger force, or a direction the "
-                               f"joints carry more (the check without measured= ranks its terms)", "bad-check-args")
+    if swing < SWING * res:  # it can't calibrate them, but its reading still tells against the model's band
+        raise CalibrationError(_blind(node, loop, decl, dial, c, k, (
+            f"tip_ok measured= {way}: this dial can't read the joints {way}: they move the tip only {_um(swing)} "
+            f"across {RANGE[0]:g}× to {RANGE[1]:g}× at {force:.3g}N, under {SWING} divisions of its {_um(res)} "
+            f"resolution, so it can't calibrate them: a finer dial, a larger force, or a direction the joints carry "
+            f"more (the check without measured= ranks its terms). "), c1, sol1, f), "bad-check-args")
     low, high = (dial.moved.value - res) / force, (dial.moved.value + res) / force
     if low > lo_c or high < hi_c:  # the reading's whole division outside what the bracket reads
         raise CalibrationError(_out_of_range(node, loop, decl, dial, c, k, estimate, lo_c if low > lo_c else hi_c,
@@ -394,35 +399,89 @@ def _omits(node, loop, decl, c: int, gap: float) -> list:
     return out
 
 
-def _out_of_range(node, loop, decl, dial, c: int, k: int, estimate: float, edge: float, target: float, sol1,
-                  f: float) -> str:
-    """`calibration-out-of-range`'s words: the factor, "the model misses a term", the omitted terms with their
-    break-evens, and what a dial reads that the model doesn't."""
-    from aicad.kernel.tip_report import _contributions, _play
+def _softer(node, loop, decl, dial, c: int, edge: float, where: str, gap: float, whence: str = "") -> str:
+    """The dial softer than the model at `edge` (mm/N, `where` the model's state there): what it omits, each with the
+    stiffness that alone would make up `gap` (mm/N, `whence` where it is counted from), and what a dial reads that the
+    model doesn't (`_out_of_range`'s words, shared with the small-swing refusal)."""
+    from aicad.kernel.tip_report import _play
 
-    way = along_words(dial.along)
     force = dial.force.value
-    factor = f"×{estimate:.3g}" if estimate < math.inf else "more than any factor gives"
-    head = (f"tip_ok measured= {way}: the dial at {loop.poses[k][0]} needs the joints {factor} (the shares' "
-            f"first-order estimate), outside {RANGE[0]:g} to {RANGE[1]:g}: the model misses a term. ")
     _, play_words = _play(loop, node, decl, c)
     play = f"play ({'; '.join(play_words)})" if play_words else "play"
-    if target > edge:  # the dial softer than the model with its joints at 0.3x: a compliance the model leaves out
-        gap = target - edge
-        omitted = _omits(node, loop, decl, c, gap)
-        return (head + f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at most "
-                f"{_um(edge * force)} with its joints at {RANGE[0]:g}x their centres; what it omits, each with the "
-                f"stiffness that alone would make up the {_um(gap * force)}: {'; '.join(omitted) or 'none'}; and what "
-                f"a dial reads that the model doesn't: {play}, the bench and the dial's own stand (set the dial on the "
-                f"work, not the bench). Add the term the machine has (Spindle(..., stiffness=), Nema(..., holding=)), "
-                f"or check it without measured=")
+    omitted = _omits(node, loop, decl, c, gap)
+    return (f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at most "
+            f"{_um(edge * force)} {where}; what it omits, each with the stiffness that alone would make up{whence} the "
+            f"{_um(gap * force)}: {'; '.join(omitted) or 'none'}; and what a dial reads that the model doesn't: {play}, "
+            f"the bench and the dial's own stand (set the dial on the work, not the bench). Add the term the machine "
+            f"has (Spindle(..., stiffness=), Nema(..., holding=))")
+
+
+def _stiffer(node, loop, decl, dial, c: int, k: int, edge: float, where: str, sol1, f: float) -> str:
+    """The dial stiffer than the model at `edge` (mm/N, `where` the model's state there): the model reads a term too
+    soft (its largest non-joint terms at the centre, `sol1`), or the dial reads another loop (`_out_of_range`'s words,
+    shared with the small-swing refusal)."""
+    from aicad.kernel.tip_report import _contributions, _play
+
+    force = dial.force.value
+    _, play_words = _play(loop, node, decl, c)
+    play = f"play ({'; '.join(play_words)})" if play_words else "play"
     parts = _contributions(sol1, c, f, {b: t.key for t in loop.terms.values() for b in t.beams}, loop.springs[k],
                            [key for key, _ in loop.plates])
     top = [key for key, _ in sorted(parts.items(), key=lambda kv: -kv[1]) if key not in joint_keys(loop)][:3]
     omitted = _omits(node, loop, decl, c, 0.0)
-    return (head + f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at least "
-            f"{_um(edge * force)} with its joints at {RANGE[1]:g}x their centres: it reads a term too soft (its "
-            f"largest others at the centre: {', '.join(top) or 'none'}), or the dial isn't reading the loop the check "
-            f"models. What it omits would only move the tip more ({'; '.join(omitted) or 'none'}), as would what a "
-            f"dial reads that the model doesn't: {play}, the bench. Check where the dial and the push sit, or check "
-            f"it without measured=")
+    return (f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at least "
+            f"{_um(edge * force)} {where}: it reads a term too soft (its largest others at the centre: "
+            f"{', '.join(top) or 'none'}), or the dial isn't reading the loop the check models. What it omits would "
+            f"only move the tip more ({'; '.join(omitted) or 'none'}), as would what a dial reads that the model "
+            f"doesn't: {play}, the bench. Check where the dial and the push sit")
+
+
+def _out_of_range(node, loop, decl, dial, c: int, k: int, estimate: float, edge: float, target: float, sol1,
+                  f: float) -> str:
+    """`calibration-out-of-range`'s words: the factor, "the model misses a term", the omitted terms with their
+    break-evens, and what a dial reads that the model doesn't."""
+    way = along_words(dial.along)
+    factor = f"×{estimate:.3g}" if estimate < math.inf else "more than any factor gives"
+    head = (f"tip_ok measured= {way}: the dial at {loop.poses[k][0]} needs the joints {factor} (the shares' "
+            f"first-order estimate), outside {RANGE[0]:g} to {RANGE[1]:g}: the model misses a term. ")
+    if target > edge:  # the dial softer than the model with its joints at 0.3x: a compliance the model leaves out
+        return head + _softer(node, loop, decl, dial, c, edge, f"with its joints at {RANGE[0]:g}x their centres",
+                              target - edge) + ", or check it without measured="
+    return head + _stiffer(node, loop, decl, dial, c, k, edge, f"with its joints at {RANGE[1]:g}x their centres",
+                           sol1, f) + ", or check it without measured="
+
+
+def _blind(node, loop, decl, dial, c: int, k: int, head: str, c1: float, sol1, f: float) -> str:
+    """A dial that can't calibrate the joints (`bad-check-args`: `head` says why, their swing under `SWING` of its
+    divisions or no share of the tip's motion), and where its reading sits against the model's band at the dial's
+    pose (every term at its stiff end, then its soft end, the cutter at its own stiffness): outside it, the gap and
+    what the model omits (`calibration-out-of-range`'s words), its break-evens from the centre (`c1`); inside, that
+    the dial agrees with the model there but can't narrow it."""
+    way = along_words(dial.along)
+    force, res = dial.force.value, dial.resolution.value
+
+    def end(e):
+        sol = solve_pose(node, loop, decl, k, lambda key: e, own=True)
+        if not solved(sol, c):
+            return math.inf, sol
+        from aicad.kernel.tip_report import _dir
+
+        u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
+        return float(u @ _dir(node, decl, c)) / f, sol
+
+    stiff, _ = end("stiff")
+    soft, _ = end("soft")
+    target = dial.moved.value / force
+    low, high = (dial.moved.value - res) / force, (dial.moved.value + res) / force
+    band = f"{_um(stiff * force)}–{'a mechanism' if soft == math.inf else _um(soft * force)}"
+    if low > soft:  # its whole division past the soft end: the model misses a term
+        return (head + f"Its reading lies outside the model's band ({band} at {force:.3g}N {way} at "
+                f"{loop.poses[k][0]}), {_um((target - soft) * force)} beyond its soft end: the model misses a term. "
+                + _softer(node, loop, decl, dial, c, soft, "at its band's soft end (every term there)", target - c1,
+                          ", from its centre,"))
+    if high < stiff:
+        return (head + f"Its reading lies outside the model's band ({band} at {force:.3g}N {way} at "
+                f"{loop.poses[k][0]}), {_um((stiff - target) * force)} under its stiff end. "
+                + _stiffer(node, loop, decl, dial, c, k, stiff, "at its band's stiff end (every term there)", sol1, f))
+    return (head + f"Its reading lies within the model's band ({band} at {force:.3g}N {way} at {loop.poses[k][0]}): "
+            f"the dial agrees with the model there, but can't narrow its band")

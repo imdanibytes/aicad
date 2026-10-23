@@ -16,7 +16,10 @@ the rows the dial loads on s's interval (from the dial's resolution), the rest o
   terms and what a dial reads that the model doesn't (play, the bench).
 - `bad-check-args`: a resolution over half the reading, a direction the check doesn't load, two dials along one, a
   pose that is none of the check's (a label or a slide's `to()` tuple), a loop with no joint term to scale (a
-  stage's), a dial that can't see the joints (their whole swing across 0.3 to 3x under two of its divisions).
+  stage's), a dial that can't see the joints (their whole swing across 0.3 to 3x under two of its divisions, or no
+  share of the tip's motion). R3's after-probe: that refusal still sets the reading against the model's band, past
+  its soft end naming the gap and what the model omits (as `calibration-out-of-range`), inside it agreeing.
+- A tip at the spindle's nut (a dial at the collet) still reads the nose: omitted with its break-even, or a term.
 - The check cache keys the dial by value: a changed reading re-measures, the same replays."""
 import math
 
@@ -269,17 +272,36 @@ def test_a_mixed_corner_keeps_its_given_share_and_scales_the_rest(mixed):
     assert got.read == keys, got
 
 
+def _blind(loop_of, axis, moved, res) -> str:
+    node, loop, decl = loop_of
+    with pytest.raises(tc.CalibrationError) as exc:
+        tc.fit(node, loop, decl, _normal(dial(axis, moved, res)))
+    assert exc.value.code == "bad-check-args", exc.value.message
+    return exc.value.message
+
+
 def test_a_dial_that_cant_see_the_joints_is_bad_check_args(mixed):
     """The mixed corner along x: its joints move the tip 0.017µm across 0.3 to 3x at 10N, under two divisions of a
-    0.01µm dial: no reading it gives calibrates them (not `calibration-out-of-range`: the model misses nothing)."""
-    node, loop, decl = mixed
-    moved = model(mixed, "x", 1.0)
-    with pytest.raises(tc.CalibrationError) as exc:
-        tc.fit(node, loop, decl, _normal(dial("x", moved, 1e-5)))
-    m = exc.value.message
-    assert exc.value.code == "bad-check-args", m
-    assert "this dial can't read the joints along x: they move the tip only 0.0" in m and \
-        "across 0.3× to 3× at 10N, under 2 divisions of its 0.01µm resolution" in m, m
+    0.01µm dial: no reading it gives calibrates them (not `calibration-out-of-range`). Its reading is still set
+    against the model's band there (0.314µm to 0.332µm, every term at its stiff end, then its soft end; R3's
+    after-probe): inside it, the dial agrees but can't narrow it; past its soft end, the model misses a term, the gap
+    and what it omits said as `calibration-out-of-range` says them; under its stiff end, a term read too soft."""
+    inside = _blind(mixed, "x", model(mixed, "x", 1.0), 1e-5)
+    assert "this dial can't read the joints along x: they move the tip only 0.0" in inside and \
+        "across 0.3× to 3× at 10N, under 2 divisions of its 0.01µm resolution, so it can't calibrate them" in inside, \
+        inside
+    assert inside.endswith("Its reading lies within the model's band (0.314µm–0.332µm at 10N along x at as built): "
+                           "the dial agrees with the model there, but can't narrow its band"), inside
+    soft = _blind(mixed, "x", 0.0005, 1e-5)
+    assert ("Its reading lies outside the model's band (0.314µm–0.332µm at 10N along x at as built), 0.168µm beyond "
+            "its soft end: the model misses a term. The dial moved 0.5µm at 10N, where the model moves at most "
+            "0.332µm at its band's soft end (every term there); what it omits, each with the stiffness that alone "
+            "would make up, from its centre, the 0.172µm: post: the work: rigid, not priced; and what a dial reads "
+            "that the model doesn't: play, the bench") in soft, soft
+    stiff = _blind(mixed, "x", 0.0002, 1e-5)
+    assert ("Its reading lies outside the model's band (0.314µm–0.332µm at 10N along x at as built), 0.114µm under "
+            "its stiff end. The dial moved 0.2µm at 10N, where the model moves at least 0.314µm at its band's stiff "
+            "end (every term there): it reads a term too soft") in stiff, stiff
 
 
 def test_a_rigid_joint_is_no_key(captured):
@@ -412,6 +434,96 @@ def test_a_stages_dial_at_a_slides_to_names_its_pose(tmp_path_factory, at, words
     c = tip_of(build_file("parts/dialstage.py", root=root, only=["tip_ok"]))
     assert c.status == "fail" and c.code == "bad-check-args", c.message
     assert words in c.message, c.message
+
+
+NUT_Z = '''
+from aicad import *
+from aicad.kits import mech
+from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle
+from parts.router import COLLET, NOSE, ZStage
+
+
+class NutZ(ZStage):
+    """Z alone, its spindle in its clamp, the tip at the spindle's nut (a dial at the collet)."""
+
+    end_mill: EndMillSpec = C3D_201
+    stiff = None
+
+    def extras(self, lay):
+        self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=self.stiff)
+        joint(self.plate.saddle, self.spindle.clamp)
+        self.cutter = EndMill(spec=self.end_mill, collet=COLLET)
+        joint(self.spindle.nut, self.cutter.nut)
+        from lib.router_parts import BORE_Z, CAP_X, ClampCap, cradle_x
+
+        cx = self.pos + cradle_x(self.end_mill)
+        self.cap_a = ClampCap().at(cx - CAP_X, 0 * mm, BORE_Z)
+        self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
+
+    def checks(self):
+        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
+        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="outside",
+                          measured=mech.Dial(along="y", moved=0.05 * mm, force=30 * N, resolution=0.001 * mm))
+        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="inside",
+                          measured=mech.Dial(along="y", moved=0.0012 * mm, force=30 * N, resolution=0.0001 * mm))
+
+
+class StiffNutZ(NutZ):
+    """Its nose stated."""
+
+    stiff = 2 * N / um
+
+    def checks(self):
+        yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
+'''
+
+
+@pytest.fixture(scope="module")
+def nut_z(tmp_path_factory):
+    """A Z stage's checks with the tip at its spindle's nut (the router's copied, its ZStage): each by its name."""
+    import shutil
+    from pathlib import Path
+
+    from aicad import build_file
+
+    router = Path(__file__).parents[2] / "examples" / "router"
+    root = Path(shutil.copytree(router, tmp_path_factory.mktemp("z") / "router",
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+    (root / "parts" / "nutz.py").write_text(NUT_Z)
+    plain = build_file("parts/nutz.py:NutZ", root=root, only=["plain", "outside", "inside"])
+    stiff = build_file("parts/nutz.py:StiffNutZ", root=root, only=["plain"])
+    return {**{c.name: c for c in plain.checks}, "stiff": next(c for c in stiff.checks if c.name == "plain")}
+
+
+def test_a_tip_at_the_spindles_nut_still_reads_its_nose(nut_z):
+    """A dial at the collet (tip=<head>.nut) reads the nose between the spindle's body and the nut: omitted, with its
+    break-even, where no stiffness is stated (across the tool; along it, it moves nothing); a term where it is."""
+    c = nut_z["plain"]
+    [omitted] = [i.value for i in c.inputs if i.name == "omitted"]
+    assert "spindle's nose: no stiffness given: Spindle(..., stiffness=)" in omitted, omitted
+    by = blocks(c)
+    assert "spindle's nose (passes only if it is over " in by["y"] and "Spindle(..., stiffness=))" in by["y"], by["y"]
+    assert "spindle's nose (radial: it does not move the tip along the tool)" in by["x"], by["x"]
+    stiff = nut_z["stiff"]
+    assert "its nose 2N/µm (given, Spindle(..., stiffness=)) (given)" in blocks(stiff)["y"], stiff.message
+    assert "spindle's nose" not in next(i.value for i in stiff.inputs if i.name == "omitted")
+
+
+def test_a_dial_that_cant_calibrate_a_nut_tips_joints_still_reads_against_its_band(nut_z):
+    """The Z stage's only joints (its clamp caps', bounded) carry none of the tip's motion along y, so no dial
+    calibrates them (`bad-check-args`); a reading past the band's soft end names the nose with the stiffness that
+    alone would close the gap from the centre (50µm at 30N, the centre 1.2µm: about 0.61 N/µm), one inside agrees."""
+    out = nut_z["outside"]
+    assert out.status == "fail" and out.code == "bad-check-args", out.message
+    m = out.message
+    assert "the loop's joints (the ClampCap–ZPlate joints) don't move the tip along y" in m, m
+    assert "Its reading lies outside the model's band (0.835µm–1.64µm at 30N along y at plate -40mm), 48.4µm beyond " \
+        "its soft end: the model misses a term" in m, m
+    assert "spindle's nose (no stiffness given: Spindle(..., stiffness=); it alone would close the gap at about " \
+        "0.61 N/µm)" in m and "play (plate on bed's rails ≤ 3µm" in m and "the bench" in m, m
+    inside = nut_z["inside"]
+    assert inside.code == "bad-check-args" and inside.message.endswith(
+        "the dial agrees with the model there, but can't narrow its band"), inside.message
 
 
 def test_the_check_cache_keys_the_dial_by_value(tmp_path, captured):

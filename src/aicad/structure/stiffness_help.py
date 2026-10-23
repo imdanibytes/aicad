@@ -95,7 +95,9 @@ def stiffness_text() -> str:
         "",
         "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, measured=None,",
         "            name=None)",
-        "  tip: a tool's tip port (self.x.cutter.tip); work: the part the work is held on (self.y.spoil).",
+        "  tip: a tool's tip port (self.x.cutter.tip), or a dial at the collet: tip=<head>.nut (self.x.spindle.nut,",
+        "  the spindle's nose still read between its body and the nut); work: the part the work is held on",
+        "  (self.y.spoil).",
         "  load: the cut (cutting_force's Cut: its in-plane resultant along x and y, its axial along z; a force",
         "  30*N along x, y and z in turn; or a Load). State the force you design to (aicad help cutting).",
         "  cut: the Cut beside a force (cut=cutting_force(...)): the loop stays at the force, or at the cut's mean where",
@@ -309,7 +311,8 @@ def stiffness_text() -> str:
         "misses a term; it names the omitted terms with the stiffness each would need, and what a dial reads that the "
         "model doesn't (play, the bench); a reading within a division of 0.3 or 3x reads s there. bad-check-args "
         "too: a dial whose resolution is over half its reading, a direction with no joint term, a dial the joints "
-        "move under two of its divisions across 0.3 to 3x.",
+        "move under two of its divisions across 0.3 to 3x (it still says whether the reading lies outside the band, "
+        "and then what the model omits).",
         "",
         "The accuracy",
         f"  {ACCURACY}.",
@@ -368,7 +371,9 @@ def stiffness_text() -> str:
         "",
         "Calibrating with a dial (measured=)",
         "  The test: the machine built, the dial's stand on the work's table (on the work, not the bench, or the dial "
-        "reads the bench too), its stylus at the tool's tip along one of the check's directions; the axes at one of "
+        "reads the bench too), its stylus at the tool's tip along one of the check's directions (a dial at the "
+        "collet: tip=<head>.nut, as tip_ok(self.x.spindle.nut, ...), its nose still between the body and the dial, "
+        "omitted with its break-even or Spindle(..., stiffness=)'s term); the axes at one of "
         "the check's poses (by=: a slide's ends and middle; name it at= by a slide's to(), or by its label as the "
         "report prints it); a known push at the tip along the stylus (a spring scale, or a weight over a pulley), "
         "large enough to move the tip at least twice the dial's division; push once first to take up the play, zero "
@@ -394,7 +399,11 @@ def stiffness_text() -> str:
         "(where the dial and the push sit). Fix the model or the test; never move the reading, the pose or the force "
         "until it fits. bad-check-args: a dial whose division is over half its reading (a finer dial, or a larger "
         "push), a direction the check doesn't load or two dials along one, a pose that is none of the check's, a "
-        "direction with no joint term to scale, or a dial the joints move under two of its divisions across 0.3 to 3x.",
+        "direction with no joint term to scale, or a dial the joints move under two of its divisions across 0.3 to 3x. "
+        "That refusal still sets the reading against the model's band at the dial's pose: past its soft end it gives "
+        "the gap and the omitted terms with the stiffness each would need, as calibration-out-of-range does (the "
+        "model misses a term); under its stiff end, the terms that may read too soft; inside it, that the dial agrees "
+        "with the model but can't narrow its band.",
         "",
         "Validation: a measured machine (examples/htmcnc)",
         "  aicad's own check of tip_ok against a real machine: HTMCNC's all-aluminium build, whose author measured its "

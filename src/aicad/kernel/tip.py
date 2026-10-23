@@ -758,6 +758,11 @@ def _shape(node, decl, profile) -> Loop:
         raise LoopError(f"tip_ok: {tip_u} is held by nothing on the loop: joint it into its spindle")
     spindle = node.children[holder].part
     tool = node.children[tip_u].part
+    from aicad.parts import Spindle
+
+    # R3 after-probe: a dial at the collet (tip=<head>.nut) reads the nose too: it stands between the spindle's body
+    # and the nut, a spring there when stated, else omitted with its break-even (as a cutter's tip)
+    at_nut = not is_tool and isinstance(spindle, Spindle) and port_origin(decl.tip).name == "nut"
     add(holder, tip_point, Source("point", (), "the tip"))
     nut_point = None
     if is_tool and getattr(spindle, "stiffness", None) is not None:
@@ -917,8 +922,14 @@ def _shape(node, decl, profile) -> Loop:
                              f"across its rod, free along and about it, where it stands at each pose)")
     # the tool end: the spindle's side at the tip (through its nose's spring when stated) and the tip's node
     side = at(holder, tip_point)
-    tip = frame.node(tip_point) if is_tool else side
+    tip = frame.node(tip_point) if is_tool or (at_nut and spindle.stiffness is not None) else side
     tool_springs = []
+    if at_nut and spindle.stiffness is not None:  # the nose between the body and the collet's nut, the tip
+        band = sp.nose(spindle.stiffness.value)
+        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", "given", band.model, cls="nose", short=band.model)
+        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), band, f"{holder}'s nose"))
+    elif at_nut:
+        omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
     if is_tool and nut_point is not None:
         ns, nn = at(holder, nut_point), frame.node(nut_point)
         band = sp.nose(spindle.stiffness.value)

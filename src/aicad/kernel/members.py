@@ -231,13 +231,14 @@ def catalog_region(b: Built, sec: dict, axis, s: float):
 
 
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
-                 axis=None, n: int = SPAN_NODES, g: float | None = None) -> Member:
+                 axis=None, n: int = SPAN_NODES, g: float | None = None, strength: bool = False) -> Member:
     """`b` (a placed child) as frame members in `frame`: slice it (`walls_t` of walls over a core of stiffness share
     `phi`), group, link, chain. Each chain covers its stations' extent (to the part's faces at its ends); its nodes
     lie on its centroid line at its ends, at each attach point's height along it and about every span/n between;
     each beam integrates the compliance of the stations it spans; chains that meet (a leg on its plate) are held
     together by a rigid arm across their shared plane. `e` the modulus (MPa); `attach` the world points joints, loads
-    and supports attach at."""
+    and supports attach at. `strength` (holds', R3): a catalogue extrusion's J is its torsion band's conservative end
+    (`ExtrusionSpec.strength_j`), not the J tip_ok bands."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
     m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
     # the class's, not the part's: a plain part's __getattr__ would record it and read its caller per member
@@ -246,6 +247,10 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
         axis = own_axes(b)[2] * (1.0 if float(own_axes(b)[2] @ axis) >= 0 else -1.0)
         m.axis = axis
         sec = catalog(b.part)
+        least = getattr(getattr(b.part, "spec", None), "strength_j", None) if strength else None
+        least = least() if callable(least) else None
+        if least is not None:
+            sec = {**sec, "j": least.value, "j_source": least.source}
         raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
     else:
         raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name, source_of(b.part)))

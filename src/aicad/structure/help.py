@@ -190,7 +190,7 @@ def structure_text() -> str:
         "  (x0.284 to x2 in its plane, x3 out of it, as factors on its bending compliance, for a section at least",
         "  5x as wide as deep and shorter than 3x its width), saying \"not a superelement\" and why: aicad help",
         "  stiffness, as for a spread pattern's stiffness and a face-to-face joint's opening.",
-        "  ill-conditioned (holds and tip_ok, a frame with springs): aicad refuses rather than guess. Two forms, one",
+        "  ill-conditioned (holds and tip_ok, any frame): aicad refuses rather than guess. Two forms, one",
         "  code: it can't tell a free motion from a soft one (on its kinematic reference the frame's softest motions",
         "  sit under 1e-13 of its stiffest with no 1000x gap to set the free ones apart: a modelling error to look",
         "  for); or the frame is too soft to read (its stiffness's estimated condition over 1e13: a wire-thin member,",

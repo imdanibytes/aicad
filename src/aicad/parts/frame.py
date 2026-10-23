@@ -169,8 +169,8 @@ class Bracket(Part):
     screwed, at `spec.allowable` (1176N for an HBLFSN5); no maker gives its stiffness: brace a corner that must not
     rack. R3: `stiffness=` its rotational stiffness in its plane as you measured it (N·m per radian, a bracket coupon's:
     `stiffness=350*N*m`; `aicad help stiffness` says how to turn a dial's reading into it): `tip_ok` reads it in place
-    of the joint table's row for this bracket, kind `given` (out of plane and in torsion still 0.25x it, a
-    placeholder)."""
+    of the joint table's row for this bracket, its in-plane row given (out of plane and in torsion still 0.25x it, a
+    placeholder, so the term's kind is `placeholder`, its weakest row's)."""
 
     process = "none"
     material = "aluminium_6061"

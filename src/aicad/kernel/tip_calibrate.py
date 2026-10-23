@@ -120,10 +120,10 @@ def _at(spring, d: int, s: float) -> float:
 
 
 def joint_keys(loop) -> list:
-    """The loop's terms calibration scales: its joints with a row to scale (`_rows`), never a given one."""
+    """The loop's terms calibration scales: its joints with a row to scale (`_rows`: a given row, a bracket's coupon,
+    is its fixed share and never scaled)."""
     able = {s.term for pose in loop.springs for s in pose if s.joint and s.band is not None and _rows(s)}
-    return [t.key for t in loop.terms.values() if t is not None and t.cls in JOINTS and t.kind != "given"
-            and t.key in able]
+    return [t.key for t in loop.terms.values() if t is not None and t.cls in JOINTS and t.key in able]
 
 
 def _rebanded(loop, keys: list, band_of) -> object:

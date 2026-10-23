@@ -126,6 +126,21 @@ TORSION_SOLVED_CELLS = Source("a warping solve on Misumi's traced outline (R3), 
                               note=f"derived: {SOLVED_WITH}; no fixture has a closed joint cell (item's look-alike "
                                    f"40x20 publishes an It 27% under the traced 2040's), so tip_ok bands it from the "
                                    f"solve at its stiff end to the typical 0.1·I at its soft end")
+# holds' J (R3 final review): a strength check takes the torsion band's conservative end, the least J (τ = T·t/J reads
+# high, never low); tip_ok keeps the whole band
+TORSION_STRENGTH = Source("a warping solve on Misumi's traced outline (R3), less the fixtures' 7%", "holds' J for a "
+                          "single-module profile: the solve x (1 − 0.07), the conservative end of tip_ok's ±7% band",
+                          "typical", url="tools/solve_extrusions.py",
+                          note=f"derived: {SOLVED_WITH}; item's two profiles traced and solved the same way read "
+                               f"−5.2% and −6.8% against their published It; the least J they allow, so its torsional "
+                               f"stress reads high, never low")
+TORSION_STRENGTH_CELLS = Source("a typical 0.1·I for Misumi's multi-module profile (R3)", "holds' J: the soft end of "
+                                "tip_ok's band, 0.1 of its smaller I (its traced solve, 4 to 9x over it, is only that "
+                                "band's stiff end: its closed joint cells no fixture tests)", "typical",
+                                url="https://www.item24.com/en-gb/directlink/pro/2603",
+                                note="assumed: Misumi publishes no It; item's 20x20 has It/I 0.097, item's and Bosch's "
+                                     "40x40s 0.13 to 0.15; the least J the band allows, so its torsional stress reads "
+                                     "high, never low")
 
 
 @dataclass(frozen=True, repr=False)
@@ -171,6 +186,20 @@ class ExtrusionSpec(_BoughtIn):
     def cw(self) -> float | None:
         """R3: its warping constant (mm⁶), the solve on its traced outline (`SOLVED`); None for a spec of your own."""
         return SOLVED[self.name][1] if self.outline is not None else None
+
+    def strength_j(self) -> Quantity | None:
+        """R3: the J `holds` takes, a catalogue profile's (None for a spec of your own: its own J): its torsion band's
+        conservative end, the least J it allows, so `holds`' τ = T·t/J reads high, never low. A single-module
+        profile's solve less the fixtures' error (`member_bands.IT_FIXTURE`), a multi-module one's typical 0.1·I
+        (`TORSION_STRENGTH`, `TORSION_STRENGTH_CELLS`). Only for a J that is the catalogue's solve: a J you give (a
+        catalogue spec `dataclasses.replace`d with your own) is taken as given."""
+        if self.outline is None or getattr(self.j, "source", None) not in (TORSION_SOLVED, TORSION_SOLVED_CELLS):
+            return None
+        from aicad.structure.member_bands import IT_FIXTURE
+
+        if self.modules == 1:
+            return sourced(Quantity(self.j.value * (1 - IT_FIXTURE), "L4 M0 T0 A0"), TORSION_STRENGTH)
+        return sourced(Quantity(0.1 * min(self.ix.value, self.iy.value), "L4 M0 T0 A0"), TORSION_STRENGTH_CELLS)
 
     @property
     def modules(self) -> int:

@@ -274,7 +274,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             decide = attach[p]
         axis = member_axis(b, decide)
         members[p] = build_member(frame, b, member_modulus(data, b.part, profile, axis, b), attach[p],
-                                  walls_t=walls_t, phi=phi, axis=axis,
+                                  walls_t=walls_t, phi=phi, axis=axis, strength=True,
                                   g=getattr(data, "g", None) and data.g.value)  # R1: a maker's G (Hydro's 6063)
     model = Model(frame, members)
     for (a, b), link in links.items():

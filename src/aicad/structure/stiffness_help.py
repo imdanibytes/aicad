@@ -196,8 +196,8 @@ def stiffness_text() -> str:
         "places the loop holds it: one multi-node element in the frame (a Super), its strain energy a term like any "
         "other. Its band is how its patches grip, not where it is held (the solve sees that): a screw group of three "
         "or more screws off one line is held rigid at its screw centres at the stiff end and by their mean (RBE3) at "
-        "the soft; a group of one or two screws, a carriage's screws and a drive support's are mean at both ends, "
-        "over their washers. The stiff end is that coupling's, not a proven bound: a clamped washer and its contact "
+        "the soft; a carriage's screws and a drive support's are the mean over their screw centres at both ends, and "
+        "a group of one or two screws (or of screws on one line) the mean over washer rings round them. The stiff end is that coupling's, not a proven bound: a clamped washer and its contact "
         "may be stiffer, and the term says so. A held rotation, a rigid ring or a rigid disc is never used (each "
         "locks the plate). The centre is the middle of the two ends' compliance.",
         f"  Reading its term (the report's \"{PLATE_SAMPLE.split(' (derived)')[0]}\"): kind derived, its band the two "

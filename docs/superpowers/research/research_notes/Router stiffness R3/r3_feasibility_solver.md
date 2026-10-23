@@ -322,6 +322,7 @@ Not run: `tests/mech/test_r2_tip_conditioning.py` (it builds the weak router; he
 | `a_vlasov.py` | A4 | `a_vlasov.out` |
 | `router_probe.py` | one cold build of the router's two tip_ok checks, instrumented (A3's slices, B, C's Linear); 536.8s wall at load about 10 | `router_probe.out`, `router_sections.pkl`, `router_modes.json`, `router_linear.pkl` |
 | `a_router.py`, `a_outliers.py`, `a_skip.py` | A3, A2's router table | `a_router.out`, `a_outliers.out`, `a_skip.out`, `a_router.pkl` |
+| | the pickles (`router_sections.pkl`, `router_linear.pkl`, `a_router.pkl`) are not kept: binary, and `router_probe.py` and `a_router.py` write them again | |
 | `b_modes.py` | B's table | `b_modes.out` |
 | `kin.py`, `kin_plugin.py` | the kinematic reference (`KIN_MODE` = own, global or unit) and its pytest plugin | |
 | `c_cases.py` | C1 | `c_cases_own.out`, `c_cases_global.out` |

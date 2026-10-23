@@ -38,7 +38,7 @@ hangs in front of the gantry.
 | Z plate | It is cut from the 300 × 300 × 12 sheet. See §4. | [convention]: the research reads the 12mm sheets as the carriage plates and the Z plate. |
 | Y carriage plates | The 150 × 300 × 12 sheet is cut in half into two plates of 150 × 150 × 12. | [convention], same reading |
 | Router mount | It is the two 25 × 50 × 200 bars. See §5. | [convention], as the plan states it |
-| Brackets, adapters and motor plates | The 250 × 250 × 10 sheet makes the motor plates, the Z supports' brackets and the X and Y supports' adapter blocks (§2, §3). Of these, the Z brackets and the adapter blocks sit on measured load paths. | [convention] |
+| Brackets, adapters and motor plates | The 250 × 250 × 10 sheet makes the motor plates, the X and Y nut brackets and the X and Y supports' adapter blocks (§2, §3). Of these, the nut brackets and the adapter blocks sit on measured load paths. The Z supports sit in pockets in the X plate (§4) and need no brackets. | [convention] |
 | Router | The catalogue's `MAKITA_RT0701C` (a 65mm clamp, 1.8kg) is fitted with a 6mm collet, `ROUTER_6MM`, added in Task 9 step 2. | [research]: ALU says "Makita" router and BUILD says "trimmer router". The 6mm collet is for the "6mm shaft" in BUILD, and the RT0700C takes 6mm collets: https://makita.com.hk/en/products/detail/220 |
 | Spoilboard | None. The bed is the top of the base cross members, at S = z 40. | [research]: no spoilboard is listed. |
 
@@ -64,15 +64,17 @@ hangs in front of the gantry.
 - **Y carriage plates.** Each is 150 × 150 × 12, at z 108 to 120 (the block top is HGH15CA's H = 28 over the rail's base). It spans x ±245 to ±395, centred over its rail and the gantry side. It is screwed to each block with 4 × M4. [convention]
 - **Y screws.** There are two, one per side. [convention], within the research's reading of the BOM's dual Y screws
   - Each screw's BK12 sits at the back (+Y, the motor end) and its BF12 at the front.
-  - Each support stands on an adapter block of 10mm 6061 from the 250 × 250 × 10 sheet: 60 across (z 20 to 80) × 50 along Y. The block is tapped for the support's M6 and screwed to the Y beam's inner face by 4 × M5 into HNTT5-5 T-nuts in the face's slots at z 30 and 70, 19mm either side of the support's centre along Y. (A BK12's or BF12's 46mm hole pitch fits no pair of 20-series slots.)
-  - The BK12's centre is at y +255 and the BF12's at y −255. Each adapter spans 50 along Y about its support's centre, clear of the end cross members.
-  - Each screw axis is 35 inboard of its beam (the block's 10 plus the support's 25), at x ±265, and at the face's middle, z 50. It clears the cross members' tops at z 40.
-  - The nut is bolted to a 10mm 6061 bracket that hangs from the carriage plate's underside at x ±265.
+  - Each support stands on an adapter block of 10mm 6061 from the 250 × 250 × 10 sheet: 60 across (z 20 to 80) × 50 along Y. The block is tapped for the support's M6 and screwed to the Y beam's outer face by 4 × M5 into HNTT5-5 T-nuts in the face's slots at z 30 and 70, 19mm either side of the support's centre along Y. (A BK12's or BF12's 46mm hole pitch fits no pair of 20-series slots.)
+  - The screws are outboard of the beams: on an inboard axis at z 50 the nut (its Ø48 flange and Ø28 body) could not pass the cross members, whose tops are at z 40.
+  - The BK12's housing is centred at y +255. The BF12's is at y −207.5, where the 500mm screw's journals put it (the catalogue SFU1605's housing centres are its length less 37.5 apart).
+  - Each screw axis is 35 outboard of its beam (the block's 10 plus the support's 25), at x ±355, and at the face's middle, z 50.
+  - The nut is bolted to a 10mm 6061 L bracket that hangs from the carriage plate's outboard underside, x ±330 to ±380, its web at y −5 to 5.
 
 ## 3. Gantry
 
 - **Gantry sides: the "truss" of short 2040s and brackets.** Each side is an inverted T in the Y–Z plane. [convention]
-  - **The foot** is the 100mm 2040, lying flat (40 wide in X, 20 tall) along Y on the carriage plate: x ±340 to ±380, y −50 to +50, z 120 to 140. It is screwed to the plate by 4 × M5 into T-nuts in its bottom slots.
+  - **The foot** is the 100mm 2040, lying flat (40 wide in X, 20 tall) along Y on the carriage plate: x ±330 to ±370, y −50 to +50, z 120 to 140. It is screwed to the plate by 4 × M5 into T-nuts in its bottom slots.
+  - The foot's top slots are at x ±340 and ±360. The upright stands over its outer half, so each bracket's leg on the foot meets the slot at ±360, under the upright's own front and back slots.
   - **The upright** is the 200mm 2040, standing on the foot's middle (20 in X, 40 deep in Y): x ±350 to ±370, y −20 to +20, z 140 to 340.
   - **The joint** between them is 2 × `BRACKET_2028`, one on the upright's front face and one on its back.
   - Why this reading: the research says the sides are "a truss of extrusions and brackets, not just solid plates", and the BOM's 2 × 200 and 2 × 100 2040s are its only short members. A 90° corner bracket can't join a 45° brace, so the 100s are read as feet, not diagonals.
@@ -81,7 +83,8 @@ hangs in front of the gantry.
   - The lower beam spans z 150 to 170. Its underside is 110 over the bed, the work height.
   - Why flat: an HGR15 rail fits a 20mm face, and lying flat puts the beams' strong axis across Y.
   - The two beams are stacked one above the other, after the research's reading of "the lower rail of the gantry".
-- **Beam ends.** Each beam end takes 4 × `BRACKET_2028`: two on its top face and two on its bottom face, one per 20mm module, each onto the upright's inner face. No end-tap screws are used. That is 16 brackets, and with the feet's 4 it uses all 20 of the BOM's 28 × 20 × 28 brackets. [convention]: ALU credits "those big corner brackets".
+- **Beam ends.** Each beam end takes 2 × `BRACKET_2028`, one per 20mm module, each onto the upright's inner face: the top beam's on its bottom face and the lower beam's on its top face. No end-tap screws are used. [convention]: ALU credits "those big corner brackets".
+  - A bracket on the top beam's top face would stand above the upright's top (z 340), and one under the lower beam would reach below the upright's foot (z 140). So 8 brackets join the beams, and with the feet's 4 the model uses 12 of the BOM's 20.
 - **X rails.** One HGR15 × 600 sits on each beam's 20mm front face (y −20), centred on x = 0, at z 330 (top) and z 160 (lower). The rails are 170 apart. [convention]
   - 170 comes from where the beams sit (above). The X plate's 300mm height covers both rails with 75mm below the lower rail and 55mm above the top one.
 - **X blocks.** There are 2 × HGH15CA per X rail, 65 apart on centres (x ±32.5 about the plate's middle). [practice] as for Y, and [convention] for the pitch
@@ -91,33 +94,37 @@ hangs in front of the gantry.
   - Why 130 is its width: the 600mm X rails less the 450mm X travel leaves 150, which a 300mm width can't fit.
 - **X screw.** The axis is at y 0 (the beams' mid-depth) and z 205, in the 150mm gap between the beams. [convention]
   - The BK12 is at +X (the motor end) and the BF12 at −X. Each stands on an adapter block of 10mm 6061, 60 across (Y) × 50 along X. The block is tapped for the support's M6 and screwed by 4 × M5 into T-nuts in the lower beam's top slots (y ±10), 19mm either side of the support's centre.
-  - The blocks sit just inside the beam's end brackets (x 272 to 322 and −322 to −272), with the supports centred at x ±297.
+  - The BK12's block sits just inside the beam's end brackets (x 272 to 322), the BK12 centred at x +297. The BF12 is centred at x −265.5, where the 600mm screw's journals put it, its block at −290.5 to −240.5.
   - The block's 10mm and the BK12's 25mm centre height over z 170 give the axis at z 205.
   - The nut is bolted to a 10mm 6061 bracket on the X plate's back. The bracket reaches back between the beams.
 
 ## 4. Z axis
 
 - **Z rails.** The 2 × HGR15 × 300 are fixed to the X plate's front face over its full height (z 85 to 385), at x ±45. They are 90 apart. [convention]
+  - Each rail's second hole (z 175) takes no screw: the lower X blocks' outer screws (x ±45.5, z 173) are counterbored under it.
   - The 300mm rails on the 300mm X plate fix the rails to the X plate, with the blocks on the Z plate.
   - 90 is the spacing that keeps a BK12 (60 wide) clear between the rails and the Z plate's blocks (x ±28 to ±62) inside its 150mm width.
 - **Z plate.** It is 150 wide (X) × 145 tall (Z) × 12, a plain rectangle from the 300 × 300 × 12 sheet. Its back face is at y −91 (the X plate's front face plus 28) and its front face at y −103. [convention]
-  - Why 145: the 300mm rail holds the BF12 (20 long), the 110mm travel, the plate and the BK12 (25 long): 20 + 110 + 145 + 25 = 300.
+  - Why 145: the 300mm rail holds the BF12 (20 long), the travel, the plate and the BK12 (25 long), first reckoned as 20 + 110 + 145 + 25 = 300. The travel is now 80 (below).
   - Why 12mm: the research reads the 12mm sheets as the carriage and Z plates, and the 10mm sheet as brackets.
 - **Z blocks.** There are 2 × HGH15CA per Z rail, flush with the Z plate's top and bottom ends, so 83.6 apart on centres (145 − 61.4). Each is screwed to the plate with 4 × M4. [practice] as for Y, and [convention] for the pitch
-- **Z travel.** The travel is 110. [research]: the work area's 110. The Z plate's bottom runs from z 105 to 215.
-- **Z screw.** The axis is at x 0 and y −77, at the middle of the 28mm gap between the X plate and the Z plate. [convention]
-  - The BK12 is at the top (z 360 to 385) and the BF12 at the bottom (z 85 to 105). Each is screwed to a 10mm 6061 bracket on the X plate's front face, beyond the Z plate's travel.
-  - The nut is fixed to the Z plate's back face between the blocks.
-  - The model takes the nut and the supports as reaching the axis through recesses and brackets. Step 3 places these, and they don't change any value here.
+- **Z travel.** The travel is 80, not the work area's 110 [research]: the Z plate's bottom runs from z 130 to 210. [convention]
+  - The 300mm screw's journals put the BF12 at z 100 to 120 under the BK12 at 360 to 385, and the nut's flange hangs 10 under the plate. So the plate's bottom stops at 130, and its top at the BK12's collar (z 355).
+- **Z screw.** The axis is at x 0 and y −83.5, in the 28mm gap between the X plate and the Z plate, 5.5 nearer the Z plate than its middle. [convention]
+  - The BK12 is at the top (z 360 to 385) and the BF12 at the bottom (z 100 to 120). Each stands in a 4.5mm pocket in the X plate's front, its base at y −58.5 on the pocket's floor (10.5 thick), tapped for its M6. Each pocket is 3mm larger than the support's base all round, with r 3 corners. The BK12's pocket opens through the plate's top edge.
+  - The nut's flange sits under the Z plate's bottom edge, its flats (40) across Y, from y −63.5 to −103.5. Its body runs up a Ø28 bore in a 6061 boss on the Z plate's back (x ±26, y −64 to −91, 40 tall from the bottom edge). The bore cuts into the plate's back to y −97.5.
+  - In the build the boss is a block bolted to the plate. The model makes it one piece with the plate, its bolts rigid.
+  - Why −83.5: on the gap's middle (−77) the nut's Ø28 body would fill the whole 28mm gap, leaving no wall for a holder.
 
 ## 5. Router mount and router
 
 - **Mount.** There are two clamps, and each is a pair of jaws. [convention]
   - **The jaws:** each 25 × 50 × 200 bar is cut in half, giving four jaws of 100 (X) × 50 (Z) × 25 (Y).
   - **The bore:** each jaw has a Ø65 arc 20 deep. That leaves 25mm between a clamp's back and front jaws, a chord of 60 on the body and 20mm of jaw past the arc on each side for screws.
-  - **The back jaws** are screwed to the Z plate's front face by 4 × M6 each, from behind, at x ±15 and z ±12.5 about the jaw's middle. x ±15 clears the Z blocks at x ±28 to ±62.
-  - **The front jaws** are each held to their back jaw by 2 × M6 a side, at x ±40.
+  - **The back jaws** are screwed to the Z plate's front face by 4 × M6 each, from the front (counterbored), at x ±38 and 12.5 and 37.5 above the jaw's bottom, into taps through the plate. From behind, at x ±15, they would come up under the Z nut's boss.
+  - **The front jaws** are each held to their back jaw by 1 × M6 × 65 a side, at x ±44 and 25 up, between the back jaw's own screws. They cross the 25mm between the jaws.
   - **The lower clamp's** bottom is flush with the Z plate's bottom (0 to 50 above it). **The upper clamp** sits 80 to 130 above it.
+  - The router's band (the clamp port) is jointed to the lower back jaw's arc, a rigid seat. The other three jaws touch the body.
   - **The router axis** is 37.5 in front of the Z plate's front face, at y −140.5 (5mm of back jaw behind the arc, plus the 32.5 radius).
   - Why this reading: the plan states the mount is made from the bars and clamps the 65mm body. A bar is 50 wide, less than 65, so no single bar can ring the body, and two jaws with a gap between them are the shape the bars allow.
 - **Router body.** The 65mm cylinder rises from the clamp band's lower edge, which is level with the Z plate's bottom. It is 150 long, the catalogue's `BODY_ASSUMED` "typical". [convention]
@@ -142,10 +149,10 @@ The reasons:
 - **Every axis is at mid-travel.** [convention], as the plan states it
   - X: the X plate is centred on x = 0, the gantry's middle.
   - Y: the carriage plates are centred on the Y rails' middle, y = 0.
-  - Z: the Z plate's bottom is at z 160, midway between 105 and 215.
-- **The tip.** The band is at z 160, the nut face at z 120 and the pin's end (the tip) at **(0, −140.5, 95)**.
-  - That is 235 below the top X rail and 65 below the lower one.
-  - At Z's lowest, the tip reaches the bed at z 40.
+  - Z: the Z plate's bottom is at z 170, midway between 130 and 210.
+- **The tip.** The band is at z 170, the nut face at z 130 and the pin's end (the tip) at **(0, −140.5, 105)**.
+  - That is 225 below the top X rail and 55 below the lower one.
+  - At Z's lowest, the tip stops at z 65, 25 above the bed. (A cutter longer than the pin reaches it.)
 
 ## 8. The measured cases and how each is read
 
@@ -161,17 +168,17 @@ The reasons:
 - **The load-point series.** Every push is 70N. X's force is stated, and Y's and Z's are inferred from "similar … as well". The dial reads at the tip, along the push. [research] for the values, [convention] for the points
   - **X: "gantry top corner", 0.06mm.** Along +X on the −X upright's outer face at its top end, (−370, 0, 340).
   - **X: "at the X-plate", 0.06mm.** Along +X on the X plate's −X edge at its mid-height, (−65, −55.5, 235).
-  - **Y: "middle of the router or the gantry", 0.03mm.** Along +Y on the router body's front at its mid-height (the band + 75), (0, −173, 235).
+  - **Y: "middle of the router or the gantry", 0.03mm.** Along +Y on the router body's front at its mid-height (the band + 75), (0, −173, 245).
     - The "or the gantry" is read as the same height between the rails, at mid-span: one point, as the author reports one figure.
-    - This reading also explains the research's oddity, that a push "nearer the tip" gave less. The body's middle (z 235) lies between the X rails (160 and 330), where the push splits between the beams. A push at the lower rail loads one beam and turns the X plate.
+    - This reading also explains the research's oddity, that a push "nearer the tip" gave less. The body's middle (z 245) lies between the X rails (160 and 330), where the push splits between the beams. A push at the lower rail loads one beam and turns the X plate.
   - **Y: "lower rail of the gantry", 0.05mm.** Along +Y on the lower X rail's top face beside the X plate, clear of its blocks, at (−80, −35, 160).
-  - **Z: "top of the router", 0.13mm.** Along −Z on the router body's top end, on its axis, at (0, −140.5, 310).
-  - **Z: "the Z-plate", 0.09mm.** Along −Z on the Z plate's top edge at its middle, (0, −97, 305).
+  - **Z: "top of the router", 0.13mm.** Along −Z on the router body's top end, on its axis, at (0, −140.5, 320).
+  - **Z: "the Z-plate", 0.09mm.** Along −Z on the Z plate's top edge at its middle, (0, −97, 315).
   - **Z: "top of the gantry", 0.03mm.** Along −Z on the top beam's top face at mid-span, (0, 0, 340).
 
 ## 9. The three assumptions the result should be most sensitive to
 
-1. **The Z lever arm.** It is made of the 40mm nose, the 25mm pin and Z at mid-travel. Together they put the tip 235 below the top X rail and the router axis 120.5 in front of the beams' front face. The research ranks this first (±40% on the tip).
+1. **The Z lever arm.** It is made of the 40mm nose, the 25mm pin and Z at mid-travel. Together they put the tip 225 below the top X rail and the router axis 120.5 in front of the beams' front face. The research ranks this first (±40% on the tip).
 2. **The router mount and the router itself.** The mount is two bar clamps (§5), modelled as bolted aluminium jaws with no slip. The router's own compliance is omitted. The author names the mount as the biggest difference between the builds. The research ranks it second (±30% on Z).
 3. **Block pitch on the X and Z carriages** (65 and 83.6, two blocks a rail). These set the carriages' moment stiffness. The research ranks this third (±20 to 30% on X and Y).
 
@@ -179,5 +186,16 @@ The next one down is the gantry beams lying flat with their rails 170 apart and 
 most.
 
 Corrected before the first result (2026-10-23, no HTMCNC tip_ok had run): the X and Y supports stand on 10mm adapter blocks screwed to T-nuts (§2, §3), because a BK12's or BF12's 46mm hole pitch fits no pair of 20-series slots.
+
+Corrected again before the first result (2026-10-23, still no HTMCNC tip_ok run), from placing the parts in the model:
+- The Y screws are outboard of the Y beams (§2), because the nut couldn't pass the cross members on an inboard axis.
+- Each BF12 sits where its screw's journals put it: Y at −207.5, X at −265.5, Z at z 100 to 120 (§2, §3, §4).
+- The Z axis is at y −83.5. Its supports sit in pockets in the X plate. Its nut's flange is under the Z plate, its body in a boss on the plate's back (§4).
+- So Z travels 80 (bottom 130 to 210), and the parked tip is at (0, −140.5, 105). The Z-carried load points move up 10 (§7, §8).
+- The feet sit at x ±330 to ±370 so the brackets' legs meet a slot (§3).
+- Each beam end takes 2 brackets, not 4, on the one face that meets the upright (§3).
+- The router jaws' screws are moved clear of the nut's boss (§5).
+- Each Z rail's second hole takes no screw (§4).
+- Not modelled, because they carry nothing in a tip push: the motors and couplers, and the base's corner brackets (the bench holds both Y beams).
 
 Found after the first result:

@@ -1,0 +1,261 @@
+"""F1 Task 9 (spec §5): build_order plans by greedy disassembly read backwards, verifies, breaks ties support-first,
+keeps an agent's order= or says where it breaks, names what blocks a part no order frees, takes sub-assemblies as
+one unit, and is deferred: a plain build declares it and does not run it."""
+
+from aicad import Assembly, Box, Holes, Part, build, build_order, joint, mm, step_note, xyz
+from tests.reach.test_r2_states import Base, Bracket, Lid, Knob, Shelf
+from tests.test_f1_states import Slide
+
+
+class Bench(Assembly):
+    def build(self):
+        self.base = Base()
+        self.bracket = Bracket()
+        self.lid = Lid()
+        self.top = Knob()
+        joint(self.lid.seat, self.top.foot)
+
+    def checks(self):
+        yield build_order(self)
+        yield step_note(self.lid, "the lid's screws: snug, then a quarter turn")
+
+
+def _order(cls, **kw):
+    r = build(cls(), deferred=True, **kw)
+    [c] = [c for c in r.checks if c.name.startswith("build_order")]
+    return r, c
+
+
+def test_a_plain_build_declares_it_and_runs_nothing():
+    r = build(Bench())
+    assert not [c for c in r.checks if c.name.startswith("build_order")]
+    assert r.deferred == ["bench: build_order"], r.deferred
+
+
+def test_the_order_goes_base_first_and_verifies():
+    r, c = _order(Bench)
+    assert c.passed, c.message
+    lines = [x for x in c.message.splitlines() if x[:2].strip().isdigit()]
+    assert [x.split()[1] for x in lines] == ["base", "bracket", "lid"], c.message  # top comes with lid (joint())
+    assert "verified" in c.message and "lid: its 2 M3 (2.5mm hex key)" in c.message, c.message
+    assert "the lid's screws: snug, then a quarter turn" in c.message
+
+
+def test_support_first_breaks_the_tie():
+    """Base and bracket can both come off last-but-one in some order; the base, which the others stand on, goes on
+    first."""
+    r, c = _order(Bench)
+    assert c.message.index(" base") < c.message.index(" bracket"), c.message
+
+
+def test_an_order_the_plan_cannot_keep_is_broken_at_its_first_step():
+    class Bad(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.lid, self.bracket])
+
+    _, c = _order(Bad)
+    assert not c.passed and c.code == "build-order-broken", c.message
+    assert c.message.startswith("build_order: step 2, bracket after lid: ") and "lid" in c.message, c.message
+
+
+def test_an_order_with_a_part_over_the_screws_of_one_after_it_is_broken_naming_the_blocker():
+    """Deviation from the plan's test: there `order=[self.lid, self.over]` (the shelf on after the lid) is a build
+    order that works (the lid's screws are driven before the shelf goes on), so it passes. The shelf on before the lid
+    covers the lid's screws: that order is the one that breaks."""
+    class Caged(Bench):
+        def build(self):
+            super().build()
+            self.over = Shelf()  # over the lid's screws, with nothing holding it down: it comes off first
+
+        def checks(self):
+            yield build_order(self, order=[self.over, self.lid])  # the shelf before the lid: the lid's screws covered
+
+    _, c = _order(Caged)
+    assert not c.passed and c.code == "build-order-broken", c.message
+    assert c.message.startswith("build_order: step 2, lid after over: ") and "blocked by over" in c.message, c.message
+    assert "fix:" in c.message, c.message
+
+
+class Plate(Part):
+    """40 x 40 x 5 (z 0 to 5), a 10mm hole through its middle."""
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 5 * mm)
+        self.hole = Holes(10 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Pin(Part):
+    """A 6mm square shaft through the plate's hole, a 16mm square head on its top and one under it: it leaves the
+    plate in no straight line, nor the plate it."""
+
+    def build(self):
+        self.foot = Box(16 * mm, 16 * mm, 2 * mm).at(0 * mm, 0 * mm, -2 * mm)
+        self.shaft = Box(6 * mm, 6 * mm, 7 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.head = Box(16 * mm, 16 * mm, 2 * mm).at(0 * mm, 0 * mm, 5 * mm)
+
+
+class Locked(Assembly):
+    def build(self):
+        self.plate = Plate()
+        self.pin = Pin()
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_part_no_order_frees_names_what_blocks_it_and_the_fix():
+    _, c = _order(Locked)
+    assert not c.passed and c.code == "no-build-order", c.message
+    assert c.message.startswith("build_order: no order frees pin, plate"), c.message
+    assert "pin: no straight way out: it comes off " in c.message and "past plate after" in c.message, c.message
+    assert "fix:" in c.message and "straight lines only" in c.message, c.message
+
+
+class Table(Part):
+    """60 x 60 x 12 standing on the carriage's top (13mm over the rail's base), as X's moving plate stands on its
+    carriages: larger than an upright."""
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 12 * mm).at(100 * mm, 0 * mm, 13 * mm)
+
+
+def test_carriages_go_on_before_the_uprights():
+    """Deviation from the plan's test: on the bare slide a carriage needs only one upright off to slide out of that
+    end, so by the spec's tie-break (support-first, then the smallest off first) it goes on after the right upright,
+    a valid order. The router's X carriages go on before either upright because its plate stands on them (they are
+    supports until it is off); the slide gets a table on its carriage for the same reason."""
+    class S(Slide):
+        def build(self):
+            super().build()
+            self.table = Table()
+
+        def checks(self):
+            yield build_order(self)
+
+    _, c = _order(S)
+    assert c.passed, c.message
+    names = [x.split()[1] for x in c.message.splitlines() if x[:2].strip().isdigit()]
+    assert names.index("car") < min(names.index("right"), names.index("left")), names
+
+
+def test_a_sub_assembly_goes_on_as_one_unit_after_its_own_order():
+    class Outer(Assembly):
+        def build(self):
+            self.bench = Bench()
+
+        def checks(self):
+            yield build_order(self)
+
+    r = build(Outer(), deferred=True)
+    orders = [c for c in r.checks if c.name.startswith("build_order")]
+    assert {c.path for c in orders} == {"outer", "outer.bench"} and all(c.passed for c in orders)
+
+
+def test_only_runs_it():
+    r = build(Bench(), only=["build_order"])
+    [c] = [c for c in r.checks if c.name.startswith("build_order")]
+    assert c.passed and r.deferred == []
+
+
+def test_the_check_cache_replays_it(tmp_path):
+    from aicad.cache import BuildCache
+    cache = BuildCache(tmp_path)
+    a, b = [build(Bench(), deferred=True, cache=cache) for _ in range(2)]  # one line: the same key
+    assert [c.message for c in a.checks] == [c.message for c in b.checks]
+    assert b.cache["misses"] == [], b.cache  # the whole verdicts replay: nothing re-measured
+
+
+def test_a_plain_builds_cached_verdicts_never_stand_in_for_the_packs(tmp_path):
+    from aicad.cache import BuildCache
+    cache = BuildCache(tmp_path)
+    build(Bench(), cache=cache)
+    r = build(Bench(), deferred=True, cache=cache)
+    assert [c for c in r.checks if c.name.startswith("build_order")], "the deferred flag is in the verdict key"
+
+
+def test_the_default_at_is_the_nodes_own_reach_positions():
+    from aicad.kernel.build_order import default_at
+    r = build(Bench(), checks=False)
+    assert default_at(r.built) is None  # Bench declares no reach(at=)
+
+
+def test_step_note_refuses_a_part_not_a_child():
+    """Deviation from the plan's test: a build never raises an AicadError (`_build`: every one is a diagnostic or a
+    check's failure), so the refusal is checks()' failure at its line, as any refused declaration's."""
+    class Bad(Bench):
+        def checks(self):
+            yield step_note(Base(), "x")
+
+    r = build(Bad(), deferred=True)
+    [c] = [c for c in r.checks if c.name == "checks"]
+    assert not c.passed and c.code == "bad-check-args" and "step_note(self.<child>, " in c.message, c.message
+    assert c.source and c.source.endswith(f"test_f1_build_order.py:{Bad.checks.__code__.co_firstlineno + 1}")
+
+
+def test_step_note_refuses_an_empty_text():
+    class Bad(Bench):
+        def checks(self):
+            yield step_note(self.lid, "  ")
+
+    r = build(Bad())
+    [c] = [c for c in r.checks if c.name == "checks"]
+    assert not c.passed and c.code == "bad-check-args" and "says nothing" in c.message, c.message
+
+
+def test_build_order_refuses_an_order_of_parts_not_its_children():
+    class Bad(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.lid, Base()])
+
+    r = build(Bad())
+    [c] = [c for c in r.checks if c.name == "checks"]
+    assert not c.passed and c.code == "bad-check-args" and "order=[self.<child>" in c.message, c.message
+
+
+def test_the_text_form_names_the_deferred_check_and_how_to_run_it():
+    r = build(Bench())
+    assert ("build_order on 1 assembly: run by `aicad export --format fab` or `aicad build --only build_order`"
+            in str(r)), str(r)
+    assert r.to_dict()["deferred"] == ["bench: build_order"]
+    assert "deferred" not in build(Bench(), deferred=True).to_dict()
+
+
+def test_the_record_reads_back_as_the_plan():
+    from aicad.kernel.build_order import orders_of
+    r, c = _order(Bench)
+    [plan] = orders_of(r)
+    assert plan.node == "bench" and plan.verified and not plan.default
+    assert [s.part for s in plan.steps] == ["base", "bracket", "lid"]
+    lid = plan.steps[2]
+    assert lid.companions == ("top",) and lid.fitted == ("base", "bracket") and lid.way == "-z"
+    assert lid.screws == (("bench.lid|bench.base|M3", 2),) and lid.tool == "2.5mm hex key", lid
+    assert lid.notes == ("the lid's screws: snug, then a quarter turn",)
+
+
+def test_the_pack_runs_a_default_order_where_none_is_declared():
+    from aicad.kernel.build_order import orders_of
+    from tests.reach.test_r2_states import Bench as Plain
+    r = build(Plain(), deferred=True)
+    [c] = [c for c in r.checks if c.name.startswith("build_order")]
+    assert c.passed and "default: no build_order declared" in c.message, c.message
+    assert orders_of(r)[0].default
+    assert build(Plain()).deferred == []  # a plain build declares no default
+
+
+def test_the_check_cache_keeps_it_for_the_next_run_of_an_unchanged_subtree(tmp_path):
+    """Its result is stored per check (`aicad.check_cache`): `--only build_order` (a partial build, which keeps no
+    whole verdicts) replays it; a changed step note re-measures it."""
+    from aicad.cache import BuildCache
+    cache = BuildCache(tmp_path)
+    a, b = [build(Bench(), only=["build_order"], cache=cache) for _ in range(2)]  # one line: the same key
+    assert a.check_cache["misses"] == ["bench: build_order"], a.check_cache
+    assert b.check_cache["hits"] == ["bench: build_order"], b.check_cache
+    assert [c.message for c in a.checks] == [c.message for c in b.checks]
+
+    class Noted(Bench):
+        def checks(self):
+            yield build_order(self)
+            yield step_note(self.lid, "another note")
+
+    c = build(Noted(), only=["build_order"], cache=cache)
+    assert "another note" in c.checks[0].message, c.checks[0].message

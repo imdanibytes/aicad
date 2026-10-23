@@ -3,6 +3,7 @@
 (`kernel.measure.records_of`). Pure Python."""
 from dataclasses import dataclass
 
+from aicad.checks import Declaration
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 
@@ -47,3 +48,105 @@ def buy(designation: str, qty, *, unit: str = "each", why: str, source: str | No
         raise ModelError(f"buy({designation}) says nothing of what it is for; fix: buy(\"{designation}\", {qty:g}, "
                          f"why=\"what it is for\")", code="bad-check-args", source=line)
     return Buy(line, designation.strip(), qty, unit, why.strip(), source)
+
+
+@dataclass(frozen=True)
+class StepNote(Record):
+    """A build step's own note (F1 spec §5): `part` the child the note is for, `text` what the builder does at that
+    step (press the heat-set inserts first). The build order prints it under the part's step."""
+
+    part: object = None
+    text: str = ""
+
+
+def step_note(part, text: str) -> StepNote:
+    """A note for the build step that fits `part` (a direct child), in `checks()`: `step_note(self.lid, "press the
+    inserts first")`. `build_order` prints it under that step. An empty text, or a part that is not a child of the
+    checking assembly, is refused (`bad-check-args`)."""
+    from aicad.checks import _CHECKING
+    from aicad.core.part import Part
+
+    line = caller_source()
+    checking = _CHECKING.get()
+    if checking is None:
+        raise ModelError("step_note(self.<child>, \"...\") goes in checks(): yield it there", code="bad-check-args",
+                         source=line)
+    if not isinstance(part, Part) or part.__dict__.get("_owner") is not checking:
+        raise ModelError("step_note names the step by the part it fits, a direct child of this assembly: "
+                         "step_note(self.<child>, \"what to do at that step\")", code="bad-check-args", source=line)
+    if not isinstance(text, str) or not text.strip():
+        raise ModelError(f"step_note({part.name}) says nothing: step_note(self.<child>, \"what to do at that step\")",
+                         code="bad-check-args", source=line)
+    return StepNote(line, part, text.strip())
+
+
+@dataclass(frozen=True, eq=False)
+class BuildOrder(Declaration):
+    """`build_order(self, ...)`'s declaration (F1 spec §5): the order the checking assembly's direct children go on,
+    planned by greedy disassembly and verified (`kernel.build_order`). `order` the children an agent wants in that
+    order (a partial build order); `at` the positions each step is verified in (`reach`'s `at=`; None: the union of
+    the assembly's own `reach` positions); `default` True for the one the pack runs where no build_order is declared
+    anywhere. Deferred: a plain build declares it and does not run it; `aicad export --format fab` and `aicad build
+    --only build_order` do."""
+
+    order: tuple = ()
+    at: object = None
+    default: bool = False
+    deferred = True  # a class attribute, not a field: `kernel.measure` runs it only in the pack or by --only
+
+    def default_name(self) -> str:
+        return "build_order"
+
+
+def build_order(self, *, order=None, at=None, name: str | None = None):
+    """The order this assembly's direct children go on, planned and verified (F1 spec §5), in `checks()`:
+    `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
+    with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
+    `joint()` alone coming with it, a sub-assembly as one unit; the order found is verified once more. Ties go the
+    agent's `order=` first (a list of children in the order they go on), then a part others stand on first, then the
+    larger, then by name. `at=` the positions each step is verified in, as `reach` takes them (`y.travel.to(150*mm)`,
+    `any_of([...])`; default: the union of this assembly's own `reach(at=)` positions). Deferred: `aicad build`
+    declares it and does not run it; `aicad export --format fab` and `aicad build --only build_order` do, and the check
+    cache keeps its result. A failure: `no-build-order` names each part no order frees and what blocks it;
+    `build-order-broken` the first step of `order=` that cannot be kept."""
+    from aicad.checks import _CHECKING
+    from aicad.core.part import Part
+
+    line = caller_source()
+    checking = _CHECKING.get()
+    if checking is None:
+        raise ModelError("build_order(self) goes in checks(): yield build_order(self) there", code="bad-check-args",
+                         source=line)
+    if self is not checking:
+        raise ModelError("build_order(self) orders the checking assembly's own children: yield build_order(self) in "
+                         "its checks()", code="bad-check-args", source=line)
+    items = [] if order is None else list(order) if isinstance(order, (list, tuple)) else [order]
+    for p in items:
+        if not isinstance(p, Part) or p.__dict__.get("_owner") is not self:
+            raise ModelError("build_order(order=[...]) lists this assembly's direct children in the order they go on: "
+                             "build_order(self, order=[self.<child>, self.<child>])", code="bad-check-args",
+                             source=line)
+    if len({id(p) for p in items}) != len(items):
+        raise ModelError("build_order(order=[...]) lists a child twice: list each once, in the order they go on",
+                         code="bad-check-args", source=line)
+    at = _at(at, line)
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise ModelError("build_order(name=) is a non-empty string", code="bad-check-args", source=line)
+    return BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
+                      source=line, function="build_order")
+
+
+def _at(at, line):
+    """`build_order(at=)` as `reach(at=)` takes it: a position, a list of them together, or `any_of([...])`."""
+    from aicad.access import AnyOf
+    from aicad.checks import Moved, combine
+
+    if isinstance(at, (list, tuple)):
+        if not at or not all(isinstance(m, Moved) for m in at):
+            raise ModelError("build_order at= takes a position, slide.to(70*mm), a list of them together, or "
+                             "any_of([...]), as reach(at=) does", code="bad-check-args", source=line)
+        at = combine(list(at)) if len(at) > 1 else at[0]
+    if at is not None and not isinstance(at, (Moved, AnyOf)):
+        raise ModelError("build_order at= takes a position, slide.to(70*mm), a list of them together, or any_of([...]), "
+                         "as reach(at=) does", code="bad-check-args", source=line)
+    return at

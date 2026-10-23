@@ -677,6 +677,7 @@ def build_file(
     only=None,
     skip=None,
     refuse_unknown: bool = True,
+    deferred: bool = False,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -689,7 +690,8 @@ def build_file(
     checks do not run) and `only`, `skip` and `refuse_unknown` (the checks
     to run, by name: `aicad build --only`, `--skip`) are passed on to
     `aicad.build()`; with `debug` a loading error carries a `detail` too, and
-    with `checks=False` its result's `checked` is False.
+    with `checks=False` its result's `checked` is False. `deferred` (F1)
+    runs the deferred checks too (`build_order`), as the fab pack does.
     The result's `root` is the project root, so its text form (`str()`)
     shows sources relative to it."""
     caller = sys._getframe(1)
@@ -713,6 +715,6 @@ def build_file(
             return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
                                root=root, checked=checks)
         result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only, skip=skip,
-                       refuse_unknown=refuse_unknown)
+                       refuse_unknown=refuse_unknown, deferred=deferred)
         result.root = root
         return result

@@ -80,3 +80,46 @@ def test_mass_matrix_is_block_diagonal():
     M = mass_matrix([_point([0], [(0.0, 0.0, 0.0)]), _point([1], [(0.0, 0.0, 0.0)])])
     assert np.diag(M) == pytest.approx([2, 2, 2, 5, 6, 7] * 2)
     assert np.count_nonzero(M - np.diag(np.diag(M))) == 0
+
+
+def test_held_is_the_chain_with_that_mass_held():
+    """Holding m1 (its dof at zero) leaves m2 on k2 alone: F_c = 1/k2, and the static shape under f at m2 is f/k2."""
+    from aicad.structure.modes import held
+
+    F, _ = chain()
+    f = 10.0
+    u = F[:, 1] * f  # the free chain's shape under f at m2
+    F_c, work, q = held(F[1:, 1:], F[1:, :1], F[:1, :1], f * u[1], u[1:], u[:1])
+    assert F_c.ravel() == pytest.approx([1 / K2], rel=1e-12)
+    assert q == pytest.approx([f / K2], rel=1e-12) and work == pytest.approx(f * f / K2, rel=1e-12)
+    assert lumped_mode(F_c, np.diag([M2])) == pytest.approx(hz(1000 * K2 / M2), rel=1e-12)
+
+
+def test_held_is_the_frame_with_that_node_fixed():
+    """A cantilever of three beams, masses carried from nodes 2 and 3: conditioning on unit loads at node 1's six dofs
+    reads exactly the frame solved with node 1 fixed as well (one reduction, not two)."""
+    from aicad.structure.frame import Beam, Frame, Linear
+    from aicad.structure.modes import held
+
+    f = Frame()
+    nodes = [f.node((100.0 * i, 0.0, 0.0)) for i in range(4)]
+    for a, b in zip(nodes, nodes[1:]):
+        f.beams.append(Beam(a, b, 70000.0, 26000.0, 100.0, 800.0, 1200.0, 1500.0, 80.0, 80.0, (0, 1, 0)))
+    masses = [_point([2], [(200.0, 0.0, 0.0)], (210.0, 5.0, -3.0)), _point([3], [(300.0, 0.0, 0.0)], (330.0, 0, 8.0))]
+    T = carry(masses, len(nodes))
+    load = {3: np.array([3.0, -7.0, 11.0, 0.0, 0.0, 0.0])}
+    unit = [{n: row[6 * n:6 * n + 6] for n in range(4) if row[6 * n:6 * n + 6].any()} for row in T]
+    holds = [{1: np.eye(6)[d]} for d in range(6)]
+    free = Linear(f, {0: range(6)}).solve([load] + unit + holds)
+    U = np.stack(free.u).reshape(len(free.u), -1).T  # (24, L)
+    Q, H = T @ U, U[6:12]
+    work = float(load[3] @ free.u[0][3])
+    F_c, work_c, q_c = held(Q[:, 1:13], Q[:, 13:], H[:, 13:], work, Q[:, 0], H[:, 0])
+    fixed = Linear(f, {0: range(6), 1: range(6)}).solve([load] + unit)
+    V = np.stack(fixed.u).reshape(len(fixed.u), -1).T
+    assert F_c == pytest.approx((T @ V)[:, 1:], rel=1e-7, abs=1e-12 * np.abs(F_c).max())
+    assert q_c == pytest.approx(T @ V[:, 0], rel=1e-7, abs=1e-12 * np.abs(q_c).max())
+    assert work_c == pytest.approx(float(load[3] @ fixed.u[0][3]), rel=1e-7)
+    M = mass_matrix(masses)
+    got = band(F_c, M, work_c, q_c)
+    assert got.dunkerley <= got.lumped <= got.rayleigh

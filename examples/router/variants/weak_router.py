@@ -9,8 +9,8 @@ one MGN12 rail. It has no cables, clips or chain mounts (the strong router's). I
 fasteners: its stages' screws are the router's (R2 fix F's lengths, each engaging 2·d; Z's bed's M5x16 allowed as the
 router's are), its blocks' and brackets' taps run through. Its own checks are its tip's and its left bracket's screw:
 `tip_ok`, the router's wood check (30N against 0.1mm, the Onsrud read at its cut's peak at the router's feed), fails
-even at its stiff end along every axis: X 223µm (its first mode 6.26Hz, Dunkerley 4.93 to Rayleigh 10.4), Y 881µm
-(6.97Hz, 5.32 to 7.06), Z 360µm (6.97Hz, 5.32 to 6.98). The two single brackets come first along Y and Z (each a friction pivot about its leg's screw, a
+even at its stiff end along every axis: X 223µm (its first mode 6.28Hz, Dunkerley 5.24 to Rayleigh 11.1), Y 881µm
+(6.98Hz, 5.68 to 7.05), Z 360µm (6.98Hz, 5.68 to 6.99). The two single brackets come first along Y and Z (each a friction pivot about its leg's screw, a
 placeholder: a second bracket, a joining plate, or a brace), then their T-nut joints and the beam's torsion (It
 the warping solve on Misumi's traced outline, banded to a typical 0.1·I: its closed joint cells untested) and X's
 single rail's roll; the feet's joints first along X (R3: the base a plate superelement, its stiff end where it is

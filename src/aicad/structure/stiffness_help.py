@@ -34,10 +34,11 @@ SAMPLE = (
     "stickout: …",
     "terms: 14 derived, 1 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.67 N/µm (rigid)",
-    "first mode 20.1Hz (lumped; Dunkerley 12.6 ≤ f ≤ Rayleigh 43.7)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
+    "first mode 34.2Hz (lumped; Dunkerley 22.8 ≤ f ≤ Rayleigh 63.8)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
     "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
+MODE_SAMPLE = next(line for line in SAMPLE if line.startswith("first mode "))  # the page's first mode, the build's
 # R3 Task 4: the router's reports print no cross line now (each under 10% of its direction's motion); the weak
 # router's along y does
 CROSS = "cross: 3.27e+03µm across it at the centre (66%)"  # the weak router's report, along y
@@ -257,16 +258,18 @@ def stiffness_text() -> str:
         "reason to allow it; a dial at the plate under a reversing load measures it.",
         "",
         "The first mode",
-        "  A band at each direction's worst pose, \"first mode 20.1Hz (lumped; Dunkerley 12.6 ≤ f ≤ Rayleigh 43.7)\":",
-        "  every part on the loop but the work (and each part a slide carries off it) is a mass at its centre where it",
-        "  stands at the pose, with its own rotary inertia, carried rigidly from its own frame nodes (their mean: a",
-        "  plate's attach nodes, a member's along its length). Unit loads at each mass's six motions give the masses'",
-        "  compliance F, all at the bands' centres with the cutter at its own stiffness. The lumped mode is that model's",
-        "  own (λ_max of M½·F·M½); Dunkerley's trace is under it, Rayleigh's quotient on the direction's static shape",
-        "  over it, by construction (one stiffness, one mass model).",
+        f"  A band at each direction's worst pose, \"{MODE_SAMPLE}\": every part on the loop but the work (and each "
+        "part a slide carries off it) is a mass at its centre where it stands at the pose, with its own rotary "
+        "inertia, carried rigidly from its own frame nodes (their mean: a plate's attach nodes, a member's along its "
+        "length). The machine is held where the bench holds it: the work, and each stationary loop part its standing "
+        "feet (aicad.parts.Foot) carry, at its node nearest each foot; with no feet, the work alone. Unit loads at "
+        "each mass's six motions and at the held nodes give the masses' compliance F, all at the bands' centres with "
+        "the cutter at its own stiffness. The lumped mode is that model's own (λ_max of M½·F·M½); Dunkerley's trace "
+        "is under it, Rayleigh's quotient on the direction's static shape over it, by construction (one stiffness, "
+        "one mass model).",
         f"  Under {FIRST_MODE_FLAG:g}Hz the lumped mode warns low-first-mode. What the model leaves out lowers it: "
         f"{MODE_OMITS}. Static stiffness governs where a wall is cut, so a pass under the flag is allowable with a "
-        "reason (the router's: measured industrial gantries sit at 22 to 47Hz). Chatter is not predicted (no source "
+        "reason that says so. Chatter is not predicted (no source "
         "gives a hobby machine's damping).",
         "",
         "The cheapest missing measurement",

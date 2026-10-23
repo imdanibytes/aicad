@@ -11,13 +11,21 @@ For one K, one T and one M the three are ordered by construction: trace ≥ λ_m
 and the lumped mode is the minimum of the Rayleigh quotient uᵀKu / uᵀTᵀMTu over every u, which the static shape is
 one of (fᵀu = uᵀKu). `band` computes them together and holds them to that order.
 
+Held dofs (`held`, R3 Task 7 review): the loop solved with only the work held, a node held as well is conditioned on
+by unit loads at its dofs: F_c = F_mm − F_mf·F_ff⁺·F_fm is exactly the compliance with those dofs at zero (the Schur
+complement of the held block), and the static shape conditioned the same way (its reactions at the held dofs added) is
+the constrained model's own, so the order holds on it too.
+
 Units: N, mm, kg (rotary inertia kg·mm²), so F·M is in 1e-3 s² and f = √(1000/λ)/2π Hz. Pure numpy."""
 import math
 from dataclasses import dataclass
 
 import numpy as np
 
-ORDER_TOL = 1e-6  # the ordering's slack, relative: rounding in F's solve and its symmetrisation, never more
+# the ordering's slack, relative: rounding in F's solve, its symmetrisation and a held block's Schur complement (whose
+# cancellation reads about 1e-6 on a stiffness over five decades, the fuzz's); a model inconsistent with itself is off
+# by its stiffnesses' ratio, orders more
+ORDER_TOL = 1e-4
 
 
 @dataclass(frozen=True)
@@ -58,6 +66,22 @@ def carry(masses: list, n: int) -> np.ndarray:
         for node, place in zip(mp.nodes, mp.places):
             T[6 * i:6 * i + 6, 6 * node:6 * node + 6] += w * _rigid(np.subtract(mp.centre, place))
     return T
+
+
+def held(F_mm: np.ndarray, F_mf: np.ndarray, F_ff: np.ndarray, work: float, q: np.ndarray, h: np.ndarray):
+    """`(F_c, work_c, q_c)`: the mass-point compliance and a static shape with dofs `f` held at zero (the module's
+    docstring). `F_mm` (6m x 6m) the masses', `F_mf` their motions under unit loads at the held dofs, `F_ff` the held
+    dofs' own; `work` f·u, `q` the masses' and `h` the held dofs' motions in the shape. The shape's reactions at the
+    held dofs, λ = −F_ff⁺·h, add F_mf·λ to `q` and h·λ to the work (reciprocity: the load's work through a held dof's
+    unit solution is that dof's motion under the load). Redundant holds (a dof the others already fix) are read by the
+    pseudo-inverse."""
+    F_ff = _sym(F_ff)
+    if not F_ff.size:
+        return _sym(F_mm), work, np.asarray(q, float)
+    S = np.linalg.pinv(F_ff, rcond=1e-12, hermitian=True)
+    F_mf = np.asarray(F_mf, float)
+    lam = -S @ np.asarray(h, float)
+    return _sym(_sym(F_mm) - F_mf @ S @ F_mf.T), float(work + np.asarray(h, float) @ lam), np.asarray(q) + F_mf @ lam
 
 
 def mass_matrix(masses: list) -> np.ndarray:

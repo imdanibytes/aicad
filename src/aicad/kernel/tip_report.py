@@ -182,7 +182,9 @@ def _mass_points(node, decl, loop, profile, k: int) -> list:
     the pose with its own rotary inertia (the kernel's mass properties), carried rigidly from its own frame nodes: all
     of them, an RBE3-style mean (a plate superelement's attach nodes, a sliced member's along its length), so no one
     node's rotation swings it on a long arm (R3 Task 4: a plate's mass at its nearest attach node read X's Rayleigh
-    38.3 to 56.9Hz). A part with no node of its own rides the nearest node of any (R2's)."""
+    38.3 to 56.9Hz). A part with no node of its own rides the nearest node of any (R2's). The mean is a deviation
+    from the spec's "nearest node of its own", kept as the conservative reading: on the router it reads the mode lower
+    than the nearest node does (R3 Task 7's probe: X 20.1 against 21.3Hz with the machine hung from its work)."""
     from aicad.kernel.mass import mass_inertia
     from aicad.kernel.tip import _moves, _shift
     from aicad.structure.modes import MassPoint
@@ -239,12 +241,68 @@ def _unit_loads(masses: list) -> list:
     return loads
 
 
+def _ground(node, decl, loop, k: int) -> tuple[list, str]:
+    """`(nodes, words)`: where the bench holds the machine for its first mode (R3 Task 7 review). Each standing
+    `aicad.parts.Foot` (on the lowest plane, `feet_ok`'s: `kernel.feet.STAND_TOL`) is followed through the connection
+    graph, across parts off the loop that no slide carries, to the stationary loop parts it carries (the root: the
+    router's base); each is held at its own frame node nearest the foot's top. None with no foot (the machine then
+    hangs from the work alone, and the words say so). The static loop never reads this: it is the mode's alone."""
+    from aicad.kernel.access import _feet
+    from aicad.kernel.connections import graph
+    from aicad.kernel.faces import bounds
+    from aicad.kernel.feet import STAND_TOL
+    from aicad.kernel.tip import _moves, _unit
+
+    every = _feet(node)
+    if not every:
+        return [], "the work alone (no aicad.parts.Foot under the machine)"
+    z0 = min(bounds(f.shape)[2] for f in every)
+    feet = [f for f in every if bounds(f.shape)[2] <= z0 + STAND_TOL]
+    names = list(node.children)
+    carried, _ = _moves(node, names, decl)
+    on = set(loop.units)
+    g = graph(node)
+    own: dict = {}
+    for n, unit in loop.owner.items():
+        own.setdefault(unit, []).append(n)
+    fixed = set(loop.fixed)
+    nodes = np.array([loop.at[k].get(n, loop.frame.nodes[n]) for n in range(len(loop.frame.nodes))], float)
+    held, roots = set(), set()
+    for f in feet:
+        x0, y0, _, x1, y1, z1 = bounds(f.shape)
+        top = np.array([(x0 + x1) / 2, (y0 + y1) / 2, z1])
+        start = _unit(node, f.part)
+        seen, queue, reached = {start}, [start], set()
+        while queue:
+            a = queue.pop()
+            for b in names:
+                if b in seen or carried.get(b) or not g.link(a, b):
+                    continue
+                seen.add(b)
+                if b in on:
+                    reached.add(b)
+                else:
+                    queue.append(b)
+        for root in reached:
+            mine = [n for n in own.get(root, ()) if n not in fixed]
+            if mine:
+                held.add(min(mine, key=lambda i: float(np.linalg.norm(nodes[i] - top))))
+                roots.add(root)
+    if not held:
+        return [], "the work alone (its feet carry no stationary part of the loop)"
+    return sorted(held), (f"the work, and {', '.join(sorted(roots))} at {len(held)} node{'s' if len(held) > 1 else ''} "
+                          f"by its {len(feet)} feet")
+
+
 def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict):
     """The first mode at pose `k` as a band (spec §3, `modes.band`): the lumped model's own, Dunkerley's lower bound
     and Rayleigh's quotient on direction `c`'s static shape, all on one stiffness (`tip.mode_solve`) and one mass
     model (`_mass_points`), so their order holds by construction; `memo` shares a pose's unit-load solve between the
-    directions. None with no mass; `IllConditioned` where aicad can't read the solve. A unit load that drives a free
-    motion (a mass on a part nothing holds that way) is a mode at 0Hz: `(None, its words)`."""
+    directions. The machine is held where the bench holds it (`_ground`: the work, and the root at its feet), by
+    unit loads at the held nodes' dofs in the same solve and the Schur complement (`modes.held`): no second reduction.
+    `(kind, what)`: ("band", `Modes`); ("zero", words) where a unit load drives a free motion (a mass on a part
+    nothing holds that way: a mode at 0Hz); ("unknown", why) where the mode's own solve can't read direction `c` or
+    its bounds come out of order; None with no mass. `IllConditioned` where aicad can't read the solve."""
     from aicad.kernel.tip import _free_words, mode_solve
     from aicad.structure import modes
 
@@ -256,23 +314,34 @@ def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict)
             dirs = [_dir(node, decl, cc) for cc in range(len(decl.loads))]
             shapes = [{loop.tip: np.r_[ff * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-ff * d, 0, 0, 0]}
                       for d, (_, _, ff) in zip(dirs, decl.loads)]
-            sol = mode_solve(node, loop, decl, k, shapes + _unit_loads(masses))
-            memo[k] = (masses, sol, len(shapes))
+            ground, words = _ground(node, decl, loop, k)
+            holds = [{n: np.eye(6)[d]} for n in ground for d in range(6)]
+            sol = mode_solve(node, loop, decl, k, shapes + _unit_loads(masses) + holds)
+            memo[k] = (masses, sol, len(shapes), ground, words)
     if memo[k] is None:
         return None
-    masses, sol, first = memo[k]
-    free = next((m for m in sol.modes[first:] if m is not None), None) if sol.modes else None
+    masses, sol, first, ground, words = memo[k]
+    last = first + 6 * len(masses)
+    free = next((m for m in sol.modes[first:last] if m is not None), None) if sol.modes else None
     if free is not None:
-        return None, _free_words(loop, free, loop.springs[k])
+        return "zero", _free_words(loop, free, loop.springs[k])
+    free = next((m for m in sol.modes[last:] if m is not None), None) if sol.modes else None
+    if free is not None:  # a held node free on the loop: the hold would fix a mechanism the mode can't then read
+        return "unknown", f"a node its feet hold is free on the loop ({_free_words(loop, free, loop.springs[k])})"
     if not solved(sol, c):
-        return None
-    U = np.stack(sol.u[first:])
-    F = _carried(masses, U)
-    M = modes.mass_matrix(masses)
+        why = _free_words(loop, sol.modes[c], loop.springs[k]) if sol.modes and sol.modes[c] is not None else \
+            "a near-mechanism: only rounding holds its shape"
+        return "unknown", f"its shape on the mode's stiffness (every term at its centre) is {why}"
+    U = np.stack(sol.u)  # (L, n, 6)
+    Q = _carried(masses, U)  # the masses' motions under every load
+    H = U[:, ground, :].reshape(len(sol.u), -1).T  # the held dofs' motions under every load
     u = sol.u[c]
     work = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
-    q = _carried(masses, u[None])[:, 0]
-    return modes.band(F, M, work, q), None
+    F, work, q = modes.held(Q[:, first:last], Q[:, last:], H[:, last:], work, Q[:, c], H[:, c])
+    try:
+        return "band", modes.band(F, modes.mass_matrix(masses), work, q)
+    except ArithmeticError as err:
+        return "unknown", str(err)
 
 
 def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) -> list:
@@ -341,6 +410,7 @@ def report(node, decl, loop, readings, profile):
     verdicts = []
     beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
     plates = [key for key, _ in loop.plates]
+    zero: list = []  # a 0Hz mode's words (a mass on a part nothing holds), each direction's: one warning says them
     low: list = []  # the lumped first modes under the flag, at each direction's worst pose: one warning says them
     modes_memo: dict = {}  # the first mode's unit-load solve by pose: the directions at one worst pose share it
     memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
@@ -437,12 +507,13 @@ def report(node, decl, loop, readings, profile):
             except IllConditioned as err:
                 got = None
                 lines.append(f"  first mode {way}: can't tell ({err.message})")
-            if got is not None and got[0] is None:
+            if got is not None and got[0] == "zero":
                 lines.append(f"  first mode 0Hz: a mass on a part nothing holds that way ({got[1]})")
-                warns.append(("low-first-mode", f"the first mode at {pose} is 0Hz: a mass on a part nothing holds "
-                                                f"that way ({got[1]})"))
+                zero.append(got[1])
+            elif got is not None and got[0] == "unknown":
+                lines.append(f"  first mode {way}: can't tell ({got[1]})")
             elif got is not None:
-                band = got[0]
+                band = got[1]
                 lines.append(f"  first mode {band.lumped:.3g}Hz (lumped; Dunkerley {band.dunkerley:.3g} ≤ f ≤ "
                              f"Rayleigh {band.rayleigh:.3g})")
                 if band.lumped < td.FIRST_MODE_FLAG:
@@ -451,7 +522,15 @@ def report(node, decl, loop, readings, profile):
             _guides(mid, springs, node, c, label, warns)
         blocks.append("\n".join(lines))
         inputs.append(Input(f"{way}", head, "derived"))
-    if low:
+    grounds = [m[4] for m in modes_memo.values() if m is not None]
+    if grounds:  # the record says where the first mode's machine is held (R3 Task 7 review: the bench's root)
+        inputs.append(Input("first mode's ground", grounds[0], "derived",
+                            "where the bench holds the machine: its standing feet followed to the loop's stationary "
+                            "parts, each held at its node nearest a foot"))
+    if zero:
+        warns.append(("low-first-mode", f"the first mode is 0Hz: a mass on a part nothing holds that way "
+                                        f"({'; '.join(dict.fromkeys(zero))}): hold it, or take it off the loop"))
+    elif low:
         hz = (f"{min(low):.3g}Hz" if f"{min(low):.3g}" == f"{max(low):.3g}" else
               f"{min(low):.3g} to {max(low):.3g}Hz")
         warns.append(("low-first-mode", f"the first mode is {hz} (lumped, at each direction's worst pose), under "

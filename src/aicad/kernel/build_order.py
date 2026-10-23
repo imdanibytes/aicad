@@ -17,8 +17,8 @@ children go on, planned by greedy disassembly read backwards and verified.
   alone coming with it. A sub-assembly is one mover (spec §5: built on the bench by its own order, then fitted as
   one unit). Cables and belts are fitted last, so off first, and left out of every sweep (Decision 23).
 - **Ties** (`_tie`): the agent's `order=` first (the latest-listed part still on comes off next, as the order is a
-  build order read backwards), then a part others stand on comes off last (support-first, Decision 22), then the
-  smallest by volume, then by name.
+  build order read backwards), then a part others stand on comes off last (support-first, Decision 22: one
+  that holds them up, `_holds_up`, not one that only hangs from them), then the smallest by volume, then by name.
 - **Verified**: the order found is verified once more by `states.verify(without=order)`, and only then does the
   check pass. Each printed step is tagged `verified` (Principle 4).
 - **The record** (`Plan`, `Step`): the check's message is the order in words, one line per step; its `measured`
@@ -458,6 +458,59 @@ def _stands_on(node, g, keys: dict) -> set:
     return out
 
 
+def _screwed(g, keys: dict, decl) -> dict:
+    """Each child's screw partners: the children a graph screw joins it to (either end; a clamp grid's empty holes
+    are no joint)."""
+    owner = {u: k for k, us in keys.items() for u in us}
+    out: dict = {k: set() for k in keys}
+    for s in g.all_screws:
+        a, b = owner.get(s.a), owner.get(s.b)
+        if a is None or b is None or a == b or S._empty(s, decl):
+            continue
+        out[a].add(b)
+        out[b].add(a)
+    return out
+
+
+def _bottoms(node, g, keys: dict) -> dict:
+    """Each child's lowest point along `node`'s z (its units' boxes' corners, in mm)."""
+    place = node.placement
+    up = S._turn((0.0, 0.0, 1.0), place)
+    out: dict = {}
+    for k, us in keys.items():
+        for u in us:
+            if u not in g.boxes:
+                continue
+            a, b = g.boxes[u].CornerMin(), g.boxes[u].CornerMax()
+            low = min(x * up[0] + y * up[1] + z * up[2] for x in (a.X(), b.X()) for y in (a.Y(), b.Y())
+                      for z in (a.Z(), b.Z()))
+            out[k] = min(out.get(k, low), low)
+    return out
+
+
+GROUND = 1.0  # mm: a child whose bottom is this close to the lowest child's stands on the ground
+
+
+def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
+    """`(stander, support)` pairs of `stands` (`_stands_on`) where the support holds the stander up: it stands on a
+    child other than the stander, or is screwed to one, or is ground (it stands on nothing, and no screw joins it to
+    anything or its bottom is the assembly's lowest, `bottoms`: a base, a foot). A part that only hangs from the
+    stander (a bracket under a plate, screwed to it alone, clear of the ground: X's mast and riser under its plate) is
+    fitted after it, not before (review T11 I1)."""
+    under: dict = {}
+    for a, b in stands:
+        under.setdefault(a, set()).add(b)
+    bottoms = bottoms or {}
+    floor = min(bottoms.values(), default=None)
+    out = set()
+    for s, t in stands:
+        mine, partners = under.get(t, set()), screwed.get(t, set())
+        low = floor is not None and t in bottoms and bottoms[t] <= floor + GROUND
+        if mine - {s} or partners - {s} or (not mine and (not partners or low)):
+            out.add((s, t))
+    return out
+
+
 def _riders(node, g, keys: dict, left: frozenset) -> dict:
     """The children held to another by `joint()` alone (`states._companions`: the knob on the lid), each to the one it
     rides: never a step of its own, it goes on with that one ("with top"). A part riding a guide (a carriage jointed
@@ -527,7 +580,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     keys = {k: S._keys(node, p, ctx.decl) for k, p in cand.items()}
     owner = {u: k for k, us in keys.items() for u in us}
     vols = {k: _volume(node, keys[k]) for k in cand}
-    stands = _stands_on(node, ctx.g, keys)
+    stands = _holds_up(_stands_on(node, ctx.g, keys), _screwed(ctx.g, keys, ctx.decl), _bottoms(node, ctx.g, keys))
     order = [p.name for p in decl.order if p.name in cand]
 
     freed: set = set()  # riders over their host's screws: steps of their own, after the host

@@ -103,9 +103,10 @@ def build_order(self, *, order=None, at=None, name: str | None = None):
     `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
     with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
     `joint()` alone coming with it, a sub-assembly as one unit; the order found is verified once more. Ties go the
-    agent's `order=` first (a list of children in the order they go on), then a part others stand on first, then the
-    larger, then by name. `at=` the positions each step is verified in, as `reach` takes them (`y.travel.to(150*mm)`,
-    `any_of([...])`; default: the union of this assembly's own `reach(at=)` positions). Deferred: `aicad build`
+    agent's `order=` first (a list of children in the order they go on), then a part others stand on first (one that
+    holds them up: a part hung under another, screwed to it alone, goes on after it), then the larger, then by name.
+    `at=` the positions each step is verified in, as `reach` takes them (`y.travel.to(150*mm)`, `any_of([...])`;
+    default: the union of this assembly's own `reach(at=)` positions). Deferred: `aicad build`
     declares it and does not run it; `aicad export --format fab` and `aicad build --only build_order` do, and the check
     cache keeps its result. A failure: `no-build-order` names each part no order frees and what blocks it;
     `build-order-broken` the first step of `order=` that cannot be kept."""

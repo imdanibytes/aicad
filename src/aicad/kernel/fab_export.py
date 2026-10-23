@@ -149,27 +149,34 @@ def build_order_md(plans, bom, root_path: str) -> str:
               f"step is verified by `states.verify`: its own screws reached with the tool named, a straight way on "
               f"(a part riding a guide, along it), the parts held by `joint()` alone fitting with it. Not checked: "
               f"bent paths, flexing parts, what remains held up. A part is fitted with the screws listed; the ids "
-              f"are `bom.csv`'s.", ""]
+              f"are `bom.csv`'s. Each step goes on with the parts of the steps before it in its section fitted (and "
+              f"no others); a step lists what is fitted only where that is not so.", ""]
     n = 0
     for plan in plans:
         short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
         lines += [f"## {short} ({len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''})", ""]
         if plan.default:
             lines += ["Default order: no build_order is declared in this model.", ""]
+        on: list = []  # the parts the section's steps so far fitted
         for s in plan.steps:
             n += 1
             row = bom.row_of.get(f"{plan.node}.{s.part}")
             head = f"{row.id} {s.part}" if row is not None else s.part
             bits = [s.words.partition(": ")[2] or s.words]
-            ids = [i for joint, count in s.screws for i in [f"{count} x {'/'.join(screw_ids.get(joint, ['?']))}"]]
-            if ids:
-                bits.append("screws " + ", ".join(ids))
+            counts: dict = {}  # each fastener id's count over the step's joints (16 x F04, not 4 x F04 four times)
+            for joint, count in s.screws:
+                ident = "/".join(screw_ids.get(joint, ["?"]))
+                counts[ident] = counts.get(ident, 0) + count
+            if counts:
+                bits.append("screws " + ", ".join(f"{c} x {i}" for i, c in counts.items()))
             bits.append(f"along {s.way}" if s.way != "no body to sweep" else s.way)
             if s.pose != "as placed":
                 bits.append(f"at {s.pose}")
             if s.screws_at and s.screws_at != (s.pose,):
                 bits.append(f"its screws driven at {' and '.join(s.screws_at)}")
-            bits.append(f"fitted: {', '.join(s.fitted) or 'none'}")
+            if list(s.fitted) != on:  # what is on is the steps before it, said once in the head, but where it is not
+                bits.append(f"fitted: {', '.join(s.fitted) or 'none'}")
+            on = [*s.fitted, s.part, *s.companions]
             if s.companions:
                 bits.append(f"with {', '.join(s.companions)}")
             lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
@@ -251,7 +258,9 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
              ("parts/", "one file per made part in its shop frame: STEP for a machined part, STL and 3MF for a "
                         "printed one, named by BOM id"),
              (f"{root_path}.step", "the whole machine as an XCAF assembly STEP: products named by BOM id, an instance "
-                                   "per placement, colour by process"),
+                                   "per placement, colour by process; parts of one BOM row whose shapes differ (one "
+                                   "cable designation routed two ways, a lead per motor) are separate products of one "
+                                   "name"),
              *([("holes/", "one hole table (CSV) per machined part, named like its file"),
                 ("holes.md", "the hole tables for people, a section per part")] if has_holes else
                [("holes.md", "no machined part in this model: no hole tables, and no `holes/`")]),
@@ -340,7 +349,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.csv", bom_csv(bom.rows).encode())
         _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
-        _write(tmp / "GAPS.md", gaps_md(gaps, allowed).encode())
+        _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections)).encode())
         aside = None

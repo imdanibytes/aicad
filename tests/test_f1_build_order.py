@@ -2,7 +2,7 @@
 keeps an agent's order= or says where it breaks, names what blocks a part no order frees, takes sub-assemblies as
 one unit, and is deferred: a plain build declares it and does not run it."""
 
-from aicad import Assembly, Box, Holes, Part, build, build_order, joint, mm, step_note, xyz
+from aicad import M3, Assembly, Box, Datum, Holes, Part, build, build_order, hole, joint, mm, step_note, xyz
 from tests.reach.test_r2_states import Base, Bracket, Lid, Knob, Shelf
 from tests.test_f1_states import Slide
 
@@ -384,3 +384,59 @@ def test_a_step_whose_screws_need_two_positions_names_both():
     [lid] = [s for s in orders_of(r)[0].steps if s.part == "lid"]
     assert lid.pose == "roof at 0mm" and lid.screws_at == ("roof at 0mm", "roof at 60mm"), lid
     assert "its screws driven at roof at 0mm and roof at 60mm" in c.message, c.message
+
+
+# --- review T11 I1: a part that only hangs from another is no support of it -----------------------------------------
+
+
+class HungLid(Lid):
+    """The lid with an M3 clearance hole at its middle, down into the hanger's tap."""
+
+    def build(self):
+        super().build()
+        self.hang = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.plate.top)
+
+
+class Hanger(Part):
+    """20 x 20 x 5 under the lid's middle (z 15 to 20), between the posts and clear of the base: an M3 tap down from its
+    top, the lid's screw into it its only fixing. The lid stands on it (their contact's normal points up into the lid),
+    but it holds nothing up: it hangs from the lid."""
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 5 * mm).at(0 * mm, 0 * mm, 15 * mm)
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="+z")
+        self.tap = Holes(hole.tapped(M3), 4 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.top_frame)
+
+
+class Hung(Assembly):
+    def build(self):
+        self.base = Base()
+        self.lid = HungLid()
+        self.hanger = Hanger()
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_part_screwed_under_another_alone_goes_on_after_it():
+    """Review T11 I1 (X's mast and riser under its plate): the hanger is smaller than the lid and comes off with the
+    lid on, so it is no support of the lid: the lid goes on first, the hanger after, screwed to it at its own step,
+    never fitted in mid-air with "no screw holds it"."""
+    _, c = _order(Hung)
+    assert c.passed, c.message
+    lines = [x for x in c.message.splitlines() if x[:2].strip().isdigit()]
+    assert [x.split()[1] for x in lines] == ["base", "lid", "hanger"], c.message
+    assert "hanger: its 1 M3" in lines[2], c.message
+
+
+def test_holds_up_keeps_ground_and_parts_held_elsewhere_and_drops_a_hanger():
+    from aicad.kernel.build_order import _holds_up
+
+    stands = {("lid", "base"), ("lid", "hanger"), ("chain", "riser"), ("plate", "riser"), ("box", "loose")}
+    screwed = {"base": {"lid"}, "lid": {"base", "hanger"}, "hanger": {"lid"}, "riser": {"plate"}, "plate": {"riser"}}
+    bottoms = {"base": -10.0, "lid": 20.0, "hanger": 15.0, "riser": 30.0, "plate": 40.0, "chain": 35.0, "box": 5.0,
+               "loose": 2.0}
+    # the base, screwed to the lid alone, is ground (the lowest); the hanger, screwed to the lid alone, hangs from it;
+    # the riser holds up the chain (it is screwed to the plate), not the plate; a loose block, no screw, is ground
+    assert _holds_up(stands, screwed, bottoms) == {("lid", "base"), ("chain", "riser"), ("box", "loose")}
+    assert ("lid", "base") not in _holds_up(stands, screwed, {**bottoms, "base": 12.0})  # off the ground: it hangs

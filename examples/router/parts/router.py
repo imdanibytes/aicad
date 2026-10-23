@@ -376,6 +376,11 @@ class ZStage(Stage):
     def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
         return [self.cap_a, self.cap_b, self.spindle], None, None
 
+    def fit_order(self):
+        # F1 Task 11 review m3: the caps clamp the spindle as soon as it is in its cradle, before the motor's end goes
+        # on (by volume alone the plan fitted the motor plate and the motor between them)
+        return [self.spindle, self.cap_b, self.cap_a, self.mplate, self.motor]
+
     def extra_checks(self):
         # R2 fix F: in the tip's load path, M5x40 (was x35), 14.2mm engaged, 2·d
         yield screw_fits(M5, 40 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
@@ -456,6 +461,11 @@ class XStage(Stage):
 
     def chains(self):
         return [self.chain]
+
+    def fit_order(self):
+        # F1 Task 11 review I1: the riser holds the chain's moving bracket, so it is screwed to the plate before the
+        # chain is laid (by volume alone the plan laid the chain first, its moving end on nothing)
+        return [self.riser, self.chain]
 
     def extra_ports(self):
         self.port("z", self.z)
@@ -666,9 +676,14 @@ class Router(Assembly):
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
-        # verified with Y at either end, where its bed's eight M5 are reached (deferred: a plain build skips it)
+        # verified with Y at either end, where its bed's eight M5 are reached (deferred: a plain build skips it). The
+        # order is given (F1 Task 11 review m2): nothing checks what holds a part up (spec carry-over 4), so the plan
+        # alone stood the gantry on the base with no screw and fitted the left upright, the tray and the board before
+        # the right foot brackets that hold it; here each upright is bracketed down as it goes on
         yield step_note(self.tray, "seat the heat-set inserts in the tray before it goes on")
-        yield build_order(self, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
+        yield build_order(self, order=[self.base, self.y, self.x, self.brackets_r[0], self.brackets_r[1], self.left,
+                                       self.brackets_l[0], self.brackets_l[1], self.tray],
+                          at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 
 __main_part__ = Router

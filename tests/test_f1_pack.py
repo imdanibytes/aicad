@@ -459,3 +459,78 @@ def test_a_model_with_no_machined_part_says_it_has_no_hole_tables(tmp_path):
     readme = (tmp_path / "fab" / "README.md").read_text()
     assert not (tmp_path / "fab" / "holes").exists()
     assert "`holes/`" not in readme.split("no hole tables")[0] and "no machined part in this model" in readme, readme
+
+
+# --- review T11 m4-m7: a step's screws summed by id, its fitted parts said once, one form of where, shared names ---
+
+
+def _plan_of(*steps):
+    from aicad.kernel.build_order import Plan, Step
+
+    return Plan("kit", tuple(Step(*s, words=f"{s[0]}: its screws") for s in steps), True, False, 1.0, 1)
+
+
+def test_a_steps_screws_are_summed_by_fastener_id(monkeypatch):
+    """Review T11 m4: a plate on four carriages printed "screws 4 x F04, 4 x F04, 4 x F04, 4 x F04"."""
+    from types import SimpleNamespace
+
+    from aicad.kernel import fab_export
+
+    joints = tuple((f"kit.plate|kit.carriages[{i}]|M3", 4) for i in range(4)) + (("kit.riser|kit.plate|M4", 2),)
+    monkeypatch.setattr(fab_export, "_screw_ids", lambda bom: {
+        **{j: ["F04"] for j, _ in joints[:4]}, joints[4][0]: ["F07"]})
+    plan = _plan_of(("plate", "as placed", joints, "", ("bed",), (), (), "-z"))
+    text = fab_export.build_order_md([plan], SimpleNamespace(row_of={}), "kit")
+    assert "screws 16 x F04, 2 x F07;" in text, text
+
+
+def test_fitted_is_said_only_where_it_is_not_the_steps_before(monkeypatch):
+    """Review T11 m5: "fitted:" repeated the whole prefix every step; the head says the rule once, and a step whose
+    fitted parts are not the steps before it (never, from the plan; a record read back may differ) still says so."""
+    from types import SimpleNamespace
+
+    from aicad.kernel import fab_export
+
+    monkeypatch.setattr(fab_export, "_screw_ids", lambda bom: {})
+    plan = _plan_of(("base", "as placed", (), "", (), (), (), "-z"),
+                    ("lid", "as placed", (), "", ("base",), (), ("knob",), "-z"),
+                    ("shelf", "as placed", (), "", ("base", "lid", "knob"), (), (), "-z"),
+                    ("odd", "as placed", (), "", ("base",), (), (), "-z"))
+    text = fab_export.build_order_md([plan], SimpleNamespace(row_of={}), "kit")
+    steps = [x for x in text.splitlines() if re.match(r"\d+\. ", x)]
+    assert [("fitted:" in x) for x in steps] == [False, False, False, True], text
+    assert "fitted: base)" in steps[3], text
+    assert "with the parts of the steps before it in its section fitted" in text, text
+
+
+def test_gaps_where_is_one_form_from_the_root():
+    """Review T11 m6: a stock gap said `router.x.rails[0]`, a clip gap `x.beam_clip`; both are from the root now, a
+    joint's both ends, the root itself by its name, and allowed warnings' paths likewise."""
+    from types import SimpleNamespace
+
+    from aicad.fab.gaps import Gap, gaps_md
+
+    gaps = [Gap("router.x.rails[0]", "stock", "a"), Gap("x.beam_clip", "clip", "b"),
+            Gap("router.x.left–router.x.bed", "length", "c")]
+    allowed = [SimpleNamespace(code="c", path="router", suppressed_reason="r"),
+               SimpleNamespace(code="c", path="router.x", suppressed_reason="r")]
+    text = gaps_md(gaps, allowed, "router")
+    assert "| x.rails[0] |" in text and "| x.beam_clip |" in text and "| x.left–x.bed |" in text, text
+    assert "| c | router, x | r |" in text and "router.x" not in text, text
+
+
+def test_the_pack_writes_gaps_from_the_root(pack):
+    out, _, _ = pack
+    gaps = (out / "GAPS.md").read_text()
+    wheres = [x.split("|")[1].strip() for x in gaps.splitlines() if x.startswith("| ") and "---" not in x][1:]
+    assert not [w for w in wheres if w.startswith("kit.")], gaps
+
+
+def test_the_readme_and_help_say_alike_rows_can_share_a_product_name(pack):
+    """Review T11 m7: X's and Y's CF9_4X05 cables are two products named "C11 ...", the three leads "C08"."""
+    from aicad.fab.help import fab_text
+
+    out, _, _ = pack
+    assert "separate products of one name" in (out / "README.md").read_text()
+    text = " ".join(fab_text().split())
+    assert "separate products sharing one name" in text and "X's and Y's CF9_4X05" in text, text

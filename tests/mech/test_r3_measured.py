@@ -1,18 +1,25 @@
 """R3 Task 8 (spec §5): `tip_ok(..., measured=)`. A dial test of the built machine fits the joint terms' stiffness by
-one factor s (`kernel.tip_calibrate`), every other term at its centre, and the check then reads the joints on s's
-interval (from the dial's resolution), the rest on their bands.
+one factor s (`kernel.tip_calibrate`), less what is given, every other term at its centre, and the check then reads
+the rows the dial loads on s's interval (from the dial's resolution), the rest on their bands.
 
 - A small loop (a two-2040 corner on one bracket, its legs in T-nuts) whose joints are scaled by a known s, its dial
   read off the kernel's own solve of that loop, recovers s, within the resolution's interval, and the interval's
-  ends read the dial's reading less and more one division.
+  ends read the dial's reading less and more one division; a reading that sits within a division of the bracket's
+  edge reads s there; one that leaves the rest of the loop alone stiffer than the dial reads its stiff end unbounded.
 - Built with the dial: the direction's accuracy line becomes the calibration's ("calibrated: joints ×s (s₀ to s₁)
-  ..."), its joint term reads kind `calibrated` on the interval (its soft end no longer a mechanism), and the other
-  directions keep the accuracy line.
+  ..."), naming the joints it read; the joint term reads its centre at s, its exercised rows on the interval and its
+  placeholder rows (out of plane, torsion) on their own ends, so it keeps its kind (placeholder) and says so; the
+  other directions keep the accuracy line. Under a `Cut` the centre is the dial's compliance times the cut's force.
+- A mixed corner (one bracket given, `Bracket(stiffness=)`) keeps the given share and scales the rest; a rigid joint
+  is no key; an all-given corner is calibrated on its placeholder rows, its words saying only they carry the dial.
 - 0.25x and 4x are refused `calibration-out-of-range`, "the model misses a term", naming the factor, the omitted
   terms and what a dial reads that the model doesn't (play, the bench).
 - `bad-check-args`: a resolution over half the reading, a direction the check doesn't load, two dials along one, a
-  pose that is none of the check's, a loop with no joint term to scale (its one bracket given, `Bracket(stiffness=)`).
+  pose that is none of the check's (a label or a slide's `to()` tuple), a loop with no joint term to scale (a
+  stage's), a dial that can't see the joints (their whole swing across 0.3 to 3x under two of its divisions).
 - The check cache keys the dial by value: a changed reading re-measures, the same replays."""
+import math
+
 import pytest
 
 from aicad import M5, Assembly, N, build, deg, joint, mm, screw_fits
@@ -22,6 +29,7 @@ from aicad.kernel import tip_calibrate as tc
 from aicad.kits import mech
 from aicad.parts import Bracket, Extrusion, TNut
 from aicad.parts import frame_data as fd
+from aicad.structure import springs
 from tests.mech.test_r3_tnut_corner import _Beam
 
 FORCE = 10.0  # N: the check's load and the dial's push
@@ -35,6 +43,7 @@ class Corner(Assembly):
     measured = None
     stiffness = (None,)
     tall = 200.0
+    load = None  # the check's load: None 10N along x, y and z; a `Cut`
 
     def build(self):
         tall = self.tall
@@ -57,13 +66,15 @@ class Corner(Assembly):
         for br, na, nb in self.legs:
             yield screw_fits(M5, 10 * mm, through=br.holes_a, into=na.thread)
             yield screw_fits(M5, 10 * mm, through=br.holes_b, into=nb.thread)
-        yield mech.tip_ok(self.beam.end, self.post, load=FORCE * N, within=1 * mm, measured=self.measured)
+        yield mech.tip_ok(self.beam.end, self.post, load=FORCE * N if self.load is None else self.load, within=1 * mm,
+                          measured=self.measured)
 
 
-def corner(measured=None, stiffness=(None,), tall=200.0) -> Corner:
-    """A `Corner` with its dial, its brackets' stiffnesses and its post's height (its own state, keyed by value)."""
+def corner(measured=None, stiffness=(None,), tall=200.0, load=None) -> Corner:
+    """A `Corner` with its dial, its brackets' stiffnesses, its post's height and its load (its own state, keyed by
+    value)."""
     part = Corner()
-    part.measured, part.stiffness, part.tall = measured, tuple(stiffness), tall
+    part.measured, part.stiffness, part.tall, part.load = measured, tuple(stiffness), tall, load
     return part
 
 
@@ -80,18 +91,39 @@ def blocks(c) -> dict:
     return {re.search(r": along (\w) at ", p)[1]: p for p in parts if re.search(r": along (\w) at ", p)}
 
 
-@pytest.fixture(scope="module")
-def captured():
-    """The corner's loop as the kernel built it, uncalibrated: (node, loop, decl)."""
+def capture(part):
+    """`part`'s tip_ok loop as the kernel built it, uncalibrated: (node, loop, decl)."""
     got = []
     real = tip.solve_loop
     mp = pytest.MonkeyPatch()
     mp.setattr(tip, "solve_loop", lambda node, loop, decl: got.append((node, loop, decl)) or real(node, loop, decl))
     try:
-        build(corner(), only=["tip_ok"])
+        build(part, only=["tip_ok"])
     finally:
         mp.undo()
     return got[0]
+
+
+@pytest.fixture(scope="module")
+def captured():
+    """The corner's loop (one bracket, the table's row)."""
+    return capture(corner())
+
+
+MIXED = (20000.0, None)  # N·m/rad: a corner of two, one given stiff, the other the table's share
+
+
+@pytest.fixture(scope="module")
+def mixed():
+    """A mixed corner's loop: along z its joints' swing is about 3% of the tip's motion (R3 Task 8's
+    review: c(0.3) 131.7µm, c(3) 127.9µm at 10N), along x their swing across 0.3 to 3x 0.017µm."""
+    return capture(corner(stiffness=MIXED))
+
+
+@pytest.fixture(scope="module")
+def all_given():
+    """The corner's loop with its one bracket given (`Bracket(stiffness=)`, the table row's own centre)."""
+    return capture(corner(stiffness=(700.0,)))
 
 
 def model(captured, axis: str, s: float) -> float:
@@ -143,13 +175,17 @@ def test_the_report_reads_the_calibration_in_the_accuracy_lines_place(calibrated
     z = by["z"]
     line = next(line for line in z.splitlines() if line.startswith("  calibrated:"))
     assert line.startswith("  calibrated: joints ×0.5 (0.4"), line
-    assert (f"their centres' stiffness, from a dial of {moved * 1000:.3g}µm at 10N along z at as built "
-            f"(±{moved * 1000 / 40:.3g}µm, its resolution): the brackets bra0–nb0 read calibrated, every other term on "
-            f"its own band; the dial's reading includes play and the bench, which the joints now carry") in line, line
+    assert (f"their centres' stiffness less what is given, from a dial of {moved * 1000:.3g}µm at 10N along z at as "
+            f"built (±{moved * 1000 / 40:.3g}µm, its resolution): the brackets bra0–nb0 read calibrated on the rows "
+            f"the dial loads; rows it barely loads (under 1% of the joints' work) and placeholder rows keep their own "
+            f"bands' ends; every other term on its own band; the dial's reading includes play and the bench, which "
+            f"the joints now carry") in line, line
+    assert "the cutter" not in line, line  # no cutter on this loop
     assert "uncalibrated:" not in z, z
-    assert "(calibrated)" in z and "1 calibrated" in z, z
-    # its soft end no longer a mechanism: the joint reads its centre times s's interval
-    assert "a mechanism" not in z.splitlines()[0], z
+    # the term: its centre at s, its placeholder rows (torsion, out of plane) on their own ends: its kind kept
+    term = next(ln for ln in z.splitlines() if ln.startswith("  1. the brackets"))
+    assert ("calibrated ×0.5 (0.4" in term and "from the dial along z on the rows it loads; the rows it barely loads "
+            "and the placeholder rows keep their own bands' ends (placeholder)" in term), term
     for axis in "xy":
         assert "uncalibrated: lumped models like this" in by[axis] and "calibrated:" not in \
             by[axis].replace("uncalibrated:", ""), by[axis]
@@ -157,17 +193,146 @@ def test_the_report_reads_the_calibration_in_the_accuracy_lines_place(calibrated
     assert row.value.startswith("joints ×0.5 ("), row.value
 
 
+def _bracket(loop):
+    """The loop's one bracket spring (shared between its poses)."""
+    [spring] = {id(sp): sp for pose in loop.springs for sp in pose if sp.joint and sp.band is not None}.values()
+    return spring
+
+
 def test_the_calibrated_band_is_the_fits_interval(captured, calibrated_z):
     """The z head's centre is the dial's reading (the joints at s, the beam at its centre; the cutter-free loop's
-    static push is the check's load)."""
+    static push is the check's load); its stiff end under it; its soft end still a mechanism: the bracket's torsion
+    row, a placeholder pinned at its soft end, keeps it (R3 Task 8's review). The row the dial loads (in plane) reads
+    the interval at its ends."""
     import re
 
     c, moved = calibrated_z
     head = blocks(c)["z"].splitlines()[0]
     centre = float(re.search(r"centre ([\d.e+]+)µm", head)[1])
     assert centre == pytest.approx(moved * 1000, rel=2e-3), head
-    stiff, soft = (float(x) for x in re.search(r"\(([\d.e+]+)µm–([\d.e+]+)µm", head).groups())
-    assert stiff < centre < soft, head
+    stiff = float(re.search(r"\(([\d.e+]+)µm–a mechanism", head)[1])
+    assert stiff < centre, head
+    node, loop, decl = captured
+    spring = _bracket(loop)
+    got = tc.fit(node, loop, decl, _normal(dial("z", moved, moved / 40)))
+    assert got.rows == {id(spring): {4}}, got.rows
+    band = _bracket(tc.calibrated(loop, got)).band
+    k = spring.band.centre[4]
+    assert band.centre[4] == pytest.approx(k * got.s) and band.stiff[4] == pytest.approx(k * got.hi)
+    assert band.soft[4] == pytest.approx(k * got.lo)
+    for d in (3, 5):  # its placeholders: their own ends where wider, their centres scaled
+        assert band.soft[d] == spring.band.soft[d] == 0.0 and band.stiff[d] >= spring.band.stiff[d], d
+        assert band.centre[d] == pytest.approx(spring.band.centre[d] * got.s)
+    assert band.kind == "placeholder", band
+
+
+def test_a_reading_within_a_division_of_the_brackets_edge_reads_s_there(captured):
+    node, loop, decl = captured
+    for s, over in ((0.3, 1.01), (3.0, 0.99)):
+        moved = model(captured, "z", s) * over
+        got = tc.fit(node, loop, decl, _normal(dial("z", moved, moved / 40)))
+        assert got.s == s and got.edge and got.lo < s < got.hi, got
+        assert "(at the bracket's edge: the reading's division overlaps it)" in got.line(loop), got.line(loop)
+
+
+def test_a_dial_the_rest_of_the_loop_alone_outreads_has_an_unbounded_stiff_end(all_given):
+    """The all-given corner along x: its joints (out of plane, the placeholder) move the tip 7.76µm at 3x and the rest
+    of the loop alone (the joints rigid) 5.85µm, so a dial reading 3x's to ±1.5 times the difference reads it
+    whatever the joints' stiffness above s: s₁ unbounded (sought to `WIDE`), the dial still seeing them (their swing
+    across 0.3 to 3x, 17µm, over two divisions)."""
+    node, loop, decl = all_given
+    moved = model(all_given, "x", 3.0)
+    res = 1.5 * (moved - model(all_given, "x", tc.WIDE[1]))
+    got = tc.fit(node, loop, decl, _normal(dial("x", moved, res)))
+    assert got.hi == math.inf and 0 < got.lo < got.s, got
+    assert got.s == pytest.approx(3.0, rel=1e-4), got
+    assert " to unbounded)" in got.line(loop), got.line(loop)
+
+
+def test_a_mixed_corner_keeps_its_given_share_and_scales_the_rest(mixed):
+    node, loop, decl = mixed
+    keys = tc.joint_keys(loop)
+    assert keys == ["the brackets bra0, bra1"], keys
+    springs_ = {id(sp): sp for pose in loop.springs for sp in pose if sp.joint and sp.term in keys}
+    half = tc.scaled(loop, keys, 0.5)
+    halved = {id(sp): sp for pose in half.springs for sp in pose if sp.joint and sp.term in keys}
+    given = MIXED[0] * 1000 / 2  # N·mm/rad: the given bracket's figure over the corner's two springs
+    assert len(springs_) == len(halved) == 2, springs_
+    for spring, scaled in zip(springs_.values(), halved.values()):
+        assert tc._fixed(spring)[4] == pytest.approx(given) and tc._at(spring, 4, 0.0) == pytest.approx(given)
+        assert tc._rows(spring) == [3, 4, 5], spring
+        assert scaled.band.centre[4] == pytest.approx(given + 0.5 * (spring.band.centre[4] - given))
+        assert scaled.band.centre[5] == pytest.approx(0.5 * spring.band.centre[5])  # its placeholder: all of it
+    moved = model(mixed, "z", 1.7)
+    got = tc.fit(node, loop, decl, _normal(dial("z", moved, moved / 1000)))
+    assert got.s == pytest.approx(1.7, rel=1e-3) and got.lo < 1.7 < got.hi, got
+    assert got.read == keys, got
+
+
+def test_a_dial_that_cant_see_the_joints_is_bad_check_args(mixed):
+    """The mixed corner along x: its joints move the tip 0.017µm across 0.3 to 3x at 10N, under two divisions of a
+    0.01µm dial: no reading it gives calibrates them (not `calibration-out-of-range`: the model misses nothing)."""
+    node, loop, decl = mixed
+    moved = model(mixed, "x", 1.0)
+    with pytest.raises(tc.CalibrationError) as exc:
+        tc.fit(node, loop, decl, _normal(dial("x", moved, 1e-5)))
+    m = exc.value.message
+    assert exc.value.code == "bad-check-args", m
+    assert "this dial can't read the joints along x: they move the tip only 0.0" in m and \
+        "across 0.3× to 3× at 10N, under 2 divisions of its 0.01µm resolution" in m, m
+
+
+def test_a_rigid_joint_is_no_key(captured):
+    _, loop, _ = captured
+    inf = (math.inf,) * 6
+    rigid = tc._rebanded(loop, tc.joint_keys(loop),
+                         lambda sp: springs.Band(inf, inf, inf, sp.band.kind, sp.band.model, sp.band.sources))
+    assert tc.joint_keys(loop) and tc.joint_keys(rigid) == []
+
+
+def test_an_all_given_corner_is_calibrated_on_its_placeholder_rows(all_given):
+    """Its one bracket given (`Bracket(stiffness=)`): its in-plane row a measurement already, never scaled; along x the
+    dial loads its out-of-plane placeholder, which it calibrates (its centre; its ends kept), the words saying so."""
+    node, loop, decl = all_given
+    [key] = tc.joint_keys(loop)
+    assert loop.terms[key].kind == "placeholder", loop.terms[key]
+    assert tc._rows(_bracket(loop)) == [3, 5]  # its in-plane row all given
+    moved = model(all_given, "x", 2.0)
+    got = tc.fit(node, loop, decl, _normal(dial("x", moved, moved / 40)))
+    assert got.s == pytest.approx(2.0, rel=1e-4) and got.read == [], got
+    assert "only the joints' placeholder rows carry the dial (their centres scaled, their ends kept)" in \
+        got.line(loop), got.line(loop)
+
+
+def test_a_cut_reads_the_dials_compliance_at_the_cuts_force(captured):
+    """Under a `Cut` the loop carries the cut's mean force along z (its axial), not the dial's: the calibrated centre
+    is the dial's compliance (moved/force) times it; with no cutter on the loop the line says nothing of one."""
+    import re
+
+    from aicad.parts import C3D_201, cutting_force
+
+    cut = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0 * mm)
+    moved = model(captured, "z", 0.5)
+    c = tip_of(build(corner(measured=dial("z", moved, moved / 40), load=cut), only=["tip_ok"]))
+    z = blocks(c)["z"]
+    centre = float(re.search(r"centre ([\d.e+]+)µm", z.splitlines()[0])[1])
+    assert centre == pytest.approx(moved * 1000 * cut.axial.value / FORCE, rel=2e-3), z
+    line = next(ln for ln in z.splitlines() if ln.startswith("  calibrated:"))
+    assert line.startswith("  calibrated: joints ×0.5 (") and "the cutter" not in line, line
+
+
+def test_the_line_names_the_cutters_peak_on_a_tool_loop():
+    """On a tool's loop under a cut's peak the band reads the cutter at the peak and the fit at its own stiffness: its
+    centre is the dial's reading scaled to the load, the cutter's peak over it (the words say so)."""
+    from types import SimpleNamespace
+
+    fit = tc.Fit(0, 0, _normal(dial("x", 0.05, 0.001)), 1.2, 1.1, 1.3, 1.2, ["k"], read=["k"])
+    tool = SimpleNamespace(is_tool=True, poses=[("as built", {})])
+    line = fit.line(tool, SimpleNamespace(peak=(1.6, 1.6, 1.0)))
+    assert ("; the band reads the cutter at its cut's peak, the fit at its own stiffness (a dial's push is static), "
+            "so the band's centre sits over the dial's reading scaled to this load") in line, line
+    assert "the cutter" not in fit.line(SimpleNamespace(is_tool=False, poses=[("as built", {})]),
+                                        SimpleNamespace(peak=(1.6,)))
 
 
 @pytest.mark.parametrize("s, side", [(0.25, "most"), (4.0, "least")])
@@ -210,11 +375,43 @@ def test_a_pose_that_is_none_of_the_checks_is_bad_check_args(captured):
     assert "calibrated: joints ×1.2 (" in named.message, named.message
 
 
-def test_a_loop_with_no_joint_term_to_scale_is_bad_check_args():
-    """Its one bracket given (`Bracket(stiffness=)`, a coupon's): a measurement already, never scaled."""
-    c = tip_of(build(corner(measured=dial("z", 0.5, 0.01), stiffness=(700.0,)), only=["tip_ok"]))
+DIAL_STAGE = '''
+from aicad import *
+from aicad.kits import mech
+from lib.stage import Stage
+
+
+class DialStage(Stage):
+    """One axis, its dial at the slide's to() (a tuple of them, as at= takes a pose)."""
+
+    def checks(self):
+        yield mech.tip_ok(self.plate.flange_seat, self.bed, load=30 * N, within=0.01 * mm, by=[self.slide],
+                          measured=mech.Dial(along="x", moved=0.01 * mm, force=30 * N, resolution=0.001 * mm,
+                                             at=(self.slide.to(AT * mm),)))
+
+
+__main_part__ = DialStage
+'''
+
+
+@pytest.mark.parametrize("at, words", [
+    ("150", "the loop has no joint term to calibrate"),  # the pose matched by its slide: then no joint to scale
+    ("37", "the dial's pose (plate at 37mm) is none of the check's poses (plate -150mm; plate 0mm; plate 150mm)")])
+def test_a_stages_dial_at_a_slides_to_names_its_pose(tmp_path_factory, at, words):
+    """A stage's loop (its guides and its drive, no joint term): a dial `at` a slide's `to()` tuple is matched to the
+    check's pose by its slide (its label differs), and then refused, as it has nothing to calibrate."""
+    import shutil
+    from pathlib import Path
+
+    from aicad import build_file
+
+    router = Path(__file__).parents[2] / "examples" / "router"
+    root = Path(shutil.copytree(router, tmp_path_factory.mktemp("t") / "router",
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+    (root / "parts" / "dialstage.py").write_text(DIAL_STAGE.replace("AT", at))
+    c = tip_of(build_file("parts/dialstage.py", root=root, only=["tip_ok"]))
     assert c.status == "fail" and c.code == "bad-check-args", c.message
-    assert "the loop has no joint term to calibrate" in c.message, c.message
+    assert words in c.message, c.message
 
 
 def test_the_check_cache_keys_the_dial_by_value(tmp_path, captured):

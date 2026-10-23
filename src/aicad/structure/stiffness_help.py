@@ -104,10 +104,11 @@ def stiffness_text() -> str:
         "  states it (a face-to-face joint closed below decompression is rigid).",
         "  measured: a dial test of the built machine, mech.Dial(along=\"x\", moved=0.06*mm, force=50*N,",
         "  resolution=0.01*mm, at=None) or a list, one a direction (at: one of the check's poses, a slide's to() or",
-        "  its label; None the first). The joint terms' stiffness (face-to-face, bracket and bounded joints, never a",
-        "  given one) is fitted by one factor so the band's centre reads the dial there, every other term at its",
-        "  centre; the dial's resolution gives the factor's interval, and the check then reads the joints on it, the",
-        "  rest on their bands: \"calibrated: joints ×s (s0 to s1) ...\" in the accuracy line's place.",
+        "  its label; None the first). The joint terms' stiffness (face-to-face, bracket and bounded joints, less",
+        "  what is given) is fitted by one factor so the band's centre reads the dial there, every other term at its",
+        "  centre; the dial's resolution gives the factor's interval, and the check then reads the joints' rows the",
+        "  dial loads on it, their placeholder rows and the rows it barely loads on their own ends, the rest on",
+        "  their bands: \"calibrated: joints ×s (s0 to s1) ...\" in the accuracy line's place.",
         "    " + TIP_EXAMPLE,
         "",
         "The loop",
@@ -253,8 +254,9 @@ def stiffness_text() -> str:
         "check: decides: says it can't tell, and to test the loop itself.",
         f"  calibration-out-of-range: measured='s factor outside {CALIBRATION[0]:g} to {CALIBRATION[1]:g}x: the model "
         "misses a term; it names the omitted terms with the stiffness each would need, and what a dial reads that the "
-        "model doesn't (play, the bench). bad-check-args too: a dial whose resolution is over half its reading, a "
-        "direction with no joint term.",
+        "model doesn't (play, the bench); a reading within a division of 0.3 or 3x reads s there. bad-check-args "
+        "too: a dial whose resolution is over half its reading, a direction with no joint term, a dial the joints "
+        "move under two of its divisions across 0.3 to 3x.",
         "",
         "The accuracy",
         f"  {ACCURACY}.",
@@ -294,8 +296,8 @@ def stiffness_text() -> str:
         f"of the arm's piece); 1kg at {COUPON_ARM:g}mm moving {coupon_tip():.2f}mm reads "
         f"{COUPON_LOAD * (COUPON_ARM / 1000) ** 2 / (coupon_tip() / 1000):.0f}N·m/rad. State it on each bracket of "
         f"that kind, Bracket(\"HBLFSN5\", stiffness={COUPON_LOAD * (COUPON_ARM / 1000) ** 2 / (coupon_tip() / 1000):.0f}"
-        "*N*m): tip_ok reads it in place of the table's row for that bracket, kind given (out of plane and in "
-        "torsion still 0.25x it, a placeholder). A dial at the tip of the built machine instead calibrates every "
+        "*N*m): tip_ok reads it in place of the table's row for that bracket in plane (out of plane and in "
+        "torsion still 0.25x it, a placeholder pinned at its soft end, so its kind is placeholder). A dial at the tip of the built machine instead calibrates every "
         "joint at once (measured=).",
         "",
         "Worked: a weak router made stiff (examples/router/variants/weak_router.py; whole designs swapped, not each",

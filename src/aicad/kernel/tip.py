@@ -854,13 +854,17 @@ def _shape(node, decl, profile) -> Loop:
             row = f"{js.series_of(bracket.spec.leg.value, series)}-series row, a placeholder"
             terms[key] = Term(key, band.kind, model, cls="bracket", uncertain=True,
                               short=f"{key}: {count} {bracket.spec.name} "
-                                    + (f"(given in plane, Bracket(stiffness=); out of plane 0.25x it, a placeholder"
+                                    + ("(given in plane, Bracket(stiffness=); out of plane 0.25x it, a placeholder"
                                        if stated == count else
                                        f"({stated} given in plane, Bracket(stiffness=), the rest the {row}"
                                        if stated else f"({row}")
                                     + "; a single one a friction pivot in torsion)")
-            joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True, extra={"joint": j, "reading": None,
-                                                                                        "bracket": True}))
+            # R3 Task 8: each spring's given share in plane (its corner's given brackets' sum over its springs), which
+            # calibration keeps; its out of plane and torsion are placeholders (`js.OUT_OF_PLANE`), given or not
+            fixed = (0.0,) * 4 + (sum(k for k in given if k is not None) / max(count, 1), 0.0)
+            joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True,
+                                            extra={"joint": j, "reading": None, "bracket": True, "fixed": fixed,
+                                                   "placeholder": (3, 5)}))
             continue
         if j.pattern == "spread" and j.edge is not None:  # its band by its torque, the check's own (`_bind`)
             key = f"the joint {j.name}"
@@ -1600,15 +1604,19 @@ def measure_tip_ok(node, decl, profile, declared=()):
             except tc.CalibrationError as err:
                 return _result(node, decl, FAIL, err.message, code=err.code, inputs=loop.inputs)
             calibrated[got.direction] = (tc.calibrated(loop, got), got)
-    readings = [r for r in solve_loop(node, loop, decl) if r.direction not in calibrated]
-    for c, (own, _) in calibrated.items():  # its own load alone, read back as direction c
-        for r in solve_loop(node, own, dataclasses.replace(decl, loads=decl.loads[c:c + 1])):
-            r.direction = c
-            readings.append(r)
+    if not calibrated:
+        readings = solve_loop(node, loop, decl)
+    else:  # each direction solved once: the uncalibrated on the loop, a calibrated one on its own (read back as c)
+        rest = [c for c in range(len(decl.loads)) if c not in calibrated]
+        runs = [(loop, rest)] if rest else []
+        runs += [(own, [c]) for c, (own, _) in calibrated.items()]
+        readings = []
+        for on, which in runs:
+            for r in solve_loop(node, on, dataclasses.replace(decl, loads=tuple(decl.loads[c] for c in which))):
+                r.direction = which[r.direction]
+                readings.append(r)
     from aicad.kernel.tip_report import report
 
-    if not calibrated:  # the call R2 made (tests wrap `report` with its five arguments)
-        return report(node, decl, loop, readings, profile)
     return report(node, decl, loop, readings, profile, calibrated=calibrated)
 
 

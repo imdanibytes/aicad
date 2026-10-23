@@ -507,7 +507,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         kinds["omitted"] = len(loop.omitted)
         counted = ", ".join(f"{n} {kind}" for kind in sp.KINDS for n in [kinds.get(kind, 0)] if n)
         lines.append(f"  terms: {counted}; {bounds}")
-        lines.append(f"  {td.ACCURACY}" if fit is None else f"  {fit.line(loop)}")
+        lines.append(f"  {td.ACCURACY}" if fit is None else f"  {fit.line(loop, decl)}")
         if fit is not None:
             hi = "unbounded" if fit.hi == math.inf else f"{fit.hi:.6g}"
             inputs.append(Input(f"{way}: calibration", f"joints ×{fit.s:.6g} ({fit.lo:.6g} to {hi}), the shares' "

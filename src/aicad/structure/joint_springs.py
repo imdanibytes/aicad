@@ -209,7 +209,9 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     a coupon's) or None, one a bracket (empty: none given). A given one replaces the table's row for that bracket,
     its share of the corner's row (the row over `count`): the corner's in plane is the brackets' sum, in parallel, at
     every end. Its out of plane and torsion stay the placeholder's 0.25x of it, pinned to 1x (a coupon loads its
-    plane only). Every bracket given: kind `given`; some: the table's."""
+    plane only). Its kind is its weakest row's (`springs.KINDS`): every bracket given, its in-plane row is given but its
+    out of plane and torsion stay the placeholder (R3 Task 8 review: kind `placeholder`, those rows calibratable by a
+    dial, `kernel.tip_calibrate`); some given, the table's."""
     series = series_of(size, series)
     c, lo, hi, kind = BRACKET_ROWS[series]
     if count >= 2:
@@ -227,7 +229,7 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     plural = 's' if count > 1 else ''
     if stated and len(stated) == count:
         words = (f"{count} {series}-series bracket{plural}: {c / 1e6:.3g} kN·m/rad in plane, given (Bracket(stiffness=), "
-                 f"a coupon's), out of plane 0.25x it (placeholder)")
+                 f"a coupon's), out of plane and in torsion 0.25x it (placeholder: pinned at the soft end)")
     elif stated:
         words = (f"{count} {series}-series brackets: {c / 1e6:.3g} kN·m/rad in plane ({lo / 1e6:.3g} to "
                  f"{hi / 1e6:.3g}; {len(stated)} given (Bracket(stiffness=), a coupon's), the rest Güler & Karagülle's "
@@ -239,9 +241,10 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     if in_torsion and count == 1:
         words += ("; in its member's torsion a friction pivot about its leg's screw: 0.25x in plane (placeholder), "
                   "pinned at the soft end")
-    kind = "given" if stated and len(stated) == count else "placeholder" if count == 1 else kind
-    # a given figure is the user's (as `springs.nose`'s): no source of aicad's
-    return Band(stiff, centre, soft, kind, words, () if kind == "given" else (GULER, JOINT_TABLE))
+    every = bool(stated) and len(stated) == count
+    kind = "placeholder" if every or count == 1 else kind  # every one given: its out-of-plane rows' placeholder
+    # a given figure is the user's (as `springs.nose`'s): no source of aicad's for it
+    return Band(stiff, centre, soft, kind, words, () if every else (GULER, JOINT_TABLE))
 
 
 def joining_plate(radii: list) -> float:

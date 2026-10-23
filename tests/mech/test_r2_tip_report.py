@@ -79,9 +79,9 @@ def tips(project):
 
     real = tip_report.report
 
-    def report(node, decl, loop, readings, profile):
+    def report(node, decl, loop, readings, profile, **kw):  # R3 Task 8: `calibrated=` passed through
         LOOPS[decl.name] = (node, loop, decl)
-        return real(node, decl, loop, readings, profile)
+        return real(node, decl, loop, readings, profile, **kw)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(tip_report, "report", report)

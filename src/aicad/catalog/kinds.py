@@ -4,7 +4,7 @@ runs, and each miss printed the template for a bolt of your own, whatever was as
 `kinds()` is `aicad catalog` alone: each kind with its count, a query to try (`KIND_QUERIES`) and its first names.
 `nearest(query)` is a miss's way on: the item names close to the query (difflib), and the kinds close to it or
 holding those names (a kind's name, spaced or as printed, or one of its aliases); a metric size (`M7`) is near the
-bolts. `not_yet(query)` names a common ask aicad has no part for yet (`NOT_YET`: a limit switch, a hot end, a
+bolts. `not_yet(query)` names a common ask aicad has no part for yet (`NOT_YET`: a KW12 microswitch, a hot end, a
 washer, a tube, a D rod), with how to model one as your own. Pure Python."""
 import difflib
 import re
@@ -21,17 +21,18 @@ KIND_QUERIES = {
     "extrusion": "2020", "t-nut": "t-nut", "bracket": "corner bracket", "drag_chain": "drag chain",
     "spindle": "spindle", "collet": "er11", "end_mill": "end mill", "cable": "chainflex", "terminal": "jst xh",
     "clip": "tie mount", "tie": "cable tie",  # W2
-    "socket": "terminal block",  # W3
+    "socket": "terminal block", "limit_switch": "limit switch", "power_supply": "psu",
+    "stepper_driver": "stepper driver", "speed_controller": "speed controller",  # W3
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '
         'screws and a port where it fixes on (examples/enclosure/parts/pcb.py models a bought-in board so)')
 # (the words that ask for it, each whole; what aicad lacks; its own-part line)
 NOT_YET = (
-    (("limit switch", "limit switches", "endstop", "endstops", "end stop", "microswitch", "micro switch", "sensor",
-      "sensors", "switch"), "limit switches, endstops and sensors",
-     _OWN.format(cls="LimitSwitch", body="a Box for the body and one for the lever is enough for no_interference "
-                                         "and reach")),
+    (("kw12", "kw11", "kw12-3", "kw11-3z", "kw12 3"), "hobby microswitches (KW11, KW12): no maker datasheet gives their "
+     "trip window",
+     'your own: SwitchSpec(name="MY_SWITCH", family="lever", op=..., op_tol=..., ot=..., md=..., fp=..., source="its '
+     'datasheet") from your measurements (a KW12 is 20 x 10 x 6mm, 5A; no trip window is published)'),
     (("hot end", "hotend", "hot ends", "hotends", "extruder", "heated bed", "heatbed", "heat bed", "thermistor",
       "fan", "fans", "heater"), "printer parts: hot ends, extruders, fans, heated beds and thermistors",
      _OWN.format(cls="HotEnd", body="its envelope: a Cylinder or an Extrude, with a port at the nozzle's tip")),

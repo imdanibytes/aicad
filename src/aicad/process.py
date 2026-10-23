@@ -124,7 +124,7 @@ MATERIALS = {
     "hardboard": 0.95,
     # R1: effective densities of aicad.parts.Spindle's bodies (its clamp band's cylinder, body_l long; a Kress its
     # collar and a 67.1 x 71.4mm body), so each weighs its catalogue mass (the nose, a parameter, left out)
-    "spindle_dc52_500w": 4.253, "spindle_vfd65_1500w": 4.636, "spindle_vfd80_2200w": 5.044,
+    "spindle_dc52_500w": 4.253, "spindle_dc52_500w_48v": 4.253, "spindle_vfd65_1500w": 4.636, "spindle_vfd80_2200w": 5.044,
     "spindle_makita_rt0701c": 3.616, "spindle_dewalt_dwp611": 3.726, "spindle_kress_800": 1.240,
     # R1: effective densities of aicad.parts.Extrusion's envelopes (its outline less its slots' channels), so each
     # weighs Misumi's kg/m: mass per metre / that area (`ExtrusionSpec.body_area`); EN AW-6063's 2.70 is the metal's

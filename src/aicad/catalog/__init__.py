@@ -665,7 +665,10 @@ def lookup(query: str) -> list[object]:
             continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
-    return results
+    # W3: a kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
+    # of them the query) before the screwdrivers, whose alias it also is; the order is otherwise the catalogue's
+    return sorted(results, key=lambda i: 0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
+                  i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1)
 
 
 __all__ = [

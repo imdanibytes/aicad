@@ -8,11 +8,11 @@ The numbers come from docs/superpowers/research/research_notes/Router drive part
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, W, g, inch, mm, require, rpm, value_text
+from aicad.core.units import Quantity, V, W, g, inch, mm, require, rpm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
@@ -420,7 +420,7 @@ class ToolSpec(_BoughtIn):
     not round), its body `body_l`: the clamped housing's length, from the band's lower edge up to its back end,
     without the collet nut and the nose (a listing's overall length less its collet part, where it counts them); its
     nose from the band's lower edge to the collet nut's face (`nose`, None where unpublished: a parameter), the nose's
-    `nose_d` (its nut's); `mass`; `power_in` (its rating) and `power_out` (at the cutter, estimated where only input
+    `nose_d` (its nut's); `mass`; `volts` (the supply voltage it is wound for, W3; None: not published); `power_in` (its rating) and `power_out` (at the cutter, estimated where only input
     is given); `rpm_min` to `rpm_max`; its `collet`; `runout`. Each `body_l` says on its Source how it was got."""
 
     kind: ClassVar[str] = "spindle"
@@ -444,6 +444,7 @@ class ToolSpec(_BoughtIn):
     source: str = field(default="", compare=False)
     section_w: Quantity | None = None
     section_h: Quantity | None = None
+    volts: Quantity | None = None  # W3: the winding's rated volts (None: not published), a `V` quantity
 
     @property
     def part(self) -> str:
@@ -522,7 +523,22 @@ DEWALT_DWP611 = _head("DEWALT_DWP611", "router", 69, 150, 25, 2.09, 840, 450, 16
                       in_src=DEWALT_POWER, out_src=ROUTER_POWER)
 KRESS_800 = _head("KRESS_800", "router", 43, 228.3 + 24, 20, 1.4, 800, 420, 10000, 29000, "ROUTER_8MM", KRESS,
                   nose=27.7, band=24, section=(67.1, 71.4), nose_d_src=NOSE_ASSUMED)
-SPINDLES = {h.name: h for h in (DC52_500W, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
+DC52_KIT_VOLTS = Source("Tindie topdirect2023 500W spindle kit; VXB 0-100V governor (resellers)", "'work Voltage:100V "
+                        "DC', 3000-12000rpm; the kit's governor outputs 0 to 100V DC, up to 6A", "typical",
+                        url="https://tindie.com/products/topdirect2023/cnc-spindle-motor-kit-500w-spindel-power-supply",
+                        note="Maker Forums (2017): a Banggood 500W kit rated 5500-12000rpm, run on a 48V supply and a "
+                             "PWM board, could not exceed about 5000rpm, as a 100V-wound brushed motor at 48V does "
+                             "(12000 x 48/100 = 5800rpm, derived); the DC52 row's '12,000rpm at 48V' is the 48V "
+                             "listing's, which is DC52_500W_48V. https://forum.makerforums.info/t/help-needed-chinese-"
+                             "500w-spindle-rpm-does-not-reach-high-end-limit-i-have/5110")
+DC52_48V_LISTING = Source("52mm spindle, ER11, '500W, DC48V, 12000RPM, 600mN.m' (Walmart 12592002249, ManoMano)",
+                          "listing titles: DC48V, 12000RPM, 600mN.m (0.6N·m)", "typical",
+                          url="https://www.walmart.com/ip/12592002249",
+                          note="snippet titles only (the Walmart page failed to load): the winding voltage and the "
+                               "0.6N·m torque are from the title; the body is the 100V kit's (same 52mm clamp)")
+DC52_500W = replace(DC52_500W, volts=sourced(100 * V, DC52_KIT_VOLTS))
+DC52_500W_48V = replace(DC52_500W, name="DC52_500W_48V", volts=sourced(48 * V, DC52_48V_LISTING))
+SPINDLES = {h.name: h for h in (DC52_500W, DC52_500W_48V, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
                                 KRESS_800)}
 
 

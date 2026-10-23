@@ -1,6 +1,6 @@
 # F1: The fab pack, the router's finish line
 
-**Status:** drafted 2026-10-23 in a cloud session. The user asked to "keep working on getting to that CNC router", so F1 is the next milestone, as CLAUDE.md, §10 of the main spec and the R2 and W2 carry-overs name it. Technical decisions are delegated to the controller (CLAUDE.md, "How work runs"). R3 runs in parallel in another thread: F1 owns OCCT-064 to 069 and `examples/router`, and R3 keeps its router edits additive. Spec §10, the roadmap, CLAUDE.md's "Next" line and the memory notes are edited only in the merge commit, after a rebase on master.
+**Status:** done 2026-10-23 (merged as PR #3; see "Outcome"). Drafted 2026-10-23 in a cloud session. The user asked to "keep working on getting to that CNC router", so F1 is the next milestone, as CLAUDE.md, §10 of the main spec and the R2 and W2 carry-overs name it. Technical decisions are delegated to the controller (CLAUDE.md, "How work runs"). R3 runs in parallel in another thread: F1 owns OCCT-064 to 069 and `examples/router`, and R3 keeps its router edits additive. Spec §10, the roadmap, CLAUDE.md's "Next" line and the memory notes are edited only in the merge commit, after a rebase on master.
 
 It rests on:
 - **The F1 baseline probe** (`docs/superpowers/practice/fab-probe-baseline/`, on master `07c99c77`). A fresh Sonnet agent was given the router and asked for its fab pack. It ran for 33m45s, used 111 tool calls and cost $8.01 API-equivalent (`metrics.md`). It wrote the pack in `project/fab/` and recorded 10 stuck points (`project/REPORT.md`).
@@ -317,3 +317,131 @@ The plotter (`examples/plotter`) writes its pack too, as the second machine. It 
 4. **XCAF, not a hand-written STEP tree.** OCP ships the writer, and the read-back test pins it.
 5. **Holes from the features, never from the B-rep.** The probe's B-rep reader worked, but it can't tell a tap from a bore of the same Ø or name a feature. The B-rep is used only to find holes no feature lists (`unlisted-hole`).
 6. **The shop frame is aicad's choice, overridable.** The longest side on X and the first setup up is what a shop's CAM sets up by default. A part may name its own.
+
+## Outcome
+
+F1 was built from master `07c99c77` on the cloud branch `claude/project-thread-pypu72`. Master moved during F1 by the roadmap's parallel-tracks addendum (docs only), merged in at Task 12. Daniel merged the branch as PR #3 (`83dddcf`, 2026-10-23). It was 37 commits, 228 files, +26,093/−173 (`src`: 51 files, +4,694). The close (the two suite fixes below and these docs) is PR #6. Plan Tasks 1 to 11 built the milestone, each with an implementer and a review, then a fix batch. Task 12 was run by the controller.
+- **Reviews.** Every task review found Important issues. All were fixed before the next task. The deferred minors went to a local ledger (`.superpowers/sdd/f1/minors.md`), which the final review triaged. The ones that matter most:
+  - T2: `MountCut.hole` mutated the model; it moved to `kernel.clips.mount_hole`.
+  - T5: a line break inside a quoted STEP string changed the canonical bytes (OCCT-065's entry).
+  - T8: a slide bore was dropped as an obstacle, so a motor could pass through its plate.
+  - T9: steps printed the wrong position.
+  - T10: the deferred build reported every pack-code allow as "unused-allow, remove it".
+  - T11: the support-first tie counted a bracket screwed under a plate as the plate's support, so X's mast and riser went on in mid-air before the plate.
+- **The final review** (whole branch): three Important, all fixed.
+  - I1: a `buy`, `step_note` or `build_order` above a `screw_fits` hid it from the BOM, because declarations were read outside `_CHECKING`.
+  - I2: `fab-screw-length` was never raised. It now is, a warning where no stock length fits and an info where a screw is short or a declared length differs.
+  - I3: declaring one `build_order` silently dropped every other assembly's section. Every assembly that needs one and declares none now gets the default (amending §5's wording).
+- **The fuzz profile** found one falsifying example: `GAPS.md` cell text of `---` was read as the header rule. The fault was the test's own filter; the writer was right. Fixed and pinned with `@example`.
+- **The full suite** (below) found two failures after the merge, both fixed in PR #6:
+  - a plain `ValueError` from `fab.gaps` is now `GapNoFill` (code `gap-no-fill`, §4.2);
+  - the fab guide's declarations block is now a `python fragment`.
+
+**What shipped** (§1 to 8):
+- **`aicad export <file> --format fab`** writes `out/fab/`:
+  - `README.md` (the head: commit, version, checks, counts, and a file index) and `GAPS.md`;
+  - `bom.csv`, `bom.md` and `bom.json` (with each machined part's shop frame);
+  - `parts/` (one STEP per machined part in its shop frame, one STL and 3MF per printed part in print pose, named `<id>-<path>`, with no square brackets);
+  - `<root>.step` (XCAF, products named `<id> <designation>`, canonical bytes);
+  - `holes/` and `holes.md`;
+  - `cuts.tsv` and `cuts.md` (stock by length, the cables' cut list and its to-buy block);
+  - `build-order.md`.
+  
+  The pack is written to a temp directory and swapped in, the old one renamed aside first. `--part`, `--each` and `--no-checks` are refused with `bad-export-args`. A failing build or check is refused with `export-blocked`, and an unverified order with `no-build-order`.
+- **The BOM (§1):**
+  - ids P (made), B (bought), F (fasteners) and C (stock by length);
+  - grouping across patterns and classes (`own_row` keeps one apart);
+  - `buy(...)` rows for what the model draws no body for;
+  - `supplied` "comes with" rows (a coupler's clamp screws, a foot's stud);
+  - every row sourced, and every value it could not fill a gap.
+- **Every screw's length by rule C** (`kernel/fab_screws.py`), counted from the connection graph; `screw_fits` lengths win.
+- **The shop frame** (§2.1): thickness on Z, long side on X, the first setup face up, the least corner at the origin; a part may name its own.
+- **The XCAF assembly STEP** (§2.2): OCCT-065 to 068 are catalogued, and the bytes are canonical across processes.
+- **Hole tables from the features** (§3), one table for alike instances. Clip mounts are listed. `unlisted-hole` finds B-rep holes no feature lists.
+- **The cut list** (§4): rails with `E` against the maker's bounds (`fab-rail-end`); ball screws with their journals; extrusions with each end (`Extrusion(ends=)`); drag chains; belts by length.
+- **`build_order(self, order=, at=)`** (§5): a deferred declaration (a plain build lists it and does not run it). It plans by greedy disassembly read backwards and verifies with `states.verify`. Ties go `order=`, then support first, then larger, then by name. A guided part leaves along its rail or screw. It is cached like a check.
+- **Discovery:** `aicad help fab`, `docs/guide/fab.md`, MCP (`aicad://fab`), the CLI and both skills; `--find bom` and `--find "build order"` lead to it.
+- **OCCT-064** (Linux: OCP's exception subclasses don't inherit `Standard_Failure`): one `OCCT_ERRORS` tuple at every site, with a meta test. Also OCCT-069 (`Bnd_Box.Get()` unbound).
+
+**The `reach` states Task 8 touched:** the guided way out, supports and belts left out of sweeps. The router's 54 reach verdicts and their messages are unchanged byte for byte.
+
+**`examples/router`:**
+- Three `buy` lines, the only docstring items with no body: the chain's brackets, the 35N gas strut and the 48V drivers. The docstring names no PSU, E-stop, threadlocker or spindle supply, so none was invented.
+- Three `step_note`s: the tray's inserts, each motor's turn, and the spoilboard's bootstrap.
+- `build_order` on the root (with `order=` and the plan's `at=`) and in `Stage.checks()` (with a `Stage.fit_order()` hook for X's riser before the chain and Z's caps after the spindle). These orders are partly given by hand, because nothing checks what holds a part up (carry-over 4).
+- A plain build is still 332 checks, with 4 build orders deferred.
+
+**The pack:**
+- **Rows:** 17 made, 15 bought, 17 fasteners and 11 by length.
+- **Holes:** 410 on 16 tables, 425 counted per instance.
+- **Build order:** 68 verified steps.
+- **Gaps:** 15:
+  - 8 clip screws, length to suit (the HT_MB4A's base is unpublished);
+  - stock lengths for the 3 rails and 3 ball screws;
+  - the JST XH crimp contact.
+- **Allowed warnings:** 5.
+
+`examples/plotter` writes its pack with no declarations: STL and 3MF, belts by length, no hole tables and default orders.
+
+**The probe's hand work against the pack** (`tests/test_f1_router.py`):
+- **Agreements:**
+  - all 12 of its hand fastener counts (e.g. 96 M3x10, 48 M3x12, 20 M5x16, 16 M5x20);
+  - the comes-with screws (6 M3, 5 M6 studs);
+  - all 18 of its hand hole tables under one signed axis permutation each, every row within 0.01mm and of the same Ø;
+  - 425 holes per instance: its 417 plus the 8 clip taps it could not see.
+- **Differences, each by design:**
+  - its BOM rows for ties, JST housings and ferrules are in the pack's cut-list to-buy block (§4);
+  - the pack adds the drivers (the docstring's "on 48V drivers");
+  - its 36 clamp-grid holes are not screws (`reach(empty=)`).
+- No probe error was found.
+
+**Budgets** (§7). Measured on the 4-CPU cloud box, which is about 3x slower than the Mac whose 77s cold build CLAUDE.md quotes. Back to back, load about 1.5.
+
+| Measure | Result | Budget | Verdict |
+|---|---|---|---|
+| Cold build, master `07c99c7` | 231.8s, 232.2s | — | — |
+| Cold build, F1 | 235.2s, 226.1s | +5s at most over master | median −1.4s ✓ |
+| The pack from cold | 313.1s, against a 231.3s cold build in the same copy | +300s at most | +82s ✓ |
+| Re-export, cached, unchanged | 16.7s, 17.3s | under 10s | ✗ here |
+
+- **The cached re-export misses its budget here.** It is about 5.5 to 6s Mac-equivalent. Its fixed cost is loading the cached build (about 21s alone in a reviewer's probe), not the pack: a second `export()` on a built result takes 8.4s. Task 10's contingent `.fab-cache` was not built. Carry-over: measure on the Mac, and if it misses there too, speed up the cached load. CLAUDE.md defers speed work.
+
+**The after-probe** (`docs/superpowers/practice/fab-probe-after/COMPARISON.md`):
+- **Setup:** a fresh Sonnet agent with the baseline's brief (only the SHA line and the work folder differ) and its starting project.
+- **Result:** one `aicad export parts/router.py --format fab` wrote every file. The agent wrote none by hand.
+- **Cost:** 13 tool calls against 111, 7m23s against 33m45s, $0.68 against $8.01 (API-equivalent, Sonnet-class list prices as stated there).
+- **Stuck points:** 6 against 10, none of the baseline's 1 to 6. Of the six:
+  - one was F1's (square brackets in file names) and was fixed before the close;
+  - three are carry-overs: clip screw lengths, rail and ball-screw stock lengths, and the JST contact;
+  - two are not defects: this router has no extrusions, and the default build order is what an undeclared model gets.
+
+**The full suite:** run in two halves (files alternated), since one run exceeds the 2h background limit here.
+- **Totals:** 13,158 passed and 10 skipped. Half A ran 60 min, half B 83 min.
+- **Pre-existing Linux-only failures:** `test_r2_tip_loop`'s 30s timing (39.8s here; it passes on the Mac) and `test_worker_actions`' unwritable out dir (the tests run as root, so chmod does nothing).
+- **F1's two failures:** fixed in PR #6, as above.
+
+**Carry-overs:**
+1. **Clip screws as graph screws** (Decision 6), so `reach` and `build_order` drive them, once R3 settles `Graph`'s load roles.
+2. **The HT_MB4A's base thickness** (a fetched sheet), and `HT_SCREW`'s three TDS split per sheet.
+3. **A crimp contact for JST XH at 0.5mm²**, and `Terminal.contact` per catalogue terminal.
+4. **A held-up check of what remains** (`LIMITS`). It would replace `_holds_up`'s ground heuristic (lowest bottom within 1mm), which misfires when a hanger is also the lowest child. Decision 22 now counts only a support that holds the stander up, and the router's root, X and Z orders are partly given by hand. The default order on a model with none declared still sets X's gantry on four steps before its foot brackets.
+5. **A cheaper sweep** for `build_order` (most of its cost is failing sweeps).
+6. **Per-hole positional tolerances and drawings** (M7, M8).
+7. **The spoilboard's bootstrap** as a modelled state, not a step note.
+8. **Stock lengths for rails and ball screws** in the catalogue, so their cut rows name what to cut from.
+9. **The cached re-export budget** (above).
+10. **Smaller ones from the ledger:**
+    - a clip into steel targets 2·d (errs long);
+    - `n * r.count` for multi-screw clips;
+    - clip tap thread length equals its drill depth;
+    - untested paths: extrusion access holes and contacts;
+    - W1's "contacts not listed" footer;
+    - an end-on carriage counted as guided;
+    - `LIMITS` omits belts;
+    - blockers read from the first position only;
+    - `propose` with no targets;
+    - the default `at=` drops "as placed";
+    - the `fitted:` lists in the check's own message;
+    - `records_of` matching by prefix;
+    - `Part` constructor keyword types;
+    - a hole's `for` column joined across alike instances by clip order (an approximation).

@@ -5,8 +5,8 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 ## Where things are
 - **Main spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. §10 is the milestone record.
 - **Roadmap:** `docs/superpowers/roadmap-backcast-cnc-router.md`. The north star is a desktop CNC router.
-  - Done: R1, W1, W2, R2.
-  - Next: F1, the fab pack (BOM, STEP/STL, hole tables, cut list, build order). It is the finish line.
+  - Done: R1, W1, W2, R2, F1 (the fab pack: `aicad export --format fab`).
+  - Now: R3 (second stiffness pass) in its own thread. Next, per the roadmap's 2026-10-23 addendum: electrical parts, two-motor gantry axes, M6c, M9b/M9c.
 - **Milestone specs and plans:** `docs/superpowers/specs/`, `docs/superpowers/plans/`. Each closed spec ends with an `## Outcome` that lists its carry-overs.
 - **Probes and after-probes:** `docs/superpowers/practice/`. **Research:** `docs/superpowers/research/`.
 - **OpenCascade issues:** `docs/superpowers/occt-issues.md`.
@@ -22,7 +22,7 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **CPU:** run one full suite at a time; it takes about 77 min. Kill only processes you started.
 - **Never leave code failing.** Fix a regression the milestone caused; don't loosen a test to pass it.
 - **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
-- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. The next free ID is 064.
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069 and R3 holds 070–079, so the next free ID is 080.
 - **Research and probe agents** use plain HTTP fetches, not browser tools.
 - **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
 - **Build time:** the router's cold build is about 78s, and a milestone may add at most what its plan budgets. Speed work in general is deferred.

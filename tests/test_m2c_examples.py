@@ -94,12 +94,16 @@ def test_the_examples_are_exactly_these():
                     "stage",  # D1 Task 9: the stage
                     "plotter_axis",  # G2b Task 11: the plotter axis
                     "plotter",  # A1 Task 10: the plotter
-                    "router"}  # R1 Task 11: the router
-    for name in PROJECTS:
+                    "router",  # R1 Task 11: the router
+                    "htmcnc"}  # R3 Task 9: tip_ok's validation (built and checked by tests/test_r3_htmcnc.py)
+    for name in [*PROJECTS, "htmcnc"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]
-    assert all(p.suffix in {".py", ".toml"} or p.name == ".gitignore" for p in files), files
+    # R3: HTMCNC's assumptions (frozen before its first result) and its sensitivity record are its own Markdown
+    assert all(p.suffix in {".py", ".toml"} or p.name == ".gitignore"
+               or p.parts[:2] == ("examples", "htmcnc") and p.name in {"ASSUMPTIONS.md", "SENSITIVITY.md"}
+               for p in files), files
 
 
 # --- no deprecated warning anywhere (criterion 2) ---------------------------------------------------------

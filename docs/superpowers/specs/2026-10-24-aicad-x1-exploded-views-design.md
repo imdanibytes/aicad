@@ -1,0 +1,103 @@
+# X1: Exploded views
+
+**Status:** approved by Daniel 2026-10-24 ("Do explodes"). Thread: "Motion animation and exploded views". OCCT IDs 090–099.
+
+## Why
+
+An exploded view is how a builder reads an assembly: each part pulled off along the way it goes on, numbered in the order it is fitted. aicad already knows both. F1's build order plans every assembly's children by greedy disassembly, and each step records the straight way the part comes off and how far it travels to clear what remains (`kernel.states.Off.direction`, `.travel`). X1 draws that: `aicad render --explode` moves each part out along its own verified way off, nested through the sub-assemblies, and numbers it with its build step.
+
+It also carries one speed fix found while measuring what a pose change costs for the later animation work (`/mnt/project-files/explode/pose-cost.md`): the CNC lints are recomputed on every warm build although they read only the cached local body.
+
+## Principles
+
+1. **Every offset comes from a verified step.** A part moves along the direction its build-order step verified, never a guessed radial one. A part with no verified step does not move, and the picture says so.
+2. **Deterministic.** The same build and factor give byte-identical PNGs, as `render` does now. `explode=0` gives the same bytes as no explode.
+3. **No new geometry.** Exploding moves cached bodies; it builds, cuts and meshes nothing new. It adds only the build order's own cost, which the check cache replays.
+
+## What is there
+
+- `kernel/render.py`: `render(result, ...)` draws `_bodies(built)`, a list of `(Built, TaggedShape)` in world coordinates. `_print_bodies` already shows a body moved before drawing (`kernel.ops.moved`). Markers and a legend panel exist (`labels`).
+- `kernel/build_order.py`: `Plan`/`Step`, stored as plain data in the passing `build_order` check's `measured` (`_plain_plan`, read back by `orders_of`). `Step.way` is words only. `try_off` has the `_Off` record with the world `direction` and the `travel`.
+- `build_order` is deferred: `aicad export --format fab` and `aicad build --only build_order` run it, and the check cache replays an unchanged subtree's plan. The pack plans every assembly, declaring or not (`Plan.default`).
+- Cables and belts are fitted last and are left out of every sweep.
+
+## 1. The step record gains its direction and travel
+
+`Step` gains `direction` (a unit vector in the checking assembly's axes, or `None` for a part with no body or an "already off" companion) and `travel` (mm). `_plain_plan` writes them and `orders_of` reads them, with `None`/`0.0` for a record without them (an older replay). They are taken from the `_Off` record the step was verified with. The check message's words do not change.
+
+## 2. The offsets (pure)
+
+`aicad.explode` (pure: no OCP) computes the offsets from the plans:
+
+- **One level.** For an assembly's plan, its steps in fitting order 1..n: step 1 (the first fitted) stays put. Read in disassembly order, the part removed at r moves `t_r · u_r`, plus the offset of every part removed after it whose direction is the same as its own (within 1e-6): a part rides with what it stood on. Parts removed along different directions don't add up.
+- **The factor.** Every offset is multiplied by `explode` (default 1.0, `>= 0`). At 0 nothing moves.
+- **Companions** (joined by `joint()` alone, `Step.companions`) move with their step's part.
+- **Nesting.** A sub-assembly moves as one unit at its parent's level. Its own plan's offsets are then added within it, turned into the world by the sub-assembly's world placement. The world offset of a part is the sum down its path. `explode_depth` (default: all) stops the nesting: below that depth a sub-assembly moves whole.
+- **Not moved, said so:** a child of an assembly with no passing plan (a stuck order), a step whose direction is `None`, cables and belts (hidden by default, `show_flexible=True` draws them in place, unmoved). Each is a line in the reply: `not exploded: <path> (<why>)`.
+
+## 3. Render
+
+`render(..., explode=None|float, explode_depth=None, steps=False)`:
+
+- the bodies are moved by their world offsets (`kernel.ops.moved`) before the scene is made. The views fit what they show, so the picture grows to hold the exploded parts;
+- `steps=True` puts a numbered marker on each moved part (its build step at its own level, as `2.3` for step 3 of the second step's sub-assembly) and a legend listing `N  <part>  <way off>`, reusing the label markers and legend panel;
+- `explode` and `section` don't combine (`bad-render-args`), nor does `print_pose`.
+
+Where the plans come from: the result's passing `build_order` checks (`orders_of`). If the build didn't run them, `render` runs the deferred build orders itself through the check cache (`--only build_order`'s path), so a fab-packed model replays at no cost. A build whose plans fail is drawn with what passed, and the reply lists the rest.
+
+## 4. The command and the MCP tool
+
+- `aicad render TARGET --explode [FACTOR] [--explode-depth N] [--steps] [--show-flexible]`, files `<part>-explode-<view>.png`.
+- The MCP `render` tool gains `explode`, `explode_depth`, `steps` and `show_flexible`.
+- `aicad export --format fab` writes `explode-iso.png` (with steps) beside the build order, so the pack's numbered steps have a picture.
+- Help text: `aicad help render` and the render reference say what exploding reads and what it doesn't move.
+
+## 5. The CNC lint cache
+
+The CNC lints (`kernel.cnc_lints.findings`) read only a node's local body, its features and the profile fields they read. Their findings are stored with the part's cache entry, under a key of the part key plus those profile fields, and replayed on a hit. A warm router render should drop by about the 3.6s `cnc-hole-depth` took (measured: about 10s → 6s). The replayed diagnostics are identical, sources and flags included, which a test asserts against a cold run.
+
+## 6. Sequencing and size
+
+Six tasks:
+
+1. `Step.direction`/`travel` recorded and replayed (§1).
+2. `aicad.explode`, the pure offsets, with Hypothesis fuzz tests (§2).
+3. `render(explode=...)`, the moved bodies and the not-exploded list (§3).
+4. `steps=True`, the markers and legend (§3).
+5. CLI, MCP, the fab pack's picture and help (§4).
+6. The CNC lint cache (§5).
+
+**Build time budget:** a plain `aicad build` gains nothing (no explode work runs). A fab pack gains one render, at most 5s.
+
+## 7. Fuzz tests (`ci` and `fuzz` profiles)
+
+- `explode=0` gives zero offsets, and render bytes identical to no explode.
+- Offsets scale linearly with the factor.
+- The first-fitted part of each level never moves; every moved part's offset has a non-negative component along its own way off.
+- A part removed after another in the same direction is never offset further than it (the stack order holds).
+- Offsets are deterministic over a shuffled input order of the same plans.
+- The lint cache: replayed findings equal cold findings over random hole layouts on a plate.
+
+## 8. Showcase
+
+`examples/router`: `aicad render parts/router.py --explode --steps --views iso,from-x-y+z` at the baseline pose. The close-out's router render includes it.
+
+## 9. Out of scope
+
+- Animated explodes and pose sequences (the next milestone; see `pose-cost.md`).
+- Screws drawn exploded along their axes. Screws are inferred by the connection graph and have no bodies.
+- Bent or multi-segment ways off: the build order's moves are straight.
+- Trails (the dashed lines from a part to where it came from). A carry-over.
+
+## 10. Success criteria
+
+- The router's exploded iso shows every made and bought part moved along its build step's way off, and nothing overlaps that didn't overlap as built, by eye on the showcase renders.
+- `explode=0` byte-identical to a plain render (test).
+- The full suite green; the new fuzz tests pass under `--hypothesis-profile=fuzz`.
+- A warm router render at a new pose is at least 3s faster than at baseline `ea04983`, measured the same way.
+- A fresh-agent after-probe: given "show me how the router's Z axis goes together", the agent finds and uses `--explode --steps` without reading the source.
+
+## Decisions
+
+1. Offsets come from the verified build order only (Principle 1), no radial fallback. *Why:* a guessed direction can pass a part through another, which is the kind of mismatch this project keeps visible.
+2. Cables and belts are hidden by default in an exploded view. *Why:* they are fitted last and flexible; drawn rigid in place they'd span the gaps and read as wrong.

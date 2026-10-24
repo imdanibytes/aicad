@@ -79,6 +79,19 @@ build that hits throughout is not linted and checked again. The project
 files its checks read (`read_project_file`, after the keys were made) are
 listed in the entry and read again before it replays.
 
+Beside each cnc part's body, a build that lints (with or without its
+checks) stores its CNC lints' findings (`kernel.cnc_lints`, X1 §5), the
+feature and the B-rep ones, under `cnc_lints.findings_key`: the node's
+effective key (its part key, or its last cut's), its path, its effective
+shop and material, and a canonical dump of the profile fields those lints
+read (`cnc_lints.LINT_FIELDS`: `cnc_shop`, `cnc_cutter`, `material`,
+`materials`, `density`; lint-only fields, so no part key holds them). The
+entry is JSON: each diagnostic's fields but its path, source and flags,
+which a replay rebuilds from the 1-based indices of its faces in the body's
+face map, the order this entry format stores tags in. A warm render at a
+new pose then lints no cnc body again (the router's `cnc-hole-depth` alone
+was about 3.6s of a 10s render).
+
 `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as
 `<dir>/<key>.aicb`, written atomically. The memory store is an LRU bounded
 by the total bytes of its entries (`max_memory_bytes`, default 256 MB), so
@@ -147,6 +160,7 @@ def _version(dist: str) -> str:
 UNKEYED = ("skills/", "guides/", "_dirs.py",
            "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
+           "fab/help.py", "render_help.py",
            "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py")
 
 

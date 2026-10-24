@@ -48,6 +48,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad import verdicts
 from aicad.guides import matching, pointers
+from aicad.kernel import cnc_lints
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -390,7 +391,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     linted = True
     try:
         _stage("lint", part)
-        with span("build.lint"):
+        with span("build.lint"), cnc_lints.storing(cache):  # X1 §5: each cnc part's findings kept beside its body
             diagnostics = lint(built, profile)
     except Exception as err:
         linted = False

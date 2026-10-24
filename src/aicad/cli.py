@@ -8,8 +8,10 @@
                                               a value with units, a line each
     aicad query   TARGET SELECTOR [--render] [--checks]
                                               the matching faces
-    aicad render  TARGET [--views iso,top] [--checks]
-                                              PNGs written to <root>/out/
+    aicad render  TARGET [--views iso,top] [--checks] [--explode [FACTOR] [--explode-depth N] [--steps]
+                  [--show-flexible]]
+                                              PNGs written to <root>/out/; --explode an exploded view
+                                              (<part>-explode-<view>.png) from the build orders
     aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
@@ -89,6 +91,10 @@ a failed build's counts line `checks not run`. `build`, `test` and
 geometry format's file does not need them), and `--format cables` (the cut
 list and harness, read from `cables_ok`'s records) and `--format fab` (F1: the
 fab pack, which also runs the deferred `build_order`) refuse `--no-checks`.
+X1: `render --explode` reads the build orders, so a build that ran none
+runs the deferred `build_order` checks alone after it, through the check
+cache (`--checks` runs every check and them in the build); `--no-checks`
+runs none, and every assembly is listed `not exploded`.
 
 `--only PREFIX,...` and `--skip PREFIX,...` (on `build` and `test`;
 comma-separated or repeated) run only the checks and card rules whose
@@ -172,14 +178,14 @@ import sys
 from pathlib import Path
 
 from aicad import trace
-from aicad.actions import ACTIONS, run, runs_checks, runs_deferred, validate
+from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
 from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
                            error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
-from aicad.replies import section_error
+from aicad.replies import not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
@@ -292,10 +298,15 @@ def _build(args, name: str, **extra):
     except WorkerError as err:
         print(f"aicad {name}: {err}", file=sys.stderr)
         return 2
-    result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug,
+    cache = _cache(root)
+    result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,
                         checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"),
                         deferred=runs_deferred(name, params))
-    out = run(action, result, params)
+    token = ACTION_CACHE.set(cache)  # X1: an exploded render's build orders replay from it
+    try:
+        out = run(action, result, params)
+    finally:
+        ACTION_CACHE.reset(token)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
         try:
             reply = result.to_dict()
@@ -466,6 +477,12 @@ def cmd_render(args) -> int:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
     if args.print_pose:
         extra["print_pose"] = True
+    if args.explode is not None:  # X1
+        extra.update(explode=args.explode, explode_depth=args.explode_depth, steps=args.steps,
+                     show_flexible=args.show_flexible)
+    else:
+        extra.update({k: v for k, v in (("explode_depth", args.explode_depth), ("steps", args.steps),
+                                        ("show_flexible", args.show_flexible)) if v})  # the action refuses them
     built = _build(args, "render", **extra)
     if isinstance(built, int):
         return built
@@ -474,14 +491,16 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
-        path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose)
+        path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose,
+                                     args.explode is not None)
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
             return _finish(args, result, out, root, error_text(out["error"]))
         view["path"] = str(path)
         lines.append(f"{view['view']}  {view['width']}x{view['height']}  {path}")
-        lines += legend_text(view["legend"])
+        lines += legend_text(view["legend"], steps=args.steps)
+    lines += not_exploded_text(out)
     return _finish(args, result, out, root, lines)
 
 
@@ -786,6 +805,21 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
                      "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
+    cmd.add_argument("--explode", nargs="?", const=1.0, type=float, metavar="FACTOR",
+                     help="an exploded view (X1), written as <part>-explode-<view>.png: each part pulled off along "
+                     "the way its verified build order took it off, its sub-assemblies' parts within them; FACTOR "
+                     "(default 1) scales every distance, 0 moves nothing. It reads the build orders (run after the "
+                     "build when it ran none, through the check cache, as --only build_order does); what it leaves "
+                     "in place (no build order, no way off, a cable or belt) is listed after the paths. Not with "
+                     "--section or --print, nor --highlight unless FACTOR is 0. Put the target before a bare "
+                     "--explode, or give FACTOR")
+    cmd.add_argument("--explode-depth", type=int, metavar="N",
+                     help="with --explode, pull apart N levels of sub-assemblies (default: all); deeper ones move whole")
+    cmd.add_argument("--steps", action="store_true",
+                     help="with --explode, number each moved part by its build step (2.3: step 3 of step 2's "
+                     "sub-assembly) and print the legend: N  <part>  off along +z, 16mm; not with --labels")
+    cmd.add_argument("--show-flexible", action="store_true",
+                     help="with --explode, draw the cables and belts (hidden by default), riding with their assembly")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "

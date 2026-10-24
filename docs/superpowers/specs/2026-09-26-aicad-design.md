@@ -1838,6 +1838,26 @@ The router: an electronics bay inside the base's footprint (three DM556T on an L
 
 **Milestone W3 carry-overs:** see the spec's "Outcome". In short: a driver's set current; per-core-group current; a sourced grouping factor and volt-drop threshold; `rated="all"` on the router (its nineteen gaps) and X and Y at rapid; mains, fuses, the e-stop, EMC and enclosure heat; a socket rating with a source, a controller's output following its input, the root's `turns` reading stage `trips`; board ports for the SKR and the Uno; a two-motor gantry's squaring switches; `turns` still the router's slowest check.
 
+**Milestone X1: done** (2026-10-24, branch `claude/project-thread-8jxec4`, PR #10; spec `docs/superpowers/specs/2026-10-24-aicad-x1-exploded-views-design.md`, its "Outcome"). Exploded views, from the build order:
+- **`aicad render TARGET --explode [FACTOR] --steps`.** It is also in the MCP `render` tool and in the fab pack's `explode-iso.png`.
+  - Every part moves along its verified build-order way off, nested through the sub-assemblies, and is numbered with `build-order.md`'s step numbers.
+  - A part rides on what it rests on and clears what it passes. The distance shown is cut to its size plus a gap.
+  - Parts it can't explode, and pairs it draws through each other, are listed, not hidden.
+- **`build_order`'s step record** gains the way off, the travel, the supports, the extent and the parts it passes.
+- **The CNC lints' findings are cached** beside each part's body. A warm router render at a new pose drops from about 10.4s to 6.4s.
+- **Testing:** fuzz files for the offsets and the lint cache, under `ci` and `fuzz`. No OCCT IDs were used (090 to 099 unused).
+
+A fresh agent asked how the router goes together used `render --explode` from its first search: 34 calls ($1.19), against 60 ($3.54) for a baseline that built its own explode by hand. Plain builds are unchanged: rebased onto W3, the router's cold build takes 116.1s against master's 116.4s on theaiserver (medians, -0.2%). The full suite at `5f07698`: 14,286 passed, 9 skipped, 0 failed.
+
+**Milestone X1 carry-overs:** see the spec's "Outcome". In short:
+- the two router overlaps across levels;
+- screws in the step legend;
+- a view chosen to show the most steps;
+- cables and exploded screws;
+- trails;
+- build-order realism: ball nuts on their screws, carriages on their rails, a gantry that stands unheld, the Z strut;
+- pose animation next (no checks per frame).
+
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 
 **Later:** Candidate C of the placement research (per-part layouts of named levels and grids, members along paths with end treatments), process kits (`aicad.wood`, `aicad.sheet`) as a separate package, `Sweep`, text and engraving, `Split` of a body, moving joints (revolute, slider) and a general joint solver, a cut list / bill of materials from the parts of an assembly, chamfer variants, a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.

@@ -16,8 +16,25 @@ count of its holes that fail:
 - `cnc-thread`: a tapped thread under M6, an info (Hubs recommends M6 or larger; M1 feasible).
 
 Each finding points at the feature's line and flags its faces, so `allow(code, on=self.taps, reason=...)` scopes it;
-an error finding fails the build until allowed (`aicad.diagnostics.ALLOWABLE_ERRORS`)."""
+an error finding fails the build until allowed (`aicad.diagnostics.ALLOWABLE_ERRORS`).
+
+**Stored** (X1 §5): a build with a cache (`_build` lints inside `storing(cache)`) keeps each node's findings, the
+feature and the B-rep ones alike, beside its body under `findings_key` and replays them on a hit: the router paid
+about 3.6s of `cnc-hole-depth` on every warm build for findings that could not have changed. The key is the node's
+effective key (`Built.key`: its part key, or its last cut's), its path (the messages name it; a pattern's instances
+share one part key), its effective shop and material (an ancestor's: no profile field holds them) and a canonical
+dump of `LINT_FIELDS`, the profile fields the lints read that no part key holds (`aicad.cache`: lint-only fields are
+not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
+stored, so a lint that starts reading another field degrades to unstored, never stale. An entry holds each
+diagnostic's fields but its path, source and flags, and the 1-based indices of its faces in the body's face map (the
+order `kernel.serialize` stores tags in, which a cached body reads back the same); a replay rebuilds the path, source
+and flags from those faces with `kernel.lint._face_sources`, as the cold run made them, so `allow(on=)` and an edit
+that moves a feature's line see a replay exactly as they see a cold one. A value with no exact JSON form
+(`verdicts._value`) or a face not in the map leaves the findings unstored."""
+import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from aicad import cnc_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
@@ -31,19 +48,152 @@ SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: 
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
+FORMAT = 1  # the stored findings' entry (`_dump`)
+# The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
+LINT_FIELDS = frozenset({"cnc_cutter", "cnc_shop", "density", "material", "materials"})
+# The build cache the findings are stored in while a build lints (`storing`), else None: not stored
+STORE: ContextVar = ContextVar("cnc_findings_store", default=None)
+# While findings are made: `(diagnostic, faces)` of each `_diag` made, for `_dump`'s face indices
+_FACES: ContextVar[list | None] = ContextVar("cnc_findings_faces", default=None)
+# What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
+_STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
+
+
+@contextmanager
+def storing(cache):
+    """Inside the block, `findings` stores and replays through `cache` (the build's `aicad.cache.BuildCache`; `_build`
+    lints in one); None, or a cache with no `get`/`put`/`discard`, stores nothing."""
+    token = STORE.set(cache if all(hasattr(cache, m) for m in ("get", "put", "discard")) else None)
+    try:
+        yield
+    finally:
+        STORE.reset(token)
+
+
 def findings(node, profile) -> list[Diagnostic]:
-    """Every CNC finding on `node`'s body as modelled (local coordinates), made once per node and profile."""
+    """Every CNC finding on `node`'s body as modelled (local coordinates), made once per node and profile; with a
+    `STORE`, replayed from it when stored under `findings_key`, else made and stored (the module's docstring)."""
     memo = node.__dict__.get("_cnc_findings")
     if memo is not None and memo[0] is profile:
         return memo[1]
-    found = feature_findings(node, profile) + brep_findings(node, profile)
+    store = STORE.get()
+    key = findings_key(node, profile) if store is not None else None
+    found = None
+    if key is not None:
+        data = store.get(key)
+        found = _replay(node, data) if data is not None else None
+        if data is not None and found is None:
+            store.discard(key)  # an entry that does not read is a miss
+    if found is None:
+        found = _made(node, profile, store, key)
     node.__dict__["_cnc_findings"] = (profile, found)
     return found
 
 
+def _made(node, profile, store, key) -> list[Diagnostic]:
+    """The findings made from the body, stored under `key` when they read no field outside `LINT_FIELDS` and every
+    value and face has an exact stored form."""
+    from aicad.profile import _reads, recording_reads
+
+    made: list = []
+    token = _FACES.set(made)
+    try:
+        with recording_reads() as reads:
+            found = feature_findings(node, profile) + brep_findings(node, profile)
+    finally:
+        _FACES.reset(token)
+        outer = _reads.get()
+        if outer is not None:  # a recording around the lints still sees what they read
+            outer |= reads
+    faces = {id(d): f for d, f in made}
+    if key is not None and reads <= LINT_FIELDS and all(id(d) in faces for d in found):  # each made by `_diag`
+        data = _dump(node, found, [faces[id(d)] for d in found])
+        if data is not None:
+            store.put(key, data)
+    return found
+
+
+def findings_key(node, profile) -> str | None:
+    """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path,
+    effective shop and material and `LINT_FIELDS` as the profile has them; None for a node with no key, one whose
+    body its owner solves (`solved_by_owner`: a belt's band, a cable, which keep the empty part's key while the body
+    follows the pose), or whose shop or material does not resolve (the lints say so, uncached)."""
+    import hashlib
+
+    from aicad.cache import _canonical, _profile_dump
+    from aicad.process import material_of, shop_of
+
+    if node.key is None or node.local_body is None or getattr(type(node.part), "solved_by_owner", False):
+        return None
+    try:
+        part = node.part
+        material = material_of(part, profile, strict=False)
+        material_text = [_canonical(material.value), _canonical(material.density)]
+        shop = _canonical(shop_of(part, profile).value)
+    except Exception:  # builtin-ok: a key that cannot be made is no key; the lints run and raise as they would
+        return None
+    stuff = ["cnc-findings", FORMAT, node.key, part.path, shop, material_text, _profile_dump(profile, LINT_FIELDS)]
+    return hashlib.sha256(json.dumps(stuff, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
+    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on), or None when a value has no exact
+    JSON form or a face is not in the body's face map."""
+    from aicad.kernel.serialize import _face_map
+    from aicad.verdicts import _Unstorable, _value
+
+    face_map = _face_map(node.local_body.shape)
+    rows = []
+    try:
+        for d, fs in zip(found, faces, strict=True):
+            indices = [face_map.FindIndex(f) for f in fs]
+            if any(i == 0 for i in indices):
+                return None
+            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices})
+    except _Unstorable:
+        return None
+    return json.dumps({"cnc_findings": FORMAT, "diagnostics": rows}, separators=(",", ":")).encode("utf-8")
+
+
+def _replay(node, data: bytes) -> list[Diagnostic] | None:
+    """The findings stored in `data`, their path, source and flags rebuilt from their faces as `_diag` makes them;
+    None for an entry that does not read (another format, corrupt, a face index outside the body's map)."""
+    from OCP.TopoDS import TopoDS
+
+    from aicad.kernel.lint import _face_sources
+    from aicad.kernel.serialize import _face_map
+    from aicad.verdicts import _back
+
+    try:
+        entry = json.loads(data)
+        if entry["cnc_findings"] != FORMAT:
+            return None
+        face_map, source = _face_map(node.local_body.shape), _face_sources(node)
+        out = []
+        for row in entry["diagnostics"]:
+            indices = row["faces"]
+            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in indices):
+                return None
+            faces = [TopoDS.Face(face_map.FindKey(i)) for i in indices]
+            out.append(_diag(_back(row["level"]), _back(row["code"]), node.part, _back(row["message"]), source,
+                             faces, **{f: _back(row[f]) for f in _STORED[3:]}))
+        return out
+    except Exception:  # builtin-ok: an entry that does not read is a miss
+        return None
+
+
 def _diag(level: str, code: str, part, message: str, source, faces, **kw) -> Diagnostic:
-    return Diagnostic(LEVELS[level], code, part.path, message, source=source(*faces) if faces else part._source,
-                      flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
+    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line); its location
+    as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them."""
+    if kw.get("location") is not None:
+        kw["location"] = tuple(float(c) for c in kw["location"])
+    d = Diagnostic(LEVELS[level], code, part.path, message,
+                   source=source(*faces) if faces else part._source,
+                   flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
+    made = _FACES.get()
+    if made is not None:
+        made.append((d, tuple(faces)))
+    return d
 
 
 def _feature_faces(table, feature) -> list:

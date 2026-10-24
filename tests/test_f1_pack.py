@@ -15,7 +15,7 @@ from aicad.project import build_file
 
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a project: project.toml, parts/kit.py (a small machine)
 FILES = ["README.md", "GAPS.md", "bom.csv", "bom.md", "bom.json", "kit.step", "holes.md", "cuts.tsv", "cuts.md",
-         "build-order.md"]
+         "build-order.md", "explode-iso.png"]
 
 
 def _kit(tmp, toml: str = ""):

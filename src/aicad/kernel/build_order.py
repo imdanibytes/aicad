@@ -30,6 +30,7 @@ children go on, planned by greedy disassembly read backwards and verified.
 
 It does not check (the record says so): straight moves only, rigid parts, no flexing covers, what remains not checked
 as held up."""
+import math
 import time
 from dataclasses import dataclass, field, replace
 
@@ -180,7 +181,17 @@ class Step:
     count)` each (the pack's BOM ids are matched by joint: `kernel.fab_screws.screw_rows`), `tool` the tools in words,
     `fitted` the children already on, `notes` its `step_note`s, `companions` the children that come with it
     (`joint()` alone), `way` the way it goes on (in the assembly's axes), `words` its line's words, `screws_at` the
-    positions its screws are driven in (each in one: "as placed", or an `at=` position's label)."""
+    positions its screws are driven in (each in one: "as placed", or an `at=` position's label). X1: `direction` the
+    unit vector it comes off along (`-way`, in the assembly's axes; None: no body to sweep, or already off with an
+    earlier part) and `travel` how far it was swept clear (mm; 0.0 with no direction), from the `_Off` it was
+    verified with (an exploded view moves it by them); `supports` the steps fitted before it (their parts' names, in
+    fitting order) it rests on as it comes off (`_supports`: a screw either way, a rod in its bore, a slide, a
+    `joint()`, or a contact behind it along its way off), then the guide it slides along (a carriage's rail, whose
+    contacts are beside it), then those going its way whose sweep reaches it
+    (`_in_the_way`: it stays ahead of them); `()`: none, it stands as a base does; None: a record from before them), `extent` its size along its way off (mm, its and its companions' bounding box; None: no direction,
+    or an older record), and `passes` the steps fitted before it whose boxes its swept box meets, each `(part, the
+    distance along its way off that clears that part's box as placed, mm)` (`_passes`; None: an older record), so an
+    exploded view never leaves it through or around one."""
 
     part: str
     pose: str
@@ -192,10 +203,18 @@ class Step:
     way: str
     words: str = ""
     screws_at: tuple = ()
+    direction: tuple | None = None
+    travel: float = 0.0
+    supports: tuple | None = None
+    extent: float | None = None
+    passes: tuple | None = None
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
-                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at))
+                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at),
+                None if self.direction is None else tuple(self.direction), self.travel,
+                None if self.supports is None else tuple(self.supports), self.extent,
+                None if self.passes is None else tuple((n, float(c)) for n, c in self.passes))
 
 
 @dataclass(frozen=True)
@@ -223,7 +242,8 @@ def _plain_plan(plan: Plan) -> tuple:
 
 def orders_of(result) -> list:
     """The build orders a build ran (a `BuildResult` or its checks), each a `Plan`, read back from the passing
-    `build_order` checks' records (`measured`), in check order; a replayed one too."""
+    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's older record, from
+    before a field was added, reads with that field's default: `_step_of`)."""
     checks = getattr(result, "checks", result)
     out = []
     for c in checks:
@@ -231,9 +251,20 @@ def orders_of(result) -> list:
         if not c.passed or not isinstance(m, (tuple, list)) or not m or m[0] != TAG:
             continue
         _, node, verified, default, calls, last, steps = m
-        out.append(Plan(node, tuple(Step(*s[:8], words=s[8], screws_at=tuple(s[9])) for s in steps), bool(verified),
-                        bool(default), c.seconds, int(calls), tuple(last)))
+        out.append(Plan(node, tuple(_step_of(s) for s in steps), bool(verified), bool(default), c.seconds, int(calls),
+                        tuple(last)))
     return out
+
+
+def _step_of(s) -> Step:
+    """A step's plain record (`Step.plain`) read back; an older one's missing fields take their defaults."""
+    d = s[10] if len(s) > 10 else None
+    e = s[13] if len(s) > 13 else None
+    return Step(*s[:8], words=s[8], screws_at=tuple(s[9]), direction=None if d is None else tuple(d),
+                travel=float(s[11]) if len(s) > 11 else 0.0,
+                supports=tuple(s[12]) if len(s) > 12 and s[12] is not None else None,
+                extent=None if e is None else float(e),
+                passes=tuple((n, float(c)) for n, c in s[14]) if len(s) > 14 and s[14] is not None else None)
 
 
 # --- the step ------------------------------------------------------------------------------------------------------
@@ -640,17 +671,187 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
     notes = _notes(node)
     steps, fitted = [], []
+    done = []  # (part, its units) of the steps fitted so far
+    boxes = _Boxes(ctx)
     for k, r, comps in reversed(found.off):
         o = r.data
         words, joints, tools = _screws_text(node, k, o.screws if o is not None else ())
         way = "no body to sweep" if o is None or o.direction is None else S._local_way(node, tuple(-c for c in o.direction))
         pose = "as placed" if o is None or o.at is None else o.at.label
         at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
+        off, travel = _off_way(node, o)
+        u = None if off is None else o.direction  # the world way off
+        rides = frozenset() if u is None else frozenset(gd.guide for gd in S.guides(node, ctx.g, r.gone, frozenset()))
+        ups = _supports(ctx, r.gone, done, u)
+        if u is not None:  # then the guide it slides along, and the parts it stands in the way of
+            ups += tuple(k2 for k2, units, *_ in done if units & rides and k2 not in ups)
+            ups += tuple(k2 for k2 in _in_the_way(boxes, r.gone, done, u) if k2 not in ups)
+        ext = None if u is None else _extent(boxes, r.gone, u)
+        by = () if u is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], u, travel)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
-                          at))
+                          at, off, travel, ups, ext, by))
         fitted += [k, *comps]
+        done.append((k, r.gone, u, o.travel if u is not None else 0.0))
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
                 tuple(last))
+
+
+def _off_way(node, o) -> tuple:
+    """X1: `(direction, travel)` of a step verified with `o` (an `_Off`, or None): the world way off turned into
+    `node`'s axes, made a unit vector (rigid placements keep it one; rounding off) of plain floats (a sweep's way may
+    be numpy's, which the check cache cannot store), and its sweep's length; `(None, 0.0)` with no body to sweep or
+    already off."""
+    if o is None or o.direction is None:
+        return None, 0.0
+    v = S._local(node, o.direction)
+    n = math.sqrt(sum(c * c for c in v))
+    return tuple(float(c / n) + 0.0 for c in v), float(o.travel)
+
+
+def _supports(ctx, gone, done, way) -> tuple:
+    """X1: the parts of the steps in `done` (`(part, units, way, travel)`, fitted before this one) that one of `gone`
+    (this step's units: its part's and its companions') rests on as it leaves along the world `way`, in `ctx.g`, in
+    fitting order: a screw either way (a clamp grid's empty holes not counted), a touch (a rod in its bore), a slide,
+    a `joint()`, or a contact whose normal points into the mover along `way` (the part is behind it) or up (it stands
+    on the part, as `_stands_on` reads up: the node's +z): a plate abutting it edge to edge is neither. `way` None (no
+    body to sweep): every contact counts. The planning's own `_stands_on` has measured every overlapping pair already:
+    the graph keeps each link."""
+    g = ctx.g
+    up = S._turn((0.0, 0.0, 1.0), ctx.node.placement)
+    mine = [u for u in gone if u in g.kids]
+    out = []
+    for k, units, *_ in done:
+        for b in units:
+            if b in gone or b not in g.kids:
+                continue
+            if any(_rests(g, a, b, ctx.decl, way, up) for a in mine):
+                out.append(k)
+                break
+    return tuple(out)
+
+
+def _rests(g, a, b, decl, way, up) -> bool:
+    """Whether unit `a` (the mover's) rests on unit `b` leaving along `way`, `up` the node's +z (`_supports`)."""
+    link = g.link(a, b)
+    if link.touch or link.jointed or link.slides or g.joined(a, b) or any(not S._empty(s, decl) for s in link.screws):
+        return True
+    for c in link.contacts:  # the normal is out of c.a into c.b: into the mover when b is c.a
+        into = c.normal if c.b == a else tuple(-x for x in c.normal)
+        if way is None or S._dot(into, way) > S.UP or S._dot(into, up) > S.UP:
+            return True
+    return False
+
+
+class _Boxes:
+    """X1: each unit's world bounding box, `(lo, hi)` corners as plain floats, read once (None: no solid)."""
+
+    def __init__(self, ctx):
+        self.kids, self._got = ctx.flat.children, {}
+
+    def __call__(self, units) -> tuple | None:
+        lo, hi = None, None
+        for k in units:
+            if k not in self._got:
+                self._got[k] = self._read(k)
+            one = self._got[k]
+            if one is None:
+                continue
+            lo = one[0] if lo is None else tuple(min(x, y) for x, y in zip(lo, one[0]))
+            hi = one[1] if hi is None else tuple(max(x, y) for x, y in zip(hi, one[1]))
+        return None if lo is None else (lo, hi)
+
+    def _read(self, k):
+        from OCP.Bnd import Bnd_Box
+        from OCP.BRepBndLib import BRepBndLib
+
+        u = self.kids.get(k)
+        if u is None or not u.solids():
+            return None
+        box = Bnd_Box()
+        BRepBndLib.Add_s(u.shape, box, False)
+        if box.IsVoid():
+            return None
+        a, b = box.CornerMin(), box.CornerMax()
+        return (float(a.X()), float(a.Y()), float(a.Z())), (float(b.X()), float(b.Y()), float(b.Z()))
+
+
+def _span(box, way) -> tuple:
+    """`box`'s `(least, most)` along the unit vector `way` (its corners projected)."""
+    (a, b) = box
+    ends = [sum(c * w for c, w in zip((x, y, z), way)) for x in (a[0], b[0]) for y in (a[1], b[1])
+            for z in (a[2], b[2])]
+    return min(ends), max(ends)
+
+
+def _extent(boxes, gone, way) -> float:
+    """X1: the size (mm) of the units `gone` along the world `way`: their bounding box's width that way."""
+    box = boxes(gone)
+    if box is None:
+        return 0.0
+    lo, hi = _span(box, way)
+    return float(hi - lo)
+
+
+PASS_SLACK = 0.01  # mm: boxes that only touch (a part on what it stands on) are not passed through
+PASS_COVER = 0.5  # of a part's outline across the way off: the share a mover's outline must cover to pass over it
+
+
+def _in_the_way(boxes, gone, done, way) -> tuple:
+    """X1: the steps in `done` going the same world `way` whose box, swept their own travel that way, meets the box of
+    `gone` (by more than `PASS_SLACK` every way): this part stands in their way (it came off before them), so an
+    exploded view keeps it ahead of them, a support it rides (`Step.supports`): a bearing block at the end of a screw
+    stays beyond the nut that slides off along it, a carriage beyond the one behind it on its rail."""
+    mine = boxes(gone)
+    if mine is None:
+        return ()
+    out = []
+    for k, units, w, t in done:
+        if w is None or S._dot(w, way) < S.PARALLEL:
+            continue
+        theirs = boxes(units - gone)
+        if theirs is None:
+            continue
+        lo = tuple(min(a, a + t * c) for a, c in zip(theirs[0], w))
+        hi = tuple(max(b, b + t * c) for b, c in zip(theirs[1], w))
+        if all(min(h, mh) - max(l_, ml) > PASS_SLACK for l_, h, ml, mh in zip(lo, hi, mine[0], mine[1])):
+            out.append(k)
+    return tuple(out)
+
+
+def _covers(mine, theirs, across) -> bool:
+    """Whether box `mine` covers at least `PASS_COVER` of box `theirs` seen along the way off (axes `across`)."""
+    whole, shared = 1.0, 1.0
+    for i in across:
+        whole *= max(theirs[1][i] - theirs[0][i], PASS_SLACK)
+        shared *= max(min(mine[1][i], theirs[1][i]) - max(mine[0][i], theirs[0][i]), 0.0)
+    return shared >= PASS_COVER * whole
+
+
+def _passes(boxes, gone, done, way, travel) -> tuple:
+    """X1: `(part, clear)` for each step in `done` whose units' box the box of `gone` meets when swept `travel` along
+    the world `way` (overlapping by more than `PASS_SLACK` every way) and covers across `way` (its outline over at
+    least `PASS_COVER` of that box's, on the two axes least along `way`), `clear` the distance along `way` that takes
+    the mover's box past that box as placed (mm): a cover over a board, both on the base, passes the board; a lead
+    screw down the middle of its bed's box does not pass the bed (it covers little of it: it slides out along the
+    bed's channel, not through it). `done`
+    leaves out the guide the part slides along (`_plan`): a carriage is shown moved along its rail by its own length
+    and a gap (`explode.shown`), not slid past the rail's end."""
+    mine = boxes(gone)
+    if mine is None:
+        return ()
+    lo = tuple(min(a, a + travel * w) for a, w in zip(mine[0], way))
+    hi = tuple(max(b, b + travel * w) for b, w in zip(mine[1], way))
+    start = _span(mine, way)[0]
+    across = sorted(range(3), key=lambda i: abs(way[i]))[:2]
+    out = []
+    for k, units, *_ in done:
+        theirs = boxes(units - gone)
+        if theirs is None:
+            continue
+        if (all(min(h, th) - max(l_, tl) > PASS_SLACK for l_, h, tl, th in zip(lo, hi, theirs[0], theirs[1]))
+                and _covers(mine, theirs, across)):
+            out.append((k, float(_span(theirs, way)[1] - start)))
+    return tuple(out)
 
 
 def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:

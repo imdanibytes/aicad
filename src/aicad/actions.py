@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -43,7 +43,11 @@ a STEP of the router waited six minutes on them): it reports the failed
 checks of what it writes; `format="cables"` reads `cables_ok`'s records, so
 it refuses `checks=false`, and `format="fab"` (F1) reads the checked build and
 runs the deferred `build_order` too (`runs_deferred`), so it refuses `checks=false`,
-`part` and `each`.
+`part` and `each`. X1: `render` with `explode` (not 0) and a build that ran no
+`build_order` runs the deferred build orders alone after it, through the check
+cache (`_with_build_orders`, as `--only build_order` does); with `checks` true
+its build runs every check and the build orders; `checks=false` runs none, and
+every assembly is then reported not exploded.
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -161,8 +165,17 @@ def runs_checks(name: str, params: dict) -> bool:
 
 def runs_deferred(name: str, params: dict) -> bool:
     """Whether the build behind action `name` runs the deferred checks (`build_order`, F1): the fab pack's export
-    does, which is the one place a plain `aicad build` does not."""
+    does, which is the one place a plain `aicad build` does not; so does an exploded render's with `checks` true
+    (X1: every check, the build orders too). An exploded render without `checks` runs the build orders alone, after
+    the build (`_with_build_orders`)."""
+    if name == "render" and params.get("explode") is not None:
+        return params.get("checks") is True and params.get("explode") != 0  # at 0 nothing moves: no order read
     return name == "export" and str(params.get("format", "")).lower() == "fab"
+
+
+# X1: the build cache behind the action's build (the CLI's, the worker's: `aicad.cache.BuildCache`), so the build
+# orders an exploded render runs replay from the check cache as `--only build_order` does; None without one
+ACTION_CACHE: ContextVar = ContextVar("aicad_action_cache", default=None)
 
 
 class Action(NamedTuple):
@@ -377,7 +390,7 @@ def _query(result, params) -> dict:
 
 def _render(result, params) -> dict:
     from aicad.kernel.query import part_node
-    from aicad.kernel.render import BAD_ARGS_CODE, render
+    from aicad.kernel.render import BAD_ARGS_CODE, check_args, render
     from aicad.paths import UnknownPathError
 
     part = params["part"]
@@ -396,14 +409,71 @@ def _render(result, params) -> dict:
             raise AicadError(f"highlight: \"diagnostics\" cannot be mixed with paths, got {highlight!r}",
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
+    explode, ran = params.get("explode", None), True
+    # every refusal before the build orders run: a refused request never waits for them (minutes, cold)
+    check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
+               labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
+               explode_depth=params.get("explode_depth", None), show_flexible=params.get("show_flexible", False), steps=params.get("steps", False))
+    if explode is not None and explode != 0 and result.built is not None and not _ran_orders(result):
+        if params["checks"] is False:
+            ran = False
+        else:  # X1: the build ran none (a read's build skips the checks): run them now
+            result = _with_build_orders(result)
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=highlight, labels=params["labels"], section=params["section"],
-                   print_pose=params["print_pose"])
-    return {"views": [{
+                   print_pose=params["print_pose"], explode=explode, explode_depth=params.get("explode_depth", None),
+                   steps=params.get("steps", False), show_flexible=params.get("show_flexible", False))
+    out = {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
         "legend": list(v.legend),
     } for v in views]}
+    if explode is not None:
+        rows = views[0].not_exploded if views else ()
+        if not ran:  # nothing says whether an assembly declares one: the orders were not run, said once
+            rows = [(p, why) for p, why in rows if why != "no build order"]
+            rows = [(part or result.built.part.path, NOT_RUN), *rows]
+        out["not_exploded"] = [{"path": p, "why": why} for p, why in rows]
+        crossed = views[0].overlaps if views else ()
+        if crossed:
+            out["overlaps"] = [{"a": a, "b": b} for a, b in crossed]
+        unsure = views[0].overlaps_unchecked if views else ()
+        if unsure:
+            out["overlaps_unchecked"] = [{"a": a, "b": b} for a, b in unsure]
+        failed = [{"path": c.path, "message": c.message} for c in result.checks
+                  if c.name.startswith("build_order") and not c.passed]
+        if failed:
+            out["build_orders_failed"] = failed
+    return out
+
+
+NOT_RUN = "build orders not run: checks off"  # X1: an exploded render with checks=false (--no-checks)
+
+
+def _ran_orders(result) -> bool:
+    """Whether the build ran any `build_order` check, passed or failed (X1: then it is not run again)."""
+    return any(c.name.startswith("build_order") for c in result.checks)
+
+
+def _with_build_orders(result):
+    """`result` with its deferred `build_order` checks run (X1: an exploded render reads their plans), as `aicad
+    build --only build_order` runs them: a default order on every assembly that declares none, each through the
+    check cache (`ACTION_CACHE`), no other check run."""
+    from dataclasses import replace
+
+    from aicad._build import _check_error, _check_store
+    from aicad.checks import CheckFilter
+    from aicad.kernel.measure import run_checks
+    from aicad.profile import Profile, using
+
+    profile = result.profile or Profile()
+    chosen = CheckFilter(("build_order",), (), False)
+    store = _check_store(ACTION_CACHE.get(), profile)
+    # the worker runs a render under its progress hook (`on_stage`): each part's `checks` line, as a build sends
+    with using(profile), span("action.build-orders"):
+        checks = run_checks(result.built, profile, on_error=_check_error,
+                            select=lambda names, functions=(): chosen.wants, store=store, named=chosen.names)
+    return replace(result, checks=[*result.checks, *checks])
 
 
 def _export(result, params) -> dict:
@@ -861,6 +931,11 @@ ACTIONS: dict[str, Action] = {
         "labels": BOOL,
         "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
         "print_pose": BOOL,
+        "explode": Param(_optional(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)),
+                         "must be a number >= 0 (the factor) or null"),
+        "explode_depth": Param(_optional(_int), "must be a whole number >= 1 or null"),
+        "steps": BOOL,
+        "show_flexible": BOOL,
         "checks": CHECKS,
     }, needs_build=True),
     "export": Action(_export, {

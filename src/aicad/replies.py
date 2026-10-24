@@ -734,9 +734,13 @@ def card_text(card) -> str:
     return "\n".join(lines)
 
 
-def legend_text(legend: list[str]) -> list[str]:
+def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     """A view's legend, indented: its numbered markers, then how many
-    labelled faces are not visible in this view (`--json` lists them)."""
+    labelled faces are not visible in this view (`--json` lists them); an
+    exploded view's steps (X1 `--steps`) every line, the steps not visible
+    in it too (a build's steps are few, and each is one to fit)."""
+    if steps:
+        return [f"  {entry}" for entry in legend]
     hidden = [entry for entry in legend if entry.startswith("\u2013 ")]
     lines = [f"  {entry}" for entry in legend if entry not in hidden]
     if hidden:
@@ -978,20 +982,37 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def render_file(name: str, view: str, section: dict | None, print_pose: bool = False) -> str:
+def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (M2d Task 8: friction 22). A negative
     offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
-    part in its print pose (L1 `render --print`) is `<name>-print-<view>...`."""
+    part in its print pose (L1 `render --print`) is `<name>-print-<view>...`,
+    an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`."""
     if print_pose:
         name = f"{name}-print"
+    if explode:
+        name = f"{name}-explode"
     if not section:
         return f"{name}-{view}.png"
     offset = float(section.get("offset", 0.0) or 0.0)
     shown = f"m{-offset:g}" if offset < 0 else f"{offset:g}"
     return (f"{name}-{view}-section-{section['plane']}" + (f"-{shown}mm" if offset else "")
             + ("-flip" if section.get("flip") else "") + ".png")
+
+
+def not_exploded_text(out: dict) -> list[str]:
+    """X1: after an exploded render's paths, each child it left in place (`not exploded: <path> (<why>)`), once
+    for every view, each pair it draws overlapping that did not as built (`overlaps in the exploded view: <a> /
+    <b>`; `overlap not checked: <a> / <b>` where OCCT could not tell), and each build order that failed, its
+    message's first line."""
+    lines = [f"not exploded: {row['path']} ({row['why']})" for row in out.get("not_exploded", ())]
+    lines += [f"overlaps in the exploded view: {row['a']} / {row['b']}" for row in out.get("overlaps", ())]
+    lines += [f"overlap not checked: {row['a']} / {row['b']}" for row in out.get("overlaps_unchecked", ())]
+    for row in out.get("build_orders_failed", ()):
+        first = (row["message"] or "").splitlines()[0] if row.get("message") else ""
+        lines.append(f"build order failed: {row['path']}: {first}")
+    return lines
 
 
 def section_error(text: str) -> str:

@@ -1,0 +1,296 @@
+"""X1 Task 3 (spec §2, §3): an exploded render moves each body by its world offset from the build orders, hides the
+cables and belts unless asked, lists what it left in place, draws the plain picture at 0, and refuses section and
+print_pose (and highlight, when anything moves). Review fixes: a shown cable rides with its moved sub-assembly, one
+below the depth is drawn riding, at 0 none is listed; a turned sub-assembly's step is turned into the world."""
+from dataclasses import replace
+
+import pytest
+
+from aicad import Assembly, build, build_order, deg, mm
+from aicad.errors import AicadError
+from aicad.explode import gap, shown
+from aicad.kernel.build_order import orders_of
+from aicad.kernel.exploded import explode_nodes, exploded_bodies
+from aicad.kernel.faces import bounds
+from aicad.kernel.render import render
+from tests.test_f1_build_order import Bench, _order
+from tests.test_f1_states import Slide
+
+
+class _Slide(Slide):
+    uprights = False
+
+    def checks(self):
+        yield build_order(self)
+
+
+def _near(got: dict, want: dict) -> None:
+    assert set(got) == set(want), (got, want)
+    for k, v in want.items():
+        assert got[k] == pytest.approx(v, abs=1e-5), (k, got[k], v)
+
+
+@pytest.fixture(scope="module")
+def bench():
+    r, c = _order(Bench)
+    assert c.passed, c.message
+    return r
+
+
+class Outer(Assembly):
+    def build(self):
+        self.bench = Bench()
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.fixture(scope="module")
+def outer():
+    return build(Outer(), deferred=True)
+
+
+def _shift(before, after) -> dict:
+    """`{path: (dx, dy, dz)}` of each body's bounding box between two body lists."""
+    out = {}
+    for (n, a), (m, b) in zip(before, after):
+        assert n is m
+        lo, lo2 = bounds(a.shape)[:3], bounds(b.shape)[:3]
+        out[n.part.path] = tuple(round(y - x, 6) for x, y in zip(lo, lo2))
+    return out
+
+
+def test_explode_zero_draws_the_plain_picture_byte_for_byte(bench):
+    plain = render(bench, views=("iso", "front"), size=(200, 150))
+    zero = render(bench, views=("iso", "front"), size=(200, 150), explode=0)
+    assert [v.png for v in zero] == [v.png for v in plain]
+
+
+def test_an_exploded_render_differs(bench):
+    plain = render(bench, views="iso", size=(200, 150))
+    [v] = render(bench, views="iso", size=(200, 150), explode=1.0)
+    assert v.png != plain[0].png
+    assert v.not_exploded == ()  # every step of the bench has a way off
+
+
+def test_each_body_moves_by_its_steps_offset(bench):
+    """base stays put (step 1); the bracket and the lid, each on the base alone, lift their own shown distance (not
+    the lid on the bracket's: it isn't on it); top, jointed to the lid alone, rides with it; a factor scales them."""
+    [plan] = orders_of(bench)
+    steps = {s.part: s for s in plan.steps}
+    assert steps["lid"].supports == steps["bracket"].supports == ("base",)
+    [node], _, _ = explode_nodes(bench.built, plans=[plan])
+    assert node.size == pytest.approx(120.0, abs=0.01)  # the base plate's length
+    # the bracket's sweep up meets the base's box (between its posts) but covers little of it: it passes nothing
+    assert steps["bracket"].passes == steps["lid"].passes == ()
+    c = {k: max([shown(s.travel, s.extent, node.size)] + [clr + gap(node.size) for _, clr in s.passes])
+         for k, s in steps.items()}
+    bodies = bench.built.bodies()
+    for factor in (1.0, 2.5):
+        moved, skipped = exploded_bodies(bench.built, bodies, factor, plans=[plan])
+        d = _shift(bodies, moved)
+        lid = c["lid"] * factor
+        _near(d, {"bench.base": (0, 0, 0), "bench.bracket": (0, 0, c["bracket"] * factor),
+                  "bench.lid": (0, 0, lid), "bench.top": (0, 0, lid)})
+        assert skipped == []
+
+
+def test_a_sub_assembly_moves_whole_then_its_own_plan_within(outer):
+    plans = orders_of(outer)
+    trav = {(p.node, s.part): s.travel for p in plans for s in p.steps}
+    sizes = {n.path: n.size for n in explode_nodes(outer.built, plans=plans)[0]}
+    lid = next(s for s in plans[1].steps if s.part == "lid")
+    bodies = outer.built.bodies()
+    moved, _ = exploded_bodies(outer.built, bodies, 1.0, plans=plans)
+    d = _shift(bodies, moved)
+    up = trav[("outer", "bench")]  # the bench is outer's only step: step 1 stays put
+    assert up == pytest.approx(46.0, abs=1e-3) and d["outer.bench.base"] == pytest.approx((0, 0, 0))
+    assert d["outer.bench.lid"] == pytest.approx((0, 0, shown(lid.travel, lid.extent, sizes["outer.bench"])), abs=1e-5)
+    flat, _ = exploded_bodies(outer.built, bodies, 1.0, depth=1, plans=plans)
+    assert all(v == pytest.approx((0, 0, 0)) for v in _shift(bodies, flat).values())
+
+
+def test_the_adapter_names_children_and_rotations_as_explode_wants(outer):
+    nodes, paths, flexible = explode_nodes(outer.built, result=outer)
+    by = {n.path: n for n in nodes}
+    assert set(by) == {"outer", "outer.bench"}
+    assert by["outer.bench"].children == ("base", "bracket", "lid", "top")
+    assert [s.part for s in by["outer.bench"].steps] == ["base", "bracket", "lid"]
+    assert all(n.has_plan and n.passed for n in nodes) and flexible == set()
+    assert by["outer"].rotation == ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    assert paths[id(outer.built.children["bench"].children["lid"])] == "outer.bench.lid"
+
+
+def test_no_plan_is_reported_and_nothing_moves():
+    r = build(Bench())  # build_order deferred: no plan
+    [v] = render(r, views="iso", size=(120, 90), explode=1.0)
+    assert v.not_exploded == tuple((f"bench.{k}", "no build order") for k in ("base", "bracket", "lid", "top"))
+    assert v.png == render(r, views="iso", size=(120, 90))[0].png
+
+
+def test_a_cable_or_belt_is_hidden_unless_shown_and_never_moved(bench):
+    """Plan.last names the children fitted last: flexible, so hidden by default and drawn in place when shown."""
+    [plan] = orders_of(bench)
+    plan = replace(plan, steps=plan.steps[:2], last=("lid",))  # the lid as if it were a belt
+    bodies = bench.built.bodies()
+    hidden, skipped = exploded_bodies(bench.built, bodies, 1.0, plans=[plan])
+    assert [n.part.path for n, _ in hidden] == ["bench.base", "bench.bracket", "bench.top"]
+    assert ("bench.lid", "cable or belt") in skipped and ("bench.top", "no build step") in skipped
+    shown, _ = exploded_bodies(bench.built, bodies, 1.0, plans=[plan], show_flexible=True)
+    assert _shift(bodies, shown)["bench.lid"] == (0, 0, 0)
+    [v] = render(bench, views="iso", size=(120, 90), explode=1.0, plans=[plan])
+    assert ("bench.lid", "cable or belt") in v.not_exploded
+
+
+class Rig(Assembly):
+    """Two benches side by side: the right goes on first, the left after it (off along +z), each by its own plan."""
+
+    def build(self):
+        self.left = Bench()
+        self.right = Bench().at(200 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.fixture(scope="module")
+def rig():
+    r = build(Rig(), deferred=True)
+    plans = {p.node: p for p in orders_of(r)}
+    assert [s.part for s in plans["rig"].steps] == ["right", "left"]
+    # the benches stand apart, so the left rests on nothing fitted before it: a co-base that stays put. Read as an
+    # older record (supports unknown), it still comes off along +z
+    top = plans["rig"]
+    plans["rig"] = replace(top, steps=(top.steps[0], replace(top.steps[1], supports=None)))
+    # the left bench's lid as if it were a belt: fitted last, no step of its own
+    left = plans["rig.left"]
+    plans["rig.left"] = replace(left, steps=left.steps[:2], last=("lid",))
+    return r, list(plans.values())
+
+
+def test_a_shown_cable_rides_with_its_moved_sub_assembly(rig):
+    r, plans = rig
+    bodies = r.built.bodies()
+    hidden, skipped = exploded_bodies(r.built, bodies, 1.0, plans=plans)
+    assert "rig.left.lid" not in [n.part.path for n, _ in hidden]
+    assert ("rig.left.lid", "cable or belt") in skipped
+    shown_, _ = exploded_bodies(r.built, bodies, 1.0, plans=plans, show_flexible=True)
+    d = _shift(bodies, shown_)
+    assert d["rig.left.base"][2] > 1 and d["rig.left.lid"] == pytest.approx(d["rig.left.base"])  # with its bench
+    assert d["rig.left.bracket"][2] > d["rig.left.base"][2]  # the bracket pulled off within it; the lid not
+
+
+def test_below_the_depth_a_cable_rides_with_its_sub_assembly_and_is_drawn(rig):
+    r, plans = rig
+    bodies = r.built.bodies()
+    flat, skipped = exploded_bodies(r.built, bodies, 1.0, depth=1, plans=plans)
+    d = _shift(bodies, flat)
+    assert d["rig.left.lid"] == pytest.approx(d["rig.left.base"]) and d["rig.left.lid"][2] > 1
+    assert d["rig.left.bracket"] == pytest.approx(d["rig.left.base"])  # its own level not pulled apart
+    assert skipped == []
+
+
+def test_at_zero_a_cable_is_drawn_and_not_listed(rig):
+    r, plans = rig
+    [v] = render(r, views="iso", size=(120, 90), explode=0, plans=plans)
+    assert not [p for p, why in v.not_exploded if why == "cable or belt"]
+    assert v.png == render(r, views="iso", size=(120, 90))[0].png
+
+
+class Turned(Assembly):
+    """The Slide turned 90 degrees about z: its carriage leaves along its own x, the world's y."""
+
+    def build(self):
+        self.slide = _Slide().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_turned_sub_assemblys_local_x_step_moves_along_world_y():
+    r = build(Turned(), deferred=True)
+    plans = orders_of(r)
+    car = next(s for p in plans if p.node == "turned.slide" for s in p.steps if s.part == "car")
+    assert abs(car.direction[0]) == pytest.approx(1.0)  # along its own x
+    size = {n.path: n.size for n in explode_nodes(r.built, plans=plans)[0]}["turned.slide"]
+    bodies = r.built.bodies()
+    moved, _ = exploded_bodies(r.built, bodies, 1.0, plans=plans)
+    d = _shift(bodies, moved)["turned.slide.car"]
+    c = shown(car.travel, car.extent, size)
+    rail = _shift(bodies, moved)["turned.slide.rail"]  # it rides its rail (lifted off +z), then slides its own way
+    assert car.supports == ("rail",) and rail[2] > 0
+    assert d == pytest.approx((0.0, car.direction[0] * c, rail[2]), abs=1e-5)  # +x turned 90 about z is +y
+
+
+def test_highlight_does_not_combine_with_a_moving_explode(bench):
+    for h in ("bench.lid", "diagnostics"):
+        with pytest.raises(AicadError) as e:
+            render(bench, views="iso", size=(120, 90), explode=1.0, highlight=h)
+        assert e.value.code == "bad-render-args"
+    plain = render(bench, views="iso", size=(120, 90), highlight="bench.lid")
+    assert render(bench, views="iso", size=(120, 90), explode=0, highlight="bench.lid")[0].png == plain[0].png
+
+
+@pytest.mark.parametrize("kw", [
+    {"explode": 1.0, "section": {"plane": "xy", "offset": 5}},
+    {"explode": 0, "section": {"plane": "xy", "offset": 5}},
+    {"explode": 1.0, "print_pose": True, "part": "bench.base"},
+    {"explode": -1.0},
+    {"explode": float("nan")},
+    {"explode": 1.0, "explode_depth": 0},
+])
+def test_bad_combinations_are_refused(bench, kw):
+    with pytest.raises(AicadError) as e:
+        render(bench, views="iso", size=(120, 90), **kw)
+    assert e.value.code == "bad-render-args"
+
+
+
+class Solo(Assembly):
+    """A sub-assembly of one part: no build order is given one part."""
+
+    def build(self):
+        from tests.reach.test_r2_states import Lid
+
+        self.piece = Lid()
+
+
+class WithSolo(Assembly):
+    def build(self):
+        self.bench = Bench()
+        self.solo = Solo().at(200 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_one_part_sub_assembly_is_its_own_base_not_reported():
+    from aicad.explode import offsets
+
+    r = build(WithSolo(), deferred=True)
+    plans = orders_of(r)
+    assert "with_solo.solo" not in {p.node for p in plans}  # no order for one part
+    nodes, _, _ = explode_nodes(r.built, plans=plans, result=r)
+    solo = next(n for n in nodes if n.path == "with_solo.solo")
+    assert solo.has_plan and solo.passed and [s.part for s in solo.steps] == ["piece"]
+    world, skipped = offsets(nodes, 1.0)
+    assert not [p for p, _ in skipped if p.startswith("with_solo.solo")], skipped
+    assert world["with_solo.solo.piece"] == world["with_solo.solo"]  # it moves only with its sub-assembly
+
+
+def test_a_part_drawn_through_another_is_said_not_hidden(bench):
+    """The lid's step as if it came off downwards: drawn into the base and the bracket under it, a pair each,
+    which did not overlap as built. The plan as verified draws nothing through anything."""
+    from aicad.replies import not_exploded_text
+
+    [plan] = orders_of(bench)
+    lid = next(s for s in plan.steps if s.part == "lid")
+    down = replace(plan, steps=tuple(replace(s, direction=(0.0, 0.0, -1.0), travel=40.0) if s is lid else s
+                                     for s in plan.steps))
+    [v] = render(bench, views="iso", size=(120, 90), explode=1.0, plans=[down])
+    assert ("bench.base", "bench.lid") in v.overlaps and all("bench.lid" in p or "bench.top" in p
+                                                             for p in v.overlaps), v.overlaps
+    assert render(bench, views="iso", size=(120, 90), explode=1.0)[0].overlaps == ()
+    assert render(bench, views="iso", size=(120, 90), explode=0, plans=[down])[0].overlaps == ()
+    assert not_exploded_text({"overlaps": [{"a": "bench.base", "b": "bench.lid"}]}) == [
+        "overlaps in the exploded view: bench.base / bench.lid"]

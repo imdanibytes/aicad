@@ -1,0 +1,143 @@
+{
+ "base": "m1/router_exploded-from-x-y+z.png",
+ "title": "The whole router: exploded, in fitting order",
+ "subtitle": "Fab pack build-order.md, router section (steps 54-68), every step\n'verified'. One level: each axis is pulled off as the unit it goes on as;\ninside them see z-axis-exploded.png and router-exploded.md.\nPose: x 150, y -150, z -40. Seen from the front left.",
+ "steps": [
+  {
+   "n": "1",
+   "label": "B01 Newport feet x5 (steps 54-58): studs up, M6 into the base",
+   "hl": [
+    "mhl/feet[0]/router_exploded-from-x-y+z.png"
+   ],
+   "nolegend": false
+  },
+  {
+   "n": "1",
+   "label": "",
+   "hl": [
+    "mhl/feet[1]/router_exploded-from-x-y+z.png"
+   ],
+   "nolegend": true
+  },
+  {
+   "n": "1",
+   "label": "",
+   "hl": [
+    "mhl/feet[2]/router_exploded-from-x-y+z.png"
+   ],
+   "nolegend": true
+  },
+  {
+   "n": "1",
+   "label": "",
+   "hl": [
+    "mhl/feet[3]/router_exploded-from-x-y+z.png"
+   ],
+   "nolegend": true
+  },
+  {
+   "n": "1",
+   "label": "",
+   "hl": [
+    "mhl/feet[4]/router_exploded-from-x-y+z.png"
+   ],
+   "nolegend": true
+  },
+  {
+   "n": "2",
+   "label": "P01 base, lowered onto the feet's studs (with its 6 clips)",
+   "hl": [
+    "mhl/base/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "3",
+   "label": "Y axis, built first on the bench (steps 1-16), 8 x M5x16",
+   "hl": [
+    "mhl/y/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "",
+   "label": "     (F10) into the base, driven with the table at each end",
+   "hl": []
+  },
+  {
+   "n": "4",
+   "label": "Gantry: X with Z on it (steps 17-53), 20.2kg, stood on the base:",
+   "hl": [
+    "mhl/x/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "",
+   "label": "     NO screw holds it here, and it stands on its right upright alone",
+   "hl": []
+  },
+  {
+   "n": "5",
+   "label": "P16 foot bracket, 2 x M5x16 across + 2 x M5x12 down",
+   "hl": [
+    "mhl/brackets_r[0]/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "6",
+   "label": "P16 foot bracket, the same",
+   "hl": [
+    "mhl/brackets_r[1]/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "7",
+   "label": "P15 left upright, along +x onto the beam's end, 4 x M5x20",
+   "hl": [
+    "mhl/left/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "8",
+   "label": "P16 foot bracket, 2 x M5x16 across + 2 x M5x12 down",
+   "hl": [
+    "mhl/brackets_l[0]/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "9",
+   "label": "P16 foot bracket, the same",
+   "hl": [
+    "mhl/brackets_l[1]/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "10",
+   "label": "P17 controller tray, 4 x M4x10 (inserts seated first)",
+   "hl": [
+    "mhl/tray/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "11",
+   "label": "B11 controller board, 4 x M3x8 into the inserts",
+   "hl": [
+    "mhl/board/router_exploded-from-x-y+z.png"
+   ]
+  },
+  {
+   "n": "12",
+   "label": "then the 7 cables and their clips' M3 (length to suit)",
+   "hl": []
+  }
+ ],
+ "notes": [
+  "Steps 4 to 7: the gantry TIPS OVER as the order has it. aicad measure",
+  "   mass(x): 20.2kg, centre of mass at x 114.7mm, 115mm inboard of the",
+  "   right upright (x 229.7 to 244.7), the only part of it on the base.",
+  "   Prop the beam's left end (its underside 212.5mm over the base) until",
+  "   the left upright (7) and its brackets (8, 9) are screwed down.",
+  "   build-order.md says so itself: 'Not checked: what remains held up'.",
+  "Feet (1): 5 of them, 2 hidden under the base in this view.",
+  "Cables are not drawn (fitted last; aicad routes them for the",
+  "   assembled machine only)."
+ ]
+}

@@ -52,7 +52,7 @@ The check message's words do not change.
 `render(..., explode=None|float, explode_depth=None, steps=False)`:
 
 - the bodies are moved by their world offsets (`kernel.ops.moved`) before the scene is made. The views fit what they show, so the picture grows to hold the exploded parts;
-- `steps=True` puts a numbered marker on each moved part (its build step at its own level, as `2.3` for step 3 of the second step's sub-assembly) and a legend listing `N  <part>  <way off>`, reusing the label markers and legend panel;
+- `steps=True` puts a numbered marker on each moved part and a legend listing `N  <part>  <way off>`, reusing the label markers and legend panel. The numbers are `build-order.md`'s: one run across every plan, sub-assemblies first (`exploded.number_steps`, shared with the fab pack; the first design numbered each level `2.3`, which the after-probe couldn't map to the pack). Every step number has a line: a part that stays reads `N  <part>  stays (base)`. A `--part` picture of a subtree whose global numbers aren't known numbers its own steps from 1 and says so;
 - **Refused** (`bad-render-args`), all before any build order runs:
   - `explode` with `section` or `print_pose`;
   - `highlight` when explode ≠ 0;

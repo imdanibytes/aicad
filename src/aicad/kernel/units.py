@@ -24,12 +24,21 @@ from aicad.kernel.evaluate import Built
 # `run_checks`' memo (W3 speed pass): `(what, id(node), id(part)) -> (node, part, value)`, the node and part kept so
 # their ids hold for the run; a run's tree never changes. None outside a run: computed each time
 _MEMO: ContextVar[dict | None] = ContextVar("aicad_units_memo", default=None)
+# A test hook, never a user's flag: True reads everything afresh, the W3 speed pass's caches bypassed (this memo, and
+# `kernel.measure`'s: `fresh()`), so a test can check cached readings against fresh ones
+# (`tests/mech/test_fuzz_w3_turns_caches.py`)
+_FRESH = False
+
+
+def fresh() -> bool:
+    """Whether the W3 speed pass's caches are bypassed (`_FRESH`, a test hook)."""
+    return _FRESH
 
 
 def memoised(what: str, node, part, make):
     """`make()`, kept for the run by `what`, `node` and `part` (`_MEMO`)."""
     memo = _MEMO.get()
-    if memo is None:
+    if memo is None or _FRESH:
         return make()
     key = (what, id(node), id(part))
     hit = memo.get(key)
@@ -42,7 +51,7 @@ def memoised(what: str, node, part, make):
 def rel(node: Built, part) -> str:
     """`part`'s path below `node` (`x.carriage`); its full path when it is not below it."""
     memo = _MEMO.get()
-    if memo is None:
+    if memo is None or _FRESH:
         return _rel(node, part)
     key = ("rel", id(node), id(part))
     hit = memo.get(key)

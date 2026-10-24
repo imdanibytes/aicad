@@ -90,7 +90,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.units import frame_of, memoised, rel, resolve
+from aicad.kernel.units import frame_of, fresh, memoised, rel, resolve
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk  # every node, parent first (kernel.cards walks it too)
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
@@ -2412,14 +2412,14 @@ class _Bands:
                     from aicad.kernel.cables import PIPE_MEMO, cable_built, cable_shape, drawn
                     from aicad.kernel.tagged import TaggedShape, TagTable
 
-                    shape, tags, pipes = cable_shape(solved, free_only=True, memo=self._pipes)
+                    shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else self._pipes)
                     r = belt.spec.od.value / 2
                     pieces = drawn(solved, free_only=True)  # one per pipe, in its order
                     keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r) for _, p in pieces]
                     # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
                     made = []
                     for p in pipes:
-                        hit = self._piece_units.get(id(p))
+                        hit = None if fresh() else self._piece_units.get(id(p))
                         if hit is None or hit[0] is not p or hit[1] is not belt:
                             hit = (p, belt, _Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
                             self._piece_units[id(p)] = hit
@@ -2577,7 +2577,7 @@ def _between(node: Built, decl: RigidSweep, bands: "_Bands | None", t: float) ->
     """`(label, moves)` of a continuous sweep at `t` (`decl.between`, `_step_moves`), kept on `bands` (W3 speed pass:
     every pair's probe and a cable's motion read the same t; a function of t alone). The moves are never changed by
     a reader (`_followed` copies them)."""
-    memo = None if bands is None else bands.__dict__.setdefault("_between", {})
+    memo = None if bands is None or fresh() else bands.__dict__.setdefault("_between", {})
     key = (decl.between, t)
     hit = None if memo is None else memo.get(key)
     if hit is None:
@@ -2649,6 +2649,8 @@ def _placed_points(bands: "_Bands", name: str, moves: dict, key, counts=None):
     `bands` by name, key, counts and the moves themselves (W3 speed pass: each pair of the cable reads them at the
     same moves; a key is one pose's, as `_Bands.solved` keeps its solve, and the shift from a solve kept is fixed once
     that solve is)."""
+    if fresh():
+        return _cable_points(bands.solved(name, moves, key), counts, bands.shift(name, moves))
     memo = bands.__dict__.setdefault("_points", {})
     k = (name, key, counts, id(moves))
     hit = memo.get(k)
@@ -2958,7 +2960,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     axis = _node_axis(node)
     if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
         decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
-    stepped = getattr(bands, "stepped", None)
+    stepped = None if fresh() else getattr(bands, "stepped", None)
     steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \
         [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
     if decl.followers:  # G2b: each follower solved at each step on what it rides on
@@ -3337,7 +3339,7 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
                                          f"{getattr(motion.carrier, 'path', motion.carrier)}, which is not a part "
                                          f"below {node.part.path}", path=node.part.path, source=decl.source)
             frame = _unit_of(node, motion.carrier, decl)
-        trsf = _motion_trsf(node, motion, frame, shifts)
+        trsf = _motion_trsf(node, motion, frame, None if fresh() else shifts)
         key, *below = _leaf_keys(node, unit, decl)
         moves[key] = trsf
         rolled = _rolled(node, motion, frame)
@@ -3997,13 +3999,13 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     # of its pose, and so are the moves, the points read off it and the body drawn from it), so the box's pairs of one
     # cable share them: pose -> [its moves, its solve, {counts: its points}, its body or None], the last `BOX_SOLVES`
     # asked for. Each pair still keeps and counts its own `solves` as before: only the work is shared.
-    poses = shared.setdefault("box_poses", {}).setdefault(name, {})
+    poses = {} if fresh() else shared.setdefault("box_poses", {}).setdefault(name, {})
     # and a piece's readings against the other, by what they read (its centre line's or its pipe's, and the other's
     # unit and both placements), whichever pose or pair asks: the same inputs, the same reading
     gaps, pipes = shared.setdefault("box_gaps", {}), shared.setdefault("box_pipes", {})
 
     def moves_at(p):
-        hit = poses.get(p)
+        hit = None if fresh() else poses.get(p)
         return hit[0] if hit is not None else _step_moves(node, line, pose(p)[1])
 
     def forget() -> None:  # a pose's units are read once: keep a long proof's memory bounded
@@ -4043,7 +4045,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         if p not in solves:
             solve([p])
         f = solves[p][0]
-        hit = poses.get(p)
+        hit = None if fresh() else poses.get(p)
         if hit is None or hit[1] is not f:
             return _cable_points(f, counts)
         if counts not in hit[2]:
@@ -4053,7 +4055,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     def drawn_at(c) -> None:
         """The body drawn at `c` (`_Bands.placed`'s, which this box's bands keep only until `forget`) from the shared
         pose, when a pair of this cable drew it from the same solve; else drawn as before, and kept."""
-        hit = poses.get(c)
+        hit = None if fresh() else poses.get(c)
         k = (name, ("p", c))
         if hit is None or hit[1] is not solves[c][0] or k in bands._memo:
             return
@@ -4078,7 +4080,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
         piece = drawn(solves[p][0], free_only=True)[i][1]
         key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
-        hit = gaps.get(key)
+        hit = None if fresh() else gaps.get(key)
         if hit is not None and hit[0] is uo:
             return hit[1]
         other = uo.shape if to is None else uo.shape.Moved(TopLoc_Location(to))
@@ -4130,7 +4132,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         jumps = len(chords) > 1
         reach = sum(v * w for v, w in zip(speed, h))
         spare = sum(o * w for o, w in zip(others, h))
-        hit = poses.get(c)
+        hit = None if fresh() else poses.get(c)
         if hit is not None:
             label, moves = hit[4], hit[0]
         else:
@@ -4187,7 +4189,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                                 exact[c][key] = (axis_gap(c, i, uo, to), None)
                             if exact[c][key][0] <= clear and exact[c][key][1] is None:  # near: its pipe read, exactly
                                 again = (id(uc.parts[i]), id(uo), _trsf_key(tc), _trsf_key(to))  # W3 speed pass
-                                hit = pipes.get(again)
+                                hit = None if fresh() else pipes.get(again)
                                 if hit is not None and hit[0] is uc.parts[i] and hit[1] is uo:
                                     exact[c][key] = hit[2]
                                 else:

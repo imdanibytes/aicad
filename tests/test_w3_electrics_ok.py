@@ -108,14 +108,14 @@ class SmallDriver(Part):
                   power=Power.out(None, 1.25 * A, set_by="motor", source=FIXTURE))
 
 
-def supplied(psu="LRS-50-24", n=4, amps=3.0, spec=None, block=None):
+def supplied(psu="LRS-50-24", n=4, amps=3.0, spec=None, block=None, basis=None):
     """`n` loads of `amps` each on their own cable from a catalogue supply's `dc_out` (`psu`, or its `spec`); `block`
-    the loads' socket (the fixture's own by default)."""
+    the loads' socket (the fixture's own by default), `basis` their draws' (None: declared)."""
     class Supplied(Assembly):
         def build(self):
             self.psu = PowerSupply(psu) if spec is None else PowerSupply(spec=spec)
             for i in range(n):
-                load = Load(amps=amps * A, block=block).at(400 * mm, (i * 60) * mm, 0 * mm)
+                load = Load(amps=amps * A, block=block, basis=basis).at(400 * mm, (i * 60) * mm, 0 * mm)
                 setattr(self, f"load{i}", load)
                 setattr(self, f"c{i}", Cable("CF9_4X05", ends=(self.psu.dc_out, load.dc_in)))
 
@@ -144,13 +144,15 @@ def test_the_margin_is_an_argument():
     status, message, _, _ = _rule(a, "electrics_ok(supply, psu.dc_out)")
     assert status == FAIL and "82%" in message and "LRS-600-24" in message, message
     status, message, _, inputs = _rule(a, "electrics_ok(supply, psu.dc_out)", margin=0.1)
-    assert status == PASS and "82%" in message and "Jameco's lower bound" in inputs["margin"].value, message
+    assert status == PASS and "82%" in message and "Jameco's lower bound" in inputs["margin"].source, message
+    assert inputs["margin"].value == 0.1, inputs["margin"]  # W3 fix batch 16 (M4): the number the verdict used
 
 
 def test_margin_0_3_reads_mean_wells_70_percent():
     status, message, _, inputs = _rule(supplied("LRS-600-24"), "electrics_ok(supply, psu.dc_out)", margin=0.3)
     assert status == PASS, message
-    assert "Mean Well's 70%" in inputs["margin"].value and "FAQ" in inputs["margin"].source, inputs["margin"]
+    assert "Mean Well's 70%" in inputs["margin"].source and "FAQ" in inputs["margin"].source, inputs["margin"]
+    assert inputs["margin"].value == 0.3, inputs["margin"]
 
 
 def test_a_hot_bay_derates_the_supply_by_its_curve():
@@ -206,8 +208,9 @@ def test_a_source_with_no_supply_row_claims_no_ambient_and_is_counted_by_rated()
 def test_a_given_margin_is_declared_not_jamecos():
     """Minor 4: Jameco's Source stands behind 0.2 and 0.1, not behind any margin you give."""
     _, _, _, inputs = _rule(supplied("LRS-600-24", n=1, amps=1.0), "electrics_ok(supply, psu.dc_out)", margin=0.25)
-    assert inputs["margin"].provenance == "declared" and inputs["margin"].source == "electrics_ok(margin=)"
-    assert "Jameco" not in inputs["margin"].source and "25%" in inputs["margin"].value
+    assert inputs["margin"].provenance == "declared" and inputs["margin"].source.endswith(": electrics_ok(margin=)")
+    assert "Jameco" not in inputs["margin"].source and "25%" in inputs["margin"].source
+    assert inputs["margin"].value == 0.25, inputs["margin"]  # W3 fix batch 16 (M4): a number, never parsed back
 
 
 # --- volts -----------------------------------------------------------------------------------------------------------
@@ -470,14 +473,20 @@ def test_unrated_links_are_listed_and_fail_only_rated_all():
 
 
 def test_every_link_rated_passes_rated_all():
-    """Every link its maker's: Mean Well's port, CF9's table, Phoenix's PT 2,5 at the loads. The fixture's own block,
-    rated by the fixture's text, is a gap like a conductor rated from a public table (fix batch 12, the Task 10
-    review's Minor 1)."""
+    """Every link its maker's: Mean Well's port, CF9's table, Phoenix's PT 2,5 at the loads, and every draw its
+    maker's (W3 fix batch 16: basis="maker"). The fixture's own block, rated by the fixture's text, is a gap like a
+    conductor rated from a public table (fix batch 12, the Task 10 review's Minor 1); a draw with no basis is one
+    too (fix batch 16, the final review's I3)."""
     from aicad.parts.elec_data import SOCKETS
 
-    status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"]),
+    status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"], basis="maker"),
                                   "electrics_ok(rated, supplied)", rated="all")
     assert status == PASS and "every link" in message, message
+    status, message, _, inputs = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"]),
+                                       "electrics_ok(rated, supplied)", rated="all")
+    assert status == FAIL and message.startswith("rated=\"all\": 2 loads' draws not their makers': "), message
+    assert "load0.dc_in: 2A from its draw, declared, not its maker's" in message, message
+    assert 'basis="maker"' in inputs["draw 1"].value, inputs
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0), "electrics_ok(rated, supplied)",
                                   rated="all")
     assert status == FAIL and "socket FIX_BLOCK_508 at load0.dc_in: rated 16A, not by its maker" in message, message

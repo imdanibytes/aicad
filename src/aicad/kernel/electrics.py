@@ -5,6 +5,7 @@ inputs)`: the code a failure's or a passing rule's warning (`limit-no`, `driver-
 with its source; every message names its fix."""
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
+from aicad.core.units import Quantity
 from aicad.errors import AicadError
 from aicad.kernel.units import rel
 from aicad.parts.electrics import (
@@ -130,9 +131,11 @@ def _supply(node, decl):
               Input("rating", pw.amps, "datasheet" if spec is not None else "declared", pw.source or ""),
               Input("derating", basis if frac is None else f"{frac:.3g} ({basis})",
                     "datasheet" if spec is not None and spec.curve is not None else "typical", d_src),
-              Input("margin", m_text, "typical" if m_src is not None else "declared",
-                    _src(m_src) or "electrics_ok(margin=)"),
-              Input("ambient", f"{decl.ambient:g}°C", "declared", "electrics_ok(ambient=)")]
+              # W3 fix batch 16 (the final review's M4): the margin and the ambient as the numbers the verdict used,
+              # so a reader (the power table) never parses them back from text; the margin's words in its source
+              Input("margin", float(margin), "typical" if m_src is not None else "declared",
+                    f"{m_text}: {_src(m_src) or 'electrics_ok(margin=)'}"),
+              Input("ambient", float(decl.ambient), "declared", "electrics_ok(ambient=), in °C")]
     if frac is None:
         return FAIL, (f"{name} is not rated at {decl.ambient:g}°C: {basis} ({d_src}): a cooler bay (ambient=), or a "
                       f"supply rated there"), None, inputs
@@ -144,6 +147,14 @@ def _supply(node, decl):
     loads = "; ".join(ld.rule for ld in known) or "no load"
     left = "" if not unknown else (f"; not counted ({len(unknown)}, no figure): "
                                    + "; ".join(ld.rule for ld in unknown))
+    # W3 fix batch 16: a load's short-term draw (a servo's stall) is reported beside the verdict, never counted in it
+    peaks = [ld for ld in known if ld.peak is not None]
+    if peaks:
+        said = "; ".join(f"{names(ld.port)} {ld.peak.value:.3g}A over its {ld.amps.value:.3g}A"
+                         + (f", over the {avail:.3g}A available" if ld.peak.value > avail + EPS else "")
+                         for ld in peaks)
+        left += f"; peaks not counted (Power.into(peak=): a stall or a start, short-term): {said}"
+        inputs.append(Input("peaks", said, "derived", "the loads' Power.into(peak=)"))
     if used > allowed + EPS:
         volts = pw.volts.value if pw.volts is not None and not isinstance(pw.volts, tuple) else None
         fix = _bigger_supply(volts, used, decl.ambient, margin)
@@ -297,12 +308,15 @@ def _driver(node, decl, names, walk):
     draw = walk.draw(port)
     if refused is not None or draw is None:
         return FAIL, f"{name}: its circuit can't be walked: {refused}", None, ()
-    top, used = pw.amps.value, draw.amps.value
+    top = pw.amps.value
+    # W3 fix batch 16: the walk holds a load over the top at the top (every check reads that one figure); what the
+    # motor asks is its own, `Load.asked`
+    used = sum((ld.asked or ld.amps).value for ld in draw.loads if ld.amps is not None)
     loads = "; ".join(ld.rule for ld in draw.loads if ld.amps is not None) or "no load"
     unknown = [ld.rule for ld in draw.loads if ld.amps is None]
     left = "" if not unknown else "; not counted: " + "; ".join(unknown)
     inputs = [Input("range", pw.amps, "datasheet", pw.source or ""),
-              Input("motor", draw.amps, "derived", "the circuit walk: " + loads)]
+              Input("motor", Quantity(used, "current"), "derived", "the circuit walk: " + loads)]
     if used > top + EPS:
         from aicad.parts.elec_data import DRIVERS
 
@@ -312,9 +326,9 @@ def _driver(node, decl, names, walk):
         owner = name.rpartition(".")[0]  # W3 fix batch 15: the allow scoped to the driver that sets it
         on = f"on=self.{owner}, " if owner else ""
         return PASS, (f"{name} sets at most {top:g}A ({pw.source or 'its power='}), and its motor asks {used:g}A "
-                      f"({loads}): the driver runs it at {top:g}A, under its rating, at less torque (read drives at "
-                      f"that current); {other}, or allow('driver-current', {on}reason=...){left}"), "driver-current", \
-            inputs
+                      f"({loads}): the driver runs it at {top:g}A, under its rating, at less torque (every check "
+                      f"reads it at {top:g}A: drives' torque, the cables' current, the supply's draw); {other}, or "
+                      f"allow('driver-current', {on}reason=...){left}"), "driver-current", inputs
     return PASS, f"{name} sets {used:g}A of its {top:g}A: {loads}{left}", None, inputs
 
 
@@ -465,11 +479,12 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
 
 
 def unrated(node, machine, ambient: float = 40) -> tuple:
-    """`(links, supplies, loads, cables)`: below `machine`, each link on a power circuit nobody rated, each source
-    whose derating at the ambient was not read (a `SupplySpec` with no curve, or a source with no supply row at all:
-    a `SpeedController`'s output, a supply part of your own), and each load on a power circuit whose draw is not
+    """`(links, supplies, loads, cables, draws)`: below `machine`, each link on a power circuit nobody rated, each
+    source whose derating at the ambient was not read (a `SupplySpec` with no curve, or a source with no supply row at
+    all: a `SpeedController`'s output, a supply part of your own), and each load on a power circuit whose draw is not
     published (nobody counted it, so no supply verdict holds it), each as `(what, its fix)`; then how many
-    power-circuit cables were read. `node` is the checking node the names are below. `rated` reads it; the fab pack's
+    power-circuit cables were read; then (W3 fix batch 16) each load counted at a draw not read from its maker (its
+    `Load.basis` typical, assumed or declared: a share of its feeds, a recalled figure, your own bare amps=). `node` is the checking node the names are below. `rated` reads it; the fab pack's
     `GAPS.md` does too (Decision 31)."""
     from aicad.kernel.cable_checks import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
@@ -500,7 +515,7 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
             gap = _link_gap(lk, cable, amps, ambient, grouped)
             if gap is not None:
                 items.append((f"{rel(node, cable)}: {gap[0]}", gap[1]))
-    supplies, loads = [], []
+    supplies, loads, draws = [], [], []
     for port in powered_ports(machine):
         pw = power_of(port)
         if pw.role == "out" and pw.set_by != "motor":  # every source, not only a catalogue row (fix batch 8, I2)
@@ -521,7 +536,26 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
                     loads.append((f"{names(port)}: its draw is not published, so no supply counts it",
                                   "Power.into(..., amps=) or watts= from the maker (the fed rule names what the "
                                   "walk found)"))
-    return items, supplies, loads, n_power
+                elif load is not None and load.basis not in MAKER_BASES:
+                    # W3 fix batch 16 (the final review's I3): a draw is its maker's or it is listed, as a link's rating
+                    # is: a typical or an assumed figure, or your own with no basis, counts in the verdict unread
+                    through = bool(pw.feeds) and pw.amps is None and pw.watts is None
+                    what = "its share of its feeds" if through and pw.share is not None else \
+                        "its efficiency" if through else "its draw"
+                    fix = ("its share read from the maker, Power.into(..., share=, basis=\"maker\", source=...), or "
+                           "its draw (amps=)" if through else
+                           "its draw read from the maker, Power.into(..., amps=, basis=\"maker\", source=...)")
+                    if load.asked is not None:  # held to its source's top: the figure is the source's
+                        what = f"the most {names(circuit.source)} sets"
+                        fix = ("that current read from the maker (its Power.out(..., set_by=\"motor\", "
+                               "basis=\"maker\", source=...))")
+                    said = (f"{names(port)}: {load.amps.value:.3g}A from {what}, {load.basis}, not its maker's "
+                            f"({load.source.title})")
+                    draws.append((said, fix))
+    return items, supplies, loads, n_power, draws
+
+
+MAKER_BASES = ("maker", "standard")  # W3 fix batch 16: a draw read from its maker's sheet, or from a standard
 
 
 def unread_fits(node, machine, ambient: float = 40) -> list:
@@ -568,7 +602,7 @@ def _count(items, one: str, many: str) -> str:
 
 
 def _rated(node, decl):
-    items, supplies, loads, n_power = unrated(node, decl.machine, decl.ambient)
+    items, supplies, loads, n_power, draws = unrated(node, decl.machine, decl.ambient)
     # the fix belongs in the value a reader reads, not in the source the figure came from (Task 7 review, Minor 8)
     inputs = [Input(f"link {i + 1}", f"{why}: {fix}", "derived", "the cable's links (aicad.parts.links)")
               for i, (why, fix) in enumerate(items)]
@@ -576,19 +610,45 @@ def _rated(node, decl):
                for i, (why, fix) in enumerate(supplies)]
     inputs += [Input(f"load {i + 1}", f"{why}: {fix}", "derived", "the circuit walk") for i, (why, fix)
                in enumerate(loads)]
-    every = items + supplies + loads
+    inputs += [Input(f"draw {i + 1}", f"{why}: {fix}", "derived", "the circuit walk: the load's Power(basis=)")
+               for i, (why, fix) in enumerate(draws)]
+    # W3 fix batch 16 (the final review's M5): the ambient the links were rated at, a number for GAPS.md to read
+    inputs.append(Input("ambient", float(decl.ambient), "declared", "electrics_ok(ambient=), in °C"))
+    every = items + supplies + loads + draws
     if not every:
         return PASS, (f"every link on its {n_power} power circuit cable{'' if n_power == 1 else 's'} is rated, every "
-                      f"source's derating read and every load's draw counted"), None, inputs
+                      f"source's derating read and every load's draw read from its maker"), None, inputs
     listed = "; ".join(f"{why}: {fix}" for why, fix in every)
     counts = ", ".join(x for x in (_count(items, "link not rated", "links not rated") if items else "",
                                    _count(supplies, "source's derating not read", "sources' deratings not read")
                                    if supplies else "",
                                    _count(loads, "load's draw not published", "loads' draws not published")
-                                   if loads else "") if x)
+                                   if loads else "",
+                                   _count(draws, "load's draw not its maker's", "loads' draws not their makers'")
+                                   if draws else "") if x)
     if decl.rated == "all":
         return FAIL, f"rated=\"all\": {counts}: {listed}", None, inputs
     return PASS, f"{counts} (listed; rated=\"all\" fails while any remains): {listed}", None, inputs
+
+
+def ambient_clash(node, decl, declared) -> str | None:
+    """W3 fix batch 16 (the final review's I5): one bay, one air. The words that fail `rated` when a `cables_ok` in the
+    same checks() rates a cable below this machine at another `ambient` (its `current` rule reads the conductors at
+    its own, the `supply` rule derates the sources at this one), else None. Never one value quietly over the other."""
+    from aicad.parts.cable_checks import cables_below
+
+    mine = {id(c) for c in cables_below(decl.machine)}
+    other = {}
+    for d in declared:
+        if type(d).__name__ == "CableRule" and d.rule == "current" and id(d.cable) in mine \
+                and abs(float(d.ambient) - decl.ambient) > EPS:
+            other.setdefault(float(d.ambient), d)
+    if not other:
+        return None
+    theirs = ", ".join(f"{a:g}°C (cables_ok on {'self' if d.machine is node.part else rel(node, d.machine)})" for a, d in sorted(other.items()))
+    return (f"one bay, two ambients: electrics_ok reads the bay's air at {decl.ambient:g}°C (the supplies' derating) "
+            f"and cables_ok rates its conductors at {theirs}: give both the one figure (ambient = 40 on the machine, "
+            f"cables_ok(self, ambient=self.ambient) and electrics_ok(self, ambient=self.ambient))")
 
 
 RULE_MEASURES = {"supply": _supply, "volts": _volts, "fed": _fed, "wired": _wired, "rated": _rated}
@@ -604,5 +664,9 @@ def measure_electrics(node, decl, declared=None):
     from aicad.kernel.measure import _result
 
     status, message, code, inputs = measure_rule(node, decl)
+    if decl.rule == "rated":
+        clash = ambient_clash(node, decl, declared or ())
+        if clash is not None:
+            status, message, code = FAIL, clash + (f"; {message}" if message else ""), None
     return _result(node, decl, status, message, code=code if status == FAIL else None,
                    warns=None if status == FAIL else code, inputs=inputs)

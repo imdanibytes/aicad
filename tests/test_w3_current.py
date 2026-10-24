@@ -431,7 +431,8 @@ class Driver(Part):
         self.motor_frame = Datum.frame(at=(30 * mm, 0 * mm, 10 * mm), normal="+x")
         self.port("dc_in", self.dc_frame, hardware=BLOCK,
                   power=Power.into(24 * V, feeds=("motor",), share=0.67, source="a fixture"))
-        self.port("motor", self.motor_frame, hardware=BLOCK, power=Power.out(None, 6 * A, set_by="motor",
+        # W3 fix batch 16: a 12A top, so the 12A motor runs at its own (the walk holds a load over the top at it)
+        self.port("motor", self.motor_frame, hardware=BLOCK, power=Power.out(None, 12 * A, set_by="motor",
                                                                              source="a fixture"))
 
 

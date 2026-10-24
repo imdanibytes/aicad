@@ -14,12 +14,9 @@ checked build and the circuit walk, never typed in:
 A model that does not call `electrics_ok` has no electrics lines: nothing declares what it should hold.
 
 Kernel."""
-import re
-
 from aicad.fab.gaps import Gap
 from aicad.parts.electrics import power_of, powered_ports, subject_name
 
-AMBIENT = 40.0
 MAINS_FIX = ("wire and protect the mains side to your local code (inlet, fuse, switch, earth bonding): aicad checks "
              "none of it")
 
@@ -34,17 +31,11 @@ def _node(result, path: str):
     return next((n for n in _walk(result.built) if n.part.path == path), None)
 
 
-def ambient_of(result, path: str) -> float:
-    """The `ambient` `electrics_ok` ran at on the machine at `path`, read from its supply records (40 where it has
-    none)."""
-    for c in result.checks:
-        if c.path == path and c.name.startswith("electrics_ok(supply"):
-            for i in c.inputs:
-                if i.name == "ambient":
-                    found = re.match(r"-?[\d.]+", str(i.value))
-                    if found:
-                        return float(found.group())
-    return AMBIENT
+def ambient_of(rated) -> float | None:
+    """The `ambient` `electrics_ok` ran at, read from its `rated` record's own input (W3 fix batch 16, the final
+    review's M5: never an assumed figure); None for a record with no inputs (a check that errored, its line already
+    failing the build)."""
+    return next((float(i.value) for i in rated.inputs if i.name == "ambient"), None)
 
 
 def machines(result) -> list:
@@ -53,8 +44,9 @@ def machines(result) -> list:
     for c in sorted(result.checks, key=lambda c: c.path.count(".")):
         if c.name.startswith("electrics_ok(rated"):
             node = _node(result, c.path)
-            if node is not None and all(n is not node for n, _ in out):
-                out.append((node, ambient_of(result, c.path)))
+            ambient = ambient_of(c)
+            if node is not None and ambient is not None and all(n is not node for n, _ in out):
+                out.append((node, ambient))
     return out
 
 
@@ -70,8 +62,8 @@ def electrics_gaps(result) -> list:
     gaps, seen = [], set()
     for node, ambient in machines(result):
         machine = node.part
-        links, supplies, loads, _ = unrated(node, machine, ambient)
-        for what, fix in [*links, *supplies, *loads, *unread_fits(node, machine, ambient)]:
+        links, supplies, loads, _, draws = unrated(node, machine, ambient)
+        for what, fix in [*links, *supplies, *loads, *draws, *unread_fits(node, machine, ambient)]:
             if what not in seen:
                 seen.add(what)
                 gaps.append(_gap(what, fix))

@@ -565,7 +565,7 @@ class ServoSpec(_BoughtIn):
     spline_teeth: int = 21
     source: str = field(default="", compare=False)
     volts: tuple = ()  # W3 Task 12: its supply window (low, high) in volts, plain numbers; () not stated
-    stall_amps: float | None = None  # W3 Task 12: its stall current in A (assumed)
+    stall_amps: float | None = None  # W3 Task 12: its stall current in A (assumed); fix batch 16: its lead's peak=
     run_amps: float | None = None  # W3 Task 12: its running current in A (assumed), what its lead draws
     power_source: Source | None = field(default=None, compare=False)
 
@@ -578,7 +578,8 @@ SG90_POWER = Source("TowerPro SG90's supply and stall current", "4.8 to 6V; runn
                     note="assumed: TowerPro's product page (www.towerpro.com.tw/product/sg90-7/) and the 2014 datasheet "
                          "could not be fetched (the proxy refuses the host, 403), and the datasheet gives the 4.8V "
                          "operating point and no stall current; 4.8 to 6V, 100 to 250mA running and 650mA stalled are the resellers' common listing "
-                         "(Components101, Adafruit's, recalled and not read this session)")
+                         "(Components101, Adafruit's, recalled and not read this session); the row's run_amps is the "
+                         "top of the running range, 0.25A, and its stall_amps the 0.65A")
 SG90 = ServoSpec("SG90", *_s((22.7, 12.2, 27, 30.3, 32.3), TOWERPRO_SG90), _span(17, 15.9, 17, TOWERPRO_SG90),
                  *_s((2.5, 2.0, 27.1, 5.9), MCAD), sourced(4.8 * mm, POLOLU),
                  sourced(0.177 * N * m, TOWERPRO_SG90), sourced(0.1 * s, TOWERPRO_SG90),
@@ -951,20 +952,21 @@ def _ebb_ports() -> tuple:
     """The EiBotBoard's ports where its v2.3 board file puts them (EBB_BRD): each place the file's + 0.508 (its outline
     starts at -0.508), from the board's lower-left corner."""
     motor = ("an A4983 chopper driver's motor output: the trimpot sets the phase current from 46mA to 1.25A (the "
-             "schematic's note), so the motor runs at its top, less than its winding (EiBotBoard v2.3 schematic)")
+             "schematic's note), so a motor wound for more runs at most at 1.25A (EiBotBoard v2.3 schematic)")
     return (
         BoardPort("dc_in", (41.148 * mm, 4.318 * mm), "-y", None,
-                  Power.into((9 * V, 30 * V), feeds=("motor1", "motor2", "servo"), share=0.67,
-                             source="EiBotBoard v2.3 schematic: V+ 9V to 30V DC, centre positive; share 0.67, assumed: "
-                                    "Gecko's ceiling of a chopper driver's draw as a share of its motor's phase "
-                                    "current (the A4983s' draw is not published), taken over the motors' own winding "
-                                    "current, which runs 1.6 times the 1.25A the board sets, so the sum also covers "
-                                    "the servo's linear regulator, which passes its load's current whole"),
+                  Power.into((9 * V, 30 * V), feeds=("motor1", "motor2", "servo"),
+                             share={"motor1": 0.67, "motor2": 0.67, "servo": 1.0}, basis="assumed",
+                             source="EiBotBoard v2.3 schematic: V+ 9V to 30V DC, centre positive; each motor output's "
+                                    "share 0.67, assumed: Gecko's ceiling of a chopper driver's draw as a share of "
+                                    "its motor's phase current (the A4983s' draw is not published); the servo "
+                                    "output's 1.0: IC5 is a linear regulator (an LM317M), which passes its load's "
+                                    "current whole"),
                   EBB_JACK),
         BoardPort("motor1", (25.908 * mm, 51.308 * mm), "+z", "HARWIN_254",
-                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_MOTOR),
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor, basis="maker"), EBB_MOTOR),
         BoardPort("motor2", (42.418 * mm, 51.308 * mm), "+z", "HARWIN_254",
-                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_MOTOR),
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor, basis="maker"), EBB_MOTOR),
         BoardPort("servo", (9.398 * mm, 52.578 * mm), "+z", "HARWIN_254",
                   Power.out(5 * V, 0.5 * A, source="IC5, an LM317M (500mA), the board's 5V RC servo regulator "
                             "(EiBotBoard v2.3 board file and schematic); the schematic's note: 'only good for 1 or 2 "

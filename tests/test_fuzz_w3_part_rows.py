@@ -1,4 +1,4 @@
-"""W3 fix batch 5 fuzz (Task 4 review M9 and the batch's invariants):
+"""W3 fuzz: catalogue rows and their refusals (first written for fix batch 5, Task 4 review M9):
 
 - a maker's hole named for its screw is accepted exactly when it is no narrower than the screw, and `screw_fits`'s
   declaration passes exactly the screws no thicker than both the hole and its named screw;
@@ -12,7 +12,7 @@ from dataclasses import replace
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad import A, M2, M2_5, M3, M4, Power, V, hole, mm
+from aicad import M2, M2_5, M3, M4, A, Power, V, hole, mm
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.hole import HoleError

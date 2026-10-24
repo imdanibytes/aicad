@@ -42,10 +42,13 @@ The board's motor outputs run at the trimpot's 1.25A top (46mA to 1.25A, the sch
 `driver-current` on each, allowed on the board with its reason. drives reads the 1.25A the board's port sets (W3 fix
 batch 15): each motor's torque taken at 0.625 of its winding's (in proportion to the phase current under the rating,
 Jones' Stepping Motor Physics, assumed), and both pass: X x7.0, Y x6.5 (x11.2 and x10.5 at the 2A winding).
-cables_ok's walk still carries the winding's 2A, so the leads' cable-current allow stays. The servo is fed from the
-board's 5V regulator (an LM317M, 500mA) at its assumed running 0.25A; its stall, about 650mA, would exceed the
-regulator, and electrics_ok does not count it: the board's not_checked says so, a line in the fab pack's GAPS.md (the
-pen lift does not stall: the pen's follower leaves the horn at pen-down). electrics_ok(self) at 40°C and 20%: the supply gives 2.85A of 4.2A (68%); 260 checks in all.
+W3 fix batch 16: the circuit walk carries the same 1.25A, so the leads pass cables_ok's current at it (1.74A at 40°C,
+on an assumed AWG 24 that rated lists) and need no allow. The servo is fed from the board's 5V regulator (an LM317M,
+500mA) at its assumed running 0.25A; its stall, about 650mA, would exceed the regulator: electrics_ok reports it as
+the lead's peak beside the regulator's verdict and does not count it, and the board's not_checked says why here, a
+line in the fab pack's GAPS.md (the pen lift does not stall: the pen's follower leaves the horn at pen-down). The
+board's V+ takes 0.67 of each motor output and the whole of the servo regulator's (linear). electrics_ok(self) at
+40°C and 20%: the supply gives 1.93A of 4.2A (46%: 0.67 x 2 x 1.25A + 0.25A); 260 checks in all.
 
 Options. (1) Kinematics: a fixed gantry on X over a moving bed on Y (chosen) or a moving gantry (X riding on two Y
 rails). The moving bed keeps both motors and belts still, one belt in the bed's middle pulls it square on two rods
@@ -168,11 +171,12 @@ PSU_LIP, PSU_LIP_H = 2, 5  # mm: W3 fix batch 15, the bracket's end lips (thick,
 PSU_EARS = (PSU_L / 2 + 6, 30)  # the plate's four screws at (+-55.5, +-30) in the supply's frame
 SG90_LEAD = CableSpec("SG90_LEAD", od=4 * mm, cores=3, flex_rated=False, stock=250 * mm,
                       source="stated: the SG90's lead, about 250mm; no maker publishes it")
-# W3 fix batch 15 (review M2): what electrics_ok does not count on the board's servo rail, a GAPS.md line (not_checked)
+# W3 fix batch 15 (review M2): what electrics_ok does not count on the board's servo rail, a GAPS.md line (not_checked);
+# fix batch 16: the supply record reports the stall as the lead's peak, and this says why the plotter leaves it
 SERVO_STALL = ("its 5V servo regulator (IC5, an LM317M, 500mA) against the SG90's stall, about 0.65A (typical, "
-               "assumed), and its surge at each move's start: electrics_ok counts the servo's running 0.25A only; the "
-               "pen lift does not stall (the pen's follower leaves the horn at pen-down), but a servo held against a "
-               "block would draw over the regulator's 500mA")
+               "assumed), and its surge at each move's start: electrics_ok counts the servo's running 0.25A only, its "
+               "stall reported as the lead's peak; the pen lift does not stall (the pen's follower leaves the horn at "
+               "pen-down), but a servo held against a block would draw over the regulator's 500mA")
 
 
 def psu_point(u, v):
@@ -346,13 +350,8 @@ class Plotter(Assembly):
         self.allow("driver-current", on=self.board,
                    reason="the EiBotBoard's two outputs: its A4983 drivers top out at 1.25A a phase (its schematic: "
                           "46mA to 1.25A, 1.5A with cooling) and the 17HS19 is wound for 2A, so each runs at 1.25A, "
-                          "63% of its winding; drives reads each motor's torque at that current (scaled 0.625, "
-                          "assumed) and passes")
-        for lead in (self.x_lead, self.y_lead):  # the two leads only: another cable's current still warns
-            self.allow("cable-current", on=lead,
-                       reason="the 17HS19's stock leads at its 2A winding: their gauge is unpublished, and their 1.74A "
-                              "at 40°C rests on an assumed AWG 24 (VDE 0298-4 group 2); the circuit walk carries "
-                              "the winding's 2A, not the 1.25A the board's drivers set (they hold it lower)")
+                          "63% of its winding; every check reads it there (the leads, the supply), and drives each "
+                          "motor's torque at that current (scaled 0.625, assumed), which passes")
 
     def checks(self):
         x, y = self.x, self.y

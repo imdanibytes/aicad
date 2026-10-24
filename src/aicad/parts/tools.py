@@ -6,7 +6,7 @@ import math
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
-from aicad.core.power import Power
+from aicad.core.power import Power, basis_of
 from aicad.core.units import Length, Quantity, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain, check_size
@@ -120,7 +120,8 @@ class Spindle(Part):
         self.port("top", self.top_frame)
         # W3: its winding's volts and rated power where its spec gives the volts (a spec without draws nothing)
         power = None if s.volts is None else Power.into(
-            _plain(s.volts), watts=_plain(s.power_in), source=f"{s.name}: {s.volts.value:g}V, {s.power_in.value:g}W")
+            _plain(s.volts), watts=_plain(s.power_in), basis=basis_of(getattr(s.power_in, "source", None)),
+            source=f"{s.name}: {s.volts.value:g}V, {s.power_in.value:g}W")
         self.port("lead", self.lead_frame, power=power)
 
 

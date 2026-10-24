@@ -14,6 +14,10 @@ current is found once, by walking its circuit from its source.
   circuit's volts `U`: `amps` when given; else `watts / U`; else, for a pass-through, `share ×` its feeds' currents
   or their watts `/ (efficiency × U)`, its feeds (its own `out` ports) walked first (a pass-through feeding itself is
   refused); a signal input `SIGNAL_AMPS` (Decision 13); a mains input "not checked: mains".
+- **A set current** (W3 fix batch 16): on a circuit from a `Power.out(..., set_by="motor")` port, a load whose own
+  figure is over the port's `amps` (a motor wound for 2A on a driver that sets at most 1.25A) draws `amps`: the
+  driver holds it there, so every check reads the one figure (`Load.asked` keeps the load's own, for `wired`'s
+  `driver-current` and `drives`).
 - **Each cable's current** is the sum of the loads beyond it from the source (its subtree): a daisy chain carries more
   nearer the source, a star each branch its own. A given `Cable(current=)` wins (Decision 12), the circuit's own
   figure stated beside it.
@@ -39,12 +43,18 @@ SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"
 @dataclass(frozen=True)
 class Load:
     """A port a circuit feeds: `amps` what it draws (None: not found, `rule` says why and what to give), `rule` how
-    that figure was found, `source` where it comes from."""
+    that figure was found, `source` where it comes from. W3 fix batch 16: `basis` where the figure comes from (one of
+    `aicad.core.power.BASES`, or "declared": a figure of your own; `rated` lists each not its maker's), `asked` the
+    load's own figure where its source holds it lower (a motor's winding on a driver set under it), `peak` its
+    short-term draw over `amps` (a servo's stall), reported and never counted."""
 
     port: object
     amps: Quantity | None
     rule: str
     source: Source
+    basis: str = "declared"
+    asked: Quantity | None = None
+    peak: Quantity | None = None
 
 
 @dataclass(frozen=True)
@@ -100,9 +110,13 @@ def _power(ports) -> object:
 
 
 def _fix_source(power, port) -> Source:
-    """A load's figure's `Source`: the port's `Power(source=)` text, else the port itself."""
+    """A load's figure's `Source`: the port's `Power(source=)` text, else the port itself, its kind from the Power's
+    `basis` (W3 fix batch 16: a maker's or a standard's figure is labelled so, anything else typical, its basis in the
+    note), never "typical" for every figure."""
     text = getattr(power, "source", None) or f"{_label(port)}'s Power"
-    return Source(text, "the port's power=", "typical", note="given with the port's Power(...)")
+    basis = power.draw_basis
+    kind = basis if basis in ("maker", "standard") else "typical"
+    return Source(text, "the port's power=", kind, note=f"given with the port's Power(...), basis {basis}")
 
 
 def cables_below(part) -> tuple:
@@ -252,7 +266,8 @@ class Circuits:
         for k in order:
             pw = _power(self._nodes[k][1])
             if pw is not None and pw.role in ("into", "signal_in"):
-                loads[k] = self._load(self._nodes[k][0], pw, volts, cables)
+                loads[k] = self._load(self._nodes[k][0], pw, volts, cables, power if kind == "power" else None,
+                                      src_port)
         sums: dict = {}
 
         def beyond(k) -> list:
@@ -276,24 +291,33 @@ class Circuits:
                 self._of[id(c)] = circuit
         return circuit
 
-    def _load(self, port, pw, volts, cables) -> Load:
-        """What the load `port` draws (Decision 3)."""
+    def _load(self, port, pw, volts, cables, source=None, source_port=None) -> Load:
+        """What the load `port` draws (Decision 3); `source` the circuit's `Power.out` (None on a signal circuit):
+        one that sets the current (`set_by="motor"`) holds a load over its `amps` there (W3 fix batch 16)."""
         src = _fix_source(pw, port)
-        name = _label(port)
+        name, basis = _label(port), pw.draw_basis
         if pw.role == "signal_in":
-            return Load(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", GRBL_PULL_UP)
+            return Load(port, SIGNAL_AMPS, f"{name}: {SIGNAL_RULE}", GRBL_PULL_UP, "typical")
         if pw.ac:
-            return Load(port, None, f"{name}: not checked: mains", src)
+            return Load(port, None, f"{name}: not checked: mains", src, basis)
         if pw.amps is not None:
-            return Load(port, pw.amps, f"{name} draws {pw.amps} (its power=)", src)
+            top = None if source is None or source.set_by != "motor" else source.amps
+            if top is not None and pw.amps.value > top.value + 1e-9:
+                said = source.source or "its power="
+                held = Source(said, f"{_label(source_port)}'s Power.out(set_by=\"motor\")",
+                              source.draw_basis if source.draw_basis in ("maker", "standard") else "typical",
+                              note=f"the most it sets, basis {source.draw_basis}")
+                return Load(port, top, f"{name} draws {top}, the most {_label(source_port)} sets (its own {pw.amps}: "
+                                       f"held lower)", held, source.draw_basis, asked=pw.amps, peak=pw.peak)
+            return Load(port, pw.amps, f"{name} draws {pw.amps} (its power=)", src, basis, peak=pw.peak)
         if pw.watts is not None:
             if volts is None:
                 return Load(port, None, f"{name} gives watts= ({pw.watts}) and its source sets no volts: give "
-                                        f"Power.into(..., amps=)", src)
-            return Load(port, pw.watts / volts, f"{name} draws {pw.watts} / {volts} = {pw.watts / volts}", src)
+                                        f"Power.into(..., amps=)", src, basis)
+            return Load(port, pw.watts / volts, f"{name} draws {pw.watts} / {volts} = {pw.watts / volts}", src, basis)
         if pw.feeds and (pw.share is not None or pw.efficiency is not None):
             return self._through(port, pw, volts, src, cables)
-        return Load(port, None, f"{name}'s draw is not found: give Power.into(..., amps=) or watts=", src)
+        return Load(port, None, f"{name}'s draw is not found: give Power.into(..., amps=) or watts=", src, basis)
 
     def _through(self, port, pw, volts, src, cables) -> Load:
         """A pass-through's draw: `share ×` its feeds' currents, or their watts over `efficiency × U`."""
@@ -327,24 +351,31 @@ class Circuits:
                 missing.append(f"{_label(out)} feeds a load with no figure ({'; '.join(unknown)})")
             else:
                 draws.append((out, solved))
+        basis = pw.draw_basis
         if missing:
             return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}, not known: {'; '.join(missing)}",
-                        src)
+                        src, basis)
         if not draws:
-            return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}: {'; '.join(missing)}", src)
+            return Load(port, None, f"{name} draws through {', '.join(pw.feeds)}: {'; '.join(missing)}", src, basis)
         if pw.share is not None:
-            amps = sum((self.draw_of(c).amps.value for _, c in draws), 0.0)
-            feeds = ", ".join(f"{_label(o)} {self.draw_of(c).amps}" for o, c in draws)
-            got = amps * pw.share * A
-            return Load(port, got, f"{name} draws {pw.share:g} x {feeds} = {got}", src)
+            if isinstance(pw.share, float):  # one share for every feed
+                amps = sum((self.draw_of(c).amps.value for _, c in draws), 0.0)
+                feeds = ", ".join(f"{_label(o)} {self.draw_of(c).amps}" for o, c in draws)
+                got = amps * pw.share * A
+                return Load(port, got, f"{name} draws {pw.share:g} x {feeds} = {got}", src, basis)
+            # W3 fix batch 16: each feed at its own share (a chopper's 0.67, a linear regulator's 1.0)
+            terms = [(pw.share_for(o.name), self.draw_of(c).amps, o) for o, c in draws]
+            got = sum(k * a.value for k, a, _ in terms) * A
+            said = " + ".join(f"{k:g} x {_label(o)} {a}" for k, a, o in terms)
+            return Load(port, got, f"{name} draws {said} = {got}", src, basis)
         watts = [self.draw_of(c).watts for _, c in draws]
         if volts is None or any(w is None for w in watts):
             return Load(port, None, f"{name}: its feeds' watts or its own volts are not known: give "
-                                    f"Power.into(..., amps=) or share=", src)
+                                    f"Power.into(..., amps=) or share=", src, basis)
         total = sum(w.value for w in watts)
         got = Quantity(total, watts[0].dim) / (pw.efficiency * volts)
         return Load(port, got, f"{name} draws {Quantity(total, watts[0].dim)} / ({pw.efficiency:g} x {volts}) = "
-                               f"{got}", src)
+                               f"{got}", src, basis)
 
     def _tree_for(self, key):
         """The tree from source node `key`, or None when its circuit is refused (two sources, a loop)."""

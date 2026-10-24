@@ -111,10 +111,14 @@ def electrics_text() -> str:
         f"share={share:g}))",
         "    self.port(\"x_limit\", frame, hardware=JST_XH_HEADER, power=Power.signal(\"in\", volts=3.3*V))",
         *_p("Power.out(volts, amps): a source, a supply's output or a driver's motor terminals (volts=None, "
-            "set_by=\"motor\": the motor's own current, within amps, the range's top; peak= the maker's short-term "
-            "figure). Power.into(volts, ...): a load or a pass-through; volts one value, a (low, high) window, or None "
+            "set_by=\"motor\": the motor's own current, within amps, the range's top: a motor wound for more runs at "
+            "amps, and every check reads it there; peak= the maker's short-term figure). Power.into(volts, ...): a load or a pass-through; volts one value, a (low, high) window, or None "
             "(its source sets them); what it draws is amps=, else watts= over the circuit's volts, else, for a "
-            "pass-through, share= of its feeds' currents or their watts over efficiency= x volts; ac=True a mains input, "
+            "pass-through, share= of its feeds' currents (one figure, or one per feed: share={\"motor\": 0.67, \"servo\": "
+            "1.0}) or their watts over efficiency= x volts, never both; peak= a load's short-term draw over amps (a "
+            "servo's stall), reported by supply and not counted; basis= where the draw comes from, \"maker\", "
+            "\"standard\", \"typical\" or \"assumed\" (left out: your own, declared; rated lists each not the "
+            "maker's); ac=True a mains input, "
             "which has no cable and is \"not checked: mains\". Power.signal(\"in\" or \"out\", form=): a switch's contacts "
             "or a board's input; form one of contact, npn, pnp, two_wire, logic, pwm, analog; volts= an input's "
             "pull-up level, rating=(5*A, 30*V) or ratings=((2*A, 12*V), (1*A, 24*V)) a switch's contacts, supply= a "
@@ -123,8 +127,9 @@ def electrics_text() -> str:
         *_p("source=\"text\" says where the figures come from. The catalogue's PowerSupply, StepperDriver, "
             "SpeedController, LimitSwitch and Board declare theirs from their rows; a Nema's lead draws its winding "
             "current, a Spindle's its power_in at its volts. A refusal is bad-power at your line, naming the field and "
-            "an example: 48 for 48*V, a window the wrong way round, amps= with watts=, a share or efficiency outside "
-            "(0, 1], a form or a direction that is not listed, a rating that is not (current, voltage), a power= that "
+            "an example: 48 for 48*V, a window the wrong way round, amps= with watts=, share= with efficiency=, a share "
+            "by feed that does not name each feed once, a share or efficiency outside (0, 1], a peak= under amps=, a "
+            "basis not listed, a form or a direction that is not listed, a rating that is not (current, voltage), a power= that "
             "is not a Power. power= on a part or a motion port (an export) is bad-port: give it on the child's own port.",
             "  "),
         "",
@@ -138,8 +143,10 @@ def electrics_text() -> str:
             "one signal circuit (two NC switches in series: the input is shared=True).", "  "),
         *_p("What a load draws, at the circuit's volts: amps=; else watts= over volts; else a pass-through's "
             f"share of its feeds' currents ({share:g}: a chopper driver draws at most 67% of its motor's phase current, "
-            "Gecko's ceiling; Leadshine says 50 to 70% for an unregulated supply) or its feeds' watts over efficiency x "
-            f"volts; a signal input {SIGNAL_AMPS.value * 1000:g}mA ({GRBL_PULL_UP.title}: 5V over the least pull-up, "
+            "Gecko's ceiling; Leadshine says 50 to 70% for an unregulated supply; a linear regulator's 1.0) or its feeds' "
+            "watts over efficiency x volts; a motor on a driver that sets less than its winding draws the driver's "
+            "top, through any junctions (its cables, the supply and drives read that one figure); "
+            f"a signal input {SIGNAL_AMPS.value * 1000:g}mA ({GRBL_PULL_UP.title}: 5V over the least pull-up, "
             "1kΩ). A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and rated "
             "lists it: give Power.into(..., amps=). A cable's current is the sum of the loads beyond it from the source, so a daisy "
             "chain carries more near the supply and a star each branch its own. A given Cable(current=10.4*A) wins, the "
@@ -147,7 +154,9 @@ def electrics_text() -> str:
             "winding.", "  "),
         "",
         HEADINGS[2],
-        *_p("yield from cables_ok(self, ambient=40): ambient is the room's temperature, a plain number in °C. The "
+        *_p("yield from cables_ok(self, ambient=40): ambient is the room's temperature, a plain number in °C (one "
+            "machine, one air: an electrics_ok in the same checks() at another ambient fails its rated record naming "
+            "both). The "
             "current rule holds the cable's current to four links, each with its rating and source in the record:", "  "),
         *_p(f"1. The conductor: the maker's own table when the row has one (CableSpec.amps, igus' per datasheet), else "
             f"VDE 0298-4 group 2 at 30°C ({vde}; a section between two rows takes the row below), which, like a "
@@ -200,12 +209,14 @@ def electrics_text() -> str:
             "input's pull-up (an E2E-X4MD1's 3V against 3.3V), an input taking two signals marked shared=True, a "
             "PWM output not on an analog input; a switch with wiring=\"no\" passes with the warning limit-no "
             f"({GRBL_WIRING.title}: \"Use NC switches\"); a motor whose winding current is over its driver's range "
-            "passes with driver-current (the driver runs it at the range's top, at less torque; the message names a "
-            "driver rated for it; allow it on= the board or driver; mech.drives reads that current where a cable runs "
-            "from the motor's lead to the output, its torque in proportion). rated, once: the links on power circuits nobody rated (a conductor rated only from "
+            "passes with driver-current (the driver runs it at the range's top, at less torque, and every check reads "
+            "it there; the message names the winding it asks and a driver rated for it; allow it on= the board or "
+            "driver; mech.drives reads that current through the circuit walk, junctions too, its torque in "
+            "proportion). rated, once: the links on power circuits nobody rated (a conductor rated only from "
             "VDE's table or an assumed gauge, and a housing or socket rated by anyone but its maker, included), each "
             "source whose derating was not read (a supply row with no curve, or no row at all: a supply of your own, "
-            "a governor's output) and each power load whose draw is not published, listed with their fix; passing by "
+            "a governor's output), each power load whose draw is not published and each load counted at a draw not "
+            "read from its maker (typical, assumed, a share, your own bare amps=), listed with their fix; passing by "
             "default, failing under rated=\"all\", for a "
             "design held to every link rated. The supply's mains input is \"not checked: mains\".", "  "),
         *_p("aicad export parts/machine.py --format cables writes <root>.power.tsv, read only from electrics_ok's "
@@ -235,7 +246,10 @@ def electrics_text() -> str:
             "when the switch rides the slide), failing \"not struck\" with how far off the line the striker passes; the "
             "hard stop, by sweeping the slide's moving parts past the end for the first touch of a still part but the "
             "actuator (none within the latest trip plus d plus "
-            f"{HARD_STOP_ROOM:g}mm: the axis has room, and the record says so); t, the row's "
+            f"{HARD_STOP_ROOM:g}mm: the axis has room, and the record says so; a contact already there at the "
+            "travel's end is swept too, a stop where the stroke drives it deeper, and needs a mech.turns of the same "
+            "slide beside the trips to judge it over the travel, else trips fails \"carried contact\", naming the "
+            "pair); t, the row's "
             f"operating tolerance plus the mount's, taken along the actuator's line and along the travel: "
             f"+/-{PRINTED:g}mm for a printed host (Omron's general tolerance), ISO 2768-m for a machined one, none "
             "under LimitSwitch(..., adjusted=True), a slotted mount set at assembly, read: its screws through slots "

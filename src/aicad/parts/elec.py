@@ -15,7 +15,7 @@ from aicad.catalog import M2, M3, M4
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Assembly, Part
-from aicad.core.power import Power
+from aicad.core.power import Power, basis_of
 from aicad.core.units import A, Quantity, V, mm, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
@@ -516,10 +516,11 @@ class StepperDriver(Part):
         block = socket(s.socket)
         self.port("dc_in", self.dc_frame, hardware=block,
                   power=Power.into((s.volts[0] * V, s.volts[1] * V), feeds=("motor",), share=s.share,
+                                   basis=basis_of(s.source_of("share")),  # W3 fix batch 16: its share's own kind
                                    source=f"{where}; share {s.share:g}: Gecko's ceiling of the motor's current"
                                           f"{placed}"))
         self.port("motor", self.motor_frame, hardware=block,
-                  power=Power.out(None, s.amps[1] * A, set_by="motor",
+                  power=Power.out(None, s.amps[1] * A, set_by="motor", basis=basis_of(s.source_of("amps")),
                                   source=f"{where}: {s.amps[0]:g} to {s.amps[1]:g}A peak, set by its switches"
                                          f"{placed}"))
         self.port("control", self.control_frame,
@@ -565,7 +566,7 @@ class SpeedController(Part):
             self.port("ac_in", self.in_frame, power=Power.into(window, ac=True, source=f"{where}: mains in{placed}"))
         else:
             self.port("dc_in", self.in_frame,
-                      power=Power.into(window, feeds=("spindle",), share=1.0,
+                      power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",
                                        source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
                                               f"current{placed}"))
         self.port("spindle", self.spindle_frame,

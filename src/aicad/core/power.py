@@ -9,7 +9,13 @@ Three forms, made only through their constructors:
 - `Power.into((20*V, 45*V), feeds=("motor",), share=0.67)`: a load or a pass-through. `volts` is one value, a
   `(low, high)` window, or `None` for a load whose volts its source sets. What it draws: `amps`, else `watts / volts`;
   else, for a pass-through, `share` of its feeds' currents (Gecko's 0.67 for a chopper driver) or their watts over
-  `efficiency × volts`. `ac=True` is a mains input: it has no cable and is recorded "not checked: mains".
+  `efficiency × volts` (one or the other, never both). W3 fix batch 16: `share` is one figure for every feed, or
+  one per feed, `share={"motor1": 0.67, "motor2": 0.67, "servo": 1.0}` (a linear regulator passes its load's current
+  whole); `peak=` a load's short-term draw over `amps` (a servo's stall), reported beside the supply verdict and never
+  counted in it; `basis=` where the draw comes from, one of `BASES` (`"maker"` its maker's sheet, `"standard"`,
+  `"typical"` a public or common figure, `"assumed"`), left out for a figure of your own ("declared"): `rated` lists
+  every load whose draw is not its maker's (or a standard's). `ac=True` is a mains input: it has no cable and is
+  recorded "not checked: mains".
 - `Power.signal("out", form="contact", rating=(5*A, 30*V))`: a signal output or input (W3 fix 5: `ratings=` a
   switch's every DC row, `((2*A, 12*V), (1*A, 24*V))`: `rating` is then the highest-volts row and `rating_for(volts)`
   the row for a circuit's volts), its `form` one of
@@ -28,6 +34,8 @@ from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
 ROLES = ("out", "into", "signal_in", "signal_out")
+BASES = ("maker", "standard", "typical", "assumed")  # W3 fix batch 16: where a load's draw (or a source's set
+# current) comes from; None: declared (a figure of your own)
 FORMS = ("contact", "npn", "pnp", "two_wire", "logic", "pwm", "analog")
 
 
@@ -103,7 +111,7 @@ class Power:
     watts: Quantity | None = None
     feeds: tuple[str, ...] = ()
     efficiency: float | None = None
-    share: float | None = None
+    share: object = None  # a float, or W3 fix batch 16 ((feed, share), ...) one per feed
     set_by: str | None = None
     form: str | None = None
     rating: tuple[Quantity, Quantity] | None = None
@@ -111,9 +119,21 @@ class Power:
     residual: Quantity | None = None
     shared: bool = False
     ac: bool = False
-    peak: Quantity | None = None
+    peak: Quantity | None = None  # a source's short-term current; a load's short-term draw (fix batch 16)
     source: str | None = None
     ratings: tuple = ()  # W3 fix 5: a switch's every (current, voltage) contact rating, lowest volts first
+    basis: str | None = None  # W3 fix batch 16: one of BASES, None declared
+
+    @property
+    def draw_basis(self) -> str:
+        """Where this port's figure comes from (W3 fix batch 16): its `basis`, else "declared"."""
+        return self.basis or "declared"
+
+    def share_for(self, feed: str) -> float | None:
+        """A pass-through's share of `feed`'s current (W3 fix batch 16): its one `share`, or that feed's own."""
+        if self.share is None or isinstance(self.share, float):
+            return self.share
+        return dict(self.share).get(feed)
 
     def __post_init__(self):
         """A `Power` called directly is checked as its constructors would: a known role, volts a Quantity, a pair of
@@ -128,6 +148,10 @@ class Power:
             raise _bad(f"Power volts is a voltage like 24*V, a (low, high) pair like (20*V, 45*V) or None, got "
                        f"{value_text(v)}: make a Power with Power.out(48*V, 7.3*A)")
         _source(self.source)
+        if self.basis is not None and self.basis not in BASES:
+            raise _bad(f"Power basis is where its figure comes from, one of {', '.join(BASES)} (basis=\"maker\" with "
+                       f"source= naming the maker's sheet), or left out for a figure of your own, got "
+                       f"{value_text(self.basis)}")
 
     @property
     def window(self) -> tuple[Quantity, Quantity] | None:
@@ -148,9 +172,11 @@ class Power:
 
     @classmethod
     def out(cls, volts: object, amps: object, *, set_by: str | None = None, peak: object = None,
-            source: str | None = None) -> "Power":
+            source: str | None = None, basis: str | None = None) -> "Power":
         """A source: `volts` (a voltage, or `None` for a driver's motor output) at up to `amps`. `set_by="motor"`: the
-        load sets the current, within `amps`. `peak=` the maker's short-term current, over `amps`."""
+        load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at `amps` (W3
+        fix batch 16). `peak=` the maker's short-term current, over `amps`. `basis=` where `amps` comes from (see
+        the module)."""
         if volts is not None:
             volts = _positive(volts, "voltage", "volts", "Power.out(48*V, 7.3*A)", form="Power.out")
         amps = _positive(amps, "current", "amps", "Power.out(48*V, 7.3*A)", form="Power.out")
@@ -162,14 +188,16 @@ class Power:
             if peak.value < amps.value:
                 raise _bad(f"Power.out peak is the short-term current, at least amps ({amps}), got {peak}: "
                            f"Power.out(48*V, 7.3*A, peak=11*A)")
-        return cls("out", volts, amps, set_by=set_by, peak=peak, source=source)
+        return cls("out", volts, amps, set_by=set_by, peak=peak, source=source, basis=basis)
 
     @classmethod
     def into(cls, volts: object, *, amps: object = None, watts: object = None, feeds: object = (),
              efficiency: object = None, share: object = None, ac: bool = False,
-             source: str | None = None) -> "Power":
+             source: str | None = None, peak: object = None, basis: str | None = None) -> "Power":
         """A load or pass-through: `volts` one voltage, a `(low, high)` window, or `None` (its source sets it). What
-        it draws: `amps`, else `watts`, else `share` or `efficiency` of its `feeds` (see the module)."""
+        it draws: `amps`, else `watts`, else `share` (one figure, or one per feed) or `efficiency` of its `feeds`;
+        `peak` its short-term draw over `amps`, reported and not counted; `basis` where the draw comes from (see the
+        module)."""
         example = "(20*V, 45*V)"
         if volts is not None:
             volts = _pair(volts, "volts", example, form="Power.into") if isinstance(volts, (tuple, list)) \
@@ -181,13 +209,31 @@ class Power:
             amps = _positive(amps, "current", "amps", "Power.into(24*V, amps=0.5*A)", form="Power.into")
         if watts is not None:
             watts = _positive(watts, "power", "watts", "Power.into(24*V, watts=12*W)", form="Power.into")
-        if share is not None:
-            share = _fraction(share, "share", "share=0.67", form="Power.into")
+        feeds = _names(feeds, "Power.into")
+        if share is not None and efficiency is not None:
+            raise _bad("Power.into takes share= (of its feeds' currents) or efficiency= (of their watts), not both: "
+                       "the draw is one figure (Power.into(24*V, feeds=(\"motor\",), share=0.67))")
+        if isinstance(share, dict):
+            if set(share) != set(feeds):
+                raise _bad(f"Power.into share by feed names each of its feeds once, {', '.join(feeds) or 'none'}, "
+                           f"like share={{\"motor\": 0.67, \"servo\": 1.0}}, got {value_text(sorted(share))}")
+            share = tuple((f, _fraction(share[f], f"share of {f}", "share={\"servo\": 1.0}", form="Power.into"))
+                          for f in feeds)
+        elif share is not None:
+            share = _fraction(share, "share", "share=0.67 or share={\"motor\": 0.67, \"servo\": 1.0}",
+                              form="Power.into")
         if efficiency is not None:
             efficiency = _fraction(efficiency, "efficiency", "efficiency=0.89", form="Power.into")
+        if peak is not None:
+            peak = _positive(peak, "current", "peak", "Power.into(6*V, amps=0.25*A, peak=0.65*A)", form="Power.into")
+            if amps is None or peak.value < amps.value:
+                raise _bad(f"Power.into peak is the short-term draw over amps= (a servo's stall), so it takes amps= "
+                           f"at most peak, got peak {peak} and amps {value_text(amps)}: "
+                           f"Power.into(6*V, amps=0.25*A, peak=0.65*A)")
         if not isinstance(ac, bool):
             raise _bad(f"Power.into ac is True for a mains input, got {value_text(ac)}: Power.into((100*V, 240*V), ac=True)")
-        return cls("into", volts, amps, watts, _names(feeds, "Power.into"), efficiency, share, ac=ac, source=source)
+        return cls("into", volts, amps, watts, feeds, efficiency, share, ac=ac, source=source, peak=peak,
+                   basis=basis)
 
     @classmethod
     def signal(cls, direction: object, *, volts: object = None, rating: object = None, form: str = "contact",
@@ -246,3 +292,10 @@ def _rating(rating: object, field: str) -> tuple[Quantity, Quantity]:
                        f"got {value_text(tuple(rating))}")
     return (_positive(rating[0], "current", field, "rating=(5*A, 30*V)", form="Power.signal"),
             _positive(rating[1], "voltage", field, "rating=(5*A, 30*V)", form="Power.signal"))
+
+
+def basis_of(source: object) -> str | None:
+    """W3 fix batch 16: a `Power` basis from a card `Source`'s kind, as links read a rating's (`parts.links`): a maker's
+    sheet "maker", a standard "standard", a public summary or common practice "typical"; None for no `Source`."""
+    kind = getattr(source, "kind", None)
+    return {"maker": "maker", "standard": "standard", "public": "typical", "typical": "typical"}.get(kind)

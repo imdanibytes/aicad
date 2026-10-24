@@ -38,9 +38,11 @@ def test_its_supply_is_the_lrs_50_12_and_passes_with_its_draw_pinned(result):
     (supply,) = [c for c in _rules(result, "supply") if "psu.dc_out" in c.name]
     assert supply.status == "pass", supply.message
     draw = next(i for i in supply.inputs if i.name == "draw")
-    # 0.67 x (2 motors x the winding's 2A + the servo's 0.25A running) = 2.8475A of the 4.2A at 12V (68%, under 80%)
-    assert draw.value.value == pytest.approx(2.8475), supply.message
-    assert "68%" in supply.message, supply.message
+    # W3 fix batch 16 (the final review's I1), re-pinned from 2.8475A (68%): 0.67 x the 1.25A each board output sets
+    # (the walk now carries the drivers' top, not the 17HS19's 2A winding) for each motor, plus the servo's 0.25A
+    # running whole (a linear regulator: share 1.0, not the chopper's 0.67) = 1.925A of the 4.2A at 12V (46%)
+    assert draw.value.value == pytest.approx(0.67 * 2 * 1.25 + 0.25), supply.message
+    assert "46%" in supply.message and "1 x board.servo 0.25A" in supply.message, supply.message
 
 
 def test_the_board_takes_the_supplys_volts_and_the_motors_run_at_the_boards_top(result):
@@ -90,6 +92,8 @@ def test_the_servo_is_fed_from_the_board(result):
     assert end.name == "servo" and end.owner is root.board, end
     (rail,) = [c for c in _rules(result, "supply") if "board.servo" in c.name]
     assert rail.status == "pass" and "0.25A of its 0.5A" in rail.message, rail.message  # the LM317M's 500mA
+    # W3 fix batch 16 (I4): the stall reported beside the verdict, as the lead's peak, never counted
+    assert "peaks not counted" in rail.message and "0.65A over its 0.25A, over the 0.5A available" in rail.message
     fed = [c for c in _rules(result, "fed") if "servo" in c.name]
     assert fed and all(c.status == "pass" for c in fed), [c.message for c in fed]
     assert "board.servo" in " ".join(c.message for c in fed), [c.message for c in fed]
@@ -120,9 +124,16 @@ def test_the_supplys_bracket_screws_fit_and_reach(result):
     assert sum(m.startswith("M3x8 engages 5.2mm in the 6.7mm insert hole") for m in fits) >= 2, fits  # + the bracket's
 
 
-def test_the_leads_cable_current_allow_stays_while_the_walk_carries_the_windings_2a(result):
-    """cables_ok reads the motors' 2A winding, not the 1.25A the board sets: the 1.74A lead is still over its rating,
-    so the W1 allow is still used (no unused-allow), and it says so."""
-    cables = [d for d in result.diagnostics if d.code == "cable-current"]
-    assert cables and all(d.suppressed_reason and "1.25A" in d.suppressed_reason for d in cables), [
-        (d.message, d.suppressed_reason) for d in cables]
+def test_the_leads_carry_the_boards_1_25a_and_pass_with_no_allow(result):
+    """W3 fix batch 16 (the final review's I1): the walk carries the 1.25A the board's drivers set, the figure drives
+    reads, so each 17HS19 lead passes its 1.74A (an assumed AWG 24, which rated lists) with no cable-current allow
+    (W1's allow, which silenced a failure of the 2A winding figure, is gone)."""
+    assert not [d for d in result.diagnostics if d.code == "cable-current"], [
+        d.message for d in result.diagnostics if d.code == "cable-current"]
+    root = result.built.part
+    assert not [a for a in root.scoped_allows if a.code == "cable-current"]
+    for lead in ("x_lead", "y_lead"):
+        (c,) = [c for c in result.checks if c.name == f"cables_ok({lead}): current"]
+        assert c.status == "pass" and c.warns is None and c.message.startswith("1.25A"), c.message
+    (rated,) = [c for c in result.checks if c.name.startswith("electrics_ok(rated")]
+    assert "LEAD_17HS19: rated 1.74A, not by its maker" in rated.message, rated.message

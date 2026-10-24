@@ -162,8 +162,9 @@ horizontal or 400mm vertical (d ≤ 9mm), each first clip at least 25mm from its
 bundle (16mm in each of the three the chain cables share: 7 + 9mm in the beam clip and the drop, 7 + 9 + 5.5mm in the
 foot, where Y's joins them; on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
 grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 300mm); 2.8A
-through each junction's JST_VH (rated 7A, AWG 22 to 16: W3, XH does not hold a 0.5mm² core), the spindle's 10.4A
-on unrated ferrules (not checked); the chain bends at
+through each junction's JST_VH (rated 7A, AWG 22 to 16: W3, XH does not hold a 0.5mm² core), the spindle's 5A
+(W3: the circuit's, its governor's 100V into the spindle's 500W) at the governor's terminal, which no drawing names
+(listed by rated); the chain bends at
 R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full (W3: | CF10_4G15C | sep |
 CF9_3X014 | sep | CF10_4X05C |, 25%).
 
@@ -288,10 +289,12 @@ seek ($25) at 500mm/min or less; the fab pack's build order says so at each swit
 limit cables go down the bay's west lane (a clip on each of the governor's straps), Z's through X's chain with Z's
 cable. electrics_ok(self, rated="list", margin=0.1) at 40°C: the LRS-350-48 gives 5.63A of 7.3A (77%, three drivers
 at 0.67 x 2.8A), the governor 5A of 6A (83%), the LRS-50-24 counts no draw. Decision (recorded, against the spec's
-rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists twelve gaps, none
+rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists sixteen gaps, none
 fitted away: the three stock motor leads' gauge (assumed), the three drivers' DC blocks (Leadshine rates no block),
 the governor's spindle terminal and the board's and the converter's input terminals (no drawing names them: none
-modelled), the governor's derating (no supply row to read), and the board's and the converter's draws (unpublished).
+modelled), the governor's derating (no supply row to read), the board's and the converter's draws (unpublished), and
+(W3 fix batch 16, a draw is its maker's or it is listed) the three motors' 2.8A windings and the spindle's 500W, from
+typical rows. The DM556Ts set up to 5.6A, over the 2.8A windings, so the walk and drives read each motor's own 2.8A.
 W3 fix batch 14 tried to close the router's own: the converter's terminals are not on its sheet (its 5.08mm class is
 this example's assumption from the module's height, not a cited block), so its feed stays listed; the converter's
 source is in the BOM (`bought_source`) and its unmodelled VHB pad and terminals in GAPS.md (`not_checked`). The

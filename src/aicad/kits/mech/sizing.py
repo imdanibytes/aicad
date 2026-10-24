@@ -257,14 +257,15 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
 
 
 def _set_current(motor) -> tuple:
-    """`(amps or None, words)` (W3 fix batch 15, Decision 36): the phase current the motor runs at where its driver
-    sets it under the winding's: a `Cable` anywhere below the model's root runs from the motor's `lead` straight to
-    a driver's or a board's output whose `Power.out(..., set_by="motor")` tops out under the motor's winding current
-    (the EiBotBoard's 1.25A against the 17HS19's 2A). None where none does (no such cable, a junction between, or a
-    top at or over the winding: the driver then sets the motor's own); the words name the port and its source.
-    Read when the declaration is made, the model built, so the check cache keys it by value."""
+    """`(amps or None, words)` (W3 fix batch 15, Decision 36; fix batch 16, the final review's I2): the phase current
+    the motor runs at where its driver sets it under the winding's, read from the circuit walk (`parts.circuits`),
+    the figure every other check reads: the motor's `lead` a load on a circuit from a driver's or a board's
+    `Power.out(..., set_by="motor")` whose top is under its winding current (the EiBotBoard's 1.25A against the
+    17HS19's 2A), through any junctions between. None where none is (no such circuit, or a top at or over the
+    winding: the driver then sets the motor's own); the words name the port and its source. Read when the
+    declaration is made, the model built, so the check cache keys it by value."""
     from aicad.core.part import port_origin
-    from aicad.parts.cable_checks import cables_below
+    from aicad.parts.circuits import circuits
     from aicad.parts.electrics import power_of, subject_name
 
     winding = getattr(getattr(motor.spec, "torque", None), "current", None)
@@ -275,19 +276,15 @@ def _set_current(motor) -> tuple:
     while root.owner is not None:
         root = root.owner
     lead = port_origin(lead)
-    for cable in cables_below(root):
-        ends = tuple(cable.ends)
-        if len(ends) != 2 or not any(port_origin(e) is lead for e in ends):
+    for circuit in circuits(root):
+        load = next((ld for ld in circuit.loads if port_origin(ld.port) is lead), None)
+        if load is None or load.asked is None or load.amps is None:
             continue
-        other = ends[1] if port_origin(ends[0]) is lead else ends[0]
-        pw = power_of(other)
-        if pw is None or pw.role != "out" or pw.set_by != "motor" or pw.amps is None:
-            continue
-        top = pw.amps.value
-        if top < winding - 1e-9:
-            said = pw.source or "its power="
-            return Quantity(top, "current"), (f"{subject_name(root, other)} sets at most {top:g}A ({said}), under "
-                                              f"the {winding:g}A winding")
+        pw = power_of(circuit.source)
+        said = pw.source or "its power="
+        top = load.amps.value
+        return Quantity(top, "current"), (f"{subject_name(root, circuit.source)} sets at most {top:g}A ({said}), "
+                                          f"under the {winding:g}A winding")
     return None, ""
 
 

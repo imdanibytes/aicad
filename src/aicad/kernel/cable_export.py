@@ -20,8 +20,6 @@ list from a failing check is a list of wrong lengths. That is checked before the
 refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two
 `cables_ok` calls check is written once, from the root-most."""
 import json
-import math
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -264,11 +262,6 @@ def _src(source) -> str:
     return f"{source.title} ({source.url})" if getattr(source, "url", "") else source.title
 
 
-def _number(text, default: float) -> float:
-    found = re.match(r"-?[\d.]+", str(text))
-    return float(found.group()) if found else default
-
-
 def _supplies(circ) -> list:
     """`(port, its Power, its name)` of each supply in `circ`: a power source with rail volts (a driver's motor output
     is its motor's, not a supply)."""
@@ -309,8 +302,8 @@ def power_table(root: str, circ, records: dict) -> str:
     for port, pw, name in checked:
         owner, _, pname = name.rpartition(".")
         rec = records[name]
-        ambient = _number(rec["ambient"].value, math.nan)
-        margin = _number(rec["margin"].value, math.nan) / 100
+        ambient = float(rec["ambient"].value)  # W3 fix batch 16 (M4): the numbers the check used, never its text
+        margin = float(rec["margin"].value)
         draw = circ.draw(port)
         if draw is None:  # fix batch 6: a refused circuit's source has no draw, never 0A
             notes.append(f"{name}: no block: its circuit is refused (cables_ok says why), so it has no draw")
@@ -331,7 +324,7 @@ def power_table(root: str, circ, records: dict) -> str:
             def fits(m):
                 return ("over" if used > avail * (1 - m) + 1e-9 else
                         f"draw unknown: {uncounted}" if unknown else "passes")
-            pct = f"{used / avail:.0%} ({margin:.0%} margin: {fits(margin)}"
+            pct = f"{used / avail:.0%} ({margin * 100:.4g}% margin: {fits(margin)}"
             pct += ")" if abs(margin - MEAN_WELL) < 1e-9 else f"; Mean Well's 70%: {fits(MEAN_WELL)})"
         took = f"{round(used, 2):g}A" + (f" (not counted ({unknown}, no figure))" if unknown else "")
         block = ["\t".join(h.format(ambient=f"{ambient:g}") for h in POWER_BLOCKS),

@@ -46,15 +46,16 @@ class Load(Part):
     process = "none"
     material = "aluminium_6061"
 
-    def __init__(self, amps=None, *, watts=None, volts=24 * V, through=False, block=None, **params):
+    def __init__(self, amps=None, *, watts=None, volts=24 * V, through=False, block=None, basis=None, **params):
         super().__init__(**params)
         self.amps, self.watts, self.volts, self.through, self.block = amps, watts, volts, through, block
+        self.basis = basis  # W3 fix batch 16: its draw's basis (None: declared)
 
     def build(self):
         self.body = Box(40 * mm, 30 * mm, 20 * mm)
         self.in_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
         self.port("dc_in", self.in_frame, hardware=self.block or (THROUGH if self.through else BLOCK),
-                  power=Power.into(self.volts, amps=self.amps, watts=self.watts, source=FIXTURE))
+                  power=Power.into(self.volts, amps=self.amps, watts=self.watts, source=FIXTURE, basis=self.basis))
 
 
 class Pass(Part):

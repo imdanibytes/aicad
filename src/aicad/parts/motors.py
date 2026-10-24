@@ -5,7 +5,7 @@ import math
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
-from aicad.core.power import Power
+from aicad.core.power import Power, basis_of
 from aicad.core.sketch import Sketch
 from aicad.core.units import A, deg, mm, require, value_text
 from aicad.errors import caller_source
@@ -138,7 +138,7 @@ def _lead_power(s) -> Power | None:
     if current is None:
         return None
     src = getattr(s.torque, "current_source", None)
-    return Power.into(None, amps=current * A, source=f"its winding current {current:g}A "
+    return Power.into(None, amps=current * A, basis=basis_of(src), source=f"its winding current {current:g}A "
                                                     f"({src.title if src else 'no source given with it'})")
 
 

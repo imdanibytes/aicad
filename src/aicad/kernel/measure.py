@@ -90,7 +90,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.units import frame_of, rel, resolve
+from aicad.kernel.units import frame_of, memoised, rel, resolve
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk  # every node, parent first (kernel.cards walks it too)
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
@@ -168,7 +168,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
-    from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
+    from aicad.kernel.units import _MEMO, _VIEWS  # A1: one flat view per checking node per run
     from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
     from aicad.kernel.cable_checks import _FACTS  # W1: each cable solved and sampled once per run
     from aicad.kernel.tip import _LOOPS  # R2 fix D2: a tip loop's geometry once per run for the checks that read it
@@ -178,6 +178,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     records_token = _RECORDS.set({})
     graphs_token = _GRAPHS.set({})
     views_token = _VIEWS.set({})
+    memo_token = _MEMO.set({})  # W3 speed pass: paths and units by (node, part), once per run
     plans_token = _PLANS.set({})
     facts_token = _FACTS.set({})
     circuits_token = _CIRCUITS.set({})
@@ -206,6 +207,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _MASS.reset(mass_token)
         _GRAPHS.reset(graphs_token)
         _VIEWS.reset(views_token)
+        _MEMO.reset(memo_token)
         _PLANS.reset(plans_token)
         _FACTS.reset(facts_token)
         _CIRCUITS.reset(circuits_token)
@@ -699,8 +701,9 @@ def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
 
 
 def _unit_of(node: Built, part, decl: Declaration) -> Built:
-    """A sweep's unit (A1): any part below `node`, as the kit's declaration vouched for it (`resolve(named=False)`)."""
-    return resolve(node, part, decl, named=False)
+    """A sweep's unit (A1): any part below `node`, as the kit's declaration vouched for it (`resolve(named=False)`).
+    Kept for the run (W3 speed pass: a sweep asks at every pose); a refusal is raised each time."""
+    return memoised("unit_of", node, part, lambda: resolve(node, part, decl, named=False))
 
 
 def _units(built: Built) -> list[Built]:
@@ -1692,11 +1695,15 @@ class _Pieces(_Unit):
     sweep's, W1 fix batch 6): each piece's free span's index, so a pair reads only the spans cables_ok's clear doesn't
     read against its other part (`without`, `_Bands.cleared`)."""
 
-    def __init__(self, built: Built, pieces: list, keys: list, spans: list | None = None):
-        self._made(built, _outward(_shape(built)), [_Unit(p, divide=False) for p in pieces], keys, spans)
+    def __init__(self, built: Built, pieces: list | None, keys: list, spans: list | None = None, units=None):
+        # `units` (W3 speed pass): the pieces' units, made already (a pipe drawn again: `_Bands.placed`)
+        self._made(built, None, [_Unit(p, divide=False) for p in pieces] if units is None else list(units), keys,
+                   spans)
 
     def _made(self, built: Built, shape, parts: list, keys: list, spans: list | None) -> None:
-        self.built, self.shape = built, shape
+        # `shape` None: the built's own, outward (`_outward`), made on first use (W3 speed pass: a sweep reads the
+        # pieces, and the whole cable's solids only for a reading again)
+        self.built, self._whole = built, shape
         self.parts = parts
         self.keys = keys  # per piece, its points (start, end, an arc's middle) and the pipe's radius, as solved
         self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_common._pipes`')
@@ -1726,6 +1733,12 @@ class _Pieces(_Unit):
                        [self.spans[i] for i in keep])
             self._views[keep] = view
         return self._views[keep]
+
+    @property
+    def shape(self):
+        if self._whole is None:
+            self._whole = _outward(_shape(self.built))
+        return self._whole
 
     def prism(self, axis):
         return None
@@ -1944,16 +1957,17 @@ class Sample:
         return self.limit is not None and self.distance > self.limit
 
 
-def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
+def _motion_trsf(node: Built, motion, unit: Built | None = None, memo: dict | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
     P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
     carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in its frame's axes,
     F·T·F⁻¹ with F the placement of `Shift.frame` (A1: a `mech` motion's own assembly, `frame_of`; else `node`'s);
-    a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
+    a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn. `memo` (W3 speed pass,
+    one step's): a `Shift`'s transform by the Shift itself, which no unit changes (a slide's one shift of its parts)."""
     if isinstance(motion, Composed):  # G2b: reach(at=[...]): each motion in turn
         out = gp_Trsf()
         for m in motion.motions:
-            out = _motion_trsf(node, m, unit).Multiplied(out)
+            out = _motion_trsf(node, m, unit, memo).Multiplied(out)
         return out
     if isinstance(motion, Rotate):  # G2b: a swing, about its port's axis (placed: world)
         frame = port_frame(node, motion.about)
@@ -1961,10 +1975,18 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
         rot.SetRotation(gp_Ax1(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), math.radians(motion.degrees))
         return rot
     if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes (A1: or its frame's)
+        hit = None if memo is None else memo.get(id(motion))
+        if hit is not None and hit[0] is motion:
+            return hit[1]
         move = gp_Trsf()
         move.SetTranslation(gp_Vec(*motion.vector))
-        place = frame_of(node, motion).placement
-        return move if place is None else place.Multiplied(move).Multiplied(place.Inverted())
+        frame = frame_of(node, motion)
+        place = frame.placement
+        if place is not None:
+            move = place.Multiplied(move).Multiplied(memoised("inverted", frame, place, place.Inverted))
+        if memo is not None:
+            memo[id(motion)] = (motion, move)
+        return move
     rot, shift = gp_Trsf(), gp_Trsf()
     if isinstance(motion, Spin):
         rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))
@@ -2088,6 +2110,8 @@ class _Bands:
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
         self.trayed: dict = {}  # R1 batch 7 (`_trayed`): the same, for a drag chain and its tray
         self.mount_ends: dict = {}  # W1 fix batch 5 (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
+        self._pipes = store.setdefault("pipes", {})  # W3 speed pass: (piece, radius) -> its pipe (`cable_shape`)
+        self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
         self._seats = store.setdefault("seats", {})  # W1 fix batch 6 (`cleared`): (cable path, id(part)) -> its
@@ -2385,16 +2409,25 @@ class _Bands:
 
             def body(belt, solved) -> _Unit:
                 if _is_cable(belt):  # W1: its free spans, piece by piece; the in-chain section is never swept
-                    from aicad.kernel.cables import cable_built, cable_shape, drawn
+                    from aicad.kernel.cables import PIPE_MEMO, cable_built, cable_shape, drawn
                     from aicad.kernel.tagged import TaggedShape, TagTable
 
-                    shape, tags, pipes = cable_shape(solved, free_only=True)
+                    shape, tags, pipes = cable_shape(solved, free_only=True, memo=self._pipes)
                     r = belt.spec.od.value / 2
                     pieces = drawn(solved, free_only=True)  # one per pipe, in its order
                     keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r) for _, p in pieces]
-                    return _Pieces(cable_built(belt, shape, tags),
-                                   [Built(belt, TaggedShape(p, TagTable({}))) for p in pipes], keys,
-                                   [int(tag[len("span"):]) for tag, _ in pieces])
+                    # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
+                    made = []
+                    for p in pipes:
+                        hit = self._piece_units.get(id(p))
+                        if hit is None or hit[0] is not p or hit[1] is not belt:
+                            hit = (p, belt, _Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
+                            self._piece_units[id(p)] = hit
+                            while len(self._piece_units) > 2 * PIPE_MEMO:
+                                del self._piece_units[next(iter(self._piece_units))]
+                        made.append(hit[2])
+                    return _Pieces(cable_built(belt, shape, tags), None, keys,
+                                   [int(tag[len("span"):]) for tag, _ in pieces], units=made)
                 return _Unit(band_built(belt, band_shape(solved)), divide=False)
 
             solved = self.solved(name, moves, key)
@@ -2520,8 +2553,7 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     lifted = units is not None and (kx in follows or ky in follows)
 
     def at(t: float):
-        label, motions = decl.between(t)
-        moves = _step_moves(node, decl, motions)
+        label, moves = _between(node, decl, bands, t)
         if lifted:
             moves = _followed(node, decl, moves, units, None, 0)
         if bands is not None and (kx in bands or ky in bands):
@@ -2539,6 +2571,21 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
         return value, Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), recheck=recheck)
 
     return at
+
+
+def _between(node: Built, decl: RigidSweep, bands: "_Bands | None", t: float) -> tuple:
+    """`(label, moves)` of a continuous sweep at `t` (`decl.between`, `_step_moves`), kept on `bands` (W3 speed pass:
+    every pair's probe and a cable's motion read the same t; a function of t alone). The moves are never changed by
+    a reader (`_followed` copies them)."""
+    memo = None if bands is None else bands.__dict__.setdefault("_between", {})
+    key = (decl.between, t)
+    hit = None if memo is None else memo.get(key)
+    if hit is None:
+        label, motions = decl.between(t)
+        hit = (label, _step_moves(node, decl, motions))
+        if memo is not None:
+            memo[key] = hit
+    return hit
 
 
 MOTION_SAFETY = 1.5  # a cable's measured motion (`_cable_moved`) is taken this many times over: its points between
@@ -2598,8 +2645,16 @@ def _cable_points(solved, counts=None, shift=(0.0, 0.0, 0.0)):
 
 
 def _placed_points(bands: "_Bands", name: str, moves: dict, key, counts=None):
-    """`_cable_points` of the cable `name` re-solved at `moves` (`key` names the pose), where they put it."""
-    return _cable_points(bands.solved(name, moves, key), counts, bands.shift(name, moves))
+    """`_cable_points` of the cable `name` re-solved at `moves` (`key` names the pose), where they put it. Kept on
+    `bands` by name, key, counts and the moves themselves (W3 speed pass: each pair of the cable reads them at the
+    same moves; a key is one pose's, as `_Bands.solved` keeps its solve, and the shift from a solve kept is fixed once
+    that solve is)."""
+    memo = bands.__dict__.setdefault("_points", {})
+    k = (name, key, counts, id(moves))
+    hit = memo.get(k)
+    if hit is None or hit[0] is not moves:
+        hit = memo[k] = (moves, _cable_points(bands.solved(name, moves, key), counts, bands.shift(name, moves)))
+    return hit[1]
 
 
 def _cable_moved(a, b) -> list:
@@ -2635,7 +2690,7 @@ def _cable_motion(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: B
 
     def points(t: float) -> list:
         if t not in read:
-            moves = _step_moves(node, decl, decl.between(t)[1])
+            moves = _between(node, decl, bands, t)[1]
             if lifted:
                 moves = _followed(node, decl, moves, units, None, 0)
             read[t] = [(_placed_points(bands, n, moves, ("t", t), "motion"), bands.cleared(n, o, moves, ("t", t)))
@@ -2903,7 +2958,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     axis = _node_axis(node)
     if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
         decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
-    steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
+    stepped = getattr(bands, "stepped", None)
+    steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \
+        [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
     if decl.followers:  # G2b: each follower solved at each step on what it rides on
         steps = [(label, _followed(node, decl, moves, units, travels, k)) for k, (label, moves) in enumerate(steps)]
     per_step: list[list[Sample]] = [[] for _ in steps]
@@ -3246,6 +3303,10 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
     """The keys (`rel`) that `part`, moved by a motion or named in `without=`, stands for among `node`'s units
     (`kernel.units.units`): its own first, then for a sub-assembly each unit below it (A1: D1's `Slide(self.cover)`
     of a cover assembly moves the cover's parts, and `reach(without=[self.cover])` leaves them out)."""
+    return list(memoised("leaf_keys", node, part, lambda: tuple(_leaf_keys_of(node, part, decl))))
+
+
+def _leaf_keys_of(node: Built, part, decl: Declaration) -> list[str]:
     from aicad.kernel.units import units
 
     key = rel(node, part)
@@ -3264,7 +3325,7 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     sub-assembly's own, so the deepest is complete; the first listed dropped a nested head's shift in one list order).
     Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that is not
     is refused, never keyed by its full path and left where it is built."""
-    moves, inherited, rolls, depth = {}, {}, {}, {}
+    moves, inherited, rolls, depth, shifts = {}, {}, {}, {}, {}
     for unit, motion in motions:
         if not isinstance(unit, Part):
             raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
@@ -3276,7 +3337,7 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
                                          f"{getattr(motion.carrier, 'path', motion.carrier)}, which is not a part "
                                          f"below {node.part.path}", path=node.part.path, source=decl.source)
             frame = _unit_of(node, motion.carrier, decl)
-        trsf = _motion_trsf(node, motion, frame)
+        trsf = _motion_trsf(node, motion, frame, shifts)
         key, *below = _leaf_keys(node, unit, decl)
         moves[key] = trsf
         rolled = _rolled(node, motion, frame)
@@ -3439,7 +3500,9 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
                            code=err.code)
     bands, broken = _Bands(node, decl, shared), None
     if decl.belts or _rolled_chains(decl):  # R1 batch 7: a chain's moving end past its stroke fails there too
-        found = bands.first_broken([(label, _step_moves(node, decl, motions)) for label, motions in decl.steps])
+        stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
+        bands.stepped = (decl.steps, stepped)  # W3 speed pass: the sweep reads the same moves (`sweep_samples`)
+        found = bands.first_broken(stepped)
         if found is not None:
             k, broken = found
             if k == 0:
@@ -3827,6 +3890,16 @@ BOX_SOLVES = 4096  # poses whose solves a cable's box keeps at once, the last as
 JUMP_FLOOR = 0.25
 
 
+READINGS = 65536  # W3 speed pass: a cable box's readings kept for reuse (`_cable_box`), the last made
+
+
+def _trsf_key(t) -> tuple | None:
+    """A transform's exact values (its form, scale and 3x4 matrix), a key for readings made under it; None for None."""
+    if t is None:
+        return None
+    return (int(t.Form()), t.ScaleFactor(), *(t.Value(i, j) for i in (1, 2, 3) for j in (1, 2, 3, 4)))
+
+
 def _bent_cable(grid, a, b) -> bool:
     """Whether `a` or `b` is a cable some slide of the box bends (W1 review fix, soundness 1): its shape at a pose
     inside the box is not one of its shapes on the lines of the others' positions (G2b's argument, every point of a
@@ -3902,7 +3975,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
     line = RigidSweep(steps=(), pairs=((a, b),), between=pose, belts=tuple(x for x in decl.belts if x is a or x is b),
                       fix=decl.fix, source=decl.source, name=decl.name, allow=decl.allow)
-    store = {k: shared.setdefault(k, {}) for k in ("chain_shapes", "chain_units")}
+    store = {k: shared.setdefault(k, {}) for k in ("chain_shapes", "chain_units", "pipes", "piece_units")}
     if "chains" in shared:
         store["chains"] = shared["chains"]
     bands = _Bands(node, line, store)
@@ -3920,6 +3993,18 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     exact: dict = {}  # pose -> {(pair, piece): its distance}, kept with its solve
     read: set = set()  # the poses whose distances were read
     nearest, cells, count, jumped = None, 0, 0, 0
+    # W3 speed pass: what a pose gives the cable is the same for every pair of it in this box (a solve is a function
+    # of its pose, and so are the moves, the points read off it and the body drawn from it), so the box's pairs of one
+    # cable share them: pose -> [its moves, its solve, {counts: its points}, its body or None], the last `BOX_SOLVES`
+    # asked for. Each pair still keeps and counts its own `solves` as before: only the work is shared.
+    poses = shared.setdefault("box_poses", {}).setdefault(name, {})
+    # and a piece's readings against the other, by what they read (its centre line's or its pipe's, and the other's
+    # unit and both placements), whichever pose or pair asks: the same inputs, the same reading
+    gaps, pipes = shared.setdefault("box_gaps", {}), shared.setdefault("box_pipes", {})
+
+    def moves_at(p):
+        hit = poses.get(p)
+        return hit[0] if hit is not None else _step_moves(node, line, pose(p)[1])
 
     def forget() -> None:  # a pose's units are read once: keep a long proof's memory bounded
         bands._memo.clear()
@@ -3936,25 +4021,52 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 solves[p] = solves.pop(p)  # asked again: the newest
         new = [p for p in ps if p not in solves]
         if new:
-            moves = [_step_moves(node, line, pose(p)[1]) for p in new]
-            found = solve_cables(node, cable, moves, cable_plan(node, cable), line)
-            solves.update((p, (f, [None if k is None else _placement(ms.get(k)) for k in shifted]))
-                          for p, f, ms in zip(new, found, moves))
+            fresh = [p for p in new if p not in poses]
+            if fresh:
+                ats = [pose(p) for p in fresh]
+                moves = [_step_moves(node, line, motions) for _, motions in ats]
+                found = solve_cables(node, cable, moves, cable_plan(node, cable), line)
+                poses.update((p, [ms, f, {}, None, at[0]]) for p, f, ms, at in zip(fresh, found, moves, ats))
+            for p in new:
+                ms, f = poses[p][:2]
+                poses[p] = poses.pop(p)  # asked again: the newest
+                solves[p] = (f, [None if k is None else _placement(ms.get(k)) for k in shifted])
             count += len(new)
         while len(solves) > max(BOX_SOLVES, len(ps)):  # the oldest go (a dict keeps its order of insertion)
             gone = next(iter(solves))
             del solves[gone]
             exact.pop(gone, None)
+        while len(poses) > max(BOX_SOLVES, len(ps)):
+            del poses[next(iter(poses))]
 
     def solved(p, counts=None):
         if p not in solves:
             solve([p])
-        return _cable_points(solves[p][0], counts)
+        f = solves[p][0]
+        hit = poses.get(p)
+        if hit is None or hit[1] is not f:
+            return _cable_points(f, counts)
+        if counts not in hit[2]:
+            hit[2][counts] = _cable_points(f, counts)
+        return hit[2][counts]
+
+    def drawn_at(c) -> None:
+        """The body drawn at `c` (`_Bands.placed`'s, which this box's bands keep only until `forget`) from the shared
+        pose, when a pair of this cable drew it from the same solve; else drawn as before, and kept."""
+        hit = poses.get(c)
+        k = (name, ("p", c))
+        if hit is None or hit[1] is not solves[c][0] or k in bands._memo:
+            return
+        if any(s[0] == name for s in bands._shapes):  # never so in a box (its shapes go with each cell): as placed
+            return
+        if hit[3] is None:
+            hit[3] = bands.placed(name, hit[0], ("p", c))[0]
+        bands._memo[k] = (hit[3], None)
 
     def lefts(c) -> list:
         if not left:
             bands._solved[(name, ("p", c))] = solves[c][0]
-            moves = _step_moves(node, line, pose(c)[1])
+            moves = moves_at(c)
             left.extend(bands.cleared(name, o, moves, ("p", c)) for o in away)
             left.append(frozenset.intersection(*left[:len(away)]))
         return left
@@ -3965,11 +4077,20 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         from aicad.kernel.cables import _edge, drawn
 
         piece = drawn(solves[p][0], free_only=True)[i][1]
+        key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
+        hit = gaps.get(key)
+        if hit is not None and hit[0] is uo:
+            return hit[1]
         other = uo.shape if to is None else uo.shape.Moved(TopLoc_Location(to))
         if uo.holds([gp_Pnt(*piece.start)], to):
-            return 0.0
-        found = BRepExtrema_DistShapeShape(_edge(piece), other)
-        return max(found.Value() - r, 0.0) if found.IsDone() else 0.0
+            value = 0.0
+        else:
+            found = BRepExtrema_DistShapeShape(_edge(piece), other)
+            value = max(found.Value() - r, 0.0) if found.IsDone() else 0.0
+        gaps[key] = (uo, value)
+        while len(gaps) > READINGS:
+            del gaps[next(iter(gaps))]
+        return value
 
     def around(c, h):  # the cell's corners, its edges' and faces' middles: where its points move to, read (one
         return [tuple(round(ci + si * w, 9) for ci, si, w in zip(c, signs, h))  # pose a key, whichever cell asks)
@@ -4009,9 +4130,14 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         jumps = len(chords) > 1
         reach = sum(v * w for v, w in zip(speed, h))
         spare = sum(o * w for o, w in zip(others, h))
-        label, motions = pose(c)
-        moves = _step_moves(node, line, motions)
+        hit = poses.get(c)
+        if hit is not None:
+            label, moves = hit[4], hit[0]
+        else:
+            label, motions = pose(c)
+            moves = _step_moves(node, line, motions)
         bands._solved[(name, ("p", c))] = solves[c][0]  # its unit drawn from the solve read with the lattice's
+        drawn_at(c)
         if c not in read:
             read.add(c)
             cells += 1
@@ -4030,6 +4156,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             if far - half - r - spare - 2 * MOTION_SAFETY * reach > clear:
                 return True, None, far - r - clear, jumps
             bands._solved[(name, ("p", c))] = solves[c][0]
+            drawn_at(c)
         tags = [tag for tag, _ in drawn(solves[c][0], free_only=True)]  # each pipe's span, as the sweep unit holds
         exact.setdefault(c, {})
         margin, proved = math.inf, True
@@ -4059,13 +4186,21 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                             if key not in exact[c]:
                                 exact[c][key] = (axis_gap(c, i, uo, to), None)
                             if exact[c][key][0] <= clear and exact[c][key][1] is None:  # near: its pipe read, exactly
-                                held: list = []
-                                value, near = uc.parts[i].distance(uo, tc, to, axis, held)
-                                value = 0.0 if value <= _EPS else value
-                                if value <= clear and held:  # OCCT-045's path: the whole solids read again
-                                    second = _second_reading(uc.parts[i], uo, tc, to, clear)
-                                    value = second if second is not None and second > clear else value
-                                exact[c][key] = (value, _midpoint(near) if near else (0.0, 0.0, 0.0))
+                                again = (id(uc.parts[i]), id(uo), _trsf_key(tc), _trsf_key(to))  # W3 speed pass
+                                hit = pipes.get(again)
+                                if hit is not None and hit[0] is uc.parts[i] and hit[1] is uo:
+                                    exact[c][key] = hit[2]
+                                else:
+                                    held: list = []
+                                    value, near = uc.parts[i].distance(uo, tc, to, axis, held)
+                                    value = 0.0 if value <= _EPS else value
+                                    if value <= clear and held:  # OCCT-045's path: the whole solids read again
+                                        second = _second_reading(uc.parts[i], uo, tc, to, clear)
+                                        value = second if second is not None and second > clear else value
+                                    exact[c][key] = (value, _midpoint(near) if near else (0.0, 0.0, 0.0))
+                                    pipes[again] = (uc.parts[i], uo, exact[c][key])
+                                    while len(pipes) > READINGS:
+                                        del pipes[next(iter(pipes))]
                             value, where = exact[c][key]
                             if nearest is None or value < nearest[0]:
                                 nearest = (value, label, where, x.part.path, y.part.path)

@@ -909,10 +909,11 @@ class _Grid:
     def line(self, k: int, ps):
         ps = tuple(ps) if isinstance(ps, (tuple, list)) else (ps,)
         along, slides = self.slides[k], (*self.slides, *self.others)  # named in the list's order, the others after
+        movers = _movers(slides)
 
         def at(t: float):
             return _grid_step(slides, (*ps[:k], along.lo + t * (along.hi - along.lo), *ps[k:],
-                                       *(o.at for o in self.others)))
+                                       *(o.at for o in self.others)), movers)
 
         return at, tuple(j / self.n for j in range(self.n + 1)), along.hi - along.lo
 
@@ -1099,7 +1100,15 @@ def _listed(names) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _moves_at(slides, positions) -> dict:
+def _movers(slides) -> tuple:
+    """Each slide's `(units it moves, drag chains it rolls)` for `_moves_at` (W3 speed pass: read once per line, not
+    per pose: the parts a slide moves are the same at every position). R1 batch 9 (W1 feasibility): a moved
+    sub-assembly and those below it too, as `Slide.to()` keys them (a port on an assembly itself stayed where it was
+    built, 150mm off)."""
+    return tuple(((*_leaves(s.moving), *_assemblies(s.moving)), tuple(s.chains)) for s in slides)
+
+
+def _moves_at(slides, positions, movers=None) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
     of those in one frame; slides of two sub-assemblies, whose axes differ, composed); a drag chain's loop half its
     slide's (R1). A slide that moves a sub-assembly moves each of its units (`_leaves`, as `_relative` reads it), so
@@ -1108,12 +1117,11 @@ def _moves_at(slides, positions) -> dict:
     from aicad.checks import Composed, sum_shifts
 
     out = {}
-    for s, p in zip(slides, positions):
-        # R1 batch 9 (W1 feasibility): a moved sub-assembly and those below it too, as `Slide.to()` keys them (a
-        # port on an assembly itself stayed where it was built, 150mm off)
-        for m in (*_leaves(s.moving), *_assemblies(s.moving)):
-            out.setdefault(id(m), (m, []))[1].append(s.shift(p))
-        for c in s.chains:
+    for s, p, (members, chains) in zip(slides, positions, _movers(slides) if movers is None else movers):
+        shift = s.shift(p)
+        for m in members:
+            out.setdefault(id(m), (m, []))[1].append(shift)
+        for c in chains:
             out.setdefault(id(c), (c, []))[1].append(s.half(p))
     moves = {}
     for key, (m, shifts) in out.items():
@@ -1122,16 +1130,18 @@ def _moves_at(slides, positions) -> dict:
     return moves
 
 
-def _grid_step(slides, positions):
-    moves = _moves_at(slides, positions)
+def _grid_step(slides, positions, movers=None):
+    moves = _moves_at(slides, positions, movers)
     label = ", ".join(s.label(round(p, 6)) for s, p in zip(slides, positions))
     return label, tuple(moves.values())
 
 
 def _line(s, others, n: int):
     """One slide's whole range, the others where they are built: `(at, ts, span)`."""
+    movers = _movers((s, *others))
+
     def at(t: float):
-        return _grid_step((s, *others), (s.lo + t * (s.hi - s.lo), *(o.at for o in others)))
+        return _grid_step((s, *others), (s.lo + t * (s.hi - s.lo), *(o.at for o in others)), movers)
 
     return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
 

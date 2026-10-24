@@ -21,8 +21,37 @@ from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
 
 
+# `run_checks`' memo (W3 speed pass): `(what, id(node), id(part)) -> (node, part, value)`, the node and part kept so
+# their ids hold for the run; a run's tree never changes. None outside a run: computed each time
+_MEMO: ContextVar[dict | None] = ContextVar("aicad_units_memo", default=None)
+
+
+def memoised(what: str, node, part, make):
+    """`make()`, kept for the run by `what`, `node` and `part` (`_MEMO`)."""
+    memo = _MEMO.get()
+    if memo is None:
+        return make()
+    key = (what, id(node), id(part))
+    hit = memo.get(key)
+    if hit is None or hit[0] is not node or hit[1] is not part:
+        hit = (node, part, make())
+        memo[key] = hit
+    return hit[2]
+
+
 def rel(node: Built, part) -> str:
     """`part`'s path below `node` (`x.carriage`); its full path when it is not below it."""
+    memo = _MEMO.get()
+    if memo is None:
+        return _rel(node, part)
+    key = ("rel", id(node), id(part))
+    hit = memo.get(key)
+    if hit is None or hit[0] is not node or hit[1] is not part:
+        hit = memo[key] = (node, part, _rel(node, part))
+    return hit[2]
+
+
+def _rel(node: Built, part) -> str:
     names, p = [], part
     while p is not None and p is not node.part:
         names.append(p.name)
@@ -95,7 +124,7 @@ def frame_of(node: Built, motion) -> Built:
     frame = getattr(motion, "frame", None)
     if frame is None or frame is node.part:
         return node
-    found = _below(node, frame)
+    found = memoised("below", node, frame, lambda: _below(node, frame))
     if found is None:
         raise ModelError(f"{frame.path}'s motion is used from {node.part.path}, which does not hold it",
                          path=node.part.path, code="encapsulation")

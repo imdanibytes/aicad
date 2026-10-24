@@ -136,3 +136,14 @@ def test_pack_round_trips(tests):
 def test_more_changes_never_pick_fewer_tests(recorded, changed, more):
     picked = set(affected_tests.select(changed, recorded, TESTS)[0])
     assert picked <= set(affected_tests.select(sorted({*changed, *more}), recorded, TESTS)[0])
+
+
+def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
+    probe = tmp_path / "test_probe.py"
+    probe.write_text("import os\n\ndef test_env():\n    assert os.environ['OMP_NUM_THREADS'] == '1'\n"
+                     "    assert os.environ['OPENBLAS_NUM_THREADS'] == '1'\n")
+    env = {k: v for k, v in os.environ.items() if not k.endswith(("_NUM_THREADS", "MAXIMUM_THREADS"))}
+    run = subprocess.run([sys.executable, "-m", "pytest", "-p", "tools.testing.plugin", "-n", "1", "-q",
+                          "--rootdir", str(tmp_path), "-c", os.devnull, str(probe)],
+                         cwd=ROOT, env={**env, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr

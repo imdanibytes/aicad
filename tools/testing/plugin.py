@@ -17,6 +17,9 @@ listed, and how long it took, into `tests/deps.json.gz`
 (`tools/testing/deps_recorder.py`). Files the run did not touch keep their
 entries; a run narrowed by `-k`, `-m` or a test id adds to the entries of
 the files it ran instead of replacing them. Works with `-n` (pytest-xdist).
+
+Under `-n`, the BLAS libraries run one thread per process (`BLAS_THREADS`,
+unless already set): each xdist worker is already one CPU's worth of work.
 """
 import gzip
 import json
@@ -32,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MAP = Path(os.environ.get("AICAD_TESTDEPS_MAP") or ROOT / "tests" / "deps.json.gz")  # the env var: for tests of this plugin
 SITE = Path(__file__).resolve().parent / "site"
 SLOW_SECONDS = 10.0
+BLAS_THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
 TEST_ROOTS = {"tests": "toplevel", "evals/tests": "evals"}
 AREAS = sorted(p.name for p in (ROOT / "tests").iterdir() if p.is_dir() and any(p.glob("test_*.py")))
 GROUPS = {
@@ -104,6 +108,11 @@ def pytest_configure(config):
     for name, what in GROUPS.items():
         config.addinivalue_line("markers", f"{name}: {what}")
     config._aicad_slow = {test for e in load_map().get("tests", {}).values() for test in e.get("slow", ())}
+    if not hasattr(config, "workerinput") and getattr(config.option, "numprocesses", None):
+        # under -n every xdist worker is one CPU's worth of work: a threaded BLAS in each (and in each build
+        # worker they start) oversubscribes the machine. Set before the workers start, so before they load numpy.
+        for name in BLAS_THREADS:
+            os.environ.setdefault(name, "1")
     if not config.getoption("record_deps"):
         return
     from tools.testing.deps_recorder import ENV_DIR, Recorder

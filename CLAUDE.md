@@ -5,8 +5,8 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 ## Where things are
 - **Main spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. §10 is the milestone record.
 - **Roadmap:** `docs/superpowers/roadmap-backcast-cnc-router.md`. The north star is a desktop CNC router.
-  - Done: R1, W1, W2, R2, F1 (the fab pack: `aicad export --format fab`), R3 (the second stiffness pass: plate superelements, solved sections, the first mode, `measured=`, `examples/htmcnc`), W3 (electrics: power ports and circuits, current at every link, `electrics_ok`, `mech.trips` and slotted holes, the router switched on).
-  - Next, per the roadmap's 2026-10-23 addendum: M6c, M9b/M9c. X1 (motion animation and exploded views) runs in its own thread. Two-motor gantry axes are deferred: the router has a fixed gantry.
+  - Done: R1, W1, W2, R2, F1 (the fab pack: `aicad export --format fab`), R3 (the second stiffness pass: plate superelements, solved sections, the first mode, `measured=`, `examples/htmcnc`), W3 (electrics: power ports and circuits, current at every link, `electrics_ok`, `mech.trips` and slotted holes, the router switched on), X1 (exploded views: `aicad render --explode --steps`, the fab pack's `explode-iso.png`).
+  - Next, per the roadmap's 2026-10-23 addendum: M6c, M9b/M9c, and pose animation (X1's carry-over). Two-motor gantry axes are deferred: the router has a fixed gantry.
 - **Milestone specs and plans:** `docs/superpowers/specs/`, `docs/superpowers/plans/`. Each closed spec ends with an `## Outcome` that lists its carry-overs.
 - **Probes and after-probes:** `docs/superpowers/practice/`. **Research:** `docs/superpowers/research/`.
 - **OpenCascade issues:** `docs/superpowers/occt-issues.md`.

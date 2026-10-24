@@ -119,3 +119,58 @@ Six tasks:
 
 1. Offsets come from the verified build order only (Principle 1), no radial fallback. *Why:* a guessed direction can pass a part through another, which is the kind of mismatch this project keeps visible.
 2. Cables and belts are hidden by default in an exploded view. *Why:* they are fitted last and flexible; drawn rigid in place they'd span the gaps and read as wrong.
+
+## Outcome
+
+X1 is done: `aicad render TARGET --explode [FACTOR] --steps` and `fab/explode-iso.png`.
+
+**What landed** (PR #10):
+- **`build_order`'s `Step`** records the way off (`direction`), `travel`, `supports`, `extent` and `passes` as plain data, and the check cache replays them.
+- **`aicad.explode`**, pure:
+  - The first-fitted part and the co-bases stay put.
+  - A part moves `c·u` from its carrier: the furthest along its way of what it rests on and of the same-way parts it passes.
+  - `c` is the travel cut to the part's extent plus a gap and to 0.3 of the assembly's size, and raised to clear what it passes.
+- **`kernel.exploded`:**
+  - adapts the `Built` tree;
+  - numbers steps with `number_steps`, shared with `build-order.md`;
+  - moves the bodies;
+  - reports `not exploded`, `overlaps in the exploded view` and `overlap not checked`.
+- **`render(explode=, explode_depth=, steps=, show_flexible=, plans=)`**, with refusals checked before any build order runs. It's on the CLI, the MCP `render` tool, the fab pack (`explode-iso.png`, with its reports in the pack's README) and `aicad help render` (`aicad://reference/render`).
+- **The CNC lint findings** are cached beside each part's body, keyed on the part key, its path, its effective shop and material, and the lint profile fields. They are replayed through face indices.
+
+**What changed from the spec:** the riding rule. The first rule summed every same-direction part, which stacked the router's feet into a staircase and put its board 1m up. The rule above came out of three router trials, and the spec's §2 records it. Numbering also changed: per-level `2.3` numbers became `build-order.md`'s numbers after the after-probe.
+
+**Numbers** (theaiserver, Python 3.13, master `ea04983` against X1 `7f88fd7`):
+- **Router cold build:** 115.8s against 117.3s. A plain build gains nothing, as budgeted.
+- **`--only build_order`:** 70.5s against 70.7s.
+- **Fab export:** 182.2s against 183.5s, one more file, and 68 steps verified on both.
+- **Warm renders:** the 4-view plain render takes 3.8s; `--explode --steps` with two views takes 3.5s.
+- **The CNC lint cache:** a warm router render at a new pose went from about 10.4s to 6.4s in the cloud container, and `lint.cnc-hole-depth` from 3.6s to 0.01s.
+- **The router's exploded view:**
+  - seven cables are listed as not exploded;
+  - two overlaps are reported: `left / x.screw` (across levels) and `x.bk / x.plate` (the plate carried sideways over the block).
+
+**The after-probe** (`docs/superpowers/practice/x1-probe-after/COMPARISON.md`):
+- **Baseline (master):** 60 calls and $3.54. The agent hand-built the explode by subclassing the stages and diffing 34 highlight renders.
+- **After:** 34 calls and $1.19. The agent found `render --explode` on its first search.
+- Its numbering and missing-step complaints were fixed before merge.
+
+**The suite:** <filled in at merge>.
+
+**Not used:** OCCT IDs 090–099. No OpenCascade misbehaviour was met, so the next free ID stays 070.
+
+**Carry-overs:**
+- **Unresolved overlaps:** the two router overlaps are reported, not resolved. They need a pass across levels after the offsets are computed.
+- **Screws in the legend:** the legend has none. The pack's `build-order.md` has them, so `--steps` could print each step's screws and notes.
+- **View choice:** a view picked to show the most steps, or one picture per sub-assembly. The default views hide 5–9 of Z's 18 steps.
+- **Cables and belts:** they are hidden, and they get no step picture.
+- **Exploded screws:** screws drawn exploded along their axes. They have no bodies today.
+- **Trails:** dashed lines from each part back to its seat.
+- **Two gaps in "every step has a legend line":** a one-step sub-plan drawn as one unit, and a step that fits a part and a sub-assembly together.
+- **Build-order realism** (F1's): both probe agents flagged these.
+  - Ball nuts are fitted after their screws; they ship on them.
+  - Carriages are slid onto bare rails.
+  - The gantry stands free and tips over, because "what remains held up" is unchecked.
+  - The feet go down before the base.
+  - The Z gas strut has no step.
+- **Animation (the next milestone):** see `/mnt/project-files/explode/pose-cost.md`. A frame needs no checks. Tessellate once, then move the meshes, at about 1s a frame.

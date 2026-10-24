@@ -13,9 +13,9 @@ docstring's "The electrics"): the bay on the base (an LRS-350-48 for three DM556
 and a PWM-to-0-10V converter, the spindle's KIT_GOVERNOR_500W), three limit switches, 20 cables held by seventeen
 catalogue clips (twelve HT_MB4A, five HT_MB3A), electrics_ok on all of it.
 
-    aicad build parts/router.py                    about 118s cold, 3s cached (lib/stage.py: one axis); W3 Task 11's
-                                                   estimate, R2 fix G1's 77s x 363/238 (the cloud box's medians,
-                                                   against master's)
+    aicad build parts/router.py                    about 117s cold, 3s cached (lib/stage.py: one axis); measured
+                                                   on theaiserver at the W3 close (48 cores, fresh caches; master
+                                                   116s)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
     aicad export parts/router.py --format cables   the cut list and the harness (out/cables/router.cuts.tsv)
     aicad export parts/router.py --format fab      the fab pack (out/fab/: below), about 1.4x a cold build

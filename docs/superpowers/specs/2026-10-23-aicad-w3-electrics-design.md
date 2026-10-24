@@ -244,7 +244,7 @@ Its own design choices agree with the research: it chose a roller lever and a do
 
 ## Outcome
 
-W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on branch `claude/project-thread-ysdlkx`. The branch is 40 commits: 197 files, +27,230/−647 against master (`src`: 63 files, +8,262/−301). The maker PDFs the cloud box could not reach (its network denies meanwell.com, leadshine.com, omc-stepperonline.com and the distributors) were read on the user's server and committed as `research_notes/Electrical parts/datasheets.md` (fix batch 3).
+W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on branch `claude/project-thread-ysdlkx`. The branch is 45 commits with this close-out: 204 files, +27,833/−720 against master (`src`: 65 files, +8,525/−366). The maker PDFs the cloud box could not reach (its network denies meanwell.com, leadshine.com, omc-stepperonline.com and the distributors) were read on the user's server and committed as `research_notes/Electrical parts/datasheets.md` (fix batch 3).
 
 **How it ran.**
 - Plan Tasks 1 to 12 were each built by a subagent and reviewed by a fresh one. Every review asked for changes. There were 17 fix batches, each re-reviewed (alone, in pairs, or folded into the next task's review), then the final whole-branch review, its fix batch (16), a re-review, and fix batch 17. The polish loop was capped there; fix batch 17 was not re-reviewed.
@@ -276,6 +276,7 @@ W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on
 - **Discovery:** `aicad help electrics`, `docs/guide/electrics.md` (three built examples), MCP (`aicad://reference/electrics`), the five catalogue kinds, `--find homing` and `--find "power budget"`, the skills, main spec §4.2's new codes.
 - **The router:** an electronics bay inside the base's footprint (no fifth foot): three DM556T drivers on an LRS-350-48 (5.63A of 7.3A, 77%), the spindle on its kit's KIT_GOVERNOR_500W (5A of 6A, 83%: `margin=0.1`, Jameco's lower bound, stated), the board and a PWM-to-0-10V converter (tinycontrol's LC-LM358-PWM2V, the router's own part: the DLC32's spindle output is PWM, the governor's input 0-10V) on an LRS-50-24. Thirteen new cables (20 in all) on seventeen clips; three switches, all `adjusted=True` on slots: X and Y a D2HW_ROLLER on a dog, Z a D2HW_LONG_HINGE head-on. 647 checks (332 before), 52.5kg (49.5kg), the back middle foot moved from x 0 to 160 (feet[1] read 13.4kg at the moved pose). The spindle's 10.4A `current=` is gone: the walk gives 5A, the governor's 100V into 500W.
   - **First failures, per switch** (the docstring records them): the DM556 failed `volts` on every driver at 48V (its window tops at 45V), so the row is the DM556T. Not adjusted, at the rapid, X failed no false trip, in time and not crushed (pressed 2.7mm); Y no false trip and in time; Z not crushed (4.4 of 3.65mm). Adjusted, Z passes at its rapid; X and Y still fail in time (5mm of stopping distance against 1.6mm and 0.1mm to their hard stops: X's nut on its BF10, Y's carriage on its motor plate).
+- **The turns speed pass** (the user chose a time-boxed pass over accepting +53%): `turns` reuses what a pose gives a cable (its solve, its pipe, its box distances) and the moves a sweep reads, instead of recomputing them per pair. Results are identical (the router's 647 checks and 102 diagnostics diffed before and after), and `tests/mech/test_fuzz_w3_turns_caches.py` checks the cached readings against fresh ones. `turns` on the router went from 114s to 51s (criterion 4).
 - **The plotter:** an LRS-50-12 in a bracket of its own feeds the EiBotBoard. The supply gives 1.93A of 4.2A (46%: 0.67 × 2 × 1.25A + 0.25A), and the SG90's 0.65A stall is reported as a peak over the LM317M's 0.5A, not counted. `drives` reads the motors at the board's 1.25A (X ×7.0, Y ×6.5). The leads pass at 1.25A with no allow. 260 checks.
 
 **The after-probe** (`docs/superpowers/practice/electrical-probe-after/`, a fresh Sonnet agent with the baseline's brief, which differs only in its SHA line and work folder, and the baseline's starting project, on `db76df8`, before fix batches 16 and 17). No `COMPARISON.md` was written; the figures are from each run's `metrics.md` and `REPORT.md`.
@@ -307,7 +308,7 @@ W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on
 
 **§10, one by one:**
 1. **Units:** met (`tests/test_w3_*.py`, 20 files; the final review's light set, 875 passed).
-2. **Properties:** met by 13 `test_fuzz_w3_*` files with `ci` and `fuzz` profiles: load monotonicity, a failing link stays failing, derating monotone in ambient, the trip's offset and its one-interval pass region, plus the set current, slots, harness and the build order's tool.
+2. **Properties:** met by 13 `test_fuzz_w3_*` files with `ci` and `fuzz` profiles: load monotonicity, a failing link stays failing, derating monotone in ambient, the trip's offset and its one-interval pass region, plus the set current, slots, harness and the build order's tool; a fourteenth, `tests/mech/test_fuzz_w3_turns_caches.py`, holds the turns speed pass's cached readings to fresh ones.
 3. **Real models:** the router and the plotter build with `electrics_ok`. **`rated="all"` is not met on the router.** It states `rated="list"` (a recorded decision, against §8 and §10), and its `rated` record lists nineteen gaps, none fitted away:
    - the three stock motor leads' gauge (assumed);
    - the three DM556T DC blocks (no block rating published);
@@ -318,8 +319,7 @@ W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on
    - the three drivers' 0.67 shares (Geckodrive's rule on StepperOnline's driver).
 
    **X and Y `trips` are `seek_only=True`,** against §8's "no `seek_only`" (a recorded decision): no switch or bracket stops 100mm/s at 1000mm/s² inside 1.6mm and 0.1mm of the hard stops, and moving the stops costs travel. The design depends on grbl's soft limits and a homing seek at 500mm/min or less; the build order and GAPS.md say so.
-4. **Speed:** Decision 30's budget is +8s on the Mac or +10% back to back here. Task 11 measured +52.6% on the cloud box (master 237.6s, W3 362.7s), most of it in `turns` (+108s: X's sweep pairs 875 to 1924, `z_limit` re-solved at every step, the X × Y cable cells 87 to 544). The router's docstring states "about 118s cold" as an estimate (77s × 363/238).
-   BUDGET: pending theaiserver measurement
+4. **Speed:** met after the turns speed pass. Decision 30's budget is +8s on the Mac or +10% back to back here. Task 11 measured +52.6% on the cloud box (master 237.6s, W3 362.7s), most of it in `turns` (+108s: X's sweep pairs 875 to 1924, `z_limit` re-solved at every step, the X × Y cable cells 87 to 544), and theaiserver confirmed it before the pass (179.7s, +53.5%; `turns` 114s). After the pass (`2d8985a`), on theaiserver (48 cores, idle, Python 3.13, fresh caches, alternating runs): master `ea04983` 116.59s and 116.07s (median 116.3s), the branch 116.96s and 117.14s (median 117.1s): **+0.6% against +10%**. The slowest checks: master `turns` 60s, `tip_ok` 32s, `reach` 13s (332 checks); the branch `turns` 51s, `tip_ok` 32s, `reach` 14s (647 checks). Peak RSS: master 1,209,756 kB, the branch (`585b075`) 1,223,664 kB (+1.1%). The router's docstring and `docs/guide/examples.md` now state the measured 117s.
 5. **Discovery:** met (`tests/test_w3_discovery.py`).
 6. **The after-probe:** fewer stuck points (11 against 13), none of them the baseline's electrical ones but in narrower form (above): met. Fewer tool calls: **not met** (170 against 132). Every figure it reported came from aicad apart from the four it labelled its own.
 
@@ -333,7 +333,7 @@ W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on
 - Additions the reviews asked for, beyond the spec: slotted clearance holes, `Part.bought_source` and `not_checked`, `Power(basis=)`, `Power.into(peak=)`, a share per feed, and `trips`' "carried contact".
 - The after-probe ran on `db76df8`, before fix batches 16 and 17.
 
-**The suite:** the full suite and the long fuzz run were sent to theaiserver after fix batch 16; their counts go in the merge commit's message (plan Task 13).
+**The suite:** on theaiserver at `2d8985a`, 14,125 passed, 1 failed, 2 errors and 9 skipped in 86m41s. The three were R2's and R3's tip tests, whose `ZStage` subclass overrode `extras()` and so lost the W3 switch; `7eed80c` gives the switch and the tool their own hooks (`switch_extras`, `tool_extras`), and those files rerun green (43 passed). The long fuzz run (`--hypothesis-profile=fuzz`, `tests/test_fuzz_w3_*.py`): 41 passed in 3m35s.
 
 **OCCT:** none. No misbehaviour was met or worked around, so none of W3's 080 to 089 was used, as R3 used none of 070 to 079. The next free ID stays OCCT-070 (`occt-issues.md` ends at 069).
 
@@ -351,7 +351,7 @@ W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on
 11. **The EiBotBoard's motor headers** are taken as plugged from the top; the board file places them mirrored.
 12. **Mains, fuses, the e-stop, EMC and enclosure heat** are not modelled (§9; the after-probe's point 10).
 13. **A bought part's BOM row groups by name,** ignoring `bought_source`.
-14. **`turns`' speed** (the budget, criterion 4): the swept pairs and cable cells the bay added.
+14. **`turns`' speed:** the budget is met (criterion 4), but `turns` is still the router's slowest check (51s of 117s): the swept pairs and cable cells the bay added remain.
 15. **From the after-probe:** a socket rating with a source; a speed controller's output following its input; the root's `turns` reading stage-level `trips` (and `turns(allow=)` for a named pair); `Clip(on=)` on a grandchild; a `contacts` port's direction; a clip's sense; a `turn` fix naming an order; a counterbore or spacer offered for a short maker thread; a chain with published separators.
 16. **From the plan, still open:** board ports for the SKR and the Uno; Mini-Fit Jr.'s derating by circuit count; a two-motor gantry's squaring switches; the clearance round a flush inductive face; the spindle's start current; a dog's ramp angle against speed; `cnc-small-hole` on M2 taps.
 17. **Data still unread:** the terminal blocks' wire ranges and torques; a ferrule's minimum section; the DM542T's source (a maker host); the LRS-50, RSP-500 and SE-600 strips carried as the 9-pole `MW_BARRIER`; a head-on sensor's earliest operate (taken at sa less 0.1·sn, where a unit may operate out to 1.1·sr).

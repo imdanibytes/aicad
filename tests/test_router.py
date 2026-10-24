@@ -1,5 +1,5 @@
 """examples/router (R1 spec §5): one ball-screw Stage class placed three times, Z nested in X, built once for every
-check of this file (a cold build: about 118s, W3 Task 11's estimate; 77s at R2 fix G1). It builds clean and passes
+check of this file (a cold build: about 117s on theaiserver at the W3 close; 77s on the Mac at R2 fix G1). It builds clean and passes
 each kind of check: the three axes' sweep with the cutter allowed into the spoilboard, the working area, the drives
 at their stated cut and supply with Z held by its counterbalance, every bought part's screws, the feet."""
 import ast
@@ -258,7 +258,7 @@ def test_the_docstrings_numbers_are_the_builds(router):
 
 @pytest.fixture(scope="module")
 def moved(tmp_path_factory):
-    """The docstring's second command, the axes at a corner of their travel: one more router build (about 118s
+    """The docstring's second command, the axes at a corner of their travel: one more router build (about 117s
     cold)."""
     [line] = [line for line in DOC.splitlines() if "the axes moved" in line]
     overrides = dict(o.split("=") for o in re.findall(r"-o (\S+)", line))

@@ -19,6 +19,15 @@ from tools.testing import plugin
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _clean_env(**extra) -> dict[str, str]:
+    """This process' environment without a `--record-deps` run's (when this suite is being recorded): an inner
+    run must not inherit the outer recorder, which holds its sys.monitoring tool id in every subprocess."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AICAD_TESTDEPS_")}
+    path = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p and p != str(plugin.SITE)]
+    env["PYTHONPATH"] = os.pathsep.join(path)
+    return {**env, **extra}
+
+
 def _lines(directory: Path) -> set[tuple[str, str, str]]:
     out = set()
     for path in directory.iterdir():
@@ -48,7 +57,7 @@ def test_the_recorder_attributes_what_runs_is_read_and_listed_to_the_current_tes
         recorder.switch(None)
         units.to_mm(4 * units.mm, "x")
     """)
-    subprocess.run([sys.executable, "-c", script], check=True, cwd=tmp_path)
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=tmp_path, env=_clean_env())
     lines = _lines(tmp_path)
     assert ("tests/test_a.py", "run", "src/aicad/core/units.py") in lines
     assert ("tests/test_a.py", "read", "README.md") in lines
@@ -62,7 +71,7 @@ def test_the_recorder_attributes_what_runs_is_read_and_listed_to_the_current_tes
 @pytest.mark.parametrize("workers", [[], ["-n", "2"]])
 def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
     target = "tests/core/test_units.py"
-    env = {**os.environ, "AICAD_TESTDEPS_MAP": str(tmp_path / "deps.json.gz")}
+    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz"))
     run = subprocess.run([sys.executable, "-m", "pytest", target, "-q", "--record-deps", *workers],
                          cwd=ROOT, env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
@@ -82,10 +91,20 @@ def test_groups_come_from_the_directory_and_the_file_name():
 
 def test_a_group_marker_selects_its_tests():
     run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "helix", "tests/helix", "tests/refs"],
-                         cwd=ROOT, capture_output=True, text=True)
+                         cwd=ROOT, env=_clean_env(), capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     ids = [line for line in run.stdout.splitlines() if "::" in line]
     assert ids and all(i.startswith("tests/helix/") for i in ids)
+
+
+def test_every_test_of_a_slow_file_is_slow(tmp_path):
+    plugin.save_map(plugin.pack({"tests/helix/test_twist.py": {"seconds": plugin.SLOW_FILE_SECONDS}}),
+                    tmp_path / "deps.json.gz")
+    run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "slow", "tests/helix"],
+                         cwd=ROOT, env=_clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz")),
+                         capture_output=True, text=True)
+    ids = [line for line in run.stdout.splitlines() if "::" in line]
+    assert ids and {i.split("::")[0] for i in ids} == {"tests/helix/test_twist.py"}, run.stdout + run.stderr
 
 
 TESTS = ["tests/test_one.py", "tests/test_two.py", "tests/kernel/test_three.py"]
@@ -142,7 +161,7 @@ def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
     probe = tmp_path / "test_probe.py"
     probe.write_text("import os\n\ndef test_env():\n    assert os.environ['OMP_NUM_THREADS'] == '1'\n"
                      "    assert os.environ['OPENBLAS_NUM_THREADS'] == '1'\n")
-    env = {k: v for k, v in os.environ.items() if not k.endswith(("_NUM_THREADS", "MAXIMUM_THREADS"))}
+    env = {k: v for k, v in _clean_env().items() if not k.endswith(("_NUM_THREADS", "MAXIMUM_THREADS"))}
     run = subprocess.run([sys.executable, "-m", "pytest", "-p", "tools.testing.plugin", "-n", "1", "-q",
                           "--rootdir", str(tmp_path), "-c", os.devnull, str(probe)],
                          cwd=ROOT, env={**env, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)

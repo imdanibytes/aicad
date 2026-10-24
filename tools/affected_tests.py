@@ -213,11 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     changed = sorted({Path(f).as_posix() for f in args.files}) if args.files else changed_files(args.base)
     recorded = unpack(load_map())
     picked, why, unused = select(changed, recorded)
+    # a share, not minutes: the recorded times are as slow as the box that recorded them was busy
     seconds = sum(recorded.get(t, {}).get("seconds", 0.0) for t in picked)
+    share = seconds / (sum(e.get("seconds", 0.0) for e in recorded.values()) or 1)
     out = sys.stderr if args.run else sys.stdout
     total = len(test_files())
     print(f"{len(changed)} changed file(s): {len(picked)} of {total} test files affected, "
-          f"{seconds / 60:.1f} min of recorded test time", file=sys.stderr)
+          f"{share:.0%} of the suite's recorded test time", file=sys.stderr)
     for path in unused:
         print(f"  no test depends on {path}", file=sys.stderr)
     for test in picked:

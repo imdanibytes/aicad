@@ -6,7 +6,8 @@ Groups. Every test gets a marker for its area, from its directory:
 `kernel`, `occt`, `mech`, `structure`, `parts`, ... for `tests/<area>/`,
 `toplevel` for the files directly in `tests/`, `evals` for `evals/tests/`.
 Also `fuzz` (a `test_fuzz_*` file) and `slow` (a test the last recording
-timed at `SLOW_SECONDS` or more). They compose with `-m`:
+timed at `SLOW_SECONDS` or more, or any test of a file it timed at
+`SLOW_FILE_SECONDS` or more). They compose with `-m`:
 
     uv run pytest -m "kernel and not slow"
     uv run pytest -m "not fuzz and not slow" -n auto
@@ -34,7 +35,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MAP = Path(os.environ.get("AICAD_TESTDEPS_MAP") or ROOT / "tests" / "deps.json.gz")  # the env var: for tests of this plugin
 SITE = Path(__file__).resolve().parent / "site"
-SLOW_SECONDS = 10.0
+SLOW_SECONDS = 10.0       # a test this slow is `slow`
+SLOW_FILE_SECONDS = 60.0  # and so is every test of a file this slow: deselecting only its slow test would move
+                          # the module fixture's setup (a router build, say) onto the next test
 BLAS_THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
 TEST_ROOTS = {"tests": "toplevel", "evals/tests": "evals"}
 AREAS = sorted(p.name for p in (ROOT / "tests").iterdir() if p.is_dir() and any(p.glob("test_*.py")))
@@ -43,7 +46,7 @@ GROUPS = {
     "toplevel": "test files directly in tests/",
     "evals": "evals/tests/",
     "fuzz": "a test_fuzz_* file (Hypothesis fuzz tests)",
-    "slow": f"took {SLOW_SECONDS:g}s or more when tests/deps.json.gz was last recorded",
+    "slow": f"took {SLOW_SECONDS:g}s or more, or its file {SLOW_FILE_SECONDS:g}s, when tests/deps.json.gz was last recorded",
 }
 
 
@@ -107,7 +110,9 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     for name, what in GROUPS.items():
         config.addinivalue_line("markers", f"{name}: {what}")
-    config._aicad_slow = {test for e in load_map().get("tests", {}).values() for test in e.get("slow", ())}
+    recorded = load_map().get("tests", {})
+    config._aicad_slow = {test for e in recorded.values() for test in e.get("slow", ())}
+    config._aicad_slow_files = {f for f, e in recorded.items() if e.get("seconds", 0) >= SLOW_FILE_SECONDS}
     if not hasattr(config, "workerinput") and getattr(config.option, "numprocesses", None):
         # under -n every xdist worker is one CPU's worth of work: a threaded BLAS in each (and in each build
         # worker they start) oversubscribes the machine. Set before the workers start, so before they load numpy.
@@ -128,7 +133,7 @@ def pytest_collection_modifyitems(config, items):
         rel = _rel(item.path)
         for group in _groups_of(rel):
             item.add_marker(group)
-        if item.nodeid in config._aicad_slow:
+        if item.nodeid in config._aicad_slow or rel in config._aicad_slow_files:
             item.add_marker("slow")
 
 

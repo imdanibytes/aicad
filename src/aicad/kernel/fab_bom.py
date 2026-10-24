@@ -59,11 +59,14 @@ def _designation(part) -> str:
 
 
 def _spec_source(part) -> str:
-    """A bought part's source: its spec's first sourced value's `Source` (its URL first, then its title and place), else
+    """A bought part's source: an electrical spec's `origin` (its row's `Source`), else its spec's first sourced value's `Source` (its URL first, then its title and place), else
     the spec's own source text, else the plain statement that it has none."""
     spec = getattr(part, "spec", None)
     if spec is None:
         return NO_SPEC
+    origin = getattr(spec, "origin", None)  # W3: an electrical spec's row source (switch, supply, driver, controller)
+    if origin is not None and hasattr(origin, "title"):
+        return f"{origin.url} ({origin})" if origin.url else str(origin)
     try:
         for value in spec.values().values():
             src = getattr(value, "source", None)

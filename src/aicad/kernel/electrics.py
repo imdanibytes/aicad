@@ -484,6 +484,41 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
     return items, supplies, n_power
 
 
+def unread_fits(node, machine, ambient: float = 40) -> list:
+    """`(what, its fix)` for each link of a cable below `machine` whose fit nobody read (a terminal with no wire range,
+    a core with no published section, a junction's mate), on a power or a signal circuit, but those `unrated` already
+    names (W3 Task 9: the fab pack's `GAPS.md`, one line each; `node` the checking node the names are below)."""
+    from aicad.kernel.cable_checks import _grouping, cable_current
+    from aicad.kernel.measure import circuits_for
+    from aicad.parts.cable_checks import cables_below
+    from aicad.parts.links import links
+
+    walk, items, seen = circuits_for(_root(machine)), [], set()
+    for cable in cables_below(machine):
+        circuit = walk.of(cable)
+        if walk.refused(cable) is not None or circuit is None:
+            continue
+        try:
+            amps, _ = cable_current(node, cable)
+        except AicadError:
+            amps = None
+        grouped, riding = _grouping(node, cable)
+        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding,
+                      label=lambda p: f"{rel(node, p.owner)}.{p.name}")
+        for lk in found:
+            if lk.fits is not None or "fit not read" not in lk.basis:
+                continue
+            if circuit.kind == "power" and _link_gap(lk, cable, amps, ambient, grouped) is not None:
+                continue
+            fix = ("the core's section from the maker (CableSpec(..., mm2=))" if "section is unpublished" in lk.basis
+                   else "the terminal's wire range from the maker (Terminal(..., wire=(low, high)))")
+            what = f"{rel(node, cable)}: {lk.kind} {lk.name}: {lk.basis}"
+            if what not in seen:
+                seen.add(what)
+                items.append((what, fix))
+    return items
+
+
 def _rated(node, decl):
     items, supplies, n_power = unrated(node, decl.machine, decl.ambient)
     inputs = [Input(f"link {i + 1}", why, "derived", fix) for i, (why, fix) in enumerate(items)]

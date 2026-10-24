@@ -146,3 +146,53 @@ class MotorToTray(Assembly):
 
 def w1_motor_to_tray() -> MotorToTray:
     return MotorToTray()
+
+
+# --- W3 Task 9: a small bay for the outputs' tests ---------------------------------------------------------------------
+
+from aicad import deg, s  # noqa: E402
+from aicad.parts import Board, PowerSupply, StepperDriver, cables_ok, electrics_ok  # noqa: E402
+from aicad.parts.drive_data import MKS_DLC32  # noqa: E402
+from tests.w3_trips_bed import Checked  # noqa: E402
+
+
+BOARD_AT = (250 * mm, -22 * mm, 0 * mm)
+PSU24_AT = (354 * mm, -180 * mm, 0 * mm)
+RAPID = dict(speed=100 * mm / s, accel=1000 * mm / s**2)  # an axis at 100mm/s: d = 5.0mm (a dog with a flat)
+LEAD = "CF9_4X05"  # the motors' run to their drivers: a 4 x 0.5mm² cable, ferruled by its core
+
+
+class Bay(Checked):
+    """`tests/w3_trips_bed.Bed` (a slide, a carriage and a D2HW long-hinge switch, `adjusted=True`, with its `trips`)
+    and, 300mm off it, an electronics shelf: an LRS-350-48, two DM556Ts (20 to 50V: a DM556's 45V ceiling is under
+    the rail) fed from it, and two NEMA 23s (23HS22) whose stock leads run to a JST_VH junction each and on to their
+    driver's `motor` block (`MotorOn`'s layout, shifted). Every part and rating is the catalogue's."""
+
+    ambient = 40  # the bay's air, °C (`Bay.ambient = 60` in a subclass)
+
+    def __init__(self, layout="dog", switch_name="D2HW_ROLLER", trips_kw=None, **params):
+        super().__init__(layout=layout, switch_name=switch_name,
+                         trips_kw=RAPID if trips_kw is None else trips_kw, **params)
+
+    def build(self):
+        super().build()
+        self.psu = PowerSupply("LRS-350-48").at(670 * mm, 75 * mm, 0 * mm, -90 * deg)  # its block at y 182.5, to +y
+        for i in (0, 1):
+            x = 500 + 300 * i
+            drv = StepperDriver("DM556T").at(x * mm, 300 * mm, 0 * mm)  # P2 on its -y side, motor at x + 40
+            mot = Nema(23, model="23HS22-2804S").at((x + 40) * mm, (162.5 - 35.2) * mm, (5 + 50.5) * mm, 180 * deg)
+            setattr(self, f"drv{i}", drv)
+            setattr(self, f"mot{i}", mot)
+            setattr(self, f"lead{i}", Cable(LEAD, ends=(mot.lead, drv.motor)))
+            setattr(self, f"feed{i}", Cable("CF9_4X05", ends=(self.psu.dc_out, drv.dc_in)))
+
+        # the switch's NC contacts to the DLC32's X- input, the board on its own 24V supply
+        self.board = Board(spec=MKS_DLC32).at(*BOARD_AT)
+        self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT)
+        self.limit = Cable("CF9_3X014", ends=(self.sw.contacts, self.board.x_limit))
+        self.feed24 = Cable("CF9_4X05", ends=(self.psu24.dc_out, self.board.dc_in))
+
+    def checks(self):
+        yield from super().checks()
+        yield from cables_ok(self)
+        yield from electrics_ok(self, ambient=self.ambient)

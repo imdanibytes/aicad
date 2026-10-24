@@ -6,6 +6,7 @@ provenance, the poses, the clamp marks) and each chain's `stack` line (its layou
   (metres per cable type, each cut with its A-620 band, terminals per type (one per end), ferrules per size (one on
   each conductor: `Terminal.per_core`); no reel rounding: no source gives reel steps) and the chains as laid out. Its
   header names each warning the cables' checks raised, with its line.
+- `<root>.power.tsv` (W3): where the model has a supply, `power_table`: each supply with its draw and margin, its loads.
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
   (a junction is one connector with two cables); a cable per `Cable`, pin i to wire i. When a `wireviz` command is on
@@ -17,6 +18,7 @@ list from a failing check is a list of wrong lengths. That is checked before the
 refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two
 `cables_ok` calls check is written once, from the root-most."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -217,17 +219,113 @@ def cut_list(root: str, records: dict, chains: list, warnings: list, clips: list
     return "\n".join(lines) + "\n"
 
 
+POWER_BLOCKS = ("supply", "port", "volts", "rated", "derated at {ambient}°C", "draw", "margin", "source")
+POWER_LOADS = ("load", "port", "volts", "amps", "rule", "source")
+MEAN_WELL = 0.3  # margin=0.3: Mean Well's 70% load (parts.electrics.margin_text)
+
+
+def electrics_records(result) -> dict:
+    """`{supply port: {input name: Input}}` from `electrics_ok`'s `supply` lines (the draw, rating, derating, margin and
+    ambient each was held to), the root-most declaring part's for a supply two calls check."""
+    out = {}
+    for c in sorted(result.checks, key=lambda c: c.path.count(".")):
+        if c.name.startswith("electrics_ok(supply, ") and c.name.endswith(")"):
+            out.setdefault(c.name[len("electrics_ok(supply, "):-1], {i.name: i for i in c.inputs})
+    return out
+
+
+def socket_poles(result) -> dict:
+    """`{port name: (the socket's name, its poles)}` for each cable end on a `Socket` that states a pole count."""
+    from aicad.parts.cables import is_socket, model_cables
+
+    out = {}
+    for cable in model_cables(result.built.part):
+        for port in cable.ends:
+            if is_socket(port) and port.hardware.poles:
+                out[str(port)] = (port.hardware.name, port.hardware.poles)
+    return out
+
+
+def _src(source) -> str:
+    if source is None or isinstance(source, str):
+        return source or ""
+    return f"{source.title} ({source.url})" if getattr(source, "url", "") else source.title
+
+
+def _number(text, default: float) -> float:
+    found = re.match(r"-?[\d.]+", str(text))
+    return float(found.group()) if found else default
+
+
+def power_table(root: str, circ, records: dict) -> str:
+    """`<root>.power.tsv` (W3 spec §7): a block per supply (a power source with rail volts; a driver's motor output is
+    its motor's, not a supply) with its volts, rating, rating derated at the bay's ambient, draw, how that sits against
+    the margin it was held to and Mean Well's 70% load, and its source; under it each load with its volts, amps, the
+    rule that gave them and the source, then the total. `circ` is the model's `Circuits` (`circuits_for`), `records`
+    `electrics_ok`'s supply lines (`electrics_records`: the ambient and margin, so the table is the check's own).
+    Empty text where the model has no supply."""
+    from aicad.core.units import Quantity
+    from aicad.kernel.electrics import _supply_spec
+    from aicad.parts.electrics import MARGIN, power_of, subject_name
+
+    blocks = []
+    for circuit in circ:
+        port = circuit.source
+        pw = power_of(port)
+        if circuit.kind != "power" or pw.set_by == "motor" or not isinstance(pw.volts, Quantity):
+            continue
+        name = subject_name(circ.root, port)
+        owner, _, pname = name.rpartition(".")
+        rec = records.get(name, {})
+        ambient = _number(rec["ambient"].value, 40.0) if "ambient" in rec else 40.0
+        margin = _number(rec["margin"].value, MARGIN * 100) / 100 if "margin" in rec else MARGIN
+        draw = circ.draw_of(circuit)
+        rating = pw.amps.value
+        spec = _supply_spec(port)
+        frac, basis = spec.derate(ambient) if spec is not None else (1.0, "no supply row: the port's own figure")
+        avail = None if frac is None else rating * frac
+        derated = f"not rated at {ambient:g}°C: {basis}" if avail is None else f"{avail:.3g}A ({basis})"
+        used = draw.amps.value
+        if avail:
+            fits = lambda m: "passes" if used <= avail * (1 - m) + 1e-9 else "over"  # noqa: E731
+            pct = f"{used / avail:.0%} ({margin:.0%} margin: {fits(margin)}"
+            pct += ")" if abs(margin - MEAN_WELL) < 1e-9 else f"; Mean Well's 70%: {fits(MEAN_WELL)})"
+        else:
+            pct = "no rating to hold it against"
+        block = ["\t".join(h.format(ambient=f"{ambient:g}") for h in POWER_BLOCKS),
+                 "\t".join((owner, pname, f"{pw.volts.value:g}V", f"{rating:g}A", derated, f"{round(used, 2):g}A", pct,
+                            pw.source or ""))]
+        block.append("\t".join(POWER_LOADS))
+        for ld in draw.loads:
+            lname = subject_name(circ.root, ld.port)
+            lo, _, lp = lname.rpartition(".")
+            amps = "not found" if ld.amps is None else f"{round(ld.amps.value, 2):g}A"
+            block.append("\t".join((lo, lp, f"{pw.volts.value:g}V", amps, ld.rule, _src(ld.source))))
+        total = "" if draw.watts is None else f", {round(draw.watts.value, 1):g}W"
+        block.append("\t".join(("total", "", f"{pw.volts.value:g}V", f"{round(used, 2):g}A", f"{len(draw.loads)} "
+                                f"load{'' if len(draw.loads) == 1 else 's'}{total}", "")))
+        blocks.append("\n".join(block))
+    if not blocks:
+        return ""
+    head = (f"# {root}: power table: each supply and its loads at their volts; read from electrics_ok's records and "
+            f"the circuit walk (the draw is the check's own); a load with no figure is listed, not counted")
+    return head + "\n" + "\n\n".join(blocks) + "\n"
+
+
 def _pins(got, end: str) -> int | None:
     """The pins end `end`'s terminal takes, where it gives them (`Terminal.pins`), else None."""
     found = got.get(f"terminal {end} pins")
     return None if found is None or found.value == "" else int(found.value)
 
 
-def harness(root: str, records: dict) -> dict:
+def harness(root: str, records: dict, poles: dict | None = None) -> dict:
     """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through. A
     connector's pincount is its terminal's pins where it gives them (W1 fix batch 5, cable-probe b: every connector
     was written 4 pins, a 3-pin JST XH too), else one per core landed there, said in its notes; a cable lands the
-    cores both its ends take, pin i to wire i, the rest cut back at both ends, said in its notes."""
+    cores both its ends take, pin i to wire i, the rest cut back at both ends, said in its notes. W3 (spec §7): a port
+    on a `Socket` with a pole count takes it as its pincount (`poles`: the port's name to `(the socket's name, its
+    poles)`, `socket_poles`), said in its notes; a supply and its loads are connectors named by their ports."""
+    poles = poles or {}
     connectors, cables, connections, used = {}, {}, [], {}
     for path in sorted(records):
         got = records[path]
@@ -238,12 +336,15 @@ def harness(root: str, records: dict) -> dict:
             port, term, pins = got[f"port {end}"].value, got[f"terminal {end}"].value, _pins(got, end)
             entry = connectors.setdefault(port, {})
             used[port] = max(used.get(port, 0), landed)
-            entry["pincount"] = pins if pins is not None else used[port]
+            socket = poles.get(port) if pins is None else None
+            entry["pincount"] = pins if pins is not None else socket[1] if socket else used[port]
             if term:
                 entry["type"] = term
             if labels:
                 entry["pinlabels"] = labels[:entry["pincount"]]
-            if pins is None:
+            if socket:
+                entry["notes"] = f"{socket[0]}: {socket[1]} poles, {used[port]} used by the cores landed"
+            elif pins is None:
                 entry["notes"] = (f"{used[port]} pins, one per core used: "
                                   + (f"aicad's catalogue gives {term} no pin count (a 3-pin one: hardware="
                                      f"replace({term}, pins=3))" if term else "no terminal given"))
@@ -294,6 +395,13 @@ def _wireviz(path: Path) -> dict:
     return {"ran": True, "message": f"wireviz drew {path.with_suffix('.svg').name} and its .html and .bom.tsv"}
 
 
+def _power(result, root: str) -> str:
+    """The power table of `result`'s build (`power_table`), empty where it has no supply."""
+    from aicad.kernel.measure import circuits_for
+
+    return power_table(root, circuits_for(result.built.part), electrics_records(result))
+
+
 def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     """Write `result`'s cut list and harness under `<out_dir>/cables/` (see the module docstring); the reply is
     export's: `{"format": "cables", "files": [...], "warnings", "failed_checks", "wireviz"}`."""
@@ -309,8 +417,12 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     warnings = _warnings(result)
     folder = out / DIR
     files = []
-    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings, _clips(result))),
-                       (f"{root}.harness.yml", yaml_text(harness(root, records)) + "\n")):
+    power = _power(result, root)
+    texts = [(f"{root}.cuts.tsv", cut_list(root, records, chains, warnings, _clips(result))),
+             (f"{root}.harness.yml", yaml_text(harness(root, records, socket_poles(result))) + "\n")]
+    if power:  # W3: the supplies and their loads, where the model has a supply
+        texts.append((f"{root}.power.tsv", power))
+    for name, text in texts:
         data = text.encode()
         _write(folder / name, data)
         files.append({"path": str(folder / name), "bytes": len(data), "format": "cables", "part": root})

@@ -43,6 +43,17 @@ What a picture shows:
 - `print_pose` (L1, `render --print`): `part`'s own body alone, in its
   print pose, as `export --each` writes it (`export.print_trsf`: its
   print direction up, its lowest point on z = 0, its footprint centred).
+- `explode` (X1, spec §2-§3): a factor >= 0; each body is moved by its
+  world offset (`aicad.explode.offsets`, from the build orders in
+  `plans` or the result's passing `build_order` checks, adapted by
+  `kernel.exploded`) before the scene is made, and the views fit what
+  they show. `explode_depth` stops the nesting (None: every level).
+  Cables and belts are hidden unless `show_flexible`, which draws them in
+  place, unmoved. Each view's `not_exploded` lists `(path, why)` for the
+  children left in place (an assembly with no passing plan, a step with
+  no way off, a cable or belt). `explode=0` moves and hides nothing: the
+  plain picture, byte for byte. With `section` or `print_pose` it is
+  `bad-render-args`.
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -57,7 +68,7 @@ The same build gives byte-identical PNGs: meshing is serial, every order is
 the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
 carries no timestamp. The build's own shapes are never meshed: a copy is,
 so no triangulation is left on them to change later bounding boxes."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from io import BytesIO
 
@@ -163,7 +174,8 @@ class RenderedView:
     per marker, then `"\u2013 <tag> (not visible in this view)"` for each
     labelled face that got no marker. With `debug`, `face_ids` is the
     (height, width) array of which face each pixel shows (-1: background),
-    in the numbering `LabelMarker.face` uses."""
+    in the numbering `LabelMarker.face` uses. With `explode`,
+    `not_exploded` is `((path, why), ...)`: the children left in place."""
 
     view: str
     png: bytes = field(repr=False)
@@ -173,6 +185,7 @@ class RenderedView:
     markers: tuple = ()
     legend: tuple = ()
     face_ids: np.ndarray | None = field(default=None, repr=False, compare=False)
+    not_exploded: tuple = ()  # X1: `(path, why)` of each child an exploded render left in place
 
     def to_pixel(self, point) -> tuple[float, float]:
         """`(x, y)` image coordinates of a world point, with pixel centres at
@@ -1032,6 +1045,10 @@ def render(
     debug: bool = False,
     fit=None,
     print_pose: bool = False,
+    explode=None,
+    explode_depth=None,
+    show_flexible: bool = False,
+    plans=None,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -1044,7 +1061,10 @@ def render(
     (`aicad compare` passes the largest option's box). `print_pose` (L1,
     `render --print`) draws `part`'s own body alone, in its print pose, as
     `export --each` writes it (its print direction up, on z = 0, centred):
-    it needs `part` and takes no `highlight`."""
+    it needs `part` and takes no `highlight`. `explode`, `explode_depth`,
+    `show_flexible`: the module docstring; `plans` the build orders
+    (`build_order.Plan`s) to explode by (None: `orders_of(result)`; render
+    never runs a build order itself)."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -1059,6 +1079,11 @@ def render(
                          code=BAD_ARGS_CODE)
     if print_pose and highlight is not None:
         raise AicadError("print_pose renders the part alone; highlight a part as built instead", code=BAD_ARGS_CODE)
+    if explode is not None and section is not None:
+        raise AicadError("explode and section don't combine: render the exploded view or the section",
+                         code=BAD_ARGS_CODE)
+    if explode is not None and print_pose:
+        raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
     names = [views] if isinstance(views, str) else list(views)
     for name in names:
         if view_direction(name) is None:
@@ -1071,6 +1096,15 @@ def render(
         raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
 
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
+    not_exploded: tuple = ()
+    if explode is not None:
+        from aicad.kernel.exploded import exploded_bodies
+
+        # a zero factor moves nothing, and hides nothing either: the plain picture
+        bodies, skipped = exploded_bodies(built, bodies, explode, explode_depth, plans,
+                                          None if isinstance(result, Built) else result,
+                                          show_flexible or explode == 0)
+        not_exploded = tuple(skipped)
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")
     maps = _face_maps(bodies)
@@ -1106,5 +1140,6 @@ def render(
             scene.labels = labels
             scenes[side] = (scene, _legend_width(scene, w, font) if labels else 0)
         scene, panel = scenes[side]
-        out.append(_draw_view(scene, name, (w, h), font, panel, debug, fit))
+        view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
+        out.append(replace(view, not_exploded=not_exploded) if not_exploded else view)
     return out

@@ -1,0 +1,137 @@
+"""X1 Task 3 (spec §2, §3): an exploded render moves each body by its world offset from the build orders, hides the
+cables and belts unless asked, lists what it left in place, draws the plain picture at 0, and refuses section and
+print_pose."""
+from dataclasses import replace
+
+import pytest
+
+from aicad import Assembly, build, build_order
+from aicad.errors import AicadError
+from aicad.kernel.build_order import orders_of
+from aicad.kernel.exploded import explode_nodes, exploded_bodies
+from aicad.kernel.faces import bounds
+from aicad.kernel.render import render
+from tests.test_f1_build_order import Bench, _order
+
+
+def _near(got: dict, want: dict) -> None:
+    assert set(got) == set(want), (got, want)
+    for k, v in want.items():
+        assert got[k] == pytest.approx(v, abs=1e-5), (k, got[k], v)
+
+
+@pytest.fixture(scope="module")
+def bench():
+    r, c = _order(Bench)
+    assert c.passed, c.message
+    return r
+
+
+class Outer(Assembly):
+    def build(self):
+        self.bench = Bench()
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.fixture(scope="module")
+def outer():
+    return build(Outer(), deferred=True)
+
+
+def _shift(before, after) -> dict:
+    """`{path: (dx, dy, dz)}` of each body's bounding box between two body lists."""
+    out = {}
+    for (n, a), (m, b) in zip(before, after):
+        assert n is m
+        lo, lo2 = bounds(a.shape)[:3], bounds(b.shape)[:3]
+        out[n.part.path] = tuple(round(y - x, 6) for x, y in zip(lo, lo2))
+    return out
+
+
+def test_explode_zero_draws_the_plain_picture_byte_for_byte(bench):
+    plain = render(bench, views=("iso", "front"), size=(200, 150))
+    zero = render(bench, views=("iso", "front"), size=(200, 150), explode=0)
+    assert [v.png for v in zero] == [v.png for v in plain]
+
+
+def test_an_exploded_render_differs(bench):
+    plain = render(bench, views="iso", size=(200, 150))
+    [v] = render(bench, views="iso", size=(200, 150), explode=1.0)
+    assert v.png != plain[0].png
+    assert v.not_exploded == ()  # every step of the bench has a way off
+
+
+def test_each_body_moves_by_its_steps_offset(bench):
+    """base stays put (step 1); bracket lifts its own travel; the lid lifts its own plus the bracket's (same way
+    off); top, jointed to the lid alone, rides with it; a factor scales them."""
+    trav = {s.part: s.travel for s in orders_of(bench)[0].steps}
+    bodies = bench.built.bodies()
+    for factor in (1.0, 2.5):
+        moved, skipped = exploded_bodies(bench.built, bodies, factor, plans=orders_of(bench))
+        d = _shift(bodies, moved)
+        lid = (trav["lid"] + trav["bracket"]) * factor
+        _near(d, {"bench.base": (0, 0, 0), "bench.bracket": (0, 0, trav["bracket"] * factor),
+                  "bench.lid": (0, 0, lid), "bench.top": (0, 0, lid)})
+        assert skipped == []
+
+
+def test_a_sub_assembly_moves_whole_then_its_own_plan_within(outer):
+    plans = orders_of(outer)
+    trav = {(p.node, s.part): s.travel for p in plans for s in p.steps}
+    bodies = outer.built.bodies()
+    moved, _ = exploded_bodies(outer.built, bodies, 1.0, plans=plans)
+    d = _shift(bodies, moved)
+    up = trav[("outer", "bench")]  # the bench is outer's only step: step 1 stays put
+    assert up == pytest.approx(46.0, abs=1e-3) and d["outer.bench.base"] == pytest.approx((0, 0, 0))
+    assert d["outer.bench.lid"] == pytest.approx(
+        (0, 0, trav[("outer.bench", "lid")] + trav[("outer.bench", "bracket")]), abs=1e-5)
+    flat, _ = exploded_bodies(outer.built, bodies, 1.0, depth=1, plans=plans)
+    assert all(v == pytest.approx((0, 0, 0)) for v in _shift(bodies, flat).values())
+
+
+def test_the_adapter_names_children_and_rotations_as_explode_wants(outer):
+    nodes, paths, flexible = explode_nodes(outer.built, result=outer)
+    by = {n.path: n for n in nodes}
+    assert set(by) == {"outer", "outer.bench"}
+    assert by["outer.bench"].children == ("base", "bracket", "lid", "top")
+    assert [s.part for s in by["outer.bench"].steps] == ["base", "bracket", "lid"]
+    assert all(n.has_plan and n.passed for n in nodes) and flexible == set()
+    assert by["outer"].rotation == ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    assert paths[id(outer.built.children["bench"].children["lid"])] == "outer.bench.lid"
+
+
+def test_no_plan_is_reported_and_nothing_moves():
+    r = build(Bench())  # build_order deferred: no plan
+    [v] = render(r, views="iso", size=(120, 90), explode=1.0)
+    assert v.not_exploded == tuple((f"bench.{k}", "no build order") for k in ("base", "bracket", "lid", "top"))
+    assert v.png == render(r, views="iso", size=(120, 90))[0].png
+
+
+def test_a_cable_or_belt_is_hidden_unless_shown_and_never_moved(bench):
+    """Plan.last names the children fitted last: flexible, so hidden by default and drawn in place when shown."""
+    [plan] = orders_of(bench)
+    plan = replace(plan, steps=plan.steps[:2], last=("lid",))  # the lid as if it were a belt
+    bodies = bench.built.bodies()
+    hidden, skipped = exploded_bodies(bench.built, bodies, 1.0, plans=[plan])
+    assert [n.part.path for n, _ in hidden] == ["bench.base", "bench.bracket", "bench.top"]
+    assert ("bench.lid", "cable or belt") in skipped and ("bench.top", "no build step") in skipped
+    shown, _ = exploded_bodies(bench.built, bodies, 1.0, plans=[plan], show_flexible=True)
+    assert _shift(bodies, shown)["bench.lid"] == (0, 0, 0)
+    [v] = render(bench, views="iso", size=(120, 90), explode=1.0, plans=[plan])
+    assert ("bench.lid", "cable or belt") in v.not_exploded
+
+
+@pytest.mark.parametrize("kw", [
+    {"explode": 1.0, "section": {"plane": "xy", "offset": 5}},
+    {"explode": 0, "section": {"plane": "xy", "offset": 5}},
+    {"explode": 1.0, "print_pose": True, "part": "bench.base"},
+    {"explode": -1.0},
+    {"explode": float("nan")},
+    {"explode": 1.0, "explode_depth": 0},
+])
+def test_bad_combinations_are_refused(bench, kw):
+    with pytest.raises(AicadError) as e:
+        render(bench, views="iso", size=(120, 90), **kw)
+    assert e.value.code == "bad-render-args"

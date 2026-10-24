@@ -140,8 +140,8 @@ def electrics_text() -> str:
             f"share of its feeds' currents ({share:g}: a chopper driver draws at most 67% of its motor's phase current, "
             "Gecko's ceiling; Leadshine says 50 to 70% for an unregulated supply) or its feeds' watts over efficiency x "
             f"volts; a signal input {SIGNAL_AMPS.value * 1000:g}mA ({GRBL_PULL_UP.title}: 5V over the least pull-up, "
-            "1kΩ). A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum: give "
-            "Power.into(..., amps=). A cable's current is the sum of the loads beyond it from the source, so a daisy "
+            "1kΩ). A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and rated "
+            "lists it: give Power.into(..., amps=). A cable's current is the sum of the loads beyond it from the source, so a daisy "
             "chain carries more near the supply and a star each branch its own. A given Cable(current=10.4*A) wins, the "
             "circuit's own figure stated beside it. A cable with no power anywhere is W1's: current= or a motor's "
             "winding.", "  "),
@@ -150,24 +150,31 @@ def electrics_text() -> str:
         *_p("yield from cables_ok(self, ambient=40): ambient is the room's temperature, a plain number in °C. The "
             "current rule holds the cable's current to four links, each with its rating and source in the record:", "  "),
         *_p(f"1. The conductor: the maker's own table when the row has one (CableSpec.amps, igus' per datasheet), else "
-            f"VDE 0298-4 group 2 at 30°C ({vde}; a section between two rows takes the row below). Derated by "
+            f"VDE 0298-4 group 2 at 30°C ({vde}; a section between two rows takes the row below), which, like a "
+            "stock lead's assumed gauge, is not the cable's maker's, so rated lists the conductor (LAPP's rows). "
+            f"Derated by "
             f"Kollmorgen's ambient factors, base 40°C ({factors}; none credited under 30°C, not rated past 60°C), by "
             f"VDE 0298-4 Table 26's factor for the loaded cores (1 up to 4; {cores}), and by {amp.GROUPED_TWO:g} where "
             "another cable that carries current rides the same chain (two are sourced; for more it is applied and "
             "labelled unsourced). Over it fails cable-current, naming the smallest-od catalogue cable that carries it.",
             "    ", "       "),
-        *_p("2. Each end's terminal: a housing's rating per contact (JST XH 3A, VH, Micro-Fit, Mini-Fit Jr.); a ferrule "
+        *_p("2. Each end's terminal: a housing's rating per contact (JST VH's, PH's and Mini-Fit Jr.'s from their "
+            "makers; JST XH's 3A and Micro-Fit 3.0's 5A from distributors' tables and GX16's 5A from sellers', so "
+            "rated lists those); a ferrule "
             "or a ring lug has no rating of its own and passes to its socket; Terminal.wire holds the core's section "
             "(FERRULE_05 on a 1.5mm² core is cable-fit, naming FERRULE_15).", "    ", "       "),
-        *_p("3. Each end's socket (a port whose hardware is a Socket): its rating, else the device port's own where the "
-            "maker rates the port and not its block (Power.out amps, \"the maker's rating of this port\"); whether it "
+        *_p("3. Each end's socket (a port whose hardware is a Socket): its rating (a distributor's, the KF301's, rated "
+            "lists), else the device port's own where the maker rates the port and not its block (Power.out amps, "
+            "\"the maker's rating of this port\"; with no source= it is your declaration, which rated lists); whether it "
             "takes the terminal and the section; and its poles against the loaded cores that land there (on a DC "
             "circuit a cable lands a pair, 2 of its loaded cores, the rest cut back).", "    ", "       "),
         *_p("4. A junction's mate: both cables are crimped with the port's terminal, and the other's core is stated.",
             "    ", "       "),
         *_p("\"Not rated\" is said, never passed: no table for the section (under 0.14mm², or an unpublished mm2), an "
-            "ambient past 60°C, a ferrule at a port naming no socket, a terminal or socket with no rating. electrics_ok "
-            "counts these (rated, below). A link over its rating passes with the warning cable-current (allow(\"cable-"
+            "ambient past 60°C, a ferrule at a port naming no socket, a terminal or socket with no rating. A rating not read "
+            "from its maker is no better: a conductor rated only from VDE 0298-4's table or an assumed gauge, a "
+            "housing or socket rated from a distributor's table or sellers' listings, your own with only source= "
+            "text. electrics_ok counts all of these (rated, below), each with a fix its maker rates. A link over its rating passes with the warning cable-current (allow(\"cable-"
             "current\", on=self.lead, reason=...) narrows it to one cable); one that does not fit, a terminal that does "
             "not hold its core, a socket that does not take the terminal or the section, more conductors than poles, "
             "fails with cable-fit, which is not allowable (a crimp that does not hold is not a judgement call). The "
@@ -183,7 +190,8 @@ def electrics_text() -> str:
             f"its curve (read by eye, labelled), with margin headroom: {MARGIN:.0%} by default ({JAMECO.title}: "
             f"\"{JAMECO.where}\"), margin=0.3 Mean Well's 70% load ({MEAN_WELL_70.title}), margin=0.1 Jameco's lower "
             "bound; any fraction from 0 up to 0.9. Over: the catalogue supply at the same volts that carries it, or a "
-            "second supply. A supply of your own with only a Power.out is held to its stated amps, no derating.", "  "),
+            "second supply. A supply of your own with only a Power.out is held to its stated amps, no derating; rated "
+            "lists it (no supply row), as it does a governor's output.", "  "),
         *_p("volts, per load: its circuit's volts inside its window; off it, a supply whose volts are in it, or a "
             "buck converter of your own. fed, per load: a source reaches it (a motor lead on a signal header, a "
             "spindle with no controller, a cable that reaches no source fail). wired, per switch, sensor output and "
@@ -193,13 +201,19 @@ def electrics_text() -> str:
             "PWM output not on an analog input; a switch with wiring=\"no\" passes with the warning limit-no "
             f"({GRBL_WIRING.title}: \"Use NC switches\"); a motor whose winding current is over its driver's range "
             "passes with driver-current (the driver runs it at the range's top, at less torque; the message names a "
-            "driver rated for it). rated, once: the links on power circuits nobody rated, listed with their fix, and "
-            "each supply whose derating curve was not read; passing by default, failing under rated=\"all\", for a "
+            "driver rated for it). rated, once: the links on power circuits nobody rated (a conductor rated only from "
+            "VDE's table or an assumed gauge, and a housing or socket rated by anyone but its maker, included), each "
+            "source whose derating was not read (a supply row with no curve, or no row at all: a supply of your own, "
+            "a governor's output) and each power load whose draw is not published, listed with their fix; passing by "
+            "default, failing under rated=\"all\", for a "
             "design held to every link rated. The supply's mains input is \"not checked: mains\".", "  "),
-        *_p("aicad export parts/machine.py --format cables writes <root>.power.tsv (each supply with its draw, derated "
-            "rating and margin against 20% and Mean Well's 70%, and its loads with volts, amps and source); --format "
-            "fab adds it to the pack, GAPS.md lists every link electrics_ok could not rate, and an adjusted switch gets "
-            "its step in build-order.md.", "  "),
+        *_p("aicad export parts/machine.py --format cables writes <root>.power.tsv, read only from electrics_ok's "
+            "records: a block per supply it checked (its draw, its rating derated at that check's ambient, and the "
+            "margin against the one it was held to and Mean Well's 70%; a load with no published draw \"not counted\" "
+            "and the margin \"draw unknown\", never a pass), then its loads with volts, amps and source; a supply no "
+            "electrics_ok checks is one line, no ambient assumed. --format fab adds it to the pack, GAPS.md lists all "
+            "that rated counts, each fit nobody read and each mains input, and an adjusted switch gets its step in "
+            "build-order.md: set it to trip that far past the travel's end, checked with a meter.", "  "),
         "",
         HEADINGS[4],
         *_p("yield mech.trips(self.switch, self.slide, \"high\", speed=100*mm/s, accel=1000*mm/s**2): the switch (a "

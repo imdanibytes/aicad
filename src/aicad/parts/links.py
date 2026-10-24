@@ -18,7 +18,8 @@ terminal, each end's socket (a device's block or header), the conductors a socke
 On a signal circuit (Decision 13) only the fits are held: "signal: 5mA (grbl's pull-up)". A fit never depends on the
 current, not even on whether one is known (`amps=None` still reads every fit), and a rating fails at any current over
 it (the fuzz property: the verdict is monotone in the current). A rated link's `provenance` follows its source's kind
-("datasheet" from a maker or a standard, else "typical": a public table, an assumed gauge).
+("datasheet" from a maker or a standard, else "typical": a public table, an assumed gauge), for a conductor, a
+terminal and a socket alike: `electrics_ok`'s `rated` lists every link whose rating is not "datasheet".
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
@@ -42,8 +43,9 @@ class Link:
 
     The fields a reader classifies a link by, so that nobody reads `basis`'s words (W3 fix batch 8): `exit` the end is
     a part's own lead (no terminal to rate), `to_socket` a ferrule's or a ring's rating passes to its socket
-    (Decision 3), `wire_read` the terminal's wire range against the core (True read, False its range is unpublished,
-    None the core's section is unpublished: that gap is the conductor's), `hardware` the `Terminal` or `Socket` this
+    (Decision 3), `wire_read` the terminal's wire range against the core, a terminal's or a junction's mate's (True
+    read, False its range is unpublished, None the core's section is unpublished: that gap is the conductor's),
+    `hardware` the `Terminal` or `Socket` this
     link is (None: none at that end, whether or not the catalogue knows the part), `crimped` the terminal a socket
     link holds."""
 
@@ -125,15 +127,18 @@ def _family(name: str) -> str:
     return name.split("_")[0]
 
 
-def terminal_for(term, mm2, amps, cores) -> object | None:
+def terminal_for(term, mm2, amps, cores, maker: bool = False) -> object | None:
     """The catalogue terminal of `term`'s form (a housing for a housing, a ferrule for a ferrule) that holds a core of
     `mm2` (when published), is rated for `amps` (a housing, when given) and takes `cores` pins: its own family first
-    (JST to JST), then the lowest rating (a housing) or the narrowest range (a ferrule); None when none does."""
+    (JST to JST), then the lowest rating (a housing) or the narrowest range (a ferrule); None when none does.
+    `maker=True` (a `rated` gap's fix) takes only a housing rated by its maker, so the fix is not a gap itself."""
     from aicad.parts.cable_data import TERMINALS
 
     found = [t for t in TERMINALS.values() if t is not term and t.form == term.form
              and (mm2 is None or _holds(t, mm2) is True)
              and (amps is None or t.form != "housing" or (t.rating is not None and t.rating >= amps - EPS))
+             and (not maker or t.form != "housing" or (t.rating is not None and _provenance(t.rating_source)
+                                                         == "datasheet" and t.wire is not None))
              and (t.pins is None or t.pins >= cores)]
 
     def key(t):
@@ -147,9 +152,10 @@ def _wire_text(w) -> str:
     return f"{w[0]:.3g}mm²" if abs(w[0] - w[1]) < 1e-9 else f"{w[0]:.3g} to {w[1]:.3g}mm²"
 
 
-def cable_for(spec, amps, *, ambient, grouped, needs) -> tuple | None:
+def cable_for(spec, amps, *, ambient, grouped, needs, maker: bool = False) -> tuple | None:
     """`(CableSpec, its rating)`: the catalogue cable with the smallest od whose rating carries `amps` at `ambient` and
-    `grouped`, with at least `needs` loaded cores, chain-rated and shielded where `spec` is; None when none does."""
+    `grouped`, with at least `needs` loaded cores, chain-rated and shielded where `spec` is; None when none does.
+    `maker=True` (a `rated` gap's fix) takes only a cable rated from its maker's own table."""
     from aicad.parts.cable_data import CABLES
 
     found = []
@@ -158,7 +164,7 @@ def cable_for(spec, amps, *, ambient, grouped, needs) -> tuple | None:
                 (spec.shielded and not c.shielded):
             continue
         r = rated_amps(c, ambient=ambient, grouped=grouped)
-        if r is not None and r.amps >= amps - EPS:
+        if r is not None and r.amps >= amps - EPS and (not maker or _provenance(r.source) == "datasheet"):
             found.append((c.od.value, c.name, c, r.amps))
     if not found:
         return None
@@ -166,13 +172,15 @@ def cable_for(spec, amps, *, ambient, grouped, needs) -> tuple | None:
     return c, rated
 
 
-def socket_for(sock, term, mm2, amps, count) -> object | None:
+def socket_for(sock, term, mm2, amps, count, maker: bool = False) -> object | None:
     """The catalogue socket (never a device's own block) that takes `term` on a core of `mm2`, is rated for `amps`
-    (when given) and takes `count` conductors (when given): the smallest pitch; None when none does."""
+    (when given) and takes `count` conductors (when given): the smallest pitch; None when none does. `maker=True` (a
+    `rated` gap's fix) takes only a socket rated by its maker."""
     from aicad.parts.elec_data import SOCKETS
 
     found = [s for s in SOCKETS.values() if s is not sock and not s.device and s._why(term, mm2) is None
              and (amps is None or (s.rating is not None and s.rating >= amps - EPS))
+             and (not maker or (s.rating is not None and _provenance(s.rating_source) == "datasheet"))
              and (count is None or s.poles is None or s.poles * s.per_pole >= count)]
     return min(found, key=lambda s: (s.pitch is None, s.pitch or 0.0, s.name), default=None)
 
@@ -306,12 +314,16 @@ def _mates(spec, end: End, amps) -> list:
         mm2 = _mm2(other_spec)
         holds = _holds(term, mm2)
         name = f"{'its terminal' if term is None else term.name} at {end.label}, mated with {other}'s"
+        # the fit as a field, as a terminal's: read, the terminal's range unpublished, or the core's section unpublished
+        read = True if holds is not None else (None if mm2 is None else False)
         if holds is False:
             out.append(Link("mate", name, None, amps, f"holds {_wire_text(term.wire)}, not its {mm2:g}mm² core "
-                                                     f"(that cable's own rule fails it)", counted=False))
+                                                     f"(that cable's own rule fails it)", counted=False,
+                            wire_read=read, hardware=term))
         else:
             out.append(Link("mate", name, None, amps, None,
-                            basis=f"its {mm2:g}mm² core held" if holds else "its fit not read"))
+                            basis=f"its {mm2:g}mm² core held" if holds else "its fit not read", wire_read=read,
+                            hardware=term))
     return out
 
 

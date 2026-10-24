@@ -13,8 +13,9 @@ circuit walk (`aicad.parts.circuits`, once per run) and the links (`aicad.parts.
   sensor's window holds the header's feed, a 2-wire sensor's residual is under the input's threshold, an input taking
   two signals is `shared=True`, a PWM output is not on an analog input); `LimitSwitch(wiring="no")` warns `limit-no`;
   a motor over its driver's current warns `driver-current`;
-- `rated`, once: every link on a power circuit nobody rated (a conductor with no table, or one rated from a table
-  that is not its maker's, a terminal or socket with no rating, a terminal whose wire range is unpublished), each
+- `rated`, once: every link on a power circuit nobody rated (a conductor with no table, a terminal or socket with no
+  rating, any of them rated from a table or a figure that is not its maker's, a terminal whose wire range is
+  unpublished), each
   source whose derating at the ambient was not read (a `SupplySpec` with no curve, or a source with no supply row at
   all: a `SpeedController`'s output, a supply part of your own) and each load on a power circuit whose draw is not
   published, which no supply's verdict counts. Listed and passing by default; `rated="all"` fails while any remains.

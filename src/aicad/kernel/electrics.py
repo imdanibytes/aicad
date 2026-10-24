@@ -170,9 +170,15 @@ def _supply_in(window, draw, over: bool, volts, ambient: float, margin: float) -
         frac, _ = s.derate(ambient)
         return frac is not None and (draw is None or s.amps * frac * (1 - margin) >= draw - EPS)
 
-    rows = sorted((s for s in SUPPLIES.values() if abs(s.volts - rails[0]) < EPS), key=lambda s: (s.watts, s.name))
-    fit = [s for s in rows if carries(s)] or rows
-    return f"a {rails[0]:g}V supply ({fit[0].name}) or {conv}"
+    for rail in rails:  # the top rail first; a lower one only where no row at the top carries it
+        rows = sorted((s for s in SUPPLIES.values() if abs(s.volts - rail) < EPS), key=lambda s: (s.watts, s.name))
+        fit = [s for s in rows if carries(s)]
+        if fit:
+            return f"a {rail:g}V supply ({fit[0].name}) or {conv}"
+    # never a row the supply rule would fail (fix batch 12, the Task 10 review's Minor 3)
+    what = "its draw" if draw is None else f"{draw:.3g}A"
+    return (f"a {rails[0]:g}V supply and a second sharing its loads (no catalogue supply in the window carries {what} "
+            f"at {ambient:g}°C within the margin), or {conv}")
 
 
 def _volts(node, decl):
@@ -388,7 +394,13 @@ def _wired(node, decl):
 def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
     """`(why, fix)` for a link on a power circuit nobody rated, or None where it is rated. Read from the link's own
     fields (`provenance`, `exit`, `to_socket`, `wire_read`, `hardware`), never from its `basis` text: a reworded
-    basis must not quietly stop counting a gap (fix batch 8, the Task 7 review's Important 4 and Minor 1 and 2)."""
+    basis must not quietly stop counting a gap (fix batch 8, the Task 7 review's Important 4 and Minor 1 and 2).
+
+    A rating is its maker's or it is a gap, the same for every link (fix batch 12, the Task 10 review's Minor 1): a
+    conductor rated only from VDE 0298-4's table or an assumed gauge, a housing or a socket rated from a public table
+    (JST XH's and Micro-Fit's distributors, the KF301's) or a typical figure (GX16's sellers), your own with only
+    `source=` text, and a device port's `Power.out` with no `source=` ("declared"). Each fix names a catalogue link its
+    maker rates, so following it closes the gap."""
     from aicad.parts.links import _wire_text, cable_for, socket_for, terminal_for
 
     spec = cable.spec
@@ -397,7 +409,7 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
         return None
     if lk.kind == "conductor":
         if lk.rating is None:
-            found = cable_for(spec, amps or 0.0, ambient=ambient, grouped=grouped, needs=2)
+            found = cable_for(spec, amps or 0.0, ambient=ambient, grouped=grouped, needs=2, maker=True)
             fix = (f"{found[0].name} ({found[1]:.3g}A at {ambient:g}°C)" if found else
                    "a cable with a maker's table (CableSpec(..., amps=, amps_source=))")
             return f"conductor {spec.name}: {lk.basis}", fix
@@ -411,29 +423,43 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
         b, term = lk.basis, lk.hardware
         if lk.exit:  # a part's own lead: there is no terminal to rate
             return None
-        rated = lk.rating is not None or lk.to_socket
+        rated = lk.rating is not None or lk.to_socket  # a ferrule's or a ring's rating is its socket's link
         unread = lk.wire_read is False  # its wire range is unpublished: its fit to the core was not read
-        if rated and not unread:
+        maker = lk.rating is None or lk.provenance == "datasheet"
+        if rated and not unread and maker:
             return None
         if term is None:  # no terminal at that end: the link's name is the port
             return f"terminal at {lk.name}: {b}", "a terminal at that end (Cable(terminals=(...)))"
         if term.form in ("ferrule", "ring") and not rated:
             return (f"terminal {lk.name}: {b}", "a Socket rated for it on the port (its hardware=), or the port's "
                     "Power.out(..., amps=) where the maker rates the port")
-        fix = terminal_for(term, mm2, amps, spec.cores)
+        fix = terminal_for(term, mm2, amps, spec.cores, maker=True)
         use = (f"crimp {fix.name} ({fix.rating:g}A, {_wire_text(fix.wire)})" if fix is not None and fix.rating
                else f"crimp {fix.name} ({_wire_text(fix.wire)})" if fix is not None else
                "a terminal with a published rating and wire range (Terminal(..., rating=, wire=))")
-        why = b if not rated else f"rated {lk.rating:g}A; its wire range is unpublished: its fit to the core not read"
+        if lk.rating is None:
+            why = b
+        else:
+            parts = [f"rated {lk.rating:g}A" + ("" if maker else f", not by its maker ({lk.source})")]
+            if unread:
+                parts.append("its wire range is unpublished: its fit to the core not read")
+            why = "; ".join(parts)
+            if not maker:
+                use += ", or its rating read from its maker (Terminal(..., rating=, rating_source=))"
         return f"terminal {lk.name}: {why}", use
-    if lk.rating is None:  # a socket
-        sock, term = lk.hardware, lk.crimped
-        fix = None if sock is None else socket_for(sock, term, mm2, amps, None)
+    sock = lk.hardware  # a socket
+    if lk.rating is not None and lk.provenance == "datasheet":
+        return None
+    fix = None if sock is None else socket_for(sock, lk.crimped, mm2, amps, None, maker=True)
+    if lk.rating is None:
         use = (f"{fix.name} ({fix.rating:g}A)" if fix is not None else
                "a socket rated for it (Socket(..., rating=)), or the port's Power.out(..., amps=) where the maker "
                "rates the port")
         return f"socket {lk.name}: {lk.basis}", use
-    return None
+    own = ("source= on the port's Power.out(..., amps=), naming the maker's sheet" if lk.provenance == "declared"
+           else "its rating read from its maker (Socket(..., rating=, rating_source=))")
+    use = f"{fix.name} ({fix.rating:g}A), or {own}" if fix is not None else own
+    return f"socket {lk.name}: rated {lk.rating:.3g}A, not by its maker ({lk.source})", use
 
 
 def unrated(node, machine, ambient: float = 40) -> tuple:
@@ -518,11 +544,15 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
         found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
                       label=lambda p: f"{rel(node, p.owner)}.{p.name}")
         for lk in found:
-            if lk.fits is not None or "fit not read" not in lk.basis:
+            # keyed on the link's fields, never on its basis's words (fix batch 12, the Task 10 review's Minor 2): a
+            # terminal or a junction's mate whose fit to the core was not read (`wire_read` not True), fail closed
+            if lk.fits is not None or lk.kind not in ("terminal", "mate") or lk.exit or lk.wire_read is True:
+                continue
+            if lk.kind == "terminal" and lk.hardware is None:  # no terminal at that end: the socket's fit names it
                 continue
             if circuit.kind == "power" and _link_gap(lk, cable, amps, ambient, grouped) is not None:
                 continue
-            fix = ("the core's section from the maker (CableSpec(..., mm2=))" if "section is unpublished" in lk.basis
+            fix = ("the core's section from the maker (CableSpec(..., mm2=))" if lk.wire_read is None
                    else "the terminal's wire range from the maker (Terminal(..., wire=(low, high)))")
             what = f"{rel(node, cable)}: {lk.kind} {lk.name}: {lk.basis}"
             if what not in seen:

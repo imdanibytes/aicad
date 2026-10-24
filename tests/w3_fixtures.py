@@ -40,19 +40,20 @@ class Src(Part):
 
 class Load(Part):
     """A load on a screw block at -x (`Load(amps=2*A)`, or `watts=`): `through=True` takes a run in and a run on at its
-    one `dc_in` (a daisy chain); `volts` its window (24V)."""
+    one `dc_in` (a daisy chain); `volts` its window (24V); `block` a catalogue socket in place of the fixture's (whose
+    rating is the fixture's own, so `rated` lists it: not its maker's)."""
 
     process = "none"
     material = "aluminium_6061"
 
-    def __init__(self, amps=None, *, watts=None, volts=24 * V, through=False, **params):
+    def __init__(self, amps=None, *, watts=None, volts=24 * V, through=False, block=None, **params):
         super().__init__(**params)
-        self.amps, self.watts, self.volts, self.through = amps, watts, volts, through
+        self.amps, self.watts, self.volts, self.through, self.block = amps, watts, volts, through, block
 
     def build(self):
         self.body = Box(40 * mm, 30 * mm, 20 * mm)
         self.in_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
-        self.port("dc_in", self.in_frame, hardware=THROUGH if self.through else BLOCK,
+        self.port("dc_in", self.in_frame, hardware=self.block or (THROUGH if self.through else BLOCK),
                   power=Power.into(self.volts, amps=self.amps, watts=self.watts, source=FIXTURE))
 
 

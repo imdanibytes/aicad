@@ -199,6 +199,22 @@ def test_gaps_lists_each_unread_fit():
     assert "section is unpublished" in fit.what and "mm2=" in fit.fill, fit
 
 
+def test_an_unread_fit_is_read_from_the_links_fields_not_its_words(monkeypatch):
+    """The Task 10 review's Minor 2: `unread_fits` keys on `wire_read`, as `_link_gap` does, so a reworded basis cannot
+    drop a GAPS.md line (fail closed): with every basis blanked the line stays, and its fix still names the section."""
+    import dataclasses
+
+    import aicad.parts.links as lk_mod
+
+    result = build(_NoSection(), deferred=True)
+    before = [g for g in electrics_gaps(result) if "FERRULE_05" in g.what and "terminal" in g.what]
+    real = lk_mod.links
+    monkeypatch.setattr(lk_mod, "links", lambda *a, **k: [dataclasses.replace(x, basis="") for x in real(*a, **k)])
+    after = [g for g in electrics_gaps(result) if "FERRULE_05" in g.what and "terminal" in g.what]
+    assert before and len(after) == len(before), (before, after)
+    assert all("mm2=" in g.fill for g in after), after
+
+
 def test_an_adjusted_switch_gets_its_step_note(bay):
     out, _ = bay
     lines = (out / "fab" / "build-order.md").read_text().splitlines()

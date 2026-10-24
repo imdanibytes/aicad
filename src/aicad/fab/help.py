@@ -133,7 +133,8 @@ def fab_text() -> str:
         "  A table of gaps (where, what is missing, what would fill it) and a table of allowed warnings (code, where,",
         "  reason). The pack never fills a gap with a guess: a bought part with no source, a clip screw's length to",
         "  suit, a terminal's contact, a cut row's stock length and a screw no stock length fits are lines here. So is each",
-        "  electrical link electrics_ok could not rate (a socket or terminal with no rating, a cable with no maker's",
-        "  table), each supply whose derating curve was not read, each fit nobody read, and each mains input (not checked:",
-        "  mains wiring is out of aicad's scope).",
+        "  electrical link electrics_ok could not rate (a socket, terminal or cable with no rating, or rated by anyone",
+        "  but its maker), each source whose derating was not read (a row with no curve, or no supply row), each power",
+        "  load whose draw is not published, each fit nobody read, and each mains input (not checked: mains wiring is",
+        "  out of aicad's scope).",
     ])

@@ -108,13 +108,14 @@ class SmallDriver(Part):
                   power=Power.out(None, 1.25 * A, set_by="motor", source=FIXTURE))
 
 
-def supplied(psu="LRS-50-24", n=4, amps=3.0, spec=None):
-    """`n` loads of `amps` each on their own cable from a catalogue supply's `dc_out` (`psu`, or its `spec`)."""
+def supplied(psu="LRS-50-24", n=4, amps=3.0, spec=None, block=None):
+    """`n` loads of `amps` each on their own cable from a catalogue supply's `dc_out` (`psu`, or its `spec`); `block`
+    the loads' socket (the fixture's own by default)."""
     class Supplied(Assembly):
         def build(self):
             self.psu = PowerSupply(psu) if spec is None else PowerSupply(spec=spec)
             for i in range(n):
-                load = Load(amps=amps * A).at(400 * mm, (i * 60) * mm, 0 * mm)
+                load = Load(amps=amps * A, block=block).at(400 * mm, (i * 60) * mm, 0 * mm)
                 setattr(self, f"load{i}", load)
                 setattr(self, f"c{i}", Cable("CF9_4X05", ends=(self.psu.dc_out, load.dc_in)))
 
@@ -461,14 +462,47 @@ def test_unrated_links_are_listed_and_fail_only_rated_all():
     assert status == FAIL and 'rated="all"' in message, message
     assert "GX16" in message and "wire range" in message and "HARWIN_254" in message and "no rating" in message, \
         message
-    assert "crimp MICROFIT_3" in message, message  # each one's fix: a rated housing that holds the 0.5mm² core
-    assert len([k for k in inputs if k.startswith("link")]) == 4  # GX16 on c1 and c2, HARWIN_254 on c2 and c3
+    # each one's fix: a housing its maker rates that holds the 0.5mm² core (never MICROFIT_3, rated from RS's table)
+    assert "crimp JST_VH" in message and "crimp MICROFIT_3" not in message, message
+    assert "terminal GX16: rated 5A, not by its maker" in message, message  # a typical rating is a gap (fix batch 12)
+    # GX16 on c1 and c2, HARWIN_254 on c2 and c3, the fixture's own block at src.dc_out and load.dc_in
+    assert len([k for k in inputs if k.startswith("link")]) == 6, message
 
 
 def test_every_link_rated_passes_rated_all():
+    """Every link its maker's: Mean Well's port, CF9's table, Phoenix's PT 2,5 at the loads. The fixture's own block,
+    rated by the fixture's text, is a gap like a conductor rated from a public table (fix batch 12, the Task 10
+    review's Minor 1)."""
+    from aicad.parts.elec_data import SOCKETS
+
+    status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"]),
+                                  "electrics_ok(rated, supplied)", rated="all")
+    assert status == PASS and "every link" in message, message
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0), "electrics_ok(rated, supplied)",
                                   rated="all")
-    assert status == PASS and "every link" in message, message
+    assert status == FAIL and "socket FIX_BLOCK_508 at load0.dc_in: rated 16A, not by its maker" in message, message
+    assert "DG381A_35 (10A), or its rating read from its maker" in message, message  # Degson's own 10A
+
+
+def test_a_catalogue_housing_or_socket_rated_from_a_public_table_is_counted():
+    """JST XH (Digi-Key's table), Micro-Fit 3.0 (RS's) and the KF301 block (a distributor's) are rated, but not by
+    their makers: each is a `rated` gap, as a LAPP cable's VDE row is, and each fix names one its maker rates."""
+    from aicad.parts.cable_data import terminal as _t
+    from aicad.parts.elec_data import SOCKETS
+
+    class Public(Assembly):
+        def build(self):
+            self.src = Src()
+            self.j = Junction(_t("MICROFIT_3")).at(150 * mm, 0 * mm, 5 * mm)
+            self.load = Load(amps=1 * A, block=SOCKETS["KF301_508"]).at(300 * mm, 0 * mm, 0 * mm)
+            self.c1 = Cable("CF9_4X05", ends=(self.src.dc_out, self.j.j))
+            self.c2 = Cable("CF9_4X05", ends=(self.j.j, self.load.dc_in))
+
+    status, message, _, _ = _rule(_run(Public), "electrics_ok(rated, public)", rated="all")
+    assert status == FAIL, message
+    assert "terminal MICROFIT_3: rated 5A, not by its maker (RS" in message, message
+    assert "socket KF301_508 at load.dc_in: rated 16A, not by its maker (HQonline" in message, message
+    assert "crimp JST_VH (7A" in message and "DG381A_35 (10A)" in message, message  # JST's and Degson's own ratings
 
 
 def test_a_terminal_of_your_own_is_not_read_as_no_terminal_at_that_end():
@@ -517,6 +551,22 @@ def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and
         assert row.amps * frac * (1 - margin) >= 9 - 1e-9, (name, text)
 
 
+def test_the_volts_fix_never_names_a_supply_that_fails_the_supply_rule():
+    """The Task 10 review's Minor 3: where no row in the window carries the draw at the declaration's ambient and
+    margin, the fix says so and asks for a second supply, never the smallest row (which the supply rule fails)."""
+    from aicad.parts.elec_data import SUPPLIES
+
+    class Huge(Assembly):
+        def build(self):
+            self.psu = PowerSupply("LRS-350-48")
+            self.load = Load(amps=80 * A, volts=(12 * V, 24 * V)).at(300 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.psu.dc_out, self.load.dc_in))
+
+    status, message, _, _ = _rule(_run(Huge), "electrics_ok(volts, load.dc_in)")
+    assert status == FAIL and "a second sharing its loads" in message and "no catalogue supply" in message, message
+    assert not [s for s in SUPPLIES if s in message], message
+
+
 def test_a_stock_leads_assumed_gauge_is_counted():
     """Task 2's LEAD_* ratings rest on an assumed gauge (their source is typical): `rated` lists them."""
     class Lead(Assembly):
@@ -527,6 +577,18 @@ def test_a_stock_leads_assumed_gauge_is_counted():
 
     status, message, _, _ = _rule(_run(Lead), "electrics_ok(rated, lead)", rated="all")
     assert status == FAIL and "LEAD_23HS22" in message and "assumed" in message, message
+
+
+def test_a_conductor_rated_only_from_vdes_table_is_counted():
+    """The guide's conductor item: a LAPP row has no maker's table, so VDE 0298-4's rates it, and `rated` lists it."""
+    class Vde(Assembly):
+        def build(self):
+            self.src = Src()
+            self.load = Load(amps=1 * A).at(300 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("LAPP_SERVO_FD796CP_4G15", ends=(self.src.dc_out, self.load.dc_in))
+
+    status, message, _, _ = _rule(_run(Vde), "electrics_ok(rated, vde)", rated="all")
+    assert status == FAIL and "conductor LAPP_SERVO_FD796CP_4G15" in message and "not by its maker" in message, message
 
 
 def test_a_signal_circuits_links_are_not_counted():

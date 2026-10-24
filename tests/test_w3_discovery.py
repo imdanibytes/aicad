@@ -236,6 +236,12 @@ def test_the_power_example_checks_its_circuit(sources):
     assert "24V" in checks["electrics_ok(volts, fan.dc_in)"].message
     assert "fed from supply.dc_out" in checks["electrics_ok(fed, fan.dc_in)"].message
     assert "KF301_508" in checks["cables_ok(feed): current"].message
+    # the guide's `supply` and `rated` text, pinned on its own example (fix batch 12, the Task 10 review's Important 1):
+    # a supply of your own has no supply row, so `rated` lists it; the KF301's rating is a distributor's, not KEFA's
+    rated = checks["electrics_ok(rated, cooling)"]
+    assert rated.passed and "1 source's derating not read" in rated.message, rated.message
+    assert "supply.dc_out: its derating is not read (no supply row)" in rated.message, rated.message
+    assert "socket KF301_508 at supply.dc_out: rated 16A, not by its maker" in rated.message, rated.message
 
 
 def test_the_bay_example_reads_the_drivers_share_and_lists_what_it_could_not_rate(sources):
@@ -245,6 +251,11 @@ def test_the_bay_example_reads_the_drivers_share_and_lists_what_it_could_not_rat
     assert "wired to board.x_limit" in checks["electrics_ok(wired, switch.contacts)"].message
     rated = checks["electrics_ok(rated, bay)"]
     assert rated.passed and "not rated" in rated.message and "DG381A_35" in rated.message  # a fix named
+    # what the guide says `rated` counts, each pinned so the page cannot drift from it again (fix batch 12, I1): the
+    # load with no published draw, and the driver's dc_in block (a Power.into port: neither the block nor the port rated)
+    assert "1 load's draw not published" in rated.message, rated.message
+    assert "board.dc_in: its draw is not published" in rated.message, rated.message
+    assert "socket BLOCK_508_DEVICE at driver.dc_in: not rated" in rated.message, rated.message
     assert "board.dc_in's draw is not found" in checks["electrics_ok(fed, board.dc_in)"].message
 
 

@@ -326,8 +326,8 @@ def _driver(node, decl, names, walk):
         owner = name.rpartition(".")[0]  # W3 fix batch 15: the allow scoped to the driver that sets it
         on = f"on=self.{owner}, " if owner else ""
         return PASS, (f"{name} sets at most {top:g}A ({pw.source or 'its power='}), and its motor asks {used:g}A "
-                      f"({loads}): the driver runs it at {top:g}A, under its rating, at less torque (every check "
-                      f"reads it at {top:g}A: drives' torque, the cables' current, the supply's draw); {other}, or "
+                      f"({loads}): the driver runs it at most at {top:g}A, under its rating, at less torque (every check "
+                      f"reads it at most at {top:g}A, the range's top, not a set current: drives' torque, the cables' current, the supply's draw); {other}, or "
                       f"allow('driver-current', {on}reason=...){left}"), "driver-current", inputs
     return PASS, f"{name} sets {used:g}A of its {top:g}A: {loads}{left}", None, inputs
 

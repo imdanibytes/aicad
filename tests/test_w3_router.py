@@ -48,14 +48,19 @@ GAPS = (
     "y.motor.lead: 2.8A from its draw, typical, not its maker's",
     "x.z.motor.lead: 2.8A from its draw, typical, not its maker's",
     "x.z.spindle.lead: 5A from its draw, typical, not its maker's",
+    # W3 fix batch 17 (the re-review's I-a): Geckodrive's 0.67 is its own drivers' rule, applied to StepperOnline's
+    # DM556T: a typical figure, not the maker's, so the three drivers' draws are listed too
+    "drv_x.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    "drv_y.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    "drv_z.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
 )
 
 
 def test_the_router_builds_clean_with_every_link_rated(router):
     """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly, so the router runs
-    `rated="list"` (the docstring's recorded decision) and the record names each of these sixteen gaps and no other
+    `rated="list"` (the docstring's recorded decision) and the record names each of these nineteen gaps and no other
     (9 links, 1 derating, 2 draws unpublished, and since W3 fix batch 16 4 draws not their makers': the motors'
-    windings and the spindle's watts, from typical rows), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
+    windings and the spindle's watts, from typical rows, and since batch 17 the 3 drivers' shares, Gecko's rule, typical), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
     assumed, the three motors' stock leads' gauge (StepperOnline publishes none); unpublished, the drivers' DC blocks
     (Leadshine rates no block), the board's and the converter's draws; not modelled, the governor's spindle terminal
     and the board's and the converter's input terminals (no drawing names them; the converter's is a GAPS.md line of
@@ -64,7 +69,7 @@ def test_the_router_builds_clean_with_every_link_rated(router):
     assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
     rated = _check(router, "electrics_ok(rated, router)")
     assert rated.message.startswith("9 links not rated, 1 source's derating not read, 2 loads' draws not published, "
-                                    "4 loads' draws not their makers' (listed; rated=\"all\" fails while any "
+                                    "7 loads' draws not their makers' (listed; rated=\"all\" fails while any "
                                     "remains)"), rated.message
     for gap in GAPS:
         assert gap in rated.message, gap

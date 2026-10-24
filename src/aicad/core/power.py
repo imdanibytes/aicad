@@ -174,7 +174,7 @@ class Power:
     def out(cls, volts: object, amps: object, *, set_by: str | None = None, peak: object = None,
             source: str | None = None, basis: str | None = None) -> "Power":
         """A source: `volts` (a voltage, or `None` for a driver's motor output) at up to `amps`. `set_by="motor"`: the
-        load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at `amps` (W3
+        load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at most at `amps` (W3
         fix batch 16). `peak=` the maker's short-term current, over `amps`. `basis=` where `amps` comes from (see
         the module)."""
         if volts is not None:

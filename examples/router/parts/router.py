@@ -289,12 +289,13 @@ seek ($25) at 500mm/min or less; the fab pack's build order says so at each swit
 limit cables go down the bay's west lane (a clip on each of the governor's straps), Z's through X's chain with Z's
 cable. electrics_ok(self, rated="list", margin=0.1) at 40°C: the LRS-350-48 gives 5.63A of 7.3A (77%, three drivers
 at 0.67 x 2.8A), the governor 5A of 6A (83%), the LRS-50-24 counts no draw. Decision (recorded, against the spec's
-rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists sixteen gaps, none
+rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists nineteen gaps, none
 fitted away: the three stock motor leads' gauge (assumed), the three drivers' DC blocks (Leadshine rates no block),
 the governor's spindle terminal and the board's and the converter's input terminals (no drawing names them: none
 modelled), the governor's derating (no supply row to read), the board's and the converter's draws (unpublished), and
-(W3 fix batch 16, a draw is its maker's or it is listed) the three motors' 2.8A windings and the spindle's 500W, from
-typical rows. The DM556Ts set up to 5.6A, over the 2.8A windings, so the walk and drives read each motor's own 2.8A.
+(W3 fix batch 16, a draw is its maker's or it is listed) the three motors' 2.8A windings and the spindle's 500W, and (batch 17) the three drivers' 0.67 shares (Geckodrive's rule
+applied to StepperOnline's driver), from typical rows. The DM556Ts set up to 5.6A, over the 2.8A windings, so the walk
+and drives read each motor's own 2.8A.
 W3 fix batch 14 tried to close the router's own: the converter's terminals are not on its sheet (its 5.08mm class is
 this example's assumption from the module's height, not a cited block), so its feed stays listed; the converter's
 source is in the BOM (`bought_source`) and its unmodelled VHB pad and terminals in GAPS.md (`not_checked`). The

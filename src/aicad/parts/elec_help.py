@@ -111,7 +111,7 @@ def electrics_text() -> str:
         f"share={share:g}))",
         "    self.port(\"x_limit\", frame, hardware=JST_XH_HEADER, power=Power.signal(\"in\", volts=3.3*V))",
         *_p("Power.out(volts, amps): a source, a supply's output or a driver's motor terminals (volts=None, "
-            "set_by=\"motor\": the motor's own current, within amps, the range's top: a motor wound for more runs at "
+            "set_by=\"motor\": the motor's own current, within amps, the range's top: a motor wound for more runs at most at "
             "amps, and every check reads it there; peak= the maker's short-term figure). Power.into(volts, ...): a load or a pass-through; volts one value, a (low, high) window, or None "
             "(its source sets them); what it draws is amps=, else watts= over the circuit's volts, else, for a "
             "pass-through, share= of its feeds' currents (one figure, or one per feed: share={\"motor\": 0.67, \"servo\": "

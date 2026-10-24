@@ -1227,7 +1227,14 @@ class DriverSpec(_ElecSpec):
                         *((("its mass", BOX_MASS),) if not self.mass else ()))
 
 
-_DRIVER_SHARE = {"share": GECKO_SHARE}
+# W3 fix batch 17 (the re-review's I-a): Geckodrive's 67% is its own drivers' rule, taken for another maker's driver:
+# a public rule of thumb applied, so "typical" on the driver rows (the EiBotBoard's `GECKO_SHARE` stays "assumed"
+# by its own Power). Leadshine's own rule is a range (50 to 70%), not a figure, so no Leadshine figure is used.
+DRIVER_SHARE = Source(GECKO_SHARE.title, GECKO_SHARE.where, "typical", url=GECKO_SHARE.url,
+                      note="Geckodrive's rule for its own drivers, applied to this maker's driver: Leadshine's own "
+                           "rule for unregulated supplies is a range, 50 to 70% of motor current (DM556 manual), "
+                           "so 0.67 is a typical figure here, not the maker's")
+_DRIVER_SHARE = {"share": DRIVER_SHARE}
 
 DRIVERS = {d.name: d for d in (
     DriverSpec(name="DM556", volts=(20, 45), amps=(0.5, 5.6), rms=4.0, share=0.67, mass=280.0,

@@ -141,7 +141,7 @@ X1 is done: `aicad render TARGET --explode [FACTOR] --steps` and `fab/explode-is
 **What changed from the spec:** the riding rule. The first rule summed every same-direction part, which stacked the router's feet into a staircase and put its board 1m up. The rule above came out of three router trials, and the spec's §2 records it. Numbering also changed: per-level `2.3` numbers became `build-order.md`'s numbers after the after-probe.
 
 **Numbers** (theaiserver, Python 3.13, master `ea04983` against X1 `7f88fd7`):
-- **Router cold build:** 115.8s against 117.3s. A plain build gains nothing, as budgeted.
+- **Router cold build:** 115.8s against 117.3s. A plain build gains nothing, as budgeted. Re-measured after the rebase onto W3 (master `91d4ff7` against X1 `5f07698`, alternating, fresh caches): a median of 116.4s against 116.1s (-0.2%), the same 647 checks on all four builds.
 - **`--only build_order`:** 70.5s against 70.7s.
 - **Fab export:** 182.2s against 183.5s, one more file, and 68 steps verified on both.
 - **Warm renders:** the 4-view plain render takes 3.8s; `--explode --steps` with two views takes 3.5s.
@@ -155,7 +155,7 @@ X1 is done: `aicad render TARGET --explode [FACTOR] --steps` and `fab/explode-is
 - **After:** 34 calls and $1.19. The agent found `render --explode` on its first search.
 - Its numbering and missing-step complaints were fixed before merge.
 
-**The suite:** <filled in at merge>.
+**The suite:** at `5f07698` (rebased onto master `91d4ff7`, on theaiserver with `-n auto --dist loadfile --record-deps`): 14,286 passed, 9 skipped, 0 failed, in 9m54s. The refreshed `tests/deps.json.gz` is committed. At `7f88fd7`, before the rebase, 11 tests failed: 9 on the render action's missing explode keys, plus the cache's unkeyed list and the guide's resource list. All were fixed in the suite-fix commit.
 
 **Not used:** OCCT IDs 090–099. No OpenCascade misbehaviour was met, so the next free ID stays 070.
 

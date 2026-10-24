@@ -1847,7 +1847,7 @@ The router: an electronics bay inside the base's footprint (three DM556T on an L
 - **The CNC lints' findings are cached** beside each part's body. A warm router render at a new pose drops from about 10.4s to 6.4s.
 - **Testing:** fuzz files for the offsets and the lint cache, under `ci` and `fuzz`. No OCCT IDs were used (090 to 099 unused).
 
-A fresh agent asked how the router goes together used `render --explode` from its first search: 34 calls ($1.19), against 60 ($3.54) for a baseline that built its own explode by hand. Plain builds are unchanged: the router's cold build took 117.3s against master's 115.8s on theaiserver.
+A fresh agent asked how the router goes together used `render --explode` from its first search: 34 calls ($1.19), against 60 ($3.54) for a baseline that built its own explode by hand. Plain builds are unchanged: rebased onto W3, the router's cold build takes 116.1s against master's 116.4s on theaiserver (medians, -0.2%). The full suite at `5f07698`: 14,286 passed, 9 skipped, 0 failed.
 
 **Milestone X1 carry-overs:** see the spec's "Outcome". In short:
 - the two router overlaps across levels;

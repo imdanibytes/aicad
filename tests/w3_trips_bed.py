@@ -8,6 +8,9 @@ hard stop) beyond it, and, by `layout`, a dog or an aluminium flag on the carria
 - `layout="dog"`: the switch over the carriage, its stroke down, struck by a dog on the carriage's top: a 30deg ramp then
   a `flat` (8mm), at the height that presses it 2.2mm on the flat; the dog's ramp meets the line at s 101; the end
   block at s 112.
+  `ramp` is its ramp's angle (30deg); `rib` adds a 0.5mm-wide rib `rib_dx` long on the carriage's top, its middle at
+  `rib_y` (0: on the contact line), its front `rib_at` behind the dog's front, `rib_h` over the carriage (5.2: 0.2mm
+  over the flat), fix batch 10.
 - `layout="prox"`: an inductive sensor beside the carriage, its face toward +y, `gap` from an aluminium flag (4mm thick)
   on the carriage's side, whose front edge passes the sensor's axis at s 102.
 - `layout="headprox"` (fix batch 9): an inductive sensor facing the carriage's +x face head-on (its axis along -x at
@@ -26,6 +29,7 @@ carriage; `host` is the bracket's process ("cnc", tapped M3; "fdm", an M3 heat-s
 import math
 
 from aicad import (
+    Angle,
     Assembly,
     Box,
     Datum,
@@ -34,6 +38,7 @@ from aicad import (
     Length,
     Part,
     Sketch,
+    deg,
     hole,
     mm,
     xyz,
@@ -104,16 +109,17 @@ class FdmBracket(CncBracket):
 
 
 class Dog(Part):
-    """A dog: a ramp at `RAMP` rising `DOG_H` from its front (+x), then a `flat` to its back at x = 0, `width` wide
-    (z, its extrusion; placed so that runs across the carriage)."""
+    """A dog: a ramp at `ramp` (`RAMP` by default) rising `DOG_H` from its front (+x), then a `flat` to its back at
+    x = 0, `width` wide (z, its extrusion; placed so that runs across the carriage)."""
 
     flat: Length = 8 * mm
     width: Length = 6 * mm
+    ramp: Angle = RAMP * deg
     material = "aluminium_6061"
     process = "cnc"
 
     def build(self):
-        r = DOG_H / math.tan(math.radians(RAMP))
+        r = DOG_H / math.tan(math.radians(self.ramp.value))
         f = self.flat.value
         self.body = Extrude(Sketch.polygon(points=[(0 * mm, 0 * mm), ((f + r) * mm, 0 * mm),
                                                     (f * mm, DOG_H * mm), (0 * mm, DOG_H * mm)]), self.width)
@@ -133,14 +139,20 @@ class Bed(Assembly):
     end_at: Length = S_END * mm
     bolt_y: Length = 8 * mm
     bolt_z: Length = TIP_Z * mm
+    ramp: Angle = RAMP * deg
+    rib_at: Length = 0 * mm
+    rib_y: Length = 0 * mm
+    rib_dx: Length = 0.5 * mm
+    rib_h: Length = 5.2 * mm
     bolt = False
     mirror = False
+    rib = False
 
     def __init__(self, layout="head", switch_name="D2HW_LONG_HINGE", adjusted=True, host="cnc", bolt=False,
-                 mirror=False, **params):
+                 mirror=False, rib=False, **params):
         super().__init__(**params)
         self.layout, self.name_of_switch, self.adjusted, self.host = layout, switch_name, adjusted, host
-        self.bolt, self.mirror = bolt, mirror
+        self.bolt, self.mirror, self.rib = bolt, mirror, rib
 
     def build(self):
         self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
@@ -177,13 +189,18 @@ class Bed(Assembly):
             hx = g.holes[-1] if g.holes else 0.0
             height = (top - bottom) + 2
             self.bracket = Bracket(dx=20 * mm, dy=6 * mm, dz=height * mm, hx=-hx * mm, hz=(z0 - zb) * mm).at(x0 * mm, (ys - 3) * mm, zb * mm)
-            r = DOG_H / math.tan(math.radians(RAMP))
-            q = (DOG_H - DOG_PRESS) / math.tan(math.radians(RAMP))  # the ramp meets the line q behind its front
+            r = DOG_H / math.tan(math.radians(self.ramp.value))
+            # the ramp meets the line q behind its front
+            q = (DOG_H - DOG_PRESS) / math.tan(math.radians(self.ramp.value))
             front = x0 - DOG_MEETS + q  # the dog's front, world x, at s = 0
             back = front - r - self.flat.value
             self.dog_frame = Datum.frame(at=(back * mm, 3 * mm, 22 * mm), normal="-y")
-            self.dog = Dog(flat=self.flat).on(self.dog_frame)
+            self.dog = Dog(flat=self.flat, ramp=self.ramp).on(self.dog_frame)
             carried.append(self.dog)
+            if self.rib:  # a rib on the carriage's top beside the dog, its back `rib_at` behind the dog's front
+                self.rib_part = Block(dx=self.rib_dx, dy=0.5 * mm, dz=self.rib_h).at(
+                    (front - self.rib_at.value - self.rib_dx.value / 2) * mm, self.rib_y, 22 * mm)
+                carried.append(self.rib_part)
         elif self.layout == "headprox":  # an inductive sensor facing the carriage's +x face
             self.sw_frame = Datum.frame(at=((40 + S_END + self.gap.value) * mm, 0 * mm, TIP_Z * mm), normal="-x")
             self.sw = LimitSwitch(spec.name, wiring="no", adjusted=self.adjusted).on(self.sw_frame)
@@ -238,6 +255,7 @@ def bed(**kw):
     turns = kw.pop("turns", False)
     with_trips = kw.pop("trips", True)
     layout = {k: kw.pop(k) for k in ("layout", "switch_name", "adjusted", "host", "toward", "side", "stop", "flat",
-                                     "gap", "fin", "end_at", "bolt", "bolt_y", "bolt_z", "mirror")
+                                     "gap", "fin", "end_at", "bolt", "bolt_y", "bolt_z", "mirror", "ramp", "rib",
+                                     "rib_at", "rib_y", "rib_dx", "rib_h")
               if k in kw}
     return Checked(trips_kw=kw, turns=turns, with_trips=with_trips, **layout)

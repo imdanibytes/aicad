@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad import build, mm, s
+from aicad import build, deg, mm, s
 from tests.w3_trips_bed import bed
 
 SEEK = dict(seek_only=True, accel=1000 * mm / s**2)
@@ -59,3 +59,40 @@ def test_a_bolt_in_the_actuators_envelope_never_passes_trips(y, z):
         assert status == "fail" and ("struck off its line" in message or "no false trip" in message), (y, z, message)
     else:
         assert "struck off its line" not in message, (y, z, message)
+
+
+# fix batch 10 (the re-review's m2): the profiled path, a dog crossing the travel. A plain ramp-and-flat dog at any of
+# four ramp angles, the switch moved across it (side, -2.5 to 2mm), is never "struck off its line"; a 0.3mm rib 0.5mm
+# proud of the flat beside the line (0.75 to 2mm off, inside the 5.3mm-wide envelope), anywhere along the dog that
+# the axis reaches, always is, at its offset across the travel.
+ramps = st.sampled_from((20.0, 30.0, 45.0, 60.0))
+sides = st.integers(-5, 4).map(lambda k: k / 2)  # mm
+rib_ys = st.sampled_from((-2.0, -1.5, -1.0, -0.75, 0.75, 1.0, 1.5, 2.0))
+rib_ats = st.integers(1, 12)  # mm behind the dog's front
+
+
+@functools.cache
+def _dog(ramp: float, side: float) -> str:
+    [check] = [c for c in build(bed(layout="dog", switch_name="D2HW_ROLLER", ramp=ramp * deg, side=side * mm,
+                                    **SEEK)).checks if c.name.startswith("trips(")]
+    return check.message
+
+
+@functools.cache
+def _ribbed(y: float, at: int) -> tuple[str, str]:
+    [check] = [c for c in build(bed(layout="dog", switch_name="D2HW_ROLLER", rib=True, rib_y=y * mm, rib_at=at * mm,
+                                    rib_dx=0.3 * mm, rib_h=5.5 * mm, **SEEK)).checks if c.name.startswith("trips(")]
+    return check.status, check.message
+
+
+@given(ramps, sides)
+def test_a_plain_dog_is_never_struck_off_its_line(ramp, side):
+    message = _dog(ramp, side)
+    assert "struck off its line" not in message, (ramp, side, message)
+
+
+@given(rib_ys, rib_ats)
+def test_a_rib_beside_the_line_on_a_dog_always_fails(y, at):
+    status, message = _ribbed(y, at)
+    assert status == "fail" and "struck off its line" in message, (y, at, message)
+    assert f"{abs(y) - 0.25:g}mm off its contact line" in message, (y, at, message)

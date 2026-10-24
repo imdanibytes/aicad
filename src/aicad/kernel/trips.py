@@ -655,6 +655,7 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
 
 ACCOUNT = 0.05  # mm: a striker this much deeper in the actuator's envelope than its line reads is still the line's
 PROFILE = 1.0  # mm: a travel across the stroke: the depth the line accounts for, sampled this far apart along it
+REFINE_MAX = 12  # points a contact across the travel may add to the profile before it is taken as unaccounted
 SWEEP = 1.0  # mm of slide between the envelope's poses (bisected at a contact): its unaccounted region spans at
 # least the actuator's stroke (head-on) or its length (across) along the travel, several of these
 HEAD_ON = 0.1  # the travel's part across the stroke under which a strike is head-on (no profile, no mount shift)
@@ -673,7 +674,8 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
     the envelope onto the line sooner or later: the depth accounted for at a distance `a` along the travel from the
     line is the line's depression at the pose where that material crosses it, `dep(u - a/p) - r·a/p` (`p` and `r` the
     travel's parts across and along the stroke), sampled every `PROFILE` along the envelope, each interval held to the
-    more of its two ends (so an in-line feature thinner than that, which the line sees between two samples, may fail):
+    more of its two ends, and refined where a contact falls (`contact`: a feature on the line shorter than a sample
+    interval is read where it is, and passes as the line's own):
     assumed, the envelope's length along the travel is the lever the striker meets at its tip, on the line (Decision
     19's box), so only material off the line across the travel is unaccounted. A travel more than about 6deg off the
     envelope's length and width is held head-on (assumed: stricter). The region deeper than accounted for is one
@@ -712,12 +714,13 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
         a = (c - (tx if cut[0] else ty)) * cut[1]
         return dep_of(u - a / p) - r * a / p + ACCOUNT
 
-    def region(u: float):
-        """The envelope deeper than the line accounts for at `u`, in its own axes; None when none is left."""
+    def region(u: float, cs: list):
+        """The envelope deeper than the line accounts for at `u`, profiled at `cs` along the travel (head-on: one
+        figure), in its own axes; None when none is left."""
         if cut is None:
             top = z1 - accounted(u, None)
             return None if top <= z0 + 1e-9 else BRepPrimAPI_MakeBox(gp_Pnt(x0, y0, z0), gp_Pnt(x1, y1, top)).Shape()
-        along_x, _, cs = cut
+        along_x = cut[0]
         acc = [accounted(u, c) for c in cs]
         # each interval held to the more its two ends account for (a staircase: a dog's square back, whose depth
         # drops to 0 between two samples, is never read as deeper than accounted for)
@@ -756,20 +759,38 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
         return out if made else None
 
     def contact(u: float):
-        """`(striker index, extrema, its transform)` of a contact at `u` deeper than accounted for, else None."""
+        """`(striker index, extrema, its transform)` of a contact at `u` deeper than accounted for, else None. Across
+        the travel, a contact is first rechecked against the line's exact reading where it falls (fix batch 10, the
+        re-review's I1): its point along the travel is added to the profile and the region rebuilt, until the contact
+        goes (a feature on the line shorter than `PROFILE`, a crest between two samples: the line's own) or lands on
+        a sample (then it is deeper than the line reads there: unaccounted). `REFINE_MAX` points at most."""
         trsfs = poses(u)
-        solid = None
+        live = []
         for i, trsf in enumerate(trsfs):
             total = placed if trsf is None else trsf.Multiplied(placed)
-            if whole.Transformed(total).IsOut(shapes[i].box):
-                continue
-            solid = region(u) if solid is None else solid
+            if not whole.Transformed(total).IsOut(shapes[i].box):
+                live.append((i, total))
+        if not live:
+            return None
+        cs = None if cut is None else list(cut[2])
+        for _ in range(REFINE_MAX + 1):
+            solid = region(u, cs)
             if solid is None:
                 return None
-            dist = BRepExtrema_DistShapeShape(solid.Moved(TopLoc_Location(total)), shapes[i].shape)
-            if dist.IsDone() and dist.Value() <= TOUCH:
-                return i, dist, total
-        return None
+            hit = None
+            for i, total in live:
+                dist = BRepExtrema_DistShapeShape(solid.Moved(TopLoc_Location(total)), shapes[i].shape)
+                if dist.IsDone() and dist.Value() <= TOUCH:
+                    hit = i, dist, total
+                    break
+            if hit is None or cut is None:
+                return hit
+            point = hit[1].PointOnShape2(1).Transformed(hit[2].Inverted())
+            c = point.X() if cut[0] else point.Y()
+            if any(abs(c - x) < FINE for x in cs):
+                return hit
+            cs = sorted(cs + [c])
+        return hit
 
     prev = None
     for u in [u for u in us if u <= bound + 1e-9 and abs(u / SWEEP - round(u / SWEEP)) < 1e-9] + [bound]:
@@ -788,9 +809,18 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
             u = hi
             got = contact(u) or got
         i, dist, total = got
-        point = dist.PointOnShape2(1).Transformed(total.Inverted())  # the striker's point, in the envelope's axes
+        # the striker's points of contact, in the envelope's axes; off the line: head-on, a point's distance from
+        # the tip in the envelope's plane; across the travel, only its offset across it (along the travel, material
+        # reaches the line sooner or later: re-review m1); the nearest of them named
+        points = [dist.PointOnShape2(k).Transformed(total.Inverted()) for k in range(1, dist.NbSolution() + 1)]
+
+        def off(pt) -> float:
+            return (math.hypot(pt.X() - tx, pt.Y() - ty) if cut is None else
+                    abs(pt.Y() - ty) if cut[0] else abs(pt.X() - tx))
+
+        point = min(points, key=off)
         c = None if cut is None else (point.X() if cut[0] else point.Y())
-        return u, strikers[i], max(0.0, accounted(u, c) - ACCOUNT), math.hypot(point.X() - tx, point.Y() - ty)
+        return u, strikers[i], max(0.0, accounted(u, c) - ACCOUNT), off(point)
     return None
 
 

@@ -300,3 +300,26 @@ def test_the_record_names_its_assumptions():
     assert "assumed" in lever["mount tolerance"].source and "origin" in lever["mount tolerance"].source
     sensor = _inputs(_trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", **SEEK))))
     assert "assumed" in sensor["line"].source and "SENSOR_BEHIND" in sensor["line"].source
+
+
+# --- fix batch 10 (the fix 7 / fix 9 re-review): I1, m1 ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("at, long", [(15.66, 0.3), (12.66, 0.8), (9.36, 0.3)])
+def test_a_short_rib_on_the_line_is_the_lines_own(at, long):
+    """I1: a rib on the contact line, shorter along the travel than the envelope's 1mm profile step and 0.2mm proud of
+    the dog's flat, fell between two samples and failed "struck off its line ... deeper than" its own depth. The line
+    sees it, so the contact is rechecked where it falls and passes as the line's own."""
+    check = _trips(build(bed(layout="dog", switch_name="D2HW_ROLLER", rib=True, rib_at=at * mm, rib_dx=long * mm,
+                             **SEEK)))
+    assert "struck off its line" not in check.message, check.message
+    assert check.status == "pass", check.message
+
+
+def test_a_rib_beside_the_line_names_its_offset_across_the_travel():
+    """I1 and m1: a 0.3mm rib 1.5mm beside the line (its near side 1.25mm off), 0.5mm proud of the flat, still fails,
+    and the message gives its offset across the travel, not its distance along it to the envelope's edge."""
+    check = _trips(build(bed(layout="dog", switch_name="D2HW_ROLLER", rib=True, rib_at=12 * mm, rib_dx=0.3 * mm,
+                             rib_y=1.5 * mm, rib_h=5.5 * mm, **SEEK)))
+    assert check.status == "fail" and "struck off its line" in check.message, check.message
+    assert "rib_part" in check.message and "1.25mm off its contact line" in check.message

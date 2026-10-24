@@ -44,7 +44,7 @@ class StiffZ(ZStage):
 
     end_mill: EndMillSpec = C3D_201
 
-    def extras(self, lay):
+    def tool_extras(self, lay):
         self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=2 * N / um)
         joint(self.plate.saddle, self.spindle.clamp)
         self.cutter = EndMill(spec=self.end_mill, collet=COLLET)

@@ -469,11 +469,19 @@ class ZStage(Stage):
                            slot_x=lay["x_set"])
 
     def extras(self, lay):
+        self.switch_extras()
+        self.tool_extras(lay)
+
+    def switch_extras(self):
         # W3 Task 11: Z's limit switch, head-on, its long hinge lever down to the plate's top face at the high end.
         # W3 fix batch 14: on its own plate (its M3 tap and post hole), the plate on two M3 through slots along Z's
         # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
         self.switch = LimitSwitch("D2HW_LONG_HINGE", adjusted=True).at(*Z_SW, axis="-x", turn=180 * deg)
         self.sw_plate = ZSwitchPlate().at(*Z_SW)
+
+    def tool_extras(self, lay):
+        # the spindle in its clamp, its cutter and the clamp's caps (a subclass that changes the tool overrides this,
+        # keeping the switch)
         self.spindle = Spindle("DC52_500W", nose=NOSE)
         joint(self.plate.saddle, self.spindle.clamp)
         self.cutter = EndMill(spec=self.end_mill, collet=COLLET, insert=self.insert)

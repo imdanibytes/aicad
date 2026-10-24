@@ -61,6 +61,7 @@ What a picture shows:
   step 3 of the second step's sub-assembly, `kernel.exploded.step_units`),
   placed as `labels` places a face's (its visible pixel deepest inside the
   part's own outline), and a legend panel `N  <part>  off along +z, 16mm`
+  (the part named from the rendered root: `y.carriages[0]`)
   (its way off in the world's axes, its true travel; `with <assembly>`
   for a part moved only with its sub-assembly), then `\u2013 N  <part>
   (not visible in this view)` for each one with no marker. It takes no
@@ -1103,6 +1104,15 @@ def _draw_triad(draw, right, up, h: int, font) -> None:
 # --- entry point --------------------------------------------------------------------------------
 
 
+def _relative(units: list, root: str) -> list:
+    """The step units with their parts named from the rendered root (`y.carriages[0]`, not
+    `router.y.carriages[0]`), in the legend and on the markers: the router's legend fits."""
+    import re
+
+    head = re.compile(r"(?<![\w.\[\]])" + re.escape(root + "."))
+    return [replace(u, path=head.sub("", u.path), text=head.sub("", u.text)) for u in units]
+
+
 @timed("render")
 def render(
     result,
@@ -1157,6 +1167,9 @@ def render(
     if explode is not None and explode != 0 and highlight is not None:
         raise AicadError("explode and highlight don't combine: the highlighted faces, markers and triads stay where "
                          "the parts were; highlight the assembled view instead", code=BAD_ARGS_CODE)
+    if explode is None and (explode_depth is not None or show_flexible):
+        raise AicadError("explode_depth and show_flexible shape an exploded view: give explode too",
+                         code=BAD_ARGS_CODE)
     if steps and explode is None:
         raise AicadError("steps numbers the parts of an exploded view: give explode too", code=BAD_ARGS_CODE)
     if steps and labels:
@@ -1182,7 +1195,7 @@ def render(
         got = exploded_bodies(built, bodies, explode, explode_depth, plans,
                               None if isinstance(result, Built) else result, show_flexible, steps=steps)
         bodies, skipped = got[0], got[1]
-        units, body_units = (got[2], got[3]) if steps else ([], [])
+        units, body_units = (_relative(got[2], built.part.path), got[3]) if steps else ([], [])
         not_exploded = tuple(skipped)
     else:
         units, body_units = [], []

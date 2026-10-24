@@ -21,41 +21,41 @@ def bench():
 def test_the_bench_legend_lists_each_moved_step_and_its_way_off(bench):
     """The base (step 1) stays put: no marker. The lid's companion, the knob, comes with it."""
     iso, front = render(bench, views=("iso", "front"), size=(500, 400), explode=1.0, steps=True)
-    assert iso.legend == ("2  bench.bracket  off along +z, 10mm", "3  bench.lid (with top)  off along +z, 16mm")
-    assert [(m.number, m.text) for m in iso.markers] == [("2", "bench.bracket"), ("3", "bench.lid")]
+    assert iso.legend == ("2  bracket  off along +z, 10mm", "3  lid (with top)  off along +z, 16mm")
+    assert [(m.number, m.text) for m in iso.markers] == [("2", "bracket"), ("3", "lid")]
     for m in iso.markers:
         assert 0 <= m.x < iso.width - 150 and 0 <= m.y < iso.height  # on the model, left of the legend panel
     # seen from the front the 5mm bracket edge-on has no room for a marker: listed, after the numbered lines
-    assert front.legend == ("3  bench.lid (with top)  off along +z, 16mm",
-                            "\u2013 2  bench.bracket (not visible in this view)")
+    assert front.legend == ("3  lid (with top)  off along +z, 16mm",
+                            "\u2013 2  bracket (not visible in this view)")
 
 
 def test_nested_steps_are_numbered_down_the_plans():
     r = build(Rig(), deferred=True)
     [v] = render(r, views="iso", size=(600, 450), explode=1.0, steps=True)
     assert v.legend == (
-        "1.2  rig.right.bracket  off along +z, 10mm",
-        "1.3  rig.right.lid (with top)  off along +z, 16mm",
-        "2.1  rig.left.base  with rig.left",  # step 1 of the left bench: moved only with it
-        "2.2  rig.left.bracket  off along +z, 10mm",
-        "2.3  rig.left.lid (with top)  off along +z, 16mm",
+        "1.2  right.bracket  off along +z, 10mm",
+        "1.3  right.lid (with top)  off along +z, 16mm",
+        "2.1  left.base  with left",  # step 1 of the left bench: moved only with it
+        "2.2  left.bracket  off along +z, 10mm",
+        "2.3  left.lid (with top)  off along +z, 16mm",
     )
     [whole] = render(r, views="iso", size=(600, 450), explode=1.0, explode_depth=1, steps=True)
-    assert whole.legend == ("2  rig.left  off along +z, 46mm",)  # below the depth: the bench is one unit
+    assert whole.legend == ("2  left  off along +z, 46mm",)  # below the depth: the bench is one unit
 
 
 def test_a_turned_sub_assemblys_way_off_reads_in_the_worlds_axes():
     r = build(Turned(), deferred=True)
     [v] = render(r, views="iso", size=(500, 400), explode=1.0, steps=True)
-    car = next(line for line in v.legend if "turned.slide.car" in line)
+    car = next(line for line in v.legend if "slide.car" in line)
     assert car.endswith(("off along +y, 127.7mm", "off along -y, 127.7mm")), car
 
 
 def test_a_part_with_no_room_for_a_marker_is_listed_not_visible(bench):
     [v] = render(bench, views="iso", size=(48, 36), explode=1.0, steps=True)
     assert v.markers == ()
-    assert v.legend == ("– 2  bench.bracket (not visible in this view)",
-                        "– 3  bench.lid (not visible in this view)")
+    assert v.legend == ("– 2  bracket (not visible in this view)",
+                        "– 3  lid (not visible in this view)")
 
 
 def test_two_renders_are_byte_identical(bench):

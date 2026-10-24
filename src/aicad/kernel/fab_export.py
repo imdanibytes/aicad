@@ -1,7 +1,8 @@
 """`aicad export --format fab` (F1 spec §6, plan Task 10): the fab pack, written under `<out>/fab/` from a checked build
 and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
 (`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the verified
-build order (`build_order`), and `GAPS.md` for what no writer could fill.
+build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
+the pack read), and `GAPS.md` for what no writer could fill.
 
 The BOM's path -> row map (`fab_bom.Bom.row_of`) is built once and given to every writer, so a file name, a STEP
 product, a hole table, a cut row and a build step all name a part by one id. Alike parts (the four foot brackets) are
@@ -276,6 +277,18 @@ def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
     return out
 
 
+EXPLODE_FILE = "explode-iso.png"  # X1: the exploded view beside the build order
+EXPLODE_SIZE = (1600, 1200)  # px: room for the router's markers and its legend
+
+
+def _exploded_png(result, plans) -> bytes:
+    """X1: the exploded iso view with its steps numbered, from the plans the pack read (no build order run again)."""
+    from aicad.kernel.render import render
+
+    [view] = render(result, views="iso", size=EXPLODE_SIZE, explode=1.0, steps=True, plans=plans)
+    return view.png
+
+
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
@@ -302,7 +315,9 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "with their volts, amps and sources" if power_checked else
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
-             ("build-order.md", "the numbered, verified build order")]
+             ("build-order.md", "the numbered, verified build order"),
+             (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its build step (`2.3`: step 3 of "
+                            "step 2's sub-assembly), the legend beside it giving each one's way off and travel")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
              f"{head['allowed']} allowed (`GAPS.md`). Every fact in these files is read from the checked model; a "
@@ -380,6 +395,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
+        _write(tmp / EXPLODE_FILE, _exploded_png(result, plans))
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])

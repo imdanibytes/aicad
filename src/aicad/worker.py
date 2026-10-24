@@ -198,7 +198,7 @@ class Worker:
         action on that result: the reply is the build's (`result`, `text`,
         `cache`) plus the action's output as `action` (none for `build`)."""
         import aicad.project
-        from aicad.actions import run, runs_checks, runs_deferred
+        from aicad.actions import ACTION_CACHE, run, runs_checks, runs_deferred
         from aicad.diagnostics import format_result
         from aicad.project import resolve_target
 
@@ -228,7 +228,11 @@ class Worker:
         if name != "build":
             part = result.tree["path"] if result.tree else target
             self.send({"id": request_id, "progress": {"stage": "act", "action": name, "part": part, "source": None}})
-            reply["action"] = run(action, result, params)
+            token = ACTION_CACHE.set(self.cache)  # X1: an exploded render's build orders replay from it
+            try:
+                reply["action"] = run(action, result, params)
+            finally:
+                ACTION_CACHE.reset(token)
         self.send(reply)
 
 

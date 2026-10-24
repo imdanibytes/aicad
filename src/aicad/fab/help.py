@@ -58,6 +58,8 @@ def fab_text() -> str:
         "                   at assembly (LimitSwitch(adjusted=True) with a mech.trips) gets a note under its step, and",
         "                   one tripped at the homing seek only (seek_only=True) a commissioning note: soft limits on,",
         "                   the max travel and the homing seek rate, which no part holds.",
+        "  explode-iso.png  the exploded iso view: each moved part numbered by its build step (2.3: step 3 of step",
+        "                   2's sub-assembly), the legend giving its way off and travel (aicad help render).",
         "",
         "The shop frame",
         "  A made part's own axes turned so its stock blank's least side (its thickness) is Z and the longest of the",

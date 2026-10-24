@@ -73,6 +73,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.parts.elec_help`, W3),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
+`aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
 `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
@@ -147,12 +148,13 @@ from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.elec_help import electrics_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.fab.help import fab_text
+from aicad.render_help import render_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
                            compare_files, error_text, export_text, inspect_text, legend_text, measure_text,
-                           parse_section, part_path, query_text, render_file, section_error, short_tree,
-                           skills_lines, test_dir, test_text, write_png)
+                           not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
+                           short_tree, skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -620,16 +622,35 @@ class AicadTools:
                                                           "each= writes it (its print_direction up, on z = 0), "
                                                           "written as <part>-print-<view>.png; needs part, not "
                                                           "a machined (cnc) one")] = False,
+            explode: Annotated[float | None, Field(
+                description="an exploded view, written as <part>-explode-<view>.png: each part pulled off along the "
+                            "way its verified build order took it off (its sub-assemblies' parts within them), every "
+                            "distance times this factor (1 is the usual, 0 moves nothing). It reads the build "
+                            "orders, running them after the build when it ran none (through the check cache); "
+                            "what it leaves in place is listed as `not exploded: <path> (<why>)`. Not with section, "
+                            "print_pose or highlight")] = None,
+            explode_depth: Annotated[int | None, Field(
+                description="with explode, how many levels of sub-assemblies to pull apart (default: all); deeper "
+                            "ones move whole")] = None,
+            steps: Annotated[bool, Field(
+                description="with explode, number each moved part by its build step (2.3: step 3 of step 2's "
+                            "sub-assembly) and list them in the legend: `N  <part>  off along +z, 16mm`; not with "
+                            "labels")] = False,
+            show_flexible: Annotated[bool, Field(
+                description="with explode, draw the cables and belts (hidden by default), riding with their "
+                            "assembly, not pulled off")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are. With `part`,
         `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
         The model's checks do not run unless `checks`, or `highlight=['diagnostics']` (it marks the failed
-        checks) without `checks=false`.
+        checks) without `checks=false`. `explode` draws an exploded view from the build orders (with `steps`,
+        numbered), written to <root>/out/<part>-explode-<view>.png.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
-        when labelled. Structured: `{"views": [{"view", "width", "height", "path", "markers", "legend"}]}`."""
+        when labelled, then each `not exploded: <path> (<why>)` when exploded. Structured: `{"views": [{"view",
+        "width", "height", "path", "markers", "legend"}]}`, exploding adds `"not_exploded": [{"path", "why"}]`."""
         cut = None
         if section:
             cut = parse_section(section)
@@ -637,13 +658,14 @@ class AicadTools:
                 return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
-                              labels=labels, section=cut, print_pose=print_pose, checks=checks)
+                              labels=labels, section=cut, print_pose=print_pose, checks=checks,
+                              explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible)
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output["views"]:
                 png = shown.pop("png")
-                path = directory / render_file(name, shown["view"], cut, print_pose)
+                path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None)
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed
@@ -655,8 +677,8 @@ class AicadTools:
             lines = []
             for shown in output["views"]:
                 lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['path']}")
-                lines += legend_text(shown["legend"])
-            return lines
+                lines += legend_text(shown["legend"], steps=steps)
+            return lines + not_exploded_text(output)
 
         return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
@@ -878,6 +900,7 @@ CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
+RENDER_URI = "aicad://reference/render"  # aicad help render (X1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
@@ -1044,6 +1067,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(FAB_URI, name="fab", mime_type="text/plain",
                     description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
                                 "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)
+    server.resource(RENDER_URI, name="render", mime_type="text/plain",
+                    description="render: views, highlight, labels, sections, the print pose and exploded views "
+                                "(what they read and move; the text of aicad help render)")(render_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)

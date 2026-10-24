@@ -346,6 +346,8 @@ TOPICS = (
     ("electrics", "aicad.parts.elec_help:electrics_text",
      "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips"),
     ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
+    ("render", "aicad.render_help:render_text",
+     "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

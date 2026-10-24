@@ -1,6 +1,6 @@
 # X1: Exploded views
 
-**Status:** approved by Daniel 2026-10-24 ("Do explodes"). Thread: "Motion animation and exploded views". OCCT IDs 090–099.
+**Status:** approved by Daniel 2026-10-24 ("Do explodes"). Thread: "Motion animation and exploded views". OCCT IDs 090–099 reserved; none used (the next free ID stays 070).
 
 ## Why
 
@@ -11,8 +11,8 @@ It also carries one speed fix found while measuring what a pose change costs for
 ## Principles
 
 1. **Every offset comes from a verified step.** A part moves along the direction its build-order step verified, never a guessed radial one. A part with no verified step does not move, and the picture says so.
-2. **Deterministic.** The same build and factor give byte-identical PNGs, as `render` does now. `explode=0` gives the same bytes as no explode.
-3. **No new geometry.** Exploding moves cached bodies; it builds, cuts and meshes nothing new. It adds only the build order's own cost, which the check cache replays.
+2. **Deterministic.** The same build and factor give byte-identical PNGs, as `render` does now. `explode=0` without `steps` gives the same bytes as no explode (with `steps`, the legend says `no moved parts to number`).
+3. **No new geometry.** Exploding moves cached bodies and draws nothing new. The overlap report runs a boolean common on each moved pair whose boxes meet (about 0.2s on the router), and the build order also records supports, extent and passes. Otherwise it adds only the build order's own cost, which the check cache replays.
 
 ## What is there
 
@@ -23,17 +23,29 @@ It also carries one speed fix found while measuring what a pose change costs for
 
 ## 1. The step record gains its direction and travel
 
-`Step` gains `direction` (a unit vector in the checking assembly's axes, or `None` for a part with no body or an "already off" companion) and `travel` (mm). `_plain_plan` writes them and `orders_of` reads them, with `None`/`0.0` for a record without them (an older replay). They are taken from the `_Off` record the step was verified with. The check message's words do not change.
+`Step` gains `direction` (a unit vector in the checking assembly's axes, or `None` for a part with no body or an "already off" companion) and `travel` (mm). `_plain_plan` writes them and `orders_of` reads them, with `None`/`0.0` for a record without them (an older replay). They are taken from the `_Off` record the step was verified with. Three more fields came out of the router trial (§2):
+
+- `supports`: the earlier steps it rests on. These are a screw, rod, slide or `joint()`, a contact behind it or under it, the guide it slides on, and same-way parts whose sweep reaches it. `()` means none; None means unknown.
+- `extent`: its size along its way off, in mm.
+- `passes`: `(part, clear mm)` for each earlier part that its swept box meets and covers by half or more across its way.
+
+The check message's words do not change.
 
 ## 2. The offsets (pure)
 
 `aicad.explode` (pure: no OCP) computes the offsets from the plans:
 
-- **One level.** For an assembly's plan, its steps in fitting order 1..n: step 1 (the first fitted) stays put. Read in disassembly order, the part removed at r moves `t_r · u_r`, plus the offset of every part removed after it whose direction is the same as its own (within 1e-6): a part rides with what it stood on. Parts removed along different directions don't add up.
+- **One level.** For an assembly's plan, its steps in fitting order 1..n:
+  - Step 1, and every co-base (supports `()`, passing nothing), stays put.
+  - In fitting order, a part moves `c·u` from its carrier. The carrier is whichever of its supports (unless that one went against its own way) and same-way passed parts lies furthest along `u`.
+  - `c = min(travel, extent + gap, max(gap, 0.3·size))`, with `gap = max(10mm, 3% of size)`. It is raised to `clear + gap` for each part it passes.
+  - The legend keeps the true travel.
+
+  *Changed after the router trial:* the first rule added the offset of every part removed after it in the same direction. On the router that stacked the five feet into a staircase and put the board 1m up.
 - **The factor.** Every offset is multiplied by `explode` (default 1.0, `>= 0`). At 0 nothing moves.
 - **Companions** (joined by `joint()` alone, `Step.companions`) move with their step's part.
 - **Nesting.** A sub-assembly moves as one unit at its parent's level. Its own plan's offsets are then added within it, turned into the world by the sub-assembly's world placement. The world offset of a part is the sum down its path. `explode_depth` (default: all) stops the nesting: below that depth a sub-assembly moves whole.
-- **Not moved, said so:** a child of an assembly with no passing plan (a stuck order), a step whose direction is `None`, cables and belts (hidden by default, `show_flexible=True` draws them in place, unmoved). Each is a line in the reply: `not exploded: <path> (<why>)`.
+- **Not moved, said so:** a child of an assembly with no passing plan (a stuck order), a step whose direction is `None`, cables and belts (hidden by default; `show_flexible=True` draws them riding with their assembly's offset, not pulled off themselves). Each is a line in the reply: `not exploded: <path> (<why>)`. The reasons are `no build order`, `build order did not pass`, `no way off`, `cable or belt` and `no build step`; with checks off, a single line says `build orders not run: checks off`. An assembly with one non-flexible child and no plan keeps that child as its base and isn't reported. At factor 0 nothing is listed.
 
 ## 3. Render
 
@@ -41,16 +53,22 @@ It also carries one speed fix found while measuring what a pose change costs for
 
 - the bodies are moved by their world offsets (`kernel.ops.moved`) before the scene is made. The views fit what they show, so the picture grows to hold the exploded parts;
 - `steps=True` puts a numbered marker on each moved part (its build step at its own level, as `2.3` for step 3 of the second step's sub-assembly) and a legend listing `N  <part>  <way off>`, reusing the label markers and legend panel;
-- `explode` and `section` don't combine (`bad-render-args`), nor does `print_pose`.
+- **Refused** (`bad-render-args`), all before any build order runs:
+  - `explode` with `section` or `print_pose`;
+  - `highlight` when explode ≠ 0;
+  - `steps` with `labels`;
+  - `explode_depth`, `steps` or `show_flexible` without `explode`.
+- **Overlaps:** pairs drawn overlapping that didn't overlap as built are listed (`overlaps in the exploded view: a / b`), not moved apart. A pair whose boolean fails reads `overlap not checked`. Failed build orders are listed as `build_orders_failed`.
 
-Where the plans come from: the result's passing `build_order` checks (`orders_of`). If the build didn't run them, `render` runs the deferred build orders itself through the check cache (`--only build_order`'s path), so a fab-packed model replays at no cost. A build whose plans fail is drawn with what passed, and the reply lists the rest.
+Where the plans come from: the result's passing `build_order` checks (`orders_of`). When the build ran none, the render action (CLI, MCP, worker) runs them after the build, through the check cache, so a fab-packed model replays at no cost. `kernel.render.render` takes `plans=` and never runs one. `--checks` runs every check plus the orders; `--no-checks` runs none. A build whose plans fail is drawn with what passed, and the reply lists the rest.
 
 ## 4. The command and the MCP tool
 
 - `aicad render TARGET --explode [FACTOR] [--explode-depth N] [--steps] [--show-flexible]`, files `<part>-explode-<view>.png`.
 - The MCP `render` tool gains `explode`, `explode_depth`, `steps` and `show_flexible`.
 - `aicad export --format fab` writes `explode-iso.png` (with steps) beside the build order, so the pack's numbered steps have a picture.
-- Help text: `aicad help render` and the render reference say what exploding reads and what it doesn't move.
+- Help text: a new `aicad help render` topic (also `aicad://reference/render`) says what exploding reads and what it doesn't move.
+- The pack's picture is 1600×1200. Its step numbers are `build-order.md`'s, and its not-exploded and overlap lines go into the pack.
 
 ## 5. The CNC lint cache
 
@@ -74,7 +92,7 @@ Six tasks:
 - `explode=0` gives zero offsets, and render bytes identical to no explode.
 - Offsets scale linearly with the factor.
 - The first-fitted part of each level never moves; every moved part's offset has a non-negative component along its own way off.
-- A part removed after another in the same direction is never offset further than it (the stack order holds).
+- A part's offset along its way is at least its carrier's plus its own `c` (d_b ≥ d_a + c_b); with no carrier it is exactly `c`. Parts on the base alone sit level.
 - Offsets are deterministic over a shuffled input order of the same plans.
 - The lint cache: replayed findings equal cold findings over random hole layouts on a plate.
 
@@ -91,7 +109,7 @@ Six tasks:
 
 ## 10. Success criteria
 
-- The router's exploded iso shows every made and bought part moved along its build step's way off, and nothing overlaps that didn't overlap as built, by eye on the showcase renders.
+- The router's exploded iso shows every made and bought part moved along its build step's way off, and nothing overlaps that didn't overlap as built, or the overlap is reported (the router: two, across levels).
 - `explode=0` byte-identical to a plain render (test).
 - The full suite green; the new fuzz tests pass under `--hypothesis-profile=fuzz`.
 - A warm router render at a new pose is at least 3s faster than at baseline `ea04983`, measured the same way.

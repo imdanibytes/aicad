@@ -56,12 +56,12 @@ class Recorder:
         if path.startswith(self._prefix) and not path.startswith(self._skip) and "__pycache__" not in path:
             os.write(self._fd, f"{test}\t{kind}\t{path[len(self._prefix):]}\n".encode())
 
-    def _started(self, code, offset):
+    def _started(self, code, offset, _disable=sys.monitoring.DISABLE):  # bound early, as `_audit`'s
         self.note("run", code.co_filename)
-        return sys.monitoring.DISABLE
+        return _disable
 
-    def _audit(self, event, args):
-        kind = _AUDITED.get(event)
+    def _audit(self, event, args, _kinds=_AUDITED):  # bound early: hooks still fire after shutdown clears globals
+        kind = _kinds.get(event)
         if kind is None or self.test is None:
             return
         path = args[0] if args else None

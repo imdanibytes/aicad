@@ -48,3 +48,16 @@ def test_a_link_that_fails_at_i1_fails_at_i2(name, end_list, a, b, ambient, grou
     assert [lk.rating for lk in lo] == [lk.rating for lk in hi]  # nor does a rating
     if signal:
         assert not over_hi and all(lk.rating is None for lk in hi)  # a signal is fit-checked, not rated
+
+
+@given(specs, ends(), amps, st.floats(0, 70), st.sampled_from([1.0, 0.8]), st.booleans())
+def test_the_fits_are_read_with_no_current_known(name, end_list, a, ambient, grouped, signal):
+    """Fix batch 7 (I1, M5): with no current known (amps=None) every fit is still read, the same misfits as at any
+    current, and nothing is over a rating."""
+    kw = {"ambient": ambient, "grouped": grouped, "signal": signal}
+    unknown = links_of(CABLES[name], end_list, amps=None, **kw)
+    known = links_of(CABLES[name], end_list, amps=a, **kw)
+    misfit_none, over_none, fits_none = _state(unknown)
+    misfit_a, _, fits_a = _state(known)
+    assert misfit_none == misfit_a and len(fits_none) == len(fits_a)
+    assert not over_none and all(lk.amps is None for lk in unknown)

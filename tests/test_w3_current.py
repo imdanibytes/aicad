@@ -13,7 +13,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import mm2
 from aicad.kernel.cable_checks import _current, _resistance
 from aicad.parts import Board, Cable, LimitSwitch, PowerSupply, cables_ok
-from aicad.parts.cable_data import CableSpec
+from aicad.parts.cable_data import FERRULE_05, JST_VH, JST_XH, CableSpec
 from aicad.parts.drive_data import MKS_DLC32
 from aicad.parts.elec_data import Socket, socket
 from aicad.project import build_file
@@ -166,8 +166,123 @@ def test_too_many_conductors_on_a_socket_fail_cable_fit():
     a = _run(Three)
     status, message, warns, _ = _rule(a, a.c0)
     assert status == FAIL and warns == "cable-fit", message
-    assert "KF301_508 at src.dc_out takes 2 conductors (2 poles x 1), and the cables there land 12 loaded cores" in \
-        message, message
+    # fix batch 7 (I2): on the 24V DC circuit each 4-core cable lands a DC pair (Decision 7), 3 x 2 = 6, still over 2
+    assert "KF301_508 at src.dc_out takes 2 conductors (2 poles x 1), and the cables there land 6 loaded cores (2 of " \
+           "CF9_4X05's 4 loaded cores: a DC pair, the rest cut back)" in message, message
+
+
+class Plain(Part):
+    """A port on catalogue socket `sock` with no power (a W1 end: its cable's current is its own `current=`)."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def __init__(self, sock="KF301_508", **params):
+        super().__init__(**params)
+        self.sock = sock
+
+    def build(self):
+        self.body = Box(40 * mm, 30 * mm, 20 * mm)
+        self.p_frame = Datum.frame(at=(20 * mm, 0 * mm, 10 * mm), normal="+x")
+        self.port("p", self.p_frame, hardware=socket(self.sock))
+
+
+def test_a_dc_pair_lands_two_conductors_and_any_other_cable_its_loaded_cores():
+    """Decision 7 (fix batch 7, I2): one CF9_4X05 feeding a 2A DC load from a 2-pole block lands a DC pair, 2 of its
+    4 loaded cores, and passes; the same cable on the same block with no circuit (W1: its own current=) lands all 4."""
+    class Pair(Assembly):
+        def build(self):
+            self.src = OutOn("KF301_508")
+            self.load = Load(amps=2 * A).at(200 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.src.dc_out, self.load.dc_in))
+
+    a = _run(Pair)
+    status, message, warns, inputs = _rule(a, a.c)
+    assert status == PASS and warns is None, message
+    assert "KF301_508 at src.dc_out: 2 of its 2 conductors (2 of CF9_4X05's 4 loaded cores: a DC pair, the rest cut " \
+           "back)" in message, message
+    assert any(k.startswith("conductors: KF301_508") and "fits yes" in i.value for k, i in inputs.items()), inputs
+
+    class NoCircuit(Assembly):
+        def build(self):
+            self.a = Plain("KF301_508")
+            self.b = Junction(FERRULE_05).at(200 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.a.p, self.b.j), current=1 * A)
+
+    a = _run(NoCircuit)
+    status, message, warns, _ = _rule(a, a.c)
+    assert status == FAIL and warns == "cable-fit", message
+    assert "KF301_508 at a.p takes 2 conductors (2 poles x 1), and the cables there land 4 loaded cores:" in message, \
+        message
+    assert "DC pair" not in message, message
+
+
+def test_a_misfit_fails_cable_fit_with_no_current_known():
+    """Decision 15 (fix batch 7, I1): a crimp that does not hold its core fails whatever the current. Two CF9_4X05
+    cables through a JST_XH junction (AWG 22 to 30) with no motor, no power and no current=: both fail cable-fit on
+    their 0.5mm² cores, the ratings still "not checked"; through a JST_VH junction (AWG 22 to 16) both pass."""
+    def run(term):
+        class Unpowered(Assembly):
+            def build(self):
+                self.a = Junction(FERRULE_05)
+                self.join = Junction(term).at(150 * mm, 0 * mm, 0 * mm)
+                self.b = Junction(FERRULE_05).at(300 * mm, 0 * mm, 0 * mm)
+                self.c1 = Cable("CF9_4X05", ends=(self.a.j, self.join.j))
+                self.c2 = Cable("CF9_4X05", ends=(self.join.j, self.b.j))
+
+        return _run(Unpowered)
+
+    a = run(JST_XH)
+    for c in (a.c1, a.c2):
+        status, message, warns, inputs = _rule(a, c)
+        assert status == FAIL and warns == "cable-fit", message
+        assert message.startswith("no current known (no motor at its ends or through a junction): its ratings not "
+                                  "checked; give Cable(..., current=); JST_XH at join.j holds 0.0509 to 0.326mm², not "
+                                  "CF9_4X05's 0.5mm² core: crimp "), message
+        assert all("amps unknown" in i.value for i in inputs.values()), inputs
+        assert not any(k.startswith("conductor") for k in inputs), inputs  # its rating is not read: no current
+    a = run(JST_VH)
+    for c in (a.c1, a.c2):
+        status, message, warns, _ = _rule(a, c)
+        assert status == PASS and warns is None, message
+        assert message.startswith("no current known (no motor at its ends or through a junction): its ratings not "
+                                  "checked"), message
+        assert "its 0.5mm² core held" in message, message
+
+
+def test_a_socket_with_no_terminal_chosen_says_so_not_a_bare_core():
+    """Fix batch 7 (M4): CF9_3X014's 0.14mm² core into the fixture's ferrule-only block has no catalogue ferrule, so
+    no terminal is chosen: cable-fit says that end has none and to give terminals=, never "a bare core"."""
+    a = _one("CF9_3X014", 0.5 * A)
+    status, message, warns, _ = _rule(a, a.c)
+    assert status == FAIL and warns == "cable-fit", message
+    assert "FIX_BLOCK_508 at src.dc_out has no terminal: no catalogue ferrule is for 0.14mm² cores: give terminals=" \
+        in message, message
+    assert "bare core" not in message, message
+
+
+def test_a_rated_links_input_carries_its_sources_kind():
+    """Fix batch 7 (M2): igus' own table is a maker's (datasheet); VDE 0298-4 group 2 from a public copy, read for a
+    cable with no maker's table, is typical, as is a stock lead's rating on an assumed gauge."""
+    a = _one("CF9_4X05", 2 * A)
+    _, _, _, inputs = _rule(a, a.c)
+    [conductor] = [i for k, i in inputs.items() if k.startswith("conductor")]
+    assert conductor.provenance == "datasheet" and "igus" in conductor.source, conductor
+    a = _one(TWO_CORE_10, 2 * A)
+    _, _, _, inputs = _rule(a, a.c)
+    [conductor] = [i for k, i in inputs.items() if k.startswith("conductor")]
+    assert conductor.provenance == "typical" and "VDE 0298-4" in conductor.source, conductor
+    a = _run(lambda: _Lead())
+    _, message, _, inputs = _rule(a, a.c)
+    [conductor] = [i for k, i in inputs.items() if k.startswith("conductor")]
+    assert conductor.provenance == "typical" and "assumed gauge" in conductor.source, (conductor, message)
+
+
+class _Lead(Assembly):
+    def build(self):
+        self.a = Junction(FERRULE_05)
+        self.b = Junction(FERRULE_05).at(200 * mm, 0 * mm, 0 * mm)
+        self.c = Cable("LEAD_17HS19", ends=(self.a.j, self.b.j), current=1 * A)
 
 
 def test_a_device_port_with_no_block_rating_takes_the_ports_rating():
@@ -218,6 +333,16 @@ def test_two_loaded_cables_in_one_chain_take_point_eight():
     assert "CF10_4X05C rated 6.96A at 40°C (igus CF10" in message and "x grouped 0.8" in message, message
     _, message, _, _ = _rule(grouped, grouped.z2)  # and z2 rides with the motor's 2.8A
     assert "rated 6.96A" in message, message
+
+    class Unknown(Alone):  # fix batch 7 (M3): a chain-mate with no known current is named, not silently unloaded
+        def build(self):
+            super().build()
+            self.z2 = Cable("CF10_4X05C", ends=(self.carriage.j2, self.base.t2), via=[self.chain])
+
+    unknown = _run(Unknown)
+    _, message, _, _ = _rule(unknown, unknown.z)
+    assert "CF10_4X05C rated 8.7A at 40°C (igus CF10" in message and "x grouped 1; z2 on its chain carries no known " \
+           "current: not counted in the grouping)" in message, message
 
 
 def test_a_signal_circuit_is_fit_checked_not_rated():
@@ -392,3 +517,65 @@ def test_the_check_cache_keys_the_ambient_and_a_pass_throughs_motor_side(tmp_pat
     hits, misses, uncached = _stats(cached)
     assert "machine.bay: cables_ok(feed): bend" in hits  # the bay's tree is unchanged ...
     assert "machine.bay: cables_ok(feed): current" in uncached  # ... but its feed's current reads the root's motor
+
+
+SCOPED = """\
+from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
+from aicad.parts import Cable, cables_ok
+from aicad.parts.elec_data import Socket
+
+BLOCK = Socket("FIX_BLOCK", rating=30.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
+               ferrule_max=2.5, source="a fixture")
+
+
+class Src(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 40 * mm, 20 * mm)
+        self.out_frame = Datum.frame(at=(30 * mm, 0 * mm, 10 * mm), normal="+x")
+        self.port("dc_out", self.out_frame, hardware=BLOCK, power=Power.out(24 * V, 30 * A, source="a fixture"))
+
+
+class Load(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 30 * mm, 20 * mm)
+        self.in_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
+        self.port("dc_in", self.in_frame, hardware=BLOCK, power=Power.into(24 * V, amps=12 * A, source="a fixture"))
+
+
+class Machine(Assembly):
+    def build(self):
+        self.src = Src()
+        self.load1 = Load().at(200 * mm, 0 * mm, 0 * mm)
+        self.load2 = Load().at(200 * mm, 100 * mm, 0 * mm)
+        self.c1 = Cable("CF9_4X05", ends=(self.src.dc_out, self.load1.dc_in))
+        self.c2 = Cable("CF9_4X05", ends=(self.src.dc_out, self.load2.dc_in))
+        self.allow("cable-current", on=self.c1, reason="the test's own: c1 only")
+
+    def checks(self):
+        yield from cables_ok(self)
+
+
+__main_part__ = Machine
+"""
+
+
+def test_an_allow_on_a_cable_covers_that_cables_current_only(tmp_path):
+    """Fix batch 7 (M1): `allow("cable-current", on=self.c1)` suppresses c1's over-current warning (12A on CF9_4X05's
+    8.7A at 40°C), and c2's, on the same source, still warns; the same from the caches on a second build."""
+    root, cache = tmp_path / "m", BuildCache(None)
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "machine.py").write_text(SCOPED)
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    for result in (build_file("parts/machine.py", root=root, cache=cache),
+                   build_file("parts/machine.py", root=root, cache=cache)):
+        found = {d.message.split(":")[0]: d for d in result.diagnostics if d.code == "cable-current"}
+        assert set(found) == {"cables_ok(c1)", "cables_ok(c2)"}, [d.message for d in result.diagnostics]
+        assert found["cables_ok(c1)"].suppressed_reason == "the test's own: c1 only"
+        assert found["cables_ok(c2)"].suppressed_reason is None
+        assert not any(d.code == "unused-allow" for d in result.diagnostics)

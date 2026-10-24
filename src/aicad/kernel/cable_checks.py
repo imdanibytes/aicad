@@ -1291,24 +1291,29 @@ def _slack(node, decl, f: Facts):
 
 
 def _grouping(node, cable) -> tuple:
-    """`(grouped, riding)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
-    signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0)` alone."""
+    """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
+    signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
+    chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
+    (fix batch 7, M3: never silently taken as unloaded)."""
     from aicad.parts.ampacity import GROUPED_TWO
     from aicad.parts.cable_checks import chain_cables
     from aicad.parts.circuits import SIGNAL_AMPS
 
-    riding = {}
+    riding, unknown = {}, {}
     for chain in cable.chains:
         for other in chain_cables(chain):
-            if other is cable or id(other) in riding:
+            if other is cable or id(other) in riding or id(other) in unknown:
                 continue
             try:
                 amps, _ = cable_current(node, other)
+                why = ""
             except AicadError:  # its own rule reports its refused circuit
-                amps = None
-            if amps is not None and amps > SIGNAL_AMPS.value + 1e-12:
+                amps, why = None, " (its circuit refused)"
+            if amps is None:
+                unknown[id(other)] = f"{rel(node, other)}{why}"
+            elif amps > SIGNAL_AMPS.value + 1e-12:
                 riding[id(other)] = other
-    return (GROUPED_TWO if riding else 1.0), len(riding)
+    return (GROUPED_TWO if riding else 1.0), len(riding), tuple(unknown.values())
 
 
 def _current(node, decl, f: Facts):
@@ -1321,20 +1326,34 @@ def _current(node, decl, f: Facts):
     cable = decl.cable
     ambient = getattr(decl, "ambient", 40)
     amps, origin = cable_current(node, cable)
-    if amps is None:
-        why = origin or "no motor at its ends or through a junction"
-        return PASS, f"no current known ({why}): not checked; give Cable(..., current=)", None, ()
     root = cable
     while root.owner is not None:
         root = root.owner
     circuit = circuits_for(root).of(cable)
     signal = circuit is not None and circuit.kind == "signal"
-    grouped, riding = (1.0, 0) if signal else _grouping(node, cable)
-    found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding,
-                  label=lambda p: f"{rel(node, p.owner)}.{p.name}")
+
+    def label(p):
+        return f"{rel(node, p.owner)}.{p.name}"
+
+    if amps is None:  # fix batch 7 (I1): the fits are read whatever the current (Decision 15); the ratings are not
+        found = links(cable, circuit, amps=None, ambient=ambient, label=label, known=False)
+        fails, _ = verdict(found)
+        inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
+                        lk.source or lk.basis) for lk in found if lk.kind != "conductor"]
+        head = (f"no current known ({origin or 'no motor at its ends or through a junction'}): its ratings not "
+                f"checked; give Cable(..., current=)")
+        if fails:
+            return FAIL, f"{head}; " + "; ".join(fails), "cable-fit", inputs
+        rest = [lk.text() for lk in found if lk.kind != "conductor"]
+        return PASS, head + "".join(f"; {r}" for r in rest), None, inputs
+    grouped, riding, unknown = (1.0, 0, ()) if signal else _grouping(node, cable)
+    found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
+                  label=label)
     fails, overs = verdict(found)
+    # fix batch 7 (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
+    # a public table, an assumed gauge: typical), never "datasheet" for every rating
     inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(),
-                    "datasheet" if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
+                    lk.provenance if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
     head = f"{amps:g}A ({origin})" if not signal else f"{origin}: fit only, not rated"
     rest = [lk.text() for lk in found if not lk.failed and lk.over is None]
     if fails:

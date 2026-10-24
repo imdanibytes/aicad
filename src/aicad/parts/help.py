@@ -226,7 +226,8 @@ class Axis(Assembly):
         self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos - 250 * mm, 128.15 * mm, (H + 34.5) * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])
-        # its driver set to 1.5A: the stock lead's gauge is unpublished, rated 1.74A at 40°C on an assumed AWG 24
+        # its driver set to 1.5A: the stock lead's gauge is unpublished, rated 1.74A at 40°C on an assumed AWG 24;
+        # with no current= it carries the 17HS19's 2A winding, and cables_ok warns cable-current
         self.motor_lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join), current=1.5 * A)
         self.chain_cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.base.terminal), via=[self.chain])
 
@@ -414,14 +415,16 @@ def cables_text() -> str:
 
 # W2: `aicad help clips`, its worked run built by tests/test_w2_discovery.py
 CLIP_EXAMPLE = '''from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip, cables_ok
 
 AXIS = 4.7 + 16.0 / 2  # the two cables' axis in an HT_MB4A: its height H + their bundle's D / 2 (aicad lays it there)
 
 
 class Base(Part):
     """A 12mm 6061 plate: two junctions on a post at its +x end and two ferrules into a block at its -x end, 450mm
-    apart, each port 5mm off its post and at the clip's axis height, so the run stays level."""
+    apart, each port 5mm off its post and at the clip's axis height, so the run stays level. Each terminal holds its
+    cable's core: the spindle's 1.5mm² on a GX16 plug and a 1.5mm² ferrule, the motor's 0.5mm² on a JST VH and a
+    0.5mm² ferrule (a JST XH holds AWG 22 to 30 only: cable-fit)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -430,11 +433,11 @@ class Base(Part):
         self.body = Box(600 * mm, 160 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.post = Box(10 * mm, 40 * mm, 30 * mm).at(235 * mm, 0 * mm, 0 * mm)
         self.block = Box(10 * mm, 40 * mm, 30 * mm).at(-235 * mm, 0 * mm, 0 * mm)
-        for i, y in enumerate((-6, 6)):
+        for i, y, j, t in ((0, -6, GX16, FERRULE_15), (1, 6, JST_VH, FERRULE_05)):
             setattr(self, f"j{i}_frame", Datum.frame(at=(225 * mm, y * mm, AXIS * mm), normal="-x"))
-            self.port(f"j{i}", getattr(self, f"j{i}_frame"), hardware=JST_XH)
+            self.port(f"j{i}", getattr(self, f"j{i}_frame"), hardware=j)
             setattr(self, f"t{i}_frame", Datum.frame(at=(-225 * mm, y * mm, AXIS * mm), normal="+x"))
-            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=FERRULE_15)
+            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=t)
 
 
 class Run(Assembly):

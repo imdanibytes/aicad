@@ -10,7 +10,7 @@ from aicad.project import build_file
 
 RUN = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 AXIS = {h} + 4.5
 
@@ -24,7 +24,8 @@ class Base(Part):
         self.post = Box(10 * mm, 30 * mm, 30 * mm).at(205 * mm, 0 * mm, 0 * mm)
         self.block = Box(10 * mm, 30 * mm, 30 * mm).at(-205 * mm, 0 * mm, 0 * mm)
         self.j_frame = Datum.frame(at=(195 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        # W3 fix batch 7: GX16 plugs at this file's junctions (a JST XH holds neither a 1.5mm² nor a 0.5mm² core)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-195 * mm, 0 * mm, AXIS * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 
@@ -116,7 +117,7 @@ def test_the_profiles_allowance_reruns_a_printed_mount(run):
 
 NESTED = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_05, FERRULE_15, GX16, Cable, Clip, cables_ok
 
 
 class Base(Part):
@@ -131,7 +132,7 @@ class Base(Part):
         self.port("t2", self.t2_frame, hardware=FERRULE_05)
         for name, y in (("j1", 15), ("j2", -15)):
             setattr(self, f"{{name}}_frame", Datum.frame(at=(220 * mm, y * mm, 20 * mm), normal="-x"))
-            self.port(name, getattr(self, f"{{name}}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{{name}}_frame"), hardware=GX16)
 
 
 class Sub(Assembly):
@@ -378,7 +379,7 @@ def test_a_check_over_a_cable_an_outer_chain_mate_moves_never_replays_stale(tmp_
 
 JOINED = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference
-from aicad.parts import FERRULE_15, JST_XH, Cable
+from aicad.parts import FERRULE_15, GX16, Cable
 
 
 class Base(Part):
@@ -390,7 +391,7 @@ class Base(Part):
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
         self.j_frame = Datum.frame(at=(0 * mm, 0 * mm, 30 * mm), normal="+y")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.u_frame = Datum.frame(at=(0 * mm, 150 * mm, 30 * mm), normal="-y")
         self.port("u", self.u_frame, hardware=FERRULE_15)
 
@@ -464,7 +465,7 @@ def test_a_sub_assembly_with_no_cable_of_its_own_stays_keyed_beside_an_outer_cab
 # the cut, so the check over the host re-measures; an edit that moves nothing replays it.
 TIE_HOST = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip
+from aicad.parts import FERRULE_05, FERRULE_15, GX16, Cable, Clip
 
 
 class Base(Part):
@@ -479,7 +480,7 @@ class Base(Part):
         self.port("t2", self.t2_frame, hardware=FERRULE_05)
         for name, y in (("j1", 15), ("j2", -15)):
             setattr(self, f"{{name}}_frame", Datum.frame(at=(220 * mm, y * mm, 20 * mm), normal="-x"))
-            self.port(name, getattr(self, f"{{name}}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{{name}}_frame"), hardware=GX16)
 
 
 class Blk(Part):
@@ -556,7 +557,7 @@ def test_a_printed_hosts_tie_slots_follow_a_root_cables_bundle_in_a_cable_free_s
 
 BESIDE = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 
 class Base(Part):
@@ -566,7 +567,7 @@ class Base(Part):
     def build(self):
         self.body = Box(500 * mm, 120 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.j_frame = Datum.frame(at=(195 * mm, 0 * mm, 9.2 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-195 * mm, 0 * mm, 9.2 * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 
@@ -613,7 +614,7 @@ def test_a_clips_clear_reruns_when_a_neighbour_moves_into_it(tmp_path):
 
 PLACED = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 AXIS = 4.7 + 4.5
 
@@ -625,7 +626,7 @@ class Base(Part):
     def build(self):
         self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.j_frame = Datum.frame(at=(300 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, AXIS * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 

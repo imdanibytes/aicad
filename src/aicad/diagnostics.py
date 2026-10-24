@@ -106,7 +106,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
-            "short-engagement")
+            "short-engagement",
+            # W3 fix batch 7: cables_ok's current warning, by the cable it flags (allow on= that cable)
+            "cable-current")
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",

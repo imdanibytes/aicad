@@ -13,7 +13,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, joint, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, Cable, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, Cable, cables_ok
 
 R = 2.75  # the CF9_4X05's radius
 
@@ -46,7 +46,7 @@ class Carriage(Part):
         if self.skirt:
             self.skirt_body = Box(10 * mm, 120 * mm, 99 * mm).at(0 * mm, 0 * mm, 1 * mm)
         self.j_frame = Datum.frame(at=(30 * mm, 0 * mm, 115 * mm), normal="+x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
         self.s_frame = Datum.frame(at=(0 * mm, 0 * mm, 100 * mm), normal="-z")
         self.port("s", self.s_frame)
 
@@ -216,7 +216,7 @@ class Gantry(Part):
     def build(self):
         self.plate = Box(60 * mm, 60 * mm, 10 * mm).at(0 * mm, 40 * mm, 230 * mm)
         self.j_frame = Datum.frame(at=(-30 * mm, 40 * mm, 245 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
 
 
 class WallRig(Assembly):

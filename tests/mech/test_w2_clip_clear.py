@@ -9,7 +9,7 @@ import re
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, Cable, Clip, cables_ok
 
 AXIS = 4.7 + 5.5 / 2  # p's axis in an HT_MB4A: H + d/2
 
@@ -21,10 +21,11 @@ class Plate(Part):
     def build(self):
         self.body = Box(600 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.pj_frame = Datum.frame(at=(200 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("pj", self.pj_frame, hardware=JST_XH)
+        # W3 fix batch 7: a JST VH and a 0.5mm² ferrule hold the 0.5mm² cores (an XH and a 1.5mm² ferrule: cable-fit)
+        self.port("pj", self.pj_frame, hardware=JST_VH)
         self.pt_frame = Datum.frame(at=(-200 * mm, 0 * mm, AXIS * mm), normal="+x")
-        self.port("pt", self.pt_frame, hardware=FERRULE_15)
-        for name, x, normal, hw in (("qj", 200, "-x", JST_XH), ("qt", -200, "+x", FERRULE_15)):
+        self.port("pt", self.pt_frame, hardware=FERRULE_05)
+        for name, x, normal, hw in (("qj", 200, "-x", JST_VH), ("qt", -200, "+x", FERRULE_05)):
             setattr(self, f"{name}_frame", Datum.frame(at=(x * mm, 12 * mm, 2.75 * mm), normal=normal))
             self.port(name, getattr(self, f"{name}_frame"), hardware=hw)
 

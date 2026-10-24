@@ -12,7 +12,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
 from aicad.core.part import export_target
 from aicad.kits import mech
-from aicad.parts import CLIPS, FERRULE_15, JST_XH, Cable, CableError, Clip, cables_ok, clip_rules as clr
+from aicad.parts import CLIPS, FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, CableError, Clip, cables_ok, clip_rules as clr
 
 AXIS = 4.7 + 4.5  # the CF10_4G15C's axis on an HT_MB4A over the base: H + d/2
 CLIP_LINE = re.compile(r'(self\.\w+ = Clip\(.*?\))(?: and (self\.port\("\w+", self\.\w+\)))?(?:, then|; then)')
@@ -47,6 +47,10 @@ def paste_vias(message: str, owner, vias: dict) -> None:
 
 
 class Base(Part):
+    """W3 fix batch 7: this file's fixtures crimp each cable with a terminal that holds its core (cable-fit reads the
+    fit with no current known): a GX16 plug and a 1.5mm² ferrule on a 1.5mm² core, a JST VH and a 0.5mm² ferrule on a
+    0.5mm² one (a JST XH holds AWG 22 to 30 only)."""
+
     process = "cnc"
     material = "aluminium_6061"
     run: Length = 450 * mm
@@ -54,7 +58,7 @@ class Base(Part):
     def build(self):
         self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.j_frame = Datum.frame(at=(self.run - 150 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, AXIS * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 
@@ -186,7 +190,7 @@ class Long(Part):
         self.post_t = Box(10 * mm, 60 * mm, 40 * mm).at(-405 * mm, 0 * mm, 0 * mm)
         for k, y in ((1, -5), (2, 5)):
             setattr(self, f"j{k}_f", Datum.frame(at=(400 * mm, y * mm, BUNDLE_AXIS * mm), normal="-x"))
-            self.port(f"j{k}", getattr(self, f"j{k}_f"), hardware=JST_XH)
+            self.port(f"j{k}", getattr(self, f"j{k}_f"), hardware=GX16)
             setattr(self, f"t{k}_f", Datum.frame(at=(-400 * mm, y * mm, BUNDLE_AXIS * mm), normal="+x"))
             self.port(f"t{k}", getattr(self, f"t{k}_f"), hardware=FERRULE_15)
 
@@ -256,7 +260,7 @@ class Strip(Part):
         self.body = Box(900 * mm, 15 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.pad = Box(60 * mm, 60 * mm, 12 * mm).at(-120 * mm, 0 * mm, -12 * mm)
         self.j_frame = Datum.frame(at=(300 * mm, 0 * mm, (3.8 + 4.5) * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-200 * mm, 0 * mm, (3.8 + 4.5) * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 
@@ -342,7 +346,7 @@ def test_a_span_of_a_capitalised_part_keeps_its_name():
         def build(self):
             super().build()
             self.J_frame = Datum.frame(at=(self.run - 150 * mm, 0 * mm, AXIS * mm), normal="-x")
-            self.port("J", self.J_frame, hardware=JST_XH)
+            self.port("J", self.J_frame, hardware=GX16)
 
     class CapitalRun(Run):
         def build(self):
@@ -408,7 +412,7 @@ class Post(Part):
         for k, y in ((1, -5), (2, 5)):
             setattr(self, f"e{k}_f", Datum.frame(at=(0 * mm, y * mm, BUNDLE_AXIS * mm), normal="+x" if self.far else
                                                  "-x"))
-            self.port(f"e{k}", getattr(self, f"e{k}_f"), hardware=FERRULE_15 if self.far else JST_XH)
+            self.port(f"e{k}", getattr(self, f"e{k}_f"), hardware=FERRULE_15 if self.far else GX16)
 
 
 class Blk(Part):
@@ -480,7 +484,7 @@ class Carriage(Part):
     def build(self):
         self.body = Box(40 * mm, 40 * mm, 10 * mm)
         self.j_frame = Datum.frame(at=(-20 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
 
 
 class High(Part):
@@ -492,7 +496,7 @@ class High(Part):
     def build(self):
         self.body = Box(40 * mm, 40 * mm, 10 * mm)
         self.j_frame = Datum.frame(at=(60 * mm, 0 * mm, 30 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.p_frame = Datum.frame(at=(-20 * mm, 0 * mm, 30 * mm), normal="-x")
         self.port("p", self.p_frame)
 
@@ -552,9 +556,9 @@ class ThinPlate(Part):
         self.body = Box(900 * mm, 200 * mm, 3.5 * mm).at(0 * mm, 0 * mm, -3.5 * mm)
         ax = clr.clip_axis(CLIPS["RICHCO_N6"], 7.0)
         self.j_frame = Datum.frame(at=(300 * mm, 0 * mm, ax * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
         self.t_frame = Datum.frame(at=(-410 * mm, 0 * mm, ax * mm), normal="+x")
-        self.port("t", self.t_frame, hardware=FERRULE_15)
+        self.port("t", self.t_frame, hardware=FERRULE_05)
 
 
 class Block(Part):
@@ -610,9 +614,9 @@ class Side(Part):
         self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         for name, y in (("p", -self.gap / 2), ("q", self.gap / 2)):
             setattr(self, f"{name}j_frame", Datum.frame(at=(200 * mm, y, 2.75 * mm), normal="-x"))
-            self.port(f"{name}j", getattr(self, f"{name}j_frame"), hardware=JST_XH)
+            self.port(f"{name}j", getattr(self, f"{name}j_frame"), hardware=JST_VH)
             setattr(self, f"{name}t_frame", Datum.frame(at=(-200 * mm, y, 2.75 * mm), normal="+x"))
-            self.port(f"{name}t", getattr(self, f"{name}t_frame"), hardware=FERRULE_15)
+            self.port(f"{name}t", getattr(self, f"{name}t_frame"), hardware=FERRULE_05)
 
 
 class Wall(Part):
@@ -733,21 +737,23 @@ def test_an_offer_never_runs_into_a_wall_beside_its_cable():
 class Mixed(Part):
     """Fix E2's re-review Important 1 (probes/e2/dead_end.py): a 6mm 6061 plate; p a 7mm CF10_4X05C at z 8.2 and q a
     5.5mm CF9_4X05 at z 7.45, `gap` mm apart (12: y -6 and +6), from a junction to a ferrule 400mm apart (`zs`, `t`:
-    other heights, another plate)."""
+    other heights, another plate; `terms` the junction's and the ferrule's terminals, each holding the cores of the
+    cables run on it: W3 fix batch 7, as `cable-fit` reads them with no current known)."""
 
     process = "cnc"
     material = "aluminium_6061"
     gap: Length = 12 * mm
     zs = (8.2, 7.45)
     t = 6.0
+    terms = (JST_VH, FERRULE_05)  # 0.5mm² cores
 
     def build(self):
         self.body = Box(900 * mm, 200 * mm, self.t * mm).at(0 * mm, 0 * mm, -self.t * mm)
         for name, y, z in (("p", -self.gap / 2, self.zs[0]), ("q", self.gap / 2, self.zs[1])):
             setattr(self, f"{name}j_frame", Datum.frame(at=(200 * mm, y, z * mm), normal="-x"))
-            self.port(f"{name}j", getattr(self, f"{name}j_frame"), hardware=JST_XH)
+            self.port(f"{name}j", getattr(self, f"{name}j_frame"), hardware=self.terms[0])
             setattr(self, f"{name}t_frame", Datum.frame(at=(-200 * mm, y, z * mm), normal="+x"))
-            self.port(f"{name}t", getattr(self, f"{name}t_frame"), hardware=FERRULE_15)
+            self.port(f"{name}t", getattr(self, f"{name}t_frame"), hardware=self.terms[1])
 
 
 class MixedRun(SideRun):
@@ -829,9 +835,9 @@ class ThreePosts(Part):
         self.post_t = Box(10 * mm, 60 * mm, 40 * mm).at(-405 * mm, 0 * mm, 0 * mm)
         for k, y in ((1, -6), (2, 0), (3, 6)):
             setattr(self, f"j{k}_f", Datum.frame(at=(400 * mm, y * mm, THREE_AXIS * mm), normal="-x"))
-            self.port(f"j{k}", getattr(self, f"j{k}_f"), hardware=JST_XH)
+            self.port(f"j{k}", getattr(self, f"j{k}_f"), hardware=JST_VH)
             setattr(self, f"t{k}_f", Datum.frame(at=(-400 * mm, y * mm, THREE_AXIS * mm), normal="+x"))
-            self.port(f"t{k}", getattr(self, f"t{k}_f"), hardware=FERRULE_15)
+            self.port(f"t{k}", getattr(self, f"t{k}_f"), hardware=FERRULE_05)
 
 
 class Detour(Assembly):
@@ -885,7 +891,7 @@ def test_a_span_over_a_t_slot_says_its_nearest_is_an_edge():
             self.body = Box(20 * mm, 20 * mm, 10 * mm)
             self.p_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm if self.top else 10 * mm),
                                        normal="-z" if self.top else "+z")
-            self.port("p", self.p_frame, hardware=JST_XH if self.top else FERRULE_15)
+            self.port("p", self.p_frame, hardware=JST_VH if self.top else FERRULE_05)
 
     class Upright(Assembly):
         def build(self):
@@ -921,7 +927,7 @@ class Thin(Part):
     def build(self):
         self.body = Box(900 * mm, 200 * mm, 4 * mm).at(0 * mm, 0 * mm, -4 * mm)
         self.j_frame = Datum.frame(at=(self.run - 150 * mm, 0 * mm, AXIS * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=GX16)
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, AXIS * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_15)
 
@@ -953,9 +959,9 @@ class Flat(Part):
     def build(self):
         self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
         self.j_frame = Datum.frame(at=(200 * mm, 0 * mm, 2.75 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
         self.t_frame = Datum.frame(at=(-200 * mm, 0 * mm, 2.75 * mm), normal="+x")
-        self.port("t", self.t_frame, hardware=FERRULE_15)
+        self.port("t", self.t_frame, hardware=FERRULE_05)
 
 
 class FlatSub(Assembly):
@@ -999,7 +1005,7 @@ def test_no_rows_axis_reaching_the_cable_names_a_fix():
         def build(self):
             self.body = Box(350 * mm, 100 * mm, 6 * mm).at(-75 * mm, 0 * mm, -6 * mm)
             self.t_frame = Datum.frame(at=(-200 * mm, 0 * mm, 15 * mm), normal="+x")
-            self.port("t", self.t_frame, hardware=FERRULE_15)
+            self.port("t", self.t_frame, hardware=FERRULE_05)
 
     class Pad(Part):
         process = "fdm"
@@ -1009,7 +1015,7 @@ def test_no_rows_axis_reaching_the_cable_names_a_fix():
             self.body = Box(80 * mm, 40 * mm, 6 * mm).at(20 * mm, 0 * mm, -6 * mm)
             self.post = Box(10 * mm, 40 * mm, 30 * mm).at(55 * mm, 0 * mm, 0 * mm)
             self.j_frame = Datum.frame(at=(50 * mm, 0 * mm, 15 * mm), normal="-x")
-            self.port("j", self.j_frame, hardware=JST_XH)
+            self.port("j", self.j_frame, hardware=JST_VH)
 
     class Bench(Assembly):
         def build(self):
@@ -1033,7 +1039,7 @@ def test_a_withheld_line_names_the_cable_beside_it_over_a_clip_at_its_nearest_pl
     on the plate, q at an HT_MB4A's axis: p is offered a clip, q none ("share one clip for both by hand"). With p's
     pasted, q's line named p's clip, met at the nearest place ("declare a clip by hand where one clears it"), though p
     itself, along the run, blocks every place: the line names the cable beside it and the fix that works for that."""
-    plate = type("Close", (Mixed,), {"zs": (4.5, 9.2)})
+    plate = type("Close", (Mixed,), {"zs": (4.5, 9.2), "terms": (GX16, FERRULE_15)})  # 1.5mm² cores
     attrs = {"plate": plate, "specs": ("CF10_4G15C", "CF10_4G15C"), "gap": 6.0}
     fixes = _pasted_any_subset_is_clean(MixedRun, **attrs)
     assert len(fixes) == 1 and "self.p_c1 = Clip(" in fixes[0], fixes

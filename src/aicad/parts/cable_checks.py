@@ -36,6 +36,11 @@ class CableRule(Declaration):
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.cable)}): {self.rule}"
 
+    def warn_flags(self) -> frozenset:
+        """What its warning flags: its cable, so `allow("cable-current", on=self.lead, ...)` in the assembly that
+        records the cable covers that cable's current only (W3 fix batch 7)."""
+        return frozenset({self.cable})
+
 
 @dataclass(frozen=True, eq=False)
 class ChainRule(Declaration):

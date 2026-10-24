@@ -466,8 +466,8 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
             amps, _ = cable_current(node, cable)
         except AicadError:
             amps = None
-        grouped, riding = _grouping(node, cable)
-        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding,
+        grouped, riding, unknown = _grouping(node, cable)
+        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
                       label=lambda p: f"{rel(node, p.owner)}.{p.name}")
         for lk in found:
             gap = _link_gap(lk, cable, amps, ambient, grouped)
@@ -502,8 +502,8 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
             amps, _ = cable_current(node, cable)
         except AicadError:
             amps = None
-        grouped, riding = _grouping(node, cable)
-        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding,
+        grouped, riding, unknown = _grouping(node, cable)
+        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
                       label=lambda p: f"{rel(node, p.owner)}.{p.name}")
         for lk in found:
             if lk.fits is not None or "fit not read" not in lk.basis:

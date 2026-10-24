@@ -10,7 +10,7 @@ The design is in [docs/superpowers/specs/2026-09-26-aicad-design.md](docs/superp
 
 ## Install
 
-aicad needs Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
+aicad needs Python 3.13 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync               # the library and the aicad CLI

@@ -1,0 +1,168 @@
+"""The test-selection tooling: the recorder behind `--record-deps`
+(`tools/testing/deps_recorder.py`), the plugin's groups and map, and
+`tools/affected_tests.py`'s selection from a recorded map."""
+import gzip
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from tools import affected_tests
+from tools.testing import plugin
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _clean_env(**extra) -> dict[str, str]:
+    """This process' environment without a `--record-deps` run's (when this suite is being recorded): an inner
+    run must not inherit the outer recorder, which holds its sys.monitoring tool id in every subprocess."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AICAD_TESTDEPS_")}
+    path = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p and p != str(plugin.SITE)]
+    env["PYTHONPATH"] = os.pathsep.join(path)
+    return {**env, **extra}
+
+
+def _lines(directory: Path) -> set[tuple[str, str, str]]:
+    out = set()
+    for path in directory.iterdir():
+        for line in path.read_text().splitlines():
+            out.add(tuple(line.split("\t")))
+    return out
+
+
+def test_the_recorder_attributes_what_runs_is_read_and_listed_to_the_current_test_file(tmp_path):
+    # in a fresh interpreter: the recorder installs an audit hook and a monitoring tool for good
+    script = textwrap.dedent(f"""
+        import os, subprocess, sys
+        sys.path.insert(0, {str(ROOT)!r})
+        sys.path.insert(0, {str(ROOT / "src")!r})
+        from tools.testing.deps_recorder import ENV_DIR, Recorder
+        os.environ[ENV_DIR] = {str(tmp_path)!r}
+        os.environ["PYTHONPATH"] = {str(plugin.SITE)!r} + os.pathsep + {str(ROOT / "src")!r}
+        recorder = Recorder(os.path.join({str(tmp_path)!r}, "main.jsonl"))
+        from aicad.core import units                     # imported before any test file: not recorded
+        recorder.switch("tests/test_a.py")
+        units.to_mm(2 * units.mm, "x")
+        open({str(ROOT / "README.md")!r}).close()
+        os.listdir({str(ROOT / "examples")!r})
+        subprocess.run([sys.executable, "-c", "import aicad.core.pattern"], check=True)
+        recorder.switch("tests/test_b.py")
+        units.to_mm(3 * units.mm, "x")                   # ran for test_a too: reported again
+        recorder.switch(None)
+        units.to_mm(4 * units.mm, "x")
+    """)
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=tmp_path, env=_clean_env())
+    lines = _lines(tmp_path)
+    assert ("tests/test_a.py", "run", "src/aicad/core/units.py") in lines
+    assert ("tests/test_a.py", "read", "README.md") in lines
+    assert ("tests/test_a.py", "list", "examples") in lines
+    assert ("tests/test_a.py", "run", "src/aicad/core/pattern.py") in lines  # by the subprocess
+    assert ("tests/test_b.py", "run", "src/aicad/core/units.py") in lines
+    assert not any("__pycache__" in path or path.startswith(".venv/") for _, _, path in lines)
+    assert {test for test, _, _ in lines} == {"tests/test_a.py", "tests/test_b.py"}
+
+
+@pytest.mark.parametrize("workers", [[], ["-n", "2"]])
+def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
+    target = "tests/core/test_units.py"
+    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz"))
+    run = subprocess.run([sys.executable, "-m", "pytest", target, "-q", "--record-deps", *workers],
+                         cwd=ROOT, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    with gzip.open(tmp_path / "deps.json.gz", "rt") as f:
+        recorded = plugin.unpack(json.load(f))
+    assert list(recorded) == [target]
+    assert "src/aicad/core/units.py" in recorded[target]["run"]
+    assert recorded[target]["seconds"] >= 0
+
+
+def test_groups_come_from_the_directory_and_the_file_name():
+    assert plugin._groups_of("tests/kernel/test_fuzz_ops.py") == ["kernel", "fuzz"]
+    assert plugin._groups_of("tests/test_cli.py") == ["toplevel"]
+    assert plugin._groups_of("evals/tests/test_gates.py") == ["evals"]
+    assert {"kernel", "occt", "mech", "structure"} <= set(plugin.AREAS)
+
+
+def test_a_group_marker_selects_its_tests():
+    run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "helix", "tests/helix", "tests/refs"],
+                         cwd=ROOT, env=_clean_env(), capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    ids = [line for line in run.stdout.splitlines() if "::" in line]
+    assert ids and all(i.startswith("tests/helix/") for i in ids)
+
+
+def test_every_test_of_a_slow_file_is_slow(tmp_path):
+    plugin.save_map(plugin.pack({"tests/helix/test_twist.py": {"seconds": plugin.SLOW_FILE_SECONDS}}),
+                    tmp_path / "deps.json.gz")
+    run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "slow", "tests/helix"],
+                         cwd=ROOT, env=_clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz")),
+                         capture_output=True, text=True)
+    ids = [line for line in run.stdout.splitlines() if "::" in line]
+    assert ids and {i.split("::")[0] for i in ids} == {"tests/helix/test_twist.py"}, run.stdout + run.stderr
+
+
+TESTS = ["tests/test_one.py", "tests/test_two.py", "tests/kernel/test_three.py"]
+RECORDED = {
+    "tests/test_one.py": {"run": ["src/aicad/core/units.py"], "read": ["examples/router/project.toml"], "seconds": 1.0},
+    "tests/test_two.py": {"run": ["src/aicad/core/part.py"], "list": ["src/aicad/skills"], "seconds": 2.0},
+}
+
+
+def test_a_test_file_is_picked_by_what_it_ran_read_or_listed():
+    def picked(*changed):
+        return affected_tests.select(list(changed), RECORDED, TESTS)[0]
+
+    # test_three has no entry: always picked until a recording has one
+    assert picked("src/aicad/fab/bom.py") == ["tests/kernel/test_three.py"]
+    assert "tests/test_one.py" in picked("src/aicad/core/units.py")
+    assert picked("examples/router/project.toml") == ["tests/kernel/test_three.py", "tests/test_one.py"]
+    assert picked("src/aicad/skills/new-skill.md") == ["tests/kernel/test_three.py", "tests/test_two.py"]
+    assert picked("tests/test_two.py") == ["tests/kernel/test_three.py", "tests/test_two.py"]
+    assert picked("uv.lock") == sorted(TESTS)
+    # part.py imports pattern.py: a module whose code never ran is still a dependency
+    assert "tests/test_two.py" in picked("src/aicad/core/pattern.py")
+    _, _, unused = affected_tests.select(["docs/notes.md"], RECORDED, TESTS)
+    assert unused == ["docs/notes.md"]
+
+
+def test_from_aicad_import_follows_the_lazy_table():
+    imports = affected_tests.Imports().of("examples/wall_bracket.py")  # from aicad import M4, Bolt, ..., Part, ...
+    assert {"src/aicad/__init__.py", "src/aicad/core/part.py", "src/aicad/catalog/__init__.py"} <= imports
+    assert "src/aicad/kernel/evaluate.py" not in imports  # a name it does not import
+
+
+PATHS = st.sampled_from(["src/aicad/a.py", "src/aicad/b.py", "src/aicad/data/c.json", "examples/x/parts/y.py",
+                         "src/aicad/skills", "docs/z.md"])
+ENTRY = st.fixed_dictionaries({}, optional={"run": st.lists(PATHS, unique=True), "read": st.lists(PATHS, unique=True),
+                                            "list": st.lists(PATHS, unique=True),
+                                            "seconds": st.floats(0, 1e4, allow_nan=False)})
+
+
+@given(st.dictionaries(st.sampled_from(TESTS), ENTRY))
+def test_pack_round_trips(tests):
+    unpacked = plugin.unpack(plugin.pack(tests))
+    assert {t: {k: sorted(v) if isinstance(v, list) else v for k, v in e.items() if v != []} for t, e in tests.items()} == \
+        {t: {k: v for k, v in e.items() if v != []} for t, e in unpacked.items()}
+
+
+@given(st.dictionaries(st.sampled_from(TESTS), ENTRY), st.lists(PATHS, unique=True), st.lists(PATHS, unique=True))
+def test_more_changes_never_pick_fewer_tests(recorded, changed, more):
+    picked = set(affected_tests.select(changed, recorded, TESTS)[0])
+    assert picked <= set(affected_tests.select(sorted({*changed, *more}), recorded, TESTS)[0])
+
+
+def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
+    probe = tmp_path / "test_probe.py"
+    probe.write_text("import os\n\ndef test_env():\n    assert os.environ['OMP_NUM_THREADS'] == '1'\n"
+                     "    assert os.environ['OPENBLAS_NUM_THREADS'] == '1'\n")
+    env = {k: v for k, v in _clean_env().items() if not k.endswith(("_NUM_THREADS", "MAXIMUM_THREADS"))}
+    run = subprocess.run([sys.executable, "-m", "pytest", "-p", "tools.testing.plugin", "-n", "1", "-q",
+                          "--rootdir", str(tmp_path), "-c", os.devnull, str(probe)],
+                         cwd=ROOT, env={**env, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr

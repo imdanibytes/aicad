@@ -409,11 +409,11 @@ def _render(result, params) -> dict:
             raise AicadError(f"highlight: \"diagnostics\" cannot be mixed with paths, got {highlight!r}",
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
-    explode, ran = params["explode"], True
+    explode, ran = params.get("explode", None), True
     # every refusal before the build orders run: a refused request never waits for them (minutes, cold)
     check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
                labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
-               explode_depth=params["explode_depth"], show_flexible=params["show_flexible"], steps=params["steps"])
+               explode_depth=params.get("explode_depth", None), show_flexible=params.get("show_flexible", False), steps=params.get("steps", False))
     if explode is not None and explode != 0 and result.built is not None and not _ran_orders(result):
         if params["checks"] is False:
             ran = False
@@ -421,8 +421,8 @@ def _render(result, params) -> dict:
             result = _with_build_orders(result)
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=highlight, labels=params["labels"], section=params["section"],
-                   print_pose=params["print_pose"], explode=explode, explode_depth=params["explode_depth"],
-                   steps=params["steps"], show_flexible=params["show_flexible"])
+                   print_pose=params["print_pose"], explode=explode, explode_depth=params.get("explode_depth", None),
+                   steps=params.get("steps", False), show_flexible=params.get("show_flexible", False))
     out = {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],

@@ -619,7 +619,7 @@ def test_the_package_digest_leaves_out_skills_guides_help_text_and_front_ends(tm
     left_out = ["skills/__init__.py", "skills/x/SKILL.md", "skills/x/aicad.toml", "skills/x/resources/numbers.md",
                 "guides/__init__.py", "guides/g.md", "_dirs.py", "help_pages.py", "layout_help.py", "reference.py",
                 "prompts.py", "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py",
-                "structure/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py"]
+                "structure/help.py", "render_help.py", "fab/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py"]
     kept = ["skills/x/example/parts/p.py", "skills/x/example/project.toml", "kernel/ops.py", "checks.py", "lints.py",
             "catalog/data.py", "errors.py", "hole/checks.py", "kits/mech/checks.py", "parts/screw_data.py",
             "worker.py", "supervise.py", "actions.py", "timing.py", "new_module.py", "docs.md", "kernel/help.py"]

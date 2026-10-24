@@ -22,9 +22,23 @@ SG90's lead is stated (`SG90_LEAD`: about 250mm, 3 cores, 4mm, not chain-rated; 
 cable across X is igus' CF9_3X014 (3 x 0.14mm², 4mm, 15g/m, 5 x d moving and laid still: R22 with d/2; its catalogue
 2012).
 Every end is a terminal port with hardware=HARWIN_254 (the 17HS19 lead's own housing, which the EBB's 2.54mm headers
-take): the board's three on its tray, and the junction on the pen carriage, the catalogue's nearest to the SG90's own
+take): the board's three (W3 Task 12: its own ports, `EIBOTBOARD.ports`, no longer the tray's), and the junction on the pen carriage, the catalogue's nearest to the SG90's own
 2.54mm plug (its 4 pins against the servo's 3 cores). Where the EBB's headers stand is this example's: no drawing in
 the research places them (assumed).
+
+W3 Task 12, the supply: a Mean Well LRS-50-12 (12V 4.2A, 99 x 82 x 30) in a bracket of the plotter's own on the rear left
+tile, turned so its terminals face the gap between the gantry's posts the servo's cable and X's lead already use; the
+catalogue's smallest row whose volts the board's window takes (the EiBotBoard's V+ is 9 to 30V DC, its v2.3 schematic:
+the row at 12V keeps the A4983s' heat down and the LRS-50 is the smallest Mean Well row on the router's list that
+carries the draw). The bracket is a 6mm plate with two 8mm walls along the supply's long sides and a 4mm strap across
+its top in two M3 into the walls' inserts: the supply's two tapped base holes (M3, 3mm deep) cannot be reached from
+above, so it is held by its sides and top (screw_fits and reach pass on the plate's four and the strap's two). Its
+cable is igus' CF9_4X05 from the supply's output block to the board's V+ input at the back edge (assumed: the board file
+puts the jack on the opposite edge). The board's motor outputs run at the trimpot's 1.25A top (46mA to 1.25A, the
+schematic), under the 17HS19's 2A winding: `driver-current` on each, allowed once with its reason; cables_ok's walk
+still carries the winding's 2A, so the leads' cable-current allow stays. The servo is fed from the board's 5V regulator
+(an LM317M, 500mA) at its assumed running 0.25A (stall about 650mA would exceed the regulator: the pen lift never
+stalls, but aicad does not check that). electrics_ok(self) at 40°C and 20%: the supply gives 2.85A of 4.2A (68%); 260 checks in all.
 
 Options. (1) Kinematics: a fixed gantry on X over a moving bed on Y (chosen) or a moving gantry (X riding on two Y
 rails). The moving bed keeps both motors and belts still, one belt in the bed's middle pulls it square on two rods
@@ -53,11 +67,11 @@ sleeve and the SG90, the bed's a deck under the paper bed. The base: four printe
 rods, eight LM8UU, an SG90 and its horn, a pen, the hardboard bed, nine SJ5003 feet, M3 screws and inserts, an M3 nut
 in each tensioner and the seams' nuts, two HT_T18R ties (W2: through the servo cable's printed tie slots); W1: an
 EiBotBoard and its cables, from `aicad export parts/plotter.py --format
-cables` (out/cables/plotter.cuts.tsv): 0.45m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 356.3mm
+cables` (out/cables/plotter.cuts.tsv): 0.45m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 358.5mm
 at their worst, x_travel 52.5mm with the sampling's 0.5mm, x 1.05 on its terminal and moving spans (W2: the span
 between its clips cut taut), and its two housings' 10mm each), five HARWIN_254
 housings (each cable end at a terminal or the junction), and the leads as they come, not cut: the two 17HS19 leads
-(1000mm; 88.5 and 101.8mm used, the rest a coil to stow) and the SG90's own (250mm; 19.2mm used to the junction).
+(1000mm; 109.5 and 104.1mm used, the rest a coil to stow) and the SG90's own (250mm; 19.2mm used to the junction).
 
 Layout (mm; x and y the world's, z up, the base's top at z 0). The gantry's frame at (-16, -40, 72.5), so the pen
 (x 16, y 40 on its carriage) stands over x 0, y 0 and the gantry's z 0 is the paper's level: its rods along x at y
@@ -121,7 +135,7 @@ board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into 
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
                    hole, holds, joint, min_wall, mm, reach, screw_fits, xyz)
 from aicad.kits import fdm, mech
-from aicad.parts import EIBOTBOARD, HARWIN_254, Board, Cable, CableSpec, Foot, cables_ok
+from aicad.parts import EIBOTBOARD, Board, Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok
 
 from lib.axis import PAPER_Z, X_GEO, Y_GEO, BedAxis, PenAxis
 
@@ -135,8 +149,27 @@ LAP = 16 * mm  # each seam's overlap: 2 x the plate (the default 3 x would cross
 TRAY_AT = (-150 * mm, -137 * mm)  # W1: the board's tray, in front of the gantry's posts on the front left tile
 TRAY_W, TRAY_T, POST_H = 76 * mm, 6 * mm, 6 * mm  # the tray's plate and its standoffs
 TRAY_SCREWS = 33 * mm  # its four M3 at x, y ±33: 4.5mm outside the board's 56.9mm square, clear of its edge
+# W3 Task 12: the supply (an LRS-50-12, 99 x 82 x 30) in a bracket of the plotter's own on the rear left tile: a 6mm plate,
+# two 8mm walls along the supply's long sides (30mm tall, the supply 0.25mm clear each side), a 4mm strap across its top
+# in two M3 into the walls' inserts, four M3 down through the plate's ears into the tile's inserts. Turned 90deg so its
+# terminal end faces -y, toward the gap between the gantry's posts the servo's cable and X's lead already use.
+PSU_AT = (-143 * mm, 140 * mm)  # the supply's centre on the base
+PSU_L, PSU_W, PSU_H = 99, 82, 30  # mm: the LRS-50's outline (Mean Well's drawing)
+PSU_PLATE, PSU_WALL, PSU_STRAP, PSU_PLAY = 6, 8, 4, 0.25  # mm
+PSU_EARS = (PSU_L / 2 + 6, 30)  # the plate's four screws at (+-55.5, +-30) in the supply's frame
 SG90_LEAD = CableSpec("SG90_LEAD", od=4 * mm, cores=3, flex_rated=False, stock=250 * mm,
                       source="stated: the SG90's lead, about 250mm; no maker publishes it")
+
+
+def psu_point(u, v):
+    """A point (u, v) of the supply's frame (its length along u) on the base: turned 90deg, its u along the world's -y...
+    that is, u maps to world y and v to world -x."""
+    return PSU_AT[0] - v * mm, PSU_AT[1] + u * mm
+
+
+def psu_screws():
+    """The bracket's four screws on the base."""
+    return [psu_point(sx * PSU_EARS[0], sy * PSU_EARS[1]) for sx in (-1, 1) for sy in (-1, 1)]
 
 
 def gantry(x, y):
@@ -179,6 +212,11 @@ class Base(Part):
         if flipped:
             self.allow("potential-overhang", on=self.tray, reason="each insert hole's floor on a tile printed "
                                                                   "upside down: a 4.2mm round bridge")
+        # W3 Task 12: the supply bracket's four screws
+        self.psu = Holes(hole.insert(M3_HEATSET), at=[xyz(x=px, y=py) for px, py in psu_screws()]).through(self.top)
+        if flipped:
+            self.allow("potential-overhang", on=self.psu, reason="each insert hole's floor on a tile printed upside "
+                                                                 "down: a 4.2mm round bridge")
 
 
 class BoardTray(Part):
@@ -186,12 +224,9 @@ class BoardTray(Part):
     at the board's holes (a 48.26mm square, SparkFun's board file), an M3 heat-set insert in each, and four M3
     counterbored down through its corners into the front left tile's inserts. 6mm thick, not 4, so an M3's
     counterbore leaves 2.8mm under its head (4mm would leave 0.8); 76mm square, so its screws stand 4.5mm clear of the
-    board's edge for the key. Its origin at the plate's underside's centre, under the board's. The board's terminals
-    for the three cables are its ports (Decision 18: a board's connectors are not ports), each n the way its cable
-    arrives, against it, with hardware=HARWIN_254 (the 17HS19 lead's own 2.54mm housing, StepperOnline's drawing, on
-    the EBB's 2.54mm headers): where on the board the headers stand is this example's (no drawing places them), X's
-    taken from above near its back edge, 2mm over its components, Y's at its +x edge and the servo's at its back
-    edge, each 2mm off the edge and 2.4mm over the board."""
+    board's edge for the key. Its origin at the plate's underside's centre, under the board's. W3 Task 12: the
+    board's terminals for the three cables and its V+ input are the board's own ports now (`EIBOTBOARD.ports`,
+    Decision 21: `x_motor`, `y_motor`, `servo`, `dc_in`), no longer the tray's."""
 
     process = "fdm"
 
@@ -204,18 +239,48 @@ class BoardTray(Part):
                             at=[xyz(x=sx * TRAY_SCREWS, y=sy * TRAY_SCREWS) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plate.top)
         self.port("standoffs", self.inserts)
-        pcb = TRAY_T + POST_H + EIBOTBOARD.thickness.value * mm  # the board's top
-        half = EIBOTBOARD.length.value / 2 * mm
-        tx, ty = TRAY_AT
-        x_motor = XO + X_GEO.motor_x - tx  # under X's motor's axis: its lead drops onto the board from its connector
-        y_motor = Y_AT + Y_GEO.motor_x - ty  # in line with Y's motor's axis: its lead runs straight along the base
-        servo = -20 * mm  # in the 22mm gap between the gantry's posts' toes (x -174.5 to -152.5), 6.5mm off X's lead
-        for name, at, n in (("x_motor", (x_motor, half - 3.45 * mm, pcb + EIBOTBOARD.parts_h.value * mm + 2 * mm),
-                             "+z"),
-                            ("y_motor", (half + 2 * mm, y_motor, pcb + 2.4 * mm), "+x"),
-                            ("servo", (servo, half + 2 * mm, pcb + 2.4 * mm), "+y")):
-            setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=HARWIN_254)
+
+    def checks(self):
+        yield min_wall()
+
+
+class SupplyBracket(Part):
+    """W3 Task 12: the supply's bracket (PETG, printed flat, walls up): a 123 x 98 x 6mm plate, two 8 x 99 x 30mm walls
+    along the supply's long sides (a 0.25mm play each side of its 82mm width, assumed), an M3 heat-set insert in each
+    wall's top (at x 0, the strap's two screws), and four M3 counterbored down through the plate's ears, 6mm past the
+    supply's ends, into the rear left tile's inserts. Holds the supply by its sides and its top (the strap), not by
+    its base's two tapped holes (Mean Well's drawing: M3, 3mm deep, not reachable from above); the terminals at the
+    supply's ends are clear. 6mm thick for the counterbore's 2.8mm under a head, as the board's tray. Its origin at
+    the plate's underside's centre; its x along the supply's length."""
+
+    process = "fdm"
+
+    def build(self):
+        ears = PSU_EARS[0] + 6  # the plate 6mm past its screws
+        self.plate = Box(2 * ears * mm, (PSU_W + 2 * PSU_WALL + 2 * PSU_PLAY) * mm, PSU_PLATE * mm)
+        side = (PSU_W / 2 + PSU_PLAY + PSU_WALL / 2) * mm
+        self.wall_a = Box(PSU_L * mm, PSU_WALL * mm, PSU_H * mm).at(0 * mm, side, PSU_PLATE * mm)
+        self.wall_b = Box(PSU_L * mm, PSU_WALL * mm, PSU_H * mm).at(0 * mm, -side, PSU_PLATE * mm)
+        self.inserts_a = Holes(hole.insert(M3_HEATSET), at=[xyz(x=0 * mm, y=side)]).through(self.wall_a.top)
+        self.inserts_b = Holes(hole.insert(M3_HEATSET), at=[xyz(x=0 * mm, y=-side)]).through(self.wall_b.top)
+        self.screws = Holes(hole.clearance(M3, seat="counterbore"),
+                            at=[xyz(x=sx * PSU_EARS[0] * mm, y=sy * PSU_EARS[1] * mm) for sx in (-1, 1)
+                                for sy in (-1, 1)]).through(self.plate.top)
+
+    def checks(self):
+        yield min_wall()
+
+
+class SupplyStrap(Part):
+    """W3 Task 12: the strap across the supply's top (PETG, printed flat): a 20 x 98 x 4mm bar, an M3 clearance hole
+    at each end over the bracket's walls' inserts. Origin at its underside's centre."""
+
+    process = "fdm"
+
+    def build(self):
+        side = (PSU_W / 2 + PSU_PLAY + PSU_WALL / 2) * mm
+        self.bar = Box(20 * mm, (PSU_W + 2 * PSU_WALL + 2 * PSU_PLAY) * mm, PSU_STRAP * mm)
+        self.screws = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=side), xyz(x=0 * mm, y=-side)]).through(self.bar.top)
 
     def checks(self):
         yield min_wall()
@@ -240,20 +305,31 @@ class Plotter(Assembly):
         self.tray = BoardTray().at(*TRAY_AT, 0 * mm)
         self.board = Board(spec=EIBOTBOARD)
         joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
-        self.x_lead = Cable("LEAD_17HS19", ends=(self.x.motor.lead, self.tray.x_motor))
-        self.y_lead = Cable("LEAD_17HS19", ends=(self.y.motor.lead, self.tray.y_motor))
+        self.x_lead = Cable("LEAD_17HS19", ends=(self.x.motor.lead, self.board.x_motor))
+        self.y_lead = Cable("LEAD_17HS19", ends=(self.y.motor.lead, self.board.y_motor))
         self.servo_lead = Cable(SG90_LEAD, ends=(self.x.servo.lead, self.x.servo_join))
-        self.servo_cable = Cable("CF9_3X014", ends=(self.x.servo_join, self.tray.servo),
+        self.servo_cable = Cable("CF9_3X014", ends=(self.x.servo_join, self.board.servo),
                                  via=[self.x.clip_in, self.x.clip_toe])
+        # W3 Task 12: the supply in its bracket on the rear left tile, its cable to the board's V+ input
+        px, py = PSU_AT
+        self.psu_bracket = SupplyBracket().at(px, py, 0 * mm, turn=90 * deg)
+        self.psu = PowerSupply("LRS-50-12").at(px, py, PSU_PLATE * mm, turn=90 * deg)
+        self.psu_strap = SupplyStrap().at(px, py, (PSU_PLATE + PSU_H) * mm, turn=90 * deg)
+        self.feed = Cable("CF9_4X05", ends=(self.psu.dc_out, self.board.dc_in))
         self.allow("needs-fea", reason="the idler mounts, the gantry's posts, the deck and the carriage are blocks "
                                        "(L/d under 2): no beam to read in them, and the frame round them holds")
         self.allow("capacity-unknown", reason="the bed axis' front rod pressed in its left end block (the guide-rods "
                                               "rule) carries under 2N of the bed's weight; aicad has no press-fit data")
+        # a driver-current warning is allowed on the whole part: both motors' (x_motor, y_motor) at once
+        self.allow("driver-current", reason="both motors: the EiBotBoard's A4983 drivers top out at 1.25A a phase (its "
+                                            "schematic: 46mA to 1.25A, 1.5A with cooling) and the 17HS19 is wound for "
+                                            "2A, so each runs at 1.25A, 63% of its winding, at less torque than a "
+                                            "full-current drive")
         for lead in (self.x_lead, self.y_lead):  # the two leads only: another cable's current still warns
             self.allow("cable-current", on=lead,
                        reason="the 17HS19's stock leads at its 2A winding: their gauge is unpublished, and their 1.74A "
-                              "at 40°C rests on an assumed AWG 24 (VDE 0298-4 group 2); the board's driver current is "
-                              "not modelled yet")
+                              "at 40°C rests on an assumed AWG 24 (VDE 0298-4 group 2); the circuit walk carries "
+                              "the winding's 2A, not the 1.25A the board's drivers set (they hold it lower)")
 
     def checks(self):
         x, y = self.x, self.y
@@ -264,6 +340,7 @@ class Plotter(Assembly):
         yield from mech.belt_ok(x.belt, slide=x.travel)
         yield from mech.belt_ok(y.belt, slide=y.travel)
         yield from cables_ok(self, by=[x.travel, y.travel])
+        yield from electrics_ok(self)  # W3 Task 12: ambient 40, margin 0.2
         out = y.travel.to(74 * mm)  # the bed run out to its +y end, clear of the gantry and the bed axis' left end
         back = y.travel.to(-74 * mm)  # and to its -y end, clear of the bed axis' right end
         for name, ax, geo in (("x", x, X_GEO), ("y", y, Y_GEO)):
@@ -293,6 +370,12 @@ class Plotter(Assembly):
         yield reach(self.tray.screws)
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
         yield reach(self.board.mounting_holes)
+        # W3 Task 12: the supply's bracket into its tile's inserts, the strap into the bracket's walls'
+        yield screw_fits(M3, 8 * mm, through=self.psu_bracket.screws, into=self.base.holding("psu").psu)
+        yield reach(self.psu_bracket.screws)
+        yield screw_fits(M3, 10 * mm, through=self.psu_strap.screws, into=[self.psu_bracket.inserts_a,
+                                                                          self.psu_bracket.inserts_b])
+        yield reach(self.psu_strap.screws)
         # each belt loop: its towers and rods, the tiles under them (each holding its towers' inserts), on their
         # feet (holds' default supports)
         tile = self.base.holding

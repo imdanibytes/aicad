@@ -57,7 +57,7 @@ def test_every_printed_part_has_its_stl_and_3mf_in_print_pose(pack):
     out, _, result = pack
     by_path = {n.part.path: n for n in _nodes(result.built)}
     printed = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] == "fdm"]
-    assert len(printed) == 20, [r["designation"] for r in _rows(pack) if r["kind"] == "made"]
+    assert len(printed) == 22, [r["designation"] for r in _rows(pack) if r["kind"] == "made"]
     assert not [r for r in _rows(pack) if r["kind"] == "made" and r["process"] != "fdm"]
     root = result.built.part.path
     for r in printed:
@@ -72,6 +72,14 @@ def test_every_printed_part_has_its_stl_and_3mf_in_print_pose(pack):
         lo, hi = _stl_box(stl)
         assert abs(lo[2]) < 0.05 and abs(a.Z()) < 1e-6, (r["id"], lo, a.Z())  # on the bed
         assert np.allclose(hi - lo, size, atol=0.2), (r["id"], hi - lo, size)  # the mesh within its deflection
+
+
+def test_the_pack_buys_the_supply_and_writes_its_power_table(pack):
+    """W3 Task 12: the BOM gains the LRS-50-12 and the pack gains power.tsv, the supply with its draw."""
+    out, _, _ = pack
+    assert any("LRS-50-12" in r["designation"] for r in _rows(pack)), [r["designation"] for r in _rows(pack)]
+    text = (out / "power.tsv").read_text()
+    assert "psu\tdc_out\t12V\t4.2A" in text and "2.85A" in text, text
 
 
 def test_no_hole_tables_and_the_readme_says_so(pack):

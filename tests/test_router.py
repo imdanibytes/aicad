@@ -335,14 +335,16 @@ CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead",
           "router.y_cable"}
 
 
-def _harness_matches_cuts(out, folder, root: str, cables: set) -> dict:
+def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = False) -> dict:
     """W1 fix batch 4 (the final review's I3 (d): the tests read the cut list alone): the export writes the harness
     beside the cut list, a WireViz connector per end and a cable per `Cable`, each its cut (or the length it comes
     in) in metres, wired straight through its ends (every core both ends have a pin for: W1 fix batch 5), the
     metadata WireViz titles it with: `{cable: its cut mm}`. The plotter's test reads it too (fix batch 5)."""
     import json
 
-    assert {Path(f["path"]).name for f in out["files"]} == {f"{root}.cuts.tsv", f"{root}.harness.yml"}
+    # W3 Task 12: a model with a supply also writes its power table (power=True)
+    want = {f"{root}.cuts.tsv", f"{root}.harness.yml"} | ({f"{root}.power.tsv"} if power else set())
+    assert {Path(f["path"]).name for f in out["files"]} == want
     rows = (folder / f"{root}.cuts.tsv").read_text().split("\n\n")[0].splitlines()
     head = rows[2].split("\t")
     cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}

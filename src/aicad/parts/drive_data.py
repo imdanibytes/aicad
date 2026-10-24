@@ -20,7 +20,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
 from aicad.core.power import Power
-from aicad.core.units import N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
+from aicad.core.units import A, N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 
@@ -564,16 +564,26 @@ class ServoSpec(_BoughtIn):
     range_hi: Quantity
     spline_teeth: int = 21
     source: str = field(default="", compare=False)
+    volts: tuple = ()  # W3 Task 12: its supply window (low, high) in volts, plain numbers; () not stated
+    stall_amps: float | None = None  # W3 Task 12: its stall current in A (assumed)
+    run_amps: float | None = None  # W3 Task 12: its running current in A (assumed), what its lead draws
+    power_source: Source | None = field(default=None, compare=False)
 
     @property
     def part(self) -> str:
         return f'Servo("{self.name}")'
 
 
+SG90_POWER = Source("TowerPro SG90's supply and stall current", "4.8 to 6V; running 100 to 250mA, stall about 650mA", "typical",
+                    note="assumed: TowerPro's product page (www.towerpro.com.tw/product/sg90-7/) and the 2014 datasheet "
+                         "could not be fetched (the proxy refuses the host, 403), and the datasheet gives the 4.8V "
+                         "operating point and no stall current; 4.8 to 6V, 100 to 250mA running and 650mA stalled are the resellers' common listing "
+                         "(Components101, Adafruit's, recalled and not read this session)")
 SG90 = ServoSpec("SG90", *_s((22.7, 12.2, 27, 30.3, 32.3), TOWERPRO_SG90), _span(17, 15.9, 17, TOWERPRO_SG90),
                  *_s((2.5, 2.0, 27.1, 5.9), MCAD), sourced(4.8 * mm, POLOLU),
                  sourced(0.177 * N * m, TOWERPRO_SG90), sourced(0.1 * s, TOWERPRO_SG90),
-                 sourced(9 * g, TOWERPRO_SG90), *_s((0, 150), SG90_RANGE, deg))
+                 sourced(9 * g, TOWERPRO_SG90), *_s((0, 150), SG90_RANGE, deg),
+                 volts=(4.8, 6.0), stall_amps=0.65, run_amps=0.25, power_source=SG90_POWER)
 MG90S = ServoSpec("MG90S", *_s((22.8, 12.4, 28.4, 32.5, 32.1, 18.5), TOWERPRO_MG90S),
                   *_s((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, MG90S_SPLINE),
                   sourced(0.177 * N * m, TOWERPRO_MG90S), sourced(0.1 * s, TOWERPRO_MG90S),
@@ -770,7 +780,8 @@ class BoardPort:
     """A board's electrical port (W3 Decision 21): `name` (the port's, `board.ports["x_limit"]`), `at` its connector's
     centre (x, y) from the board's lower-left corner, as `holes` are, `facing` the way a cable leaves it ("+z": a
     header plugged from above; "-x", "+x", "-y", "+y": an edge connector, its port on that edge), `socket` the
-    catalogue `Socket`'s name (`aicad catalog socket`; None: no catalogue socket matches it, the source says what it
+    catalogue `Socket`'s name (`aicad catalog socket`) or, where the header takes a housing itself, a `Terminal`'s
+    (`HARWIN_254`; None: no catalogue socket matches it, the source says what it
     is), `power` its `Power`, `source` the `Source` its place and its figures come from. Checked at your line."""
 
     name: str
@@ -895,11 +906,61 @@ ARDUINO_UNO = BoardSpec("arduino_uno", *_s((68.58, 53.34), ARDUINO), sourced(1.6
                         sourced(3.2 * mm, ARDUINO), sourced(18 * mm, SHIELD),
                         holes=_holes(((13.97, 2.54), (15.24, 50.8), (66.04, 35.56), (66.04, 7.62)), ARDUINO),
                         own_words=("arduino", "uno", "cnc", "shield"), screw=M3)
+EBB_SCH = Source("SparkFun EiBotBoard v2.3 schematic (EiBotBoard-v23.sch, Eagle)", "'V+ Motor Power input - center "
+                 "positive. 9V to 30V DC'; the trimpot sets the 'max current through motor phases. From 46mA to 1.25A "
+                 "per phase. You can push to about 1.5A per phase with lots of cooling because only 2-layer board'; "
+                 "REF_RA0 2.58V = 1.35A; 'If all 4 phases at 1.2A, polyfuse will trip'; the 5V regulator IC5 for RC "
+                 "servo power, 'only good for 1 or 2 servos worth of power'", "maker",
+                 url="https://raw.githubusercontent.com/sparkfun/EiBotBoard/master/Hardware/EiBotBoard-v23.sch",
+                 note="retrieved 2026-10-24 (GitHub raw), the text notes read from the Eagle file; v2.3 is the newest "
+                      "board file in SparkFun's repository, so a shipping v2.x board's figures may differ")
+EBB_BRD = Source("SparkFun EiBotBoard v2.3 board file (EiBotBoard-v23.brd, Eagle)", "J7 POWER_JACK_SMD at (40.64, 3.81) "
+                 "rotated R90 (its mouth toward the -y edge), the outline -0.508 to 56.388 square; IC5 and IC4 "
+                 "'LM317MABDT' (the schematic library's own description: '500 mA Adjustable Output Positive Voltage "
+                 "Regulator', ON Semiconductor's LM317M-D)", "maker",
+                 url="https://raw.githubusercontent.com/sparkfun/EiBotBoard/master/Hardware/EiBotBoard-v23.brd",
+                 note="retrieved 2026-10-24 (GitHub raw), the jack's place from the board file's element, to the board "
+                      "file's drawing; the motor and servo headers stand elsewhere (the file places them on the back "
+                      "and left edges, the motor ones on the bottom side): this example's are its own (assumed, W1)")
+EBB_JACK = Source("the EiBotBoard's V+ input", "J7 (a power jack) is on the lower edge, mouth toward -y, in "
+                  "the board file (EBB_BRD)", "typical",
+                  note="assumed: the plotter's supply cable arrives at the board's back edge, through the gap between "
+                       "the gantry's posts, so the input is taken at the back edge, 21.4mm from the left (a jack or "
+                       "screw terminal there); the board file's J7 stands on the opposite edge. The 9 to 30V window "
+                       "is EBB_SCH's")
+EBB_HEADER = Source("the EiBotBoard's motor and servo headers", "the places a cable meets the board", "typical",
+                    note="assumed: where the plotter's motor and servo headers stand is its own (W1: no drawing in the "
+                         "research places them); the figures are EBB_SCH's")
+
+
+def _ebb_ports() -> tuple:
+    motor = ("an A4983 chopper driver's motor output: the trimpot sets the phase current from 46mA to 1.25A (the "
+             "schematic's note), so the motor runs at its top, less than its winding (EiBotBoard v2.3 schematic)")
+    return (
+        BoardPort("dc_in", (21.448 * mm, 56.4 * mm), "+y", None,
+                  Power.into((9 * V, 30 * V), feeds=("x_motor", "y_motor", "servo"), share=0.67,
+                             source="EiBotBoard v2.3 schematic: V+ 9V to 30V DC, centre positive; share 0.67, assumed: "
+                                    "Gecko's ceiling of a chopper driver's draw as a share of its motor's phase "
+                                    "current (the A4983s' draw is not published), taken over the motors' own winding "
+                                    "current, which runs 1.6 times the 1.25A the board sets, so the sum also covers "
+                                    "the servo's linear regulator, which passes its load's current whole"),
+                  EBB_JACK),
+        BoardPort("x_motor", (14.948 * mm, 25 * mm), "+z", "HARWIN_254",
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_HEADER),
+        BoardPort("y_motor", (28.448 * mm, 24.448 * mm), "+x", "HARWIN_254",
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_HEADER),
+        BoardPort("servo", (8.448 * mm, 28.448 * mm), "+y", "HARWIN_254",
+                  Power.out(5 * V, 0.5 * A, source="IC5, an LM317M (500mA), the board's 5V RC servo regulator "
+                            "(EiBotBoard v2.3 board file and schematic); the schematic's note: 'only good for 1 or 2 "
+                            "servos worth of power'"), EBB_HEADER),
+    )
+
+
 EIBOTBOARD = BoardSpec("eibotboard", *_s((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
                        sourced(10 * mm, BOARD_PARTS),
                        holes=_holes(((_EBB_IN, _EBB_IN), (56.896 - _EBB_IN, _EBB_IN), (_EBB_IN, 56.896 - _EBB_IN),
                                      (56.896 - _EBB_IN, 56.896 - _EBB_IN)), EBB),
-                       own_words=("ebb", "eibotboard", "axidraw"), screw=M3)
+                       own_words=("ebb", "eibotboard", "axidraw"), screw=M3, ports=_ebb_ports())
 SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(1.6 * mm, PCB),
                            sourced(3.2 * mm, BOARD_HOLE), sourced(15 * mm, BOARD_PARTS),
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),

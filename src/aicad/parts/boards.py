@@ -116,8 +116,18 @@ class Board(Part):
         self.port("bottom", self.slab.bottom, load="up")
         for p in s.ports:  # W3: its electrical ports, each with its socket as hardware and its power
             self.add(f"{p.name}_at", Datum.frame(at=_port_at(s, p), normal=p.facing))
-            hardware = None if p.socket is None else socket(p.socket)
+            hardware = _port_hardware(p.socket)
             self.port(p.name, getattr(self, f"{p.name}_at"), hardware=hardware, power=p.power)
+
+
+def _port_hardware(name):
+    """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or (W3 Task 12) a `Terminal`'s name where the board's
+    header takes that housing itself (the EiBotBoard's 2.54mm headers take the 17HS19 lead's `HARWIN_254`); None."""
+    from aicad.parts.cable_data import TERMINALS
+
+    if name is None:
+        return None
+    return TERMINALS[name] if name in TERMINALS else socket(name)
 
 
 def _port_at(s, p) -> tuple:

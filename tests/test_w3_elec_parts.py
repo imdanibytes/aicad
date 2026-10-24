@@ -165,7 +165,7 @@ def test_the_dlc32_ports_sit_where_the_pin_sheet_draws_them():
 def test_a_boards_port_is_checked():
     with pytest.raises(AicadError, match="facing"):
         BoardPort("x", (1 * mm, 1 * mm), "up", None, None, MKS_DLC32.ports[0].source)
-    assert EIBOTBOARD.ports == ()  # Task 12 fetches its input window and its motor current
+    assert [p.name for p in EIBOTBOARD.ports] == ["dc_in", "x_motor", "y_motor", "servo"]  # W3 Task 12 filled them
 
 
 def test_a_motors_lead_draws_its_winding_current():

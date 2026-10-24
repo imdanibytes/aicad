@@ -5,25 +5,32 @@ sub-assemblies.
 The input is plain data, one `ExplodeNode` per assembly (the caller adapts `kernel.build_order.Plan`s and the
 `Built` tree): its dotted `path`, its world `rotation` (3x3, rows), its plan's steps in fitting order
 (`ExplodeStep`: the child fitted, its `companions`, its `direction`, a unit vector in the assembly's own axes or
-None, its `travel` in mm, the `supports` it is joined to among the steps fitted before it, and its `extent`, its size
-along its way off in mm), whether the plan `passed`, its `children` (by name; default: every name the steps and
+None, its `travel` in mm, the `supports` it rests on among the steps fitted before it, its `extent`, its size along
+its way off in mm, and the earlier parts it `passes` with the distance that clears each), whether the plan `passed`, its `children` (by name; default: every name the steps and
 `flexible` give), which of them are `flexible` (cables, belts), and its `size` (the largest side of its box, mm). `offsets(nodes, factor, depth)` returns
 `(offsets, not_exploded)`: a dict of world offset vectors by path, sorted by path, for every node and every child of
 one; and a sorted list of `(path, why)` for each child left in place.
 
-**One level.** Step 1, the first fitted, stays put: it is what everything else came off (its distance is 0). Read in
-fitting order, the part fitted at r moves `d_r · u_r`, where `d_r = c_r + max(d_s)` over its `supports` s whose way
-off is the same as its own (every component within 1e-6), or `c_r` with none: it rides with what it stands on, and
-only that. So a stack of three along +z (each on the one under it) ends at 0, c and 2c, while five feet under a plate,
-each on the base alone, all sit at one height, not a staircase. Parts removed along different directions don't add
-up: a part slid off sideways doesn't carry what was lifted off its top. A support no step names (or names only later,
-or that does not move: flexible, no way off) adds nothing.
+**One level.** Step 1, the first fitted, stays put: it is what everything else came off. So does a co-base, a later
+step whose `supports` is empty and that passes nothing (it rests on nothing fitted before it: the other feet when one
+foot is step 1). Read
+in fitting order, the part fitted at r moves `c_r · u_r` from its carrier: of the earlier steps it rides (its
+`supports`, whichever way they went unless against its own way, and the parts it `passes` that go its way), the one
+furthest along `u_r` (then the furthest), or nothing. It rides with what it stands on, and only that, so a stack of
+three along +z (each on the one under it) ends at 0, c and 2c, while feet each on the base alone all sit at one
+height, not a staircase; a side plate on a lifted gantry goes up with it, then off sideways. Parts removed along
+different directions otherwise don't add up: a part slid off sideways doesn't carry what was lifted off its top.
+`supports` None (unknown: an older record) rides nothing and still moves. A support no step names (or names only
+later, or that does not move: flexible, no way off) adds nothing.
 
 **The shown distance** `c_r` is the true travel cut to what reads: `min(t_r, e_r + gap, max(gap, 0.3 · size))`, with
 `gap = max(10mm, 3% of size)`: a part needs to clear itself and a gap, not slide the length of its rail (a carriage's
 travel off its rail's end), and no part goes further than about a third of the assembly. `extent` None (unknown)
-drops the second term, `size` None drops the third and leaves the gap at 10mm. The legend and the build-order record
-keep the true travel.
+drops the second term, `size` None drops the third and leaves the gap at 10mm. A part it `passes` (`(name, clear)`:
+its swept box meets that part's box, `clear` along its way off takes it past that box as placed) raises `c_r` to
+`clear + gap` at least, so a cover is never left around or through the board under it: past the board as placed when
+the board stays (or goes another way), past where the board goes when it goes the same way (the cover rides it). The legend and the build-order record keep the true
+travel.
 
 **Companions** (`joint()` alone) move with their step's part, by the same offset.
 
@@ -79,14 +86,17 @@ class ExplodeStep:
     """One build step at one level: `part` the child fitted (its name), `companions` the children that come with it,
     `direction` the unit vector it comes off along in the assembly's own axes (None: no verified way off), `travel`
     how far (mm, >= 0) it goes to clear what remains, `supports` the names (parts or companions of earlier steps) it
-    is joined to and so rides on, `extent` its size along its way off (mm, >= 0; None: unknown)."""
+    rests on and so rides on (`()`: none, a co-base that stays put unless it `passes` something; None: unknown), `extent` its size along its way
+    off (mm, >= 0; None: unknown), `passes` `(name, clear)` pairs: the earlier parts its sweep passes and the distance
+    (mm) along its way off that clears each as placed (None: unknown)."""
 
     part: str
     companions: tuple = ()
     direction: tuple | None = None
     travel: float = 0.0
-    supports: tuple = ()
+    supports: tuple | None = None
     extent: float | None = None
+    passes: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +152,23 @@ def _names(names, what: str) -> tuple:
     return names
 
 
+def _passes(passes, what: str) -> tuple | None:
+    if passes is None:
+        return None
+    bad = _bad(f"{what}'s passes must be (name, clear mm) pairs, not {passes!r}")
+    if isinstance(passes, (str, bytes)) or not isinstance(passes, Iterable):
+        raise bad
+    out = []
+    for p in passes:
+        if isinstance(p, (str, bytes)) or not isinstance(p, Iterable):
+            raise bad
+        p = tuple(p)
+        if len(p) != 2 or not isinstance(p[0], str) or not p[0] or not _real(p[1]):
+            raise bad
+        out.append((p[0], float(p[1])))
+    return tuple(out)
+
+
 def _checked(node) -> ExplodeNode:
     """`node` validated and normalized (floats, tuples), or `bad-render-args` saying what is wrong."""
     if not isinstance(node, ExplodeNode):
@@ -171,11 +198,11 @@ def _checked(node) -> ExplodeNode:
                 raise _bad(f"{what}'s direction must be a unit vector, not {st.direction!r}")
         if not _real(st.travel) or st.travel < 0:
             raise _bad(f"{what}'s travel must be a finite number >= 0 (mm), not {st.travel!r}")
-        supports = _names(st.supports, f"{what}'s supports")
+        supports = None if st.supports is None else _names(st.supports, f"{what}'s supports")
         if st.extent is not None and (not _real(st.extent) or st.extent < 0):
             raise _bad(f"{what}'s extent must be a finite number >= 0 (mm) or None, not {st.extent!r}")
         steps.append(ExplodeStep(st.part, companions, u, float(st.travel), supports,
-                                 None if st.extent is None else float(st.extent)))
+                                 None if st.extent is None else float(st.extent), _passes(st.passes, what)))
     children = _names(node.children, f"{where}: children")
     flexible = _names(node.flexible, f"{where}: flexible")
     if children:
@@ -201,6 +228,10 @@ def _rotate(r: tuple, v: tuple) -> tuple:
     return tuple(sum(r[i][j] * v[j] for j in range(3)) for i in range(3))
 
 
+def _dot(a: tuple, b: tuple) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
 def _add(a: tuple, b: tuple) -> tuple:
     return tuple(x + y for x, y in zip(a, b))
 
@@ -210,16 +241,52 @@ GAP_SHARE = 0.03  # of the assembly's size: the gap on a large one
 MOST_SHARE = 0.3  # of the assembly's size: the furthest one part is shown moved past what it stands on
 
 
+def gap(size: float | None) -> float:
+    """The least distance a moved part is shown clear by (mm): 10mm, or 3% of a large assembly's `size`."""
+    return MIN_GAP if size is None else max(MIN_GAP, GAP_SHARE * size)
+
+
 def shown(travel: float, extent: float | None, size: float | None) -> float:
-    """`c_r`, the distance a step is shown moved by itself (the module docstring): its travel, cut to its extent and
-    a gap, and to a third of the assembly."""
-    gap = MIN_GAP if size is None else max(MIN_GAP, GAP_SHARE * size)
+    """`c_r` before what it passes (the module docstring): its travel, cut to its extent and a gap, and to a third of
+    the assembly."""
+    gap_ = gap(size)
     c = travel
     if extent is not None:
-        c = min(c, extent + gap)
+        c = min(c, extent + gap_)
     if size is not None:
-        c = min(c, max(gap, MOST_SHARE * size))
+        c = min(c, max(gap_, MOST_SHARE * size))
     return c
+
+
+def _vectors(steps: tuple, flexible: set, size: float | None) -> tuple[dict, set]:
+    """`({step index: offset}, still)`: each moving step's offset in the assembly's axes, in fitting order, and the
+    steps that stay put (step 1, the co-bases). A step goes its own `c` along its way off from its carrier: of the
+    earlier steps it rests on (any way, so long as they don't take it back against its own way) and the ones it
+    passes that go its way, the one furthest along its way (then the furthest); a part it passes raises its own `c`
+    to clear it (the module docstring)."""
+    vec: dict = {0: ZERO}
+    still = {0}
+
+    def named(n) -> list:  # the earlier steps with an offset naming `n`
+        return [j for j in vec if n in (steps[j].part, *steps[j].companions)]
+
+    for i, s in enumerate(steps[1:], 1):
+        if s.part in flexible or s.direction is None:
+            continue
+        if s.supports == () and not s.passes:  # rests on nothing fitted before it, passes nothing: a co-base
+            vec[i] = ZERO
+            still.add(i)
+            continue
+        u = s.direction
+        c = shown(s.travel, s.extent, size)
+        rides = [j for n in (s.supports or ()) for j in named(n)  # not back against its way (rounding aside)
+                 if _dot(vec[j], u) >= -1e-9 * max(1.0, math.sqrt(_dot(vec[j], vec[j])))]
+        for n, clear in s.passes or ():  # clear it (past it as placed, or past where it rides to: the same)
+            rides += [j for j in named(n) if j not in still and _same(steps[j].direction, u)]
+            c = max(c, clear + gap(size))
+        carrier = max((vec[j] for j in rides), key=lambda v: (_dot(v, u), _dot(v, v)), default=ZERO)
+        vec[i] = _add(carrier, tuple(x * c for x in u))
+    return vec, still
 
 
 def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
@@ -235,22 +302,14 @@ def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
     named = {n for s in steps for n in (s.part, *s.companions)}
     if not steps:
         return {}, sorted({(n, FLEXIBLE if n in flexible else NO_STEP) for n in names})
-    # step 1 and its companions are the base: they stay put, flexible or not, and carry nothing.
-    base = {steps[0].part, *steps[0].companions} - flexible
+    # each moving step's offset, in fitting order (`vec`); step 1 and each co-base at 0 (`still`)
+    vec, still = _vectors(steps, flexible, node.size)
+    # step 1, the co-bases and their companions are the base: they stay put, flexible or not, and carry nothing.
+    base = {n for i in still for n in (steps[i].part, *steps[i].companions)} - flexible
     # what a moving step takes with it: a part "already off" with another (`build_order.try_off` gives it a step of
     # its own, direction None, and lists it as that step's companion) moves as that companion and is not reported.
     moving = [s for s in steps[1:] if s.direction is not None and s.part not in flexible]
     carried = {n for s in moving for n in (s.part, *s.companions)} - flexible
-    # each moving step's distance `d`, in fitting order: it rides on the furthest of the earlier moving steps (or
-    # the base, at 0) that name one of its supports (as their part or a companion) and go its way
-    far: dict = {0: 0.0}
-    for i, s in enumerate(steps[1:], 1):
-        if s.part in flexible or s.direction is None:
-            continue
-        ups = set(s.supports)
-        rides = [far[j] for j in far if (j == 0 or _same(steps[j].direction, s.direction))
-                 and ups & {steps[j].part, *steps[j].companions}]
-        far[i] = shown(s.travel, s.extent, node.size) + max(rides, default=0.0)
     local, out = {}, []
     for i in range(len(steps) - 1, 0, -1):  # the last fitted first: a name in two moving steps goes with the last
         s = steps[i]
@@ -258,10 +317,9 @@ def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
             stays = (s.companions if s.part in flexible else (s.part, *s.companions))
             out.extend((n, NO_WAY) for n in stays if n not in flexible and n not in carried and n not in base)
             continue
-        vec = tuple(c * far[i] for c in s.direction)
         for n in (s.part, *s.companions):
             if n not in flexible and n not in base:
-                local.setdefault(n, vec)
+                local.setdefault(n, vec[i])
     out.extend((n, FLEXIBLE) for n in names if n in flexible)
     out.extend((n, NO_STEP) for n in names if n not in named and n not in flexible)
     return local, sorted(set(out))

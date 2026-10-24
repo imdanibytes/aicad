@@ -5,12 +5,14 @@ and takes no labels. Review fixes: two planned sub-assemblies fitted in one step
 1's companions and a no-way step's are in their step's unit; a slanted way off reads as its vector, not an axis; a
 view that moved nothing says so."""
 import math
+from dataclasses import replace
 
 import pytest
 
 from aicad import build
 from aicad.errors import AicadError
 from aicad.explode import ExplodeNode, ExplodeStep
+from aicad.kernel.build_order import orders_of
 from aicad.kernel.exploded import step_units
 from aicad.kernel.render import render
 from tests.kernel.test_x1_render_explode import Rig, Turned
@@ -38,7 +40,13 @@ def test_the_bench_legend_lists_each_moved_step_and_its_way_off(bench):
 
 def test_nested_steps_are_numbered_down_the_plans():
     r = build(Rig(), deferred=True)
-    [v] = render(r, views="iso", size=(600, 450), explode=1.0, steps=True)
+    # the benches stand apart: the left rests on nothing fitted before it, a co-base that stays put; read as an older
+    # record (supports unknown) it comes off along +z, as this legend wants
+    plans = orders_of(r)
+    top = next(p for p in plans if p.node == "rig")
+    plans = [replace(top, steps=(top.steps[0], replace(top.steps[1], supports=None))) if p is top else p
+             for p in plans]
+    [v] = render(r, views="iso", size=(600, 450), explode=1.0, steps=True, plans=plans)
     assert v.legend == (
         "1.2  right.bracket  off along +z, 10mm",
         "1.3  right.lid (with top)  off along +z, 16mm",
@@ -46,7 +54,7 @@ def test_nested_steps_are_numbered_down_the_plans():
         "2.2  left.bracket  off along +z, 10mm",
         "2.3  left.lid (with top)  off along +z, 16mm",
     )
-    [whole] = render(r, views="iso", size=(600, 450), explode=1.0, explode_depth=1, steps=True)
+    [whole] = render(r, views="iso", size=(600, 450), explode=1.0, explode_depth=1, steps=True, plans=plans)
     assert whole.legend == ("2  left  off along +z, 46mm",)  # below the depth: the bench is one unit
 
 

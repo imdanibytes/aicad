@@ -8,7 +8,7 @@ import pytest
 
 from aicad import Assembly, build, build_order, deg, mm
 from aicad.errors import AicadError
-from aicad.explode import shown
+from aicad.explode import gap, shown
 from aicad.kernel.build_order import orders_of
 from aicad.kernel.exploded import explode_nodes, exploded_bodies
 from aicad.kernel.faces import bounds
@@ -81,7 +81,10 @@ def test_each_body_moves_by_its_steps_offset(bench):
     assert steps["lid"].supports == steps["bracket"].supports == ("base",)
     [node], _, _ = explode_nodes(bench.built, plans=[plan])
     assert node.size == pytest.approx(120.0, abs=0.01)  # the base plate's length
-    c = {k: shown(s.travel, s.extent, node.size) for k, s in steps.items()}
+    # the bracket's sweep up meets the base's box (between its posts) but covers little of it: it passes nothing
+    assert steps["bracket"].passes == steps["lid"].passes == ()
+    c = {k: max([shown(s.travel, s.extent, node.size)] + [clr + gap(node.size) for _, clr in s.passes])
+         for k, s in steps.items()}
     bodies = bench.built.bodies()
     for factor in (1.0, 2.5):
         moved, skipped = exploded_bodies(bench.built, bodies, factor, plans=[plan])
@@ -155,6 +158,10 @@ def rig():
     r = build(Rig(), deferred=True)
     plans = {p.node: p for p in orders_of(r)}
     assert [s.part for s in plans["rig"].steps] == ["right", "left"]
+    # the benches stand apart, so the left rests on nothing fitted before it: a co-base that stays put. Read as an
+    # older record (supports unknown), it still comes off along +z
+    top = plans["rig"]
+    plans["rig"] = replace(top, steps=(top.steps[0], replace(top.steps[1], supports=None)))
     # the left bench's lid as if it were a belt: fitted last, no step of its own
     left = plans["rig.left"]
     plans["rig.left"] = replace(left, steps=left.steps[:2], last=("lid",))
@@ -210,7 +217,9 @@ def test_a_turned_sub_assemblys_local_x_step_moves_along_world_y():
     moved, _ = exploded_bodies(r.built, bodies, 1.0, plans=plans)
     d = _shift(bodies, moved)["turned.slide.car"]
     c = shown(car.travel, car.extent, size)
-    assert d == pytest.approx((0.0, car.direction[0] * c, 0.0), abs=1e-5)  # +x turned 90 about z is +y
+    rail = _shift(bodies, moved)["turned.slide.rail"]  # it rides its rail (lifted off +z), then slides its own way
+    assert car.supports == ("rail",) and rail[2] > 0
+    assert d == pytest.approx((0.0, car.direction[0] * c, rail[2]), abs=1e-5)  # +x turned 90 about z is +y
 
 
 def test_highlight_does_not_combine_with_a_moving_explode(bench):
@@ -234,3 +243,36 @@ def test_bad_combinations_are_refused(bench, kw):
     with pytest.raises(AicadError) as e:
         render(bench, views="iso", size=(120, 90), **kw)
     assert e.value.code == "bad-render-args"
+
+
+
+class Solo(Assembly):
+    """A sub-assembly of one part: no build order is given one part."""
+
+    def build(self):
+        from tests.reach.test_r2_states import Lid
+
+        self.piece = Lid()
+
+
+class WithSolo(Assembly):
+    def build(self):
+        self.bench = Bench()
+        self.solo = Solo().at(200 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_one_part_sub_assembly_is_its_own_base_not_reported():
+    from aicad.explode import offsets
+
+    r = build(WithSolo(), deferred=True)
+    plans = orders_of(r)
+    assert "with_solo.solo" not in {p.node for p in plans}  # no order for one part
+    nodes, _, _ = explode_nodes(r.built, plans=plans, result=r)
+    solo = next(n for n in nodes if n.path == "with_solo.solo")
+    assert solo.has_plan and solo.passed and [s.part for s in solo.steps] == ["piece"]
+    world, skipped = offsets(nodes, 1.0)
+    assert not [p for p, _ in skipped if p.startswith("with_solo.solo")], skipped
+    assert world["with_solo.solo.piece"] == world["with_solo.solo"]  # it moves only with its sub-assembly

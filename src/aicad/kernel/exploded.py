@@ -8,8 +8,9 @@ moved by their world offsets, for an exploded render.
   assembly's own axes: `states._local` undoes that placement), its `flexible` children the cables and belts
   (`build_order._is_last`, plus the plan's `last`), its `size` the largest side of its bodies' world bounding box
   (mm). An assembly with a plan in `plans` (by `Plan.node`) has its steps (with each step's `supports` and `extent`,
-  which cut how far it is shown moved); one whose `build_order` check failed is `passed=False`; any other is
-  `has_plan=False`.
+  which cut how far it is shown moved); one whose `build_order` check failed is `passed=False`; one with no plan and
+  one child besides its cables and belts (no default order is given one part) has that child as its only step, a
+  base that stays put, unreported; any other is `has_plan=False`.
 - **The bodies** (`exploded_bodies`): `Built.bodies()`'s list, each moved (`ops.moved`) by its node's world offset;
   the bodies of a flexible child's subtree are left out where its assembly is exploded, or (`show_flexible`, or
   below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object:
@@ -90,16 +91,21 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         flexible.update(f"{path}.{k}" for k in soft)
         steps = () if plan is None else tuple(
             ExplodeStep(s.part, tuple(s.companions), None if s.direction is None else tuple(float(c) for c in s.direction),
-                        float(s.travel), tuple(s.supports), None if s.extent is None else float(s.extent))
+                        float(s.travel), None if s.supports is None else tuple(s.supports),
+                        None if s.extent is None else float(s.extent), s.passes)
             for s in plan.steps)
+        alone = [k for k in names if k not in soft]
+        if plan is None and b.part.path not in failed and len(alone) == 1:  # no order to give one part: its base
+            steps = (ExplodeStep(alone[0]),)
         at = len(nodes)
         nodes.append(None)  # its size needs its children's boxes: filled in after them, in this place
         for k, c in b.children.items():
             sub = walk(c, f"{path}.{k}")
-            if c.part.kind != "tool" and not sub.IsVoid():
+            if c.part.kind != "tool" and k not in soft and not sub.IsVoid():  # a cable or belt sizes nothing
                 box.Add(sub)
         nodes[at] = ExplodeNode(path, _rotation(b), steps, passed=plan is not None or b.part.path not in failed,
-                                has_plan=plan is not None or b.part.path in failed, children=names,
+                                has_plan=plan is not None or bool(steps) or b.part.path in failed,
+                                children=names,
                                 flexible=tuple(k for k in names if k in soft), size=_size(box))
         return box
 
@@ -234,7 +240,7 @@ def step_units(nodes, world: dict, depth=None) -> list:
                 path = f"{node.path}.{n}"
                 sub = by_path.get(path)
                 if (sub is not None and (depth is None or level + 1 <= depth) and sub.has_plan and sub.passed
-                        and sub.steps):
+                        and len(sub.steps) > 1):  # a one-step plan has nothing to number within: one unit
                     # pulled apart by its own plan: numbered through its children, a second sub-assembly fitted in
                     # this step numbered on after the first's
                     inner += walk(sub, number, level + 1, inner)

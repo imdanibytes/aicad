@@ -3,14 +3,15 @@ own axes (`Step.direction`, the reverse of its `way` words) and how far it was s
 `_Off` it was verified with; `_plain_plan` writes them, `orders_of` reads them back (a replayed plan too), and a step's
 record from before X1 (10 fields) reads with no direction and no travel. The fix batch: a step's `supports` (the
 earlier steps anything joins it to) and `extent` (its size along its way off); a 12-field record reads without
-them."""
+them. Review fixes: `supports` counts a contact only when the part rests on it along its way off (not plates
+abutting edge to edge), reads None from an older record, and `passes` records the earlier parts its sweep passes."""
 
 import math
 from types import SimpleNamespace
 
 import pytest
 
-from aicad import Assembly, build, build_order, mm
+from aicad import Assembly, Box, Part, build, build_order, mm, xyz
 from aicad.kernel.access import _turn
 from aicad.kernel.build_order import _Off, _off_way, orders_of
 from tests.test_f1_build_order import Bench, _order
@@ -71,6 +72,86 @@ def test_supports_are_the_earlier_steps_it_is_joined_to_and_extent_its_size_its_
     assert [round(by[k].extent, 3) for k in ("base", "bracket", "lid")] == [30.0, 5.0, 11.0]
     assert all(type(v) is str for s in c.measured[6] for v in s[12]) and all(type(s[13]) is float
                                                                               for s in c.measured[6])
+    # the bracket sits between the base's posts: its sweep up meets the base's box, but its outline covers little of
+    # the base's, so it passes nothing (it is not over the base as a cover is over a board)
+    assert by["bracket"].passes == () and by["lid"].passes == ()
+
+
+class Slab(Part):
+    """A 120 x 40 x 10 base, its top at z 0."""
+
+    def build(self):
+        self.body = Box(120 * mm, 40 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+
+
+class Tile(Part):
+    """40 x 40 x 5 on the slab at x = `x` (centre)."""
+    x = -20.0
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 5 * mm).at(self.x * mm, 0 * mm, 0 * mm)
+
+
+class Abutting(Assembly):
+    """Two tiles edge to edge on the slab (x -40..0 and 0..40, meeting at x 0)."""
+
+    def build(self):
+        self.slab = Slab()
+        self.a = Tile()
+        self.b = type("B", (Tile,), {"x": 20.0})()
+
+    def checks(self):
+        yield build_order(self, order=[self.slab, self.a, self.b])
+
+
+def test_an_edge_to_edge_neighbour_is_no_support():
+    """Both tiles lift off +z; the one fitted second touches the first only on its side: it rests on the slab alone
+    (else an exploded view would stack it on the first, a staircase)."""
+    [plan] = orders_of(build(Abutting(), deferred=True))
+    by = {s.part: s for s in plan.steps}
+    assert [s.part for s in plan.steps] == ["slab", "a", "b"]
+    assert by["a"].direction == by["b"].direction == (0.0, 0.0, 1.0)
+    assert by["a"].supports == ("slab",) and by["b"].supports == ("slab",), plan.steps
+    assert by["b"].passes == ()  # nor does its sweep up pass the other tile
+
+
+class Board(Part):
+    """A 30 x 20 x 15 block on the slab: a board with its parts."""
+
+    def build(self):
+        self.body = Box(30 * mm, 20 * mm, 15 * mm)
+
+
+class Cover(Part):
+    """A lid 60 x 40 x 3 at z 20 on two 3mm walls standing on the slab (x ±28.5): round the board, not touching it."""
+
+    def build(self):
+        self.top = Box(60 * mm, 40 * mm, 3 * mm).at(0 * mm, 0 * mm, 20 * mm)
+        self.walls = Box(3 * mm, 40 * mm, 20 * mm).at_each([xyz(x=-28.5 * mm, y=0 * mm), xyz(x=28.5 * mm, y=0 * mm)])
+
+
+class Covered(Assembly):
+    def build(self):
+        self.slab = Slab()
+        self.board = Board()
+        self.cover = Cover()
+
+    def checks(self):  # the board could slide out along y under the cover: the order a builder keeps, declared
+        yield build_order(self, order=[self.slab, self.board, self.cover])
+
+
+def test_a_cover_passes_the_board_it_covers():
+    """The cover rests on the slab and passes the board (its box round the board's): the distance that clears the
+    board's box is the board's top over the cover's bottom, 15mm."""
+    [plan] = orders_of(build(Covered(), deferred=True))
+    by = {s.part: s for s in plan.steps}
+    assert [s.part for s in plan.steps] == ["slab", "board", "cover"], plan.steps
+    # on the slab, and in the board's way up (it came off first): it stays ahead of the board
+    assert by["cover"].supports == ("slab", "board") and by["cover"].direction == (0.0, 0.0, 1.0)
+    assert [n for n, _ in by["cover"].passes] == ["board"]
+    assert by["cover"].passes[0][1] == pytest.approx(15.0, abs=0.01)
+    _, c = _order(Covered)
+    assert [type(x) for s in c.measured[6] for p in s[14] for x in p] == [str, float]  # plain, for the check cache
 
 
 def test_a_guided_parts_travel_is_its_slide_off_the_rails_end():
@@ -88,7 +169,7 @@ def test_a_guided_parts_travel_is_its_slide_off_the_rails_end():
     car = next(s for s in plan.steps if s.part == "car")
     assert abs(car.direction[0]) == 1.0 and car.direction[1:] == (0.0, 0.0)
     assert car.travel == pytest.approx(127.7, abs=0.01) and car.extent == pytest.approx(45.4, abs=0.01)
-    assert car.supports == ("rail",)
+    assert car.supports == ("rail",) and car.passes == ()  # the rail it slides along is not passed
 
 
 class Mid(Assembly):
@@ -133,7 +214,7 @@ def test_no_body_or_already_off_has_no_direction():
 def test_the_record_round_trips_and_an_old_one_reads_with_defaults():
     r, c = _order(Bench)
     [plan] = orders_of(r)
-    assert all(len(s) == 14 for s in c.measured[6])
+    assert all(len(s) == 15 for s in c.measured[6])
 
     def cut(n):
         return SimpleNamespace(passed=True, seconds=c.seconds,
@@ -145,7 +226,11 @@ def test_the_record_round_trips_and_an_old_one_reads_with_defaults():
     assert [s.screws_at for s in back.steps] == [s.screws_at for s in plan.steps]
     [twelve] = orders_of([cut(12)])
     assert [s.direction for s in twelve.steps] == [s.direction for s in plan.steps]
-    assert [(s.supports, s.extent) for s in twelve.steps] == [((), None)] * 3
+    assert [(s.supports, s.extent, s.passes) for s in twelve.steps] == [(None, None, None)] * 3  # unknown, not ()
+    [fourteen] = orders_of([cut(14)])
+    assert [s.supports for s in fourteen.steps] == [s.supports for s in plan.steps]
+    assert [s.passes for s in fourteen.steps] == [None] * 3
+    assert plan.steps[0].supports == ()  # recorded: rests on nothing
 
 
 def test_a_replayed_plan_carries_them(tmp_path):

@@ -62,7 +62,7 @@ def test_two_directions_do_not_add():
     # base; a block lifted off +z; a side plate slid off -x; a lid on the block, lifted +z; a pin slid +x
     node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=5.0),
                                    ExplodeStep("block", direction=Z, travel=8.0, supports=("base",)),
-                                   ExplodeStep("side", direction=MX, travel=3.0, supports=("base", "block")),
+                                   ExplodeStep("side", direction=MX, travel=3.0, supports=("base",)),
                                    ExplodeStep("lid", direction=Z, travel=2.0, supports=("block", "side")),
                                    ExplodeStep("pin", direction=X, travel=4.0, supports=("side",))))
     off, _ = offsets([node])
@@ -81,6 +81,42 @@ def test_feet_on_the_base_alone_sit_level():
     off, _ = offsets([ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0), *feet, plate))])
     assert {off[f"a.foot{i}"] for i in range(5)} == {(0.0, 0.0, 30.0)}
     assert off["a.plate"] == (0.0, 0.0, 42.0)  # on the feet, once
+
+
+def test_feet_with_a_foot_as_step_one_sit_level_and_unmoved():
+    """The router's case: a foot is step 1 and the other feet rest on nothing fitted before them (supports `()`): they
+    are co-bases and stay put with it; the base on them lifts its own distance, once."""
+    feet = tuple(ExplodeStep(f"foot{i}", direction=Z, travel=30.4, supports=()) for i in range(1, 5))
+    base = ExplodeStep("base", direction=Z, travel=21.7, supports=tuple(f"foot{i}" for i in range(5)))
+    node = ExplodeNode("r", steps=(ExplodeStep("foot0", direction=Z, travel=30.4, supports=()), *feet, base))
+    off, skipped = offsets([node])
+    assert {off[f"r.foot{i}"] for i in range(5)} == {(0.0, 0.0, 0.0)} and skipped == []
+    assert off["r.base"] == (0.0, 0.0, 21.7)
+
+
+def test_unknown_supports_ride_nothing_and_still_move():
+    node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0),
+                                   ExplodeStep("mid", direction=Z, travel=10.0, supports=None),
+                                   ExplodeStep("top", direction=Z, travel=10.0, supports=None)))
+    off, _ = offsets([node])
+    assert off["a.mid"] == off["a.top"] == (0.0, 0.0, 10.0)
+
+
+def test_a_cover_is_shown_clear_of_the_board_it_passes():
+    """A cover and a board both on the base, not touching: the cover's sweep passes the board. Its capped distance
+    (the 18mm a third of a 60mm assembly gives) would leave it through the board; it is raised to clear the board's
+    box (25mm) and a gap, past the board as placed when the board goes another way, past where it goes when it goes
+    the same way (the cover rides it)."""
+    def node(board_way):
+        return ExplodeNode("a", size=60.0, steps=(
+            ExplodeStep("base", direction=Z, travel=1.0),
+            ExplodeStep("board", direction=board_way, travel=5.0, supports=("base",)),
+            ExplodeStep("cover", direction=Z, travel=40.0, supports=("base",), extent=33.0,
+                        passes=(("board", 25.0),))))
+    off, _ = offsets([node(X)])
+    assert shown(40.0, 33.0, 60.0) == 18.0 and off["a.cover"] == (0.0, 0.0, 35.0)  # 25 + the 10mm gap
+    off, _ = offsets([node(Z)])  # the board lifts too: the cover rides it, and clears it where it goes
+    assert off["a.board"] == (0.0, 0.0, 5.0) and off["a.cover"] == (0.0, 0.0, 40.0)
 
 
 def test_a_part_rides_only_its_supports():
@@ -116,6 +152,20 @@ def test_the_shown_distance_is_cut_to_extent_gap_and_a_third_of_the_size():
                                                 ExplodeStep("car", direction=X, travel=200.0, supports=("rail",),
                                                             extent=45.0)))
     assert offsets([node])[0]["a.car"] == (75.0, 0.0, 0.0)
+
+
+def test_a_part_rides_its_support_whichever_way_that_went():
+    """The router's left side plate rests on the gantry (lifted off +z, on the base) and slides off -x: it goes up with
+    the gantry, then its own way; it never rides a support that went against its own way (the pin)."""
+    node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0),
+                                   ExplodeStep("gantry", direction=Z, travel=50.0, supports=("base",)),
+                                   ExplodeStep("left", direction=MX, travel=20.0, supports=("gantry",)),
+                                   ExplodeStep("pin", direction=X, travel=4.0, supports=("left",)),
+                                   ExplodeStep("cap", direction=Z, travel=5.0, supports=("gantry", "left"))))
+    off, _ = offsets([node])
+    assert off["a.left"] == (-20.0, 0.0, 50.0)
+    assert off["a.pin"] == (4.0, 0.0, 0.0)  # left went -x: against the pin's +x
+    assert off["a.cap"] == (-20.0, 0.0, 55.0)  # both as far along +z: the further one, the side plate
 
 
 def test_companions_move_with_their_step():
@@ -238,6 +288,9 @@ def _step(**kw):
     _step(direction=Z, travel=1.0, extent=float("inf")),
     ExplodeNode("a", size=float("nan"), steps=stack().steps),
     ExplodeNode("a", size=-3.0, steps=stack().steps),
+    _step(direction=Z, travel=1.0, passes=("base", 3.0)),  # not pairs
+    _step(direction=Z, travel=1.0, passes=(("base", float("nan")),)),
+    _step(direction=Z, travel=1.0, passes=((3.0, "base"),)),
 ], ids=lambda n: repr(n)[:60])
 def test_malformed_input_is_bad_render_args(node):
     with pytest.raises(AicadError) as e:

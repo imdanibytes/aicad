@@ -17,12 +17,14 @@ from aicad.errors import caller_source
 __all__ = [
     "GRBL_DEFAULTS",
     "IEC_REPEAT",
+    "IEC_SPREAD",
     "ISO_2768_M",
     "OMRON_GENERAL",
     "OMRON_OT_90",
     "PULL_OFF",
     "ROLLER_NOTE",
     "SEEK_SPEED",
+    "SENSOR_NOTE",
     "Trips",
     "iso_2768_m",
     "stopping",
@@ -48,11 +50,23 @@ ISO_2768_M = Source("ISO 2768-1 general tolerances, class m (medium), linear dim
 IEC_REPEAT = Source("Pepperl+Fuchs glossary, citing EN/IEC 60947-5-2", "repeat accuracy <= 0.1*Sr, hysteresis <= "
                     "0.2*Sr, 0 < Sa <= 0.81*Sn", "standard", url="https://pepperl-fuchs.com/usa/en/39764.htm",
                     note="a sensor's trip tolerance taken at the standard's repeat bound, 0.1*Sn")
+IEC_SPREAD = Source("Pepperl+Fuchs glossary, citing EN/IEC 60947-5-2", "the real switching distance Sr within "
+                    "+/-10% of Sn; the usable switching distance Su from 0.9*Sr to 1.1*Sr", "standard",
+                    url="https://pepperl-fuchs.com/usa/en/39764.htm",
+                    note="Limit switches and homing.md (Sr held within +/-10% of Sn); a unit may so operate as far "
+                         "out as 1.1 x 1.1 = 1.21 x Sn (x the target's factor): the earliest a head-on sensor may "
+                         "trip. Repeat accuracy (0.1*Sr) is one unit's spread inside that window, not between units")
 OMRON_OT_90 = Source("Omron (Aratas) FAQ E20046", "beyond 90% of the overtravel the actuator or switch may be "
                      "damaged", "maker", url="https://www.aratas.com/us-en/faq/switches/FAQE20046")
 ROLLER_NOTE = ("the line through the actuator's contact point at its free position, along its stroke (Decision 22): a "
                "roller's radius is not modelled, so on a ramp of angle a its contact moves by at most r(1 - cos a) "
-               "(0.12mm for a 4.8mm roller at 30deg)")
+               "(0.12mm for a 4.8mm roller at 30deg); assumed: the actuator's envelope (a box, Decision 19) is the "
+               "lever a striker meets at its tip on this line, so a striker deeper in it than the line reads, off the "
+               "line across the travel, fails \"struck off its line\"; the lever's depression read within fp behind "
+               "its tip, and a line crossing a striker an odd number of times behind that taken as through it")
+SENSOR_NOTE = ("the sensor's axis (an inductive sensor's face, +z out of it) or its beam (a slot sensor's, across "
+               "its slot); assumed: it trips where the target's edge crosses that line (not where the target covers "
+               "some fraction of its face), and a target overlapping its face is read SENSOR_BEHIND (5mm) behind it")
 # ISO 2768-1 class m: (over, up to, +/- mm)
 _ISO_M = ((0.0, 3.0, 0.1), (3.0, 6.0, 0.1), (6.0, 30.0, 0.2), (30.0, 120.0, 0.3), (120.0, 400.0, 0.5),
           (400.0, 1000.0, 0.8), (1000.0, 2000.0, 1.2), (2000.0, 4000.0, 2.0))
@@ -109,15 +123,19 @@ def trips(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=
     at its `end` ("low" or "high"), held to four rules (W3 spec §6): no false trip inside the travel, trips in time to
     stop before the hard stop (`d` = v²/2a at the axis's speed), not crushed (a lever pressed at most 90% of its least
     overtravel, held past its release point until the axis stops: a dog's flat at least t + d long; a sensor's target
-    within its assured gap, never touching its face), and the pull-off clears the release band. All measured: the
+    within its assured gap, never touching its face), and the pull-off clears the release band; and, off the line
+    (fix batch 9), no striker presses the actuator's envelope deeper than its contact line accounts for. All
+    measured: the
     actuator's depression along its contact line (its `actuator` port) at each pose past the end, the hard stop by the
     stroke sweep (the slide's moving parts against every still part but the actuator: the case counts), the trip
     tolerance by the host the switch's screws go into (a printed host Omron's +/-0.4, a machined one ISO 2768-m,
-    `LimitSwitch(adjusted=True)` none: set at assembly). `striker` the parts that press it (default the slide's part
-    and carried); `speed` and `accel` the axis's rapid, else the `drives` declared on the slide in the same checks()
+    `LimitSwitch(adjusted=True)` none: set at assembly; counted both along the actuator's line and along the travel).
+    `striker` the parts that press it (default the slide's part and carried); `speed` and `accel` the axis's rapid,
+    else the `drives` declared on the slide in the same checks()
     (`speed=self.x.speed, accel=self.x.accel` for a stage's own); `seek_only=True` grbl's 500mm/min homing seek (the
     design then depends on soft limits); `pull_off` the firmware's ($27 in grbl, pulloff_mm in FluidNC).
-    `turns` leaves the switch's actuator to this check: a striker pressing it is pressed by design."""
+    `turns` leaves the switch's actuator to this check, on a sweep along this slide and for these strikers alone: a
+    striker pressing it is pressed by design, and anything else that reaches it is swept as any pair."""
     source = caller_source()
     from aicad.kits.mech.checks import motion_of
     from aicad.kits.mech.slide import Slide, expand

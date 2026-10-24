@@ -376,14 +376,15 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
 
 
 def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, name, source, *, slack=0 * mm,
-            along=(), engaged=()) -> RigidSweep:
+            along=(), engaged=(), slide=None) -> RigidSweep:
     """A continuous straight-line sweep (D1): `at(t)` gives `(label, motions)` for t in [0, 1]; `translating` every
     unit that moves in a straight line, swept against every other unit (`_units`: a sub-assembly's parts, A1) but
     `rides` (still ones, and a train's turning members: a gear on the screw's end), `rest` other pairs (a gear
     link's, listed first: `slack`, `along` and `engaged` are theirs, as a train's), `span` the most any unit
     translates (mm, the bisection's bound). A belt whose wraps or clamps move (G2b, `_moving_belts`) is no still
     part: the kernel re-solves its band at every step and probe (`RigidSweep.belts`), swept against all but its
-    wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`)."""
+    wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`). `slide` (W3 fix batch
+    9): the one `mech.Slide` the stroke moves along, which a `trips` must name to own a pressed pair (None: none)."""
     ts = tuple(k / n for k in range(n + 1))
     held = _assemblies(translating)  # R1 batch 9: a clamp on a moving assembly itself moves the belt too
     translating = _leaves(translating)  # A1: a moving sub-assembly is swept by its parts
@@ -400,7 +401,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
                       apart_fix=TRAIN_APART, source=source, name=name, belts=belts, named=_named(extra),
-                      pressed=pressed)
+                      pressed=pressed, slide=slide)
 
 
 def _is_actuator(part) -> bool:
@@ -413,7 +414,8 @@ def _is_actuator(part) -> bool:
 def _set_apart(pairs) -> tuple:
     """`(pairs, pressed)` (W3 Decision 24): the pairs with a switch's actuator on one side set apart as `pressed`,
     the order of each kept (the moving unit first). The kernel passes a pressed pair as pressed by design only when a
-    `mech.trips` in the same checks() names its switch; the case is never set apart."""
+    `mech.trips` in the same checks() names its switch, the sweep moves along that trips' slide alone, and the pair's
+    other unit is one of its strikers (W3 fix batch 9: `kernel.trips.sweep_pressed`); the case is never set apart."""
     kept = tuple(p for p in pairs if not any(_is_actuator(x) for x in p))
     return kept, tuple(p for p in pairs if any(_is_actuator(x) for x in p))
 
@@ -530,7 +532,7 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
     chained = tuple((c, m) for c in slide.chains for m in _leaves(slide.moving) if m not in ridden)
     chained += tuple((c, r) for c in slide.chains for r in ridden)
     sweep = _stroke(assembly, (*slide.moving, *slide.chains), (), at, n, abs(p1 - p0), extra + chained, slide.rides,
-                    name if name is not None else f"turns({short_name(slide.part)})", source)
+                    name if name is not None else f"turns({short_name(slide.part)})", source, slide=slide)
     sweep = dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
     return dataclasses.replace(sweep, allow=allow, named=sweep.named + _allowed_parts(allow)) if allow else sweep
 
@@ -781,7 +783,8 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
     sweep = _stroke(assembly, translating, rest, at, n, stroke, extra + chained, ridden, label_name, source,
                     slack=slack, along=tuple(_along(link.pair) for link in gears),
-                    engaged=tuple(_engaged(link.pair) for link in gears))
+                    engaged=tuple(_engaged(link.pair) for link in gears),
+                    slide=first if len(lifts) == 1 else None)
     return dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
 
 
@@ -1058,7 +1061,8 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     sweeps, what = [], []
     for rel, riding in sorted(classes, key=lambda key: (sorted(key[0]), sorted(key[1]))):
         pairs, pressed = _set_apart(tuple(classes[(rel, riding)]))  # W3: a switch's actuator's pairs, set apart
-        belts_here = tuple(b for b in belts if any(b in p for p in pairs))
+        # W3 fix batch 9 (M4): a belt paired only with an actuator is re-solved too, if the kernel sweeps that pair
+        belts_here = tuple(b for b in belts if any(b in p for p in (*pairs, *pressed)))
         if len(rel) > 1:
             ks = sorted(rel)
             grid = _Grid(tuple(slides[k] for k in ks), n,
@@ -1067,7 +1071,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
                          others=tuple(slides[k] for k in range(len(slides)) if k not in rel),
                          skip=tuple(i for i, k in enumerate(ks) if k in riding))
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
-                                     belts=belts_here, name=name, allow=allow, pressed=pressed))
+                                     belts=belts_here, name=name, allow=allow, pressed=pressed))  # no one slide
             words = "over the rectangle" if len(slides) == 2 else \
                 f"over {_listed([_slide_name(slides[k]) for k in ks])}"
             if riding:
@@ -1082,7 +1086,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         bent = tuple(b for b in belts_here if not _is_cable(b) or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
-                                 pressed=pressed))
+                                 pressed=pressed, slide=slides[k]))
         what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)

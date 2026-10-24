@@ -193,3 +193,110 @@ def test_the_record_lists_each_figure_with_its_source():
         assert isinstance(got[name], Input) and got[name].source, name
     assert "grbl" in got["speed"].source and "500" in got["speed"].source
     assert "soft limits" in check.message  # seek_only: the design depends on them
+
+
+# --- fix batch 9 (the Task 8 review): I1, I2, M1, M5, M6 ---------------------------------------------------------
+
+
+def test_a_bolt_beside_the_contact_line_fails_trips_with_turns_or_without():
+    """I1: the review's probe. A 3x2x2mm bolt head on the carriage's +x face, 8mm off the contact line and 3mm proud,
+    strikes the lever's envelope at s 96.5, inside the travel (its end at 98), while the line, through the tip, is not
+    pressed. Before the fix `trips` passed and `turns` passed it as pressed by design: nothing reported the hit."""
+    with_trips = build(bed(bolt=True, end_at=98 * mm, turns=True, **SEEK))
+    check = _trips(with_trips)
+    assert check.status == "fail" and "struck off its line" in check.message, check.message
+    assert "bolt_head" in check.message and "inside the travel" in check.message
+    assert "96.5" in check.message and "7.07mm off its contact line" in check.message
+    alone = build(bed(bolt=True, end_at=98 * mm, turns=True, trips=False))
+    [sweep] = [c for c in alone.checks if c.name.startswith("turns(")]
+    assert sweep.status == "fail" and "bolt_head" in sweep.message and "sw.travel" in sweep.message, sweep.message
+
+
+def test_turns_leaves_to_trips_only_its_own_strikers_on_its_own_slide():
+    """I1: a pressed pair is owned by a trips only on a sweep along its slide alone and with one of its strikers: with
+    striker=self.dog, the carriage's pair with the lever is swept; a sweep that is no one slide's sweeps them all."""
+    import dataclasses
+
+    from aicad.kernel.trips import _owner
+
+    b = bed(layout="dog", switch_name="D2HW_ROLLER")
+    b.record()
+    sweep = mech.turns(b, b.slide)
+    owned_by = mech.trips(b.sw, b.slide, "high", striker=[b.dog], **SEEK)
+    owned = {id(b.sw): [owned_by]}
+    got = {type(p[0]).__name__: _owner(sweep, p, owned) for p in sweep.pressed}
+    assert got["Dog"] is owned_by and got["Block"] is None, got  # the carriage (a Block) is swept
+    anyone = {id(b.sw): [mech.trips(b.sw, b.slide, "high", **SEEK)]}
+    assert all(_owner(sweep, p, anyone) is not None for p in sweep.pressed)
+    gridded = dataclasses.replace(sweep, slide=None)  # a grid of several slides, or a motion that is no slide's
+    assert all(_owner(gridded, p, anyone) is None for p in sweep.pressed)
+
+
+def test_a_dog_on_a_machined_host_counts_its_hole_error_along_the_travel():
+    """I2: a dog's switch on a tapped (cnc) bracket, ISO 2768-m +/-0.2: the hole's error along the travel moves its
+    latest trip 0.2mm later (104.67 at rapid, + d 5mm = 109.67), past an end block at 109.55. Counted only along the
+    stroke (through the ramp), it read 104.47 and passed with 0.08mm to spare."""
+    check = _trips(build(bed(layout="dog", switch_name="D2HW_ROLLER", adjusted=False, host="cnc", stop=2.45 * mm,
+                             **RAPID)))
+    assert check.status == "fail" and "in time" in check.message, check.message
+    assert "104.67" in check.message and "along the travel" in check.message
+    assert "along its holes' line" in _inputs(check)["mount tolerance"].source
+    ok = _trips(build(bed(layout="dog", switch_name="D2HW_ROLLER", adjusted=False, host="cnc", **RAPID)))
+    assert ok.status == "pass", ok.message
+
+
+def test_a_side_sensed_sensor_counts_the_mount_on_its_gap():
+    """I2: an LJ12A3 beside the flag on an unmachined mount (+/-0.4): at 1.0mm from aluminium its gap may be 1.4mm,
+    over the assured 1.28mm, so it fails "not sensed" (before the fix it passed); at 0.8mm (1.2mm at worst) it
+    passes, its trip spread +/-0.4mm along the travel."""
+    far = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", adjusted=False, **SEEK)))
+    assert far.status == "fail" and "not sensed" in far.message, far.message
+    assert "1.4mm" in far.message and "1.28" in far.message and "adjusted=True" in far.message
+    near = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", adjusted=False, gap=0.8 * mm, **SEEK)))
+    assert near.status == "pass", near.message
+    assert "from 101.6mm to 102.4mm" in near.message  # the mount's +/-0.4 along the travel, measured
+
+
+def test_a_head_on_sensor_may_trip_as_far_out_as_1_21_sn():
+    """M1: head-on on aluminium (k 0.4), a unit may operate as far out as 1.21 x 4 x 0.4 = 1.94mm (Sr within 10% of
+    Sn, Su within 10% of Sr): 1.8mm from the carriage at the travel's end may trip inside the travel (before the fix
+    its 0.1 sn repeat only, 1.68mm, passed it); 2.2mm does not."""
+    close = _trips(build(bed(layout="headprox", switch_name="LJ12A3-4-Z/BX", gap=1.8 * mm, stop=1.9 * mm, **SEEK)))
+    assert close.status == "fail" and "no false trip" in close.message, close.message
+    assert "1.21 x sn" in close.message and "99.86" in close.message
+    ok = _trips(build(bed(layout="headprox", switch_name="LJ12A3-4-Z/BX", gap=2.2 * mm, stop=1.9 * mm, **SEEK)))
+    assert ok.status == "pass", ok.message
+    assert _inputs(ok)["trip"].value.value == pytest.approx(100 + 2.2 - 1.28, abs=0.01)
+    assert "1.21" in _inputs(ok)["op tolerance"].source and "Su" in _inputs(ok)["op tolerance"].source
+
+
+def test_a_slot_sensor_trips_where_its_beam_meets_the_flag():
+    """M6: a TCST2103 on the base, a 1.5mm fin through its 3.1mm slot: it trips where the fin's front crosses the
+    beam (s 102); a 3.5mm fin runs into its walls and fails "not touched"."""
+    ok = _trips(build(bed(layout="slot", switch_name="TCST2103", **SEEK)))
+    assert ok.status == "pass", ok.message
+    assert _inputs(ok)["trip"].value.value == pytest.approx(102.0, abs=0.01)
+    assert "assumed" in _inputs(ok)["trip"].source and "beam" in _inputs(ok)["trip"].source
+    wide = _trips(build(bed(layout="slot", switch_name="TCST2103", fin=3.5 * mm, **SEEK)))
+    assert wide.status == "fail" and "not touched" in wide.message, wide.message
+
+
+def test_the_low_end_trips_as_the_high_end_mirrored():
+    """M6: the head-on Bed with its slide along -x (0 to -100), trips(..., "low"): the trip, the hard stop and the
+    verdict mirror the high end's (101.7 and 103.4)."""
+    check = _trips(build(bed(mirror=True, **SEEK)))
+    assert check.status == "pass", check.message
+    got = _inputs(check)
+    assert got["trip"].value.value == pytest.approx(-101.7, abs=0.01)
+    assert got["hard stop"].value.value == pytest.approx(-103.4, abs=0.1)
+    close = _trips(build(bed(mirror=True, toward=2 * mm, **SEEK)))
+    assert close.status == "fail" and "no false trip" in close.message, close.message
+
+
+def test_the_record_names_its_assumptions():
+    """M5: the line's and the sensor's assumptions, and the hole's datum, are marked assumed in the record."""
+    lever = _inputs(_trips(build(bed(adjusted=False, host="cnc", **SEEK))))
+    assert "assumed" in lever["line"].source and "struck off its line" in lever["line"].source
+    assert "assumed" in lever["mount tolerance"].source and "origin" in lever["mount tolerance"].source
+    sensor = _inputs(_trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", **SEEK))))
+    assert "assumed" in sensor["line"].source and "SENSOR_BEHIND" in sensor["line"].source

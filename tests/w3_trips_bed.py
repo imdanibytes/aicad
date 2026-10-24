@@ -10,6 +10,16 @@ hard stop) beyond it, and, by `layout`, a dog or an aluminium flag on the carria
   block at s 112.
 - `layout="prox"`: an inductive sensor beside the carriage, its face toward +y, `gap` from an aluminium flag (4mm thick)
   on the carriage's side, whose front edge passes the sensor's axis at s 102.
+- `layout="headprox"` (fix batch 9): an inductive sensor facing the carriage's +x face head-on (its axis along -x at
+  y 0, z 12), `gap` from that face at the travel's end; give `stop` so the end block stops the carriage first.
+- `layout="slot"` (fix batch 9): a slot sensor (TCST2103, or a user-sized row) standing on the base beside the
+  carriage (its slot along x, at y `SLOT_Y`), a thin aluminium fin hung from an arm on the carriage passing through
+  its slot, the fin's front crossing the beam at s 102; `fin` its thickness (across the slot).
+
+`bolt` (fix batch 9, the Task 8 review's probe) carries a 3x2x2mm bolt head on the carriage's +x face, 3mm proud, its
+middle at (`bolt_y`, `bolt_z`): (8, 12) by default, 8mm off the head-on contact line; `end_at` is the travel's end
+(default 100); `mirror` runs the slide along -x
+from 0 to -`end_at` (each layout as drawn, so its end is "low" and it trips at s -101.7 head-on).
 
 `toward` moves the switch toward the striker along its stroke, `side` sideways (+y), `stop` the end block toward the
 carriage; `host` is the bracket's process ("cnc", tapped M3; "fdm", an M3 heat-set insert)."""
@@ -45,6 +55,8 @@ DOG_PRESS = 2.2  # the depression on its flat
 DOG_MEETS = 101.0  # where the ramp meets the line
 DOG_X0 = 130.0  # the dog switch's line, world x
 PROX_X = 142.0  # the sensor's axis, world x: the flag's front (40 + s) there at s 102
+SLOT_Y = -30.0  # the slot sensor's middle, world y (its body from y -42.25 to -17.75: clear of the carriage)
+SLOT_X = 142.0  # its beam, world x: the fin's front (40 + s) there at s 102
 
 
 class Block(Part):
@@ -117,10 +129,18 @@ class Bed(Assembly):
     stop: Length = 0 * mm
     flat: Length = 8 * mm
     gap: Length = 1 * mm
+    fin: Length = 1.5 * mm
+    end_at: Length = S_END * mm
+    bolt_y: Length = 8 * mm
+    bolt_z: Length = TIP_Z * mm
+    bolt = False
+    mirror = False
 
-    def __init__(self, layout="head", switch_name="D2HW_LONG_HINGE", adjusted=True, host="cnc", **params):
+    def __init__(self, layout="head", switch_name="D2HW_LONG_HINGE", adjusted=True, host="cnc", bolt=False,
+                 mirror=False, **params):
         super().__init__(**params)
         self.layout, self.name_of_switch, self.adjusted, self.host = layout, switch_name, adjusted, host
+        self.bolt, self.mirror = bolt, mirror
 
     def build(self):
         self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
@@ -164,18 +184,41 @@ class Bed(Assembly):
             self.dog_frame = Datum.frame(at=(back * mm, 3 * mm, 22 * mm), normal="-y")
             self.dog = Dog(flat=self.flat).on(self.dog_frame)
             carried.append(self.dog)
+        elif self.layout == "headprox":  # an inductive sensor facing the carriage's +x face
+            self.sw_frame = Datum.frame(at=((40 + S_END + self.gap.value) * mm, 0 * mm, TIP_Z * mm), normal="-x")
+            self.sw = LimitSwitch(spec.name, wiring="no", adjusted=self.adjusted).on(self.sw_frame)
+        elif self.layout == "slot":  # a slot sensor on the base, its slot along x; a fin through it on an arm
+            from aicad import deg
+
+            g = switch_geometry(spec)
+            self.sw_frame = Datum.frame(at=(SLOT_X * mm, SLOT_Y * mm, 0 * mm), normal="+z", turn=90 * deg)
+            self.sw = LimitSwitch(spec.name, wiring="no", adjusted=self.adjusted).on(self.sw_frame)
+            height = g.case[5]
+            fin_lo = height / 2 + 0.6  # 0.6 over the slot's floor, past the beam (3/4 of the height)
+            self.arm = Block(dx=10 * mm, dy=(-SLOT_Y - 15 + 2) * mm, dz=4 * mm).at(
+                (SLOT_X - 102 - 25) * mm, (SLOT_Y - 2 - 15) / 2 * mm, (height + 1.2) * mm)
+            self.flag = Flag(dx=30 * mm, dy=self.fin, dz=(height + 1.2 - fin_lo) * mm).at(
+                (SLOT_X - 102 - 15) * mm, SLOT_Y * mm, fin_lo * mm)
+            carried += [self.arm, self.flag]
         else:  # prox: an inductive sensor beside the carriage, its face toward +y
             y_face = -19 - self.gap.value
             self.sw_frame = Datum.frame(at=(PROX_X * mm, y_face * mm, TIP_Z * mm), normal="+y")
             self.sw = LimitSwitch(spec.name, wiring="no", adjusted=self.adjusted).on(self.sw_frame)
             self.flag = Flag(dx=30 * mm, dy=4 * mm, dz=12 * mm).at(25 * mm, -17 * mm, 6 * mm)
             carried.append(self.flag)
-        self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, S_END * mm), carried=carried)
+        if self.bolt:
+            self.bolt_head = Block(dx=3 * mm, dy=2 * mm, dz=2 * mm).at(41.5 * mm, self.bolt_y, self.bolt_z - 1 * mm)
+            carried.append(self.bolt_head)
+        if self.mirror:
+            self.slide = mech.Slide(self.carriage, along="-x", range=(-self.end_at, 0 * mm), at=0 * mm,
+                                    carried=carried)
+        else:
+            self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, self.end_at), carried=carried)
 
 
 class Checked(Bed):
-    """A `Bed` whose checks() yield `trips(sw, slide, "high", **trips_kw)` (unless `with_trips` is False) and `turns`
-    over the slide when `turns` is True."""
+    """A `Bed` whose checks() yield `trips(sw, slide, "high", **trips_kw)` ("low" when `mirror`; none when
+    `with_trips` is False) and `turns` over the slide when `turns` is True."""
 
     def __init__(self, trips_kw=None, turns=False, with_trips=True, **params):
         super().__init__(**params)
@@ -183,16 +226,18 @@ class Checked(Bed):
 
     def checks(self):
         if self.with_trips:
-            yield mech.trips(self.sw, self.slide, "high", **self.trips_kw)
+            yield mech.trips(self.sw, self.slide, "low" if self.mirror else "high", **self.trips_kw)
         if self.with_turns:
             yield mech.turns(self, self.slide)
 
 
 def bed(**kw):
     """A `Checked` Bed: the layout's arguments (`layout`, `switch_name`, `adjusted`, `host`, `toward`, `side`,
-    `stop`, `flat`, `gap`), `turns=True` for a turns of the slide, `trips=False` for none; the rest trips'."""
+    `stop`, `flat`, `gap`, `fin`, `end_at`, `bolt`, `bolt_y`, `bolt_z`, `mirror`), `turns=True` for a turns of the
+    slide, `trips=False` for none; the rest trips'."""
     turns = kw.pop("turns", False)
     with_trips = kw.pop("trips", True)
     layout = {k: kw.pop(k) for k in ("layout", "switch_name", "adjusted", "host", "toward", "side", "stop", "flat",
-                                     "gap") if k in kw}
+                                     "gap", "fin", "end_at", "bolt", "bolt_y", "bolt_z", "mirror")
+              if k in kw}
     return Checked(trips_kw=kw, turns=turns, with_trips=with_trips, **layout)

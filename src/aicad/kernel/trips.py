@@ -2,24 +2,36 @@
 
 The actuator's contact line is its `actuator` port's frame, placed: through the contact point at its free position,
 along its stroke, out of the switch. At each pose of the slide, from the range's far side of the end to 30mm past
-it, every 0.25mm, the line is moved by the inverse of the striker's motion (no shape copied: Measured 2) and cut with
-each striker's placed solids (`BRepIntCurveSurface_Inter`): a lever's depression is how far behind the tip the
-striker's nearest face lies, a sensor's gap how far in front of its face the target lies. Each threshold crossing is
-bisected to 0.001mm. The hard stop is the first contact of the slide's moving parts with any still part but the
-actuator (the case counts), found by the stroke sweep (`kernel.measure.sweep_samples`) from the end to the latest
-trip + d + 10mm. The trip tolerance `t` is the row's op_tol plus the mount's: none when `adjusted`, ISO 2768-m when
+it, every `STEP` (0.25mm, the plan's: W3 fix batch 9 measured it on a 300mm slide with a 40-hole plate striker at
+under 0.8s for the whole check, against the plan's 2s), the line is moved by the inverse of the striker's motion (no
+shape copied: Measured 2) and cut with each striker's placed solids (`BRepIntCurveSurface_Inter`): a lever's
+depression is how far behind the tip the striker's nearest face lies, a sensor's gap how far in front of its face the
+target lies. Each threshold crossing is bisected to 0.001mm. The hard stop is the first contact of the slide's moving
+parts with any still part but the actuator (the case counts), found by the stroke sweep
+(`kernel.measure.sweep_samples`) from the end to the latest trip + d + `ROOM` (3mm; rules 2 and 3 read only up to the
+latest trip + d). The trip tolerance `t` is the row's op_tol plus the mount's: none when `adjusted`, ISO 2768-m when
 the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's +/-0.4.
 
-The four rules, as depressions (Decision 26; `dep` the depression, `t_m` the mount's tolerance, `op_lo` and `op_hi`
-the depressions the switch may operate at, `limit` = fp - (op + op_tol) + 0.9 ot):
+The mount's tolerance `t_m` is taken both ways (fix batch 9, the Task 8 review's I2): along the line (the depression
+or the gap, +/-t_m) and across it, along the travel: a lever's hole error along its holes' line (its mounting face's
+x), a sensor's across its axis, each measured by moving the line +/-t_m that way (a dog's trip moves along the
+travel; head-on, nothing does).
+
+The four rules, as depressions (Decision 26; `dep` the depression, `op_lo` and `op_hi` the depressions the switch
+may operate at, `limit` = fp - (op + op_tol) + 0.9 ot), each over the line as built and moved by the mount's error:
 1. no false trip: `dep + t_m < op_lo` everywhere up to the travel's end;
 2. in time: the latest trip (`dep - t_m >= op_hi`) plus `d` is at or before the hard stop;
 3. not crushed: `dep + t_m <= limit` up to where the axis stops (min(hard stop, latest trip + d)), and held: past
-   its release point (`dep - t_m >= op_hi - md`) from the latest trip to there (a dog's flat long enough);
+   its release point (`dep - t_m >= op_hi - md`) from each latest trip to where the axis stops after it (a dog's
+   flat long enough);
 4. pull-off: `pull_off > md`.
-A sensor (Decision 27) operates where the target's gap first falls within `sa x factor(material)`, its `t` 0.1 sn
-plus the mount's, its target never touching its face; a slot sensor where its beam (across the slot) first meets
-the flag."""
+And struck on its line (fix batch 9, I1): each striker swept against the actuator's envelope (`_envelope`), no
+deeper anywhere in it than its line accounts for. `turns` leaves a striker's pairs with the actuator to the `trips`
+that so measures them, on a sweep along its slide alone (`sweep_pressed`).
+A sensor (Decision 27) operates between where the target's gap falls within `sa x factor(material)` (assured, with
+`+ t_m` on the gap: the latest trip) and `1.21 x sn x factor` (the farthest a unit may operate, IEC 60947-5-2's Sr
+within 10% of Sn and Su within 10% of Sr; with `- t_m`: the earliest), its target never touching its face (`gap -
+t_m > 0`); a slot sensor where its beam (across the slot) first meets the flag."""
 import importlib
 import math
 
@@ -28,7 +40,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.checks import FAIL, PASS, Input, RigidSweep, Swept, short_name
 from aicad.core.graph import ModelError
@@ -36,7 +48,7 @@ from aicad.core.units import Quantity
 
 tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the function names it)
 
-STEP = 0.5  # mm of slide: the depression's samples (Decision 26)
+STEP = 0.25  # mm of slide: the depression's samples (Decision 26; fix batch 9 measured the cost: the module)
 PAST = 30.0  # mm: how far past the travel's end the depression is read
 FINE = 0.001  # mm: each threshold crossing bisected to this
 TOUCH = 1e-6  # mm: a gap this small touches
@@ -168,8 +180,6 @@ def _short(line, shapes, trsfs) -> float | None:
 
 
 def _vec(n, k: float):
-    from OCP.gp import gp_Vec
-
     return gp_Vec(n.X() * k, n.Y() * k, n.Z() * k)
 
 
@@ -240,7 +250,9 @@ def _host(node, decl, profile) -> tuple:
         origin = built.to_world((0.0, 0.0, 0.0))
         dist = math.dist(point, origin)
         tol = tr.iso_2768_m(dist)
-        return tol, (f"+/-{tol:g}: ISO 2768-m for its hole {dist:.1f}mm from {name}'s datum ({name} is {process}: "
+        return tol, (f"+/-{tol:g}: ISO 2768-m for its hole {dist:.1f}mm from {name}'s datum (assumed: the hole "
+                     f"dimensioned from {name}'s origin; a drawing that dimensions it from a nearer edge reads less) "
+                     f"({name} is {process}: "
                      f"{tr.ISO_2768_M.title}, {tr.ISO_2768_M.url}, {tr.ISO_2768_M.note})")
     return 0.4, (f"+/-0.4: Omron's general tolerance for holes on a printed host ({name} is {process}; "
                  f"{tr.OMRON_GENERAL.title}, {tr.OMRON_GENERAL.where}; {tr.OMRON_GENERAL.note})")
@@ -432,16 +444,53 @@ def measure_trips(node, decl, declared, profile=None):
 
     us = _grid(-(slide.hi - slide.lo))
     family = spec.family
+    motion = _motion_dir(poses)
+    note = tr.ROLLER_NOTE if family in ("lever", "plunger") else tr.SENSOR_NOTE
     inputs = [Input("line", f"{_pt(line[0])} along {_pt(line[1], 3)}", "measured",
-                    f"{short_name(sw)}'s actuator port; {tr.ROLLER_NOTE}"),
+                    f"{short_name(sw)}'s actuator port; {note}"),
               Input("speed", _q(speed, "speed"), "declared" if "trips" in said else "typical", said),
               Input("accel", _q(accel, "acceleration"), "declared" if "trips" in told else "typical", told),
               Input("d", _q(d), "derived", "v²/2a at that speed and accel")]
     if family in ("lever", "plunger"):
-        return _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs,
-                      _result)
+        unit = _unit_of(node, actuator, decl)
+        holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
+        return _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator,
+                      inputs, _result, holes, motion, unit)
     return _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile,
-                   _result)
+                   _result, _across(line, motion))
+
+
+def _motion_dir(poses):
+    """The strikers' motion relative to the switch per mm of the slide toward its end (world, unit), from the line's
+    transforms (a slide's are translations: a striker moves by the opposite of the line's move); None if none moves."""
+    for a, b in zip(poses(0.0), poses(1.0)):
+        if a is None or b is None:
+            continue
+        v = gp_Vec(gp_Pnt(0, 0, 0).Transformed(b), gp_Pnt(0, 0, 0).Transformed(a))
+        if v.Magnitude() > 1e-9:
+            return v.Normalized()
+    return None
+
+
+def _across(line, motion):
+    """The travel's direction across the line (unit, world), None when the travel runs within `HEAD_ON` of the
+    line (head-on: a mount error across the line moves no trip)."""
+    if motion is None:
+        return None
+    n = gp_Vec(*line[1])
+    v = motion.Subtracted(n.Multiplied(motion.Dot(n)))
+    return v.Normalized() if v.Magnitude() > HEAD_ON else None
+
+
+def _shifted(line, along, t_m: float) -> list:
+    """The line as built, then (when `along` is a direction and `t_m` over 0) moved `t_m` each way along it: the
+    switch's mount error that moves its trip along the travel (I2 of the Task 8 review)."""
+    if along is None or t_m <= 0:
+        return [line]
+    out = [line]
+    for k in (t_m, -t_m):
+        out.append((tuple(c + k * a for c, a in zip(line[0], (along.X(), along.Y(), along.Z()))), line[1]))
+    return out
 
 
 def _pt(v, digits: int = 2) -> str:
@@ -459,22 +508,36 @@ def _seek(decl) -> str:
             "rapids off the switch)" if decl.seek_only else "")
 
 
-def _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs, result):
+def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs, result,
+           holes, motion, unit):
     spec = decl.switch.spec
     deepest = spec.fp
+    # the mount's error along its holes' line in its mounting face (the actuator's x) moves the trip along the
+    # travel wherever the travel has a part along it (a dog's); along its stroke it moves the depression (Decision
+    # 26's +/-t_m). Head-on, its holes' line runs across the travel and moves nothing but the line across the face.
+    lines = _shifted(line, holes if motion is not None and abs(holes.Dot(motion)) > 1e-6 else None, t_m)
+    memo: dict = {}
 
-    def dep_of(u: float) -> float:
-        return _dep_all(line, shapes, poses(u), deepest) or 0.0
+    def dep_of(u: float, k: int = 0) -> float:
+        key = (k, round(u, 9))
+        if key not in memo:
+            memo[key] = _dep_all(lines[k], shapes, poses(u), deepest) or 0.0
+        return memo[key]
 
-    deps = [dep_of(u) for u in us]
+    grids = [[dep_of(u, k) for u in us] for k in range(len(lines))]
+    deps = grids[0]
     pt = spec.fp - spec.op
     op_lo, op_hi = spec.op_window()
     limit = spec.fp - (spec.op + spec.op_tol) + 0.9 * spec.ot
     release = op_hi - spec.md
     t = spec.op_tol + t_m
+    along = len(lines) > 1
     inputs += [Input("t", _q(t), "derived", "op tolerance + mount tolerance"),
                Input("op tolerance", _q(spec.op_tol), "datasheet", _src(spec)),
-               Input("mount tolerance", _q(t_m), "declared" if decl.switch.adjusted else "typical", mount_why),
+               Input("mount tolerance", _q(t_m), "declared" if decl.switch.adjusted else "typical",
+                     mount_why + (f"; taken along its stroke (the depression) and along its holes' line, which "
+                                  f"moves its trip along the travel (the line moved +/-{_mm(t_m)} and measured)"
+                                  if along else "; taken along its stroke (the depression)" if t_m > 0 else "")),
                Input("release band", _q(spec.md), "datasheet", f"md, {_src(spec)}"),
                Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
                                                                  f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
@@ -499,11 +562,15 @@ def _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why,
         status, message = _rules_text(decl, fails, "", "")
         return result(node, decl, status, message, inputs=inputs)
     u_nom = _first(us, deps, lambda v: v >= pt, dep_of)
-    u_early = _first(us, deps, lambda v: v + t_m >= op_lo, dep_of)
-    u_late = _first(us, deps, lambda v: v - t_m >= op_hi, dep_of)
+    earlies = [_first(us, g, lambda v: v + t_m >= op_lo, lambda u, k=k: dep_of(u, k)) for k, g in enumerate(grids)]
+    lates = [_first(us, g, lambda v: v - t_m >= op_hi, lambda u, k=k: dep_of(u, k)) for k, g in enumerate(grids)]
+    u_early = min((u for u in earlies if u is not None), default=None)
+    u_late = None if any(u is None for u in lates) else max(lates)
     inputs.insert(0, Input("trip", _q(place(u_nom) if u_nom is not None else math.nan), "measured",
                            f"where its depression reaches fp - op = {_mm(pt)} (its nominal operating point; "
-                           f"may operate between {_mm(op_lo)} and {_mm(op_hi)} of depression, +/-{_mm(t_m)} mount)"))
+                           f"may operate between {_mm(op_lo)} and {_mm(op_hi)} of depression, +/-{_mm(t_m)} mount"
+                           + (f", and +/-{_mm(t_m)} along the travel: the latest at "
+                              f"{_mm(place(u_late))}" if along and u_late is not None else "") + ")"))
     reach = (u_late if u_late is not None else PAST) + d + ROOM
     u_hs, a, b = _hard_stop(node, decl, actuator, place, reach)
     hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if u_hs is not None else ""
@@ -513,7 +580,7 @@ def _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why,
                         f"room past the trip: no contact up to {_mm(place(reach))} (the latest trip + d + "
                         f"{_mm(ROOM)})" if room else f"the first contact past the end: {hit} (the stroke sweep)"))
     if u_early is not None and u_early <= 0:
-        worst = max(v for u, v in zip(us, deps) if u <= 1e-9)
+        worst = max(v for g in grids for u, v in zip(us, g) if u <= 1e-9)
         need = worst + t_m - op_lo
         fails.append(("no false trip", f"it may operate inside the travel, at {_mm(place(u_early))} "
                                         f"({_mm(-u_early)} before the end at {_mm(s_end)}): pressed {_mm(worst)} there "
@@ -524,39 +591,58 @@ def _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why,
                                  f"{_mm(max(deps))}, op's high end {_mm(op_hi)} + {_mm(t_m)} mount): move it toward "
                                  f"the striker"))
     elif u_late + d > u_stop + 1e-9:
-        fails.append(("in time", f"its latest trip at {_mm(place(u_late))} plus the stopping distance d "
-                                 f"{_mm(d)} ({_mm(place(u_late + d))}) runs past the hard stop at "
-                                 f"{_mm(place(u_stop))} ({hit}): move the stop {_mm(u_late + d - u_stop)} farther, "
-                                 f"the switch toward the striker, or slow the axis"))
+        fails.append(("in time", f"its latest trip at {_mm(place(u_late))}"
+                                 + (f" (with its mount {_mm(t_m)} off along the travel)" if along else "")
+                                 + f" plus the stopping distance d {_mm(d)} ({_mm(place(u_late + d))}) runs past the "
+                                   f"hard stop at {_mm(place(u_stop))} ({hit}): move the stop "
+                                   f"{_mm(u_late + d - u_stop)} farther, the switch toward the striker, or slow the "
+                                   f"axis"))
     bound = min(u_stop, (u_late if u_late is not None else PAST) + d)
-    upto = [v for u, v in zip(us, deps) if u <= bound + 1e-9] + [dep_of(bound)]
-    pressed = max(upto)
+    pressed = max(max([v for u, v in zip(us, g) if u <= bound + 1e-9] + [dep_of(bound, k)])
+                  for k, g in enumerate(grids))
     inputs.append(Input("depression at the stop", _q(pressed + t_m), "measured",
                         f"the most it is pressed up to {_mm(place(bound))} (where the axis stops), with the mount's "
                         f"{_mm(t_m)}"))
-    crush = []
+    crush, releases = [], False
     if pressed + t_m > limit + 1e-9:
         crush.append(f"pressed {_mm(pressed + t_m)} by {_mm(place(bound))} (with the mount's {_mm(t_m)}), past "
                      f"{_mm(limit)} (90% of its least overtravel {_mm(spec.ot)} past its latest operating point)")
-    if u_late is not None and u_late <= bound:
-        span = [u for u in us if u_late - 1e-9 <= u <= bound + 1e-9] + [u_late, bound]
-        low = min(span, key=dep_of)
-        if dep_of(low) - t_m < release - 1e-9:
-            crush.append(f"its depression falls to {_mm(dep_of(low))} at {_mm(place(low))}, under its release point "
-                         f"({_mm(release)}, op's high end less md, with the mount's {_mm(t_m)}): it releases before "
-                         f"the axis stops at {_mm(place(bound))}; a dog's flat must hold it at least t + d = "
+    for k, late in enumerate(lates):  # each mount error's own trip and stop: a dog's flat held from one to the other
+        upto = None if late is None else min(u_stop, late + d)
+        if upto is None or late > upto:
+            continue
+        span = [u for u in us if late - 1e-9 <= u <= upto + 1e-9] + [late, upto]
+        low = min(span, key=lambda u, k=k: dep_of(u, k))
+        if dep_of(low, k) - t_m < release - 1e-9:
+            releases = True
+            crush.append(f"its depression falls to {_mm(dep_of(low, k))} at {_mm(place(low))}, under its release "
+                         f"point ({_mm(release)}, op's high end less md, with the mount's {_mm(t_m)}): it releases "
+                         f"before the axis stops at {_mm(place(upto))}; a dog's flat must hold it at least t + d = "
                          f"{_mm(spec.op_tol + t_m + d)} past the trip: lengthen the flat")
+            break
     if crush:
         fix = (f"; head-on, it leaves 0.9 ot - 2t = {_mm(0.9 * spec.ot - 2 * (spec.op_tol + t_m))} of overtravel "
                f"to stop in, against d {_mm(d)}: strike a roller lever with a dog with a flat (at least t + d = "
                f"{_mm(spec.op_tol + t_m + d)} past the trip) or use a proximity sensor"
                + ("" if decl.seek_only else ", or trip it at the homing seek only (seek_only=True, soft limits on)")
-               if not any("releases" in c for c in crush) else "")
+               if not releases else "")
         fails.append(("not crushed", "; ".join(crush) + fix))
     if not decl.pull_off > spec.md + 1e-9:
         fails.append(("pull-off", f"pull_off {_mm(decl.pull_off)} does not clear its release band (md "
                                   f"{_mm(spec.md)}): set $27 to {spec.md + 0.1:.1f} or more (grbl) or pulloff_mm "
                                   f"(FluidNC), and trips(..., pull_off={spec.md + 0.1:.1f}*mm)"))
+    off = _envelope(node, decl, unit, strikers, shapes, poses, us, bound, dep_of, motion)
+    if off is not None:
+        u, part, allowed, lateral = off
+        fails.append(("struck off its line", f"{short_name(part)} strikes its actuator ({short_name(actuator)}, its "
+                                             f"envelope) at {_mm(place(u))}"
+                                             + (f" ({_mm(-u)} before the travel's end, inside the travel)"
+                                                if u <= 1e-9 else "")
+                                             + f", {_mm(lateral)} off its contact line, deeper than the "
+                                               f"{_mm(allowed)} the line is pressed there: a strike the line does "
+                                               f"not see (a false trip, or the lever struck from the side): clear "
+                                               f"{short_name(part)} of the actuator, or strike the actuator on its "
+                                               f"line"))
     ok = (f"trips at {_mm(place(u_nom))} ({_mm(u_nom)} past the travel's end at {_mm(s_end)}; t +/-{_mm(t)}), "
           f"stops within d {_mm(d)} by {_mm(place(u_late + d))}, "
           + (f"room past it to {_mm(place(u_stop))}" if room else
@@ -565,6 +651,147 @@ def _lever(node, decl, line, shapes, poses, us, place, s_end, d, t_m, mount_why,
             f"{_mm(spec.md)}") if not fails else ""
     status, message = _rules_text(decl, fails, ok, _seek(decl))
     return result(node, decl, status, message, _q(place(u_nom)) if u_nom is not None else None, inputs=inputs)
+
+
+ACCOUNT = 0.05  # mm: a striker this much deeper in the actuator's envelope than its line reads is still the line's
+PROFILE = 1.0  # mm: a travel across the stroke: the depth the line accounts for, sampled this far apart along it
+SWEEP = 1.0  # mm of slide between the envelope's poses (bisected at a contact): its unaccounted region spans at
+# least the actuator's stroke (head-on) or its length (across) along the travel, several of these
+HEAD_ON = 0.1  # the travel's part across the stroke under which a strike is head-on (no profile, no mount shift)
+AXIS = 0.995  # a travel across the stroke within about 6deg of the envelope's length or width is profiled along it
+
+
+def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_of, motion):
+    """The first contact of a striker with the actuator's envelope (`SwitchActuator`) that its contact line does not
+    account for (the Task 8 review's I1), at the line's poses from the range's far end to `bound` (where the axis
+    stops), bisected to 0.01mm: `(u, striker, the depth the line accounts for there, its distance off the line)`, or
+    None. The line accounts for a striker's depth in the envelope (along the stroke, from the free position) up to
+    its own depression at that pose (+ `ACCOUNT`): a striker deeper there than the line reads (a bolt head beside the
+    contact line, proud of the carriage's face) presses the lever where the line never looks.
+
+    Head-on, that depth is one figure across the envelope. A travel across the stroke (a dog's) moves material along
+    the envelope onto the line sooner or later: the depth accounted for at a distance `a` along the travel from the
+    line is the line's depression at the pose where that material crosses it, `dep(u - a/p) - r·a/p` (`p` and `r` the
+    travel's parts across and along the stroke), sampled every `PROFILE` along the envelope, each interval held to the
+    more of its two ends (so an in-line feature thinner than that, which the line sees between two samples, may fail):
+    assumed, the envelope's length along the travel is the lever the striker meets at its tip, on the line (Decision
+    19's box), so only material off the line across the travel is unaccounted. A travel more than about 6deg off the
+    envelope's length and width is held head-on (assumed: stricter). The region deeper than accounted for is one
+    solid (a box, or the profile extruded across the envelope), cut with each striker by `BRepExtrema_DistShapeShape`
+    after a box cull, every `SWEEP` of slide: a striker feature passes through the region over at least the
+    actuator's stroke (head-on) or its length (across the travel), several samples."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS_Compound
+
+    from aicad.parts.elec import switch_geometry
+
+    if motion is None:
+        return None
+    g = switch_geometry(decl.switch.spec)
+    x0, x1, y0, y1, z0, z1 = g.travel
+    tx, ty, _ = g.tip
+    placed = unit.placement if unit.placement is not None else gp_Trsf()
+    m = motion.Transformed(placed.Inverted())
+    p, r = math.hypot(m.X(), m.Y()), m.Z()
+    cut = None  # (along x?, its sign along the travel, the samples along it)
+    if p >= HEAD_ON and max(abs(m.X()), abs(m.Y())) / p >= AXIS:
+        along_x = abs(m.X()) / p >= AXIS
+        lo, hi = (x0, x1) if along_x else (y0, y1)
+        n = max(1, math.ceil((hi - lo) / PROFILE))
+        cut = (along_x, math.copysign(1.0, m.X() if along_x else m.Y()), [lo + (hi - lo) * k / n for k in range(n + 1)])
+    whole = Bnd_Box()
+    whole.Update(x0, y0, z0, x1, y1, z1)
+
+    def accounted(u: float, c: float | None) -> float:
+        """The depth the line accounts for at `u`, at `c` along the profiled axis (None: head-on)."""
+        if c is None:
+            return dep_of(u) + ACCOUNT
+        a = (c - (tx if cut[0] else ty)) * cut[1]
+        return dep_of(u - a / p) - r * a / p + ACCOUNT
+
+    def region(u: float):
+        """The envelope deeper than the line accounts for at `u`, in its own axes; None when none is left."""
+        if cut is None:
+            top = z1 - accounted(u, None)
+            return None if top <= z0 + 1e-9 else BRepPrimAPI_MakeBox(gp_Pnt(x0, y0, z0), gp_Pnt(x1, y1, top)).Shape()
+        along_x, _, cs = cut
+        acc = [accounted(u, c) for c in cs]
+        # each interval held to the more its two ends account for (a staircase: a dog's square back, whose depth
+        # drops to 0 between two samples, is never read as deeper than accounted for)
+        tops = [z1 - max(acc[k], acc[k + 1]) for k in range(len(cs) - 1)]
+        runs, run = [], []
+        for k, top in enumerate(tops):
+            if top > z0 + 1e-9:
+                if run and abs(run[-1][1] - top) < 1e-6:  # a flat run is one face
+                    run[-1] = (cs[k + 1], top)
+                else:
+                    run += [(cs[k], top), (cs[k + 1], top)]
+            elif run:
+                runs.append(run)
+                run = []
+        if run:
+            runs.append(run)
+        out = TopoDS_Compound()
+        builder = BRep_Builder()
+        builder.MakeCompound(out)
+        made = 0
+        for run in runs:
+            if run[-1][0] - run[0][0] < 1e-6:
+                continue
+            ring = run + [(run[-1][0], z0), (run[0][0], z0)]
+            ring = [pt for i, pt in enumerate(ring) if math.dist(pt, ring[i - 1]) > 1e-9]
+            if len(ring) < 3:
+                continue
+            poly = BRepBuilderAPI_MakePolygon()
+            for c, z in ring:
+                poly.Add(gp_Pnt(c, y0, z) if along_x else gp_Pnt(x0, c, z))
+            poly.Close()
+            face = BRepBuilderAPI_MakeFace(poly.Wire()).Face()
+            builder.Add(out, BRepPrimAPI_MakePrism(face, gp_Vec(0, y1 - y0, 0) if along_x else
+                                                   gp_Vec(x1 - x0, 0, 0)).Shape())
+            made += 1
+        return out if made else None
+
+    def contact(u: float):
+        """`(striker index, extrema, its transform)` of a contact at `u` deeper than accounted for, else None."""
+        trsfs = poses(u)
+        solid = None
+        for i, trsf in enumerate(trsfs):
+            total = placed if trsf is None else trsf.Multiplied(placed)
+            if whole.Transformed(total).IsOut(shapes[i].box):
+                continue
+            solid = region(u) if solid is None else solid
+            if solid is None:
+                return None
+            dist = BRepExtrema_DistShapeShape(solid.Moved(TopLoc_Location(total)), shapes[i].shape)
+            if dist.IsDone() and dist.Value() <= TOUCH:
+                return i, dist, total
+        return None
+
+    prev = None
+    for u in [u for u in us if u <= bound + 1e-9 and abs(u / SWEEP - round(u / SWEEP)) < 1e-9] + [bound]:
+        got = contact(u)
+        if got is None:
+            prev = u
+            continue
+        if prev is not None and u > prev:
+            lo, hi = prev, u
+            while hi - lo > 10 * FINE:
+                mid = (lo + hi) / 2
+                if contact(mid) is None:
+                    lo = mid
+                else:
+                    hi = mid
+            u = hi
+            got = contact(u) or got
+        i, dist, total = got
+        point = dist.PointOnShape2(1).Transformed(total.Inverted())  # the striker's point, in the envelope's axes
+        c = None if cut is None else (point.X() if cut[0] else point.Y())
+        return u, strikers[i], max(0.0, accounted(u, c) - ACCOUNT), math.hypot(point.X() - tx, point.Y() - ty)
+    return None
 
 
 def _dep_all(line, shapes, trsfs, deepest) -> float | None:
@@ -591,51 +818,71 @@ def _src(spec) -> str:
     return f"{o.title}, {o.where} ({o.url})" if o is not None else (spec.source or "your SwitchSpec")
 
 
-def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile, result):
+FAR = 1.21  # x sn: the farthest an inductive sensor may operate (Su <= 1.1 Sr, Sr <= 1.1 Sn: `tr.IEC_SPREAD`)
+
+
+def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile, result,
+            across):
     spec = decl.switch.spec
     slot = spec.family == "slot"
+    # the mount's error: across the line it moves the trip along the travel (the line moved +/-t_m along the
+    # travel's part across it, and measured: a side-sensed target, a slot's flag); along it, it moves the gap (+/-t_m
+    # on the gap: a head-on target's trip, and every sensor's assured window)
+    lines = _shifted(line, across, t_m)
     if slot:
         half = spec.gap / 2
-        threshold = [None] * len(strikers)
-        t_own, band, band_src = 0.0, spec.differential or 0.0, f"differential, {_src(spec)}"
+        sure = far = [None] * len(strikers)
+        band, band_src = spec.differential or 0.0, f"differential, {_src(spec)}"
+        named = []
     else:
         factors = [_factor(spec, p, profile) for p in strikers]
-        threshold = [None if f is None else spec.sa * f for f, _ in factors]
-        t_own = 0.1 * spec.sn
+        sure = [None if f is None else spec.sa * f for f, _ in factors]
+        far = [None if f is None else FAR * spec.sn * f for f, _ in factors]
         band = spec.hysteresis if spec.hysteresis is not None else 0.2 * spec.sn
         band_src = f"hysteresis, {_src(spec)}"
-    t = t_own + t_m
+        named = [(p, f, m) for p, (f, m) in zip(strikers, factors)]
+    memo: dict = {}
 
-    def gaps(u: float) -> list:
-        out = []
-        for shape, trsf in zip(shapes, poses(u)):
-            origin, n = _moved_line(line, trsf)
-            out.append(_blocked(shape, origin, n, half) if slot else _gap(shape, origin, n))
-        return out
+    def gaps(u: float, k: int = 0) -> list:
+        key = (k, round(u, 9))
+        if key not in memo:
+            out = []
+            for shape, trsf in zip(shapes, poses(u)):
+                origin, n = _moved_line(lines[k], trsf)
+                out.append(_blocked(shape, origin, n, half) if slot else _gap(shape, origin, n))
+            memo[key] = out
+        return memo[key]
 
-    def sensed_of(g) -> bool:
+    def within(g, lims, by: float) -> bool:
         if slot:
             return any(g)
-        return any(x is not None and lim is not None and x <= lim + 1e-9 for x, lim in zip(g, threshold))
+        return any(x is not None and lim is not None and x + by <= lim + 1e-9 for x, lim in zip(g, lims))
 
     readings = [gaps(u) for u in us]
-    sensed = [sensed_of(g) for g in readings]
-    inputs += [Input("t", _q(t), "derived", "the sensor's repeat + mount tolerance"),
-               Input("op tolerance", _q(t_own), "standard" if not slot else "typical",
-                     f"0.1 x sn ({tr.IEC_REPEAT.title}: {tr.IEC_REPEAT.where}, {tr.IEC_REPEAT.url})" if not slot else
-                     "a slot sensor's beam: no repeat figure (its row has none)"),
-               Input("mount tolerance", _q(t_m), "declared" if decl.switch.adjusted else "typical", mount_why),
+    sensed = [within(g, sure, 0.0) for g in readings]
+    inputs += [Input("t", _q(t_m), "derived", "the mount's tolerance, on the gap and along the travel (its spread "
+                                              "between units is the operating window: op tolerance)"),
+               Input("op tolerance", _q(0.0 if slot else (FAR * spec.sn - spec.sa) * max(
+                         (f for f, _ in factors if f is not None), default=1.0)),
+                     "standard" if not slot else "typical",
+                     f"it operates with the target between sa x k (assured: {tr.IEC_REPEAT.title}: "
+                     f"{tr.IEC_REPEAT.where}, {tr.IEC_REPEAT.url}) and {FAR:g} x sn x k from its face (the farthest: "
+                     f"{tr.IEC_SPREAD.where}; {tr.IEC_SPREAD.note})" if not slot else
+                     "a slot sensor's beam: no spread figure (its row has none)"),
+               Input("mount tolerance", _q(t_m), "declared" if decl.switch.adjusted else "typical",
+                     mount_why + ("; taken on the gap (along its axis) and along the travel (the line moved "
+                                  f"+/-{_mm(t_m)} across it and measured)" if across is not None and t_m > 0 else
+                                  "; taken on the gap (along its axis)" if t_m > 0 and not slot else "")),
                Input("release band", _q(band), "datasheet", band_src),
                Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
                                                                  f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
                Input("crush limit", _q(0.0), "derived", "a sensor has no overtravel: its target never touches it")]
     fails = []
+    lims = [lim for lim in sure if lim is not None]
     if not slot:
         nearest = min((x for g in readings for x in g if x is not None), default=None)
-        named = [(p, f, m) for p, (f, m) in zip(strikers, factors)]
         unmapped = [(p, m) for (p, f, m), x in zip(named, zip(*readings)) if f is None
                     and any(v is not None and v <= spec.sa for v in x)]
-        lims = [lim for lim in threshold if lim is not None]
         inputs.append(Input("assured gap", _q(max(lims) if lims else spec.sa), "derived",
                             "; ".join(f"sa {spec.sa:g} x {f:g} for {m} ({short_name(p)})" for p, f, m in named
                                       if f is not None) or f"sa {spec.sa:g}: no target material mapped"))
@@ -647,9 +894,9 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
     if not any(sensed):
         inputs.insert(0, Input("trip", _q(math.nan), "measured", "never sensed"))
         if slot or nearest is None:
-            far = _off_line(line, shapes, poses(PAST))
+            far_off = _off_line(line, shapes, poses(PAST))
             fails.append(("not struck", f"the target never crosses its {'beam' if slot else 'axis'}: it passes "
-                                        f"{_mm(far)} off it at nearest: move the sensor onto the target's path"))
+                                        f"{_mm(far_off)} off it at nearest: move the sensor onto the target's path"))
         elif not fails:
             lim = max(lims) if lims else spec.sa
             fails.append(("not sensed", f"the target passes {_mm(nearest)} from its face at nearest, over its "
@@ -657,11 +904,29 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                                         f"{lim:.3g}mm, or make the target steel"))
         status, message = _rules_text(decl, fails, "", "")
         return result(node, decl, status, message, inputs=inputs)
-    u_op = _first(us, sensed, bool, lambda u: sensed_of(gaps(u)))
-    inputs.insert(0, Input("trip", _q(place(u_op)), "measured", "where the target first comes within its assured "
-                                                                "gap" if not slot else "where the flag first meets "
-                                                                                       "its beam"))
-    reach = u_op + t + d + ROOM
+    u_op = _first(us, sensed, bool, lambda u: within(gaps(u), sure, 0.0))
+    inputs.insert(0, Input("trip", _q(place(u_op)), "measured",
+                           ("where the flag first meets its beam" if slot else "where the target first comes within "
+                            "its assured gap") + "; assumed: where the target's edge crosses its "
+                           + ("beam" if slot else "axis line")))
+    k_all = range(len(lines))
+    lates = [_first(us, [within(gaps(u, k), sure, t_m) for u in us], bool,
+                    lambda u, k=k: within(gaps(u, k), sure, t_m)) for k in k_all]
+    earlies = [_first(us, [within(gaps(u, k), far, -t_m) for u in us], bool,
+                      lambda u, k=k: within(gaps(u, k), far, -t_m)) for k in k_all]
+    u_early = min((u for u in earlies if u is not None), default=u_op)
+    if any(u is None for u in lates) and slot:
+        fails.append(("not sensed", f"its flag misses its beam with the mount's +/-{_mm(t_m)} along the travel: "
+                                    f"widen the flag, or set the sensor at assembly (adjusted=True)"))
+    elif any(u is None for u in lates):
+        lim = max(lims) if lims else spec.sa
+        fails.append(("not sensed", f"the target passes {_mm(nearest)} from its face at nearest: with the mount's "
+                                    f"+/-{_mm(t_m)} on the gap it may pass {_mm(nearest + t_m)} away, over its assured "
+                                    f"gap {lim:.3g}mm (sa x the target's factor): bring it within "
+                                    f"{_mm(lim - t_m)}, set the sensor at assembly (adjusted=True), or make the "
+                                    f"target steel"))
+    u_late = max((u for u in lates if u is not None), default=u_op)
+    reach = u_late + d + ROOM
     u_hs, a, b = _hard_stop(node, decl, None, place, reach)
     room = u_hs is None
     u_stop = reach if room else u_hs
@@ -669,36 +934,45 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
     inputs.append(Input("hard stop", _q(place(u_stop)), "measured",
                         f"room past the trip: no contact up to {_mm(place(reach))}" if room else
                         f"the first contact past the end: {hit} (the stroke sweep)"))
-    if u_op - t <= 0:
-        fails.append(("no false trip", f"it may operate inside the travel: at {_mm(place(u_op))} less t "
-                                        f"{_mm(t)}, at or before the end at {_mm(s_end)}: move it more than "
-                                        f"{_mm(t - u_op)} farther along the travel"))
-    if u_op + t + d > u_stop + 1e-9:
-        fails.append(("in time", f"its latest trip at {_mm(place(u_op + t))} plus the stopping distance d {_mm(d)} "
+    if u_early <= 0:
+        fails.append(("no false trip", f"it may operate inside the travel: at {_mm(place(u_early))}, at or before the "
+                                        f"end at {_mm(s_end)}" + ("" if slot else
+                                                                  f" (where the gap first comes within {FAR:g} x sn x "
+                                                                  f"k, the farthest a unit may operate, less the "
+                                                                  f"mount's {_mm(t_m)})")
+                                        + f": move it more than {_mm(-u_early)} farther along the travel"))
+    if u_late + d > u_stop + 1e-9:
+        fails.append(("in time", f"its latest trip at {_mm(place(u_late))} plus the stopping distance d {_mm(d)} "
                                  f"runs past the hard stop at {_mm(place(u_stop))} ({hit})"))
-    bound = min(u_stop, u_op + t + d)
+    bound = min(u_stop, u_late + d)
     touched = [u for u, g in zip(us, readings) if u <= bound + 1e-9 and not slot
-               and any(x is not None and x <= TOUCH for x in g)]
+               and any(x is not None and x - t_m <= TOUCH for x in g)]
     own = not room and any(p.startswith(decl.switch.path + ".") for p in (a, b))
     inputs.append(Input("depression at the stop", _q(0.0), "measured", "a sensor is never pressed"))
     if touched or own:
         where = place(touched[0]) if touched else place(u_stop)
-        fails.append(("not touched", f"the target touches the sensor at {_mm(where)}: keep a gap over 0 within its "
-                                     f"assured gap"))
-    span = [u for u in us if u_op - 1e-9 <= u <= bound + 1e-9] + [bound]
-    gone = next((u for u in span if not sensed_of(gaps(u))), None)
-    if gone is not None:
-        fails.append(("not crushed", f"the target leaves it at {_mm(place(gone))}, before the axis stops at "
-                                     f"{_mm(place(bound))}: it releases; the target must hold it at least t + d = "
-                                     f"{_mm(t + d)} past the trip: lengthen the target"))
+        fails.append(("not touched", f"the target touches the sensor at {_mm(where)}"
+                                     + (f" (with the mount's {_mm(t_m)} on the gap)" if touched and t_m > 0 else "")
+                                     + ": keep a gap over 0 within its assured gap"))
+    for k, late in enumerate(lates):  # each mount error's own trip and stop: the target held from one to the other
+        if late is None:
+            continue
+        upto = min(u_stop, late + d)
+        span = [u for u in us if late - 1e-9 <= u <= upto + 1e-9] + [upto]
+        gone = next((u for u in span if not within(gaps(u, k), sure, t_m)), None)
+        if gone is not None:
+            fails.append(("not crushed", f"the target leaves it at {_mm(place(gone))}, before the axis stops at "
+                                         f"{_mm(place(upto))}: it releases; the target must hold it at least t + d = "
+                                         f"{_mm(t_m + d)} past the trip: lengthen the target"))
+            break
     if not decl.pull_off > band + 1e-9:
         fails.append(("pull-off", f"pull_off {_mm(decl.pull_off)} does not clear its release band ({_mm(band)}): "
                                   f"set $27 to {band + 0.1:.1f} or more (grbl) or pulloff_mm (FluidNC)"))
-    ok = (f"trips at {_mm(place(u_op))} ({_mm(u_op)} past the travel's end at {_mm(s_end)}; t +/-{_mm(t)}), stops "
-          f"within d {_mm(d)}, " + (f"room past it to {_mm(place(u_stop))}" if room else
-                                    f"{_mm(u_stop - u_op - t - d)} before the hard stop at {_mm(place(u_stop))} "
-                                    f"({hit})") + f"; pull-off {_mm(decl.pull_off)} over its release band "
-                                                  f"{_mm(band)}") if not fails else ""
+    ok = (f"trips at {_mm(place(u_op))} ({_mm(u_op)} past the travel's end at {_mm(s_end)}; from "
+          f"{_mm(place(u_early))} to {_mm(place(u_late))}), stops within d {_mm(d)}, "
+          + (f"room past it to {_mm(place(u_stop))}" if room else
+             f"{_mm(u_stop - u_late - d)} before the hard stop at {_mm(place(u_stop))} ({hit})")
+          + f"; pull-off {_mm(decl.pull_off)} over its release band {_mm(band)}") if not fails else ""
     status, message = _rules_text(decl, fails, ok, _seek(decl))
     return result(node, decl, status, message, _q(place(u_op)), inputs=inputs)
 
@@ -713,14 +987,39 @@ def _switch_of(pair):
     return actuator.__dict__.get("_owner")
 
 
+def _striker_ids(decl) -> set:
+    """The ids of a `Trips`' strikers: `striker=`'s leaves, else its slide's moving parts'."""
+    from aicad.kits.mech.checks import _leaves
+
+    return {id(p) for p in _leaves(decl.striker if decl.striker is not None else decl.slide.moving)}
+
+
+def _owner(sweep, pair, owned: dict):
+    """The `Trips` that owns a pressed pair on `sweep` (W3 fix batch 9, the Task 8 review's I1), else None: one that
+    names the pair's switch, on a sweep along its own slide alone (`RigidSweep.slide`: a grid of several slides, or a
+    motion that is no slide's, is swept), whose other unit is one of its strikers. `trips` sweeps each striker against
+    the actuator's envelope (`_envelope`), so a pair it owns is one it measures; any other (a carriage when
+    striker=self.dog, a drag chain, the Y and Z motions against the X switch) is swept as any pair."""
+    from aicad.kits.mech.checks import _is_actuator
+
+    slide = getattr(sweep, "slide", None)
+    if slide is None:
+        return None
+    other = next((x for x in pair if not _is_actuator(x)), None)
+    for decl in owned.get(id(_switch_of(pair)), ()):
+        if (decl.slide is slide or decl.slide in getattr(slide, "members", ())) and id(other) in _striker_ids(decl):
+            return decl
+    return None
+
+
 def _resolved(sweep, owned: dict) -> tuple:
-    """`(sweep with its pressed pairs resolved or None when nothing is left, the trips that own some)`: a pair whose
-    switch a `Trips` names is left out (pressed by design), any other swept as a pair."""
+    """`(sweep with its pressed pairs resolved or None when nothing is left, the trips that own some)`: a pair a
+    `Trips` owns (`_owner`) is left out (pressed by design, measured by that trips), any other swept as a pair."""
     import dataclasses
 
-    mine = [p for p in sweep.pressed if id(_switch_of(p)) in owned]
-    rest = tuple(p for p in sweep.pressed if id(_switch_of(p)) not in owned)
-    names = list(dict.fromkeys(owned[id(_switch_of(p))].label for p in mine))
+    owners = [_owner(sweep, p, owned) for p in sweep.pressed]
+    rest = tuple(p for p, o in zip(sweep.pressed, owners) if o is None)
+    names = list(dict.fromkeys(o.label for o in owners if o is not None))
     pairs = tuple(sweep.pairs) + rest
     if not pairs and not sweep.belts:
         return None, names
@@ -729,13 +1028,17 @@ def _resolved(sweep, owned: dict) -> tuple:
 
 def sweep_pressed(node, decl, declared, measure):
     """`turns` with its pressed pairs (Decision 24): each pair of a switch's actuator and a unit moving relative to it
-    is pressed by design when a `mech.trips` in the same checks() names that switch, and left to it; else it is swept
-    as any pair. `measure(sweep)` measures what is left; a pass names the pressed switches."""
+    is pressed by design when a `mech.trips` in the same checks() owns it (`_owner`: that switch, its slide alone, one
+    of its strikers), and left to it; else it is swept as any pair. `measure(sweep)` measures what is left; a pass
+    names the pressed switches."""
     import dataclasses
 
     from aicad.kernel.measure import _result
 
-    owned = {id(d.switch): d for d in declared if type(d).__name__ == "Trips"}
+    owned: dict = {}
+    for d in declared:
+        if type(d).__name__ == "Trips":
+            owned.setdefault(id(d.switch), []).append(d)
     if isinstance(decl, Swept):
         kept, what, names = [], [], []
         for sweep, words in zip(decl.sweeps, decl.what):

@@ -683,6 +683,9 @@ class RigidSweep(Declaration):
     # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips` in the
     # same checks() names the switch, else sweeps them as any pair (its case is never set apart)
     pressed: tuple = ()
+    # W3 fix batch 9: the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
+    # several or a motion that is no slide's: a `trips` owns a pressed pair only on a sweep along its own slide
+    slide: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
         return "sweep"

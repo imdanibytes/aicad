@@ -11,15 +11,16 @@ moved by their world offsets, for an exploded render.
   which cut how far it is shown moved); one whose `build_order` check failed is `passed=False`; any other is
   `has_plan=False`.
 - **The bodies** (`exploded_bodies`): `Built.bodies()`'s list, each moved (`ops.moved`) by its node's world offset;
-  the bodies of a flexible child's subtree are left out (`hidden`) or kept in place. A zero offset leaves the body
-  as it is (the same object: `explode=0` draws the plain picture)."""
+  the bodies of a flexible child's subtree are left out where its assembly is exploded, or (`show_flexible`, or
+  below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object:
+  `explode=0` draws the plain picture, cables and belts too)."""
 from __future__ import annotations
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
 
-from aicad.explode import IDENTITY, ExplodeNode, ExplodeStep, offsets
+from aicad.explode import FLEXIBLE, IDENTITY, ExplodeNode, ExplodeStep, offsets
 from aicad.kernel.build_order import TAG, _is_last, orders_of
 from aicad.kernel.ops import moved
 
@@ -94,30 +95,40 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
 
 def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False):
     """`(bodies, not_exploded)`: `bodies` (`(node, TaggedShape)`, of `built`'s subtree) each moved by its world
-    offset, a flexible child's left out unless `show_flexible` (then drawn in place), and the `(path, why)` of the
-    children left in place (`explode.offsets`)."""
+    offset, and the `(path, why)` of the children left in place (`explode.offsets`). A flexible child of an assembly
+    that is exploded (at `depth` or above) is left out with its subtree, unless `show_flexible`: then it is drawn
+    with its assembly's offset (`offsets` gives a flexible child its parent's), riding with it but not pulled off
+    itself. Below `depth` a flexible child rides with its sub-assembly and is drawn. At factor 0 nothing moves and
+    nothing is hidden, and no cable or belt is listed (it is drawn where it is)."""
     nodes, paths, flexible = explode_nodes(built, plans, result)
     world, skipped = offsets(nodes, factor, depth)
-    soft = set()  # ids of the Builts in a flexible child's subtree
+    if factor == 0:
+        skipped = [(p, why) for p, why in skipped if why != FLEXIBLE]
+    top = built.part.path.count(".")
+
+    def exploded(path: str) -> bool:  # the assembly at `path` is pulled apart at its own level
+        return depth is None or path.count(".") - top + 1 <= depth
+
+    hidden = set()  # ids of the Builts in a hidden flexible child's subtree
 
     def mark(b):
-        soft.add(id(b))
+        hidden.add(id(b))
         for c in b.children.values():
             mark(c)
 
     def find(b):
-        if paths[id(b)] in flexible:
+        path = paths[id(b)]
+        if path in flexible and exploded(path.rsplit(".", 1)[0]):
             mark(b)
             return
         for c in b.children.values():
             find(c)
 
-    find(built)
+    if factor != 0 and not show_flexible:
+        find(built)
     out = []
     for node, body in bodies:
-        if id(node) in soft:
-            if show_flexible:
-                out.append((node, body))
+        if id(node) in hidden:
             continue
         v = world.get(paths[id(node)], (0.0, 0.0, 0.0))
         if any(v):

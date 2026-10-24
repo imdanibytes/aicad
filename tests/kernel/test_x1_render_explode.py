@@ -1,11 +1,12 @@
 """X1 Task 3 (spec §2, §3): an exploded render moves each body by its world offset from the build orders, hides the
 cables and belts unless asked, lists what it left in place, draws the plain picture at 0, and refuses section and
-print_pose."""
+print_pose (and highlight, when anything moves). Review fixes: a shown cable rides with its moved sub-assembly, one
+below the depth is drawn riding, at 0 none is listed; a turned sub-assembly's step is turned into the world."""
 from dataclasses import replace
 
 import pytest
 
-from aicad import Assembly, build, build_order
+from aicad import Assembly, build, build_order, deg, mm
 from aicad.errors import AicadError
 from aicad.explode import shown
 from aicad.kernel.build_order import orders_of
@@ -13,6 +14,14 @@ from aicad.kernel.exploded import explode_nodes, exploded_bodies
 from aicad.kernel.faces import bounds
 from aicad.kernel.render import render
 from tests.test_f1_build_order import Bench, _order
+from tests.test_f1_states import Slide
+
+
+class _Slide(Slide):
+    uprights = False
+
+    def checks(self):
+        yield build_order(self)
 
 
 def _near(got: dict, want: dict) -> None:
@@ -128,6 +137,89 @@ def test_a_cable_or_belt_is_hidden_unless_shown_and_never_moved(bench):
     assert _shift(bodies, shown)["bench.lid"] == (0, 0, 0)
     [v] = render(bench, views="iso", size=(120, 90), explode=1.0, plans=[plan])
     assert ("bench.lid", "cable or belt") in v.not_exploded
+
+
+class Rig(Assembly):
+    """Two benches side by side: the right goes on first, the left after it (off along +z), each by its own plan."""
+
+    def build(self):
+        self.left = Bench()
+        self.right = Bench().at(200 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.fixture(scope="module")
+def rig():
+    r = build(Rig(), deferred=True)
+    plans = {p.node: p for p in orders_of(r)}
+    assert [s.part for s in plans["rig"].steps] == ["right", "left"]
+    # the left bench's lid as if it were a belt: fitted last, no step of its own
+    left = plans["rig.left"]
+    plans["rig.left"] = replace(left, steps=left.steps[:2], last=("lid",))
+    return r, list(plans.values())
+
+
+def test_a_shown_cable_rides_with_its_moved_sub_assembly(rig):
+    r, plans = rig
+    bodies = r.built.bodies()
+    hidden, skipped = exploded_bodies(r.built, bodies, 1.0, plans=plans)
+    assert "rig.left.lid" not in [n.part.path for n, _ in hidden]
+    assert ("rig.left.lid", "cable or belt") in skipped
+    shown_, _ = exploded_bodies(r.built, bodies, 1.0, plans=plans, show_flexible=True)
+    d = _shift(bodies, shown_)
+    assert d["rig.left.base"][2] > 1 and d["rig.left.lid"] == pytest.approx(d["rig.left.base"])  # with its bench
+    assert d["rig.left.bracket"][2] > d["rig.left.base"][2]  # the bracket pulled off within it; the lid not
+
+
+def test_below_the_depth_a_cable_rides_with_its_sub_assembly_and_is_drawn(rig):
+    r, plans = rig
+    bodies = r.built.bodies()
+    flat, skipped = exploded_bodies(r.built, bodies, 1.0, depth=1, plans=plans)
+    d = _shift(bodies, flat)
+    assert d["rig.left.lid"] == pytest.approx(d["rig.left.base"]) and d["rig.left.lid"][2] > 1
+    assert d["rig.left.bracket"] == pytest.approx(d["rig.left.base"])  # its own level not pulled apart
+    assert skipped == []
+
+
+def test_at_zero_a_cable_is_drawn_and_not_listed(rig):
+    r, plans = rig
+    [v] = render(r, views="iso", size=(120, 90), explode=0, plans=plans)
+    assert not [p for p, why in v.not_exploded if why == "cable or belt"]
+    assert v.png == render(r, views="iso", size=(120, 90))[0].png
+
+
+class Turned(Assembly):
+    """The Slide turned 90 degrees about z: its carriage leaves along its own x, the world's y."""
+
+    def build(self):
+        self.slide = _Slide().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_turned_sub_assemblys_local_x_step_moves_along_world_y():
+    r = build(Turned(), deferred=True)
+    plans = orders_of(r)
+    car = next(s for p in plans if p.node == "turned.slide" for s in p.steps if s.part == "car")
+    assert abs(car.direction[0]) == pytest.approx(1.0)  # along its own x
+    size = {n.path: n.size for n in explode_nodes(r.built, plans=plans)[0]}["turned.slide"]
+    bodies = r.built.bodies()
+    moved, _ = exploded_bodies(r.built, bodies, 1.0, plans=plans)
+    d = _shift(bodies, moved)["turned.slide.car"]
+    c = shown(car.travel, car.extent, size)
+    assert d == pytest.approx((0.0, car.direction[0] * c, 0.0), abs=1e-5)  # +x turned 90 about z is +y
+
+
+def test_highlight_does_not_combine_with_a_moving_explode(bench):
+    for h in ("bench.lid", "diagnostics"):
+        with pytest.raises(AicadError) as e:
+            render(bench, views="iso", size=(120, 90), explode=1.0, highlight=h)
+        assert e.value.code == "bad-render-args"
+    plain = render(bench, views="iso", size=(120, 90), highlight="bench.lid")
+    assert render(bench, views="iso", size=(120, 90), explode=0, highlight="bench.lid")[0].png == plain[0].png
 
 
 @pytest.mark.parametrize("kw", [

@@ -48,12 +48,14 @@ What a picture shows:
   `plans` or the result's passing `build_order` checks, adapted by
   `kernel.exploded`) before the scene is made, and the views fit what
   they show. `explode_depth` stops the nesting (None: every level).
-  Cables and belts are hidden unless `show_flexible`, which draws them in
-  place, unmoved. Each view's `not_exploded` lists `(path, why)` for the
-  children left in place (an assembly with no passing plan, a step with
-  no way off, a cable or belt). `explode=0` moves and hides nothing: the
-  plain picture, byte for byte. With `section` or `print_pose` it is
-  `bad-render-args`.
+  Cables and belts are hidden unless `show_flexible`, which draws them
+  riding with their assembly, not pulled off themselves (below
+  `explode_depth` they ride with their sub-assembly and are drawn). Each
+  view's `not_exploded` lists `(path, why)` for the children left in
+  place (an assembly with no passing plan, a step with no way off, a
+  cable or belt). `explode=0` moves and hides nothing: the plain picture,
+  byte for byte, its cables unlisted. With `section` or `print_pose`, or
+  `highlight` when it moves anything, it is `bad-render-args`.
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -1082,6 +1084,9 @@ def render(
     if explode is not None and section is not None:
         raise AicadError("explode and section don't combine: render the exploded view or the section",
                          code=BAD_ARGS_CODE)
+    if explode is not None and explode != 0 and highlight is not None:
+        raise AicadError("explode and highlight don't combine: the highlighted faces, markers and triads stay where "
+                         "the parts were; highlight the assembled view instead", code=BAD_ARGS_CODE)
     if explode is not None and print_pose:
         raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
     names = [views] if isinstance(views, str) else list(views)
@@ -1100,10 +1105,8 @@ def render(
     if explode is not None:
         from aicad.kernel.exploded import exploded_bodies
 
-        # a zero factor moves nothing, and hides nothing either: the plain picture
         bodies, skipped = exploded_bodies(built, bodies, explode, explode_depth, plans,
-                                          None if isinstance(result, Built) else result,
-                                          show_flexible or explode == 0)
+                                          None if isinstance(result, Built) else result, show_flexible)
         not_exploded = tuple(skipped)
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")

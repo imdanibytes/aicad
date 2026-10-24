@@ -5,8 +5,10 @@ part's cached body and replayed on a hit.
   every field, its source, and its flags (compared by what each tag names: a fresh build has fresh features);
 - an `allow(code, on=)` covers a replayed finding as it does a cold one; a part cut by its assembly (a cut key) and a
   pattern's instances (one part key, two paths) replay theirs;
-- a change to a profile field the lints read (`[cnc] shop`, `[cnc] cutter`) or to an ancestor's `shop` misses, and
-  the findings made again are the cold ones under it;
+- the entries are on disk: a fresh `BuildCache` on the same directory replays them;
+- a change to a profile field the lints read (`[cnc] shop`, `[cnc] cutter`, `[materials]`, `[material] density`) or
+  to an ancestor's `shop` misses, and the findings made again are the cold ones under it;
+- a body its owner solves (`solved_by_owner`: a belt's band, a cable keep the empty part's key) is never stored;
 - the findings read no profile field outside `LINT_FIELDS` (else they are not stored);
 - fuzz: random hole layouts on a machined plate, cold, warm and uncached all alike. `ci` profile in the suite;
   `--hypothesis-profile=fuzz` for the long run."""
@@ -19,6 +21,7 @@ from hypothesis import strategies as st
 from aicad import M3, M4, Assembly, Box, Cut, Cylinder, Extrude, Holes, Part, Sketch, Tool, build, hole, mm
 from aicad.cache import BuildCache
 from aicad.core.part import FlagSets
+from aicad.core.units import Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.kernel import cnc_lints
 from aicad.profile import Profile, recording_reads
@@ -163,6 +166,43 @@ def test_a_change_to_a_field_the_lints_read_misses(counted, changed):
     build(Plate(), CNC, cache=cache, checks=False)  # each kept apart: both replay
     build(Plate(), changed, cache=cache, checks=False)
     assert len(counted) == 4
+
+
+def test_the_findings_are_kept_on_disk(counted, tmp_path):
+    cold = build(Plate(), CNC, cache=BuildCache(tmp_path), checks=False)
+    warm = build(Plate(), CNC, cache=BuildCache(tmp_path), checks=False)  # a fresh cache: nothing in memory
+    assert warm.cache["hits"] == ["plate"] and counted == ["plate"], counted
+    assert _seen(warm.diagnostics) == _seen(cold.diagnostics)
+
+
+class Anonymous(Plate):
+    material = None  # the project's: with no `[project] material`, its anonymous one at `[material] density`
+
+
+@pytest.mark.parametrize("kind, before, after", [
+    (Plate, CNC, Profile(process="cnc", material="aluminium_6061",
+                         materials={"aluminium_6061": Quantity(2.8, "density")})),
+    (Anonymous, Profile(process="cnc"), Profile(process="cnc", density=Quantity(1.5, "density"))),
+])
+def test_a_material_or_density_change_misses(counted, kind, before, after):
+    cache = BuildCache()
+    first = build(kind(), before, cache=cache, checks=False)
+    again = build(kind(), after, cache=cache, checks=False)
+    assert len(counted) == 2, counted
+    build(kind(), before, cache=cache, checks=False)  # each kept apart: both replay
+    build(kind(), after, cache=cache, checks=False)
+    assert len(counted) == 2, counted
+    assert _seen(again.diagnostics) == _seen(build(kind(), after, checks=False).diagnostics)
+    if kind is Plate:  # its stock's mass is in grams of 6061 at the project's density
+        assert _seen(again.diagnostics) != _seen(first.diagnostics)
+
+
+def test_a_body_its_owner_solves_is_never_stored():
+    node = build(Plate(), CNC, cache=BuildCache(), checks=False).built
+    assert cnc_lints.findings_key(node, CNC) is not None
+    owned = type("Owned", (Plate,), {"solved_by_owner": True})
+    node.part.__class__ = owned
+    assert cnc_lints.findings_key(node, CNC) is None
 
 
 def test_an_ancestors_shop_misses(counted):

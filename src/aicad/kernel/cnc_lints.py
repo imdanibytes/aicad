@@ -115,14 +115,15 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
 
 def findings_key(node, profile) -> str | None:
     """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path,
-    effective shop and material and `LINT_FIELDS` as the profile has them; None for a node with no key, or whose
-    shop or material does not resolve (the lints say so, uncached)."""
+    effective shop and material and `LINT_FIELDS` as the profile has them; None for a node with no key, one whose
+    body its owner solves (`solved_by_owner`: a belt's band, a cable, which keep the empty part's key while the body
+    follows the pose), or whose shop or material does not resolve (the lints say so, uncached)."""
     import hashlib
 
     from aicad.cache import _canonical, _profile_dump
     from aicad.process import material_of, shop_of
 
-    if node.key is None or node.local_body is None:
+    if node.key is None or node.local_body is None or getattr(type(node.part), "solved_by_owner", False):
         return None
     try:
         part = node.part
@@ -146,7 +147,7 @@ def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
     try:
         for d, fs in zip(found, faces, strict=True):
             indices = [face_map.FindIndex(f) for f in fs]
-            if any(i == 0 for i in indices) or d.path != node.part.path:
+            if any(i == 0 for i in indices):
                 return None
             rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices})
     except _Unstorable:

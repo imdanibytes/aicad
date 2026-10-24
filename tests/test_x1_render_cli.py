@@ -112,6 +112,22 @@ def test_a_failed_build_order_is_reported_and_never_run_twice(kit, capsys, monke
     assert [f["path"] for f in reply["build_orders_failed"]] == ["stuck"], reply
 
 
+def test_overlaps_are_printed_once_after_the_paths_and_carried_in_the_json(kit, capsys, monkeypatch):
+    """The kit draws nothing through anything; a stand-in finds a pair, as the router's levels can."""
+    import aicad.kernel.exploded as X
+
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode")
+    assert code == 0 and "overlaps in the exploded view" not in out, out
+    monkeypatch.setattr(X, "new_overlaps", lambda drawn: (("kit.bracket", "kit.cap"),))
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso,top", "--explode")
+    assert code == 0, out
+    assert [x for x in out.splitlines() if x.startswith("overlaps")] == [
+        "overlaps in the exploded view: kit.bracket / kit.cap"]  # once, for every view
+    assert out.splitlines()[-1] == "overlaps in the exploded view: kit.bracket / kit.cap"
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--json")
+    assert json.loads(out)["overlaps"] == [{"a": "kit.bracket", "b": "kit.cap"}]
+
+
 def test_help_render_says_what_exploding_reads_and_moves():
     text = topic_text("render")
     for words in ("--explode [FACTOR]", "build_order", "check cache", "--explode-depth", "--steps",

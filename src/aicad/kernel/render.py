@@ -192,7 +192,9 @@ class RenderedView:
     labelled face that got no marker. With `debug`, `face_ids` is the
     (height, width) array of which face each pixel shows (-1: background),
     in the numbering `LabelMarker.face` uses. With `explode`,
-    `not_exploded` is `((path, why), ...)`: the children left in place."""
+    `not_exploded` is `((path, why), ...)`: the children left in place, and
+    `overlaps` `((path, path), ...)`: the bodies drawn overlapping that did
+    not as built."""
 
     view: str
     png: bytes = field(repr=False)
@@ -203,6 +205,7 @@ class RenderedView:
     legend: tuple = ()
     face_ids: np.ndarray | None = field(default=None, repr=False, compare=False)
     not_exploded: tuple = ()  # X1: `(path, why)` of each child an exploded render left in place
+    overlaps: tuple = ()  # X1: `(path, path)` of each pair drawn overlapping in an exploded view, not as built
 
     def to_pixel(self, point) -> tuple[float, float]:
         """`(x, y)` image coordinates of a world point, with pixel centres at
@@ -1219,12 +1222,15 @@ def render(
 
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
+    crossed: tuple = ()
     if explode is not None:
         from aicad.kernel.exploded import exploded_bodies
 
         got = exploded_bodies(built, bodies, explode, explode_depth, plans,
-                              None if isinstance(result, Built) else result, show_flexible, steps=steps)
+                              None if isinstance(result, Built) else result, show_flexible, steps=steps,
+                              overlaps=explode != 0)
         bodies, skipped = got[0], got[1]
+        crossed = got[-1] if explode != 0 else ()
         units, body_units = (_relative(got[2], built.part.path), got[3]) if steps else ([], [])
         not_exploded = tuple(skipped) if explode != 0 else ()  # at 0 nothing moves: nothing to say stayed
     else:
@@ -1266,5 +1272,5 @@ def render(
             scenes[side] = (scene, _legend_width(scene, w, font) if labels or steps else 0)
         scene, panel = scenes[side]
         view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
-        out.append(replace(view, not_exploded=not_exploded) if not_exploded else view)
+        out.append(replace(view, not_exploded=not_exploded, overlaps=crossed) if not_exploded or crossed else view)
     return out

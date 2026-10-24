@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]` and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]`, and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -433,6 +433,9 @@ def _render(result, params) -> dict:
         if not ran:  # nothing says whether an assembly declares one: the orders were not run
             rows = [(p, NOT_RUN if why == "no build order" else why) for p, why in rows]
         out["not_exploded"] = [{"path": p, "why": why} for p, why in rows]
+        crossed = views[0].overlaps if views else ()
+        if crossed:
+            out["overlaps"] = [{"a": a, "b": b} for a, b in crossed]
         failed = [{"path": c.path, "message": c.message} for c in result.checks
                   if c.name.startswith("build_order") and not c.passed]
         if failed:

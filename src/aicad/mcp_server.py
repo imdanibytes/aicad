@@ -649,10 +649,12 @@ class AicadTools:
         numbered), written to <root>/out/<part>-explode-<view>.png.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
-        when labelled, then each `not exploded: <path> (<why>)` when exploded. Structured: `{"views": [{"view",
-        "width", "height", "path", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string
-        for a step, `"2.3"`), exploding adds `"not_exploded": [{"path", "why"}]` and, for each build order that
-        failed, `"build_orders_failed": [{"path", "message"}]` (a `build order failed: <path>: ...` line each)."""
+        when labelled, then each `not exploded: <path> (<why>)` and `overlaps in the exploded view: <a> / <b>` when
+        exploded. Structured: `{"views": [{"view", "width", "height", "path", "markers", "legend"}]}` (a marker's
+        `number` an int for a face label, a string for a step, `"2.3"`), exploding adds `"not_exploded": [{"path",
+        "why"}]`, `"overlaps": [{"a", "b"}]` (parts drawn through each other that were not as built) and, for each
+        build order that failed, `"build_orders_failed": [{"path", "message"}]` (a `build order failed: <path>: ...`
+        line each)."""
         cut = None
         if section:
             cut = parse_section(section)

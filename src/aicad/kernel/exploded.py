@@ -15,6 +15,8 @@ moved by their world offsets, for an exploded render.
   the bodies of a flexible child's subtree are left out where its assembly is exploded, or (`show_flexible`, or
   below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object:
   `explode=0` draws the plain picture, cables and belts too).
+- **The overlaps** (`new_overlaps`, `exploded_bodies(overlaps=True)`): the pairs of drawn bodies that overlap in the
+  exploded view and did not as built, said rather than moved apart.
 - **The steps** (`step_units`, `steps=True`): each build step's part (with its companions) a `StepUnit`, numbered by
   its index path down the plans (`2.3`: step 3 of the second step's sub-assembly); a sub-assembly pulled apart by
   its own plan is numbered through its children, one below `explode_depth` (or with no passing plan) is one unit.
@@ -113,7 +115,8 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
     return nodes, paths, flexible
 
 
-def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False, steps=False):
+def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False, steps=False,
+                    overlaps=False):
     """`(bodies, not_exploded)`: `bodies` (`(node, TaggedShape)`, of `built`'s subtree) each moved by its world
     offset, and the `(path, why)` of the children left in place (`explode.offsets`). A flexible child of an assembly
     that is exploded (at `depth` or above) is left out with its subtree, unless `show_flexible`: then it is drawn
@@ -121,7 +124,8 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
     itself. Below `depth` a flexible child rides with its sub-assembly and is drawn. At factor 0 nothing moves and
     nothing is hidden, and no cable or belt is listed (it is drawn where it is). `steps`: also the `StepUnit`s
     (`step_units`) and, for each body returned, the index of its unit (-1: none), as `(bodies, not_exploded, units,
-    body_units)`; a unit with no body drawn is dropped."""
+    body_units)`; a unit with no body drawn is dropped. `overlaps`: also, last, the pairs of drawn bodies that overlap
+    in the exploded view but did not as built (`new_overlaps`)."""
     nodes, paths, flexible = explode_nodes(built, plans, result)
     world, skipped = offsets(nodes, factor, depth)
     if factor == 0:
@@ -148,18 +152,21 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
 
     if factor != 0 and not show_flexible:
         find(built)
-    out = []
+    out, drawn = [], []
     for node, body in bodies:
         if id(node) in hidden:
             continue
         v = world.get(paths[id(node)], (0.0, 0.0, 0.0))
+        was = body
         if any(v):
             t = gp_Trsf()
             t.SetTranslation(gp_Vec(*v))
             body = moved(body, t)
         out.append((node, body))
+        drawn.append((paths[id(node)], was, body, v))
+    crossed = [new_overlaps(drawn)] if overlaps else []
     if not steps:
-        return out, skipped
+        return (out, skipped, *crossed)
     units = step_units(nodes, world, depth)
     owner = {m: i for i, u in enumerate(units) for m in u.members}
 
@@ -174,7 +181,60 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
     found = [unit_of(paths[id(node)]) for node, _ in out]
     keep = sorted(set(found) - {-1})
     renum = {old: new for new, old in enumerate(keep)}
-    return out, skipped, [units[i] for i in keep], [renum.get(i, -1) for i in found]
+    return (out, skipped, [units[i] for i in keep], [renum.get(i, -1) for i in found], *crossed)
+
+
+OVERLAP = 1.0  # mm³: a common volume over this between two drawn bodies is an overlap
+_SLACK = 0.01  # mm: boxes that only touch do not overlap
+
+
+def _bounds(shape) -> tuple | None:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box)
+    if box.IsVoid():
+        return None
+    a, b = box.CornerMin(), box.CornerMax()
+    return (a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z())
+
+
+def _meet(a, b) -> bool:
+    return a is not None and b is not None and all(min(a[1][i], b[1][i]) - max(a[0][i], b[0][i]) > _SLACK
+                                                   for i in range(3))
+
+
+def _common(a, b) -> float:
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    from aicad.kernel.occt_errors import OCCT_ERRORS
+
+    try:
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(BRepAlgoAPI_Common(a, b).Shape(), props)
+        return props.Mass()
+    except OCCT_ERRORS:  # a boolean OCCT cannot do says nothing either way: no overlap reported
+        return 0.0
+
+
+def new_overlaps(drawn) -> tuple:
+    """X1: `((path, path), ...)`, sorted: the pairs of drawn bodies (`(path, as built, as drawn, offset)` each) whose
+    common volume in the exploded view is over `OVERLAP` mm³ and was not as built, so a part shown through another
+    is said, not hidden (offsets are per level: a part pulled off at one level can land in one moved at another).
+    Only pairs moved apart from each other are tested (the same offset keeps what was), boxes first."""
+    boxes = [_bounds(after.shape) for _, _, after, _ in drawn]
+    found = set()
+    for i, (p, was, now, v) in enumerate(drawn):
+        for j in range(i + 1, len(drawn)):
+            q, was2, now2, w = drawn[j]
+            if p == q or v == w or not _meet(boxes[i], boxes[j]):
+                continue
+            if _common(now.shape, now2.shape) <= OVERLAP:
+                continue
+            if _meet(_bounds(was.shape), _bounds(was2.shape)) and _common(was.shape, was2.shape) > OVERLAP:
+                continue  # overlapped as built: the plain view shows it already
+            found.add(tuple(sorted((p, q))))
+    return tuple(sorted(found))
 
 
 @dataclass(frozen=True)

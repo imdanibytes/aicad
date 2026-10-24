@@ -276,3 +276,21 @@ def test_a_one_part_sub_assembly_is_its_own_base_not_reported():
     world, skipped = offsets(nodes, 1.0)
     assert not [p for p, _ in skipped if p.startswith("with_solo.solo")], skipped
     assert world["with_solo.solo.piece"] == world["with_solo.solo"]  # it moves only with its sub-assembly
+
+
+def test_a_part_drawn_through_another_is_said_not_hidden(bench):
+    """The lid's step as if it came off downwards: drawn into the base and the bracket under it, a pair each,
+    which did not overlap as built. The plan as verified draws nothing through anything."""
+    from aicad.replies import not_exploded_text
+
+    [plan] = orders_of(bench)
+    lid = next(s for s in plan.steps if s.part == "lid")
+    down = replace(plan, steps=tuple(replace(s, direction=(0.0, 0.0, -1.0), travel=40.0) if s is lid else s
+                                     for s in plan.steps))
+    [v] = render(bench, views="iso", size=(120, 90), explode=1.0, plans=[down])
+    assert ("bench.base", "bench.lid") in v.overlaps and all("bench.lid" in p or "bench.top" in p
+                                                             for p in v.overlaps), v.overlaps
+    assert render(bench, views="iso", size=(120, 90), explode=1.0)[0].overlaps == ()
+    assert render(bench, views="iso", size=(120, 90), explode=0, plans=[down])[0].overlaps == ()
+    assert not_exploded_text({"overlaps": [{"a": "bench.base", "b": "bench.lid"}]}) == [
+        "overlaps in the exploded view: bench.base / bench.lid"]

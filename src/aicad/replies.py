@@ -1003,8 +1003,10 @@ def render_file(name: str, view: str, section: dict | None, print_pose: bool = F
 
 def not_exploded_text(out: dict) -> list[str]:
     """X1: after an exploded render's paths, each child it left in place (`not exploded: <path> (<why>)`), once
-    for every view, and each build order that failed, its message's first line."""
+    for every view, each pair it draws overlapping that did not as built (`overlaps in the exploded view: <a> /
+    <b>`), and each build order that failed, its message's first line."""
     lines = [f"not exploded: {row['path']} ({row['why']})" for row in out.get("not_exploded", ())]
+    lines += [f"overlaps in the exploded view: {row['a']} / {row['b']}" for row in out.get("overlaps", ())]
     for row in out.get("build_orders_failed", ()):
         first = (row["message"] or "").splitlines()[0] if row.get("message") else ""
         lines.append(f"build order failed: {row['path']}: {first}")

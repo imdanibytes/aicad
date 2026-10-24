@@ -61,7 +61,7 @@ The main product risk is sliding into being "Python that makes STEP files." What
 - MCP stdio mode writes **only** protocol messages to stdout; all logging goes to stderr.
 - The MCP server stays warm (kernel loaded, in-memory build cache). The CLI cold-starts each invocation.
 
-**Stack:** Python 3.12, uv, build123d (OpenCascade), official `mcp` Python SDK.
+**Stack:** Python 3.13, uv, build123d (OpenCascade), official `mcp` Python SDK.
 
 ## 3. Core model
 

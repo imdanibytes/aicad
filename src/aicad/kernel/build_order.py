@@ -242,9 +242,8 @@ def _plain_plan(plan: Plan) -> tuple:
 
 def orders_of(result) -> list:
     """The build orders a build ran (a `BuildResult` or its checks), each a `Plan`, read back from the passing
-    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's older record reads with
-    the defaults of the fields it lacks: 10 fields, before X1; 12, before `supports` and `extent`; 14, before
-    `passes`)."""
+    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's older record, from
+    before a field was added, reads with that field's default: `_step_of`)."""
     checks = getattr(result, "checks", result)
     out = []
     for c in checks:
@@ -769,7 +768,7 @@ class _Boxes:
         if u is None or not u.solids():
             return None
         box = Bnd_Box()
-        BRepBndLib.Add_s(u.shape, box)
+        BRepBndLib.Add_s(u.shape, box, False)
         if box.IsVoid():
             return None
         a, b = box.CornerMin(), box.CornerMax()

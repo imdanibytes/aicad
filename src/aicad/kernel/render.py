@@ -53,22 +53,32 @@ What a picture shows:
   `explode_depth` they ride with their sub-assembly and are drawn). Each
   view's `not_exploded` lists `(path, why)` for the children left in
   place (an assembly with no passing plan, a step with no way off, a
-  cable or belt). `explode=0` moves and hides nothing: the plain picture,
-  byte for byte, its cables unlisted. With `section` or `print_pose`, or
-  `highlight` when it moves anything, it is `bad-render-args`.
+  cable or belt), and `overlaps` the pairs of parts it draws through each
+  other that did not overlap as built (`overlaps_unchecked` the pairs OCCT
+  could not check), said rather than moved apart. `explode=0` is one rule:
+  nothing moves, nothing is hidden, nothing is listed; without `steps` it
+  is the plain picture byte for byte (with them, the legend says there is
+  nothing to number). With `section` or `print_pose`, or `highlight` when
+  it moves anything, it is `bad-render-args`.
 - `steps` (X1, with `explode`): a marker numbered as its build step on
-  each part the exploded view moved (`3` at the top level, `2.3` for
-  step 3 of the second step's sub-assembly, `kernel.exploded.step_units`),
-  placed as `labels` places a face's (its visible pixel deepest inside the
-  part's own outline), and a legend panel `N  <part>  off along +z, 16mm`
-  (the part named from the rendered root, `y.carriages[0]`; its way off
-  in the world's axes, an axis word only within about 2.6 degrees of one,
-  else the unit vector `(0.39, 0, 0.92)`; its true travel; `with
-  <assembly>` for a part moved only with its sub-assembly), then
-  `\u2013 N  <part> (not visible in this view)` for each one with no
-  marker; a view that moved nothing says `no moved parts to number`. A
-  step marker's `number` is a string (`"2.3"`), a face label's an int. It
-  takes no `labels`.
+  each part the exploded view moved, numbered as the fab pack's
+  `build-order.md` numbers it (`kernel.exploded.number_steps`: one run
+  across the tree, sub-assemblies first, so a `part` picture shows the
+  whole tree's numbers; when not every assembly had its build order run,
+  a `part` picture numbers its own steps from 1 and the legend's first
+  line says so), placed as `labels` places a face's (its visible pixel
+  deepest inside the part's own outline), and a legend panel in number
+  order: `N  <part>  off along +z, 16mm` (the part named from the
+  rendered root, `y.carriages[0]`; its way off in the world's axes, an
+  axis word only within about 2.6 degrees of one, else the unit vector
+  `(0.39, 0, 0.92)`; its true travel; `with <assembly>` for a part moved
+  only with its sub-assembly), `N  <part>  stays (base)` with no marker
+  for a step that stays put, `N  <sub>  ..., fitted whole after its own
+  steps` for a sub-assembly's own step, so every step number has a line;
+  then `\u2013 N  <part> (not visible in this view)` for each moved one
+  with no room for a marker; a view that moved nothing says `no moved
+  parts to number`. A step marker's `number` is a string (`"12"`), a face
+  label's an int. It takes no `labels`.
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -206,6 +216,7 @@ class RenderedView:
     face_ids: np.ndarray | None = field(default=None, repr=False, compare=False)
     not_exploded: tuple = ()  # X1: `(path, why)` of each child an exploded render left in place
     overlaps: tuple = ()  # X1: `(path, path)` of each pair drawn overlapping in an exploded view, not as built
+    overlaps_unchecked: tuple = ()  # X1: `(path, path)` of each pair whose overlap OCCT could not compute
 
     def to_pixel(self, point) -> tuple[float, float]:
         """`(x, y)` image coordinates of a world point, with pixel centres at
@@ -243,6 +254,7 @@ class _Scene:
     steps: list = field(default_factory=list)  # X1: the exploded view's `exploded.StepUnit`s (`steps=True`)
     body_units: list = field(default_factory=list)  # each body's index into `steps` (-1: none)
     numbering: bool = False  # X1 `steps=True`: with no step to number, the legend says so (`NO_STEPS`)
+    step_note: str | None = None  # X1: the legend's first line when the steps are not build-order.md's numbers
 
 
 def _unit(v) -> np.ndarray:
@@ -825,6 +837,10 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     markers, legend = (), ()
     if scene.steps:
         markers, legend = _step_labels(scene, ids, font)
+        if not any(u.marked for u in scene.steps):
+            legend = (NO_STEPS, *legend)
+        if scene.step_note:
+            legend = (scene.step_note, *legend)
     elif scene.numbering:
         legend = (NO_STEPS,)
     if any(f.label for f in scene.faces):
@@ -925,8 +941,9 @@ def _spot(cand, dd, ok, w: int, markers, gap: int) -> tuple[int, int] | None:
 def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
     """`(markers, legend)` of an exploded view's steps (`steps=True`): a marker numbered as its step (`3`, `2.3`) on
     each step unit with room for one, at its visible pixel deepest inside the unit's own outline (all its bodies'),
-    in step order, clear of the markers before it; a legend line `N  <part>  <way off>` each, then `– N  <part>
-    (not visible in this view)` for the units with no marker."""
+    in step order, clear of the markers before it; a legend line `N  <part>  <way off>` each, and one with no marker
+    for each legend-only unit (`N  <part>  stays (base)`), in number order, then `– N  <part> (not visible in this
+    view)` for the units with no room for a marker."""
     w = ids.shape[1]
     body_unit = np.array([scene.body_units[f.body] for f in scene.faces] + [-1], dtype=np.int64)
     units = np.where(ids >= 0, body_unit[ids], -1)
@@ -941,6 +958,9 @@ def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
     markers: list[LabelMarker] = []
     shown, unseen = [], []
     for i, u in enumerate(scene.steps):
+        if not u.marked:
+            shown.append(u)
+            continue
         cand = pix[at[i]:at[i + 1]]
         dd = depth[cand]
         ok = dd >= LABEL_MIN_DEPTH
@@ -950,8 +970,15 @@ def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
             continue
         markers.append(LabelMarker(u.number, u.path, *spot, -1))
         shown.append(u)
+    shown.sort(key=lambda u: _number_key(u.number))
+    unseen.sort(key=lambda u: _number_key(u.number))
     legend = [f"{u.number}  {u.text}" for u in shown] + [f"\u2013 {u.number}  {u.path} {NOT_VISIBLE}" for u in unseen]
     return tuple(markers), tuple(legend)
+
+
+def _number_key(number: str) -> tuple:
+    """A step number's sort key: `2.10` after `2.9`, `10` after `9`."""
+    return tuple(int(x) if x.isdigit() else 0 for x in number.split("."))
 
 
 def _marker_radius(number, font) -> int:
@@ -1047,9 +1074,9 @@ def _legend_width(scene: _Scene, w: int, font) -> int:
         return int(min(0.4 * w, _widths(font).length(NO_STEPS) + 20))
     if scene.steps:  # a step's line is numbered already
         widths = _widths(font)
-        longest = max(max(widths.length(f"{u.number}  {u.text}"), widths.length(f"\u2013 {u.number}  {u.path} "
-                                                                                    f"{NOT_VISIBLE}"))
-                      for u in scene.steps)
+        longest = max([max(widths.length(f"{u.number}  {u.text}"), widths.length(f"\u2013 {u.number}  {u.path} "
+                                                                                     f"{NOT_VISIBLE}"))
+                       for u in scene.steps] + [widths.length(scene.step_note or ""), widths.length(NO_STEPS)])
         return int(min(0.4 * w, longest + 20))
     if not texts:
         return 0
@@ -1191,6 +1218,8 @@ def render(
     show_flexible: bool = False,
     plans=None,
     steps: bool = False,
+    step_numbers=None,
+    step_ids=None,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -1206,7 +1235,10 @@ def render(
     it needs `part` and takes no `highlight`. `explode`, `explode_depth`,
     `show_flexible`, `steps`: the module docstring; `plans` the build orders
     (`build_order.Plan`s) to explode by (None: `orders_of(result)`; render
-    never runs a build order itself)."""
+    never runs a build order itself). `step_numbers` (None:
+    `exploded.number_steps`, the numbers `build-order.md` gives) and
+    `step_ids` (the fab pack's: `exploded.step_units`' `numbers` and `ids`)
+    number the steps and head them with their BOM ids."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -1223,14 +1255,22 @@ def render(
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
     crossed: tuple = ()
+    unchecked: tuple = ()
+    note = None
     if explode is not None:
-        from aicad.kernel.exploded import exploded_bodies
+        from aicad.kernel.exploded import exploded_bodies, number_steps
 
+        if steps and step_numbers is None:  # numbered as build-order.md numbers them, one run across the tree
+            if plans is None:
+                from aicad.kernel.build_order import orders_of
+
+                plans = orders_of(result) if not isinstance(result, Built) else []
+            step_numbers, note = number_steps(root, plans, built.part.path)
         got = exploded_bodies(built, bodies, explode, explode_depth, plans,
                               None if isinstance(result, Built) else result, show_flexible, steps=steps,
-                              overlaps=explode != 0)
+                              overlaps=explode != 0, numbers=step_numbers, ids=step_ids)
         bodies, skipped = got[0], got[1]
-        crossed = got[-1] if explode != 0 else ()
+        crossed, unchecked = got[-1] if explode != 0 else ((), ())
         units, body_units = (_relative(got[2], built.part.path), got[3]) if steps else ([], [])
         not_exploded = tuple(skipped) if explode != 0 else ()  # at 0 nothing moves: nothing to say stayed
     else:
@@ -1269,8 +1309,10 @@ def render(
             scene.frames = frames
             scene.labels = labels
             scene.steps, scene.body_units, scene.numbering = units, body_units, steps
+            scene.step_note = note if units else None
             scenes[side] = (scene, _legend_width(scene, w, font) if labels or steps else 0)
         scene, panel = scenes[side]
         view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
-        out.append(replace(view, not_exploded=not_exploded, overlaps=crossed) if not_exploded or crossed else view)
+        out.append(replace(view, not_exploded=not_exploded, overlaps=crossed, overlaps_unchecked=unchecked)
+                   if not_exploded or crossed or unchecked else view)
     return out

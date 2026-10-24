@@ -159,11 +159,31 @@ def _notes(result) -> dict:
     return out
 
 
-def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> str:
+def step_numbers(root, plans) -> dict:
+    """`{(assembly path, step index from 1): "n"}`: the steps numbered across the tree, sub-assemblies first, as
+    `build-order.md` numbers them (`exploded.number_steps`, which every `--steps` render numbers by too)."""
+    from aicad.kernel.exploded import number_steps
+
+    return number_steps(root, plans)[0]
+
+
+def step_ids(plans, bom) -> dict:
+    """`{part path: BOM id}` of each step's part, as `build-order.md` heads its line (`P02 bracket`)."""
+    out = {}
+    for plan in plans:
+        for s in plan.steps:
+            row = bom.row_of.get(f"{plan.node}.{s.part}")
+            if row is not None:
+                out[f"{plan.node}.{s.part}"] = row.id
+    return out
+
+
+def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
-    BOM ids of the part fitted and of the screws driven. `setting` (W3, Decision 25) is a path to a note (or a list
-    of notes) for the step that fits the part holding it: a switch set at assembly (`fab_electrics.adjusted_notes`),
-    a seek_only switch's commissioning (`fab_electrics.seek_only_notes`)."""
+    BOM ids of the part fitted and of the screws driven (`root` the model's root `Built`: `step_numbers`). `setting`
+    (W3, Decision 25) is a path to a note (or a list of notes) for the step that fits the part holding it: a switch
+    set at assembly (`fab_electrics.adjusted_notes`), a seek_only switch's commissioning
+    (`fab_electrics.seek_only_notes`)."""
     screw_ids = _screw_ids(bom)
     setting = setting or {}
     total = sum(len(p.steps) for p in plans)
@@ -177,7 +197,7 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> s
               f"bent paths, flexing parts, what remains held up. A part is fitted with the screws listed; the ids "
               f"are `bom.csv`'s. Each step goes on with the parts of the steps before it in its section fitted (and "
               f"no others); a step lists what is fitted only where that is not so.", ""]
-    n = 0
+    numbers = step_numbers(root, plans)
     every_default = all(p.default for p in plans)
     for plan in plans:
         short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
@@ -186,8 +206,8 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> s
             lines += ["Default order: no build_order is declared in this model." if every_default else
                       "Default order: no build_order is declared on this assembly.", ""]
         on: list = []  # the parts the section's steps so far fitted
-        for s in plan.steps:
-            n += 1
+        for i, s in enumerate(plan.steps, 1):
+            n = numbers[(plan.node, i)]
             row = bom.row_of.get(f"{plan.node}.{s.part}")
             head = f"{row.id} {s.part}" if row is not None else s.part
             bits = [s.words.partition(": ")[2] or s.words]
@@ -281,16 +301,30 @@ EXPLODE_FILE = "explode-iso.png"  # X1: the exploded view beside the build order
 EXPLODE_SIZE = (1600, 1200)  # px: room for the router's markers and its legend
 
 
-def _exploded_png(result, plans) -> bytes:
-    """X1: the exploded iso view with its steps numbered, from the plans the pack read (no build order run again)."""
+def _exploded_view(result, plans, bom):
+    """X1: the exploded iso view with its steps numbered as `build-order.md` numbers them and headed by their BOM ids,
+    from the plans the pack read (no build order run again): a `RenderedView`, its `not_exploded` and overlaps for
+    the README."""
     from aicad.kernel.render import render
 
-    [view] = render(result, views="iso", size=EXPLODE_SIZE, explode=1.0, steps=True, plans=plans)
-    return view.png
+    [view] = render(result, views="iso", size=EXPLODE_SIZE, explode=1.0, steps=True, plans=plans,
+                    step_numbers=step_numbers(result.built, plans), step_ids=step_ids(plans, bom))
+    return view
+
+
+def _explode_notes(view, root_path: str) -> list:
+    """The README's lines under `explode-iso.png`: what it left in place, drew through each other, or could not
+    check, each path from the root."""
+    def short(p: str) -> str:
+        return p[len(root_path) + 1:] if p.startswith(root_path + ".") else p
+
+    return ([f"- not exploded: {short(p)} ({why})" for p, why in view.not_exploded]
+            + [f"- overlaps in the exploded view: {short(a)} / {short(b)}" for a, b in view.overlaps]
+            + [f"- overlap not checked: {short(a)} / {short(b)}" for a, b in view.overlaps_unchecked])
 
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
-            power_checked: bool = True) -> str:
+            power_checked: bool = True, explode_notes=()) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -316,14 +350,16 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
              ("build-order.md", "the numbered, verified build order"),
-             (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its build step (`2.3`: step 3 of "
-                            "step 2's sub-assembly), the legend beside it giving each one's way off and travel")]
+             (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
+                            "named by its BOM id, the legend beside it giving each one's way off and travel")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
              f"{head['allowed']} allowed (`GAPS.md`). Every fact in these files is read from the checked model; a "
              f"value the model could not give is a line in `GAPS.md`, never a blank.", "",
              "| file | what it holds |", "|---|---|"]
     lines += [f"| `{name}` | {what} |" for name, what in files]
+    if explode_notes:
+        lines += ["", f"`{EXPLODE_FILE}` is drawn with these said rather than hidden:", *explode_notes]
     lines += ["", cables, "", "`aicad help fab` explains each file's columns, the shop frame, the screw-length rule and "
               "how to read a hole table.", ""]
     return "\n".join(lines)
@@ -391,11 +427,12 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
         _write(tmp / "build-order.md",
-               build_order_md(plans, bom, root_path, _notes(result)).encode())
+               build_order_md(plans, bom, root_path, _notes(result), root).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
-        _write(tmp / EXPLODE_FILE, _exploded_png(result, plans))
+        exploded = _exploded_view(result, plans, bom)
+        _write(tmp / EXPLODE_FILE, exploded.png)
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
@@ -409,7 +446,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
-                                                 "\nsupply\t" in power).encode())
+                                          "\nsupply\t" in power, _explode_notes(exploded, root_path)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

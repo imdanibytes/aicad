@@ -13,8 +13,8 @@ from aicad.help_pages import topic_text
 
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a small machine: plate, rail, carriage, bracket, cap; build_order
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-LEGEND = ["  2  rail  off along +z, 13mm", "  3  car  off along +x, 127.7mm", "  4  bracket  off along +z, 11mm",
-          "  5  cap  off along +z, 10mm"]
+LEGEND = ["  1  plate  stays (base)", "  2  rail  off along +z, 13mm", "  3  car  off along +x, 127.7mm",
+          "  4  bracket  off along +z, 11mm", "  5  cap  off along +z, 10mm"]
 
 
 @pytest.fixture
@@ -45,12 +45,12 @@ def test_the_json_carries_not_exploded_once_and_no_checks_explodes_nothing(kit, 
     reply = json.loads(out)
     assert code == 0, reply
     rows = reply["not_exploded"]
-    assert {r["why"] for r in rows} == {"build orders not run: checks off"} and "kit.car" in {r["path"] for r in rows}
+    assert rows == [{"path": "kit", "why": "build orders not run: checks off"}], rows  # one line, not one per child
     assert [v["path"] for v in reply["views"]] == [str(kit / "out" / f"kit-explode-{v}.png") for v in ("iso", "top")]
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso,top", "--explode", "--no-checks")
     lines = out.splitlines()
     nots = [x for x in lines if x.startswith("not exploded: ")]
-    assert nots == [f"not exploded: {r['path']} (build orders not run: checks off)" for r in rows]  # once
+    assert nots == ["not exploded: kit (build orders not run: checks off)"]  # once, for every view
     assert lines[-len(nots):] == nots  # after the paths
 
 
@@ -118,7 +118,7 @@ def test_overlaps_are_printed_once_after_the_paths_and_carried_in_the_json(kit, 
 
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode")
     assert code == 0 and "overlaps in the exploded view" not in out, out
-    monkeypatch.setattr(X, "new_overlaps", lambda drawn: (("kit.bracket", "kit.cap"),))
+    monkeypatch.setattr(X, "new_overlaps", lambda drawn, unchecked=None: (("kit.bracket", "kit.cap"),))
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso,top", "--explode")
     assert code == 0, out
     assert [x for x in out.splitlines() if x.startswith("overlaps")] == [
@@ -126,6 +126,19 @@ def test_overlaps_are_printed_once_after_the_paths_and_carried_in_the_json(kit, 
     assert out.splitlines()[-1] == "overlaps in the exploded view: kit.bracket / kit.cap"
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--json")
     assert json.loads(out)["overlaps"] == [{"a": "kit.bracket", "b": "kit.cap"}]
+
+
+def test_a_pair_occt_cannot_check_is_said_not_checked(kit, capsys, monkeypatch):
+    import aicad.kernel.exploded as X
+
+    monkeypatch.setattr(X, "_meet", lambda a, b: True)  # every pair's boxes meet: each is tested
+    monkeypatch.setattr(X, "_common", lambda a, b: None)  # and OCCT's boolean fails on it
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--json")
+    reply = json.loads(out)
+    assert code == 0 and "overlaps" not in reply, reply  # not taken as an overlap, nor as none
+    assert {"a": "kit.bracket", "b": "kit.plate"} in reply["overlaps_unchecked"], reply
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode")
+    assert "overlap not checked: kit.bracket / kit.plate" in out.splitlines(), out
 
 
 def test_help_render_says_what_exploding_reads_and_moves():

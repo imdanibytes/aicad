@@ -1,5 +1,6 @@
-"""X1 Task 2: the pure exploded-view offsets (`aicad.explode`, spec §2), by worked examples; the fix batch's rule (a
-part rides only on its own supports, its shown distance cut to its extent, a gap and a third of the assembly)."""
+"""X1 Task 2: the pure exploded-view offsets (`aicad.explode`, spec §2), by worked examples: a part rides with its
+supports (whichever way they went, unless back against its own way) and a part it passes that goes its way, its shown
+distance cut to its extent plus a gap and to a third of the assembly, raised to clear a part it passes over."""
 import pytest
 
 from aicad.errors import AicadError

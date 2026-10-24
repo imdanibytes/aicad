@@ -160,6 +160,7 @@ def _version(dist: str) -> str:
 UNKEYED = ("skills/", "guides/", "_dirs.py",
            "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
+           "fab/help.py", "render_help.py",
            "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py")
 
 

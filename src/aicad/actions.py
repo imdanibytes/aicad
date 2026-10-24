@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]`, and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -169,7 +169,7 @@ def runs_deferred(name: str, params: dict) -> bool:
     (X1: every check, the build orders too). An exploded render without `checks` runs the build orders alone, after
     the build (`_with_build_orders`)."""
     if name == "render" and params.get("explode") is not None:
-        return params.get("checks") is True
+        return params.get("checks") is True and params.get("explode") != 0  # at 0 nothing moves: no order read
     return name == "export" and str(params.get("format", "")).lower() == "fab"
 
 
@@ -430,12 +430,16 @@ def _render(result, params) -> dict:
     } for v in views]}
     if explode is not None:
         rows = views[0].not_exploded if views else ()
-        if not ran:  # nothing says whether an assembly declares one: the orders were not run
-            rows = [(p, NOT_RUN if why == "no build order" else why) for p, why in rows]
+        if not ran:  # nothing says whether an assembly declares one: the orders were not run, said once
+            rows = [(p, why) for p, why in rows if why != "no build order"]
+            rows = [(part or result.built.part.path, NOT_RUN), *rows]
         out["not_exploded"] = [{"path": p, "why": why} for p, why in rows]
         crossed = views[0].overlaps if views else ()
         if crossed:
             out["overlaps"] = [{"a": a, "b": b} for a, b in crossed]
+        unsure = views[0].overlaps_unchecked if views else ()
+        if unsure:
+            out["overlaps_unchecked"] = [{"a": a, "b": b} for a, b in unsure]
         failed = [{"path": c.path, "message": c.message} for c in result.checks
                   if c.name.startswith("build_order") and not c.passed]
         if failed:

@@ -18,8 +18,9 @@ in fitting order, the part fitted at r moves `c_r · u_r` from its carrier: of t
 `supports`, whichever way they went unless against its own way, and the parts it `passes` that go its way), the one
 furthest along `u_r` (then the furthest), or nothing. It rides with what it stands on, and only that, so a stack of
 three along +z (each on the one under it) ends at 0, c and 2c, while feet each on the base alone all sit at one
-height, not a staircase; a side plate on a lifted gantry goes up with it, then off sideways. Parts removed along
-different directions otherwise don't add up: a part slid off sideways doesn't carry what was lifted off its top.
+height, not a staircase; a side plate on a lifted gantry goes up with it, then off sideways, and a part lifted off
+the top of one slid off sideways goes sideways with it, then up. A support that went back against the part's own way
+is not ridden, and a part neither resting on nor passing over another never adds its offset.
 `supports` None (unknown: an older record) rides nothing and still moves. A support no step names (or names only
 later, or that does not move: flexible, no way off) adds nothing.
 

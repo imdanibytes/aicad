@@ -811,7 +811,8 @@ def parser() -> argparse.ArgumentParser:
                      "(default 1) scales every distance, 0 moves nothing. It reads the build orders (run after the "
                      "build when it ran none, through the check cache, as --only build_order does); what it leaves "
                      "in place (no build order, no way off, a cable or belt) is listed after the paths. Not with "
-                     "--section, --print or --highlight")
+                     "--section or --print, nor --highlight unless FACTOR is 0. Put the target before a bare "
+                     "--explode, or give FACTOR")
     cmd.add_argument("--explode-depth", type=int, metavar="N",
                      help="with --explode, pull apart N levels of sub-assemblies (default: all); deeper ones move whole")
     cmd.add_argument("--steps", action="store_true",

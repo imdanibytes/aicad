@@ -84,7 +84,7 @@ import json
 import os
 import sys
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from aicad.client import QUIET_SIGNALS, WorkerError
@@ -230,7 +230,9 @@ class Worker:
             self.send({"id": request_id, "progress": {"stage": "act", "action": name, "part": part, "source": None}})
             token = ACTION_CACHE.set(self.cache)  # X1: an exploded render's build orders replay from it
             try:
-                reply["action"] = run(action, result, params)
+                # X1: a render may run the deferred build orders: their `checks` progress lines, as a build's
+                with self._progress(request_id) if name == "render" else nullcontext():
+                    reply["action"] = run(action, result, params)
             finally:
                 ACTION_CACHE.reset(token)
         self.send(reply)

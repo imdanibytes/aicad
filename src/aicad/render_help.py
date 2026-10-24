@@ -47,9 +47,13 @@ _LINES = (
     "  Cables and belts are hidden; --show-flexible draws them riding with their assembly, not pulled off.",
     "  Not moved, and said so after the paths (not exploded: <path> (<why>)): every child of an assembly with no",
     "  build order or whose order failed (its message follows: build order failed: ...), a step with no way off, a",
-    "  cable or belt. Only straight moves of rigid parts: nothing is swung or bent.",
-    "  Refused (bad-render-args): with --section, --print, --highlight or (with --steps) --labels; a negative",
-    "  FACTOR; --explode-depth, --steps or --show-flexible without --explode.",
+    "  cable or belt; with --no-checks, each reads (build orders not run: checks off). At FACTOR 0 none is listed.",
+    "  Only straight moves of rigid parts: nothing is swung or bent.",
+    "  Refused (bad-render-args), before any build order runs: with --section or --print; with --highlight unless",
+    "  FACTOR is 0; --steps with --labels; a negative or infinite FACTOR, --explode-depth below 1; --explode-depth,",
+    "  --steps or --show-flexible without --explode.",
+    "  --explode takes the next word as its FACTOR (--explode parts/x.py is refused: not a number): put the target",
+    "  first (aicad render parts/x.py --explode) or give FACTOR (--explode 1 parts/x.py).",
     "  export --format fab writes the iso exploded view with its steps as fab/explode-iso.png.",
 )
 

@@ -627,8 +627,8 @@ class AicadTools:
                             "way its verified build order took it off (its sub-assemblies' parts within them), every "
                             "distance times this factor (1 is the usual, 0 moves nothing). It reads the build "
                             "orders, running them after the build when it ran none (through the check cache); "
-                            "what it leaves in place is listed as `not exploded: <path> (<why>)`. Not with section, "
-                            "print_pose or highlight")] = None,
+                            "what it leaves in place is listed as `not exploded: <path> (<why>)`. Not with section or "
+                            "print_pose, nor highlight unless explode is 0")] = None,
             explode_depth: Annotated[int | None, Field(
                 description="with explode, how many levels of sub-assemblies to pull apart (default: all); deeper "
                             "ones move whole")] = None,
@@ -651,7 +651,8 @@ class AicadTools:
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled, then each `not exploded: <path> (<why>)` when exploded. Structured: `{"views": [{"view",
         "width", "height", "path", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string
-        for a step, `"2.3"`), exploding adds `"not_exploded": [{"path", "why"}]`."""
+        for a step, `"2.3"`), exploding adds `"not_exploded": [{"path", "why"}]` and, for each build order that
+        failed, `"build_orders_failed": [{"path", "message"}]` (a `build order failed: <path>: ...` line each)."""
         cut = None
         if section:
             cut = parse_section(section)

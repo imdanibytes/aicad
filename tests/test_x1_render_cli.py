@@ -45,16 +45,17 @@ def test_the_json_carries_not_exploded_once_and_no_checks_explodes_nothing(kit, 
     reply = json.loads(out)
     assert code == 0, reply
     rows = reply["not_exploded"]
-    assert {r["why"] for r in rows} == {"no build order"} and "kit.car" in {r["path"] for r in rows}
+    assert {r["why"] for r in rows} == {"build orders not run: checks off"} and "kit.car" in {r["path"] for r in rows}
     assert [v["path"] for v in reply["views"]] == [str(kit / "out" / f"kit-explode-{v}.png") for v in ("iso", "top")]
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso,top", "--explode", "--no-checks")
     lines = out.splitlines()
     nots = [x for x in lines if x.startswith("not exploded: ")]
-    assert nots == [f"not exploded: {r['path']} (no build order)" for r in rows]  # once, not per view
+    assert nots == [f"not exploded: {r['path']} (build orders not run: checks off)" for r in rows]  # once
     assert lines[-len(nots):] == nots  # after the paths
 
 
-def test_checks_runs_every_check_and_the_build_orders(kit, capsys):
+def test_checks_runs_every_check_and_the_build_orders(kit, capsys, monkeypatch):
+    monkeypatch.setattr("aicad.actions._with_build_orders", _never)  # the build ran them: not run again
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--steps", "--checks",
                      "--json")
     reply = json.loads(out)
@@ -63,19 +64,59 @@ def test_checks_runs_every_check_and_the_build_orders(kit, capsys):
     assert [line for line in reply["views"][0]["legend"]] == [x.strip() for x in LEGEND]
 
 
+def _never(result):
+    raise AssertionError("the build orders ran")
+
+
 @pytest.mark.parametrize("argv", [["--steps"], ["--explode-depth", "1"], ["--show-flexible"],
                                   ["--explode", "--section", "xy"], ["--explode", "--steps", "--labels"],
-                                  ["--explode", "-1"], ["--explode", "--highlight", "kit.cap"]])
-def test_bad_combinations_exit_1(kit, capsys, argv):
+                                  ["--explode", "-1"], ["--explode", "nan"], ["--explode", "inf"],
+                                  ["--explode", "--explode-depth", "0"], ["--explode", "--highlight", "kit.cap"],
+                                  ["--explode", "--views", "sideways"]])
+def test_bad_combinations_exit_1_before_any_build_order_runs(kit, capsys, monkeypatch, argv):
+    monkeypatch.setattr("aicad.actions._with_build_orders", _never)
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", *argv, "--json")
     assert code == 1
     assert json.loads(out)["error"]["code"] == "bad-render-args"
 
 
+def test_at_zero_nothing_is_listed_and_no_order_runs(kit, capsys, monkeypatch):
+    monkeypatch.setattr("aicad.actions._with_build_orders", _never)
+    code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "0", "--json")
+    reply = json.loads(out)
+    assert code == 0 and reply["not_exploded"] == [], reply
+
+
+STUCK = """from tests.test_f1_build_order import Locked
+
+
+class Stuck(Locked):
+    pass
+"""
+
+
+def test_a_failed_build_order_is_reported_and_never_run_twice(kit, capsys, monkeypatch):
+    """No order frees the pin and the plate: the render lists the failure (with --checks too, where the build ran
+    it and the render does not run it again)."""
+    (kit / "parts" / "stuck.py").write_text(STUCK)
+    code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode", "--json")
+    reply = json.loads(out)
+    [failed] = reply["build_orders_failed"]
+    assert failed["path"] == "stuck" and "no order frees" in failed["message"], failed
+    assert {r["why"] for r in reply["not_exploded"]} == {"build order did not pass"}
+    code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode")
+    assert "build order failed: stuck: build_order: no order frees" in out, out
+    monkeypatch.setattr("aicad.actions._with_build_orders", _never)
+    code, out = _run(capsys, "render", "parts/stuck.py", "--views", "iso", "--explode", "--checks", "--json")
+    reply = json.loads(out)
+    assert [f["path"] for f in reply["build_orders_failed"]] == ["stuck"], reply
+
+
 def test_help_render_says_what_exploding_reads_and_moves():
     text = topic_text("render")
     for words in ("--explode [FACTOR]", "build_order", "check cache", "--explode-depth", "--steps",
-                  "--show-flexible", "not exploded: <path> (<why>)", "explode-iso.png"):
+                  "--show-flexible", "not exploded: <path> (<why>)", "explode-iso.png",
+                  "with --highlight unless", "put the target", "build orders not run: checks off"):
         assert words in text, words
 
 

@@ -390,7 +390,7 @@ def _query(result, params) -> dict:
 
 def _render(result, params) -> dict:
     from aicad.kernel.query import part_node
-    from aicad.kernel.render import BAD_ARGS_CODE, render
+    from aicad.kernel.render import BAD_ARGS_CODE, check_args, render
     from aicad.paths import UnknownPathError
 
     part = params["part"]
@@ -409,14 +409,16 @@ def _render(result, params) -> dict:
             raise AicadError(f"highlight: \"diagnostics\" cannot be mixed with paths, got {highlight!r}",
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
-    explode, failed = params["explode"], []
-    if explode is not None and explode != 0 and params["checks"] is not False and result.built is not None:
-        from aicad.kernel.build_order import orders_of
-
-        if not orders_of(result):  # X1: the build ran none (a read's build skips the checks): run them now
+    explode, ran = params["explode"], True
+    # every refusal before the build orders run: a refused request never waits for them (minutes, cold)
+    check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
+               labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
+               explode_depth=params["explode_depth"], show_flexible=params["show_flexible"], steps=params["steps"])
+    if explode is not None and explode != 0 and result.built is not None and not _ran_orders(result):
+        if params["checks"] is False:
+            ran = False
+        else:  # X1: the build ran none (a read's build skips the checks): run them now
             result = _with_build_orders(result)
-            failed = [{"path": c.path, "message": c.message} for c in result.checks
-                      if c.name.startswith("build_order") and not c.passed]
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=highlight, labels=params["labels"], section=params["section"],
                    print_pose=params["print_pose"], explode=explode, explode_depth=params["explode_depth"],
@@ -427,10 +429,23 @@ def _render(result, params) -> dict:
         "legend": list(v.legend),
     } for v in views]}
     if explode is not None:
-        out["not_exploded"] = [{"path": p, "why": why} for p, why in (views[0].not_exploded if views else ())]
+        rows = views[0].not_exploded if views else ()
+        if not ran:  # nothing says whether an assembly declares one: the orders were not run
+            rows = [(p, NOT_RUN if why == "no build order" else why) for p, why in rows]
+        out["not_exploded"] = [{"path": p, "why": why} for p, why in rows]
+        failed = [{"path": c.path, "message": c.message} for c in result.checks
+                  if c.name.startswith("build_order") and not c.passed]
         if failed:
             out["build_orders_failed"] = failed
     return out
+
+
+NOT_RUN = "build orders not run: checks off"  # X1: an exploded render with checks=false (--no-checks)
+
+
+def _ran_orders(result) -> bool:
+    """Whether the build ran any `build_order` check, passed or failed (X1: then it is not run again)."""
+    return any(c.name.startswith("build_order") for c in result.checks)
 
 
 def _with_build_orders(result):
@@ -447,6 +462,7 @@ def _with_build_orders(result):
     profile = result.profile or Profile()
     chosen = CheckFilter(("build_order",), (), False)
     store = _check_store(ACTION_CACHE.get(), profile)
+    # the worker runs a render under its progress hook (`on_stage`): each part's `checks` line, as a build sends
     with using(profile), span("action.build-orders"):
         checks = run_checks(result.built, profile, on_error=_check_error,
                             select=lambda names, functions=(): chosen.wants, store=store, named=chosen.names)

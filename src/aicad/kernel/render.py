@@ -83,6 +83,7 @@ The same build gives byte-identical PNGs: meshing is serial, every order is
 the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
 carries no timestamp. The build's own shapes are never meshed: a copy is,
 so no triangulation is left on them to change later bounding boxes."""
+import math
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from io import BytesIO
@@ -1122,6 +1123,53 @@ def _relative(units: list, root: str) -> list:
     return [replace(u, path=head.sub("", u.path), text=head.sub("", u.text)) for u in units]
 
 
+def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), highlight=None, labels=False,
+               section=None, print_pose=False, explode=None, explode_depth=None, show_flexible=False,
+               steps=False) -> tuple[list, int, int]:
+    """`(view names, width, height)`: `render`'s arguments checked as far as they can be without the build, each
+    refusal `bad-render-args` (X1: the render action calls it before it runs the deferred build orders, so a refused
+    request never waits for them)."""
+    if print_pose and part is None:
+        raise AicadError("print_pose renders one part in its print pose: name it with part= (--part)",
+                         code=BAD_ARGS_CODE)
+    if print_pose and highlight is not None:
+        raise AicadError("print_pose renders the part alone; highlight a part as built instead", code=BAD_ARGS_CODE)
+    if explode is not None:  # the factor and depth as `explode.offsets` takes them, before anything is built or run
+        if (isinstance(explode, bool) or not isinstance(explode, (int, float)) or not math.isfinite(explode)
+                or explode < 0):
+            raise AicadError(f"explode factor must be a finite number >= 0, not {explode!r}", code=BAD_ARGS_CODE)
+        if explode_depth is not None and (isinstance(explode_depth, bool) or not isinstance(explode_depth, int)
+                                          or explode_depth < 1):
+            raise AicadError(f"explode depth must be a whole number >= 1, or none for every level; not "
+                             f"{explode_depth!r}", code=BAD_ARGS_CODE)
+    if explode is not None and section is not None:
+        raise AicadError("explode and section don't combine: render the exploded view or the section",
+                         code=BAD_ARGS_CODE)
+    if explode is not None and explode != 0 and highlight is not None:
+        raise AicadError("explode and highlight don't combine: the highlighted faces, markers and triads stay where "
+                         "the parts were; highlight the assembled view instead", code=BAD_ARGS_CODE)
+    if explode is None and (explode_depth is not None or show_flexible):
+        raise AicadError("explode_depth and show_flexible shape an exploded view: give explode too",
+                         code=BAD_ARGS_CODE)
+    if steps and explode is None:
+        raise AicadError("steps numbers the parts of an exploded view: give explode too", code=BAD_ARGS_CODE)
+    if steps and labels:
+        raise AicadError("steps and labels don't combine: number the build steps or the faces", code=BAD_ARGS_CODE)
+    if explode is not None and print_pose:
+        raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
+    names = [views] if isinstance(views, str) else list(views)
+    for name in names:
+        if view_direction(name) is None:
+            raise AicadError(f"unknown view {name!r}; use {VIEW_SPELLINGS}", code=BAD_ARGS_CODE)
+    try:
+        w, h = (int(c) for c in size)
+    except (TypeError, ValueError):
+        raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS_CODE) from None
+    if not (16 <= w <= 8192 and 16 <= h <= 8192):
+        raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
+    return names, w, h
+
+
 @timed("render")
 def render(
     result,
@@ -1165,36 +1213,9 @@ def render(
         if built is None:
             raise AicadError(f"{part if isinstance(part, str) else part.path}: no such part in this build",
                              code="bad-target")
-    if print_pose and part is None:
-        raise AicadError("print_pose renders one part in its print pose: name it with part= (--part)",
-                         code=BAD_ARGS_CODE)
-    if print_pose and highlight is not None:
-        raise AicadError("print_pose renders the part alone; highlight a part as built instead", code=BAD_ARGS_CODE)
-    if explode is not None and section is not None:
-        raise AicadError("explode and section don't combine: render the exploded view or the section",
-                         code=BAD_ARGS_CODE)
-    if explode is not None and explode != 0 and highlight is not None:
-        raise AicadError("explode and highlight don't combine: the highlighted faces, markers and triads stay where "
-                         "the parts were; highlight the assembled view instead", code=BAD_ARGS_CODE)
-    if explode is None and (explode_depth is not None or show_flexible):
-        raise AicadError("explode_depth and show_flexible shape an exploded view: give explode too",
-                         code=BAD_ARGS_CODE)
-    if steps and explode is None:
-        raise AicadError("steps numbers the parts of an exploded view: give explode too", code=BAD_ARGS_CODE)
-    if steps and labels:
-        raise AicadError("steps and labels don't combine: number the build steps or the faces", code=BAD_ARGS_CODE)
-    if explode is not None and print_pose:
-        raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
-    names = [views] if isinstance(views, str) else list(views)
-    for name in names:
-        if view_direction(name) is None:
-            raise AicadError(f"unknown view {name!r}; use {VIEW_SPELLINGS}", code=BAD_ARGS_CODE)
-    try:
-        w, h = (int(c) for c in size)
-    except (TypeError, ValueError):
-        raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS_CODE) from None
-    if not (16 <= w <= 8192 and 16 <= h <= 8192):
-        raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
+    names, w, h = check_args(part=part, views=views, size=size, highlight=highlight, labels=labels,
+                             section=section, print_pose=print_pose, explode=explode, explode_depth=explode_depth,
+                             show_flexible=show_flexible, steps=steps)
 
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
@@ -1205,7 +1226,7 @@ def render(
                               None if isinstance(result, Built) else result, show_flexible, steps=steps)
         bodies, skipped = got[0], got[1]
         units, body_units = (_relative(got[2], built.part.path), got[3]) if steps else ([], [])
-        not_exploded = tuple(skipped)
+        not_exploded = tuple(skipped) if explode != 0 else ()  # at 0 nothing moves: nothing to say stayed
     else:
         units, body_units = [], []
     if not bodies:

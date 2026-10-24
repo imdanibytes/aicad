@@ -7,6 +7,7 @@ import pytest
 
 from aicad import Assembly, build, build_order
 from aicad.errors import AicadError
+from aicad.explode import shown
 from aicad.kernel.build_order import orders_of
 from aicad.kernel.exploded import explode_nodes, exploded_bodies
 from aicad.kernel.faces import bounds
@@ -64,15 +65,20 @@ def test_an_exploded_render_differs(bench):
 
 
 def test_each_body_moves_by_its_steps_offset(bench):
-    """base stays put (step 1); bracket lifts its own travel; the lid lifts its own plus the bracket's (same way
-    off); top, jointed to the lid alone, rides with it; a factor scales them."""
-    trav = {s.part: s.travel for s in orders_of(bench)[0].steps}
+    """base stays put (step 1); the bracket and the lid, each on the base alone, lift their own shown distance (not
+    the lid on the bracket's: it isn't on it); top, jointed to the lid alone, rides with it; a factor scales them."""
+    [plan] = orders_of(bench)
+    steps = {s.part: s for s in plan.steps}
+    assert steps["lid"].supports == steps["bracket"].supports == ("base",)
+    [node], _, _ = explode_nodes(bench.built, plans=[plan])
+    assert node.size == pytest.approx(120.0, abs=0.01)  # the base plate's length
+    c = {k: shown(s.travel, s.extent, node.size) for k, s in steps.items()}
     bodies = bench.built.bodies()
     for factor in (1.0, 2.5):
-        moved, skipped = exploded_bodies(bench.built, bodies, factor, plans=orders_of(bench))
+        moved, skipped = exploded_bodies(bench.built, bodies, factor, plans=[plan])
         d = _shift(bodies, moved)
-        lid = (trav["lid"] + trav["bracket"]) * factor
-        _near(d, {"bench.base": (0, 0, 0), "bench.bracket": (0, 0, trav["bracket"] * factor),
+        lid = c["lid"] * factor
+        _near(d, {"bench.base": (0, 0, 0), "bench.bracket": (0, 0, c["bracket"] * factor),
                   "bench.lid": (0, 0, lid), "bench.top": (0, 0, lid)})
         assert skipped == []
 
@@ -80,13 +86,14 @@ def test_each_body_moves_by_its_steps_offset(bench):
 def test_a_sub_assembly_moves_whole_then_its_own_plan_within(outer):
     plans = orders_of(outer)
     trav = {(p.node, s.part): s.travel for p in plans for s in p.steps}
+    sizes = {n.path: n.size for n in explode_nodes(outer.built, plans=plans)[0]}
+    lid = next(s for s in plans[1].steps if s.part == "lid")
     bodies = outer.built.bodies()
     moved, _ = exploded_bodies(outer.built, bodies, 1.0, plans=plans)
     d = _shift(bodies, moved)
     up = trav[("outer", "bench")]  # the bench is outer's only step: step 1 stays put
     assert up == pytest.approx(46.0, abs=1e-3) and d["outer.bench.base"] == pytest.approx((0, 0, 0))
-    assert d["outer.bench.lid"] == pytest.approx(
-        (0, 0, trav[("outer.bench", "lid")] + trav[("outer.bench", "bracket")]), abs=1e-5)
+    assert d["outer.bench.lid"] == pytest.approx((0, 0, shown(lid.travel, lid.extent, sizes["outer.bench"])), abs=1e-5)
     flat, _ = exploded_bodies(outer.built, bodies, 1.0, depth=1, plans=plans)
     assert all(v == pytest.approx((0, 0, 0)) for v in _shift(bodies, flat).values())
 

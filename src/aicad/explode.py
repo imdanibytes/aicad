@@ -5,17 +5,25 @@ sub-assemblies.
 The input is plain data, one `ExplodeNode` per assembly (the caller adapts `kernel.build_order.Plan`s and the
 `Built` tree): its dotted `path`, its world `rotation` (3x3, rows), its plan's steps in fitting order
 (`ExplodeStep`: the child fitted, its `companions`, its `direction`, a unit vector in the assembly's own axes or
-None, and its `travel` in mm), whether the plan `passed`, its `children` (by name; default: every name the steps
-and `flexible` give) and which of them are `flexible` (cables, belts). `offsets(nodes, factor, depth)` returns
+None, its `travel` in mm, the `supports` it is joined to among the steps fitted before it, and its `extent`, its size
+along its way off in mm), whether the plan `passed`, its `children` (by name; default: every name the steps and
+`flexible` give), which of them are `flexible` (cables, belts), and its `size` (the largest side of its box, mm). `offsets(nodes, factor, depth)` returns
 `(offsets, not_exploded)`: a dict of world offset vectors by path, sorted by path, for every node and every child of
 one; and a sorted list of `(path, why)` for each child left in place.
 
-**One level.** Read the steps in disassembly order (last fitted first). Step 1, the first fitted, stays put: it is
-what everything else came off. The part removed at r moves `t_r · u_r`, and rides with what it stood on: it adds the
-travel of every part removed after it (fitted before it, step 1 excepted) whose direction is the same as its own
-(every component within 1e-6), so its offset is `u_r · Σ t_s` over those parts and itself. Each such travel is counted
-once, so a stack of three along +z, each with travel t, ends at 0, t and 2t. Parts removed along different directions
-don't add up: a part slid off sideways doesn't carry what was lifted off its top.
+**One level.** Step 1, the first fitted, stays put: it is what everything else came off (its distance is 0). Read in
+fitting order, the part fitted at r moves `d_r · u_r`, where `d_r = c_r + max(d_s)` over its `supports` s whose way
+off is the same as its own (every component within 1e-6), or `c_r` with none: it rides with what it stands on, and
+only that. So a stack of three along +z (each on the one under it) ends at 0, c and 2c, while five feet under a plate,
+each on the base alone, all sit at one height, not a staircase. Parts removed along different directions don't add
+up: a part slid off sideways doesn't carry what was lifted off its top. A support no step names (or names only later,
+or that does not move: flexible, no way off) adds nothing.
+
+**The shown distance** `c_r` is the true travel cut to what reads: `min(t_r, e_r + gap, max(gap, 0.3 · size))`, with
+`gap = max(10mm, 3% of size)`: a part needs to clear itself and a gap, not slide the length of its rail (a carriage's
+travel off its rail's end), and no part goes further than about a third of the assembly. `extent` None (unknown)
+drops the second term, `size` None drops the third and leaves the gap at 10mm. The legend and the build-order record
+keep the true travel.
 
 **Companions** (`joint()` alone) move with their step's part, by the same offset.
 
@@ -70,19 +78,23 @@ NO_STEP = "no build step"
 class ExplodeStep:
     """One build step at one level: `part` the child fitted (its name), `companions` the children that come with it,
     `direction` the unit vector it comes off along in the assembly's own axes (None: no verified way off), `travel`
-    how far (mm, >= 0) it goes to clear what remains."""
+    how far (mm, >= 0) it goes to clear what remains, `supports` the names (parts or companions of earlier steps) it
+    is joined to and so rides on, `extent` its size along its way off (mm, >= 0; None: unknown)."""
 
     part: str
     companions: tuple = ()
     direction: tuple | None = None
     travel: float = 0.0
+    supports: tuple = ()
+    extent: float | None = None
 
 
 @dataclass(frozen=True)
 class ExplodeNode:
     """One assembly: its dotted `path`, its world `rotation` (3x3 rows), its plan's `steps` in fitting order,
     whether the plan `passed` (`steps` is ignored when not, and `has_plan=False` means no plan at all), its
-    `children` names (empty: those the steps and `flexible` name) and the `flexible` ones (cables, belts)."""
+    `children` names (empty: those the steps and `flexible` name), the `flexible` ones (cables, belts) and its `size`
+    (the largest side of its bounding box, mm; None: unknown, no cap by size)."""
 
     path: str
     rotation: tuple = IDENTITY
@@ -91,6 +103,7 @@ class ExplodeNode:
     has_plan: bool = True
     children: tuple = ()
     flexible: tuple = ()
+    size: float | None = None
 
     def child_names(self) -> tuple:
         if self.children:
@@ -158,7 +171,11 @@ def _checked(node) -> ExplodeNode:
                 raise _bad(f"{what}'s direction must be a unit vector, not {st.direction!r}")
         if not _real(st.travel) or st.travel < 0:
             raise _bad(f"{what}'s travel must be a finite number >= 0 (mm), not {st.travel!r}")
-        steps.append(ExplodeStep(st.part, companions, u, float(st.travel)))
+        supports = _names(st.supports, f"{what}'s supports")
+        if st.extent is not None and (not _real(st.extent) or st.extent < 0):
+            raise _bad(f"{what}'s extent must be a finite number >= 0 (mm) or None, not {st.extent!r}")
+        steps.append(ExplodeStep(st.part, companions, u, float(st.travel), supports,
+                                 None if st.extent is None else float(st.extent)))
     children = _names(node.children, f"{where}: children")
     flexible = _names(node.flexible, f"{where}: flexible")
     if children:
@@ -170,7 +187,10 @@ def _checked(node) -> ExplodeNode:
         for n in flexible:
             if n not in known:
                 raise _bad(f"{where}: flexible {n!r} is not one of its children")
-    return ExplodeNode(where, rows, tuple(steps), bool(node.passed), bool(node.has_plan), children, flexible)
+    if node.size is not None and (not _real(node.size) or node.size < 0):
+        raise _bad(f"{where}: size must be a finite number >= 0 (mm) or None, not {node.size!r}")
+    return ExplodeNode(where, rows, tuple(steps), bool(node.passed), bool(node.has_plan), children, flexible,
+                       None if node.size is None else float(node.size))
 
 
 def _same(a: tuple, b: tuple) -> bool:
@@ -183,6 +203,23 @@ def _rotate(r: tuple, v: tuple) -> tuple:
 
 def _add(a: tuple, b: tuple) -> tuple:
     return tuple(x + y for x, y in zip(a, b))
+
+
+MIN_GAP = 10.0  # mm: the least gap a moved part is shown clear of what it came off
+GAP_SHARE = 0.03  # of the assembly's size: the gap on a large one
+MOST_SHARE = 0.3  # of the assembly's size: the furthest one part is shown moved past what it stands on
+
+
+def shown(travel: float, extent: float | None, size: float | None) -> float:
+    """`c_r`, the distance a step is shown moved by itself (the module docstring): its travel, cut to its extent and
+    a gap, and to a third of the assembly."""
+    gap = MIN_GAP if size is None else max(MIN_GAP, GAP_SHARE * size)
+    c = travel
+    if extent is not None:
+        c = min(c, extent + gap)
+    if size is not None:
+        c = min(c, max(gap, MOST_SHARE * size))
+    return c
 
 
 def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
@@ -204,20 +241,27 @@ def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
     # its own, direction None, and lists it as that step's companion) moves as that companion and is not reported.
     moving = [s for s in steps[1:] if s.direction is not None and s.part not in flexible]
     carried = {n for s in moving for n in (s.part, *s.companions)} - flexible
+    # each moving step's distance `d`, in fitting order: it rides on the furthest of the earlier moving steps (or
+    # the base, at 0) that name one of its supports (as their part or a companion) and go its way
+    far: dict = {0: 0.0}
+    for i, s in enumerate(steps[1:], 1):
+        if s.part in flexible or s.direction is None:
+            continue
+        ups = set(s.supports)
+        rides = [far[j] for j in far if (j == 0 or _same(steps[j].direction, s.direction))
+                 and ups & {steps[j].part, *steps[j].companions}]
+        far[i] = shown(s.travel, s.extent, node.size) + max(rides, default=0.0)
     local, out = {}, []
-    for i in range(len(steps) - 1, 0, -1):  # disassembly order: the last fitted comes off first
+    for i in range(len(steps) - 1, 0, -1):  # the last fitted first: a name in two moving steps goes with the last
         s = steps[i]
         if s.part in flexible or s.direction is None:  # nothing to move along, and nothing rides on a cable
             stays = (s.companions if s.part in flexible else (s.part, *s.companions))
             out.extend((n, NO_WAY) for n in stays if n not in flexible and n not in carried and n not in base)
             continue
-        u = s.direction
-        total = s.travel + sum(b.travel for b in steps[1:i]
-                               if b.direction is not None and b.part not in flexible and _same(b.direction, u))
-        vec = tuple(c * total for c in u)
+        vec = tuple(c * far[i] for c in s.direction)
         for n in (s.part, *s.companions):
             if n not in flexible and n not in base:
-                local.setdefault(n, vec)  # a part named by two moving steps goes with the last fitted
+                local.setdefault(n, vec)
     out.extend((n, FLEXIBLE) for n in names if n in flexible)
     out.extend((n, NO_STEP) for n in names if n not in named and n not in flexible)
     return local, sorted(set(out))

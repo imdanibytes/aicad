@@ -1,4 +1,5 @@
-"""X1 Task 2: the pure exploded-view offsets (`aicad.explode`, spec §2), by worked examples."""
+"""X1 Task 2: the pure exploded-view offsets (`aicad.explode`, spec §2), by worked examples; the fix batch's rule (a
+part rides only on its own supports, its shown distance cut to its extent, a gap and a third of the assembly)."""
 import pytest
 
 from aicad.errors import AicadError
@@ -12,6 +13,7 @@ from aicad.explode import (
     ExplodeStep,
     level_offsets,
     offsets,
+    shown,
 )
 
 Z, X, MX = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)
@@ -24,8 +26,8 @@ def _close(a, b):
 
 def stack():
     return ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=10.0),
-                                   ExplodeStep("mid", direction=Z, travel=10.0),
-                                   ExplodeStep("top", direction=Z, travel=10.0)))
+                                   ExplodeStep("mid", direction=Z, travel=10.0, supports=("base",)),
+                                   ExplodeStep("top", direction=Z, travel=10.0, supports=("mid",))))
 
 
 def test_a_stack_of_three_along_z():
@@ -59,16 +61,61 @@ def test_a_bad_depth_is_refused(bad):
 def test_two_directions_do_not_add():
     # base; a block lifted off +z; a side plate slid off -x; a lid on the block, lifted +z; a pin slid +x
     node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=5.0),
-                                   ExplodeStep("block", direction=Z, travel=8.0),
-                                   ExplodeStep("side", direction=MX, travel=3.0),
-                                   ExplodeStep("lid", direction=Z, travel=2.0),
-                                   ExplodeStep("pin", direction=X, travel=4.0)))
+                                   ExplodeStep("block", direction=Z, travel=8.0, supports=("base",)),
+                                   ExplodeStep("side", direction=MX, travel=3.0, supports=("base", "block")),
+                                   ExplodeStep("lid", direction=Z, travel=2.0, supports=("block", "side")),
+                                   ExplodeStep("pin", direction=X, travel=4.0, supports=("side",))))
     off, _ = offsets([node])
     assert off["a.base"] == (0.0, 0.0, 0.0)
     assert off["a.block"] == (0.0, 0.0, 8.0)
     assert off["a.side"] == (-3.0, 0.0, 0.0)
     assert off["a.lid"] == (0.0, 0.0, 10.0)  # rides on the block, not on the side plate
     assert off["a.pin"] == (4.0, 0.0, 0.0)  # +x is not -x
+
+
+def test_feet_on_the_base_alone_sit_level():
+    """Five feet fitted one after another, each joined to the base only: no staircase (the router's feet were at
+    0/30/61/91/122mm when a part rode every earlier part going its way)."""
+    feet = tuple(ExplodeStep(f"foot{i}", direction=Z, travel=30.0, supports=("base",)) for i in range(5))
+    plate = ExplodeStep("plate", direction=Z, travel=12.0, supports=tuple(f"foot{i}" for i in range(5)))
+    off, _ = offsets([ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0), *feet, plate))])
+    assert {off[f"a.foot{i}"] for i in range(5)} == {(0.0, 0.0, 30.0)}
+    assert off["a.plate"] == (0.0, 0.0, 42.0)  # on the feet, once
+
+
+def test_a_part_rides_only_its_supports():
+    """A screw joined to the bed (step 1) only, fitted after a carriage that slid far its way: it does not ride the
+    carriage (the router's y screw at -980mm)."""
+    node = ExplodeNode("a", steps=(ExplodeStep("bed", direction=Z, travel=1.0),
+                                   ExplodeStep("car", direction=MX, travel=200.0, supports=("bed",)),
+                                   ExplodeStep("screw", direction=MX, travel=15.0, supports=("bed",)),
+                                   ExplodeStep("nut", direction=MX, travel=5.0, supports=("screw", "gone"))))
+    off, _ = offsets([node])
+    assert off["a.screw"] == (-15.0, 0.0, 0.0)
+    assert off["a.nut"] == (-20.0, 0.0, 0.0)  # on the screw; a support no step names adds nothing
+
+
+def test_a_support_fitted_with_a_companion_or_later_is_read_by_its_step():
+    node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0),
+                                   ExplodeStep("lid", companions=("knob",), direction=Z, travel=4.0,
+                                               supports=("base",)),
+                                   ExplodeStep("cap", direction=Z, travel=2.0, supports=("knob", "later")),
+                                   ExplodeStep("later", direction=Z, travel=50.0, supports=("base",))))
+    off, _ = offsets([node])
+    assert off["a.cap"] == (0.0, 0.0, 6.0)  # on the knob, which is the lid's: not on a part fitted after it
+
+
+def test_the_shown_distance_is_cut_to_extent_gap_and_a_third_of_the_size():
+    assert shown(200.0, None, None) == 200.0  # nothing known: the true travel
+    assert shown(200.0, 45.0, None) == 55.0  # its extent and the 10mm gap
+    assert shown(200.0, 45.0, 1000.0) == 75.0  # the gap is 3% of a large assembly
+    assert shown(552.0, 900.0, 1000.0) == 300.0  # no part further than a third of the assembly
+    assert shown(5.0, 45.0, 1000.0) == 5.0  # never more than the travel
+    assert shown(50.0, 100.0, 20.0) == 10.0  # a small assembly's cap is the gap at least
+    node = ExplodeNode("a", size=1000.0, steps=(ExplodeStep("rail", direction=Z, travel=1.0),
+                                                ExplodeStep("car", direction=X, travel=200.0, supports=("rail",),
+                                                            extent=45.0)))
+    assert offsets([node])[0]["a.car"] == (75.0, 0.0, 0.0)
 
 
 def test_companions_move_with_their_step():
@@ -186,6 +233,11 @@ def _step(**kw):
     ExplodeNode("a", steps=(ExplodeStep("base", companions="foot", direction=Z, travel=1.0),)),  # a str, not names
     ExplodeNode("a", children=("base",), steps=stack().steps),  # steps name children not listed
     ExplodeNode("a", children=("base",), flexible=("belt",), steps=stack().steps[:1]),
+    _step(direction=Z, travel=1.0, supports="base"),  # a str, not names
+    _step(direction=Z, travel=1.0, extent=-1.0),
+    _step(direction=Z, travel=1.0, extent=float("inf")),
+    ExplodeNode("a", size=float("nan"), steps=stack().steps),
+    ExplodeNode("a", size=-3.0, steps=stack().steps),
 ], ids=lambda n: repr(n)[:60])
 def test_malformed_input_is_bad_render_args(node):
     with pytest.raises(AicadError) as e:

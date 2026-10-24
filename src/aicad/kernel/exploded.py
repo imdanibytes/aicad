@@ -6,13 +6,17 @@ moved by their world offsets, for an exploded render.
   and a check's `path` carry), its `children` every child's name (`Built.children`'s keys, which a `Step.part` and
   its companions name), its `rotation` the rows of its world placement's rotation (a step's way off is in the
   assembly's own axes: `states._local` undoes that placement), its `flexible` children the cables and belts
-  (`build_order._is_last`, plus the plan's `last`). An assembly with a plan in `plans` (by `Plan.node`) has its
-  steps; one whose `build_order` check failed is `passed=False`; any other is `has_plan=False`.
+  (`build_order._is_last`, plus the plan's `last`), its `size` the largest side of its bodies' world bounding box
+  (mm). An assembly with a plan in `plans` (by `Plan.node`) has its steps (with each step's `supports` and `extent`,
+  which cut how far it is shown moved); one whose `build_order` check failed is `passed=False`; any other is
+  `has_plan=False`.
 - **The bodies** (`exploded_bodies`): `Built.bodies()`'s list, each moved (`ops.moved`) by its node's world offset;
   the bodies of a flexible child's subtree are left out (`hidden`) or kept in place. A zero offset leaves the body
   as it is (the same object: `explode=0` draws the plain picture)."""
 from __future__ import annotations
 
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
 
 from aicad.explode import IDENTITY, ExplodeNode, ExplodeStep, offsets
@@ -26,6 +30,21 @@ def _rotation(built) -> tuple:
     if t is None:
         return IDENTITY
     return tuple(tuple(float(t.Value(i, j)) + 0.0 for j in (1, 2, 3)) for i in (1, 2, 3))
+
+
+def _box(b) -> Bnd_Box:
+    """The world bounding box of `b`'s own body and its subtree's (each body read once: `explode_nodes` keeps them)."""
+    box = Bnd_Box()
+    if b.body is not None:
+        BRepBndLib.Add_s(b.body.shape, box)
+    return box
+
+
+def _size(box: Bnd_Box) -> float | None:
+    if box.IsVoid():
+        return None
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return float(max(hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()))
 
 
 def _failed(result) -> set:
@@ -43,10 +62,12 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
     failed = _failed(result) if result is not None else set()
     nodes, paths, flexible = [], {}, set()
 
-    def walk(b, path):
+    def walk(b, path) -> Bnd_Box:
+        """`b`'s subtree's nodes added; its world bounding box returned (a tool's left out, as `Built.bodies`)."""
         paths[id(b)] = path
+        box = _box(b)
         if not b.children:
-            return
+            return box
         names = tuple(b.children)
         plan = by_node.get(b.part.path)
         soft = {k for k, c in b.children.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
@@ -54,12 +75,18 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         flexible.update(f"{path}.{k}" for k in soft)
         steps = () if plan is None else tuple(
             ExplodeStep(s.part, tuple(s.companions), None if s.direction is None else tuple(float(c) for c in s.direction),
-                        float(s.travel)) for s in plan.steps)
-        nodes.append(ExplodeNode(path, _rotation(b), steps, passed=plan is not None or b.part.path not in failed,
-                                 has_plan=plan is not None or b.part.path in failed, children=names,
-                                 flexible=tuple(k for k in names if k in soft)))
+                        float(s.travel), tuple(s.supports), None if s.extent is None else float(s.extent))
+            for s in plan.steps)
+        at = len(nodes)
+        nodes.append(None)  # its size needs its children's boxes: filled in after them, in this place
         for k, c in b.children.items():
-            walk(c, f"{path}.{k}")
+            sub = walk(c, f"{path}.{k}")
+            if c.part.kind != "tool" and not sub.IsVoid():
+                box.Add(sub)
+        nodes[at] = ExplodeNode(path, _rotation(b), steps, passed=plan is not None or b.part.path not in failed,
+                                has_plan=plan is not None or b.part.path in failed, children=names,
+                                flexible=tuple(k for k in names if k in soft), size=_size(box))
+        return box
 
     walk(built, built.part.path)
     return nodes, paths, flexible

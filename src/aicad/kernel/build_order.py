@@ -184,7 +184,10 @@ class Step:
     positions its screws are driven in (each in one: "as placed", or an `at=` position's label). X1: `direction` the
     unit vector it comes off along (`-way`, in the assembly's axes; None: no body to sweep, or already off with an
     earlier part) and `travel` how far it was swept clear (mm; 0.0 with no direction), from the `_Off` it was
-    verified with (an exploded view moves it by them)."""
+    verified with (an exploded view moves it by them); `supports` the steps fitted before it (their parts' names, in
+    fitting order) that anything joins it to as it comes off (`_supports`: a screw either way, a contact, a rod in its
+    bore, a `joint()`: what it rides on in an exploded view), and `extent` its size along its way off (mm, its and its
+    companions' bounding box; None: no direction, or a record from before the fix)."""
 
     part: str
     pose: str
@@ -198,11 +201,14 @@ class Step:
     screws_at: tuple = ()
     direction: tuple | None = None
     travel: float = 0.0
+    supports: tuple = ()
+    extent: float | None = None
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
                 tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at),
-                None if self.direction is None else tuple(self.direction), self.travel)
+                None if self.direction is None else tuple(self.direction), self.travel, tuple(self.supports),
+                self.extent)
 
 
 @dataclass(frozen=True)
@@ -230,8 +236,8 @@ def _plain_plan(plan: Plan) -> tuple:
 
 def orders_of(result) -> list:
     """The build orders a build ran (a `BuildResult` or its checks), each a `Plan`, read back from the passing
-    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's record from before X1,
-    10 fields, reads with no direction and no travel)."""
+    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's older record reads with
+    the defaults of the fields it lacks: 10 fields, before X1; 12, before `supports` and `extent`)."""
     checks = getattr(result, "checks", result)
     out = []
     for c in checks:
@@ -245,10 +251,12 @@ def orders_of(result) -> list:
 
 
 def _step_of(s) -> Step:
-    """A step's plain record (`Step.plain`) read back; one of 10 fields (before X1) with no direction, no travel."""
+    """A step's plain record (`Step.plain`) read back; an older one's missing fields take their defaults."""
     d = s[10] if len(s) > 10 else None
+    e = s[13] if len(s) > 13 else None
     return Step(*s[:8], words=s[8], screws_at=tuple(s[9]), direction=None if d is None else tuple(d),
-                travel=float(s[11]) if len(s) > 11 else 0.0)
+                travel=float(s[11]) if len(s) > 11 else 0.0, supports=tuple(s[12]) if len(s) > 12 else (),
+                extent=None if e is None else float(e))
 
 
 # --- the step ------------------------------------------------------------------------------------------------------
@@ -655,6 +663,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
     notes = _notes(node)
     steps, fitted = [], []
+    done = []  # (part, its units) of the steps fitted so far
     for k, r, comps in reversed(found.off):
         o = r.data
         words, joints, tools = _screws_text(node, k, o.screws if o is not None else ())
@@ -662,9 +671,11 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         pose = "as placed" if o is None or o.at is None else o.at.label
         at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
         off, travel = _off_way(node, o)
+        ups = _supports(ctx, r.gone, done)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
-                          at, off, travel))
+                          at, off, travel, ups, None if off is None else _extent(ctx, r.gone, o.direction)))
         fitted += [k, *comps]
+        done.append((k, r.gone))
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
                 tuple(last))
 
@@ -679,6 +690,46 @@ def _off_way(node, o) -> tuple:
     v = S._local(node, o.direction)
     n = math.sqrt(sum(c * c for c in v))
     return tuple(float(c / n) + 0.0 for c in v), float(o.travel)
+
+
+def _supports(ctx, gone, done) -> tuple:
+    """X1: the parts of the steps in `done` (`(part, units)`, fitted before this one) that anything joins one of
+    `gone` (this step's units: its part's and its companions') to, in `ctx.g` (a screw either way, a clamp grid's
+    empty holes not counted, a contact, a touch such as a rod in its bore, a slide, a `joint()`), in fitting order. The
+    planning's own `_stands_on` has measured every overlapping pair already: the graph keeps each link."""
+    g = ctx.g
+    mine = [u for u in gone if u in g.kids]
+    out = []
+    for k, units in done:
+        for b in units:
+            if b in gone or b not in g.kids:
+                continue
+            if any(_joined(g, a, b, ctx.decl) for a in mine):
+                out.append(k)
+                break
+    return tuple(out)
+
+
+def _joined(g, a, b, decl) -> bool:
+    link = g.link(a, b)
+    return bool(link.contacts or link.touch or link.jointed or link.slides or g.joined(a, b)
+                or any(not S._empty(s, decl) for s in link.screws))
+
+
+def _extent(ctx, gone, direction) -> float:
+    """X1: the size (mm) of the units `gone` along the world `direction`: their bounding box's width that way."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    for k, u in ctx.flat.children.items():
+        if k in gone and u.solids():
+            BRepBndLib.Add_s(u.shape, box)
+    if box.IsVoid():
+        return 0.0
+    lo, hi = box.CornerMin(), box.CornerMax()
+    size = (hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z())
+    return float(sum(abs(float(c)) * w for c, w in zip(direction, size, strict=True)))
 
 
 def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:

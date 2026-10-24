@@ -332,6 +332,17 @@ def links_of(spec, ends, *, amps, ambient=40, grouped=1.0, riding=0, needs=None,
     return out
 
 
+def is_dc(circ) -> bool:
+    """Whether circuit `circ` (a `circuits.Circuit`, or None) is DC: a power circuit with rail volts (Decision 7)."""
+    return circ is not None and circ.kind == "power" and circ.volts is not None
+
+
+def lands(spec, dc: bool) -> int:
+    """The cores a cable of `spec` lands at a socket: on a DC circuit min(its loaded cores, 2), a DC pair (Decision 7:
+    the rest are cut back), else its loaded cores."""
+    return min(spec.loaded_cores(), 2) if dc else spec.loaded_cores()
+
+
 def links(cable, circ=None, *, amps=None, ambient=40, grouped=1.0, riding=0, unknown=(), label=None,
           known=True) -> list:
     """The links of `cable` (a recorded `Cable`) on its circuit `circ` (a `circuits.Circuit`, or None: a W1 cable,
@@ -348,7 +359,7 @@ def links(cable, circ=None, *, amps=None, ambient=40, grouped=1.0, riding=0, unk
         found = circ.currents[id(cable)].amps
         amps = None if found is None else found.value
     others = [c for c in model_cables(cable) if c is not cable]
-    dc = circ is not None and circ.kind == "power" and circ.volts is not None
+    dc = is_dc(circ)
     ends = []
     for i, port in enumerate(cable.ends):
         term, why = cable.terminal_choice(i)
@@ -357,7 +368,7 @@ def links(cable, circ=None, *, amps=None, ambient=40, grouped=1.0, riding=0, unk
         landing, paired = 0, ()
         if sock is not None:
             there = [c for c in (cable, *others) for p in c.ends if _same(p, port)]
-            landing = sum(min(c.spec.loaded_cores(), 2) if dc else c.spec.loaded_cores() for c in there)
+            landing = sum(lands(c.spec, dc) for c in there)
             if dc:
                 paired = tuple(dict.fromkeys(f"2 of {c.spec.name}'s {c.spec.loaded_cores()} loaded cores: a DC pair, "
                                              f"the rest cut back" for c in there if c.spec.loaded_cores() > 2))

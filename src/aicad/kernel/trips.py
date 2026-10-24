@@ -571,6 +571,9 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
                            f"may operate between {_mm(op_lo)} and {_mm(op_hi)} of depression, +/-{_mm(t_m)} mount"
                            + (f", and +/-{_mm(t_m)} along the travel: the latest at "
                               f"{_mm(place(u_late))}" if along and u_late is not None else "") + ")"))
+    if u_nom is not None:  # W3 Task 9 (Decision 25): the build-order note sets an adjusted switch by this
+        inputs.insert(1, Input("past the end", _q(u_nom), "measured",
+                               f"the trip's distance past the travel's end ({decl.end}, at {_mm(s_end)})"))
     reach = (u_late if u_late is not None else PAST) + d + ROOM
     u_hs, a, b = _hard_stop(node, decl, actuator, place, reach)
     hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if u_hs is not None else ""
@@ -939,6 +942,9 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                            ("where the flag first meets its beam" if slot else "where the target first comes within "
                             "its assured gap") + "; assumed: where the target's edge crosses its "
                            + ("beam" if slot else "axis line")))
+    if u_op is not None:  # W3 Task 9 (Decision 25): the build-order note sets an adjusted sensor by this
+        inputs.insert(1, Input("past the end", _q(u_op), "measured",
+                               f"the trip's distance past the travel's end ({decl.end}, at {_mm(s_end)})"))
     k_all = range(len(lines))
     lates = [_first(us, [within(gaps(u, k), sure, t_m) for u in us], bool,
                     lambda u, k=k: within(gaps(u, k), sure, t_m)) for k in k_all]

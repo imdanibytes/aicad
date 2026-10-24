@@ -89,6 +89,9 @@ def test_the_power_table_has_each_supply_and_load_with_its_source(bay):
     other = rows[heads[1] + 1]
     assert other[:3] == ["psu24", "dc_out", "24V"]
     assert rows[heads[1] + 3][3] == "not found"  # the DLC32's draw is unpublished: listed, not counted
+    # W3 fix batch 11 (Task 9 review I4): its only load has no figure, so the row never says it passes
+    assert other[5] == "0A (not counted (1, no figure))", other
+    assert "passes" not in other[6] and "draw unknown: 1 load not counted" in other[6], other
 
 
 def test_a_hot_bay_derates_the_table_by_the_checks_own_ambient():
@@ -120,6 +123,20 @@ def test_the_harness_names_ports_and_counts_socket_poles(bay):
     assert {"bay.drv0.motor", "bay.drv1.dc_in"} <= set(connectors)  # a driver's ports, a supply's and its loads
 
 
+def test_cables_sharing_a_socket_take_their_own_pins(bay):
+    """Task 9 review I1, I2: two 4-core feeds off the LRS-350's barrier each land a DC pair (Decision 7, the rule
+    `cables_ok`'s conductors link counts), 4 cores in all, on pins 1-2 and 3-4, never both on 1-4."""
+    out, _ = bay
+    harness = json.loads((out / "cables" / "bay.harness.yml").read_text())
+    assert harness["connectors"]["bay.psu.dc_out"]["notes"] == (
+        "MW_BARRIER: 9 poles, 4 used by the cores landed: bay.feed0 on pins 1-2; bay.feed1 on pins 3-4")
+    at = {next(iter(c[1])): c for c in harness["connections"]}
+    assert at["bay.feed0"] == [{"bay.psu.dc_out": [1, 2]}, {"bay.feed0": [1, 2]}, {"bay.drv0.dc_in": [1, 2]}]
+    assert at["bay.feed1"] == [{"bay.psu.dc_out": [3, 4]}, {"bay.feed1": [1, 2]}, {"bay.drv1.dc_in": [1, 2]}]
+    assert harness["cables"]["bay.feed0"]["notes"] == (
+        "cores 3, 4 cut back at both ends: bay.psu.dc_out and bay.drv0.dc_in land a DC pair (Decision 7)")
+
+
 def test_the_harness_without_poles_counts_the_cores():
     got = {n: type("I", (), {"value": v, "provenance": "declared"})() for n, v in {
         "cores": 4, "pins": "", "port a": "m.a", "port b": "m.b", "terminal a": "", "terminal b": "", "given": "",
@@ -127,6 +144,28 @@ def test_the_harness_without_poles_counts_the_cores():
     one = harness("m", {"m.c": got})["connectors"]["m.a"]
     assert one["pincount"] == 4
     assert harness("m", {"m.c": got}, {"m.a": ("BLK", 9)})["connectors"]["m.a"]["pincount"] == 9
+
+
+def _record(port_a, port_b, cores=4):
+    return {n: type("I", (), {"value": v, "provenance": "declared"})() for n, v in {
+        "cores": cores, "pins": "", "port a": port_a, "port b": port_b, "terminal a": "", "terminal b": "",
+        "given": "", "cut": type("Q", (), {"value": 100.0})(), "spec": "X", "shielded": False, "mm2": "",
+        "colors": ""}.items()}
+
+
+def test_a_socket_sums_what_lands_and_says_when_its_pins_cant_be_drawn():
+    """Task 9 review I1, I2: each cable at a socket takes its own pins, the note sums them; where the cores outnumber
+    the poles (two to a pole), which share one is the builder's, so that end is not drawn and both notes say so."""
+    records = {"m.c1": _record("m.s", "m.b1"), "m.c2": _record("m.s", "m.b2")}
+    got = harness("m", records, {"m.s": ("BLK", 9, {"m.c1": 4, "m.c2": 4})})
+    assert got["connectors"]["m.s"]["notes"] == ("BLK: 9 poles, 8 used by the cores landed: m.c1 on pins 1-4; m.c2 "
+                                                 "on pins 5-8")
+    assert got["connections"][1] == [{"m.s": [5, 6, 7, 8]}, {"m.c2": [1, 2, 3, 4]}, {"m.b2": [1, 2, 3, 4]}]
+    over = harness("m", records, {"m.s": ("BLK", 6, {"m.c1": 4, "m.c2": 4})})
+    assert "6 poles, 8 cores landed" in over["connectors"]["m.s"]["notes"]
+    assert "not drawn" in over["connectors"]["m.s"]["notes"]
+    assert over["connections"][0] == [{"m.c1": [1, 2, 3, 4]}, {"m.b1": [1, 2, 3, 4]}]  # no false mapping
+    assert "its end at m.s is not drawn" in over["cables"]["m.c1"]["notes"]
 
 
 def test_gaps_lists_each_unrated_link_and_the_mains(bay):
@@ -166,6 +205,52 @@ def test_an_adjusted_switch_gets_its_step_note(bay):
     [at] = [i for i, line in enumerate(lines) if re.match(r"\d+\. sw \(", line)]
     assert "set sw at assembly" in lines[at + 1] and lines[at + 1].startswith("    - note: "), lines[at:at + 2]
     assert "103.25" in lines[at + 1] and "t = 0.5mm" in lines[at + 1]
+    # Decision 25 (Task 9 review M3): the trip as the distance past the travel's end, checked with a meter
+    assert re.search(r"with the axis [\d.]+mm past the travel's end", lines[at + 1]), lines[at + 1]
+    assert "with a meter" in lines[at + 1]
+
+
+class _Unchecked(Bay):
+    """The `Bay` with `cables_ok` and no `electrics_ok`."""
+
+    def checks(self):
+        yield from super(Bay, self).checks()
+        yield from cables_ok(self)
+
+
+def test_a_model_that_never_calls_electrics_ok_gets_no_assumed_power_table(tmp_path):
+    """Task 9 review I3: no electrics_ok, no ambient or margin declared: power.tsv is one line saying so, never a
+    table at 40°C that "passes"."""
+    result = build(_Unchecked(), deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    assert not electrics_records(result)
+    reply = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in reply, reply
+    text = (tmp_path / "fab" / "power.tsv").read_text()
+    assert text.count("\n") == 1 and re.match(r"# \S+: no power table: electrics_ok checks none", text), text
+    assert "psu.dc_out" in text and "psu24.dc_out" in text and "passes" not in text and "40" not in text
+    assert "no power table" in (tmp_path / "fab" / "README.md").read_text()
+
+
+class _Tight(Assembly):
+    """A 10A source (no supply row: its own figure) and a 7.5A load: 75%, inside the 20% margin, over Mean Well's
+    70%."""
+
+    def build(self):
+        self.src = Src()
+        self.load = Load(amps=7.5 * A).at(300 * mm, 0 * mm, 0 * mm)
+        self.cable = Cable("CF9_4X05", ends=(self.src.dc_out, self.load.dc_in))
+
+    def checks(self):
+        yield from electrics_ok(self)
+
+
+def test_mean_wells_70_percent_can_be_over_where_the_margin_passes():
+    """The spec's own example row (§7): the 20% margin passes, Mean Well's 70% load does not."""
+    result = build(_Tight(), deferred=True)
+    rows = _table_text(power_table("m", circuits_for(result.built.part), electrics_records(result)))
+    supply = rows[1]
+    assert supply[5] == "7.5A" and supply[6] == "75% (20% margin: passes; Mean Well's 70%: over)", supply
 
 
 def test_a_model_without_a_supply_writes_no_power_table(tmp_path):

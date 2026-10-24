@@ -264,7 +264,8 @@ def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
     return out
 
 
-def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False) -> str:
+def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
+            power_checked: bool = True) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -286,7 +287,9 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
              ("cuts.tsv", "what is bought by length and how each end is machined, the cables' cut list after it"),
              ("cuts.md", "the same for people"),
              *([("power.tsv", "the power table: each supply with its draw, derated rating and margin, and its loads "
-                              "with their volts, amps and sources")] if has_power else []),
+                              "with their volts, amps and sources" if power_checked else
+                 "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
+               if has_power else []),
              ("build-order.md", "the numbered, verified build order")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
@@ -362,7 +365,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, adjusted_notes(result)).encode())
-        power = _power(result, root_path)  # W3: the supplies and their loads, where the model has a supply
+        power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
 
@@ -377,7 +380,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
-        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power)).encode())
+        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
+                                                 "\nsupply\t" in power).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

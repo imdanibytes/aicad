@@ -84,31 +84,47 @@ def electrics_gaps(result) -> list:
 
 def _adjusted(result) -> list:
     """`(switch node, its passing trips record)` for each adjusted `LimitSwitch` below `result.built` with one: the
-    record is the check `trips(<the switch as short_name names it>)` of a part above it."""
+    record is the check `trips(<the switch as short_name names it>)` of a part above it: its path below that part, or
+    its bare name where no other adjusted switch below that part has it."""
     from aicad.parts.elec import LimitSwitch
 
+    switches = [n for n in _walk(result.built) if isinstance(n.part, LimitSwitch) and n.part.adjusted]
     out = []
-    for node in _walk(result.built):
+    for node in switches:
         part = node.part
-        if not (isinstance(part, LimitSwitch) and part.adjusted):
-            continue
+        found = None
         for c in result.checks:
             if not (c.passed and c.name.startswith("trips(") and part.path.startswith(c.path + ".")):
                 continue
-            if c.name in (f"trips({part.path[len(c.path) + 1:]})", f"trips({part.name})"):
-                out.append((node, c))
+            if c.name == f"trips({part.path[len(c.path) + 1:]})":
+                found = c
                 break
+            alike = [n for n in switches if n.part.name == part.name and n.part.path.startswith(c.path + ".")]
+            if found is None and c.name == f"trips({part.name})" and len(alike) == 1:
+                found = c
+        if found is not None:
+            out.append((node, found))
     return out
 
 
 def adjusted_notes(result) -> dict:
-    """`{switch path: the note}` for each adjusted switch with a `trips` (Decision 25: set at assembly)."""
+    """`{switch path: the note}` for each adjusted switch with a `trips` (Decision 25: set at assembly, to trip where
+    the record says, given as the distance past the travel's end, which a builder can set; checked with a meter)."""
     notes = {}
     for node, c in _adjusted(result):
         got = {i.name: i for i in c.inputs}
-        trip, t = got.get("trip"), got.get("t")
-        where = "" if trip is None else f" with the axis at {trip.value} (where the record says it trips)"
-        tol = "" if t is None else f"; trips took no mount tolerance, so t = {t.value}, the switch's own operating tolerance"
+        trip, past, t = got.get("trip"), got.get("past the end"), got.get("t")
+        if past is not None:
+            n = getattr(past.value, "value", past.value)
+            far = f"{n:.2f}".rstrip("0").rstrip(".") + "mm" if isinstance(n, float) else f"{n}"
+            where = (f" with the axis {far} past the travel's end (where the record says it trips; "
+                     f"{trip.value} in the model's coordinates)" if trip is not None else
+                     f" with the axis {far} past the travel's end (where the record says it trips)")
+        else:
+            where = "" if trip is None else f" with the axis at {trip.value} (where the record says it trips)"
+        tol = "" if t is None else (f"; trips took no mount tolerance, so t = {t.value}, the switch's own operating "
+                                    f"tolerance")
         notes[node.part.path] = (f"set {node.part.name} at assembly: its mount is slotted (LimitSwitch(adjusted=True)); "
-                                 f"slide it until it just trips{where}, then lock it{tol}")
+                                 f"slide it until it just trips{where}, checking with a meter across its contacts, "
+                                 f"then lock it{tol}")
     return notes

@@ -13,9 +13,15 @@ circuit walk (`aicad.parts.circuits`, once per run) and the links (`aicad.parts.
   sensor's window holds the header's feed, a 2-wire sensor's residual is under the input's threshold, an input taking
   two signals is `shared=True`, a PWM output is not on an analog input); `LimitSwitch(wiring="no")` warns `limit-no`;
   a motor over its driver's current warns `driver-current`;
-- `rated`, once: every link on a power circuit nobody rated (a conductor with no table or an assumed gauge, a terminal
-  or socket with no rating, a terminal whose wire range is unpublished), and each supply whose derating curve was not
-  read. Listed and passing by default; `rated="all"` fails while any remains.
+- `rated`, once: every link on a power circuit nobody rated (a conductor with no table, or one rated from a table
+  that is not its maker's, a terminal or socket with no rating, a terminal whose wire range is unpublished), each
+  source whose derating at the ambient was not read (a `SupplySpec` with no curve, or a source with no supply row at
+  all: a `SpeedController`'s output, a supply part of your own) and each load on a power circuit whose draw is not
+  published, which no supply's verdict counts. Listed and passing by default; `rated="all"` fails while any remains.
+
+`supply` holds each source port against that port's own rating: a part with two `Power.out` ports is two subjects,
+since no rating of the part as a whole is published anywhere to hold them to jointly (no catalogue row has two
+outputs; a dual-output supply of your own rates each output in its port's `Power`).
 
 A supply's mains input is "not checked: mains" (spec §9). Pure Python: never imports OCP or `aicad.kernel`.
 
@@ -50,7 +56,8 @@ THRESHOLD = Source("assumed: an input's logic-low threshold is half its pull-up 
 
 
 def margin_text(margin: float | None) -> tuple:
-    """`(what the margin is, its Source)`: Jameco's 20% by default, Mean Well's 70% at 0.3, Jameco's 10% at 0.1."""
+    """`(what the margin is, its Source)`: Jameco's 20% by default, Mean Well's 70% at 0.3, Jameco's 10% at 0.1; any
+    other margin is the declaration's own, with no Source (None): nobody but the user stands behind it."""
     if margin is None:
         return (f"{MARGIN:.0%} (default: Jameco's 'at least 10% to 20%'; Mean Well's 70% load, margin=0.3, the "
                 f"stricter reading)"), JAMECO
@@ -58,7 +65,7 @@ def margin_text(margin: float | None) -> tuple:
         return "30% (margin=0.3: Mean Well's 70% load, FAQ Q30)", MEAN_WELL_70
     if abs(margin - 0.1) < 1e-9:
         return "10% (margin=0.1: Jameco's lower bound, 'at least 10% to 20%')", JAMECO
-    return f"{margin:.0%} (margin={margin:g}, given)", JAMECO
+    return f"{margin:.0%} (margin={margin:g}, given)", None
 
 
 @dataclass(frozen=True, eq=False)

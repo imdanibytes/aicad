@@ -2,8 +2,9 @@
 checked build and the circuit walk, never typed in:
 
 - `electrics_gaps`: one `GAPS.md` line for each link `electrics_ok` couldn't rate (`kernel.electrics.unrated`), each
-  supply whose derating curve was not read, each link whose fit nobody read (`unread_fits`) and each mains input ("not
-  checked: mains": its wiring is out of aicad's scope, spec §9);
+  source whose derating at the ambient was not read, each load whose draw is not published (nobody counted it), each
+  link whose fit nobody read (`unread_fits`) and each mains input ("not checked: mains": its wiring is out of aicad's
+  scope, spec §9);
 - `adjusted_notes`: the build-order note for each switch set at assembly (`LimitSwitch(adjusted=True)` with a passing
   `mech.trips`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says).
 
@@ -66,8 +67,8 @@ def electrics_gaps(result) -> list:
     gaps, seen = [], set()
     for node, ambient in machines(result):
         machine = node.part
-        links, supplies, _ = unrated(node, machine, ambient)
-        for what, fix in [*links, *supplies, *unread_fits(node, machine, ambient)]:
+        links, supplies, loads, _ = unrated(node, machine, ambient)
+        for what, fix in [*links, *supplies, *loads, *unread_fits(node, machine, ambient)]:
             if what not in seen:
                 seen.add(what)
                 gaps.append(_gap(what, fix))

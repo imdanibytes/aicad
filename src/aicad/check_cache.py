@@ -80,7 +80,9 @@ is not (its version is fixed, as for the build cache).
   names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`;
   W3: its `current` and `resistance` rules also the cables on its circuit and across a pass-through, a driver's
   motor cable for its feed, `circuit_cables`, and its `ambient`),
-  a clip's and a chain's rules the cables through them;
+  a clip's and a chain's rules the cables through them, and an `electrics_ok` rule (`ElectricsRule.reads`) every
+  cable declared outside the machine's tree that its circuits reach (`parts.electrics.outside_cables`: from its
+  powered ports, through each cable found and across each pass-through's feeds);
 - a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
 

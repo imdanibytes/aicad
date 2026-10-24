@@ -172,6 +172,41 @@ def test_a_supply_with_no_curve_is_rated_at_25c_and_counted_by_rated():
     assert status == PASS and "derating not read: rated at 25°C" in message, message
     status, message, _, _ = _rule(a, "electrics_ok(rated, supplied)", rated="all")
     assert status == FAIL and "MY_LRS" in message and "curve=" in message, message
+    assert "source's derating not read" in message, message
+
+
+def test_a_source_with_no_supply_row_claims_no_ambient_and_is_counted_by_rated():
+    """A source of your own, or a governor's output: no row, so no curve was read. The supply record claims no rated
+    ambient, and `rated` counts it (fix batch 8, the Task 7 review's Important 2)."""
+    class Own(Assembly):
+        def build(self):
+            self.src = Src()
+            self.load = Load(amps=1 * A).at(300 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.src.dc_out, self.load.dc_in))
+
+    a = _run(Own)
+    status, message, _, inputs = _rule(a, "electrics_ok(supply, src.dc_out)")
+    assert status == PASS and "derating not read (no supply row)" in message, message
+    assert "25°C" not in message and "25°C" not in inputs["derating"].value, message
+    status, message, _, _ = _rule(a, "electrics_ok(rated, own)", rated="all")
+    assert status == FAIL and "src.dc_out: its derating is not read (no supply row)" in message, message
+    assert "the maker's rating at temperature" in message, message
+    # a catalogue governor's output is the same gap: no SupplySpec behind it
+    class Governed(Assembly):
+        def build(self):
+            self.governor = SpeedController("KIT_GOVERNOR_500W")
+            self.spindle = Spindle(nose=45 * mm).at(400 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.governor.spindle, self.spindle.lead))
+
+    status, message, _, _ = _rule(_run(Governed), "electrics_ok(rated, governed)", rated="all")
+    assert status == FAIL and "governor.spindle: its derating is not read" in message, message
+
+
+def test_a_given_margin_is_declared_not_jamecos():
+    """Minor 4: Jameco's Source stands behind 0.2 and 0.1, not behind any margin you give."""
+    _, _, _, inputs = _rule(supplied("LRS-600-24", n=1, amps=1.0), "electrics_ok(supply, psu.dc_out)", margin=0.25)
+    assert inputs["margin"].provenance == "declared" and inputs["margin"].source == "electrics_ok(margin=)"
+    assert "Jameco" not in inputs["margin"].source and "25%" in inputs["margin"].value
 
 
 # --- volts -----------------------------------------------------------------------------------------------------------
@@ -196,14 +231,19 @@ def test_a_load_off_its_window_fails_naming_a_supply_in_it():
     assert status == PASS and "24V" in message, message
 
 
-def test_a_load_whose_draw_is_unpublished_is_fed_and_named():
-    """The DLC32's draw is not published: `fed` passes (a source reaches it) naming what to give, and the supply's
-    record says the load is not counted."""
+def test_a_load_whose_draw_is_unpublished_is_fed_named_and_counted_by_rated():
+    """The DLC32's draw is not published: `fed` passes (a source reaches it) naming what to give, once, and the
+    supply's record says the load is not counted. `rated` lists it, so `rated="all"` fails while the supply's verdict
+    rests on a load nobody counted (fix batch 8, the Task 7 review's Important 3)."""
     a = _board_on("LRS-50-24")
     status, message, _, _ = _rule(a, "electrics_ok(fed, board.dc_in)")
     assert status == PASS and "fed from psu.dc_out" in message and "amps=" in message, message
+    assert message.count("draw is not found") == 1, message  # named once, not doubled
     status, message, _, _ = _rule(a, "electrics_ok(supply, psu.dc_out)")
     assert status == PASS and "not counted" in message and "board.dc_in" in message, message
+    status, message, _, inputs = _rule(a, "electrics_ok(rated, on_board)", rated="all")
+    assert status == FAIL and "board.dc_in: its draw is not published" in message, message
+    assert "load's draw not published" in message and "amps=" in inputs["load 1"].value, message
 
 
 # --- fed -------------------------------------------------------------------------------------------------------------
@@ -325,6 +365,44 @@ def test_an_unwired_switch_fails():
     assert status == FAIL and "not wired" in message, message
 
 
+def test_a_pwm_output_on_an_analog_input_fails_naming_a_converter():
+    """The DLC32's spindle_ttl is PWM; the kit governor's control is a 0 to 10V analog input: a converter between
+    them. The same output on a logic input passes (fix batch 8, the Task 7 review's Important 1)."""
+    class Governed(Assembly):
+        def build(self):
+            self.board = Board(spec=MKS_DLC32)
+            self.governor = SpeedController("KIT_GOVERNOR_500W").at(400 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF10_4X025C", ends=(self.board.spindle_ttl, self.governor.control))
+
+    status, message, _, _ = _rule(_run(Governed), "electrics_ok(wired, board.spindle_ttl)")
+    assert status == FAIL and "a PWM output" in message and "an analog input" in message, message
+    assert "PWM to analog converter" in message and "governor.control" in message, message
+
+    class OnLogic(Assembly):
+        def build(self):
+            self.board = Board(spec=MKS_DLC32)
+            self.inp = Input(volts=3.3 * V, supply=5 * V, form="logic").at(400 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF10_4X025C", ends=(self.board.spindle_ttl, self.inp.sig))
+
+    status, message, code, _ = _rule(_run(OnLogic), "electrics_ok(wired, board.spindle_ttl)")
+    assert status == PASS and code is None and "a logic input" in message, message
+
+
+def test_a_signal_output_on_a_power_input_fails():
+    """A switch's contacts reaching a load's Power.into: a signal output drives a signal input only."""
+    class OnPower(Assembly):
+        def build(self):
+            self.s = LimitSwitch("D2HW_ROLLER")
+            self.inp = Input().at(300 * mm, 0 * mm, 0 * mm)
+            self.load = Load(amps=1 * A).at(300 * mm, 200 * mm, 0 * mm)
+            self.c0 = Cable("CF10_4X025C", ends=(self.s.contacts, self.inp.sig))
+            self.c1 = Cable("CF10_4X025C", ends=(self.s.contacts, self.load.dc_in))
+
+    status, message, _, _ = _rule(_run(OnPower), "electrics_ok(wired, s.contacts)")
+    assert status == FAIL and "load.dc_in, a power input" in message, message
+    assert "a signal output drives a signal input only" in message, message
+
+
 def _motor_on(driver):
     class Driven(Assembly):
         def build(self):
@@ -391,6 +469,52 @@ def test_every_link_rated_passes_rated_all():
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0), "electrics_ok(rated, supplied)",
                                   rated="all")
     assert status == PASS and "every link" in message, message
+
+
+def test_a_terminal_of_your_own_is_not_read_as_no_terminal_at_that_end():
+    """Minor 2: a `Terminal` the catalogue does not know is still a terminal; its gap names it and a crimp that
+    holds the core, never "a terminal at that end"."""
+    from aicad.core.units import mm as _mm
+    from aicad.parts.cable_data import Terminal
+
+    own = Terminal("MY_PLUG", 10 * _mm, what="a housing of my own, no rating published", source="a fixture")
+
+    class Own(Assembly):
+        def build(self):
+            self.src = Src()
+            self.j = Junction(own).at(150 * mm, 0 * mm, 5 * mm)
+            self.load = Load(amps=1 * A).at(300 * mm, 0 * mm, 0 * mm)
+            self.c1 = Cable("CF9_4X05", ends=(self.src.dc_out, self.j.j))
+            self.c2 = Cable("CF9_4X05", ends=(self.j.j, self.load.dc_in))
+
+    status, message, _, _ = _rule(_run(Own), "electrics_ok(rated, own)", rated="all")
+    assert status == FAIL and "terminal MY_PLUG" in message, message
+    assert "terminal at MY_PLUG" not in message and "a terminal at that end" not in message, message
+    assert "crimp " in message, message  # a catalogue housing that holds its 0.5mm² core
+
+
+def test_the_volts_fix_names_a_supply_that_passes_at_the_declarations_margin_and_ambient():
+    """Minor 5: the supply named for a load off its window is one the `supply` rule would pass, so it is read at the
+    declaration's ambient and margin, not at the defaults."""
+    class Big(Assembly):
+        def build(self):
+            self.psu = PowerSupply("LRS-350-48")
+            self.load = Load(amps=9 * A, volts=(12 * V, 24 * V)).at(300 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("CF9_4X05", ends=(self.psu.dc_out, self.load.dc_in))
+
+    a = _run(Big)
+    status, cool, _, _ = _rule(a, "electrics_ok(volts, load.dc_in)")
+    assert status == FAIL, cool
+    status, hot, _, _ = _rule(a, "electrics_ok(volts, load.dc_in)", ambient=65, margin=0.3)
+    assert status == FAIL, hot
+    assert cool != hot, hot  # a hotter bay at a wider margin asks for more supply
+    for name, text in (("cool", cool), ("hot", hot)):
+        named = next(s for s in ("LRS-350-24", "LRS-600-24", "LRS-50-24", "LRS-150-24") if s in text)
+        from aicad.parts.elec_data import supply as _supply_row
+        row = _supply_row(named)
+        frac, _basis = row.derate(40 if name == "cool" else 65)
+        margin = 0.2 if name == "cool" else 0.3
+        assert row.amps * frac * (1 - margin) >= 9 - 1e-9, (name, text)
 
 
 def test_a_stock_leads_assumed_gauge_is_counted():

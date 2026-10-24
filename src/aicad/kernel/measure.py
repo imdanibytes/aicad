@@ -599,7 +599,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.cable_checks import measure_cable_rule, measure_chain_rule
 
             return (measure_cable_rule if isinstance(decl, CableRule) else measure_chain_rule)(node, decl)
-        if type(decl).__name__ == "ElectricsRule":  # W3: electrics_ok's rules (Task 7)
+        from aicad.parts.electrics import ElectricsRule
+
+        if isinstance(decl, ElectricsRule):  # W3: electrics_ok's rules (Task 7); by class, never by its name
             from aicad.kernel.electrics import measure_electrics
 
             return measure_electrics(node, decl, declared)

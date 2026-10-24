@@ -118,8 +118,9 @@ def _supply(node, decl):
     if spec is not None:
         frac, basis = spec.derate(decl.ambient)
         d_src = _src(spec.source_of("curve")) if spec.curve is not None else f"{spec.name}: no curve read"
-    else:
-        frac, basis, d_src = 1.0, "derating not read: rated at 25°C", "no supply row: the port's own figure"
+    else:  # no supply row: nobody published an ambient this rating holds at, so claim none (fix batch 8, I2)
+        frac, basis = 1.0, "derating not read (no supply row): its rating taken at any ambient"
+        d_src = "no supply row: the port's own figure (the rated rule lists it)"
     rating = pw.amps.value
     used = draw.amps.value
     known = [ld for ld in draw.loads if ld.amps is not None]
@@ -129,7 +130,8 @@ def _supply(node, decl):
               Input("rating", pw.amps, "datasheet" if spec is not None else "declared", pw.source or ""),
               Input("derating", basis if frac is None else f"{frac:.3g} ({basis})",
                     "datasheet" if spec is not None and spec.curve is not None else "typical", d_src),
-              Input("margin", m_text, "typical", _src(m_src)),
+              Input("margin", m_text, "typical" if m_src is not None else "declared",
+                    _src(m_src) or "electrics_ok(margin=)"),
               Input("ambient", f"{decl.ambient:g}°C", "declared", "electrics_ok(ambient=)")]
     if frac is None:
         return FAIL, (f"{name} is not rated at {decl.ambient:g}°C: {basis} ({d_src}): a cooler bay (ambient=), or a "
@@ -152,9 +154,10 @@ def _supply(node, decl):
 
 # --- volts ------------------------------------------------------------------------------------------------------------
 
-def _supply_in(window, draw, over: bool, volts) -> str:
-    """A catalogue supply in `window` (its top rail first, the least watts that carries `draw` at the default
-    margin), and the converter of your own."""
+def _supply_in(window, draw, over: bool, volts, ambient: float, margin: float) -> str:
+    """A catalogue supply in `window` (its top rail first, the least watts that carries `draw` at `ambient`, derated
+    by its own curve, within `margin`: the declaration's, so the supply named here is one the `supply` rule passes),
+    and the converter of your own."""
     from aicad.parts.elec_data import SUPPLIES
 
     lo, hi = window[0].value, window[1].value
@@ -162,8 +165,13 @@ def _supply_in(window, draw, over: bool, volts) -> str:
     conv = f"a {'buck' if over else 'boost'} converter of your own from {volts:g}V"
     if not rails:
         return conv
+
+    def carries(s) -> bool:
+        frac, _ = s.derate(ambient)
+        return frac is not None and (draw is None or s.amps * frac * (1 - margin) >= draw - EPS)
+
     rows = sorted((s for s in SUPPLIES.values() if abs(s.volts - rails[0]) < EPS), key=lambda s: (s.watts, s.name))
-    fit = [s for s in rows if draw is None or s.amps * (1 - MARGIN) >= draw - EPS] or rows
+    fit = [s for s in rows if carries(s)] or rows
     return f"a {rails[0]:g}V supply ({fit[0].name}) or {conv}"
 
 
@@ -193,7 +201,8 @@ def _volts(node, decl):
         return PASS, f"{name} takes {_window_text(window)}, and {src} gives {_volts_text(volts)}", None, inputs
     load = _load(circuit, port)
     draw = None if load is None or load.amps is None else load.amps.value
-    fix = _supply_in(window, draw, volts.value > hi.value, volts.value)
+    fix = _supply_in(window, draw, volts.value > hi.value, volts.value, decl.ambient,
+                     MARGIN if decl.margin is None else decl.margin)
     return FAIL, (f"{name} takes {_window_text(window)} ({pw.source or 'its power='}), and {src} gives "
                   f"{_volts_text(volts)}: feed it from {fix}"), None, inputs
 
@@ -247,9 +256,9 @@ def _fed(node, decl):
     at = "" if circuit.volts is None else f" at {_volts_text(circuit.volts)}"
     inputs.append(Input("source", src, "declared", power_of(circuit.source).source or ""))
     if load is None or load.amps is None:
-        why = load.rule if load is not None else "its draw is not found"
-        return PASS, f"{name} is fed from {src}{at}; its draw is not found: {why} (the supply rule leaves it out)", \
-            None, inputs
+        why = load.rule if load is not None else f"{name}'s draw is not found"
+        return PASS, (f"{name} is fed from {src}{at}; {why} (the supply rule leaves it out, and the rated rule lists "
+                      f"it)"), None, inputs
     inputs.append(Input("draw", load.amps, "derived", load.rule))
     return PASS, f"{name} is fed from {src}{at}: {load.rule}", None, inputs
 
@@ -376,20 +385,10 @@ def _wired(node, decl):
 
 # --- rated ------------------------------------------------------------------------------------------------------------
 
-def _end_of(cable, label_prefix: str):
-    """`(port, its terminal)` of the end whose socket a link names (`"<socket> at <port>"`)."""
-    from aicad.parts.cables import is_socket
-
-    for i, p in enumerate(cable.ends):
-        if is_socket(p) and label_prefix.startswith(f"{p.hardware.name} at "):
-            return p, cable.terminal_choice(i)[0]
-    return None, None
-
-
 def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
-    """`(why, fix)` for a link on a power circuit nobody rated, or None where it is rated."""
-    from aicad.parts.ampacity import rated_amps
-    from aicad.parts.cable_data import TERMINALS
+    """`(why, fix)` for a link on a power circuit nobody rated, or None where it is rated. Read from the link's own
+    fields (`provenance`, `exit`, `to_socket`, `wire_read`, `hardware`), never from its `basis` text: a reworded
+    basis must not quietly stop counting a gap (fix batch 8, the Task 7 review's Important 4 and Minor 1 and 2)."""
     from aicad.parts.links import _wire_text, cable_for, socket_for, terminal_for
 
     spec = cable.spec
@@ -402,22 +401,20 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
             fix = (f"{found[0].name} ({found[1]:.3g}A at {ambient:g}°C)" if found else
                    "a cable with a maker's table (CableSpec(..., amps=, amps_source=))")
             return f"conductor {spec.name}: {lk.basis}", fix
-        r = rated_amps(spec, ambient=ambient, grouped=grouped)
-        if r is not None and r.source.kind == "typical":
+        if lk.provenance != "datasheet":  # a public table or an assumed gauge: nobody rated this core
             fix = ("its gauge read from the maker (CableSpec(..., amps=, amps_source=)), or a junction by the motor and "
                    "a rated cable on from there" if spec.stock is not None else
                    "the maker's table (CableSpec(..., amps=, amps_source=))")
-            return f"conductor {spec.name}: rated {lk.rating:.3g}A on an assumed basis ({r.source.title})", fix
+            return f"conductor {spec.name}: rated {lk.rating:.3g}A, not by its maker ({lk.source})", fix
         return None
     if lk.kind == "terminal":
-        b = lk.basis
-        if b.startswith("its own lead"):
+        b, term = lk.basis, lk.hardware
+        if lk.exit:  # a part's own lead: there is no terminal to rate
             return None
-        rated = lk.rating is not None or "passes to its socket (" in b
-        unread = "wire range is unpublished" in b
+        rated = lk.rating is not None or lk.to_socket
+        unread = lk.wire_read is False  # its wire range is unpublished: its fit to the core was not read
         if rated and not unread:
             return None
-        term = TERMINALS.get(lk.name)
         if term is None:  # no terminal at that end: the link's name is the port
             return f"terminal at {lk.name}: {b}", "a terminal at that end (Cable(terminals=(...)))"
         if term.form in ("ferrule", "ring") and not rated:
@@ -430,8 +427,7 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
         why = b if not rated else f"rated {lk.rating:g}A; its wire range is unpublished: its fit to the core not read"
         return f"terminal {lk.name}: {why}", use
     if lk.rating is None:  # a socket
-        sock_port, term = _end_of(cable, lk.name)
-        sock = None if sock_port is None else sock_port.hardware
+        sock, term = lk.hardware, lk.crimped
         fix = None if sock is None else socket_for(sock, term, mm2, amps, None)
         use = (f"{fix.name} ({fix.rating:g}A)" if fix is not None else
                "a socket rated for it (Socket(..., rating=)), or the port's Power.out(..., amps=) where the maker "
@@ -441,9 +437,12 @@ def _link_gap(lk, cable, amps, ambient, grouped) -> tuple | None:
 
 
 def unrated(node, machine, ambient: float = 40) -> tuple:
-    """`(links, supplies, cables)`: each link on a power circuit below `machine` nobody rated and each supply whose
-    derating curve was not read, as `(what, its fix)`, and how many power-circuit cables were read; `node` the checking
-    node the names are below. `rated` reads it; the fab pack's `GAPS.md` may too (Decision 31)."""
+    """`(links, supplies, loads, cables)`: below `machine`, each link on a power circuit nobody rated, each source
+    whose derating at the ambient was not read (a `SupplySpec` with no curve, or a source with no supply row at all:
+    a `SpeedController`'s output, a supply part of your own), and each load on a power circuit whose draw is not
+    published (nobody counted it, so no supply verdict holds it), each as `(what, its fix)`; then how many
+    power-circuit cables were read. `node` is the checking node the names are below. `rated` reads it; the fab pack's
+    `GAPS.md` does too (Decision 31)."""
     from aicad.kernel.cable_checks import _grouping, cable_current
     from aicad.kernel.measure import circuits_for
     from aicad.parts.cable_checks import cables_below
@@ -473,15 +472,28 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
             gap = _link_gap(lk, cable, amps, ambient, grouped)
             if gap is not None:
                 items.append((f"{rel(node, cable)}: {gap[0]}", gap[1]))
-    supplies = []
+    supplies, loads = [], []
     for port in powered_ports(machine):
         pw = power_of(port)
-        spec = _supply_spec(port)
-        if pw.role == "out" and pw.set_by != "motor" and spec is not None and getattr(spec, "curve", 0) is None:
-            supplies.append((f"{names(port)}: {spec.name}'s derating curve not read (rated at 25°C)",
-                             "SupplySpec(..., curve=((50, 1.0), (70, 0.6))) read from its datasheet's derating "
-                             "curve"))
-    return items, supplies, n_power
+        if pw.role == "out" and pw.set_by != "motor":  # every source, not only a catalogue row (fix batch 8, I2)
+            spec = _supply_spec(port)
+            if spec is None:
+                supplies.append((f"{names(port)}: its derating is not read (no supply row): its rating is taken at "
+                                 f"any ambient", "the maker's rating at temperature, as PowerSupply(spec=SupplySpec("
+                                 "..., curve=((50, 1.0), (70, 0.6)))) reads it"))
+            elif spec.curve is None:
+                supplies.append((f"{names(port)}: {spec.name}'s derating curve not read (rated at 25°C)",
+                                 "SupplySpec(..., curve=((50, 1.0), (70, 0.6))) read from its datasheet's derating "
+                                 "curve"))
+        if pw.role == "into" and not pw.ac:  # a load nobody counted leaves its supply's verdict unknowable (I3)
+            _, circuit, refused = _at(walk, port)
+            if refused is None and circuit is not None and circuit.kind == "power":
+                load = _load(circuit, port)
+                if load is not None and load.amps is None:
+                    loads.append((f"{names(port)}: its draw is not published, so no supply counts it",
+                                  "Power.into(..., amps=) or watts= from the maker (the fed rule names what the "
+                                  "walk found)"))
+    return items, supplies, loads, n_power
 
 
 def unread_fits(node, machine, ambient: float = 40) -> list:
@@ -519,20 +531,32 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
     return items
 
 
+def _count(items, one: str, many: str) -> str:
+    return f"{len(items)} {one if len(items) == 1 else many}"
+
+
 def _rated(node, decl):
-    items, supplies, n_power = unrated(node, decl.machine, decl.ambient)
-    inputs = [Input(f"link {i + 1}", why, "derived", fix) for i, (why, fix) in enumerate(items)]
-    inputs += [Input(f"supply {i + 1}", why, "derived", fix) for i, (why, fix) in enumerate(supplies)]
-    every = items + supplies
+    items, supplies, loads, n_power = unrated(node, decl.machine, decl.ambient)
+    # the fix belongs in the value a reader reads, not in the source the figure came from (Task 7 review, Minor 8)
+    inputs = [Input(f"link {i + 1}", f"{why}: {fix}", "derived", "the cable's links (aicad.parts.links)")
+              for i, (why, fix) in enumerate(items)]
+    inputs += [Input(f"supply {i + 1}", f"{why}: {fix}", "derived", "the source's supply row")
+               for i, (why, fix) in enumerate(supplies)]
+    inputs += [Input(f"load {i + 1}", f"{why}: {fix}", "derived", "the circuit walk") for i, (why, fix)
+               in enumerate(loads)]
+    every = items + supplies + loads
     if not every:
-        return PASS, (f"every link on its {n_power} power circuit cable{'' if n_power == 1 else 's'} is rated, and "
-                      f"every supply's derating read"), None, inputs
+        return PASS, (f"every link on its {n_power} power circuit cable{'' if n_power == 1 else 's'} is rated, every "
+                      f"source's derating read and every load's draw counted"), None, inputs
     listed = "; ".join(f"{why}: {fix}" for why, fix in every)
-    n = len(every)
+    counts = ", ".join(x for x in (_count(items, "link not rated", "links not rated") if items else "",
+                                   _count(supplies, "source's derating not read", "sources' deratings not read")
+                                   if supplies else "",
+                                   _count(loads, "load's draw not published", "loads' draws not published")
+                                   if loads else "") if x)
     if decl.rated == "all":
-        return FAIL, f"rated=\"all\": {n} link{'' if n == 1 else 's'} not rated: {listed}", None, inputs
-    return PASS, (f"{n} link{'' if n == 1 else 's'} not rated (listed; rated=\"all\" fails while any remains): "
-                  f"{listed}"), None, inputs
+        return FAIL, f"rated=\"all\": {counts}: {listed}", None, inputs
+    return PASS, f"{counts} (listed; rated=\"all\" fails while any remains): {listed}", None, inputs
 
 
 RULE_MEASURES = {"supply": _supply, "volts": _volts, "fed": _fed, "wired": _wired, "rated": _rated}

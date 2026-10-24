@@ -1,0 +1,144 @@
+"""W3 Task 11 (spec §8; Decisions 12, 15, 23, 25, 29, 30, 35): the router, switched on. The bay on the base (an
+LRS-350-48 for the three DM556T drivers, an LRS-50-24 for the DLC32 and the router's PWM-to-0-10V converter, the
+spindle's KIT_GOVERNOR_500W under two straps), every motor's cable to its driver, the supplies' feeds, the step and
+limit cables, three limit switches each tripped by `mech.trips`, and `electrics_ok(self, rated="list", margin=0.1)`.
+One checked build for the module (a cold build: about 3 to 5 minutes)."""
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+
+ROUTER = Path(__file__).parent.parent / "examples" / "router"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+SOURCE = (ROUTER / "parts" / "router.py").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def router(tmp_path_factory):
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
+    return build_file("parts/router.py", root=root)
+
+
+def _check(router, name):
+    [c] = [c for c in router.checks if c.name == name]
+    return c
+
+
+# what the router's parts do not publish (rated="list"): each named, none fitted away (the model's comment)
+GAPS = (
+    "z_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    "x_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    "y_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    "sp_cable: terminal at governor.spindle: no terminal, not checked",
+    "y_feed: socket BLOCK_508_DEVICE at drv_y.dc_in: not rated (no rating for the block or the port)",
+    "z_feed: socket BLOCK_508_DEVICE at drv_z.dc_in: not rated (no rating for the block or the port)",
+    "x_feed: socket BLOCK_508_DEVICE at drv_x.dc_in: not rated (no rating for the block or the port)",
+    "board_feed: terminal at board.dc_in: no terminal, not checked",
+    "conv_feed: terminal at converter.dc_in: no terminal, not checked",
+    "governor.spindle: its derating is not read (no supply row)",
+    "board.dc_in: its draw is not published",
+    "converter.dc_in: its draw is not published",
+)
+
+
+def test_the_router_builds_clean_with_every_link_rated(router):
+    """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly (the motors' stock leads'
+    gauge, the drivers' DC blocks, the governor's and the DLC32's terminals, the governor's derating, the board's and
+    the converter's draws are published by no maker aicad has), so the router runs `rated="list"` and the record names
+    each of those twelve gaps and no other (9 links, 1 derating, 2 draws)."""
+    assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
+    assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
+    rated = _check(router, "electrics_ok(rated, router)")
+    assert rated.message.startswith("9 links not rated, 1 source's derating not read, 2 loads' draws not published "
+                                    "(listed; rated=\"all\" fails while any remains)"), rated.message
+    for gap in GAPS:
+        assert gap in rated.message, gap
+
+
+def test_the_supplies_draws_and_margins(router):
+    """The LRS-350-48 gives 3 x 0.67 x 2.8A (each DM556T's share of its motor's current, Gecko's ceiling) = 5.63A of
+    its 7.3A at 40°C, 77%; the governor its spindle's 500W / 100V = 5A of its 6A, 83% (the maker's own pairing, its
+    derating not read); the LRS-50-24 counts nothing (the DLC32's and the converter's draws are unpublished: the rated
+    rule lists both)."""
+    psu = _check(router, "electrics_ok(supply, psu.dc_out)")
+    assert psu.passed and psu.message.startswith("psu.dc_out gives 5.63A of its 7.3A (77%; derating curve at 40C"), \
+        psu.message
+    assert psu.message.count("draws 0.67 x drv_") == 3 and "margin of 10%" in psu.message, psu.message
+    gov = _check(router, "electrics_ok(supply, governor.spindle)")
+    assert gov.passed and gov.message.startswith("governor.spindle gives 5A of its 6A (83%; derating not read"), \
+        gov.message
+    assert "x.z.spindle.lead draws 500W / 100V = 5A" in gov.message
+    small = _check(router, "electrics_ok(supply, psu24.dc_out)")
+    assert small.passed and small.message.startswith("psu24.dc_out gives 0A of its 2.2A"), small.message
+    assert "board.dc_in's draw is not found" in small.message and "converter.dc_in's draw is not found" in small.message
+    for drv in ("drv_x", "drv_y", "drv_z"):  # the DM556T's window (20 to 50V) takes the 48V; the DM556's 45V did not
+        volts = _check(router, f"electrics_ok(volts, {drv}.dc_in)")
+        assert volts.passed and volts.message == f"{drv}.dc_in takes 20 to 50V, and psu.dc_out gives 48V", volts.message
+
+
+TRIPS = {  # switch: (trip mm, t, d, room before the hard stop, its stop, pressed, limit)
+    "x_switch": ("-151mm", "+/-0.5mm", "0.03mm", "1.6mm", "-153.51mm (x.nut against x.bf)", "1.82mm", "2.51mm"),
+    "y_switch": ("151.5mm", "+/-0.5mm", "0.03mm", "0.1mm", "152.5mm (y.carriages[1] against y.mplate)", "1.82mm",
+                 "2.51mm"),
+    "x.z.switch": ("48.4mm", "+/-0.8mm", "0.4mm", "0.9mm", "50.5mm (x.z.nut against x.z.bk)", "3.4mm", "3.65mm"),
+}
+
+
+def test_each_switch_trips_with_room(router):
+    """Each switch trips past its travel's end and stops before its hard stop, pressed within its limit. X and Y
+    (D2HW_ROLLER on dogs) trip at the homing seek only (seek_only=True: at their rapid, 100mm/s at 1000mm/s², d is
+    5mm and runs past the hard stop, so soft limits keep rapids off them); Z (D2HW_LONG_HINGE head-on, on machined
+    holes in its motor plate) at its rapid. All three are adjusted=True: set at assembly (slotted)."""
+    for sw, (at, t, d, room, stop, pressed, limit) in TRIPS.items():
+        c = _check(router, f"trips({sw})")
+        assert c.passed, c.message
+        assert c.message.startswith(f"trips({sw}): trips at {at} (") and f"t {t})" in c.message, c.message
+        assert f"stops within d {d} by " in c.message and f", {room} before the hard stop at {stop}" in c.message, \
+            c.message
+        assert f"pressed {pressed} of its {limit} limit" in c.message, c.message
+        assert ("seek_only: only the homing seek reaches it" in c.message) == (sw != "x.z.switch"), c.message
+    for sw in ("self.x_switch", "self.y_switch", "self.switch"):
+        assert re.search(rf'{re.escape(sw)} = LimitSwitch\("D2HW_[A-Z_]+", adjusted=True\)', SOURCE), sw
+
+
+def test_the_spindle_current_is_the_circuits(router):
+    """Decision 12: the spindle cable's `current=10.4*A` is gone; the circuit gives it, the governor's 100V output into
+    the DC52's 500W: 5A."""
+    c = _check(router, "cables_ok(sp_cable): current")
+    assert c.passed and c.message.startswith("5A (the circuit from governor.spindle: x.z.spindle.lead draws "
+                                             "500W / 100V = 5A): CF10_4G15C rated 14.6A at 40°C"), c.message
+    [call] = re.findall(r"self\.sp_cable = Cable\(.*?\)\)", SOURCE, flags=re.DOTALL)
+    assert "current=" not in call and "governor.spindle" in call, call
+
+
+BAY = ("psu", "panel", "psu24", "drv_x", "drv_y", "drv_z", "governor", "strap_a", "strap_b", "converter", "x_switch",
+       "x_sw_block", "y_switch", "y_sw_post")
+
+
+def test_no_part_left_the_base_footprint(router):
+    """The bay and the switches' parts inside the base's 585 x 544mm, in the root's x and y: the base not widened, no
+    fifth foot (feet_ok on five)."""
+    from aicad.kernel.faces import bounds
+
+    kids = router.built.children
+    x0, y0, _, x1, y1, _ = bounds(kids["base"].shape)
+    for name in BAY:
+        a, b, _, c, d, _ = bounds(kids[name].shape)
+        assert x0 - 1e-6 <= a and c <= x1 + 1e-6 and y0 - 1e-6 <= b and d <= y1 + 1e-6, (name, (a, b, c, d))
+    feet = _check(router, "feet_ok")
+    assert feet.passed and " on 5 feet" in feet.message, feet.message
+
+
+def test_turns_names_each_switch_pressed_by_design(router):
+    """Decision 24: turns over the three axes leaves each switch's actuator to its trips: each is pressed by its
+    striker (the X and Y dogs, Z's plate) only along its own slide, past its travel's end, and turns names it pressed
+    by design, the trips it owns; the switch's case is swept as any part (turns passes)."""
+    [box] = [c for c in router.checks if c.name == "turns(x.plate, y.plate, x.z.plate)"]
+    assert box.passed, box.message
+    for sw in TRIPS:
+        assert f"{sw}'s actuator pressed by design (trips({sw}))" in box.message, (sw, box.message[-600:])
+        assert "past the travel's end at" in _check(router, f"trips({sw})").message
+    assert "striker=self.x.dog" in SOURCE and "striker=self.y.dog" in SOURCE

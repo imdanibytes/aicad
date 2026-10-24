@@ -256,12 +256,18 @@ class _Off:
 class _Ctx:
     """One build order's reading of `node`: the flat view, its graph, the positions, the cables' and belts' keys."""
 
-    def __init__(self, node, profile, decl: Reach):
+    def __init__(self, node, profile, decl: Reach, declared=None):
         self.node, self.profile, self.decl = node, profile, decl
         self.flat = view(node)
         self.g = graph(self.flat)
         self.positions = S._positions(decl)
         self.cables = _cables(node, decl) | S._belts(node)
+        self.tools = {}  # W3 Task 11: each step's screws driven with the tool the model's reach() gives their holes
+        for d in _reaches(node, declared):
+            if d.tool is not None or d.room is not None:
+                for t in d.targets:
+                    if getattr(t, "path", None) is not None:
+                        self.tools.setdefault(t.path, (d.tool, d.room))
 
 
 def _where(at) -> str:
@@ -280,7 +286,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
     gone = movers | comps
     screws = [s for s in S._holding(g, gone, left) if not S._empty(s, decl)]
     if screws:
-        heads, count = S._screw_heads(node, ctx.flat, screws)
+        heads, count = S._screw_heads(node, ctx.flat, screws, ctx.tools)
         blocked, broke, used = None, None, []
         for at in ctx.positions:  # each position measures only the screws none before it reached
             one = _reach(node, replace(decl, at=at, tool=None, room=None), ctx.profile, brief=True,
@@ -573,7 +579,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     """`(Plan, failure)`: `decl`'s (a `BuildOrder`) build order of `node`'s direct children, planned and verified
     (the module's docstring); `failure` None, or `(code, message)`."""
     started = time.perf_counter()
-    ctx = _Ctx(node, profile, _decl(node, decl, declared))
+    ctx = _Ctx(node, profile, _decl(node, decl, declared), declared)
     kids = {k: c for k, c in node.children.items()}
     last = sorted(k for k, c in kids.items() if _is_last(c.part))
     cand = {k: c.part for k, c in kids.items() if k not in last}
@@ -623,7 +629,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     if found.stuck is not None:
         return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
     parts = [cand[k] for k, _, _ in found.off]
-    verdict = S.verify(node, replace(ctx.decl, without=tuple(parts)), profile, fixes=False)
+    verdict = S.verify(node, replace(ctx.decl, without=tuple(parts)), profile, fixes=False, tools=ctx.tools)
     if not verdict.ok:
         return replace(plan, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
                                                f"({verdict.result.message}); fix: give build_order(self, order=[...])"

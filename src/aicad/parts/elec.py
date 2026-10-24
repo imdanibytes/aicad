@@ -295,6 +295,7 @@ class LimitSwitch(Assembly):
     def build(self):
         s = self.spec
         self.case = SwitchCase(spec=s)
+        self.port("case", self.case)  # its holes for screw_fits(through=sw.case.holes) and reach
         self.port("mount", self.case.mount)
         if "post" in self.case.ports:
             self.port("post", self.case.post)

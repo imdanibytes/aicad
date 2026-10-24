@@ -642,6 +642,14 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     tl = getattr(into.spec, "thread_length", None)  # R2: a tapped hole's thread shorter than its drill
     if tl is not None:
         hi = tl.value
+    # W3 Task 11: a bought part's own thread shorter than the least engagement (Mean Well's M4, L = 3, in a supply's
+    # sheet-steel base): its maker's depth is the most any screw may engage, so the least asked is that depth, and
+    # the pass warns short-engagement naming the rule it falls under
+    maker = None
+    short = hi is not None and hi < lo - FIT_TOL
+    if short and getattr(_holder(node, into, "into", decl).part, "process", None) == "none":
+        maker = f"; short-engagement: the maker's {hi:g}mm thread is under {lo:g}mm ({why}): no screw engages more"
+        lo, lo_q, why = hi, hi * mm, f"the maker's {hi:g}mm thread"
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
     hole_text = (f"the {hi:g}mm thread of the {into.depth:g}mm {kind} hole" if tl is not None and into.depth else
                  f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole")
@@ -689,8 +697,10 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                                     max(g for g, _ in grips), hi, lambda: thread if plate else
                                     _wall(i_built, ia, profile, walls))
         return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
-                                                  f"coaxial within {widest:.2f}mm{_named_note(decl)}{short or ''}",
-                                             measured, expected, where, warns="short-engagement" if short else None),
+                                                  f"coaxial within {widest:.2f}mm{_named_note(decl)}{short or ''}"
+                                                  f"{maker or ''}",
+                                             measured, expected, where,
+                                             warns="short-engagement" if short or maker else None),
                       t_built, i_built, len(grips), min(g for g, _ in grips), threaded)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""

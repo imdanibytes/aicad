@@ -23,10 +23,18 @@ HAND = {  # the probe's hand count (fab-probe-baseline/project/fab/bom.csv), by 
     "ISO 4762 M4x20": 20, "ISO 4762 M5x12": 8, "ISO 4762 M5x16": 20, "ISO 4762 M5x20": 16, "ISO 10642 M5x20": 4,
     "ISO 4762 M5x40": 4, "ISO 4762 M6x40": 18,
 }
+W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and their dogs): designation: qty
+    "ISO 4762 M3x8": 4,     # the two dogs, two each into their plates
+    "ISO 4762 M3x10": 12,   # the three DM556T, four each into the base
+    "ISO 4762 M3x12": 5,    # the LRS-50-24's two from under the base, each switch's one
+    "ISO 4762 M4x10": 4,    # the LRS-350-48's four through its panel (Mean Well's 3mm thread)
+    "ISO 4762 M4x16": 6,    # Y's switch post's two, the governor's straps' two each
+    "ISO 4762 M4x40": 2,    # X's switch block into the left upright
+    "ISO 4762 M5x20": 2,    # the LRS-350's panel from under the base
+}
 DECLARED = {  # the docstring's bought-not-modelled lines, now buy(...) in the checks: designation -> (qty, used on)
     "35N gas strut": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
-    "48V stepper driver": (3, "y, x, x.z"),
-}
+}  # W3 Task 11: the "48V stepper driver" buy is gone: the three DM556T are modelled (bought rows)
 TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"
 
 
@@ -45,8 +53,10 @@ def _rows(pack):
 
 
 def test_the_fasteners_match_the_probes_hand_count(pack):
+    """The probe's hand count, plus W3 Task 11's screws (each named in `W3`)."""
     got = {r["designation"]: r["qty"] for r in _rows(pack) if r["kind"] == "fastener" and not r.get("comes_with")}
-    assert {k: got.get(k) for k in HAND} == HAND, {k: (got.get(k), v) for k, v in HAND.items() if got.get(k) != v}
+    want = {k: HAND.get(k, 0) + W3.get(k, 0) for k in {*HAND, *W3}}
+    assert {k: got.get(k) for k in want} == want, {k: (got.get(k), v) for k, v in want.items() if got.get(k) != v}
 
 
 def test_the_screws_the_graph_cannot_see_come_with_their_parts_or_are_gaps(pack):
@@ -75,9 +85,11 @@ def test_alike_parts_share_a_row(pack):
     assert any("brackets_l" in k and "brackets_r" in k and v == 4 for k, v in made.items()), made
 
 
-def test_the_machined_parts_are_twenty_with_their_files(pack):
+def test_the_machined_parts_are_twenty_seven_with_their_files(pack):
+    """F1's twenty, and W3 Task 11's seven: the LRS-350's panel, the governor's two straps, X's switch block, Y's
+    switch post and the two dogs."""
     made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
-    assert sum(r["qty"] for r in made) == 20
+    assert sum(r["qty"] for r in made) == 27
     assert all((pack[0] / r["file"]).is_file() for r in made)
 
 
@@ -87,37 +99,55 @@ def _table_of(pack, path: str) -> Path:
     return pack[0] / "holes" / f"{Path(row['file']).stem}.csv"
 
 
+# W3 Task 11's changes to the probe's plates: part -> (the probe rows W3 moved or removed, the pack's rows it added)
+W3_HOLES = {
+    # H1 the foot clip's tap (y 140 to 170: the west lane's room), H2 x_left's (an adhesive HT_MB3A now, no tap), H4
+    # and H5 x_corner's and x_drop's (X's cable along the front edge to its driver), H6 to H9 the tray's (12mm to the
+    # front, for the governor behind it), H28 the back middle foot's (x 0 to 160: the bay's mass); added: the bay's
+    # taps and holes, the switch post's, the new clips' and the moved ones
+    "base": ({"H1", "H2", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 34),
+    "left": (set(), 3),        # X's switch block's two M4 taps, the zv clip's
+    "x.plate": (set(), 2),     # X's dog's two M3 taps
+    "y.plate": (set(), 2),     # Y's dog's two M3 taps
+    "x.z.mplate": (set(), 2),  # Z's switch's M3 tap and its locating post's hole
+}
+
+
 def test_every_probe_hole_table_lines_up(pack):
     """Each of the probe's hand tables (router.<path>.holes.csv: u, v from the part's min corner, on its axis) is
     the pack's table for that part under one of the 48 signed axis permutations, every hole within 0.01mm and of the
-    same diameter, on the same axis. Two probe tables (cap_b, brackets_r) are instances whose alike twin's table the
-    pack shares: each lines up with that one table."""
+    same diameter, on the same axis, but for W3 Task 11's changes (`W3_HOLES`: the rows it moved, the count it added).
+    Two probe tables (cap_b, brackets_r) are instances whose alike twin's table the pack shares: each lines up with
+    that one table."""
     tables = sorted((PROBE / "holes").glob("router.*.holes.csv"))
     assert len(tables) == 18, tables
-    bad = {}
+    got = {}
     for probe in tables:
         path = probe.name[len("router."):-len(".holes.csv")]
         mine = _table_of(pack, path)
         theirs = list(csv.DictReader(probe.open()))
         ours = list(csv.DictReader(mine.open()))
-        missing = _aligned(theirs, ours, _box(pack[0] / "parts" / f"{mine.stem}.step"))
-        if missing:
-            bad[path] = missing
-    assert not bad, bad
+        missing, extra = _aligned(theirs, ours, _box(pack[0] / "parts" / f"{mine.stem}.step"))
+        if missing or extra:
+            got[path] = (set(missing), len(extra))
+    assert got == W3_HOLES, got
     assert len({_table_of(pack, p.name[len("router."):-len(".holes.csv")]) for p in tables}) == 16
 
 
 def test_the_assembly_step_reads_back_as_the_study_found(pack):
-    """The study's 47 products (43 parts, 4 assemblies) and 85 instances. Products are counted in the file: two
-    products may share a BOM name (X's and Y's CF9_4X05 cables are one stock row, two bodies; the three motor leads
-    likewise), so the read-back names alone count 44."""
+    """The study's 47 products (43 parts, 4 assemblies) and 85 instances, and W3 Task 11's: 78 products (the bay's
+    parts, the dogs, the switches' blocks, three LimitSwitch assemblies of a case and its actuator, the thirteen new
+    cables, the new clips) and 129 instances. Products are counted in the file: two products may share a BOM name
+    (X's and Y's CF9_4X05 cables are one stock row, two bodies; the three motor leads likewise), so the read-back
+    names alone count 63 (44 before W3)."""
     from aicad.kernel.xcaf import read_back
     text = (pack[0] / "router.step").read_text(encoding="latin-1")
     products = re.findall(r"[=,(]\s*PRODUCT\s*\(\s*'([^']*)'", text)
-    assert len(products) == 47 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    assert len(products) == 78 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
     tree = read_back(pack[0] / "router.step")
     nodes = list(tree.walk())
-    assert len(nodes) - 1 == 85 and len({n.product for n in nodes}) == 44
+    assert len(nodes) - 1 == 129 and len({n.product for n in nodes}) == 63
     assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
 
 
@@ -141,8 +171,12 @@ def test_the_build_order_verifies_with_xs_carriages_before_the_uprights(pack):
     text = (pack[0] / "build-order.md").read_text()
     steps = _steps(text)
     assert steps and all(x.rstrip().endswith("verified") for _, x in steps)
-    assert "Default order" not in text  # the four are declared: the root's and each Stage's
-    assert [h for h in re.findall(r"^## (\S+)", text, re.MULTILINE)] == ["y", "x.z", "x", "router"], text
+    # the four are declared: the root's and each Stage's. W3 Task 11: the three switches are the library's
+    # LimitSwitch assemblies (its case, then its actuator's envelope, which comes with it), which declare none
+    heads = re.findall(r"^## (\S+)", text, re.MULTILINE)
+    assert heads == ["y", "x.z.switch", "x.z", "x", "x_switch", "y_switch", "router"], text
+    sections = re.split(r"^## ", text, flags=re.MULTILINE)[1:]
+    assert sorted(x.split()[0] for x in sections if "Default order" in x) == ["x.z.switch", "x_switch", "y_switch"]
     names = [n for n, _ in steps]
     first_car = min(i for i, n in enumerate(names) if n.startswith("x.carriages"))
     assert first_car < names.index("x.mplate") and first_car < names.index("left"), names
@@ -157,19 +191,21 @@ def test_the_build_order_verifies_with_xs_carriages_before_the_uprights(pack):
 
 def test_no_unlisted_hole_and_every_hole_listed(pack):
     """The probe's 417 rows by hand cover one of each pair of brackets and each cap: per instance, 425 holes, the
-    B-rep's 425 (Measured 5: 417 from features and the 8 clip taps)."""
+    B-rep's 425 (Measured 5: 417 from features and the 8 clip taps). W3 Task 11: 481 per instance in 464 rows on 22
+    plates (the bay's taps and holes in the base, the panel's, the straps', the switches' block and post, the dogs
+    and their taps, Z's switch's tap and post hole, the new clips' taps; the clips W3 moved off the base, gone)."""
     out, reply, _ = pack
     assert reply["warnings"] == 0, reply["warnings"]  # an unlisted-hole would be a warning, and a GAPS line
     assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
     assert "unlisted-hole" not in (out / "GAPS.md").read_text()
-    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (410, 16), reply["counts"]
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (464, 22), reply["counts"]
     per_instance = 0
     for r in _rows(pack):
         table = out / "holes" / f"{Path(r['file']).stem}.csv"
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
-    assert per_instance == 425
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 410  # 16 tables
+    assert per_instance == 481
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 464  # 22 tables
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 
@@ -197,10 +233,10 @@ def _dia(text: str) -> float:
     return float(m.group(1))
 
 
-def _aligned(theirs, ours, size) -> list:
-    """The probe rows no signed axis permutation of the pack's table matches: [] when one maps every probe row
-    (axis, u, v from the min corner, Ø) one to one onto a pack row (face axis, mouth, drill Ø) within 0.01mm. Else
-    the best permutation's unmatched probe rows, by id, so a difference can be read row by row."""
+def _aligned(theirs, ours, size) -> tuple:
+    """`(missing, extra)` for the signed axis permutation of the pack's table that matches the most probe rows (axis,
+    u, v from the min corner, Ø) one to one onto pack rows (face axis, mouth, drill Ø) within 0.01mm: the probe rows
+    it leaves unmatched, by id, and the pack rows left over, by hole; `([], [])` when it maps every row both ways."""
     axes = "xyz"
     best = None
     for perm in itertools.permutations(range(3)):
@@ -220,8 +256,9 @@ def _aligned(theirs, ours, size) -> list:
                     missing.append(t["id"])
                 else:
                     free.remove(hit)
+            found = (missing, [o["hole"] for o in free])
             if not missing and not free:
-                return []
-            if best is None or len(missing) < len(best):
-                best = missing or [f"pack rows left over: {[o['hole'] for o in free]}"]
+                return found
+            if best is None or (len(missing), len(free)) < (len(best[0]), len(best[1])):
+                best = found
     return best

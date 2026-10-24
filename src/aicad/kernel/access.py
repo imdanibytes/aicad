@@ -44,6 +44,8 @@ class _Head:
     screw: object
     owner: object  # the Built that holds the hole or port
     seat: str = ""  # the part a pilot, insert or tapped screw's head sits on (G2b), else ""
+    tool: object = None  # W3 Task 11: the tool the model's own reach() gives its holes (build_order), None: by screw
+    room: float | None = None  # and that reach's room=
 
 
 @dataclass(frozen=True)
@@ -644,8 +646,8 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     heads = [h for h in found if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
-        tool = decl.tool if decl.tool is not None else tool_for(head.screw)
-        pieces = envelope(tool, head.screw, decl.room)
+        tool = decl.tool if decl.tool is not None else head.tool if head.tool is not None else tool_for(head.screw)
+        pieces = envelope(tool, head.screw, decl.room if decl.room is not None else head.room)
         # only the first blocked screw's hit is worded (`blocked[0]`, below): its faces named, the others' not
         hit = _first_hit(head.point, head.out, pieces, bodies, named=not brief and not blocked)
         if hit is None:

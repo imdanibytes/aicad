@@ -71,6 +71,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
 `cutting` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
+`aicad://reference/electrics` that of `aicad help electrics` (`aicad.parts.elec_help`, W3),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
 `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
@@ -143,6 +144,7 @@ from aicad.help_pages import addressing_text, api_text, help_index_text, materia
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
+from aicad.parts.elec_help import electrics_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.fab.help import fab_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -188,6 +190,8 @@ For the cables (a motor's or a spindle's to its controller, through a drag chain
 junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables. To hold them,
 aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"), a catalogue clip that cuts
 its own mount; span's proposals to paste; cables that run together sharing a clip.
+For a supply, stepper drivers, a spindle controller, limit switches and the current through every cable,
+aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips.
 For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
 assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
 step_note(...), build_order(self), aicad export --format fab.
@@ -872,6 +876,7 @@ SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
 CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
+ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
@@ -1033,6 +1038,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(CLIPS_URI, name="clips", mime_type="text/plain",
                     description="cable clips and their mounts: Clip, the families, the mount by process, bundles, "
                                 "the clip and span rules, proposals (the text of aicad help clips)")(clips_text)
+    server.resource(ELECTRICS_URI, name="electrics", mime_type="text/plain",
+                    description="electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit "
+                                "switches and mech.trips (the text of aicad help electrics)")(electrics_text)
     server.resource(FAB_URI, name="fab", mime_type="text/plain",
                     description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
                                 "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)

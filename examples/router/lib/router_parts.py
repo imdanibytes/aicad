@@ -4,10 +4,14 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, EndMill, collet, drag_chain, stickout
+from aicad.cards import Source
+from aicad.core.units import Quantity
+from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
+Y_DOG_Y = 164 * mm          # the Y dog's middle across Y (world x -164: on the table's overhang, beside the bed)
+Y_DOG_FRONT = 90.6 * mm     # its ramp's foot along Y from the table's middle
 GRID = [-125 * mm, -75 * mm, -25 * mm, 25 * mm, 75 * mm, 125 * mm]   # the table's M6 tapped grid, 50mm pitch
 FIX = 160 * mm                                                       # the spoilboard's four M5 screws, in its margin
 TABLE = 340 * mm            # the table and the spoilboard: the 300 x 300 working area and a 20mm margin
@@ -22,6 +26,40 @@ CLAMP_Y = 34 * mm           # each cap's two M5, ± this across the spindle
 BRACKET_Y = (125 * mm, 235 * mm)   # the foot brackets along y, on each upright
 
 
+# W3 Task 11: the dogs that strike the X and Y switches' roller levers, each its own 6061 part screwed to its moving
+# plate's underside (a dog machined in the plate made it no plate superelement: tip_ok banded X's and Y's plates): a
+# 30deg ramp rising DOG_H off the plate, then a flat (the trips bed's form, tests/w3_trips_bed.py), DOG_W across, its
+# two M3 counterbored in the flat's far end, past where the roller rides before the hard stop
+DOG_H, DOG_W, DOG_RAMP = 5 * mm, 12 * mm, 30 * deg
+DOG_FLAT = 30 * mm
+DOG_LAND = 0.5 * mm  # the ramp's foot stands off the plate this much: no knife edge (cnc-acute-edge)
+DOG_SCREWS = (15 * mm, 25 * mm)  # the dog's two M3 along the flat from the ramp's top
+
+
+def dog_screws(front, toward, mid):
+    """The dog's two screws' points on its plate (x along the travel, y across): along its flat from the ramp's top."""
+    import math
+    top = front.value + toward * DOG_H.value / math.tan(math.radians(DOG_RAMP.value))
+    return [xyz(x=(top + toward * d.value) * mm, y=mid) for d in DOG_SCREWS]
+
+
+def dog_sketch(front, toward, flat):
+    """The dog's section on a frame whose n is -y (u along +x, v along +z): its ramp's foot at `front` along the
+    travel, rising `toward` the plate's middle (+1 or -1 along x) over DOG_H / tan(DOG_RAMP) (its first DOG_LAND
+    cut square: a step off the plate, no knife edge), then `flat` long, standing DOG_H off the plate's face toward
+    -z (the moving plate's underside, which faces its bed)."""
+    import math
+    tan = math.tan(math.radians(DOG_RAMP.value))
+    r, a = DOG_H.value / tan, DOG_LAND.value / tan
+    f, k, w = front.value, toward, flat.value
+    pts = [(f + k * a, 0.0), (f + k * a, -DOG_LAND.value), (f + k * r, -DOG_H.value), (f + k * (r + w), -DOG_H.value),
+           (f + k * (r + w), 0.0)]
+    area = sum(u0 * v1 - u1 * v0 for (u0, v0), (u1, v1) in zip(pts, pts[1:] + pts[:1]))
+    if area < 0:  # counterclockwise in (u, v)
+        pts.reverse()
+    return Sketch.polygon(points=[(u * mm, v * mm) for u, v in pts])
+
+
 class Table(Plate):
     """The Y table: the moving plate, 340 x 340 x 12, with a 6 x 6 grid of M6 taps (50mm pitch, 8mm deep) for work
     clamps and four M5 taps in its margin for the spoilboard. Stock 62mm plate (it carries the nut's boss)."""
@@ -32,6 +70,9 @@ class Table(Plate):
         self.grid = Holes(*tap(M6, 8 * mm), at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
         self.fix = Holes(*tap(M5, 10 * mm),
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
+        # W3 Task 11: the Y switch's dog's two M3 taps in the underside's overhang (beside the bed)
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
+        self.dog_taps = Holes(*tap(M3, 8 * mm), at=dog_screws(Y_DOG_FRONT, -1, Y_DOG_Y)).through(self.under)
         # R2 fix F2: the spoilboard's screws are short-engagement allowed in YStage, which drives them, not here
 
 
@@ -121,8 +162,40 @@ class XPlate(Plate):
         self.riser_taps = Holes(hole.tapped(M4), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
                                 ).through(self.back)
         self.mast_taps = Holes(*tap(M4, 10 * mm), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+        # W3 Task 11: the X switch's dog's two M3 taps in the back face under the beam, at the low end
+        self.dog_taps = Holes(*tap(M3, 8 * mm), at=dog_screws(X_DOG_FRONT, 1, X_DOG_Y)).through(self.back)
 
 
+class Dog(Part):
+    """W3: a limit switch's dog, 6061, on its moving plate's underside (its `CARRIAGE_TOP` face): a 30deg ramp DOG_H
+    deep rising `toward` the plate's middle from its foot at `FRONT` along the travel, then a DOG_FLAT flat, DOG_W
+    across at `MID`; two M3 counterbored (6.5 x 3mm) up into the plate's taps. In its plate's frame (placed with it)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    FRONT, TOWARD, MID = 0 * mm, 1, 0 * mm
+
+    def build(self):
+        self.side = Datum.frame(at=(0 * mm, self.MID + DOG_W / 2, CARRIAGE_TOP), normal="-y")
+        self.body = Extrude(dog_sketch(self.FRONT, self.TOWARD, DOG_FLAT).on(self.side), DOG_W)
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP - DOG_H), normal="-z")
+        self.screws = Holes(hole.clearance(M3, cbore=(6.5 * mm, 3 * mm)),
+                            at=dog_screws(self.FRONT, self.TOWARD, self.MID)).through(self.under)
+
+
+X_DOG_Y = -119.5 * mm       # the X dog's middle up X's y (world z 153: 3mm over the plate's lower edge, under the
+                            # roller at its track's middle)
+X_DOG_FRONT = -73 * mm      # its ramp's foot along X from the plate's middle (2mm in from its -x end)
+
+
+class XDog(Dog):
+    """X's dog: its ramp toward +x from 2mm inside the plate's -x end (the low end)."""
+    FRONT, TOWARD, MID = X_DOG_FRONT, 1, X_DOG_Y
+
+
+class YDog(Dog):
+    """Y's dog: on the table's overhang beside the bed, its ramp toward -x from the high end (the back)."""
+    FRONT, TOWARD, MID = Y_DOG_FRONT, -1, Y_DOG_Y
 CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
 CHAIN = drag_chain(CHAIN_SPEC)
 SLOT_Z = 11 * mm            # the Z cable's slot across the chain from its middle (cables_ok(x.chain): stack's layout,
@@ -138,7 +211,7 @@ class ChainRiser(Part):
     chain's mount, which turns proves clear of the chain's whole sweep once): a 6mm shelf under the bracket's 66mm,
     from the plate's back face to the chain's far side, on a 6mm leg down the plate's back face with two M4 into it
     (their heads on the leg's face toward the beam: the key comes in between the chain's runs), and a pad 60mm
-    behind the bracket with the junction for Z's motor cable on it (`z_join`, a JST_XH pair, n along the run: the
+    behind the bracket with the junction for Z's motor cable on it (`z_join`, a JST_VH pair, n along the run: the
     stock lead ends there, the chain cable goes on straight into the bracket on its slot). The igus bracket on the
     shelf is bought, not modelled. In the chain's frame at its moving port: u along the runs, v across (+v toward
     the beam's back), w up off the beam. `plate_v` is the plate's back face across, `screw_w` the screws' height
@@ -163,7 +236,7 @@ class ChainRiser(Part):
         self.screws = Holes(hole.clearance(M4), at=[xyz(x=x, z=self.screw_w) for x in RISER_TAPS_X]
                             ).through(self.back)
         self.z_join_frame = Datum.frame(at=(-60 * mm, SLOT_Z, 0 * mm), normal="+x")
-        self.port("z_join", self.z_join_frame, hardware=JST_XH)
+        self.port("z_join", self.z_join_frame, hardware=JST_VH)
 
 
 class CableMast(Part):
@@ -203,6 +276,9 @@ class Upright(Part):
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"),
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
+        # W3 Task 11: the X switch's block on its inner face under the beam, two M4 tapped through
+        self.inner = Datum.frame(at=(self.x + 15 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.xsw_taps = Holes(hole.tapped(M4), at=[xyz(y=XSW_BLOCK_Y, z=z) for z in XSW_BLOCK_ZS]).through(self.inner)
         for tag, y in zip("ab", BRACKET_Y):
             setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5),  # R2 fix F: through, the M5x16 engage 2·d
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
@@ -246,14 +322,227 @@ class ControllerTray(Part):
                             at=[xyz(x=sx * 55 * mm, y=sy * 42 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plate.top)
         self.port("standoffs", self.inserts)
-        # W1: the board's terminals (Decision 18: a board's connectors are no ports; its screw terminals are this
-        # example's, no drawing places them) for the chain cables, at its back edge (the tray's +x: its holes 82mm
-        # apart from 4mm in at its front, on a 100mm board, so 55mm from the tray's middle), 2mm off the edge and 2.4mm
-        # over the board, as the plotter's; each n back along its cable (the tray's +x, the world's +y)
-        pcb = 12 * mm + CONTROLLER.thickness.value * mm  # the tray's plate and standoffs, 6 + 6, then the board
-        for name, x, y, n, kind in (("z_motor", 57 * mm, -13 * mm, "+x", FERRULE_05),
-                                    ("spindle", 57 * mm, -5 * mm, "+x", FERRULE_15),
-                                    ("y_motor", 57 * mm, -22 * mm, "+x", FERRULE_05),  # W1 Step 7: Y's, beside them
-                                    ("x_motor", -47 * mm, -21 * mm, "-x", FERRULE_05)):  # X's, at the front edge
-            setattr(self, f"{name}_frame", Datum.frame(at=(x, y, pcb + 2.4 * mm), normal=n))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=kind)
+
+
+# --- W3 Task 11: the bay's own parts ----------------------------------------------------------------------------------
+
+PSU_LIFT = 70 * mm                           # the LRS-350's terminal end over the base (its strip down)
+PSU_PANEL = (12 * mm, 135 * mm, PSU_LIFT + 215 * mm)   # the LRS-350's panel: thick (x), long (y), tall (z)
+PSU_HOLES = tuple((y, PSU_LIFT + 107.5 * mm + z) for y in (-25 * mm, 25 * mm) for z in (-75 * mm, 75 * mm))  # y, z
+PANEL_FIX = (-55 * mm, 55 * mm)              # its two M5 up into its bottom edge, along y
+
+
+class PsuPanel(Part):
+    """W3: the LRS-350-48's panel, 12 x 135 x 285 6061, standing on the base's right edge: the supply stands on its
+    end against its inner face (-x), its terminal strip down, 70mm over the base (`PSU_LIFT`), held by four M4
+    counterbored from the panel's outer face into the supply's base threads (its 150 x 50 pattern, Mean Well's),
+    the panel by two M5 up through the base into its bottom edge. Origin at its bottom edge's middle, its outer face
+    at x = +6."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        t, w, h = PSU_PANEL
+        self.body = Box(t, w, h)
+        self.outer = Datum.frame(at=(t / 2, 0 * mm, 0 * mm), normal="+x")
+        self.psu_screws = Holes(hole.clearance(M4, cbore=(8 * mm, 4.5 * mm)),  # an M4x10 engages 2.5 of its 3mm
+                                at=[xyz(y=y, z=z) for y, z in PSU_HOLES]).through(self.outer)
+        self.base_taps = Holes(*tap(M5, 14 * mm), at=[xyz(x=0 * mm, y=y) for y in PANEL_FIX]).through(self.body.bottom)
+
+
+GOV_W, GOV_H = 91 * mm, 41 * mm   # the governor's width and height (KIT_GOVERNOR_500W's assumed box: GOVERNOR_SIZE)
+STRAP_LEG = GOV_W / 2 + 2.5 * mm   # each strap's legs (4mm) from its middle, 0.5mm off the governor's sides
+STRAP_FEET = GOV_W / 2 + 8 * mm    # each foot's M4 from the strap's middle, across the governor
+
+
+class GovernorStrap(Part):
+    """W3: a strap over the spindle's governor, which publishes no holes: a 20mm wide 6061 bridge, 0.5mm over its
+    body's top and 0.5mm off each side, a foot out from each leg with an M4 into the base. Two of them hold it.
+    Origin under its middle, x across the governor."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        inner, top = GOV_W / 2 + 0.5 * mm, GOV_H + 0.5 * mm
+        self.bridge = Box(2 * inner + 8 * mm, 20 * mm, 4 * mm).at(0 * mm, 0 * mm, top)
+        self.leg_a = Box(4 * mm, 20 * mm, top).at(-STRAP_LEG, 0 * mm, 0 * mm)
+        self.leg_b = Box(4 * mm, 20 * mm, top).at(STRAP_LEG, 0 * mm, 0 * mm)
+        self.foot_a = Box(11 * mm, 20 * mm, 5 * mm).at(-inner - 5.5 * mm, 0 * mm, 0 * mm)
+        self.foot_b = Box(11 * mm, 20 * mm, 5 * mm).at(inner + 5.5 * mm, 0 * mm, 0 * mm)
+        self.feet_top = Datum.frame(at=(0 * mm, 0 * mm, 5 * mm), normal="+z")
+        self.screws = Holes(hole.clearance(M4), at=[xyz(x=-STRAP_FEET, y=0 * mm), xyz(x=STRAP_FEET, y=0 * mm)]
+                            ).through(self.feet_top)
+
+
+PWM2V = ("LC-LM358-PWM2V, a PWM to 0-10V converter module: supply 12 to 30V DC, PWM in 4.5 to 10V (its 5V jumper) "
+         "or 12 to 24V at 1 to 3kHz, out 0 to 10V, 5% (tinycontrol's sheet, "
+         "https://cdn.shopify.com/s/files/1/0672/9409/files/pwm_to_voltage.pdf); 33.14 x 33.02mm, 0.01kg "
+         "(https://b2b.100mega.com/en/324346-tinycontrol-lc-lm358-pwm2v, which gives its supply as 12 to 15V); its "
+         "supply current reads \"(> 100MA)\", no figure")
+PWM2V_PORT = f"{PWM2V}; its terminals' places on its ends assumed (no drawing places them)"
+PWM2V_SIZE = (33.14, 33.02, 15.0)   # mm; the height assumed (no drawing): its terminal blocks' 5.08mm class
+# W3 fix batch 14: the module's own source, for the BOM (a part of the router's own: no catalogue spec)
+PWM2V_SOURCE = Source("tinycontrol LC-LM358-PWM2V, PWM to voltage converter", "the sheet: supply, PWM input, output",
+                      "maker", url="https://cdn.shopify.com/s/files/1/0672/9409/files/pwm_to_voltage.pdf",
+                      note="its outline and weight from 100mega's listing; its terminals' places and type unpublished")
+
+
+class PwmConverter(Part):
+    """W3: the governor's 0-10V control from the board's PWM (the DLC32's J18 is PWM only, and the governor's input
+    0-10V analog: wired fails a PWM output on an analog input): an LC-LM358-PWM2V module (`PWM2V`), on its 5V jumper.
+    Its outline box, its terminals at mid-height (assumed: no drawing places them), its input block on its -x end:
+    `dc_in` (12 to 30V, its draw unpublished) and `pwm` (a PWM input), its output block on its +x end: `out` (0 to
+    10V analog). No holes are published: it sits on a 3M VHB pad (assumed: the router's choice). It weighs its
+    listing's 10g. W3 fix batch 14: its source in the BOM (`bought_source`), and the pad and its terminals in GAPS
+    (`not_checked`): nothing models the pad, and its terminal blocks are not named by its sheet, so its feed's
+    terminal is not rated (the rated record lists it)."""
+
+    process = "none"
+    material = "pwm2v_module"
+    bought_source = PWM2V_SOURCE
+    not_checked = (("its mount: a 3M VHB pad under it (no holes are published), not modelled, so no check holds it "
+                    "(the pad's area and hold, the base's surface prep)"),
+                   ("its terminal blocks: their type, pitch and rating are not on its sheet, so its feeds' terminals "
+                    "are not rated"))
+
+    def own_density(self, name):
+        if name != "pwm2v_module":
+            return None
+        x, y, z = PWM2V_SIZE
+        return Quantity(10.0 / (x * y * z / 1000), "density")
+
+    def build(self):
+        x, y, z = (v * mm for v in PWM2V_SIZE)
+        self.body = Box(x, y, z)
+        self.dc_in_frame = Datum.frame(at=(-x / 2, -y / 4, z / 2), normal="-x")
+        self.pwm_frame = Datum.frame(at=(-x / 2, y / 4, z / 2), normal="-x")
+        self.out_frame = Datum.frame(at=(x / 2, 0 * mm, z / 2), normal="+x")
+        self.port("dc_in", self.dc_in_frame, power=Power.into((12 * V, 30 * V), source=PWM2V_PORT))
+        self.port("pwm", self.pwm_frame, power=Power.signal("in", form="pwm", source=PWM2V_PORT))
+        self.port("out", self.out_frame, power=Power.signal("out", form="analog", volts=10 * V,
+                                                            source=PWM2V_PORT))
+
+
+# --- W3 Task 11: the limit switches' blocks ---------------------------------------------------------------------------
+
+XSW_BLOCK = (-235 * mm, -200 * mm, 128 * mm, 144 * mm, 105 * mm, 142.35 * mm)  # world x, y, z spans: its +y face
+# flush with the switch's back, where its contacts' cable leaves (+y) and turns down; W3 fix batch 14: its top 10mm
+# under the switch's mounting face, where the switch's plate sits
+XSW_BLOCK_Y = 136 * mm                         # its two M4 into the left upright, one over the other at this y
+XSW_BLOCK_ZS = (112 * mm, 124 * mm)
+D2HW_HOLE, D2HW_POST = 6.5 * mm, 3 * mm        # the D2HW -C's M3 and its post, each this far from its middle
+SW_SLOT = 3 * mm  # W3 fix batch 14: each switch plate's slots, free along the travel (+/-1.5mm)
+SW_PLATE_T = 10 * mm  # the X switch's plate: its 7mm tap for the switch's M3x12 (6.7mm engaged), drilled 8.5
+
+
+class SwitchPlate(Part):
+    """W3 fix batch 14: a switch's plate, 6061, set at assembly (`LimitSwitch(adjusted=True)`): the D2HW -C on its
+    top (its M3 tap, `tap_at`, and the post's plain 3mm hole, `post_at`, the post locating it on the plate), the
+    plate on two M3 counterbored through slots `SW_SLOT` free along its x (the travel), into its host's taps
+    (`screws_at`): loosened, the plate and the switch slide together along the travel to trip where the trips
+    record says. Origin at the switch's mounting point on its top face, the plate below it (`t` thick), `x0` to `x1`
+    and `y0` to `y1`. A real machine's adjustable bracket: a tapped hole cannot be slotted, so the slots are the
+    plate's and the switch's own hole and post stay round in it."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    x0: Length = -10 * mm
+    x1: Length = 10 * mm
+    y0: Length = -10 * mm
+    y1: Length = 10 * mm
+    t: Length = SW_PLATE_T
+    thread: Length = 7 * mm
+    tap_at = (D2HW_HOLE, 0 * mm)
+    post_at = (-D2HW_HOLE, 0 * mm)
+    screws_at = ((0 * mm, -7 * mm), (0 * mm, 7 * mm))
+
+    def build(self):
+        self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.t).at((self.x0 + self.x1) / 2,
+                                                                        (self.y0 + self.y1) / 2, -self.t)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        tx, ty = self.tap_at
+        px, py = self.post_at
+        spec = tap(M3, self.thread) if self.thread.value + 1.5 < self.t.value else (hole.tapped(M3), None)
+        self.sw_tap = Holes(*spec, at=[xyz(x=tx, y=ty)]).through(self.top)
+        self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(x=px, y=py)]).through(self.top)
+        self.screws = Holes(hole.clearance(M3, seat="counterbore", slot=SW_SLOT, along="x"),
+                            at=[xyz(x=x, y=y) for x, y in self.screws_at]).through(self.top)
+
+
+class XSwitchPlate(SwitchPlate):
+    """W3 fix batch 14: the X switch's plate on its block's top, the slots along x (X's travel), its two M3 in front
+    of the switch's case (-y), clear of the lever (y 123.8 to 127) and the dog's path (y 121 to 126). World-aligned,
+    its origin at `X_SW`."""
+
+    x0: Length = -18.1 * mm
+    x1: Length = 16.9 * mm
+    y0: Length = -12.3 * mm
+    y1: Length = 3.7 * mm
+    screws_at = ((-11.6 * mm, -7.8 * mm), (10.4 * mm, -7.8 * mm))
+
+
+class ZSwitchPlate(SwitchPlate):
+    """W3 fix batch 14: the Z switch's plate in a step 8mm down Z's motor plate's front face (its top edge, 12mm
+    along the travel), 8mm, flush with the face, its slots along x (Z's travel), its two M3 either side of the
+    switch's case (y +/-12), the switch's holes across it (y), as the motor plate's were. In Z's frame, its origin
+    at `Z_SW`."""
+
+    x0: Length = -6.25 * mm
+    x1: Length = 5.75 * mm
+    y0: Length = -16.25 * mm
+    y1: Length = 16.25 * mm
+    t: Length = 8 * mm
+    thread: Length = 8 * mm
+    tap_at = (0 * mm, -D2HW_HOLE)
+    post_at = (0 * mm, D2HW_HOLE)
+    screws_at = ((-0.25 * mm, -12 * mm), (-0.25 * mm, 12 * mm))
+
+
+class XSwitchBlock(Part):
+    """W3: the X switch's block, 6061, on the left upright's inner face under the beam (two M4 counterbored along x
+    into it). W3 fix batch 14: the switch on its plate (`XSwitchPlate`, set along x on slots), the plate's two M3
+    tapped into the block's top (`plate_taps`). Placed by its world spans (`XSW_BLOCK`); `sw_x`, `sw_y` the switch's
+    middle."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    sw_x: Length = -216.9 * mm
+    sw_y: Length = 140.3 * mm
+
+    def build(self):
+        x0, x1, y0, y1, z0, z1 = XSW_BLOCK
+        self.body = Box(x1 - x0, y1 - y0, z1 - z0).at((x0 + x1) / 2, (y0 + y1) / 2, z0)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, z1), normal="+z")
+        self.plate_taps = Holes(*tap(M3, 10 * mm), at=[xyz(x=self.sw_x + x, y=self.sw_y + y)
+                                                       for x, y in XSwitchPlate.screws_at]).through(self.top)
+        self.face = Datum.frame(at=(x1, 0 * mm, 0 * mm), normal="+x")
+        self.screws = Holes(hole.clearance(M4, seat="counterbore"),
+                            at=[xyz(y=XSW_BLOCK_Y, z=z) for z in XSW_BLOCK_ZS]).through(self.face)
+
+
+YSW_FOOT = 36 * mm  # W3 fix batch 14: the Y post's foot along y, for its two slots
+YSW_SCREWS = (-10 * mm, 10 * mm)  # the foot's two M4 along y from the switch's middle
+
+
+class YSwitchPost(Part):
+    """W3: the Y switch's post, 6061, on the base under the table's overhang: a 10mm column whose -x face takes the
+    D2HW_ROLLER on its side (an M3 tap, the post's 3mm hole), its lever up to the dog under the table, on a foot
+    with two M4 counterbored into the base. W3 fix batch 14: the foot's two M4 pass slots `SW_SLOT` free along y (Y's
+    travel): the post and its switch are set at assembly together. Origin at the column's face, on the base, at the
+    switch's middle (y)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    sw_z: Length = 46.7 * mm
+
+    def build(self):
+        self.column = Box(10 * mm, 26 * mm, 55 * mm).at(5 * mm, 0 * mm, 0 * mm)
+        self.foot = Box(12 * mm, YSW_FOOT, 8 * mm).at(16 * mm, 0 * mm, 0 * mm)
+        self.face = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-x")
+        self.sw_tap = Holes(*tap(M3, 7 * mm), at=[xyz(y=D2HW_HOLE, z=self.sw_z)]).through(self.face)
+        self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(y=-D2HW_HOLE, z=self.sw_z)]).through(self.face)
+        self.foot_top = Datum.frame(at=(0 * mm, 0 * mm, 8 * mm), normal="+z")
+        self.screws = Holes(hole.clearance(M4, seat="counterbore", slot=SW_SLOT, along="y"),
+                            at=[xyz(x=16 * mm, y=y) for y in YSW_SCREWS]).through(self.foot_top)

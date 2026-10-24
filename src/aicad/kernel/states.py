@@ -469,18 +469,20 @@ def _short(node, path: str) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
-def _screw_heads(node, flat, screws):
+def _screw_heads(node, flat, screws, tools=None):
     """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.Screw`), on its clearance hole's
-    mouth (`access.head_top`), its axis out of the part it is driven into, where `moves` puts its part."""
+    mouth (`access.head_top`), its axis out of the part it is driven into, where `moves` puts its part. `tools`
+    (W3 Task 11): a clearance Holes' path to the `(tool, room)` the model's own `reach` drives its screws with."""
     from aicad.access import head_top
-    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
 
     placed = []
     for s in screws:
         unit = flat.children[s.a]
         for a in hole_axes(unit, s.through):
-            mouth, into, _ = _world(unit, a)
-            if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+            _, into, _ = _world(unit, a)
+            mouth = screw_mouth(unit, a, s.through, s.point) if _dot(into, s.axis) > 0.999 else None
+            if mouth is not None:  # W3 fix batch 14: a slot's screw where it sits along the slot
                 spec = s.through.spec
                 out = tuple(-c for c in into)
                 top = head_top(spec, s.screw) if spec.purpose == "clearance" else 0.0
@@ -489,7 +491,8 @@ def _screw_heads(node, flat, screws):
                 break
 
     def heads(moves, left):
-        return [_Head(label, group, _move(point, moves.get(key)), _turn(out, moves.get(key)), screw, unit)
+        return [_Head(label, group, _move(point, moves.get(key)), _turn(out, moves.get(key)), screw, unit,
+                      tool=(tools or {}).get(group, (None, None))[0], room=(tools or {}).get(group, (None, None))[1])
                 for label, group, point, out, screw, unit, key in placed]
 
     heads.paths = {p[0]: p[1] for p in placed}  # each head's label to its clearance Holes' path
@@ -583,12 +586,13 @@ def _local_way(node, d) -> str:
     return _direction_text(_turn(d, None if place is None else place.Inverted()))
 
 
-def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Verdict:
+def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
     verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
-    own trials)."""
+    own trials). `tools` (W3 Task 11, build_order's): a Holes' path to the `(tool, room)` its screws are driven with
+    (`_screw_heads`)."""
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -633,7 +637,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
         unplaced = 0
         # its own screws, with the earlier parts off and it in place: each in one position at least
         if screws:
-            heads, count = _screw_heads(node, flat, screws)
+            heads, count = _screw_heads(node, flat, screws, tools)
             unplaced = len(screws) - count
             blocked, broke = None, None
             for at in positions:

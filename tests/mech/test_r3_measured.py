@@ -449,7 +449,7 @@ class NutZ(ZStage):
     end_mill: EndMillSpec = C3D_201
     stiff = None
 
-    def extras(self, lay):
+    def tool_extras(self, lay):
         self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=self.stiff)
         joint(self.plate.saddle, self.spindle.clamp)
         self.cutter = EndMill(spec=self.end_mill, collet=COLLET)

@@ -12,6 +12,8 @@ from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
 from aicad.parts import cable_data  # W1: cables (and Task 2: terminals)
 from aicad.parts.cable_data import *  # noqa: F403
+from aicad.parts import elec_data  # W3: sockets, switches, supplies, drivers and speed controllers
+from aicad.parts.elec_data import *  # noqa: F403
 from aicad.parts import clip_data  # W2: clips and ties
 from aicad.parts.clip_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
@@ -27,16 +29,22 @@ from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
 from aicad.parts.tools import EndMill, Spindle
+from aicad.parts.elec import (LimitSwitch, PowerSupply, SpeedController, StepperDriver, SwitchActuator,
+                              SwitchCase)
 from aicad.parts.cutting import cutting_force
 from aicad.parts.cables import Cable, CableError
 from aicad.parts.clips import Clip, ClipError, MountCut
 from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, cables_ok
+from aicad.parts.electrics import ElectricsRule, electrics_ok
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
     "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
     "Bracket", "DragChain", "Extrusion", "SlotPort", "TNut", "frame_data", *frame_data.__all__,
     "Cable", "CableError", "CableRule", "ChainRule", "ClipRule", "cables_ok", "cable_data", *cable_data.__all__,
+    "elec_data", *elec_data.__all__,
+    "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
+    "ElectricsRule", "electrics_ok",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

@@ -122,7 +122,8 @@ def test_a_chains_bracket_as_an_end_is_refused_as_the_page_says():
 
 
 def test_a_stock_lead_through_a_chain_is_refused_as_the_page_says():
-    message = _refusal('Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join))',
+    # W3: the page's lead now states its driver's 1.5A (current=), so the stock lead is under its assumed gauge's rating
+    message = _refusal('Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join), current=1.5 * A)',
                        'Cable("LEAD_17HS19", ends=(self.motor.lead, self.base.terminal), via=[self.chain])')
     assert "is not chain-rated" in message and "two Cables" in message, message
     assert "a stock lead is not chain-rated (a lead through a chain is bad-cable)" in _flat(cables_text())

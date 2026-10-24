@@ -59,11 +59,18 @@ def _designation(part) -> str:
 
 
 def _spec_source(part) -> str:
-    """A bought part's source: its spec's first sourced value's `Source` (its URL first, then its title and place), else
+    """A bought part's source: an electrical spec's `origin` (its row's `Source`), else its spec's first sourced value's `Source` (its URL first, then its title and place), else
     the spec's own source text, else the plain statement that it has none."""
     spec = getattr(part, "spec", None)
     if spec is None:
-        return NO_SPEC
+        given = getattr(part, "bought_source", None)  # W3 fix batch 14: a part of your own states its source
+        if given is None or given == "":
+            return NO_SPEC
+        url = getattr(given, "url", None)
+        return f"{url} ({given})" if url else str(given)
+    origin = getattr(spec, "origin", None)  # W3: an electrical spec's row source (switch, supply, driver, controller)
+    if origin is not None and hasattr(origin, "title"):
+        return f"{origin.url} ({origin})" if origin.url else str(origin)
     try:
         for value in spec.values().values():
             src = getattr(value, "source", None)
@@ -228,7 +235,12 @@ def _bought(root, leaves, result, profile):
         entry["labels"].append(label)
         if entry["qty"] == 1 and _spec_source(part) in (NO_SOURCE, NO_SPEC):  # a row with no source is a gap (Principle 1)
             gaps.append(Gap(_short(root, part.path), f"{entry['name']}: no source for this bought part",
-                            "give its spec a Source (a datasheet or catalogue page)"))
+                            "give its spec a Source (a datasheet or catalogue page), or a part of your own "
+                            "bought_source=Source(...)"))
+        if entry["qty"] == 1:  # W3 fix batch 14: what the part says the model does not check of it
+            for said in getattr(part, "not_checked", ()) or ():
+                gaps.append(Gap(_short(root, part.path), f"{entry['name']}: not checked: {said}",
+                                "check it at assembly (the part's own not_checked note)"))
         at[part.path] = key
         nodes[part.path] = (key, node, parent)
     for path, (key, node, parent) in nodes.items():

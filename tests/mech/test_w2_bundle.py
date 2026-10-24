@@ -17,7 +17,7 @@ from aicad import Assembly, Box, Datum, Part, build, mm, xyz
 from aicad.kits import mech
 from aicad.kernel.cables import cable_shape, solve_cable
 from aicad.kernel.faces import volume
-from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok, clip_rules as clr
+from aicad.parts import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip, cables_ok, clip_rules as clr
 
 D = 16.0  # Glenair: 2 x the mean of 9.0 and 7.0
 AXIS = 4.7 + D / 2
@@ -41,9 +41,11 @@ class Upright(Part):
 
     def build(self):
         self.body = Box(10 * mm, 120 * mm, 200 * mm).at(205 * mm, 0 * mm, 0 * mm)
+        # W3 fix batch 7: each end's housing holds its core (cable-fit reads it with no current known): sp's 1.5mm² on a
+        # GX16 (its wire range unpublished: not read), z's 0.5mm² on a JST VH (AWG 22 to 16); a JST XH holds neither
         for name, y in (("j1", 15), ("j2", -15)):
             setattr(self, f"{name}_frame", Datum.frame(at=(195 * mm, y * mm, 150 * mm), normal="-x"))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{name}_frame"), hardware=GX16 if name == "j1" else JST_VH)
 
 
 class Shared(Assembly):
@@ -120,7 +122,7 @@ class Block(Part):
         self.body = Box(300 * mm, 120 * mm, 120 * mm).at(0 * mm, 0 * mm, 0 * mm)
         for name, y in (("j1", 15), ("j2", -15)):
             setattr(self, f"{name}_frame", Datum.frame(at=(-100 * mm, y * mm, 125 * mm), normal="+x"))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{name}_frame"), hardware=GX16 if name == "j1" else JST_VH)
         self.t1_frame = Datum.frame(at=(-100 * mm, 15 * mm, -5 * mm), normal="+x")
         self.port("t1", self.t1_frame, hardware=FERRULE_15)
         self.t2_frame = Datum.frame(at=(-100 * mm, -15 * mm, -5 * mm), normal="+x")
@@ -224,7 +226,7 @@ class Upright3(Upright):
     def build(self):
         super().build()
         self.j3_frame = Datum.frame(at=(195 * mm, -45 * mm, 150 * mm), normal="-x")
-        self.port("j3", self.j3_frame, hardware=JST_XH)
+        self.port("j3", self.j3_frame, hardware=JST_VH)
 
 
 class Base3(Base):
@@ -267,7 +269,7 @@ class Carriage(Part):
         self.body = Box(120 * mm, 120 * mm, 10 * mm)
         for name, y in (("j1", 15), ("j2", -15)):
             setattr(self, f"{name}_frame", Datum.frame(at=(60 * mm, y * mm, (10 + AXIS) * mm), normal="-x"))
-            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+            self.port(name, getattr(self, f"{name}_frame"), hardware=GX16 if name == "j1" else JST_VH)
 
 
 class MovingShared(Assembly):

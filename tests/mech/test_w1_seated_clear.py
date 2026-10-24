@@ -14,7 +14,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, joint, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, Cable, Nema, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, JST_XH, Cable, Nema, cables_ok
 
 R = 2.75  # the CF9_4X05's radius
 
@@ -46,7 +46,7 @@ class Upright(Part):
     def build(self):
         self.body = Box(10 * mm, 100 * mm, 150 * mm).at(105 * mm, 0 * mm, 0 * mm)
         self.j_frame = Datum.frame(at=(95 * mm, 0 * mm, 100 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
 
 
 class Block(Part):
@@ -98,13 +98,13 @@ def rules():
 
 
 def test_every_rule_passes_on_a_cable_laid_on_its_parts(rules):
-    """The clip on the base's face (its centre d/2 over it), the junction 5mm off the upright (in its JST_XH's 10mm),
+    """The clip on the base's face (its centre d/2 over it), the junction 5mm off the upright (in its JST_VH's 10mm),
     the terminal d/2 over the base: seated; the run along the base lies on it: clear."""
     assert all(c.passed and c.warns is None for c in rules.values()), \
         {k: c.message for k, c in rules.items() if not c.passed or c.warns}
     seated = rules["cable:seated"].message
     assert "base.c 2.8mm off base: a clip, d/2 2.8mm and up to 1mm more (aicad's own seat)" in seated, seated
-    assert "upright.j 5mm off upright: within JST_XH's 10mm allowance" in seated, seated
+    assert "upright.j 5mm off upright: within JST_VH's 10mm allowance" in seated, seated
 
 
 def test_a_clip_40mm_off_its_part_fails_seated_naming_the_gap_and_the_fix():
@@ -579,7 +579,7 @@ class Puck(Part):
     def build(self):
         self.body = Box(40 * mm, 40 * mm, 20 * mm)
         self.end_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
-        self.port("end", self.end_frame, hardware=JST_XH)
+        self.port("end", self.end_frame, hardware=JST_VH)
 
 
 class EdgeBench(Assembly):

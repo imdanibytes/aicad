@@ -5,8 +5,8 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 ## Where things are
 - **Main spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. §10 is the milestone record.
 - **Roadmap:** `docs/superpowers/roadmap-backcast-cnc-router.md`. The north star is a desktop CNC router.
-  - Done: R1, W1, W2, R2, F1 (the fab pack: `aicad export --format fab`), R3 (the second stiffness pass: plate superelements, solved sections, the first mode, `measured=`, `examples/htmcnc`).
-  - Next, per the roadmap's 2026-10-23 addendum: electrical parts, two-motor gantry axes, M6c, M9b/M9c.
+  - Done: R1, W1, W2, R2, F1 (the fab pack: `aicad export --format fab`), R3 (the second stiffness pass: plate superelements, solved sections, the first mode, `measured=`, `examples/htmcnc`), W3 (electrics: power ports and circuits, current at every link, `electrics_ok`, `mech.trips` and slotted holes, the router switched on).
+  - Next, per the roadmap's 2026-10-23 addendum: M6c, M9b/M9c. X1 (motion animation and exploded views) runs in its own thread. Two-motor gantry axes are deferred: the router has a fixed gantry.
 - **Milestone specs and plans:** `docs/superpowers/specs/`, `docs/superpowers/plans/`. Each closed spec ends with an `## Outcome` that lists its carry-overs.
 - **Probes and after-probes:** `docs/superpowers/practice/`. **Research:** `docs/superpowers/research/`.
 - **OpenCascade issues:** `docs/superpowers/occt-issues.md`.
@@ -25,9 +25,9 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **Full suite: only before a merge, and on theaiserver** through Remote Control, not the 4-CPU cloud box. Run it as `uv run pytest -n auto --dist loadfile --record-deps`: that also refreshes `tests/deps.json.gz`, so commit that file with the merge. On a merge conflict in it, take master's copy and re-run with `--record-deps` (a partial run updates only the files it ran). Under `-n` the plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits (unless set), so workers don't oversubscribe the box. Run one full suite at a time. Kill only processes you started.
 - **Never leave code failing.** Fix a regression the milestone caused; don't loosen a test to pass it.
 - **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
-- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069; R3 used none of its 070–079 block, so the next free ID is 070.
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069; R3 and W3 used none of their blocks (070–079, 080–089), so the next free ID is 070.
 - **Research and probe agents** use plain HTTP fetches, not browser tools.
 - **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
-- **Build time:** the router's cold build is about 78s, and a milestone may add at most what its plan budgets. Speed work in general is deferred.
+- **Build time:** the router's cold build is about 117s on theaiserver (about 78s on the Mac before W3), and a milestone may add at most what its plan budgets. Speed work in general is deferred.
 - **No physics sim or MuJoCo export** unless the user asks.
 - **Never type the user's credentials.**

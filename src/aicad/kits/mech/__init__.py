@@ -175,6 +175,15 @@ toward the plane:
     yield mech.turns(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
     yield mech.covers(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
 
+A limit switch at a slide's end (W3): `mech.trips(self.x_switch, slide, "high", speed=100*mm/s,
+accel=1000*mm/s**2)` measures where it trips on the slide's scale (the actuator's depression along its contact
+line), the hard stop past it (the stroke sweep), its trip tolerance (the host its screws go into), and holds the
+four rules: no false trip inside the travel, trips in time to stop before the hard stop, not crushed (a head-on
+lever within 90% of its overtravel; a roller on a dog's flat at least t + d long; a sensor within its assured gap),
+and the pull-off clears its release band. `turns` leaves the switch's actuator to it (its case stays checked):
+
+    yield mech.trips(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -197,10 +206,12 @@ from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
+from aicad.kits.mech.trips import Trips, trips
 from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GearError", "GearSpec", "Idler",
            "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide",
            "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "tip_ok", "turns"]
+           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "tip_ok", "trips", "Trips",
+           "turns"]

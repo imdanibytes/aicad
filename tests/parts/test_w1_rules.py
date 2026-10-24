@@ -70,7 +70,8 @@ def test_loop_resistance_and_the_band_off_the_neutral_line():
     """Spec §10: a 2m run in 0.5mm² adds 0.156Ω, 17% of a 0.9Ω winding; ±15mm for 5.5mm in series 08."""
     ohm = cr.loop_resistance(0.5, 2000)
     assert ohm == pytest.approx(0.156) and round(100 * ohm / 0.9) == 17
-    assert cr.loop_resistance(0.34, 2000) is None
+    assert cr.loop_resistance(0.34, 2000) == pytest.approx(0.228)  # W3 Task 2 added 0.34mm² (LAPP T11, 57 ohm/km)
+    assert cr.loop_resistance(0.2, 2000) is None and cr.loop_resistance(4.0, 2000) is None  # still absent
     assert cr.in_chain_band(15, 5.5) == pytest.approx(14.92, abs=0.01)
 
 

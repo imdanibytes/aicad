@@ -29,7 +29,9 @@ from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import Gap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
+from aicad.kernel.cable_export import _power
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
+from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -146,10 +148,23 @@ def _screw_ids(bom) -> dict:
     return out
 
 
-def build_order_md(plans, bom, root_path: str) -> str:
+def _notes(result) -> dict:
+    """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
+    batch 14: a seek_only switch's controller settings)."""
+    out: dict = {}
+    for notes in (adjusted_notes(result), seek_only_notes(result)):
+        for path, note in notes.items():
+            out.setdefault(path, []).append(note)
+    return out
+
+
+def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
-    BOM ids of the part fitted and of the screws driven."""
+    BOM ids of the part fitted and of the screws driven. `setting` (W3, Decision 25) is a path to a note (or a list
+    of notes) for the step that fits the part holding it: a switch set at assembly (`fab_electrics.adjusted_notes`),
+    a seek_only switch's commissioning (`fab_electrics.seek_only_notes`)."""
     screw_ids = _screw_ids(bom)
+    setting = setting or {}
     total = sum(len(p.steps) for p in plans)
     lines = ["# Build order", ""]
     if not plans:
@@ -193,6 +208,9 @@ def build_order_md(plans, bom, root_path: str) -> str:
                 bits.append(f"with {', '.join(s.companions)}")
             lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
             lines += [f"    - note: {t}" for t in s.notes]
+            at = f"{plan.node}.{s.part}"
+            lines += [f"    - note: {t}" for path, said in setting.items() if path == at or path.startswith(at + ".")
+                      for t in ([said] if isinstance(said, str) else said)]
         if plan.last:
             lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)}")
         lines.append("")
@@ -258,7 +276,8 @@ def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
     return out
 
 
-def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True) -> str:
+def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
+            power_checked: bool = True) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -279,6 +298,10 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                [("holes.md", "no machined part in this model: no hole tables, and no `holes/`")]),
              ("cuts.tsv", "what is bought by length and how each end is machined, the cables' cut list after it"),
              ("cuts.md", "the same for people"),
+             *([("power.tsv", "the power table: each supply with its draw, derated rating and margin, and its loads "
+                              "with their volts, amps and sources" if power_checked else
+                 "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
+               if has_power else []),
              ("build-order.md", "the numbered, verified build order")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
@@ -352,11 +375,15 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
-        _write(tmp / "build-order.md", build_order_md(plans, bom, root_path).encode())
+        _write(tmp / "build-order.md",
+               build_order_md(plans, bom, root_path, _notes(result)).encode())
+        power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
+        if power:
+            _write(tmp / "power.tsv", power.encode())
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps]
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result)]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -365,7 +392,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
-        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections)).encode())
+        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
+                                                 "\nsupply\t" in power).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

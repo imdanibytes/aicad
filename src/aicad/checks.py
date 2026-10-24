@@ -679,6 +679,13 @@ class RigidSweep(Declaration):
     # the parts whose clash `fix` is for (a train's members: its "place every member at train.poses"), empty for all;
     # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix (probe FINDINGS 15)
     fix_for: tuple = ()
+    # W3 (Decision 24): the pairs of a limit switch's actuator (`aicad.parts.SwitchActuator`) and a unit moving
+    # relative to it, set apart from `pairs`: the kernel passes them as pressed by design when a `mech.trips` in the
+    # same checks() names the switch, else sweeps them as any pair (its case is never set apart)
+    pressed: tuple = ()
+    # W3 fix batch 9: the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
+    # several or a motion that is no slide's: a `trips` owns a pressed pair only on a sweep along its own slide
+    slide: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
         return "sweep"
@@ -854,7 +861,10 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose == "insert" else item
         if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
-            if not screw.d.value < holes.spec.bore_d.value:
+            # W3 fix 5: a hole whose maker names its screw (`named=True`) passes that screw's diameter at no clearance
+            named = getattr(holes.spec, "named", False) and screw.d.value <= holes.spec.bore_d.value + 1e-9 \
+                and screw.d.value <= bolt.d.value + 1e-9
+            if not (screw.d.value < holes.spec.bore_d.value or named):
                 raise ModelError(f"screw_fits: {screw.name} ({value_text(screw.d)}) does not pass through "
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",

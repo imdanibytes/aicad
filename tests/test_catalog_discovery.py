@@ -5,7 +5,7 @@ and every miss printed the template for a bolt of your own whatever was asked.
 - A kind's name as the catalogue prints it (`drag_chain`, `ball_screw`, `end_support`) finds that kind, as its
   spaced form does.
 - A miss lists the nearest kinds and names, with their own-part lines, never the generic Bolt template; a common ask
-  aicad has no part for (a limit switch, an endstop, a hot end, a washer, a tube, a D rod) says "not in the catalogue
+  aicad has no part for (a KW12 microswitch, a hot end, a washer, a tube, a D rod) says "not in the catalogue
   yet" and how to write your own.
 - `aicad card nema` lists the cards `nema` names instead of suggesting the name it refused; a keyword of one card
   is that card."""
@@ -82,8 +82,7 @@ def test_several_words_still_match_as_one_query(capsys):
 # --- misses -----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("query, what", [
-    ("limit switch", "limit switches"), ("endstop", "limit switches"), ("hot end", "hot ends"),
-    ("hotend", "hot ends"), ("washer", "washers"), ("tube", "tubes"), ("d rod", "D-cut rods"),
+    ("hot end", "hot ends"), ("hotend", "hot ends"), ("washer", "washers"), ("tube", "tubes"), ("d rod", "D-cut rods"),
     ("heated bed", "heated beds"),
 ])
 def test_a_common_ask_aicad_lacks_says_not_yet_and_how_to_write_your_own(query, what, capsys):
@@ -127,9 +126,9 @@ def test_a_miss_near_nothing_lists_every_kind(capsys):
 
 
 def test_the_miss_json_carries_the_nearest_and_not_yet(capsys):
-    _, out, _ = _run(capsys, "catalog", "limit", "switch", "--json")
+    _, out, _ = _run(capsys, "catalog", "hot", "end", "--json")
     reply = json.loads(out)
-    assert reply["items"] == [] and reply["not_yet"]["what"].startswith("limit switches")
+    assert reply["items"] == [] and reply["not_yet"]["what"].startswith("printer parts")
     assert "nearest" in reply
 
 
@@ -176,7 +175,7 @@ def test_the_mcp_catalog_with_no_query_lists_the_kinds_as_the_cli_does(capsys):
         result = anyio.run(lambda: tools.catalog())
         assert not result.is_error
         assert result.content[0].text == _run(capsys, "catalog")[1].rstrip("\n")
-        miss = anyio.run(lambda: tools.catalog(query="limit switch"))
-        assert miss.content[0].text == _run(capsys, "catalog", "limit", "switch")[1].rstrip("\n")
+        miss = anyio.run(lambda: tools.catalog(query="hot end"))
+        assert miss.content[0].text == _run(capsys, "catalog", "hot", "end")[1].rstrip("\n")
     finally:
         client.close()

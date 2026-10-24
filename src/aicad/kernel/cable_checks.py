@@ -459,13 +459,13 @@ def _gap(node: Built, b: Built, point) -> float:
 def _stop_kind(cable, port) -> str:
     """"clip" (a clip, or a chain's external clamp), "exit" (a part's own lead), "junction" (an end another cable
     shares) or "end"."""
-    from aicad.parts.cables import _same, is_exit, model_cables
+    from aicad.parts.cables import is_exit, joins, model_cables
 
     if not any(port is p for p in cable.ends):
         return "clip"
     if is_exit(port):
         return "exit"
-    return "junction" if any(_same(port, q) for c in model_cables(cable) if c is not cable for q in c.ends) else "end"
+    return "junction" if any(joins(port, q) for c in model_cables(cable) if c is not cable for q in c.ends) else "end"
 
 
 def _reach(cable, port) -> tuple:
@@ -777,19 +777,25 @@ def _clear(node, decl, f: Facts):
 
 def end_terms(cable) -> list:
     """Each end's `(name, allowance mm, provenance, source, terminal or None)` (W1 spec §1, Decision 17): a part's
-    own exit 0 (its lead starts there), a `Terminal`'s allowance, any other end (no terminal, a panel `Connector`)
-    10mm typical."""
+    own exit 0 (its lead starts there), a `Terminal`'s allowance (W3, Decision 10: `Cable.terminal_at`, the port's own
+    or, at a `Socket` port, the one it is crimped with), any other end (no terminal, a panel `Connector`) 10mm
+    typical."""
     from aicad.catalog import Connector
-    from aicad.parts.cable_data import PLAIN_END, Terminal
+    from aicad.parts.cable_data import PLAIN_END
     from aicad.parts.cables import is_exit
 
     out = []
-    for port in cable.ends:
+    for i, port in enumerate(cable.ends):
         hw = port.hardware
+        term, why = cable.terminal_choice(i)
         if is_exit(port):  # none taken: a rule (Decision 17), not a measure
             out.append((f"{port_origin(port).owner.name}'s exit", 0.0, "derived", "its lead starts there", None))
-        elif isinstance(hw, Terminal):
-            out.append((hw.name, hw.allowance.value, _kind(hw.allowance), _source(hw.allowance, hw.source), hw))
+        elif term is not None:
+            source = _source(term.allowance, term.source)
+            out.append((term.name, term.allowance.value, _kind(term.allowance),
+                        f"{source}; at {hw.name}: {why}" if why else source, term))
+        elif why:  # a socket with no terminal found: a plain end, saying why
+            out.append((f"{hw.name} ({why}: a plain end)", PLAIN_END.value, "typical", PLAIN_END.source.title, None))
         else:
             what = (f"{hw.name} (a panel connector)" if isinstance(hw, Connector) else "a plain end" if hw is None
                     else f"{getattr(hw, 'name', type(hw).__name__)} (not a terminal: a plain end)")
@@ -798,15 +804,16 @@ def end_terms(cable) -> list:
 
 
 def _joined(cable) -> tuple:
-    """`cable` and every cable in the model joined to it through junctions (ports two cables end at), in turn."""
-    from aicad.parts.cables import _same, model_cables
+    """`cable` and every cable in the model joined to it through junctions (ports two cables end at; never a `Socket`
+    port, W3 Decision 9), in turn."""
+    from aicad.parts.cables import joins, model_cables
 
     others = model_cables(cable)
     group, todo = {id(cable): cable}, [cable]
     while todo:
         c = todo.pop()
         for other in others:
-            if id(other) not in group and any(_same(p, q) for p in c.ends for q in other.ends):
+            if id(other) not in group and any(joins(p, q) for p in c.ends for q in other.ends):
                 group[id(other)] = other
                 todo.append(other)
     return tuple(group.values())
@@ -827,9 +834,39 @@ def _motors(cable) -> list:
 
 def cable_current(node: Built, cable) -> tuple:
     """`(amps, where from)` (Decision 20): `cable`'s own `current=` when given (a driver set below the winding's
-    current lowers it); else the largest of the `current=` of each cable joined to it (in series through a junction)
-    and the winding current of a motor at an end of any of them, named below `node`; `(None, "")` when none is
-    known."""
+    current lowers it; W3 Decision 12: the circuit's own figure beside it); else, on a power circuit (W3, Decision 8:
+    `circuits_for` its model's root), the loads beyond it from its source; else the largest of the `current=` of each
+    cable joined to it (in series through a junction) and the winding current of a motor at an end of any of them,
+    named below `node`; `(None, "")` when none is known, `(None, the walk's reason)` on a power circuit whose loads
+    have no figure (fix batch 6). A signal circuit gives its 5mA (Decision 13). A circuit the walk refuses (two
+    sources, a loop) raises its refusal (`bad-cable`) here, never at record time."""
+    from aicad.kernel.measure import circuits_for
+    from aicad.parts.cables import CableError
+
+    root = cable
+    while root.owner is not None:
+        root = root.owner
+    walk = circuits_for(root)
+    refused = walk.refused(cable)
+    if refused is not None:
+        raise CableError(f"{rel(node, cable)} is on a circuit aicad can't walk: {refused}", source=cable.source)
+    circuit = walk.of(cable)
+    if circuit is not None and circuit.kind == "signal":  # W3 Decision 13: the input's pull-up, fit-checked only
+        from aicad.parts.circuits import SIGNAL_RULE
+
+        found = walk.current(cable)
+        return found.amps.value, (f"{rel(node, cable)}'s current=" if found.given else SIGNAL_RULE)
+    if circuit is not None and circuit.kind == "power":
+        found = walk.current(cable)
+        own = circuit.currents[id(cable)]
+        from_ = f"the circuit from {rel(node, circuit.source.owner)}.{circuit.source.name}"
+        if found.given:
+            figure = "no figure" if own.amps is None else f"{own.amps.value:g}A"
+            return cable.current, f"{rel(node, cable)}'s current=; {from_}'s {figure}"
+        if found.amps is not None:
+            return found.amps.value, f"{from_}: {found.rule}"
+        if cable.current is None:  # fix batch 6 (Task 5's M1): the walk's reason, never W1's figure in its place
+            return None, f"{from_}: {found.rule}"
     if cable.current is not None:
         return cable.current, f"{rel(node, cable)}'s current="
     best = (None, "")
@@ -1253,34 +1290,79 @@ def _slack(node, decl, f: Facts):
     return PASS, "; ".join(x for x in (placed, taken, *unmeasured) if x), None, ()
 
 
+def _grouping(node, cable) -> tuple:
+    """`(grouped, riding, unknown)`: Kollmorgen's 0.8 where another cable that carries current (a known current over a
+    signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
+    chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
+    (fix batch 7, M3: never silently taken as unloaded)."""
+    from aicad.parts.ampacity import GROUPED_TWO
+    from aicad.parts.cable_checks import chain_cables
+    from aicad.parts.circuits import SIGNAL_AMPS
+
+    riding, unknown = {}, {}
+    for chain in cable.chains:
+        for other in chain_cables(chain):
+            if other is cable or id(other) in riding or id(other) in unknown:
+                continue
+            try:
+                amps, _ = cable_current(node, other)
+                why = ""
+            except AicadError:  # its own rule reports its refused circuit
+                amps, why = None, " (its circuit refused)"
+            if amps is None:
+                unknown[id(other)] = f"{rel(node, other)}{why}"
+            elif amps > SIGNAL_AMPS.value + 1e-12:
+                riding[id(other)] = other
+    return (GROUPED_TWO if riding else 1.0), len(riding), tuple(unknown.values())
+
+
 def _current(node, decl, f: Facts):
-    from aicad.parts.cable_data import TERMINALS
+    """W3 (spec §4, Decisions 13 to 15): the cable's current (`cable_current`) held to every link it passes
+    (`parts.links`): the conductor, each end's terminal and socket, a socket's conductors, a junction's mate. A link
+    that does not fit fails (`cable-fit`); one over its rating passes with `cable-current`; the record lists each."""
+    from aicad.kernel.measure import circuits_for
+    from aicad.parts.links import links, verdict
 
     cable = decl.cable
+    ambient = getattr(decl, "ambient", 40)
     amps, origin = cable_current(node, cable)
-    if amps is None:
-        return PASS, ("no current known (no motor at its ends or through a junction): not checked; give "
-                      "Cable(..., current=)"), None, ()
-    lines, over = [], []
-    for name, _, _, _, term in end_terms(cable):
-        if term is None:
-            lines.append(f"{name}: no terminal, not checked")
-            continue
-        if term.rating is None:
-            lines.append(f"{term.name}: no rating published, not checked")
-            continue
-        rated = f"rated {term.rating:g}A ({_source(term.rating_source, term.source)})"
-        if amps > term.rating + 1e-9:
-            fits = sorted((t for t in TERMINALS.values() if t.rating is not None and t.rating >= amps - 1e-9
-                           and (t.pins is None or t.pins >= cable.spec.cores)), key=lambda t: t.rating)
-            use = f"{fits[0].name} ({fits[0].rating:g}A)" if fits else "a terminal rated for it"
-            over.append(f"on {term.name}, {rated}: {use}")
-        else:
-            lines.append(f"{term.name} {rated}")
-    if over:
-        return PASS, (f"{amps:g}A ({origin}) " + "; ".join(over) + ", or allow('cable-current', reason=...)"), \
-            "cable-current", ()
-    return PASS, f"{amps:g}A ({origin}): " + "; ".join(lines), None, ()
+    root = cable
+    while root.owner is not None:
+        root = root.owner
+    circuit = circuits_for(root).of(cable)
+    signal = circuit is not None and circuit.kind == "signal"
+
+    def label(p):
+        return f"{rel(node, p.owner)}.{p.name}"
+
+    if amps is None:  # fix batch 7 (I1): the fits are read whatever the current (Decision 15); the ratings are not
+        found = links(cable, circuit, amps=None, ambient=ambient, label=label, known=False)
+        fails, _ = verdict(found)
+        inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(), lk.provenance if lk.rating is not None else "derived",
+                        lk.source or lk.basis) for lk in found if lk.kind != "conductor"]
+        head = (f"no current known ({origin or 'no motor at its ends or through a junction'}): its ratings not "
+                f"checked; give Cable(..., current=)")
+        if fails:
+            return FAIL, f"{head}; " + "; ".join(fails), "cable-fit", inputs
+        rest = [lk.text() for lk in found if lk.kind != "conductor"]
+        return PASS, head + "".join(f"; {r}" for r in rest), None, inputs
+    grouped, riding, unknown = (1.0, 0, ()) if signal else _grouping(node, cable)
+    found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
+                  label=label)
+    fails, overs = verdict(found)
+    # fix batch 7 (M2): a rated link's provenance follows its source's kind (a maker's or a standard's: datasheet;
+    # a public table, an assumed gauge: typical), never "datasheet" for every rating
+    inputs = [Input(f"{lk.kind}: {lk.name}", lk.field_text(),
+                    lk.provenance if lk.rating is not None else "derived", lk.source or lk.basis) for lk in found]
+    head = f"{amps:g}A ({origin})" if not signal else f"{origin}: fit only, not rated"
+    rest = [lk.text() for lk in found if not lk.failed and lk.over is None]
+    if fails:
+        return FAIL, f"{head}: " + "; ".join(fails + [lk.over for lk in found if lk.over] + rest), "cable-fit", \
+            inputs
+    if overs:
+        return PASS, (f"{head} " + "; ".join(overs) + ", or allow('cable-current', reason=...)"
+                      + ("; " + "; ".join(rest) if rest else "")), "cable-current", inputs
+    return PASS, f"{head}: " + "; ".join(rest), None, inputs
 
 
 def _resistance(node, decl, f: Facts):
@@ -1293,13 +1375,37 @@ def _resistance(node, decl, f: Facts):
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:
-        return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228's class 5 values for 0.5, 0.75 and 1.5mm² only: "
-                      f"not checked"), None, ()
+        return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228 class 5 (and LAPP T11 below 0.5mm²) values for "
+                      f"{', '.join(f'{k:g}' for k in cr.RESISTANCE)}mm² only: not checked"), None, ()
     motors = [m for m in _motors(cable) if m.spec.torque.resistance]
     share = "" if not motors else (f", {100 * ohm / motors[0].spec.torque.resistance:.0f}% of "
                                    f"{rel(node, motors[0])}'s {motors[0].spec.torque.resistance:g}Ω winding")
+    drop, inputs = _drop(node, cable, ohm)
     return PASS, (f"{ohm:.3g}Ω out and back over {cut:g}mm of {spec.mm2.value:g}mm² ({cr.IEC_60228.title}, "
-                  f"unchecked){share}"), None, ()
+                  f"unchecked){share}{drop}"), None, inputs
+
+
+def _drop(node, cable, ohm: float) -> tuple:
+    """W3 Decision 16: `("; drop 0.21V at 5A, 0.2% of 100V", inputs)`, the loop's volt drop at the cable's current and
+    its share of its circuit's volts (where the circuit has rail volts), an info with no threshold (none is sourced);
+    `("", ())` with no current known. Volts in plain floats (no resistance dimension: Ω times A, kept as numbers)."""
+    from aicad.kernel.measure import circuits_for
+
+    try:
+        amps, _ = cable_current(node, cable)
+    except AicadError:  # the current rule reports the refused circuit
+        return "", ()
+    if amps is None:
+        return "", ()
+    volts = ohm * amps
+    root = cable
+    while root.owner is not None:
+        root = root.owner
+    circuit = circuits_for(root).of(cable)
+    rail = None if circuit is None or circuit.kind != "power" or circuit.volts is None else circuit.volts.value
+    of = "" if rail is None else f", {100 * volts / rail:.2g}% of {rail:g}V"
+    text = f"; drop {volts:.2g}V at {amps:g}A{of} (info: no threshold is sourced)"
+    return text, (Input("drop", f"{volts:.3g}V at {amps:g}A{of}", "derived", "loop resistance x current"),)
 
 
 def _life(node, decl, f: Facts):
@@ -1340,7 +1446,9 @@ def measure_cable_rule(node: Built, decl):
 
     f = facts(node, decl.cable, decl.motions)
     status, message, warns, inputs, *where = CABLE_RULES[decl.rule](node, decl, f)
-    return _result(node, decl, status, message, warns=warns, inputs=inputs, location=where[0] if where else None)
+    code = warns if status == FAIL else None  # W3: a failed rule may name its code (cable-fit); a passing one warns
+    return _result(node, decl, status, message, code=code, warns=None if status == FAIL else warns, inputs=inputs,
+                   location=where[0] if where else None)
 
 
 # --- the per-chain rules ----------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
+from aicad.parts.elec_data import socket
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
 
@@ -82,7 +83,10 @@ class Board(Part):
     close clearance) are drilled from the board's top, so a screw driven down through them into standoffs below fits:
     `screw_fits(M3, 8*mm, through=self.board.mounting_holes, into=self.tray.inserts)`. Ports `mounting` (the holes,
     on the underside, n -z: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `reach`), `top` (a frame
-    on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). Its material is
+    on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). W3: a port per its
+    spec's `BoardPort` (the MKS DLC32's `dc_in`, `x_limit`, `y_limit`, `z_limit`, `probe`, `spindle`, `spindle_ttl`,
+    `x_step`, `y_step`, `z_step`), its `Socket` as hardware and its `power=`: a header plugged from above on the
+    components envelope's top, an edge connector on its edge (`aicad catalog mks_dlc32`). Its material is
     `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
     listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
     EiBotBoard 13g)."""
@@ -110,3 +114,37 @@ class Board(Part):
         self.port("mounting", self.mounting_holes, face=self.slab.bottom, **_screw_hardware(s.screw))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")
+        for p in s.ports:  # W3: its electrical ports, each with its socket as hardware and its power
+            self.add(f"{p.name}_at", Datum.frame(at=_port_at(s, p), normal=p.facing))
+            hardware = _port_hardware(p.socket)
+            self.port(p.name, getattr(self, f"{p.name}_at"), hardware=hardware, power=p.power)
+
+
+def _port_hardware(name):
+    """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or (W3 Task 12) a `Terminal`'s name where the board's
+    header takes that housing itself (the EiBotBoard's 2.54mm headers take the 17HS19 lead's `HARWIN_254`); None."""
+    from aicad.parts.cable_data import TERMINALS
+
+    if name is None:
+        return None
+    if name in TERMINALS:
+        return TERMINALS[name]
+    try:
+        return socket(name)
+    except PartError as e:  # W3 fix batch 15 (M3): a misspelt Terminal's name is named as one too
+        housings = ", ".join(sorted(k for k, t in TERMINALS.items() if t.form == "housing"))
+        raise PartError(f"BoardPort socket {name!r} is neither a catalogue Socket (aicad catalog socket) nor a "
+                        f"Terminal a header takes itself (a housing: {housings}; aicad catalog terminal): check "
+                        f"socket=", source=getattr(e, "source", None)) from e
+
+
+def _port_at(s, p) -> tuple:
+    """A `BoardPort`'s frame origin in the board's frame (origin at its underside's centre): a header plugged from
+    above (+z) on the components envelope's top over its connector's centre; an edge connector on that edge of the
+    envelope, at half its height (assumed: no drawing gives a connector's height)."""
+    L, W, t, h = (_plain(v).value for v in (s.length, s.width, s.thickness, s.parts_h))
+    x, y = p.at[0].value - L / 2, p.at[1].value - W / 2
+    z = t + h if p.facing == "+z" else t + h / 2
+    x = {"-x": -L / 2, "+x": L / 2}.get(p.facing, x)
+    y = {"-y": -W / 2, "+y": W / 2}.get(p.facing, y)
+    return (x * mm, y * mm, z * mm)

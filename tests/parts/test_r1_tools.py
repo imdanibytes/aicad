@@ -143,7 +143,7 @@ def test_the_tip_is_the_nut_face_less_the_stickout():
 
 def test_the_spindle_data_names_its_power_and_speed():
     s52 = td.DC52_500W
-    assert (s52.power_in, s52.power_out) == (500 * W, 190 * W) and s52.collet == "ERM11"
+    assert (s52.power_in, s52.power_out) == (500 * W, 173 * W) and s52.collet == "ERM11"
     assert s52.power_out.source.kind == "typical"  # derived from the stall torque and free speed
     assert td.VFD80_2200W.collet == "ER20" and td.MAKITA_RT0701C.clamp_d.value == pytest.approx(65)
 

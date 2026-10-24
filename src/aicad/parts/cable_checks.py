@@ -30,9 +30,16 @@ class CableRule(Declaration):
     motions: tuple = ()
     down: tuple = (0.0, 0.0, -1.0)  # W2: gravity in `machine`'s axes (the span table's orientation)
     alongside: tuple = ()
+    ambient: float = 40  # W3: the room's °C, the conductors' ratings read at it (`current`)
+    circuit: tuple = ()  # W3: the cables the current and its drop read (`circuit_cables`), so the cache keys them
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.cable)}): {self.rule}"
+
+    def warn_flags(self) -> frozenset:
+        """What its warning flags: its cable, so `allow("cable-current", on=self.lead, ...)` in the assembly that
+        records the cable covers that cable's current only (W3 fix batch 7)."""
+        return frozenset({self.cable})
 
 
 @dataclass(frozen=True, eq=False)
@@ -126,6 +133,43 @@ def alongside(cable) -> tuple:
     return tuple(o for o in others if o is not cable and (
         id(o) in joined or any(v is k for v in o.via for k in clips)
         or any(x is ch for x in o.chains for ch in cable.chains)))
+
+
+def circuit_cables(cable) -> tuple:
+    """W3: every other cable in the model `cable`'s current can depend on, in tree order: those sharing a port with it
+    (a junction, a socket several cables land at), in turn, and across a pass-through, those of its feeds (a driver's
+    `dc_in` draws its share of what its `motor` output carries: the motor's cable). The same for each cable riding a
+    chain it rides (the grouping reads whether they carry current). The check cache keys a `current` or `resistance`
+    rule on them (W3 Task 5's review I1: a feed cable's current is its motor circuit's)."""
+    from aicad.parts.cables import model_cables
+
+    others = model_cables(cable)
+    at: dict = {}
+    for c in others:
+        for p in c.ends:
+            at.setdefault(id(port_origin(p)), []).append(c)
+    seen, todo = {id(cable): cable}, [cable]
+    for chain in cable.chains:
+        for c in others:
+            if id(c) not in seen and any(x is chain for x in c.chains):
+                seen[id(c)] = c
+                todo.append(c)
+    while todo:
+        c = todo.pop()
+        for p in c.ends:
+            origin = port_origin(p)
+            ports = [origin]
+            power = origin.power if getattr(p, "power", None) is None else p.power
+            for feed in getattr(power, "feeds", ()) or ():
+                out = origin.owner.ports.get(feed) if hasattr(origin.owner, "ports") else None
+                if out is not None:
+                    ports.append(port_origin(out))
+            for q in ports:
+                for other in at.get(id(q), ()):
+                    if id(other) not in seen:
+                        seen[id(other)] = other
+                        todo.append(other)
+    return tuple(o for o in others if o is not cable and id(o) in seen)
 
 
 def chain_cables(chain) -> tuple:
@@ -351,7 +395,7 @@ def override_of(motion) -> str | None:
 
 
 @declares(many=True)
-def cables_ok(machine, *, by=(), down="-z") -> tuple:
+def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
     """Each of `RULES` for every cable below `machine` (`self`, at any depth: the root's vouches for its
     sub-assemblies' cables) and each of `CHAIN_RULES` for every chain one rides (W1 spec §6), the poses over `by`:
     the motions (`mech.Slide`s and `mech.Swing`s, or a sub-assembly's exported travel) that move the cables' ends,
@@ -366,7 +410,10 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
     steady load against its tie: info) and `clear` (its body clear of every part but its host, every other clip and
     every cable it doesn't hold: W2 fix E2), each naming its source and a row or fix that passes. `down` is gravity in
     `machine`'s axes ("-z", or a vector): the span table's horizontal or vertical, and a span hanging from an adhesive
-    clip."""
+    clip.
+
+    W3: `ambient` is the room's temperature in °C, a plain number (spec Decision 6): the `current` rule reads each
+    conductor's rating at it (Kollmorgen's factors; past 60°C not rated)."""
     from aicad.kits.mech.checks import motion_of, unexported
     from aicad.kits.mech.slide import Exported, Slide
     from aicad.kits.mech.swing import Swing
@@ -382,6 +429,11 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
     except ModelError:
         raise ModelError(f"cables_ok down is gravity in this assembly's axes (\"-z\", or a vector), got "
                          f"{value_text(down)}", code="bad-check-args", source=source) from None
+    import math
+
+    if isinstance(ambient, bool) or not isinstance(ambient, (int, float)) or not math.isfinite(ambient):
+        raise ModelError(f"cables_ok ambient is the room's temperature in °C, a plain number (ambient=40), got "
+                         f"{value_text(ambient)}", code="bad-check-args", source=source)
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
     cables = cables_below(machine)
@@ -436,8 +488,10 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
                                  f"{short_name(m.part)}'s motion, which by= does not list: add its travel (exported: "
                                  f"self.<child>.travel) to cables_ok(self, by=[...])", code="bad-check-args",
                                  source=source)
-    out = [CableRule(machine, c, rule, motions, down_v, alongside(c), name=f"cables_ok({short_name(c)}): {rule}",
-                     source=source) for c in cables for rule in RULES]
+    circuit = {id(c): circuit_cables(c) for c in cables}
+    out = [CableRule(machine, c, rule, motions, down_v, alongside(c), ambient,
+                     circuit[id(c)] if rule in ("current", "resistance") else (),
+                     name=f"cables_ok({short_name(c)}): {rule}", source=source) for c in cables for rule in RULES]
     for chain in chains_of(cables):
         out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
                 for rule in CHAIN_RULES]

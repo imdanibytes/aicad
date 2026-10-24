@@ -19,6 +19,7 @@ Several words with no line near all of them fall back to lines with some, and sa
 lists the topics.
 
 Pure Python: never loads OCP or the kernel (the meta-test checks)."""
+import textwrap
 import ast
 import re
 from functools import lru_cache
@@ -216,7 +217,8 @@ def find_text(result: dict) -> str:
         return "\n".join([
             f"no hits for {words}: no help page, exported name, guide, skill or example mentions "
             f"{'it' if len(result['words']) == 1 else 'any of them'}, so aicad may have none yet",
-            "the topics: " + ", ".join(n for n, _, _ in TOPICS) + " (aicad help TOPIC)",
+            *textwrap.wrap("the topics: " + ", ".join(n for n, _, _ in TOPICS) + " (aicad help TOPIC)", 120,
+                           subsequent_indent="  "),
             f"hardware: aicad catalog {words}; every exported name: aicad help api"])
     total, shown = result["total"], len(result["hits"])
     some = "" if result["all_words"] else f"no line is near all of {', '.join(result['words'])}; lines with some, "

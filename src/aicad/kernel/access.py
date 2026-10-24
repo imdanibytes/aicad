@@ -24,7 +24,7 @@ from aicad.core.units import Quantity
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
-from aicad.kernel.hole_checks import _holder, _world, hole_axes
+from aicad.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
@@ -44,6 +44,8 @@ class _Head:
     screw: object
     owner: object  # the Built that holds the hole or port
     seat: str = ""  # the part a pilot, insert or tapped screw's head sits on (G2b), else ""
+    tool: object = None  # W3 Task 11: the tool the model's own reach() gives its holes (build_order), None: by screw
+    room: float | None = None  # and that reach's room=
 
 
 @dataclass(frozen=True)
@@ -137,7 +139,17 @@ def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
                 if spec.purpose != "clearance":  # the head sits on what the screw clamps (review Important 1)
                     lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves, without)
                     point = tuple(m + lift * o for m, o in zip(mouth, out_axis))
-            out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner, seat))
+            slot = slot_world(owner, a, spec) if getattr(spec, "slot_length", None) else None
+            if slot is None:
+                out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner,
+                                 seat))
+                continue
+            # W3 fix batch 14: a slotted hole's screw may sit anywhere along it: its head reached at the middle and
+            # at each end of the free length
+            for k, where in ((0.0, ""), (-1.0, " (its slot's - end)"), (1.0, " (its slot's + end)")):
+                at = tuple(p + k * slot[1] * v for p, v in zip(point, slot[0]))
+                out.append(_Head(a.name(target) + where, target.path, _move(at, t), _turn(out_axis, t), screw, owner,
+                                 seat))
     return out
 
 
@@ -644,8 +656,8 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     heads = [h for h in found if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
-        tool = decl.tool if decl.tool is not None else tool_for(head.screw)
-        pieces = envelope(tool, head.screw, decl.room)
+        tool = decl.tool if decl.tool is not None else head.tool if head.tool is not None else tool_for(head.screw)
+        pieces = envelope(tool, head.screw, decl.room if decl.room is not None else head.room)
         # only the first blocked screw's hit is worded (`blocked[0]`, below): its faces named, the others' not
         hit = _first_hit(head.point, head.out, pieces, bodies, named=not brief and not blocked)
         if hit is None:

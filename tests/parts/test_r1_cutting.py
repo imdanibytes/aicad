@@ -44,10 +44,10 @@ def test_the_cut_names_its_coefficient_source_and_spread():
 
 
 def test_the_spindles_power_caps_the_force():
-    """A 52mm DC spindle's 190W at the cutter, 6mm at 12,000rpm (3.77m/s): at most about 50N."""
+    """A 52mm DC spindle's 173W at the cutter, 6mm at 12,000rpm (3.77m/s): at most about 46N."""
     cut = cutting_force("hardwood", C6_2, fz=0.1 * mm, ap=8 * mm, ae=6 * mm, spindle=td.DC52_500W, rpm=12000 * rpm)
-    assert cut.cap.to(N) == pytest.approx(190 / (3.14159265 * 0.006 * 200), rel=1e-6)
-    assert "DC52_500W's 190W at the cutter caps F̄t at 50.4N at 12000rpm" in str(cut)
+    assert cut.cap.to(N) == pytest.approx(173 / (3.14159265 * 0.006 * 200), rel=1e-6)
+    assert "DC52_500W's 173W at the cutter caps F̄t at 45.9N at 12000rpm" in str(cut)
     heavy = cutting_force("hardwood", C6_2, fz=0.2 * mm, ap=12 * mm, ae=6 * mm, spindle=td.DC52_500W)
     assert "the spindle stalls: a lighter cut" in str(heavy)
 
@@ -142,7 +142,7 @@ def test_the_forces_print_as_forces_never_in_scientific_notation():
 def test_a_cut_under_the_spindles_power_does_not_stall_it():
     cut = cutting_force("hardwood", C6_2, fz=0.05 * mm, ap=1 * mm, ae=6 * mm, spindle=td.DC52_500W,
                         rpm=12000 * rpm)
-    assert cut.ft.to(N) < cut.cap.to(N) and "caps F̄t at 50.4N at 12000rpm" in str(cut)
+    assert cut.ft.to(N) < cut.cap.to(N) and "caps F̄t at 45.9N at 12000rpm" in str(cut)
     assert "stalls" not in str(cut), str(cut)
 
 

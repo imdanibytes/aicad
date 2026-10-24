@@ -8,11 +8,11 @@ The numbers come from docs/superpowers/research/research_notes/Router drive part
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, W, g, inch, mm, require, rpm, value_text
+from aicad.core.units import Quantity, V, W, g, inch, mm, require, rpm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
@@ -76,13 +76,18 @@ KRESS = Source("DamenCNC drawing 3246, AMB (Kress) 800 FME-Q", "Ø43 -0.02/-0.15
                "it 67.1 x 71.4mm in section; the collet nut's face 27.7mm ahead of it (280 - 252.3); 1.4kg; 800W in, "
                "420W out; 10,000 to 29,000rpm", "maker",
                url="https://www.damencnc.com/userdata/file/3246-3_AMB_%28Kress%29_800_FME-Q_%28230VAC%29_2D_Dimensions.pdf")
-DC52 = Source("52mm 500W ER11 DC spindles (TwoTrees, VXB listings)", "Ø52, about 200mm with its fan, 1.4kg, 12,000rpm "
-              "at 48V, 0.6N·m peak, runout 0.01 to 0.05mm", "typical",
+DC52 = Source("52mm 500W ER11 DC spindles (TwoTrees, VXB listings)", "Ø52, about 200mm with its fan, 1.4kg, runout "
+              "0.01 to 0.05mm", "typical",
               url="https://grobotronics.com/twotrees-500w-high-speed-spindle-motor-kit.html",
-              note="generic; its 500W is input: shaft power about T_stall·ω0/4 = 190W (derived)")
-DC52_SPEED = Source("a 500W 52mm DC spindle kit (Tindie listing)", "3000 to 12000rpm (the 300W Genmitsu: 3000 at 12V, "
-                    "12000 at 48V)", "typical",
+              note="generic; its 500W is input; speed, torque and shaft power are each winding's own, sourced "
+                   "on their fields")
+DC52_SPEED = Source("a 500W 52mm DC spindle kit (Tindie listing)", "Speed:3000-12000rpm; Maximum Torque:0.55Nm; "
+                    "work Voltage:100V DC", "typical",
                     url="https://tindie.com/products/topdirect2023/cnc-spindle-motor-kit-500w-spindel-power-supply")
+DC52_100V_POWER = Source(DC52_SPEED.title, "Maximum Torque:0.55Nm, Speed:3000-12000rpm, Power:500W (the 100V kit)",
+                         "typical", url=DC52_SPEED.url,
+                         note="derived: shaft power about T·ω0/4 = 0.55N·m x 1257rad/s / 4 = 173W (the stall torque and "
+                              "the no-load speed of a brushed DC motor; 500W is the input)")
 DC52_BODY = Source("52mm 500W ER11 DC spindle (Walmart listing, through a search summary)", "about 200mm in all, "
                    "its 'collet part' about 45mm, its 'chuck part' about Ø16mm", "typical",
                    url="https://www.walmart.com/ip/12592002249",
@@ -420,7 +425,8 @@ class ToolSpec(_BoughtIn):
     not round), its body `body_l`: the clamped housing's length, from the band's lower edge up to its back end,
     without the collet nut and the nose (a listing's overall length less its collet part, where it counts them); its
     nose from the band's lower edge to the collet nut's face (`nose`, None where unpublished: a parameter), the nose's
-    `nose_d` (its nut's); `mass`; `power_in` (its rating) and `power_out` (at the cutter, estimated where only input
+    `nose_d` (its nut's); `mass`; `volts` (the supply voltage it is wound for, W3; None: not published); `power_in` (its rating) and
+    `power_out` (at the cutter, estimated where only input
     is given); `rpm_min` to `rpm_max`; its `collet`; `runout`. Each `body_l` says on its Source how it was got."""
 
     kind: ClassVar[str] = "spindle"
@@ -444,6 +450,14 @@ class ToolSpec(_BoughtIn):
     source: str = field(default="", compare=False)
     section_w: Quantity | None = None
     section_h: Quantity | None = None
+    volts: Quantity | None = None  # W3: the winding's rated volts (None: not published), a `V` quantity
+
+    def __post_init__(self):
+        if self.volts is not None and not (isinstance(self.volts, Quantity) and self.volts.dim == "voltage"
+                                           and self.volts.value > 0):
+            raise PartError(f"ToolSpec {self.name}: volts is the winding's supply voltage, a positive voltage "
+                            f"(volts=48*V), or None: not published; got {value_text(self.volts)}",
+                            source=caller_source())
 
     @property
     def part(self) -> str:
@@ -489,12 +503,15 @@ class ToolSpec(_BoughtIn):
         return "spindle_custom_" + self.name.lower()
 
     def extra(self) -> dict:
-        return {"collet": self.collet, "nose": f"{self.nose}" if self.nose is not None else "a parameter: nose="}
+        out = {"collet": self.collet, "nose": f"{self.nose}" if self.nose is not None else "a parameter: nose="}
+        if self.volts is not None:
+            out["volts"] = f"{self.volts.value:g}V"
+        return out
 
 
 def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_name, src, *, nose=None, band=None,
           runout=None, section=None, clamp_src=None, body_src=None, nose_d_src=None, mass_src=None, in_src=None,
-          out_src=None, lo_src=None):
+          out_src=None, lo_src=None, hi_src=None):
     """A head's spec, each value on `src` unless its own source is given (a trim router's clamp, body, nose and
     power at the cutter are others': typical; a derived or assumed number its own, which says so). `section` the
     body's width and depth above its band."""
@@ -504,13 +521,14 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
     w, h = (None, None) if section is None else (s(section[0] * mm), s(section[1] * mm))
     return ToolSpec(name, family, s(clamp * mm, clamp_src), s(body * mm, body_src), s(nose_d * mm, nose_d_src),
                     s(kg * 1000 * g, mass_src), s(p_in * W, in_src), s(p_out * W, out_src), s(lo * rpm, lo_src),
-                    s(hi * rpm), collet_name, None if nose is None else s(nose * mm),
+                    s(hi * rpm, hi_src), collet_name, None if nose is None else s(nose * mm),
                     None if band is None else s(band * mm), None if runout is None else s(runout * mm), section_w=w,
                     section_h=h)
 
 
-DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05,
-                  body_src=DC52_BODY, nose_d_src=DC52_BODY, lo_src=DC52_SPEED)
+DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 173, 3000, 12000, "ERM11", DC52, runout=0.05,
+                  body_src=DC52_BODY, nose_d_src=DC52_BODY, lo_src=DC52_SPEED, hi_src=DC52_SPEED,
+                  out_src=DC52_100V_POWER)
 VFD65_1500W = _head("VFD65_1500W", "spindle", 65, 195, 19, 3.0, 1500, 1500, 8000, 24000, "ER11", VFD65,
                     body_src=VFD65_BODY, lo_src=VFD65_SPEED, nose_d_src=REGO_FIX, in_src=VFD_POWER_IN)
 VFD80_2200W = _head("VFD80_2200W", "spindle", 80, 213, 35, 5.4, 2200, 2200, 7500, 24000, "ER20", VFD80, runout=0.01,
@@ -522,7 +540,29 @@ DEWALT_DWP611 = _head("DEWALT_DWP611", "router", 69, 150, 25, 2.09, 840, 450, 16
                       in_src=DEWALT_POWER, out_src=ROUTER_POWER)
 KRESS_800 = _head("KRESS_800", "router", 43, 228.3 + 24, 20, 1.4, 800, 420, 10000, 29000, "ROUTER_8MM", KRESS,
                   nose=27.7, band=24, section=(67.1, 71.4), nose_d_src=NOSE_ASSUMED)
-SPINDLES = {h.name: h for h in (DC52_500W, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
+DC52_KIT_VOLTS = Source("Tindie topdirect2023 500W spindle kit; VXB 0-100V governor (resellers)", "'work Voltage:100V "
+                        "DC', 3000-12000rpm; the kit's governor outputs 0 to 100V DC, up to 6A", "typical",
+                        url="https://tindie.com/products/topdirect2023/cnc-spindle-motor-kit-500w-spindel-power-supply",
+                        note="Maker Forums (2017): a Banggood 500W kit rated 5500-12000rpm, run on a 48V supply and a "
+                             "PWM board, could not exceed about 5000rpm, as a 100V-wound brushed motor at 48V does "
+                             "(12000 x 48/100 = 5800rpm, derived); 12,000rpm and 0.6N·m are the 48V "
+                             "listing's, which is DC52_500W_48V. https://forum.makerforums.info/t/help-needed-chinese-"
+                             "500w-spindle-rpm-does-not-reach-high-end-limit-i-have/5110")
+DC52_48V_LISTING = Source("52mm spindle, ER11, '500W, DC48V, 12000RPM, 600mN.m' (Walmart 12592002249, ManoMano)",
+                          "listing titles: DC48V, 12000RPM, 600mN.m (0.6N·m)", "typical",
+                          url="https://www.walmart.com/ip/12592002249",
+                          note="snippet titles only (the Walmart page failed to load): the winding voltage, the speed and the "
+                               "0.6N·m torque are from the title; the 190W at the shaft is derived (T·ω0/4 = 0.6 x "
+                               "1257 / 4); the body is the 100V kit's (same 52mm clamp)")
+DC52_48V_LOW = Source(DC52_48V_LISTING.title, "no low speed in the 48V listing's title", "typical",
+                      url=DC52_48V_LISTING.url,
+                      note="assumed: 3000rpm, as the 100V kit's low end (its governor's floor); the 48V listing "
+                           "gives none (fix 2's re-review n1)")
+DC52_500W = replace(DC52_500W, volts=sourced(100 * V, DC52_KIT_VOLTS))
+DC52_500W_48V = replace(DC52_500W, name="DC52_500W_48V", volts=sourced(48 * V, DC52_48V_LISTING),
+                        rpm_max=sourced(12000 * rpm, DC52_48V_LISTING), power_out=sourced(190 * W, DC52_48V_LISTING),
+                        rpm_min=sourced(3000 * rpm, DC52_48V_LOW))
+SPINDLES = {h.name: h for h in (DC52_500W, DC52_500W_48V, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
                                 KRESS_800)}
 
 

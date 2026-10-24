@@ -247,7 +247,11 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
                              "cnc-acute-edge",
                              # R2 fix F (T10 I1): screw_fits' short-engagement flags its into= holes
-                             "short-engagement"}
+                             "short-engagement",
+                             # W3 fix batch 7: cables_ok's cable-current flags its cable
+                             "cable-current",
+                             # W3 fix batch 15: electrics_ok's driver-current flags the driver's port
+                             "driver-current"}
 
 
 def test_an_allow_on_a_ports_own_face_covers_port_obstructed():

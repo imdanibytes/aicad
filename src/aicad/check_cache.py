@@ -77,8 +77,12 @@ is not (its version is fixed, as for the build cache).
   `N`, or is joined to one at a junction, names it (`Cable.cache_mates`): the outer cable shapes its body, so every
   check over `N`'s tree is measured every build (`no_interference`, `turns`, `reach`, `holds`, the clip and cable
   rules: any of them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree
-  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`),
-  a clip's and a chain's rules the cables through them;
+  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`;
+  W3: its `current` and `resistance` rules also the cables on its circuit and across a pass-through, a driver's
+  motor cable for its feed, `circuit_cables`, and its `ambient`),
+  a clip's and a chain's rules the cables through them, and an `electrics_ok` rule (`ElectricsRule.reads`) every
+  cable declared outside the machine's tree that its circuits reach (`parts.electrics.outside_cables`: from its
+  powered ports, through each cable found and across each pass-through's feeds);
 - a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
 
@@ -636,6 +640,14 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
     if name == "BuildOrder":  # F1: the reach declarations its default at= and empty= read (`kernel.build_order`)
         return [d for d in declared if isinstance(d, Reach)]
+    if name in ("RigidSweep", "Swept"):  # W3: turns' pressed pairs pass only where a trips names their switch
+        return [d for d in declared if type(d).__name__ == "Trips"]
+    if name == "ElectricsRule" and getattr(decl, "rule", None) == "rated":  # W3 fix batch 16 (I5): the cables_ok
+        # current rules whose ambient it holds its own to (`kernel.electrics.ambient_clash`)
+        return [d for d in declared if type(d).__name__ == "CableRule" and d.rule == "current"]
+    if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`); fix batches 13
+        # and 15: the turns whose allow= its hard stop sweeps with, and whose sweeps judge a contact present at the end
+        return [d for d in declared if type(d).__name__ in ("Drives", "RigidSweep", "Swept")]
     return []
 
 

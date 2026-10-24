@@ -27,7 +27,7 @@ UNIT_POWER = {"hardwood": 273.0, "plywood": 273.0, "oak": 273.0, "pmma": 273.0, 
 KC11, MC = 350.0, 0.25  # aluminium_6061, Kienzle
 MATERIALS = sorted(UNIT_POWER) + ["aluminium_6061"]
 SPINDLES = {  # power at the cutter (W), rpm range
-    "DC52_500W": (190, 3000, 12000), "VFD65_1500W": (1500, 8000, 24000), "VFD80_2200W": (2200, 7500, 24000),
+    "DC52_500W": (173, 3000, 12000), "VFD65_1500W": (1500, 8000, 24000), "VFD80_2200W": (2200, 7500, 24000),
     "MAKITA_RT0701C": (450, 10000, 30000), "DEWALT_DWP611": (450, 16000, 27000), "KRESS_800": (420, 10000, 29000),
 }
 

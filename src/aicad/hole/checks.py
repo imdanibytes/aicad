@@ -21,6 +21,21 @@ def nut_geometry(spec) -> tuple[float, float, float, float]:
     pitch = spec.item.pitch.value if spec.item.pitch is not None else 0.0
     return inset, pocket.length.value, spec.item.nut_h.value, pitch
 
+# W3 fix batch 14: a screw's length tolerance, +/- half of ISO 286's IT15 for its nominal length (js15: ISO 4762's
+# l min / l max columns, an M4x10's 9.71 to 10.29); typical: the table's grades from memory, not fetched this batch
+IT15 = ((3, 0.40), (6, 0.48), (10, 0.58), (18, 0.70), (30, 0.84), (50, 1.00), (80, 1.20), (120, 1.40))  # (to mm, IT)
+LENGTH_TOL = ("typical: a screw's length tolerance +/- half ISO 286's IT15 (js15), as ISO 4762 tabulates l min and l "
+              "max (an M4x10's 9.71 to 10.29mm); not fetched, from the IT table")
+
+
+def length_tolerance(length: float) -> float:
+    """How far (mm) a screw of nominal `length` (mm) may run over it: half of IT15 for its size range (`IT15`)."""
+    for top, it in IT15:
+        if length <= top + 1e-9:
+            return it / 2
+    return IT15[-1][1] / 2
+
+
 # The stock lengths a screw_fits failure suggests: ISO 4762's and ISO 10642's preferred lengths, mm (typical stock).
 STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
 

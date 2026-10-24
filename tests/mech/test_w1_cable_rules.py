@@ -8,7 +8,7 @@ import pytest
 
 from aicad import A, Assembly, Box, Datum, Length, Part, build, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_PH, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+from aicad.parts import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
 
 SPEC = fd.drag_chain("IGUS_08_30_R48")
 H = 2 * SPEC.r.value + SPEC.outer_h.value / 2  # the moving bracket's height over the fixed one's base: 105.65mm
@@ -255,30 +255,42 @@ def test_a_span_across_the_slide_is_sampled_with_its_worst_and_shortest_poses(ru
     assert "no free span changes length" in rules["z:slack"].message
 
 
-def test_the_motors_current_reaches_the_chain_cable_through_the_junction(rules):
-    """Decision 20: the 23HS22's 2.8A on the lead and, through the junction, on the chain cable."""
+def test_the_motors_current_reaches_the_chain_cable_through_the_junction():
+    """Decision 20: the 23HS22's 2.8A on the lead and, through the junction, on the chain cable. W3: every link it
+    passes, the conductor first (CF10's 10A at 30°C, 8.7A at 40°C), the junction a JST_VH (XH does not hold a 0.5mm²
+    core)."""
+    rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": JST_VH}))
     current = rules["z:current"]
-    assert current.passed and current.warns is None and "2.8A (motor's winding): JST_XH rated 3A" in \
-        current.message and "FERRULE_05: no rating published, not checked" in current.message, current.message
+    assert current.passed and current.warns is None and "2.8A (motor's winding): CF10_4X05C rated 8.7A at 40°C" in \
+        current.message and "JST_VH rated 7A" in current.message and \
+        "FERRULE_05: no rating published, not checked" in current.message, current.message
     assert "2.8A (motor's winding)" in rules["lead:current"].message
 
 
 def test_a_terminal_under_its_current_warns():
-    """Spec §6: "2.8A on JST_PH, rated 2A (JST)", naming one rated for it."""
+    """Spec §6: "2.8A on JST_PH, rated 2A (JST)", naming one rated for it. W3: on the lead (its core's section
+    unpublished: its fit not read); the chain cable's 0.5mm² core is not held by a PH (AWG 30 to 24): cable-fit, naming
+    JST_VH."""
     xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
-    current = _rules(carriage_kind=xh_less)["z:current"]
+    rules = _rules(carriage_kind=xh_less)
+    current = rules["lead:current"]
     assert current.warns == "cable-current" and "on JST_PH, rated 2A (JST" in current.message and \
         "JST_XH (3A), or allow('cable-current', reason=...)" in current.message, current.message
+    current = rules["z:current"]
+    assert not current.passed and current.code == "cable-fit" and "JST_PH at carriage.j holds" in current.message \
+        and "crimp JST_VH" in current.message, current.message
 
 
 def test_a_cables_current_is_its_own_when_given():
     """W1 fixes (task 6 review Important 1, Decision 20): "its current=, else the largest winding": a driver set to
-    1.5A passes JST_PH's 2A on z; the lead, given none, still carries the motor's 2.8A through the junction."""
+    1.5A passes JST_PH's 2A on z; the lead, given none, still carries the motor's 2.8A through the junction. W3: z's
+    0.5mm² core is not held by the PH (cable-fit); its rating reads 1.5A all the same."""
     xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
     rules = _rules(carriage_kind=xh_less, z_current=1.5)
     current = rules["z:current"]
-    assert current.passed and current.warns is None and "1.5A (z's current=): JST_PH rated 2A" in current.message, \
-        current.message
+    assert current.code == "cable-fit" and current.message.startswith("1.5A (z's current=): ") and \
+        "on JST_PH" not in current.message, current.message  # under its 2A: no cable-current
+    assert "rating 2A; amps 1.5A" in _inputs(current)["terminal: JST_PH"], _inputs(current)
     assert rules["lead:current"].warns == "cable-current" and "2.8A (motor's winding)" in rules["lead:current"].message
 
 

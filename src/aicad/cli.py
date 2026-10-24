@@ -791,8 +791,8 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
               "fab pack", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab"),
-                     help="cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), from "
-                     "cables_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
+                     help="cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
+                     "<root>.power.tsv where the model has a supply, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
                      "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "
                      "verified build order, with README.md and GAPS.md (aicad help fab)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,

@@ -24,7 +24,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
 - [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it). A NEMA 23 states its supply (supply=48); a ball screw is a mech.BallScrewPair with its supports and coupler, its speed, thrust and holding results pass with no stall-thrust or backdrives warning (a vertical axis held by a brake or counter=); a cutting force is stated (force=), from cutting_force, never assumed. A machine that cuts checks its tip with that force and a stated tolerance: mech.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z]) passes, or straddles with its decides: line acted on (a fix, or its test) or allowed saying what decides each axis and the test that settles it (self.allow("stiffness-straddles", reason=...): it covers the check's other warnings, so the reason speaks to each); its top term is read before buying stiffer rails, and no stiffness is typed but a measured one (Spindle(..., stiffness=), a coupon's Bracket(..., stiffness=), a dial's measured=[mech.Dial(...)]; aicad help stiffness); no tip_ok on a machine that does not cut.
 - [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
-- [ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables), the cable chosen first and the chain by bend's message; a stock lead ends at a junction on the carriage before the chain (a port both cables share, hardware=JST_XH), never in it; every cable held by catalogue clips (Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"): aicad help clips), along= the way the cable runs, cables that run together sharing a clip, no part of your own with a port; span's proposals pasted where a still span runs too long; each terminal sits on its part (seated); yield from cables_ok(self, by=[...]) passes, every motion that moves an end, a clip or a chain listed; aicad export --format cables writes the cut list and the harness.
+- [ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables), the cable chosen first and the chain by bend's message; a stock lead ends at a junction on the carriage before the chain (a port both cables share, hardware=JST_VH: XH does not hold a 0.5mm² core), never in it; every cable held by catalogue clips (Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"): aicad help clips), along= the way the cable runs, cables that run together sharing a clip, no part of your own with a port; span's proposals pasted where a still span runs too long; each terminal sits on its part (seated); yield from cables_ok(self, by=[...]) passes, every motion that moves an end, a clip or a chain listed; aicad export --format cables writes the cut list and the harness.
 
 ## Steps
 
@@ -62,6 +62,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | a belt axis | `Pulley(20)` on the motor, `Idler(20)`, `mech.Belt([...], ends=...)`, `hole.belt_clamp()` on the carriage |
 | a pen lift | `Servo("SG90")`, `ServoHorn`, `mech.Swing` + `mech.Follower`, `mech.lifts` |
 | a cable to the controller | `Cable("CF10_4X05C", ends=(junction, terminal), via=[self.chain, self.clip])`, the motor's stock lead a `Cable` to the junction, `yield from cables_ok(self, by=[...])` (aicad help cables) |
+| a switch at a travel's end | `LimitSwitch("D2HW_ROLLER")`, `mech.trips(switch, slide, "high", speed=, accel=)`; `turns` leaves its actuator to it (aicad help electrics) |
 | a cable held to a face | `self.clip = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=..., y=...), along="x", fix="screw")`, in each cable's via; span's proposals as printed (aicad help clips) |
 | a rod or a motor lying down | `.at(x, y, z, axis="+y")` |
 
@@ -76,6 +77,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | "is it stiff enough", "how much will it deflect", "will it chatter" | mech.tip_ok with a stated tolerance and force: the band, its top terms and their fixes (aicad help stiffness) |
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 | "wiring", "a cable chain", "cut list for the harness" | Cable, cables_ok, aicad export --format cables (aicad help cables) |
+| "limit switch", "homing", "endstop", "power supply", "stepper driver" | LimitSwitch and mech.trips, PowerSupply, StepperDriver and electrics_ok (aicad help electrics) |
 | "cable clips", "tie mounts", "zip-tie the wires down" | Clip from the catalogue (aicad catalog clip), its mount cut for you (aicad help clips) |
 
 More in `resources/sounds-like.md`.
@@ -122,7 +124,7 @@ More in `resources/sounds-like.md`.
   the harness (aicad export --format cables); `aicad help clips`: catalogue clips, their mounts, bundles, spans and
   proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
-  x 80mm of travel on a moving table, Z counterbalanced, 49.5kg on five rated feet, seven cables cut to length
-  and held by nine catalogue clips, 332 checks.
+  x 80mm of travel, Z counterbalanced, switched on (supplies, drivers, governor, limit switches), 52.5kg on five
+  rated feet, 20 cables cut to length and held by seventeen catalogue clips, 647 checks.
 - `examples/htmcnc` (in aicad's repository): a measured aluminium router reconstructed, its assumptions fixed before
   its first tip_ok (ASSUMPTIONS.md), held against its author's dial: tip_ok's validation, misses and all.

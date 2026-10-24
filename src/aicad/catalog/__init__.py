@@ -585,16 +585,17 @@ def import_name(item: object) -> str | None:
 def all_items() -> list[object]:
     """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
     G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1;
-    `aicad.parts.cable_data.ITEMS`, W1; `aicad.parts.clip_data.ITEMS`, W2), read when called: the catalog never imports `aicad.parts` while it loads."""
+    `aicad.parts.cable_data.ITEMS`, W1; `aicad.parts.clip_data.ITEMS`, W2; `aicad.parts.elec_data.ITEMS`, W3), read when called: the catalog never imports `aicad.parts` while it loads."""
     from aicad.parts.cable_data import ITEMS as CABLES_AND_TERMINALS
     from aicad.parts.clip_data import ITEMS as CLIPS_AND_TIES
     from aicad.parts.data import ITEMS as BOUGHT_IN
     from aicad.parts.drive_data import ITEMS as DRIVES
+    from aicad.parts.elec_data import ITEMS as ELECTRICS
     from aicad.parts.frame_data import ITEMS as FRAMES
     from aicad.parts.screw_data import ITEMS as SCREWS
     from aicad.parts.tool_data import ITEMS as TOOLS
 
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES]
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS]
 
 
 def lookup(query: str) -> list[object]:
@@ -664,7 +665,18 @@ def lookup(query: str) -> list[object]:
             continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
-    return results
+    # W3 (a deviation from the plan, which asked for KIND_QUERIES' order): a narrow rule, not a general ranking. It
+    # reorders only a one-word query that is an alias and one word of a multi-word kind; "controller" still lists the
+    # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_w3_fix2_rows.py
+    # pins these orders so a later change is seen).
+    # A kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
+    # of them the query) before the screwdrivers, whose alias it also is; then (W3 fix 5, fix 2's re-review n5) an
+    # item whose own phrase is the whole query: "inductive sensor" lists the inductive rows before the kind's levers;
+    # the order is otherwise the catalogue's
+    return sorted(results, key=lambda i: (0 if getattr(i, "bought_in", False) and len(q.split()) == 1 and q in
+                                          i.aliases and q in i.kind.split("_") and len(i.kind.split("_")) > 1 else 1,
+                                          0 if getattr(i, "bought_in", False) and q in getattr(i, "phrases", ())
+                                          else 1))
 
 
 __all__ = [

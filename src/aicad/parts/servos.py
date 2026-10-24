@@ -8,7 +8,8 @@ from aicad.catalog import M2
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
-from aicad.core.units import deg, mm
+from aicad.core.power import Power, basis_of
+from aicad.core.units import A, V, deg, mm
 from aicad.core.xyz import xyz
 from aicad.hole import clearance
 from aicad.parts.data import _plain
@@ -25,7 +26,10 @@ class Servo(Part):
     spline's boss up to `shaft_h`. Ports `tabs` (the two tab holes, M2, at the drawn Ø2.0 as an M2 bolt's own "close"
     hole, so `screw_fits` and `reach` take them), `shaft` (the spline's top on the axis, n +z:
     `joint(self.servo.shaft, self.horn.hub)`), `base` (n −z), `lead` (W1: where its cable leaves, the case's far end
-    from the shaft `LEAD_UP` over its base, n +x, typical: a `Cable`'s end). The tab's height spreads 15.9 to 17mm
+    from the shaft `LEAD_UP` over its base, n +x, typical: a `Cable`'s end; W3: a spec with a supply window and a running
+    current gives it `Power.into(window, amps=run, peak=stall)`, its basis its `power_source`'s kind: the SG90 row's
+    own figures, assumed; W3 fix batch 16: the stall reported beside the supply verdict, not counted). The tab's
+    height spreads 15.9 to 17mm
     across makers (`spec.tab_under.tolerance`): slot or clear the holes. Its material is an effective density, so the
     body weighs the datasheet's mass: `servo` (the SG90's 9g) or `servo_mg90s` (its 13.4g), by `spec.name`; another
     spec reads `servo` (give your own `material` for its mass)."""
@@ -64,7 +68,16 @@ class Servo(Part):
         self.port("tabs", self.tab_holes, hardware=M2)
         self.port("shaft", self.shaft_frame, hardware=s)
         self.port("base", self.body.bottom)
-        self.port("lead", self.lead_frame)
+        power = None
+        if s.volts and s.run_amps is not None:  # W3 Task 12: its lead takes the supply, at its running current
+            # W3 fix batch 16 (the final review's I4): generic, from the spec's own figures and source; its stall the
+            # lead's peak, which the supply rule reports beside its verdict (what a use stalls is the model's to say)
+            stall = None if s.stall_amps is None or s.stall_amps < s.run_amps else s.stall_amps * A
+            said = "" if stall is None else f"; its stall {s.stall_amps:g}A its peak, reported and not counted"
+            power = Power.into((s.volts[0] * V, s.volts[1] * V), amps=s.run_amps * A, peak=stall,
+                               basis=basis_of(s.power_source),
+                               source=f"{s.power_source or s.name}: its running current {s.run_amps:g}A{said}")
+        self.port("lead", self.lead_frame, power=power)
 
 
 class ServoHorn(Part):

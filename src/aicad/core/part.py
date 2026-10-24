@@ -16,6 +16,7 @@ from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
     ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
+from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets, point_poses_alone
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
@@ -74,7 +75,8 @@ class Port:
     `hardware` optionally names a catalog item (e.g. a `Bolt`) this port
     joins with. `load` (M2d) is the direction of the force the mating part
     puts on this part, a unit vector in the axes of the part whose face or
-    frame the port is on (for a forwarded port, the child's), or None."""
+    frame the port is on (for a forwarded port, the child's), or None. `power` (W3) is the port's electrical role,
+    an `aicad.Power` (what it supplies, takes or signals), or None."""
 
     owner: "Part"
     name: str
@@ -85,6 +87,7 @@ class Port:
     face: Ref | None = None
     load: tuple[float, float, float] | None = None
     own_load: bool = False  # a forwarding port that gave `load=` itself, in its assembly's axes
+    power: Power | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -514,7 +517,7 @@ def _plain_attribute(cls: type, name: str) -> bool:
     return False
 
 
-_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame")
+_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked")
 
 
 class Part(Node):
@@ -539,6 +542,12 @@ class Part(Node):
     sku: str | None = None
     own_row: bool = False
     shop_frame: tuple | None = None
+    # W3 fix batch 14: a bought part of your own (no catalogue spec): its `Source` (a datasheet or catalogue page, or
+    # its text), which the BOM's source column shows in place of a gap; and what the model does not check of it (a
+    # tuple of plain sentences: a mount nothing models, a rating nobody read), one GAPS.md line each. Class attributes,
+    # also constructor keywords, as above
+    bought_source: object = None
+    not_checked: tuple = ()
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
@@ -1347,7 +1356,7 @@ class Part(Node):
         return node
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
-             load: object = None) -> Port:
+             load: object = None, power: object = None) -> Port:
         """Declare port `name` (spec §3.2): a frame the parent may use. A child part or part pattern is a part
         port, and a `mech` motion of this assembly's own children a motion port (A1: exports for the parent's
         checks, re-exported a level up as `self.port("pen", self.head.pen)`). `ref`
@@ -1368,8 +1377,15 @@ class Part(Node):
         `load-unsupported`). Only
         a face, datum or frame port takes one; a forwarded port keeps its
         child's load unless given (in the child's axes, where its face is).
-        Anything else is `bad-port`."""
+        Anything else is `bad-port`.
+
+        `power` (W3) is the port's electrical role, an `aicad.Power` (`Power.out(48*V, 7.3*A)`, `Power.into(...)`,
+        `Power.signal(...)`): what the electrical checks read. A forwarded port keeps its child's unless given. A part
+        or motion port (an export) takes none: give it on the child's own port."""
         source = caller_source()
+        if power is not None and not isinstance(power, Power):
+            raise PowerError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
+                             path=f"{self.path}.{name}", code="bad-power", source=source)
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
         if name in self._ports:
@@ -1395,10 +1411,11 @@ class Part(Node):
                 path=self.path, source=source,
             )
         if isinstance(ref, (Part, PartPattern)) or hasattr(type(ref), "motion_kind"):  # A1: an export
-            return self._export(name, ref, face, hardware, load, source)
+            return self._export(name, ref, face, hardware, load, source, power)
         if isinstance(ref, Port):
-            if ref.kind in ("part", "motion") and (hardware is not None or load is not None or face is not None):
-                return self._export(name, ref, face, hardware, load, source)  # refused: an export takes none
+            if ref.kind in ("part", "motion") and (hardware is not None or load is not None or face is not None
+                                                   or power is not None):
+                return self._export(name, ref, face, hardware, load, source, power)  # refused: an export takes none
             if ref.owner._owner is not self:
                 raise EncapsulationError(
                     f"port {self.path}.{name} uses {ref}, which is internal to {ref.owner.path}; "
@@ -1411,7 +1428,8 @@ class Part(Node):
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
             made = Export if ref.kind in ("part", "motion") else Port  # B4: a re-exported part stands for it
             self._ports[name] = made(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
-                                     load=loaded, own_load=load is not None)
+                                     load=loaded, own_load=load is not None,
+                                     power=ref.power if power is None else power)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
         loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)
@@ -1427,19 +1445,23 @@ class Part(Node):
                     path=f"{self.path}.{name}", code="bad-port", source=source,
                 )
             self._check_local(face, f"port {self.path}.{name} face= uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded, power=power)
         return self._ports[name]
 
-    def _export(self, name: str, ref: object, face, hardware, load, source: str | None) -> Port:
+    def _export(self, name: str, ref: object, face, hardware, load, source: str | None, power=None) -> Port:
         """`self.port(name, part)` or `self.port(name, motion)` (A1 spec §2): a part port exports a child part or
         part pattern (or re-exports a direct child's export: `self.head.pen`) for the parent's checks; a motion
         port a `mech.Slide`, `Swing`, `Follower` or `Train` whose parts are this assembly's own children (or
-        re-exports a direct child's motion port). Exports are for checks only: no face=, hardware= or load=."""
+        re-exports a direct child's motion port). Exports are for checks only: no face=, hardware=, load= or power=."""
         path = f"{self.path}.{name}"
         for what, given in (("face", face), ("hardware", hardware), ("load", load)):
             if given is not None:
                 raise ModelError(f"{what}= is for a face, datum, frame or hole-pattern port; a part or motion port "
                                  f"exports it for the parent's checks only", path=path, code="bad-port", source=source)
+        if power is not None:
+            raise ModelError("power= is for a face, datum, frame or hole-pattern port; a part or motion port exports "
+                             "it for the parent's checks only: give power= on the child's own port", path=path,
+                             code="bad-port", source=source)
         motion = not isinstance(ref, (Part, PartPattern))
         kind = "motion" if motion else "part"
         holder = _holder(ref)

@@ -61,6 +61,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # unpublished, a compartment over 60%, a narrow chain with a large radius
              "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
              "chain-narrow",
+             # W3: electrics_ok's warnings: a limit switch wired normally open (grbl's wiring wiki), a motor over its
+             # driver's current range
+             "limit-no", "driver-current",
              # W2: cables_ok's clip warnings: a bundle near its clip's limit (or loose in a P-clip), an adhesive face
              # not printed on the bed, an adhesive mount past its temperature, surface, load or hanging a vertical run,
              # a printed mount's untested retention, a screw short of 2·d in aluminium; a span's warnings: a moving
@@ -103,7 +106,12 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
-            "short-engagement")
+            "short-engagement",
+            # W3 fix batch 7: cables_ok's current warning, by the cable it flags (allow on= that cable)
+            "cable-current",
+            # W3 fix batch 15: electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
+            # on= the board or driver that owns it)
+            "driver-current")
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
@@ -178,6 +186,9 @@ STOPPING = frozenset({
     # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
     # two cables both start or both end at
     "bad-cable",
+    # a port's electrical role that cannot be declared (W3, aicad.Power): a volts that is not a voltage, an amps or
+    # watts that is not over 0, a window the wrong way round, a share or efficiency outside (0, 1], an unknown form
+    "bad-power",
     # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
     # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
     "bad-clip",
@@ -210,6 +221,10 @@ STOPPING = frozenset({
     "bad-point",
     # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
     "no-straight-escape",
+    # W3: a cables_ok current rule's failure: a terminal that does not hold its core, a socket that does not take the
+    # terminal or the section, more conductors than a socket's poles take (Decision 15: a crimp that does not hold is
+    # not a judgement call, so it is not allowable)
+    "cable-fit",
     # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",

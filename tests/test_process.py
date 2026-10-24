@@ -154,6 +154,8 @@ def test_the_builtin_materials():
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
                               "spindle_makita_rt0701c", "spindle_dewalt_dwp611", "spindle_kress_800",
+                                  # W3 Task 3: the 48V DC52 kit's own row
+                                  "spindle_dc52_500w_48v",
                               # R1 Task 5: EN AW-6063 and the extrusions' effective densities
                               "aluminium_6063", "extrusion_hfs5_2020", "extrusion_hfs5_2040", "extrusion_hfs5_2080",
                               "extrusion_hfs5_4040", "extrusion_hfs6_3030", "extrusion_hfs6_3060"}

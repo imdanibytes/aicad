@@ -83,11 +83,12 @@ def _quiet(err):
 
 def mouth_of(unit, s):
     """Where screw `s`'s head bears: its clearance hole's mouth on `unit` (world), the hole on its axis."""
-    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
 
     for a in hole_axes(unit, s.through):
-        mouth, into, _ = _world(unit, a)
-        if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+        _, into, _ = _world(unit, a)
+        mouth = screw_mouth(unit, a, s.through, s.point) if _dot(into, s.axis) > 0.999 else None
+        if mouth is not None:  # W3 fix batch 14: along a slot, where the screw sits in it
             return mouth
     return None
 
@@ -95,7 +96,7 @@ def mouth_of(unit, s):
 def hole_keys(root, s) -> tuple:
     """The hole instances screw `s` uses, as the hole tables key them: `(part path, Holes path, pattern index,
     number)` for its clearance hole and the hole it is driven into, each the instance whose axis the screw lies on."""
-    from aicad.kernel.hole_checks import _group, _off_axis, _world, hole_axes
+    from aicad.kernel.hole_checks import _group, _world, hole_axes, screw_mouth
     from aicad.kernel.units import _below
 
     keys = []
@@ -104,8 +105,8 @@ def hole_keys(root, s) -> tuple:
         if unit is None:
             continue
         for a in hole_axes(unit, holes):
-            mouth, into, _ = _world(unit, a)
-            if abs(_dot(into, s.axis)) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+            _, into, _ = _world(unit, a)
+            if abs(_dot(into, s.axis)) > 0.999 and screw_mouth(unit, a, holes, s.point) is not None:
                 keys.append((holes.owner.path, holes.path, a.index, a.number))
     return tuple(keys)
 

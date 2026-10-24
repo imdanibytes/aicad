@@ -62,6 +62,10 @@ class Drives(Declaration):
     force: object = None
     counter: Quantity | None = None
     rule: str = ""
+    # W3 fix batch 15 (Decision 36): the phase current the motor's driver sets under its winding's (`_set_current`),
+    # read when the declaration is made, and the words naming the port that sets it; None: the winding's own
+    current: Quantity | None = None
+    current_by: str = ""
 
     def default_name(self) -> str:
         from aicad.checks import short_name
@@ -131,6 +135,20 @@ def _load(load, what: str, source):
         return tuple(items)
     raise _bad(f"{what} load is a mech.Slide (its moving parts), child parts, or a mass like 0.5*kg, got "
                f"{value_text(load)}", source)
+
+
+def _supply_volts(supply, source: str | None = None) -> float | None:
+    """`drives(supply=)` as a number of volts: a plain number (`48`) or a voltage (`48*V`, W3), the same figure; None
+    stays None."""
+    if supply is None:
+        return None
+    given = supply
+    if isinstance(supply, Quantity) and supply.dim == "voltage":
+        supply = supply.value
+    if isinstance(supply, bool) or not isinstance(supply, (int, float)) or not math.isfinite(supply) or not supply > 0:
+        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48) or "
+                   f"48*V, finite and over 0, got {value_text(given)}", source)
+    return float(supply)
 
 
 @declares
@@ -217,9 +235,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         if not (math.isfinite(friction.value) and friction.value >= 0):
             raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more (friction=5*N), got "
                        f"{friction}", source)
-    if supply is not None and (isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0):
-        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48), got "
-                   f"{value_text(supply)}", source)
+    supply = _supply_volts(supply, source)
     if force is not None:
         from aicad.structure.holds import Load
 
@@ -234,9 +250,42 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         if not (math.isfinite(counter.value) and counter.value >= 0):
             raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
                        f"(counter=10*N), got {counter}", source)
+    current, current_by = _set_current(motor)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, load, None if supply is None else float(supply), force, counter,
+                  bool(closed_loop), friction, load, supply, force, counter, current=current, current_by=current_by,
                   name=name, source=source)
+
+
+def _set_current(motor) -> tuple:
+    """`(amps or None, words)` (W3 fix batch 15, Decision 36; fix batch 16, the final review's I2): the phase current
+    the motor runs at where its driver sets it under the winding's, read from the circuit walk (`parts.circuits`),
+    the figure every other check reads: the motor's `lead` a load on a circuit from a driver's or a board's
+    `Power.out(..., set_by="motor")` whose top is under its winding current (the EiBotBoard's 1.25A against the
+    17HS19's 2A), through any junctions between. None where none is (no such circuit, or a top at or over the
+    winding: the driver then sets the motor's own); the words name the port and its source. Read when the
+    declaration is made, the model built, so the check cache keys it by value."""
+    from aicad.core.part import port_origin
+    from aicad.parts.circuits import circuits
+    from aicad.parts.electrics import power_of, subject_name
+
+    winding = getattr(getattr(motor.spec, "torque", None), "current", None)
+    lead = motor._ports.get("lead")
+    if winding is None or lead is None:
+        return None, ""
+    root = motor
+    while root.owner is not None:
+        root = root.owner
+    lead = port_origin(lead)
+    for circuit in circuits(root):
+        load = next((ld for ld in circuit.loads if port_origin(ld.port) is lead), None)
+        if load is None or load.asked is None or load.amps is None:
+            continue
+        pw = power_of(circuit.source)
+        said = pw.source or "its power="
+        top = load.amps.value
+        return Quantity(top, "current"), (f"{subject_name(root, circuit.source)} sets at most {top:g}A ({said}), "
+                                          f"under the {winding:g}A winding")
+    return None, ""
 
 
 @declares

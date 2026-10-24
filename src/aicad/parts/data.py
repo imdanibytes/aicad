@@ -167,17 +167,18 @@ def check_size(value: Quantity, what: str, source) -> None:
                         f"OpenCascade fails or crashes, OCCT-050): give its real size", source=source)
 
 
-def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
+def _maker_holes(screw, d: Quantity, cbore: tuple | None = None, named: bool = False):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
     `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so
     `screw_fits` (any screw thinner than `d`, its head wider) and `reach` read it; a bare diameter `d` when the spec
     names no `screw` (a spec of your own: `screw_fits` and `reach` then say which spec field to give). A bare hole cannot state its
     counterbore, so `cbore` is not cut here then: the part cuts it as its own blind hole, `_bare_cbore`. `d` and
-    `cbore` may be `Sourced` values: they are read plain."""
+    `cbore` may be `Sourced` values: they are read plain. W3 fix 5: `named=True`, the maker's drawing names `screw` for
+    the hole (`hole.clearance(..., named=True)`: a hole no wider than the screw passes it at no clearance, said)."""
     d = _plain(d)
     if screw is None:
         return d
-    return clearance(screw, d=d, cbore=None if cbore is None else tuple(_plain(c) for c in cbore))
+    return clearance(screw, d=d, cbore=None if cbore is None else tuple(_plain(c) for c in cbore), named=named)
 
 
 def _bare_cbore(screw, cbore_d: Quantity, cbore_h: Quantity) -> tuple | None:
@@ -521,7 +522,8 @@ def _torque(spec, torque, inertia):
         return MotorTorque(holding, rotor, None, None, None, None, NEMA23_SHAPE_SOURCE, curves=NEMA23_SHAPE)
     return MotorTorque(holding, rotor, *((table.current, table.resistance, table.inductance, table.pullout,
                                           table.source) if table is not None else (None,) * 5),
-                       **({"curves": table.curves, "twin": table.twin} if table is not None else {}))
+                       **({"curves": table.curves, "twin": table.twin, "current_source": table.current_source}
+                          if table is not None else {}))
 
 
 _NEMA: dict[int, NemaSpec] = {}

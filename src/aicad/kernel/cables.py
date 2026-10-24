@@ -368,14 +368,19 @@ def drawn(solved: Solved, free_only: bool = False) -> list:
     return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
 
 
-def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
+PIPE_MEMO = 4096  # pieces' pipes a sweep keeps (`cable_shape`'s memo), the last drawn
+
+
+def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
     (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
     piece under `DRAW_TOL` is left out (`drawn`: OCCT-051). `free_only`: its free spans alone (a sweep's: the in-chain
     section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
-    short or long."""
+    short or long. `memo` (W3 speed pass: a sweep's, `kernel.measure._Bands`): `(piece, radius) -> its pipe`, checked,
+    so a piece drawn again where it was (a span on the frame, or on a carriage at a position read before) is not
+    swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
@@ -386,12 +391,20 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     try:
         for tag, piece in drawn(solved, free_only):
             rho = swept.get(tag, r)
-            pipe = _pipe(piece, rho)
-            want, got = math.pi * rho * rho * piece.length, volume(pipe)
-            if abs(got - want) > VOLUME_TOL * want:
-                raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
-                                 f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "
-                                 f"--debug)", source=cable.source)
+            pipe = None if memo is None else memo.pop((piece, rho), None)
+            if pipe is not None:
+                memo[(piece, rho)] = pipe  # the newest
+            else:
+                pipe = _pipe(piece, rho)
+                want, got = math.pi * rho * rho * piece.length, volume(pipe)
+                if abs(got - want) > VOLUME_TOL * want:
+                    raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
+                                     f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "
+                                     f"--debug)", source=cable.source)
+                if memo is not None:
+                    memo[(piece, rho)] = pipe
+                    while len(memo) > PIPE_MEMO:
+                        del memo[next(iter(memo))]
             builder.Add(compound, pipe)
             pipes.append(pipe)
             for f in faces_of(pipe):

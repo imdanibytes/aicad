@@ -15,7 +15,7 @@ from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm, no_inter
 from aicad.kernel.cables import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_XH, Cable, Clip, ClipError, cables_ok
+from aicad.parts import FERRULE_05, JST_VH, Cable, Clip, ClipError, cables_ok
 from aicad.parts import clip_rules as clr
 
 R = 2.75  # the CF9_4X05's radius
@@ -48,7 +48,7 @@ class Upright(Part):
     def build(self):
         self.body = Box(10 * mm, 100 * mm, 150 * mm).at(105 * mm, 0 * mm, 0 * mm)
         self.j_frame = Datum.frame(at=(95 * mm, 0 * mm, 100 * mm), normal="-x")
-        self.port("j", self.j_frame, hardware=JST_XH)
+        self.port("j", self.j_frame, hardware=JST_VH)
 
 
 class Rig(Assembly):

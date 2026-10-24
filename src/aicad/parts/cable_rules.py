@@ -39,10 +39,17 @@ A620 = Source("IPC/WHMA-A-620 cable length tolerance, as on Fairview Microwave's
 SLACK_TYPICAL = Source("Solid Edge Harness", "slack 5% of the wire's true length by default (SolidWorks' is 0%)",
                        "typical", url="https://soliddna.com/SEHelp/ST5/EN/w_z/wireprod1d.htm",
                        note="on free spans only: slack inside a clamped chain is a fault")
-IEC_60228 = Source("IEC 60228 class 5 (flexible) copper, maximum at 20 °C (mycableengineering's table)",
-                   "0.5mm² 39.0, 0.75mm² 26.0, 1.5mm² 13.3 ohm/km", "standard",
+IEC_60228 = Source("IEC 60228 class 5 (flexible) copper, maximum at 20 °C (mycableengineering's table; LAPP T11 below "
+                   "0.5mm²)",
+                   "0.5mm² 39.0, 0.75mm² 26.0, 1.0mm² 19.5, 1.5mm² 13.3, 2.5mm² 7.98 ohm/km; 0.14mm² 138, 0.25mm² 79, 0.34mm² 57 from "
+                   "LAPP's table T11", "standard",
                    url="https://mycableengineering.com/knowledge-base/iec-60228-dc-resistance",
-                   note="unchecked: not in the research's fact-check round")
+                   note="unchecked: not in the research's fact-check round. W3 Task 2 (2026-10-23) read 0.5, 0.75, 1.0, "
+                        "1.5 and 2.5mm² on this page (plain copper; its tinned column is higher) and 0.14, 0.25 and "
+                        "0.34mm² (not on this page) in LAPP's T11 table, plain copper "
+                        "(https://t3.lappcdn.com/fileadmin/catalog/ko_T_pdf/"
+                        "T11_Conductor_resistances_and_strand_structure_metric_kr.pdf), which igus' CF9 and CF10 "
+                        "datasheets repeat (138, 79, 57)")
 INVENTOR_ROUND = Source("Autodesk Inventor Help, Cable & Harness settings", "'Adjusted Length Round Up' sets the "
                         "rounding increment a harness's lengths are rounded up to", "typical",
                         url="https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-Help/files/"
@@ -92,7 +99,8 @@ NARROW_R = Factor(3.0, KABEL_FILL)  # ... and R over 3x the link's height
 CLAMP_MAX = Factor(30.0, IGUS_STRAIN)  # an external clamp within 30·d of the bend
 SLACK = Factor(0.05, SLACK_TYPICAL)
 ROUND = Factor(10.0, INVENTOR_ROUND)  # mm: the cut rounds up to this, never down (A-620 is plus-only)
-RESISTANCE = {0.5: 39.0, 0.75: 26.0, 1.5: 13.3}  # ohm/km by mm², IEC_60228
+RESISTANCE = {0.14: 138.0, 0.25: 79.0, 0.34: 57.0, 0.5: 39.0, 0.75: 26.0, 1.0: 19.5, 1.5: 13.3,
+              2.5: 7.98}  # ohm/km by mm², IEC_60228
 FILL_TYPICAL = Factor(0.3, CHAIN_FILL_TYPICAL)  # kg/m: the fill R1's chain envelope counts
 SEAT_CLIP = Factor(1.0, AICAD_SEAT)  # mm: a clip's port at most d/2 and this off its part (seated)
 CONTACT = Factor(0.01, AICAD_CONTACT)  # mm: how far a cable may reach into a part it lies on (clear)

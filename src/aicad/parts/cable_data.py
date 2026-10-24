@@ -8,6 +8,7 @@ The numbers come from docs/superpowers/research/reports/Cable runs through drag 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+import re
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -38,6 +39,24 @@ IGUS_CF5 = Source("igus CF5 datasheet (2015, mirror)", "4G0,75: 7.0mm, 68g/m; e-
 IGUS_LIFE = Source("igus chainflex guarantee", "36 months or 10 million double strokes, whichever comes first; the "
                    "base factor 5 million double strokes at room temperature under 10m of travel", "maker",
                    url="https://www.igus.co.uk/info/chainflex-guarantee")
+_ELEC = "Electrical values (conductor resistance & max. current rating), at 30°C"
+IGUS_CF5_AMPS = Source("igus CF5 datasheet (2015, mirror)", f"{_ELEC}: 0.5mm² 10A, 0.75mm² 12A, 1.0mm² 15A, "
+                       "1.5mm² 18A", "maker", url="https://static.chipdip.ru/lib/237/DOC028237898.pdf",
+                       note="the research (2026-10-23). igus: the rating 'depends on factors such as the individual "
+                            "environmental conditions and the type of installation'")
+IGUS_CF130_AMPS = Source("igus CF130.UL datasheet (2014, mirror)", f"{_ELEC}: 0.5mm² 10A, 0.75mm² 14A, 1.0mm² "
+                         "17A, 1.5mm² 21A", "maker", url="https://static.chipdip.ru/lib/158/DOC011158721.pdf",
+                         note="the research (2026-10-23)")
+IGUS_CF9_AMPS = Source("igus CF9 datasheet (chipdip mirror, DOC028531688)", f"{_ELEC}: 0.14mm² 2.5A, 0.25mm² 5A, "
+                       "0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A", "maker",
+                       url="https://static.chipdip.ru/lib/531/DOC028531688.pdf",
+                       note="fetched by W3 Task 2 (2026-10-23); the same table as CF10's and CF130.UL's. The "
+                            "datasheet is dated 16 Jul 2014 (the W3 Task 2 review's fetch)")
+IGUS_CF10_AMPS = Source("igus CF10 datasheet (2014-11-12, chipdip mirror, DOC028531709)", f"{_ELEC}: 0.14mm² 2.5A, "
+                        "0.25mm² 5A, 0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A",
+                        "maker", url="https://static.chipdip.ru/lib/531/DOC028531709.pdf",
+                        note="fetched by W3 Task 2 (2026-10-23)")
+
 LAPP_FD796 = Source("LAPP e-shop, ÖLFLEX SERVO FD 796 CP 4G1.5 (0027950)", "9.1mm; continuous flexing 7.5 x d, fixed "
                     "4 x d; up to 10 million bending cycles", "maker",
                     url="https://e.lapp.com/apac/p/servo-and-motor-cables/oelflex-servo-fd-796-cp-4g1-5-0027950",
@@ -59,25 +78,70 @@ STEPPERONLINE_LEAD = Source("StepperOnline 17HS19-2004S1 drawing (A0842 rev 0, 2
                                          "17HS19-2004S1_Full_Datasheet.pdf")
 OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs)", "lead wire length "
                  "300mm", "public", url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
-                 note="its tolerance is unpublished: none is taken off it")
+                 note="its tolerance is unpublished: none is taken off it. W3 (2026-10-23): the page is gone from the "
+                      "live site; the figure is archived (the research read it earlier)")
+LEAD_AWG = Source("a stepper motor's stock lead's rating (assumed gauge, then VDE 0298-4 group 2)", "23HS22-2804S: "
+                  "assumed AWG 22 (0.327mm²), group 2 at 0.25mm² 4.5A; 17HS19-2004S1: assumed AWG 24 (0.205mm²), "
+                  "group 2 at 0.14mm² 2A, both at 30°C", "typical",
+                  url="https://www.zeuthen.desy.de/~sulanke/Projects/CTA/Dig_trigger/NectarCam/connectors/"
+                      "max_current_vs_mm2.pdf",
+                  note="assumed: neither StepperOnline's 17HS19 drawing (via Maritex) nor Maritex's OMC 23HS22 page "
+                       "states the lead's AWG (W3 Task 2 read both, 2026-10-23; StepperOnline's own page refused the "
+                       "fetch); 22 and 24 are the usual gauges for 2.8A and 2A stock leads. The lead's `mm2` stays "
+                       "unpublished (None) until the drawing's AWG is read; replace this with it")
 LEAD_OD = Source("a stepper motor's stock lead's outside", "4mm: four UL1007 cores side by side", "typical",
                  note="assumed: no maker publishes a stock lead's bundle; it draws the lead and sets its 10 x d turn, "
                       "nothing else")
 DIGIKEY_XH = Source("Digi-Key, JST XH series", "2.5mm pitch, 3A AC/DC, 250V, 22 to 30 AWG", "public",
                     url="https://www.digikey.ch/en/product-highlight/j/jst/xh-series-connectors")
-JST_PH_SOURCE = Source("JST ePH datasheet", "2.0mm pitch, 2A (AWG 24), 100V", "maker",
-                       url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf",
-                       note="as summarised in the research's search, not opened")
+JST_PH_SOURCE = Source("JST ePH datasheet", "2.0mm pitch, 2A (AWG 24), 100V; contact SPH-002T-P0.5S takes AWG 30 to "
+                       "24", "maker", url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf",
+                       note="W1: as summarised in the research's search, not opened; opened by W3 Task 2 (2026-10-23): 2A is stated for AWG 24 only; the AWG 30 to 24 range is "
+                            "the SPH-002T-P0.5S contact's")
+JST_VH_SOURCE = Source("JST eVH datasheet (via Mouser)", "3.96mm pitch; 10A AC/DC with AWG 16 on the standard header, "
+                       "7A with AWG 18 on the shrouded header; 250V; AWG 22 to 16 (SVH-21T-P1.1 AWG 22 to 18, "
+                       "SVH-41T-P1.1 AWG 20 to 16), insulation 1.7 to 3.0mm", "maker",
+                       url="https://www.mouser.lt/datasheet/3/1070/1/eVH.pdf",
+                       note="read by W3 Task 2 (2026-10-23). No circuit-count derating: 'Do not branch in parallel "
+                            "current which exceeds the rated current.' The housing is taken at the shrouded 7A with "
+                            "AWG 18, the lower")
+MOLEX_MICROFIT_CONTACT = Source("Molex Micro-Fit 3.0 43030 crimp contact (via element14)", "AWG 24 to 20, 8.5A maximum "
+                                "per contact", "public",
+                                url="https://sg.element14.com/molex/43030-0003/contact-socket-24-20awg-crimp/dp/2063722",
+                                note="read by W3 Task 2 (2026-10-23): a distributor's page, Molex's own sheet not "
+                                     "reached; the housing's 5A (RS_MICROFIT) stays the rating")
+MOLEX_MINIFIT = Source("Molex Mini-Fit Jr. 39-01-2180 (2015, Farnell copy)", "4.20mm pitch; 13A max per circuit when "
+                       "mated to a receptacle loaded with 45750 terminals crimped to 16 AWG wire; derating in "
+                       "PS-45750-001", "maker", url="https://www.farnell.com/datasheets/1881413.pdf",
+                       note="read by W3 Task 2 (2026-10-23); PS-45750-001 (the derating by circuit count) was not "
+                            "reached: no derating is taken. The wire range, AWG 24 to 16, is Misumi's 5556 listing "
+                            "(5556T 18 to 24, 5556T3 16), the research's")
 RS_MICROFIT = Source("RS, Molex Micro-Fit 3.0 headers (1671680)", "3.0mm pitch, up to 5A, 250V", "public",
                      url="https://uk.rs-online.com/web/p/pcb-headers/1671680?gb=s",
                      note="the 43031 crimp terminal is rated 8.5A (RS 6701863): the lower, the housing's, is taken")
 GX16_TYPICAL = Source("GX16 aviation connectors (sellers' listings)", "4-pin 5A/125V; GX16-2 7A; some 4A", "typical",
                       url="https://www.olimex.com/Products/Components/Connectors/CONNECTOR-GX16-4/",
-                      note="no maker standard: sellers give 4 to 7A; 5A taken")
+                      note="no maker standard: sellers give 4 to 7A; 5A taken. W3: Olimex's page now says "
+                           "'20A /220V' (the research, 2026-10-23); the 5A stays, the lower of the sellers' spread")
 PHOENIX_AI = Source("Phoenix Contact AI insulated ferrules (1200104 and the 1.5mm² size)", "0.5mm²: 11mm strip; "
                     "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf",
-                    note="as summarised in the research's search snippets (with an RS listing), not opened; 0.5mm²'s "
-                         "11mm is its maximum strip, the long side")
+                    note="W1 took it from the research's search snippets (with an RS listing), not opened; now opened by W3 (the "
+                         "research, 2026-10-23): it gives no current at all, a fit window only (0.5mm² "
+                         "or AWG 20 at most; strip 11, sleeve 14, contact 8mm); 0.5mm²'s 11mm is its maximum strip, "
+                         "the long side. AI 0,75-8 (3200519: 0.75mm², strip 11mm, sleeve 14, contact 8) and AI 1-8 "
+                         "(3200030: strip up to 11mm, sleeve 8mm; its section is not stated on the copy read) were "
+                         "read by W3 Task 2, 2026-10-23: "
+                         "https://www.phoenixcontact.com/us/products/3200519/pdf and "
+                         "https://media.onlinecomponents.com/productfiles/mf-ph/3200030.pdf")
+PHOENIX_AI_075 = Source("Phoenix Contact AI 0,75-8 GY (3200519)", "0.75mm² (AWG 18) flexible at most; strip 11mm, "
+                        "sleeve 14, contact 8; no current stated", "maker",
+                        url="https://www.phoenixcontact.com/us/products/3200519/pdf",
+                        note="fetched by W3 Task 2, 2026-10-23")
+PHOENIX_AI_10 = Source("Phoenix Contact AI 1-8 RD (3200030)", "1.0mm² ferrule; strip up to 11mm; no current stated",
+                       "maker", url="https://media.onlinecomponents.com/productfiles/mf-ph/3200030.pdf",
+                       note="fetched by W3 Task 2, 2026-10-23: the copy read states the strip (up to 11mm) and no "
+                            "current; its section is the size's name (AI 1), not a line the copy gave, and its 8mm "
+                            "'sleeve' is the contact length read the other way; 11mm is taken, the long side")
 STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (SolidWorks' 'Additional Internal Wire' in "
                        "Solid Solutions' worked example)", "typical",
                        url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
@@ -135,6 +199,10 @@ class CableSpec(_BoughtIn):
     life: tuple = ()
     life_source: Source | None = None
     source: str = field(default="", compare=False)
+    amps: float | None = None  # W3: each conductor's rated amps at `amps_base` °C (the maker's table), None: unpublished
+    amps_base: int = 30
+    amps_source: Source | None = None
+    earth: bool | None = None  # W3: one core is a protective earth (carries no load); None: read from a name like 4G1.5
 
     def __post_init__(self):
         source = caller_source()
@@ -172,6 +240,11 @@ class CableSpec(_BoughtIn):
                                 f"{value_text(value)}", source=source)
             object.__setattr__(self, what, tuple(value))
         self._life(given, source)
+        self._amps(given, source)
+        if self.earth is not None and not isinstance(self.earth, bool):
+            raise PartError(f"CableSpec {self.name}: earth is True when one of its cores is a protective earth (it "
+                            f"carries no load: earth=True for a 4G1.5), False when none is, or None: read from a name "
+                            f"like 4G1.5; got {value_text(self.earth)}", source=source)
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
@@ -223,6 +296,37 @@ class CableSpec(_BoughtIn):
         if self.life and self.life_source is None:
             object.__setattr__(self, "life_source", given)
 
+    def _amps(self, given: Source, source) -> None:
+        """`amps` checked (a number over 0, or None: the rating then comes from VDE 0298-4 group 2 at `mm2`),
+        `amps_base` its table's °C (a whole number), `amps_source` its Source (your source= text's when you give
+        amps with none)."""
+        a = self.amps
+        if a is not None:
+            if isinstance(a, bool) or not isinstance(a, (int, float)) or not (math.isfinite(a) and a > 0):
+                raise PartError(f"CableSpec {self.name}: amps is each conductor's rated current at amps_base °C, a "
+                                f"number over 0 (amps=12.0), or None: VDE 0298-4 group 2 at its section; got "
+                                f"{value_text(a)}", source=source)
+            object.__setattr__(self, "amps", float(a))
+        if isinstance(self.amps_base, bool) or not isinstance(self.amps_base, int) or not 30 <= self.amps_base <= 60:
+            raise PartError(f"CableSpec {self.name}: amps_base is the °C its amps are tabled at, a whole number from 30 "
+                            f"to 60 (amps_base=30): Kollmorgen's factors start at 30°C, so give the 30°C figure; got "
+                            f"{value_text(self.amps_base)}", source=source)
+        if self.amps is None and self.amps_source is not None:
+            raise PartError(f"CableSpec {self.name}: amps_source= names where amps comes from, so give amps= too "
+                            f"(amps=12.0), or drop amps_source=", source=source)
+        if self.amps_source is not None and not isinstance(self.amps_source, Source):
+            raise PartError(f"CableSpec {self.name}: amps_source is its amps' Source (aicad.cards.Source), or None: "
+                            f"your source= text, got {value_text(self.amps_source)}", source=source)
+        if self.amps is not None and self.amps_source is None:
+            object.__setattr__(self, "amps_source", given)
+
+    def loaded_cores(self) -> int:
+        """How many cores can carry current: its `cores`, less one for a protective earth (`earth=True`; with
+        `earth=None` a name that starts a word with `<n>G<n>`, igus' `4G`, case-insensitive: `CF5_4G075` carries 3
+        loaded at most, Decision 7), never under one."""
+        earth = self.earth if self.earth is not None else bool(re.search(r"(?<![a-z0-9])\d+g\d", self.name, re.I))
+        return max(1, self.cores - 1) if earth else self.cores
+
     @property
     def part(self) -> str:
         return f'Cable("{self.name}", ends=(..., ...), via=[...])'
@@ -241,6 +345,10 @@ class CableSpec(_BoughtIn):
             out["weight"] = "unpublished: no mass"
         if self.mm2 is None:
             out["section"] = "unpublished"
+        if self.amps is not None:
+            out["amps"] = f"{self.amps:g}A at {self.amps_base}°C ({self.amps_source.title})"
+        else:
+            out["amps"] = "VDE 0298-4 group 2 at its section" if self.mm2 is not None else "unpublished"
         if self.colors:
             out["colors"] = ", ".join(self.colors)
         if self.pins:
@@ -248,12 +356,16 @@ class CableSpec(_BoughtIn):
         return out
 
 
+TERMINAL_FORMS = ("housing", "ferrule", "ring")
+
+
 @dataclass(frozen=True, repr=False)
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
     (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
     unpublished) and `rating_source` its `Source`, `pins` (None: any count), `per_core` (True: one goes on each
-    conductor, as a ferrule does; False: one per cable end, as a housing), `source` your own's text. Your own's plain
+    conductor, as a ferrule does; False: one per cable end, as a housing), `form` its kind ("housing", "ferrule" or "ring":
+    a ring or fork lug; left out it is a ferrule if `per_core`, else a housing), `source` your own's text. Your own's plain
     allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
     rating's source is that one unless you give `rating_source`. A port names it as its hardware
     (`hardware=JST_XH`)."""
@@ -271,6 +383,9 @@ class Terminal(_BoughtIn):
     source: str = field(default="", compare=False)
     contact: str | None = None  # F1: the crimp contact's catalogue part number; None: unpublished (a GAPS line)
     contact_source: Source | None = None  # where `contact` comes from (its `Source`)
+    wire: tuple | None = None  # W3: the core sections it holds, (low, high) mm²; None: not published, fit not checked
+    wire_source: Source | None = None  # where `wire` comes from (its `Source`)
+    form: str | None = None  # W3: "housing" (a crimp housing or plug), "ferrule" or "ring" (a ring or fork lug)
 
     def __post_init__(self):
         """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
@@ -319,10 +434,39 @@ class Terminal(_BoughtIn):
         if self.contact is None and self.contact_source is not None:
             raise PartError(f"Terminal {self.name}: contact_source= names where the contact's part number comes "
                             f"from, so give contact= too (or drop contact_source=)", source=source)
+        w = self.wire
+        if w is not None:
+            ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in w)
+                and 0 < w[0] <= w[1])
+            if not ok:
+                raise PartError(f"Terminal {self.name}: wire is the core sections it holds, (low, high) in mm² with "
+                                f"0 < low <= high (wire=(0.14, 1.5)), or None: not published, fit not checked; got "
+                                f"{value_text(w)}", source=source)
+            object.__setattr__(self, "wire", (float(w[0]), float(w[1])))
+            if self.wire_source is None:
+                object.__setattr__(self, "wire_source", given)
+        if self.wire_source is not None and not isinstance(self.wire_source, Source):
+            raise PartError(f"Terminal {self.name}: wire_source is its wire range's Source (aicad.cards.Source), or "
+                            f"None: your source= text, got {value_text(self.wire_source)}", source=source)
+        if self.form is None:  # a terminal that goes on each core is a ferrule, one per end a housing
+            object.__setattr__(self, "form", "ferrule" if self.per_core is True else "housing")
+        elif self.form not in TERMINAL_FORMS:
+            raise PartError(f"Terminal {self.name}: form is what kind of end it is, one of "
+                            f"{', '.join(TERMINAL_FORMS)} (form=\"ring\" for a ring or fork lug), or left out: a "
+                            f"ferrule if per_core, else a housing; got {value_text(self.form)}", source=source)
         if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
                             source=source)
+        # fix batch 4 (fix 1's re-review I1): a ferrule or a lug goes on each core, a housing once per end; the count
+        # (cables_ok, the fab pack's to-buy rows) reads per_core, so the two never disagree
+        if self.form == "housing" and self.per_core:
+            raise PartError(f"Terminal {self.name}: a housing goes once on each cable end, so per_core=True contradicts "
+                            f"form=\"housing\": give form=\"ferrule\" or form=\"ring\" for one on each core, or drop "
+                            f"per_core", source=source)
+        if self.form in ("ferrule", "ring"):
+            object.__setattr__(self, "per_core", True)
 
     @property
     def part(self) -> str:
@@ -337,6 +481,9 @@ class Terminal(_BoughtIn):
             out["rating"] += ", typical)" if self.rating_source.kind == "typical" else ")"
         if self.pins is not None:
             out["pins"] = self.pins
+        if self.wire is not None:
+            out["wire"] = f"{self.wire[0]:.3g} to {self.wire[1]:.3g}mm² ({self.wire_source.title})"
+        out["form"] = self.form  # fix 1's re-review minor 3: what kind of end it is, which a socket's holds() reads
         if self.per_core:
             out["per"] = "one on each conductor"
         if self.contact is not None:
@@ -346,54 +493,92 @@ class Terminal(_BoughtIn):
 
 def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
            flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
-           pins=()) -> CableSpec:
+           pins=(), amps=None, amps_src=None, mm2_src=None, earth=None) -> CableSpec:
     return CableSpec(name, sourced(od * mm, od_src or src), cores, Factor(k, k_src or src),
                      Factor(5.0 if k_fixed is None else k_fixed, fixed_src),
-                     None if mm2_ is None else sourced(mm2_ * mm2, src),
+                     None if mm2_ is None else sourced(mm2_ * mm2, mm2_src or src),
                      None if g_m is None else sourced(Quantity(g_m, "linear density"), src), flex, shielded,
                      None if stock is None else sourced(stock * mm, stock_src),
-                     None if tolerance is None else sourced(tolerance * mm, stock_src), colors, pins, life, life_src)
+                     None if tolerance is None else sourced(tolerance * mm, stock_src), colors, pins, life, life_src,
+                     amps=amps, amps_source=amps_src, earth=earth)
+
+
+def awg_mm2(awg: int) -> float:
+    """A conductor's section (mm²) from its AWG: the standard's diameter 0.127mm x 92^((36 - n)/39). Matches the
+    research's table (AWG 16 1.31, 18 0.823, 20 0.519, 22 0.327, 24 0.205, 26 0.128, 30 0.0509; PowerStream,
+    https://www.powerstream.com/Wire_Size.htm) to its digits."""
+    return math.pi / 4 * (0.127 * 92 ** ((36 - awg) / 39)) ** 2
 
 
 _BASE = ((5.0, 5_000_000),)  # igus' base factor: 5 million double strokes at 5·d (IGUS_LIFE)
 CABLES = {c.name: c for c in (
-    _cable("CF9_3X014", 4.0, 3, 0.14, 15, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
-    _cable("CF9_INI_4X034", 5.0, 4, 0.34, 31, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
-    _cable("CF9_4X05", 5.5, 4, 0.5, 36, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
-    _cable("CF10_4X025C", 6.5, 4, 0.25, 52, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
-    _cable("CF10_4X05C", 7.0, 4, 0.5, 68, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF9_3X014", 4.0, 3, 0.14, 15, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE, amps=2.5,
+           amps_src=IGUS_CF9_AMPS),
+    _cable("CF9_INI_4X034", 5.0, 4, 0.34, 31, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE, amps=7,
+           amps_src=IGUS_CF9_AMPS),
+    _cable("CF9_4X05", 5.5, 4, 0.5, 36, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE, amps=10,
+           amps_src=IGUS_CF9_AMPS),
+    _cable("CF10_4X025C", 6.5, 4, 0.25, 52, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE,
+           amps=5, amps_src=IGUS_CF10_AMPS),
+    _cable("CF10_4X05C", 7.0, 4, 0.5, 68, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE,
+           amps=10, amps_src=IGUS_CF10_AMPS),
     _cable("CF130UL_4G05", 6.5, 4, 0.5, 60, 7.5, IGUS_CF130,
-           life=((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000)), life_src=IGUS_CF130),
+           life=((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000)), life_src=IGUS_CF130, amps=10,
+           amps_src=IGUS_CF130_AMPS, earth=True),
     _cable("CF5_4G075", 7.0, 4, 0.75, 68, 6.8, IGUS_CF5,
-           life=((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000)), life_src=IGUS_CF5),
-    _cable("CF10_4G15C", 9.0, 4, 1.5, 144, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+           life=((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000)), life_src=IGUS_CF5, amps=12,
+           amps_src=IGUS_CF5_AMPS, earth=True),
+    _cable("CF10_4G15C", 9.0, 4, 1.5, 144, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE,
+           amps=21, amps_src=IGUS_CF10_AMPS, earth=True),
     _cable("LAPP_SERVO_FD796CP_4G15", 9.1, 4, 1.5, None, 7.5, LAPP_FD796, k_fixed=4.0, fixed_src=LAPP_FD796,
-           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796),
+           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796, earth=True),
     _cable("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, 4, 0.25, None, 7.5, LAPP_UNITRONIC, k_fixed=4.0,
            fixed_src=LAPP_UNITRONIC, shielded=True, life=((7.5, 5_000_000),), life_src=LAPP_UNITRONIC),
     _cable("LEAD_17HS19", 4.0, 4, None, None, 10.0, STEPPERONLINE_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D,
            k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=1000, tolerance=15,
-           stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-")),
+           stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-"),
+           amps=2.0, amps_src=LEAD_AWG),
     _cable("LEAD_23HS22", 4.0, 4, None, None, 10.0, OZ_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D, k_fixed=10.0,
-           fixed_src=KABELSCHLEPP_10D, flex=False, stock=300, stock_src=OZ_LEAD),
+           fixed_src=KABELSCHLEPP_10D, flex=False, stock=300, stock_src=OZ_LEAD, amps=4.5, amps_src=LEAD_AWG),
 )}
 
 
-def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False) -> Terminal:
-    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what)
+def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False, wire=None,
+              wire_src=None) -> Terminal:
+    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what,
+                    wire=wire, wire_source=wire_src)
 
 
+def _awg(high: int, low: int) -> tuple:
+    """The sections of AWG `high` (thinner) to `low` (thicker) as a (low, high) mm² pair."""
+    return (awg_mm2(high), awg_mm2(low))
+
+
+MINIFIT_JR_RATING = Source("Molex Mini-Fit Jr. 39-01-2180", "13A max per circuit with 45750 HCS terminals on 16 AWG",
+                           "maker", url="https://www.farnell.com/datasheets/1881413.pdf",
+                           note="see MOLEX_MINIFIT: no derating by circuit count was reached")
 TERMINALS = {t.name: t for t in (
-    _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)"),
-    _terminal("JST_PH", 10, STRIP_TYPICAL, 2.0, JST_PH_SOURCE, what="a 2.0mm crimp housing"),
-    _terminal("MICROFIT_3", 10, STRIP_TYPICAL, 5.0, RS_MICROFIT, what="a Molex Micro-Fit 3.0 crimp housing"),
+    _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)",
+              wire=_awg(30, 22), wire_src=DIGIKEY_XH),
+    _terminal("JST_PH", 10, STRIP_TYPICAL, 2.0, JST_PH_SOURCE, what="a 2.0mm crimp housing", wire=_awg(30, 24),
+              wire_src=JST_PH_SOURCE),
+    _terminal("JST_VH", 10, STRIP_TYPICAL, 7.0, JST_VH_SOURCE, what="a 3.96mm crimp housing (7A shrouded with AWG 18; "
+              "10A with AWG 16 on the standard header)", wire=_awg(22, 16), wire_src=JST_VH_SOURCE),
+    _terminal("MICROFIT_3", 10, STRIP_TYPICAL, 5.0, RS_MICROFIT, what="a Molex Micro-Fit 3.0 crimp housing",
+              wire=_awg(24, 20), wire_src=MOLEX_MICROFIT_CONTACT),
+    _terminal("MINIFIT_JR", 10, STRIP_TYPICAL, 13.0, MINIFIT_JR_RATING, what="a Molex Mini-Fit Jr. 4.2mm crimp housing "
+              "(13A per circuit with HCS terminals on AWG 16)", wire=_awg(24, 16), wire_src=MOLEX_MINIFIT),
     _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
               what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
     _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
     _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal",
-              per_core=True),
+              per_core=True, wire=(0.5, 0.5), wire_src=PHOENIX_AI),
+    _terminal("FERRULE_075", 11, PHOENIX_AI_075, what="a Phoenix AI ferrule for 0.75mm², into a screw terminal",
+              per_core=True, wire=(0.75, 0.75), wire_src=PHOENIX_AI_075),
+    _terminal("FERRULE_10", 11, PHOENIX_AI_10, what="a Phoenix AI ferrule for 1.0mm², into a screw terminal",
+              per_core=True, wire=(1.0, 1.0), wire_src=PHOENIX_AI_10),
     _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal",
-              per_core=True),
+              per_core=True, wire=(1.5, 1.5), wire_src=PHOENIX_AI),
 )}
 PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
 
@@ -419,4 +604,5 @@ def terminal(name: str = "JST_XH") -> Terminal:
 ITEMS = [*CABLES.values(), *TERMINALS.values()]  # the catalog's (`all_items`); not exported: aicad.parts' is data's
 globals().update(CABLES)
 globals().update(TERMINALS)
-__all__ = ["CABLES", "CableSpec", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES, *TERMINALS]
+__all__ = ["CABLES", "CableSpec", "PLAIN_END", "TERMINALS", "Terminal", "awg_mm2", "cable", "terminal", *CABLES,
+           *TERMINALS]

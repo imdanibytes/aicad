@@ -57,7 +57,7 @@ def test_every_printed_part_has_its_stl_and_3mf_in_print_pose(pack):
     out, _, result = pack
     by_path = {n.part.path: n for n in _nodes(result.built)}
     printed = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] == "fdm"]
-    assert len(printed) == 20, [r["designation"] for r in _rows(pack) if r["kind"] == "made"]
+    assert len(printed) == 22, [r["designation"] for r in _rows(pack) if r["kind"] == "made"]
     assert not [r for r in _rows(pack) if r["kind"] == "made" and r["process"] != "fdm"]
     root = result.built.part.path
     for r in printed:
@@ -72,6 +72,22 @@ def test_every_printed_part_has_its_stl_and_3mf_in_print_pose(pack):
         lo, hi = _stl_box(stl)
         assert abs(lo[2]) < 0.05 and abs(a.Z()) < 1e-6, (r["id"], lo, a.Z())  # on the bed
         assert np.allclose(hi - lo, size, atol=0.2), (r["id"], hi - lo, size)  # the mesh within its deflection
+
+
+def test_the_pack_buys_the_supply_and_writes_its_power_table(pack):
+    """W3 Task 12: the BOM gains the LRS-50-12 and the pack gains power.tsv, the supply with its draw."""
+    out, _, _ = pack
+    assert any("LRS-50-12" in r["designation"] for r in _rows(pack)), [r["designation"] for r in _rows(pack)]
+    text = (out / "power.tsv").read_text()
+    # W3 fix batch 16 (the final review's I1), re-pinned from 2.85A: the walk carries the 1.25A the board's drivers
+    # set (not the 17HS19's 2A winding) and the servo's regulator whole: 0.67 x 2 x 1.25A + 0.25A = 1.93A
+    assert "psu\tdc_out\t12V\t4.2A" in text and "\t1.93A\t46% (20% margin: passes" in text, text
+    # W3 fix batch 15 (review M2): the servo's stall against the board's 500mA regulator, a gap the pack names
+    gaps = (out / "GAPS.md").read_text()
+    assert "not checked: its 5V servo regulator (IC5, an LM317M, 500mA) against the SG90's stall" in gaps, gaps
+    # W3 fix batch 16 (I3): the draws not read from their makers, each a line: the board's assumed shares, the servo's
+    assert "1.93A from its share of its feeds, assumed, not its maker's" in gaps, gaps
+    assert "0.25A from its draw, typical, not its maker's" in gaps, gaps
 
 
 def test_no_hole_tables_and_the_readme_says_so(pack):

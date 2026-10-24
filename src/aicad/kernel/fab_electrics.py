@@ -6,7 +6,10 @@ checked build and the circuit walk, never typed in:
   link whose fit nobody read (`unread_fits`) and each mains input ("not checked: mains": its wiring is out of aicad's
   scope, spec §9);
 - `adjusted_notes`: the build-order note for each switch set at assembly (`LimitSwitch(adjusted=True)` with a passing
-  `mech.trips`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says).
+  `mech.trips`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says);
+- `seek_only_notes`, `seek_only_gaps` (W3 fix batch 14): for each switch whose `mech.trips` passed with
+  `seek_only=True`, a commissioning note at its build-order step and a `GAPS.md` line: the pass leans on the
+  controller's soft limits and homing seek rate, which no part holds.
 
 A model that does not call `electrics_ok` has no electrics lines: nothing declares what it should hold.
 
@@ -83,12 +86,17 @@ def electrics_gaps(result) -> list:
 
 
 def _adjusted(result) -> list:
-    """`(switch node, its passing trips record)` for each adjusted `LimitSwitch` below `result.built` with one: the
-    record is the check `trips(<the switch as short_name names it>)` of a part above it: its path below that part, or
-    its bare name where no other adjusted switch below that part has it."""
+    """`(switch node, its passing trips record)` for each adjusted `LimitSwitch` below `result.built` with one."""
+    return _switch_trips(result, lambda part: part.adjusted)
+
+
+def _switch_trips(result, which=lambda part: True) -> list:
+    """`(switch node, its passing trips record)` for each `LimitSwitch` below `result.built` that `which` keeps, with
+    one: the record is the check `trips(<the switch as short_name names it>)` of a part above it: its path below that
+    part, or its bare name where no other kept switch below that part has it."""
     from aicad.parts.elec import LimitSwitch
 
-    switches = [n for n in _walk(result.built) if isinstance(n.part, LimitSwitch) and n.part.adjusted]
+    switches = [n for n in _walk(result.built) if isinstance(n.part, LimitSwitch) and which(n.part)]
     out = []
     for node in switches:
         part = node.part
@@ -128,3 +136,29 @@ def adjusted_notes(result) -> dict:
                                  f"slide it until it just trips{where}, checking with a meter across its contacts, "
                                  f"then lock it{tol}")
     return notes
+
+
+def _seek_only(result) -> list:
+    """`(switch node, its passing trips record, the record's "seek only" input)` for each switch whose trips passed
+    with `seek_only=True` (W3 fix batch 14)."""
+    out = []
+    for node, c in _switch_trips(result):
+        seek = next((i for i in c.inputs if i.name == "seek only"), None)
+        if seek is not None:
+            out.append((node, c, seek))
+    return out
+
+
+def seek_only_notes(result) -> dict:
+    """`{switch path: the note}` for each switch whose trips passed with `seek_only=True`: the build order's
+    commissioning note at the step that fits it (the design leans on the controller's settings, which no part holds)."""
+    return {node.part.path: f"commission {node.part.name} before the first job: {seek.source}" for node, _, seek in
+            _seek_only(result)}
+
+
+def seek_only_gaps(result) -> list:
+    """A `GAPS.md` line for each switch whose trips passed with `seek_only=True`: its pass rests on the controller's
+    soft limits and homing seek, which the model does not hold."""
+    return [Gap(node.part.path, f"not checked: the controller's settings: {seek.source}",
+                "turn soft limits on and set the max travel and the homing seek as it says, before the first job "
+                "(the build order's note at the switch's step)") for node, _, seek in _seek_only(result)]

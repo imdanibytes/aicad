@@ -135,7 +135,7 @@ The supply's AC input is `Power.into(..., ac=True)`: recorded "not checked: main
 """A carriage with a dog, a roller-lever switch over it: mech.trips at the axis's rapid."""
 import math
 
-from aicad import Assembly, Box, Datum, Extrude, Part, Sketch, mm, s
+from aicad import M3, Assembly, Box, Datum, Extrude, Holes, Part, Sketch, hole, mm, s, xyz
 from aicad.kits import mech
 from aicad.parts import LimitSwitch
 
@@ -170,6 +170,21 @@ class Dog(Part):
                                                     (self.flat * mm, DOG_H * mm), (0 * mm, DOG_H * mm)]), 6 * mm)
 
 
+class Bracket(Part):
+    """The switch's bracket against its mounting face: its M3 through a slot 2mm free along the travel (x), a nut
+    beyond, and the -C's post in a slot of its own, so the loosened switch slides along x to trip where trips says."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 6 * mm, 8.5 * mm)
+        self.screw = Holes(hole.clearance(M3, slot=2 * mm, along="x"),
+                           at=[xyz(x=-6.5 * mm, z=4 * mm)]).through(self.body.back)
+        self.post = Holes(hole.clearance(M3, d=3.1 * mm, slot=2 * mm, along="x"), 2 * mm,
+                          at=[xyz(x=6.5 * mm, z=4 * mm)]).through(self.body.back)
+
+
 class Axis(Assembly):
     flat = 8  # the dog's flat, mm: at least t + d past the trip
 
@@ -184,7 +199,8 @@ class Axis(Assembly):
         self.dog_at = Datum.frame(at=((front - ramp - self.flat) * mm, 3 * mm, 22 * mm), normal="-y")
         self.dog = Dog(self.flat).on(self.dog_at)
         self.switch_at = Datum.frame(at=(130 * mm, -3.5 * mm, (22 + DOG_H - PRESS + 16.5) * mm), normal="-z")
-        self.switch = LimitSwitch("D2HW_ROLLER", adjusted=True).on(self.switch_at)
+        self.switch = LimitSwitch("D2HW_ROLLER", adjusted=True).on(self.switch_at)  # set on its bracket's slots
+        self.bracket = Bracket().at(130 * mm, -6.5 * mm, 37.3 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, 100 * mm), carried=[self.dog])
 
     def checks(self):
@@ -204,8 +220,8 @@ What is measured:
 
 - **Where the switch operates.** The actuator's contact line (its `actuator` port, along its stroke) is cast against the strikers at each pose past the end, giving the depression; the switch operates where it reaches the row's `op`. The strikers are the slide's part and `carried=`, or `striker=` (a still dog when the switch rides the slide). A line that never meets a striker fails "not struck", with how far off the line the striker passes.
 - **The hard stop.** The slide's moving parts are swept past the end for the first touch of a still part other than the actuator (the switch's case counts), searched to the latest trip plus `d` plus 3mm. None found: the axis has room, and the record says so.
-- **The trip tolerance `t`:** the row's operating tolerance plus the mount's, the mount's taken both ways, along the actuator's line and across it along the travel. That is Omron's general ±0.4mm for holes on a printed host, ISO 2768-m of the hole's distance from its host's datum for a machined one, and none under `LimitSwitch(..., adjusted=True)`: a slotted mount set at assembly, which the fab pack's build order notes as a step. A sensor's trip is spread by IEC 60947-5-2: it may operate anywhere from `sa` times its factor to 1.21 times `sn` times it from its face.
-- **Speed and acceleration:** `speed=` and `accel=` are the axis's rapid, or the `mech.drives` declared on the same slide in the same `checks()` (`speed=self.x.speed, accel=self.x.accel` for a stage's own). `seek_only=True` reads grbl's 500mm/min homing seek instead, for a machine whose soft limits keep rapids off the switch; the record then says the design depends on soft limits being on.
+- **The trip tolerance `t`:** the row's operating tolerance plus the mount's, the mount's taken both ways, along the actuator's line and across it along the travel. That is Omron's general ±0.4mm for holes on a printed host, ISO 2768-m of the hole's distance from its host's datum for a machined one, and none under `LimitSwitch(..., adjusted=True)`: a slotted mount set at assembly, which the fab pack's build order notes as a step. `trips` reads that mount and holds it to it: the screws between the switch and its host, or between its host and the next part (a plate on slots, the switch round on it), pass through slots along the travel (`hole.clearance(M3, slot=2*mm, along="x")`, within 5° of it), each screw free at least the round hole's tolerance each way, and a locating post sits in a slot too; a mount that cannot move fails `adjusted=True`, naming the slot to cut (`slot=`, `along=`) or `adjusted=False`. A sensor's mount is declared, not read. A sensor's trip is spread by IEC 60947-5-2: it may operate anywhere from `sa` times its factor to 1.21 times `sn` times it from its face.
+- **Speed and acceleration:** `speed=` and `accel=` are the axis's rapid, or the `mech.drives` declared on the same slide in the same `checks()` (`speed=self.x.speed, accel=self.x.accel` for a stage's own). `seek_only=True` reads grbl's 500mm/min homing seek instead, for a machine whose soft limits keep rapids off the switch; the record then says the design depends on soft limits being on, and the fab pack's build order gives each such switch a commissioning note (grbl's `$20=1` with homing on and `$130` to `$132` the travel, the homing seek `$25` at most the seek it was checked at) and `GAPS.md` a line, since no part holds the controller's settings.
 
 `turns` leaves a switch's actuator to `trips`, for the strikers `trips` names, on a sweep along its slide: a lever pressed at the travel's end by design is not a collision. The case stays swept, so a striker that hits the switch's body still fails `turns`.
 

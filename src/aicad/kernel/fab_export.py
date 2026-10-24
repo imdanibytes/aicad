@@ -31,7 +31,7 @@ from aicad.fab.gaps import Gap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.kernel.cable_export import _power
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
-from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps
+from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -148,10 +148,21 @@ def _screw_ids(bom) -> dict:
     return out
 
 
+def _notes(result) -> dict:
+    """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
+    batch 14: a seek_only switch's controller settings)."""
+    out: dict = {}
+    for notes in (adjusted_notes(result), seek_only_notes(result)):
+        for path, note in notes.items():
+            out.setdefault(path, []).append(note)
+    return out
+
+
 def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
-    BOM ids of the part fitted and of the screws driven. `setting` (W3, Decision 25) is a path to a note for the step
-    that fits the part holding it: a switch set at assembly (`fab_electrics.adjusted_notes`)."""
+    BOM ids of the part fitted and of the screws driven. `setting` (W3, Decision 25) is a path to a note (or a list
+    of notes) for the step that fits the part holding it: a switch set at assembly (`fab_electrics.adjusted_notes`),
+    a seek_only switch's commissioning (`fab_electrics.seek_only_notes`)."""
     screw_ids = _screw_ids(bom)
     setting = setting or {}
     total = sum(len(p.steps) for p in plans)
@@ -198,7 +209,8 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None) -> s
             lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
             lines += [f"    - note: {t}" for t in s.notes]
             at = f"{plan.node}.{s.part}"
-            lines += [f"    - note: {t}" for path, t in setting.items() if path == at or path.startswith(at + ".")]
+            lines += [f"    - note: {t}" for path, said in setting.items() if path == at or path.startswith(at + ".")
+                      for t in ([said] if isinstance(said, str) else said)]
         if plan.last:
             lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)}")
         lines.append("")
@@ -364,14 +376,14 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
         _write(tmp / "build-order.md",
-               build_order_md(plans, bom, root_path, adjusted_notes(result)).encode())
+               build_order_md(plans, bom, root_path, _notes(result)).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result)]
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result)]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}

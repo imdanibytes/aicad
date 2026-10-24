@@ -237,11 +237,14 @@ def electrics_text() -> str:
             f"{HARD_STOP_ROOM:g}mm: the axis has room, and the record says so); t, the row's "
             f"operating tolerance plus the mount's, taken along the actuator's line and along the travel: "
             f"+/-{PRINTED:g}mm for a printed host (Omron's general tolerance), ISO 2768-m for a machined one, none "
-            "under LimitSwitch(..., adjusted=True), a slotted mount set at assembly (the pack's build order notes the "
+            "under LimitSwitch(..., adjusted=True), a slotted mount set at assembly, read: its screws through slots "
+            "along the travel, each free the round hole's tolerance each way, a post in a slot too, else "
+            "adjusted=True fails naming the slot (the pack's build order notes the "
             f"setting); a sensor's trip spread by IEC 60947-5-2: it may operate anywhere from sa x k to {SPREAD:g} x sn x k from its face. "
             "speed= and accel= are the axis's rapid, else the mech.drives on the same slide in the same checks(); "
             "seek_only=True reads grbl's homing seek instead "
-            f"({tr.SEEK_SPEED * 60:g}mm/min), and the record says the design then depends on soft limits being on. "
+            f"({tr.SEEK_SPEED * 60:g}mm/min), and the record says the design then depends on soft limits being on (the "
+            "pack's build order notes the controller's settings, and GAPS.md lists them). "
             "turns leaves a switch's actuator to trips, for these strikers on a sweep along this slide; the case "
             "stays swept.", "  "),
         "What passes at the router's numbers:",

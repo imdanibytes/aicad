@@ -10,8 +10,19 @@ target lies. Each threshold crossing is bisected to 0.001mm. The hard stop is th
 parts with any still part but the actuator (the case counts), found by the stroke sweep
 (`kernel.measure.sweep_samples`) from the end to the latest trip + d + `ROOM` (3mm; rules 2 and 3 read only up to the
 latest trip + d): a contact that begins in that stroke, not one the slide already carries at the end (`_hard_stop`,
-W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it). The trip tolerance `t` is the row's op_tol plus the mount's: none when `adjusted`, ISO 2768-m when
-the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's +/-0.4.
+W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it). The trip
+tolerance `t` is the row's op_tol plus the mount's: none when `adjusted` and the mount can be set (`_host`), ISO
+2768-m when the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's
++/-0.4.
+
+W3 fix batch 14: `adjusted=True` is read, not taken (`_slotted_mount`). A lever's mount can be set when the screws
+joining the switch to its host, or (one level out) its host to the next part, pass slots whose long axis runs along
+the travel (within 5deg, `AXIS_COS`), each screw free at least the round hole's tolerance each way (the next part's
+added one level out), and the switch's locating post, where it has one, sits in a slot too (a post in a round hole
+pins the case). Else adjusted=True fails "set at assembly", naming the slot to cut (`slot=`, `along=`) or
+`adjusted=False`, and t takes the round tolerance. A sensor's mount is declared, not read. With `seek_only`, the
+record's "seek only" input says what the pass leans on (soft limits, the homing seek), for the fab pack's
+commissioning note.
 
 The mount's tolerance `t_m` is taken both ways (fix batch 9, the Task 8 review's I2): along the line (the depression
 or the gap, +/-t_m) and across it, along the travel: a lever's hole error along its holes' line (its mounting face's
@@ -222,31 +233,60 @@ def _named(decl) -> str:
         return "drives"
 
 
-def _host(node, decl, profile) -> tuple:
-    """`(t_mount mm, why)`: the mount's tolerance (Decision 25) by the host the switch's screw goes into."""
+AXIS_COS = math.cos(math.radians(5.0))  # a slot runs along the travel within 5deg
+
+
+def _host(node, decl, profile, motion=None) -> tuple:
+    """`(t_mount mm, why, a failure or None)`: the mount's tolerance (Decision 25) by the host the switch's screw
+    goes into. `LimitSwitch(adjusted=True)` takes 0 only where the geometry lets it be set (W3 fix batch 14,
+    `_slotted_mount`): a lever's or plunger's mount screws through slots along the travel (`motion`), free at least
+    the round hole's tolerance each way; otherwise the round hole's tolerance and the failure naming the fix. A
+    sensor's adjustment is not read (its bracket and nuts are not modelled): declared, said so."""
     from aicad.kernel.connections import graph
     from aicad.kernel.units import rel, view
-    from aicad.process import machined, process_of
 
     sw = decl.switch
-    if sw.adjusted:
-        return 0.0, ("0: set at assembly (LimitSwitch(adjusted=True): a slotted mount set to trip where this record "
-                     "says; the fab pack's build order notes it)")
-    case = sw.case
-    host = None
+    g = name = None
     try:
         g = graph(view(node))
-        name = rel(node, case)
-        screw = next((sc for sc in g.all_screws if name in (sc.a, sc.b)), None)
-        if screw is not None:
-            other = screw.b if screw.a == name else screw.a
-            host = (g.kids[other], screw.point, other)
+        name = rel(node, sw.case)
     except Exception as err:  # builtin-ok: no graph, no host: the unmachined default, said
-        return 0.4, f"+/-0.4: Omron's general tolerance ({tr.OMRON_GENERAL.url}); its host not read ({err})"
+        t, why = 0.4, f"+/-0.4: Omron's general tolerance ({tr.OMRON_GENERAL.url}); its host not read ({err})"
+    else:
+        t, why = _round_host(g, name, profile)
+    if not sw.adjusted:
+        return t, why, None
+    if sw.spec.family not in ("lever", "plunger"):
+        return 0.0, ("0: set at assembly (LimitSwitch(adjusted=True)), declared: a sensor's mount is not read (its "
+                     "bracket and nuts are not modelled), so nothing checks that it can be set; the fab pack's build "
+                     "order notes it"), None
+    if g is None:
+        return t, why, (f"adjusted=True, but its mount could not be read, so nothing shows it can be set: {why}")
+    ok, said = _slotted_mount(node, decl, g, name, motion, t, profile)
+    if ok:
+        return 0.0, (f"0: set at assembly (LimitSwitch(adjusted=True)): {said}; the round hole's would be {why}; the "
+                     f"fab pack's build order notes the setting"), None
+    return t, f"{why}; adjusted=True not taken: {said}", f"adjusted=True, but {said}"
+
+
+def _round_host(g, name: str, profile) -> tuple:
+    """`(t_mount mm, why)` of a switch's mount on round holes: by the host the switch's screw goes into."""
+    host = None
+    screw = next((sc for sc in g.all_screws if name in (sc.a, sc.b)), None)
+    if screw is not None:
+        other = screw.b if screw.a == name else screw.a
+        host = (g.kids[other], screw.point, other)
     if host is None:
         return 0.4, (f"+/-0.4: Omron's general tolerance ({tr.OMRON_GENERAL.title}, {tr.OMRON_GENERAL.where}): no "
                      f"screw of its mount found into a host, taken as unmachined")
-    built, point, name = host
+    return _tol_at(*host, profile)
+
+
+def _tol_at(built, point, name: str, profile) -> tuple:
+    """`(t mm, why)`: the position tolerance of a hole at `point` (world) in `built` (the part `name`): ISO 2768-m by
+    its distance from the part's datum where it is machined, else Omron's +/-0.4."""
+    from aicad.process import machined, process_of
+
     process = process_of(built.part, profile, strict=False).value
     if machined(built.part, profile):
         origin = built.to_world((0.0, 0.0, 0.0))
@@ -258,6 +298,136 @@ def _host(node, decl, profile) -> tuple:
                      f"{tr.ISO_2768_M.title}, {tr.ISO_2768_M.url}, {tr.ISO_2768_M.note})")
     return 0.4, (f"+/-0.4: Omron's general tolerance for holes on a printed host ({name} is {process}; "
                  f"{tr.OMRON_GENERAL.title}, {tr.OMRON_GENERAL.where}; {tr.OMRON_GENERAL.note})")
+
+
+def _slot_of(node, sc, travel) -> tuple | None:
+    """`(holes, cos to the travel, free each way from the screw (mm), along, its axis's name)` of screw `sc`'s
+    slotted hole (its through or into Holes; W3 fix batch 14), None when neither is slotted."""
+    from aicad.kernel.hole_checks import _world, hole_axes, in_slot, screw_mouth, slot_world
+    from aicad.kernel.units import _below
+
+    for holes in (sc.through, sc.into):
+        if getattr(holes.spec, "slot_length", None) is None:
+            continue
+        unit = _below(node, holes.owner)
+        if unit is None:
+            continue
+        for a in hole_axes(unit, holes):
+            if screw_mouth(unit, a, holes, sc.point) is None:
+                continue
+            mouth, into, _ = _world(unit, a)
+            slot = slot_world(unit, a, holes.spec)
+            along = in_slot(mouth, into, sc.point, slot)[1]
+            cos = abs(sum(x * y for x, y in zip(slot[0], travel)))
+            return holes, cos, slot[1] - abs(along), along, _pt(slot[0], 3)
+    return None
+
+
+def _joint(node, screws, travel, need: float) -> tuple:
+    """`(ok, words)`: whether every screw of one joint passes a slot along `travel` (within 5deg) free `need` each
+    way from where it sits."""
+    found, bad = [], None
+    for sc in screws:
+        got = _slot_of(node, sc, travel)
+        if got is None:
+            return False, f"its screw from {sc.a} into {sc.b} passes round holes"
+        holes, cos, room, along, axis = got
+        if cos < AXIS_COS:
+            bad = bad or (f"{holes.path}'s slot runs along {axis}, {math.degrees(math.acos(min(1.0, cos))):.0f}deg "
+                          f"off the travel {_pt(travel, 3)}: slot it along the travel")
+        elif room < need - 1e-9:
+            bad = bad or (f"{holes.path}'s slot leaves its screw {_mm(max(room, 0.0))} free one way (at "
+                          f"{along:+.2f}mm of +/-{_mm(holes.spec.slot_length.value / 2)}), under the +/-{_mm(need)} "
+                          f"its round hole's tolerance asks: lengthen it to at least "
+                          f"{_mm(2 * (need + abs(along)))} free, or centre the screw in it")
+        found.append((holes.path, room))
+    if bad:
+        return False, bad
+    return True, (f"{', '.join(sorted({p for p, _ in found}))}: each screw {_mm(min(r for _, r in found))} free "
+                  f"each way at least, of the +/-{_mm(need)} needed")
+
+
+def _post_axis(node, decl) -> tuple | None:
+    """`(origin, direction, diameter, length)` of the switch's locating post (a D2HW's -C) in world, None for none."""
+    from aicad.kernel.evaluate import port_frame
+    from aicad.parts.elec_data import case_post
+
+    sw = decl.switch
+    post = case_post(sw.spec)
+    if "post" not in sw.ports or post is None:
+        return None
+    frame = port_frame(node, sw.ports["post"])
+    return tuple(frame.origin), tuple(frame.n), post[0], post[1]
+
+
+def _on_post(point, post) -> bool:
+    """Whether a joint's point lies on the post's axis (the graph reads a post in its hole as a coaxial pair)."""
+    if post is None:
+        return False
+    o, n, d, _ = post
+    v = tuple(p - c for p, c in zip(point, o))
+    along = sum(a * b for a, b in zip(v, n))
+    return math.dist(v, tuple(along * a for a in n)) < d / 2
+
+
+def _post_free(node, decl, g, host: str, travel, need: float) -> str | None:
+    """None where the switch's locating post (a D2HW's -C) can move `need` each way along `travel` in its host
+    `host` (its hole slotted, or no post); else why not (W3 fix batch 14)."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+
+    post = _post_axis(node, decl)
+    if post is None:
+        return None
+    o, n, d, length = post
+    shape = g.kids[host].shape
+    for share in (0.25, 0.5, 0.75):
+        for k in (-1.0, 1.0):
+            p = tuple(c + share * length * a + k * (need + d / 2) * t for c, a, t in zip(o, n, travel))
+            if BRepClass3d_SolidClassifier(shape, gp_Pnt(*p), 1e-6).State() == TopAbs_IN:
+                return (f"its {d:g}mm locating post sits in {host}'s plain hole, which pins it however its screws are "
+                        f"slotted: make the post's hole a slot too, at least {_mm(d + 2 * need)} long along the "
+                        f"travel {_pt(travel, 3)}")
+    return None
+
+
+def _slotted_mount(node, decl, g, name: str, motion, need: float, profile=None) -> tuple:
+    """`(ok, words)` (W3 fix batch 14): whether an adjusted lever's mount can be set along the travel: the screws
+    joining its case to its host pass slots along the travel free at least `need` (the round hole's tolerance) each
+    way, its locating post's hole slotted with them (`_post_free`); or its host is fixed by screws that all pass such
+    slots into the next part (a bracket set on slots), free the round hole's tolerance and that part's holes' own
+    (`_tol_at`: the errors the setting takes up) each way. Else the words name the fix."""
+    if motion is None:
+        return False, "no striker moves along a travel, so no slot can be judged: give striker= the part that moves"
+    travel = (motion.X(), motion.Y(), motion.Z())
+    base = need
+    own = {name, *(n for n in g.kids if n.startswith(name.rpartition(".")[0] + ".") and name.count(".") > 0)}
+    post = _post_axis(node, decl)  # the post in its hole is no screw: _post_free judges it
+    first = [sc for sc in g.all_screws if name in (sc.a, sc.b) and not _on_post(sc.point, post)]
+    if not first:
+        return False, ("no screw of its mount is found into a host, so nothing shows it can be set: screw it to a "
+                       f"bracket through slots along the travel {_pt(travel, 3)}")
+    hosts = {sc.b if sc.a == name else sc.a for sc in first}
+    ok, said = _joint(node, first, travel, need)
+    host = next(iter(hosts))
+    if ok:
+        blocked = _post_free(node, decl, g, host, travel, need)
+        if blocked is None:
+            return True, f"its screws into {host} pass slots along the travel ({said})"
+        return False, blocked
+    if len(hosts) == 1:
+        nxt = [sc for sc in g.all_screws if host in (sc.a, sc.b) and not ({sc.a, sc.b} & own)]
+        if nxt:
+            far = nxt[0].b if nxt[0].a == host else nxt[0].a
+            more, _ = _tol_at(g.kids[far], nxt[0].point, far, profile)
+            need = need + more
+            ok2, said2 = _joint(node, nxt, travel, need)
+            if ok2:
+                return True, f"its host {host} is set on slots along the travel ({said2}), the switch on it"
+            said = f"{said}, and {host}'s own mount: {said2}"
+    return False, (f"nothing in its mount can move: {said}: slot the bracket's holes along the travel "
+                   f"{_pt(travel, 3)}, at least {_mm(2 * need)} free (hole.clearance(..., slot=..., along=...)), or "
+                   f"drop adjusted (its mount then +/-{_mm(base)})")
 
 
 def _factor(spec, part, profile) -> tuple:
@@ -465,7 +635,6 @@ def measure_trips(node, decl, declared, profile=None):
     strikers = [p for p in strikers if p is not actuator and p is not sw.case]
     speed, accel, said, told = speeds(decl, declared)
     d = tr.stopping(speed, accel)
-    t_m, mount_why = _host(node, decl, profile)
     frame = port_frame(node, sw.ports["actuator"])
     line = (tuple(frame.origin), tuple(frame.n))
     sign = 1.0 if decl.end == "high" else -1.0
@@ -492,17 +661,24 @@ def measure_trips(node, decl, declared, profile=None):
     us = _grid(-(slide.hi - slide.lo))
     family = spec.family
     motion = _motion_dir(poses)
+    t_m, mount_why, mount_fail = _host(node, decl, profile, motion)
     note = tr.ROLLER_NOTE if family in ("lever", "plunger") else tr.SENSOR_NOTE
     inputs = [Input("line", f"{_pt(line[0])} along {_pt(line[1], 3)}", "measured",
                     f"{short_name(sw)}'s actuator port; {note}"),
               Input("speed", _q(speed, "speed"), "declared" if "trips" in said else "typical", said),
               Input("accel", _q(accel, "acceleration"), "declared" if "trips" in told else "typical", told),
               Input("d", _q(d), "derived", "v²/2a at that speed and accel")]
+    if decl.seek_only:  # W3 fix batch 14: what the pass leans on, read by the fab pack's commissioning note
+        inputs.append(Input("seek only", "soft limits on", "declared",
+                            f"trips(seek_only=True): only the homing seek, at {speed * 60:.4g}mm/min, reaches it, so "
+                            f"the design depends on the controller's soft limits keeping rapids off it (grbl: $20=1, "
+                            f"homing $22=1, $130 to $132 the travel) and its homing seek ($25) at most that "
+                            f"({tr.GRBL_SETTINGS.title}: {tr.GRBL_SETTINGS.url})"))
     if family in ("lever", "plunger"):
         unit = _unit_of(node, actuator, decl)
         holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
         return _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator,
-                      inputs, _result, holes, motion, unit, _allowances(declared))
+                      inputs, _result, holes, motion, unit, _allowances(declared), mount_fail)
     return _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile,
                    _result, _across(line, motion), _allowances(declared))
 
@@ -556,7 +732,7 @@ def _seek(decl) -> str:
 
 
 def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs, result,
-           holes, motion, unit, allow=()):
+           holes, motion, unit, allow=(), mount_fail=None):
     spec = decl.switch.spec
     deepest = spec.fp
     # the mount's error along its holes' line in its mounting face (the actuator's x) moves the trip along the
@@ -590,7 +766,7 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
                                                                  f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
                Input("crush limit", _q(limit), "derived", f"fp - (op + op_tol) + 0.9 x ot (Omron: "
                                                           f"{tr.OMRON_OT_90.where}, {tr.OMRON_OT_90.url})")]
-    fails = []
+    fails = [("set at assembly", mount_fail)] if mount_fail else []
     if max(deps) <= 0:
         inputs.append(Input("trip", _q(math.nan), "measured", "never struck"))
         what = ", ".join(short_name(p) for p in _strikers_named(decl))

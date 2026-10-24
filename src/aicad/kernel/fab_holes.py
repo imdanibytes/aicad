@@ -207,9 +207,25 @@ def _spec_cells(holes, resolved, spec) -> tuple:
     return kind, size, "; ".join(seat), (f"{fit} fit" if fit else "")
 
 
+def _slot_cells(holes, resolved, spec, axis: str) -> tuple:
+    """`(kind, size, seat, fit)` of a slotted clearance hole (W3 fix batch 14): each segment as a slot, its width
+    and overall length along the shop frame's `axis`, and its free length."""
+    from aicad.hole.checks import size_name
+
+    free = resolved.slot[0]
+    wall = resolved.segments[-1]
+    kind = f"slot, {spec.seat}" if spec.seat else "slot"
+    size = (f"slot {_g(wall.d)} wide x {_g(wall.d + free)} long along {axis} ({_g(free)} free), {spec.fit} fit for "
+            f"{size_name(spec.item)}")
+    seat = "; ".join(f"slot {_g(s.d)} wide x {_g(s.d + free)} long x {_g(s.length)} deep"
+                     for s in resolved.segments[:-1])
+    return kind, size, seat, ""
+
+
 def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     """The rows of one `Holes` feature (no letters yet), sorted by face, x, y."""
     from aicad.kernel.hole_checks import hole_axes
+    from aicad.kernel.holes import slot_vector
     from aicad.process import process_of
 
     spec = holes.spec
@@ -222,6 +238,9 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     out = []
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)
+        slot = slot_vector(a, spec) if spec is not None else None
+        if slot is not None:  # W3 fix batch 14: a slot, its length along the shop frame's axis
+            kind, size, seat, fit = _slot_cells(holes, resolved, spec, _face_name(frame, slot[0])[1])
         x, y, z = frame.apply(a.point)
         name = holes.name if a.index is None else f"{holes.name}[{a.index}]"
         feature = f"{name}[{a.number}]" if a.index is None else (
@@ -279,13 +298,19 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
     feature or mount lists is an `unlisted-hole` warning, never a row."""
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import hole_axes
+    from aicad.kernel.holes import slot_vector
     from aicad.parts.clips import is_clip
 
     groups, axes = [], []
     for holes in node.part.features:
         if isinstance(holes, Holes):
             groups.append(_rows_of(node, frame, profile, screw_ids, holes))
-            axes += [(a.point, a.direction) for a in hole_axes(node, holes)]
+            for a in hole_axes(node, holes):
+                axes.append((a.point, a.direction))
+                slot = slot_vector(a, holes.spec) if holes.spec is not None else None
+                if slot is not None:  # W3 fix batch 14: a slot's round ends are its own
+                    axes += [(tuple(p + k * slot[1] * v for p, v in zip(a.point, slot[0])), a.direction)
+                             for k in (-1.0, 1.0)]
     if assembly is not None:
         for child in assembly.children.values():
             clip = child.part

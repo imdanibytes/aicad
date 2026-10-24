@@ -133,9 +133,10 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (641 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (647 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
-build that drives its screws, on the plate they go into, and on the LRS-350-48's M4, W3's: the electrics).
+build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
+electrics, the screws' length tolerance kept under the maker's 3mm).
 turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -253,7 +254,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 641 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 647 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals
@@ -267,21 +268,35 @@ the DM556T (20 to 50V) is the row. Cables: each motor's chain cable to its drive
 LRS-350's output to each driver's DC block, a CF9_3X014 step cable from the board to each driver's control along the
 front edge with X's cable, the board's and the converter's feeds from the LRS-50, the PWM cable from the board to
 the converter and the speed cable from it to the governor's control; the spindle's cable to the governor's spindle
-output. The switches (mech.trips; all three adjusted=True, a slotted mount set at assembly): X a D2HW_ROLLER on a
-6061 block on the left upright's inner face, its dog on X's plate; Y a D2HW_ROLLER on a 6061 post on the base under
-the table's west overhang, its dog under the table; Z a D2HW_LONG_HINGE head-on on Z's motor plate's machined holes.
-First failures (recorded): at the rapid and not adjusted, X failed no false trip, in time and not crushed (pressed
-2.7mm), Y no false trip and in time, Z not crushed (pressed 4.4 of 3.65mm, head-on); adjusted, Z passes, X and Y
-still fail in time (the rapid's 5mm stopping distance runs past the hard stop: X's nut on its BF10 at -153.5mm, Y's
-carriage on its motor plate at 152.5mm), so X and Y trip at the homing seek only (seek_only=True: soft limits keep
-rapids off them) and Z at its rapid. The limit cables go down the bay's west lane (a clip on each of the governor's
-straps), Z's through X's chain with Z's cable. electrics_ok(self, rated="list", margin=0.1) at 40°C: the LRS-350-48
-gives 5.63A of 7.3A (77%, three drivers at 0.67 x 2.8A), the governor 5A of 6A (83%), the LRS-50-24 counts no draw:
-"all" cannot pass honestly, and the rated record lists twelve gaps, none fitted away: the three stock motor leads'
-gauge (assumed), the three drivers' DC blocks (no rating published), the governor's spindle terminal and the board's
-and the converter's input terminals (none modelled), the governor's derating (unread), and the board's and the
-converter's draws (unpublished). The bay's 3kg on the right put feet[1] at 13.4kg at the moved pose (over its 12kg),
-so the back middle foot moved from x 0 to 160. build_order: the bay on the base before Y's table goes over it (a
+output. The switches (mech.trips; all three adjusted=True, set at assembly on slots: W3 fix batch 14, trips reads
+the slots and fails adjusted=True on a mount that cannot move): X a D2HW_ROLLER on a 6061 plate (`XSwitchPlate`, two
+M3 through 3mm slots along x) on a 6061 block on the left upright's inner face, its dog on X's plate; Y a D2HW_ROLLER
+on a 6061 post on the base under the table's west overhang, the post's foot on two M4 through 3mm slots along y, its
+dog under the table; Z a D2HW_LONG_HINGE head-on on a 6061 plate (`ZSwitchPlate`, two M3 through slots along Z's
+travel) in a step 8mm down Z's motor plate's front face, flush with it (the plate on the face put the lever 8mm
+off its striker: trips failed "not struck"). Each switch's own M3 and post stay round in its plate (a tapped hole
+cannot be slotted; a post in a slot would not locate it); each mount's slots give 1.5mm each way of the 0.7 to 0.8mm
+its trips asks. First failures (recorded): at the rapid and not adjusted, X failed no false trip, in time and not
+crushed (pressed 2.7mm), Y no false trip and in time, Z not crushed (pressed 4.4 of 3.65mm, head-on); adjusted, Z
+passes, X and Y still fail in time (the rapid's 5mm stopping distance runs past the hard stop: X's nut on its BF10
+at -153.5mm, Y's carriage on its motor plate at 152.5mm), so X and Y trip at the homing seek only and Z at its
+rapid. Decision (recorded, against the spec's "no seek_only", §8): seek_only=True on X and Y. The rapid's stopping
+distance is a property of the axis, not the switch: no switch or bracket here stops 100mm/s at 1000mm/s² inside the
+1.6mm and 0.1mm to the hard stops, and moving the stops costs travel. So the design depends on the controller's soft
+limits keeping rapids off the two switches (grbl $20=1 with homing on and $130/$131 at the travel) and its homing
+seek ($25) at 500mm/min or less; the fab pack's build order says so at each switch's step and GAPS.md lists it. The
+limit cables go down the bay's west lane (a clip on each of the governor's straps), Z's through X's chain with Z's
+cable. electrics_ok(self, rated="list", margin=0.1) at 40°C: the LRS-350-48 gives 5.63A of 7.3A (77%, three drivers
+at 0.67 x 2.8A), the governor 5A of 6A (83%), the LRS-50-24 counts no draw. Decision (recorded, against the spec's
+rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists twelve gaps, none
+fitted away: the three stock motor leads' gauge (assumed), the three drivers' DC blocks (Leadshine rates no block),
+the governor's spindle terminal and the board's and the converter's input terminals (no drawing names them: none
+modelled), the governor's derating (no supply row to read), and the board's and the converter's draws (unpublished).
+W3 fix batch 14 tried to close the router's own: the converter's terminals are not on its sheet (its 5.08mm class is
+this example's assumption from the module's height, not a cited block), so its feed stays listed; the converter's
+source is in the BOM (`bought_source`) and its unmodelled VHB pad and terminals in GAPS.md (`not_checked`). The
+bay's 3kg on the right put feet[1] at 13.4kg at the moved pose (over its 12kg), so the back middle foot moved from x
+0 to 160. build_order: the bay on the base before Y's table goes over it (a
 driver comes off +z past the table), Y's switch before the left upright (it blocks the key for the switch's screw),
 and each switch's screw driven with the ball-end key its reach names (build_order took each screw's own straight
 key before W3 Task 11).
@@ -295,11 +310,11 @@ from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, Dra
                          LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, cutting_force,
                          electrics_ok)
 
-from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, D2HW_HOLE,
+from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
-                              Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, YDog, YSwitchPost, ZPlate,
-                              cradle_x)
+                              Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
+                              YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -340,7 +355,9 @@ LANE_X = 35 * mm                   # the west lane's clips on the governor's str
 # head-on on its motor plate's front face (machined holes), struck by Z's plate at the high end
 X_SW = (-216.9 * mm, 140.3 * mm, 152.35 * mm)   # the X switch's origin (its mounting face on the block's top)
 Y_SW = (-164.35 * mm, 235 * mm, 46.7 * mm)      # the Y switch's origin (its mounting face on the post's -x face)
-Z_SW = (136.7 * mm, -40 * mm, 16 * mm)          # the Z switch's origin, Z's frame (its motor plate's front face)
+Z_SW = (136.7 * mm, -44 * mm, 16 * mm)          # the Z switch's origin, Z's frame (its plate's top, flush with its
+# motor plate's front face: the plate sits in a step 8mm down, `ZMotorPlate.sw_step`)
+SW_STEP = (-27.5 * mm, 8 * mm)  # W3 fix batch 14: the step's inner wall along Z's y (open to the plate's -y end), depth
 # R2 fix F2 (fix-F-rereview m5): why a screw standing out of a through tap matters, in each short-engagement allow
 BURR = "standing out unguarded, a knock burrs its thread, which then has to come back out through the tap"
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
@@ -448,9 +465,11 @@ class ZStage(Stage):
                            slot_x=lay["x_set"])
 
     def extras(self, lay):
-        # W3 Task 11: Z's limit switch, head-on on its motor plate's front face (an M3 tap and the post's hole
-        # machined in it), its long hinge lever down to the plate's top face at the high end
+        # W3 Task 11: Z's limit switch, head-on, its long hinge lever down to the plate's top face at the high end.
+        # W3 fix batch 14: on its own plate (its M3 tap and post hole), the plate on two M3 through slots along Z's
+        # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
         self.switch = LimitSwitch("D2HW_LONG_HINGE", adjusted=True).at(*Z_SW, axis="-x", turn=180 * deg)
+        self.sw_plate = ZSwitchPlate().at(*Z_SW)
         self.spindle = Spindle("DC52_500W", nose=NOSE)
         joint(self.plate.saddle, self.spindle.clamp)
         self.cutter = EndMill(spec=self.end_mill, collet=COLLET, insert=self.insert)
@@ -480,8 +499,11 @@ class ZStage(Stage):
         yield screw_fits(M5, 40 * mm, through=self.cap_b.screws, into=self.plate.cap_taps_b)
         yield reach(self.cap_a.screws)
         yield reach(self.cap_b.screws)
-        yield screw_fits(M3, 12 * mm, through=self.switch.case.holes, into=self.mplate.sw_tap)  # W3 Task 11
+        yield screw_fits(M3, 12 * mm, through=self.switch.case.holes, into=self.sw_plate.sw_tap)  # W3 Task 11
         yield reach(self.switch.case.holes)
+        # W3 fix batch 14: the switch's plate on its slots
+        yield screw_fits(M3, 12 * mm, through=self.sw_plate.screws, into=self.mplate.sw_plate_taps)
+        yield reach(self.sw_plate.screws)
         yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
                   "the docstring's option 5)")
 
@@ -602,14 +624,23 @@ class RightUpright(MotorPlate):
 
 
 class ZMotorPlate(MotorPlate):
-    """Z's motor plate. W3 Task 11: in its front face (+z, toward the moving plate's top at the high end) the Z
-    switch's M3 tap and its post's plain 3mm hole (the D2HW -C), machined."""
+    """Z's motor plate. W3 Task 11: its front face (+z, toward the moving plate's top at the high end) carries the Z
+    switch. W3 fix batch 14: on the switch's own plate (`ZSwitchPlate`), whose two M3 pass its slots into the two
+    taps here."""
 
     def build(self):
         super().build()
         self.front = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
-        self.sw_tap = Holes(*tap(M3, 8 * mm), at=[xyz(x=Z_SW[0], y=Z_SW[1] - D2HW_HOLE)]).through(self.front)
-        self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(x=Z_SW[0], y=Z_SW[1] + D2HW_HOLE)]).through(self.front)
+        # the step the switch's plate sits in, milled across the plate's thickness from its -y end to `SW_STEP`'s
+        # wall (1.9mm of metal to the motor's upper M4's thread at y -23.57), so the switch stays where the moving
+        # plate strikes it
+        y0, (wall, depth) = self.y_lo - 1 * mm, SW_STEP
+        mouth = Sketch.rect(self.t + 2 * mm, wall - y0).on(self.front, offset=xyz(x=self.x1 + self.t / 2,
+                                                                                    y=(y0 + wall) / 2))
+        self.sw_step = Extrude(mouth, depth, cut=True)
+        self.step_floor = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi - depth), normal="+z")
+        self.sw_plate_taps = Holes(*tap(M3, 8 * mm), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
+                                                          for x, y in ZSwitchPlate.screws_at]).through(self.step_floor)
 
 
 class Base(Part):
@@ -653,12 +684,14 @@ class Base(Part):
         self.panel_holes = Holes(hole.clearance(M5, seat="counterbore"),
                                  at=[xyz(x=PANEL_X, y=PSU_Y + y) for y in PANEL_FIX]).through(self.under)
         # the LRS-50-24: its two M3 base threads (Mean Well's, 3mm deep) from under the base, through it, counterbored
-        # 3mm so an M3x12 engages its whole 3mm
+        # 4.5mm so an M3x10 engages 2.5mm of the 3mm (W3 fix batch 14: its tip its length tolerance under the maker's
+        # depth; an M3x12 in the 3mm counterbore ran to it)
         px, py = PSU24_AT
-        self.psu24_holes = Holes(hole.clearance(M3, cbore=(6.5 * mm, 3 * mm)), at=[xyz(x=px + 29 * mm, y=py + 0.5 * mm),
-                                                         xyz(x=px - 26 * mm, y=py + 0.5 * mm)]).through(self.under)
+        self.psu24_holes = Holes(hole.clearance(M3, cbore=(6.5 * mm, 4.5 * mm)),  # an M3x10 engages 2.5 of its 3mm
+                                 at=[xyz(x=px + 29 * mm, y=py + 0.5 * mm),
+                                     xyz(x=px - 26 * mm, y=py + 0.5 * mm)]).through(self.under)
         # the governor's two straps, an M4 each side, tapped through
-        self.ysw_taps = Holes(hole.tapped(M4), at=[xyz(x=Y_SW[0] + 16 * mm, y=Y_SW[1] + dy) for dy in (-8 * mm, 8 * mm)]
+        self.ysw_taps = Holes(hole.tapped(M4), at=[xyz(x=Y_SW[0] + 16 * mm, y=Y_SW[1] + dy) for dy in YSW_SCREWS]
                               ).through(self.top)
         for i, y in enumerate(STRAPS_Y):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
@@ -723,6 +756,7 @@ class Router(Assembly):
         # the limit switches and their blocks
         self.x_switch = LimitSwitch("D2HW_ROLLER", adjusted=True).at(*X_SW, axis="-y")
         self.x_sw_block = XSwitchBlock(sw_x=X_SW[0], sw_y=X_SW[1])
+        self.x_sw_plate = XSwitchPlate().at(*X_SW)  # W3 fix batch 14: set along x on its slots
         self.y_switch = LimitSwitch("D2HW_ROLLER", adjusted=True).at(*Y_SW, turn=90 * deg)
         self.y_sw_post = YSwitchPost(sw_z=Y_SW[2]).at(Y_SW[0], Y_SW[1], 0 * mm)
         self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT, 0 * mm, turn=180 * deg)
@@ -794,9 +828,13 @@ class Router(Assembly):
                    "reversals only, never takes out; a preloaded (double-nut) SFU1204 does")
         # W3 Task 11: Mean Well draws the LRS-350's base threads M4, L = 3 (its sheet-steel case): no screw engages
         # more
-        self.allow("short-engagement", on=self.psu, reason="the LRS-350-48's four M4 engage all 3mm of the base "
-                   "threads Mean Well draws (M4, L = 3: a longer screw reaches into the case), under 1·d; their "
-                   "load is the supply's own weight, on four of them")
+        self.allow("short-engagement", on=self.psu, reason="the LRS-350-48's four M4x10 engage 2.5mm of the 3mm "
+                   "base threads Mean Well draws (M4, L = 3: a longer screw reaches into the case; W3 fix batch 14: "
+                   "the screw's length tolerance kept under it), under 1·d; their load is the supply's own weight, "
+                   "on four")
+        self.allow("short-engagement", on=self.psu24, reason="the LRS-50-24's two M3x10 engage 2.5mm of the 3mm "
+                   "base threads Mean Well draws (M3, L = 3.0), their length tolerance kept under it, under 1·d; "
+                   "their load is the supply's own weight, on two")
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's layout "
                    "leaves 3.5mm for each of its two (W3: Z's limit cable between the two chain cables; 12mm for one "
                    "before), assumed to hold series 08's: measure one")
@@ -845,8 +883,11 @@ class Router(Assembly):
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
         yield reach(self.board.mounting_holes)
         # W3 Task 11: the switches' screws
-        yield screw_fits(M3, 12 * mm, through=self.x_switch.case.holes, into=self.x_sw_block.sw_tap)
+        yield screw_fits(M3, 12 * mm, through=self.x_switch.case.holes, into=self.x_sw_plate.sw_tap)
         yield reach(self.x_switch.case.holes, tool=ball_key())
+        # W3 fix batch 14: the X switch's plate on its slots along x, two M3 into the block's top
+        yield screw_fits(M3, 16 * mm, through=self.x_sw_plate.screws, into=self.x_sw_block.plate_taps)
+        yield reach(self.x_sw_plate.screws, tool=ball_key())
         yield screw_fits(M4, 40 * mm, through=self.x_sw_block.screws, into=self.left.xsw_taps)
         yield reach(self.x_sw_block.screws)
         yield screw_fits(M3, 12 * mm, through=self.y_switch.case.holes, into=self.y_sw_post.sw_tap)
@@ -862,7 +903,7 @@ class Router(Assembly):
         yield reach(self.base.panel_holes, desk=False)  # from under the base, on the bench before it stands
         yield screw_fits(M4, 10 * mm, through=self.panel.psu_screws, into=self.psu.mount_holes)
         yield reach(self.panel.psu_screws)
-        yield screw_fits(M3, 12 * mm, through=self.base.psu24_holes, into=self.psu24.mount_holes)
+        yield screw_fits(M3, 10 * mm, through=self.base.psu24_holes, into=self.psu24.mount_holes)
         yield reach(self.base.psu24_holes, desk=False, without=[self.feet[0]])  # on the bench, before its feet
         for i, strap in enumerate((self.strap_a, self.strap_b)):
             yield screw_fits(M4, 16 * mm, through=strap.screws, into=getattr(self.base, f"strap_taps_{i}"))
@@ -881,7 +922,7 @@ class Router(Assembly):
                                        self.psu24, self.governor, self.strap_a, self.strap_b, self.converter,
                                        self.y_sw_post, self.y_switch, self.y, self.x, self.brackets_r[0],
                                        self.brackets_r[1], self.left, self.brackets_l[0], self.brackets_l[1],
-                                       self.tray, self.x_sw_block, self.x_switch],
+                                       self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch],
                           at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 

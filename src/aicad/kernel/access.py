@@ -24,7 +24,7 @@ from aicad.core.units import Quantity
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
-from aicad.kernel.hole_checks import _holder, _world, hole_axes
+from aicad.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
@@ -139,7 +139,17 @@ def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
                 if spec.purpose != "clearance":  # the head sits on what the screw clamps (review Important 1)
                     lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves, without)
                     point = tuple(m + lift * o for m, o in zip(mouth, out_axis))
-            out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner, seat))
+            slot = slot_world(owner, a, spec) if getattr(spec, "slot_length", None) else None
+            if slot is None:
+                out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner,
+                                 seat))
+                continue
+            # W3 fix batch 14: a slotted hole's screw may sit anywhere along it: its head reached at the middle and
+            # at each end of the free length
+            for k, where in ((0.0, ""), (-1.0, " (its slot's - end)"), (1.0, " (its slot's + end)")):
+                at = tuple(p + k * slot[1] * v for p, v in zip(point, slot[0]))
+                out.append(_Head(a.name(target) + where, target.path, _move(at, t), _turn(out_axis, t), screw, owner,
+                                 seat))
     return out
 
 

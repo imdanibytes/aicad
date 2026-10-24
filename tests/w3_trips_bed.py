@@ -87,7 +87,11 @@ class Flag(Block):
 
 class CncBracket(Part):
     """A block with the switch's screw hole drilled from its top (`hz` 0) or its back (+y, `hz` over 0),
-    at (`hx`, `hy`, `hz`) in its own axes: tapped M3 (cnc) or an M3 heat-set insert's hole (fdm)."""
+    at (`hx`, `hy`, `hz`) in its own axes: tapped M3 (cnc) or an M3 heat-set insert's hole (fdm). With `slot` (W3 fix
+    batch 14: an adjusted switch's), the screw's hole is a clearance slot `slot` free along x (the travel) through the
+    block, a nut beyond, and the switch's locating post (a D2HW's -C, at `px`, `py`, `pz` like the screw's) sits in a
+    `pd` (3.1mm) slot as long along x, 2mm deep (Omron's mating hole: 3 (+0.1/0), 1.5 deep at least): cut by
+    hole.clearance's slot (no screw goes in it)."""
 
     dx: Length = 10 * mm
     dy: Length = 10 * mm
@@ -95,16 +99,30 @@ class CncBracket(Part):
     hx: Length = 0 * mm
     hy: Length = 0 * mm
     hz: Length = 0 * mm
+    slot: Length = 0 * mm
+    pd: Length = 0 * mm  # the post's hole (0: no post)
+    px: Length = 0 * mm
+    py: Length = 0 * mm
+    pz: Length = 0 * mm
     material = "aluminium_6061"
     process = "cnc"
+    slot_along = "x"  # the slots' direction (a test's subclass turns them across the travel)
+    post_round = False  # the post's hole round in a slotted bracket (a test's subclass: the post pins the case)
 
     def build(self):
         self.body = Box(self.dx, self.dy, self.dz)
+        face, at = (self.body.top, xyz(x=self.hx, y=self.hy)) if self.hz.value == 0 else \
+            (self.body.back, xyz(x=self.hx, z=self.hz))
+        if self.slot.value > 0:
+            self.holes = Holes(hole.clearance(M3, slot=self.slot, along=self.slot_along), at=[at]).through(face)
+            if self.pd.value > 0:
+                post_at = xyz(x=self.px, y=self.py) if self.hz.value == 0 else xyz(x=self.px, z=self.pz)
+                spec = (hole.clearance(M3, d=self.pd) if self.post_round else
+                        hole.clearance(M3, d=self.pd, slot=self.slot, along=self.slot_along))
+                self.post_hole = Holes(spec, 2 * mm, at=[post_at]).through(face)
+            return
         spec = hole.tapped(M3) if self.process == "cnc" else hole.insert(M3_HEATSET)
-        if self.hz.value == 0:
-            self.holes = Holes(spec, 6 * mm, at=[xyz(x=self.hx, y=self.hy)]).through(self.body.top)
-        else:
-            self.holes = Holes(spec, 6 * mm, at=[xyz(x=self.hx, z=self.hz)]).through(self.body.back)
+        self.holes = Holes(spec, 6 * mm, at=[at]).through(face)
 
 
 class FdmBracket(CncBracket):
@@ -160,13 +178,20 @@ class Bed(Assembly):
         self.layout, self.name_of_switch, self.adjusted, self.host = layout, switch_name, adjusted, host
         self.bolt, self.mirror, self.rib, self.skid = bolt, mirror, rib, skid
 
+    cnc_bracket = CncBracket  # a test's subclass gives its own (slots across the travel, a round post hole)
+
+    def _slotted(self, g) -> dict:
+        """W3 fix batch 14: an adjusted switch's bracket is slotted along the travel (x), 2mm free (+/-1mm: over
+        a printed host's +/-0.4), its post's hole with it; a fixed one keeps its tap or insert."""
+        return {"slot": 2 * mm, "pd": 3.1 * mm if g.post is not None else 0 * mm} if self.adjusted else {}
+
     def build(self):
         self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
         self.carriage = Block(dx=40 * mm, dy=30 * mm, dz=20 * mm).at(20 * mm, 0 * mm, 2 * mm)
         carried = []
         stop_x = (DOG_STOP_X if self.layout == "dog" else STOP_X) - self.stop.value
         self.end = Block(dx=6 * mm, dy=5 * mm, dz=22 * mm).at((stop_x + 3) * mm, 12.5 * mm, 0 * mm)
-        Bracket = CncBracket if self.host == "cnc" else FdmBracket
+        Bracket = self.cnc_bracket if self.host == "cnc" else FdmBracket
         spec = switch(self.name_of_switch)
         if self.layout == "head":
             g = switch_geometry(spec)
@@ -181,7 +206,9 @@ class Bed(Assembly):
             cx = x0 - top - lip + (top - bottom + 4 + lip) / 2  # flush with the case on the carriage's side
             hx = g.holes[-1] if g.holes else 0.0
             self.bracket = Bracket(dx=(top - bottom + 4 + lip) * mm, dy=(length + 4) * mm, dz=z0 * mm,
-                                   hx=(x0 - cx) * mm, hy=-hx * mm).at(cx * mm, ys * mm, 0 * mm)
+                                   hx=(x0 - cx) * mm, hy=-hx * mm, px=(x0 - cx) * mm,
+                                   py=-(g.post[0] if g.post else 0.0) * mm, **self._slotted(g)).at(
+                cx * mm, ys * mm, 0 * mm)
         elif self.layout == "dog":
             g = switch_geometry(spec)
             ys = -g.tip[1] + self.side.value  # the tip over y = 0
@@ -194,7 +221,9 @@ class Bed(Assembly):
             zb = z0 - top - 1  # the bracket from 1 under the case's lowest point
             hx = g.holes[-1] if g.holes else 0.0
             height = (top - bottom) + 2
-            self.bracket = Bracket(dx=20 * mm, dy=6 * mm, dz=height * mm, hx=-hx * mm, hz=(z0 - zb) * mm).at(x0 * mm, (ys - 3) * mm, zb * mm)
+            self.bracket = Bracket(dx=20 * mm, dy=6 * mm, dz=height * mm, hx=-hx * mm, hz=(z0 - zb) * mm,
+                                   px=-(g.post[0] if g.post else 0.0) * mm, pz=(z0 - zb) * mm,
+                                   **self._slotted(g)).at(x0 * mm, (ys - 3) * mm, zb * mm)
             r = DOG_H / math.tan(math.radians(self.ramp.value))
             # the ramp meets the line q behind its front
             q = (DOG_H - DOG_PRESS) / math.tan(math.radians(self.ramp.value))

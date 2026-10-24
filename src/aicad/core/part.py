@@ -517,7 +517,7 @@ def _plain_attribute(cls: type, name: str) -> bool:
     return False
 
 
-_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame")
+_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked")
 
 
 class Part(Node):
@@ -542,6 +542,12 @@ class Part(Node):
     sku: str | None = None
     own_row: bool = False
     shop_frame: tuple | None = None
+    # W3 fix batch 14: a bought part of your own (no catalogue spec): its `Source` (a datasheet or catalogue page, or
+    # its text), which the BOM's source column shows in place of a gap; and what the model does not check of it (a
+    # tuple of plain sentences: a mount nothing models, a rating nobody read), one GAPS.md line each. Class attributes,
+    # also constructor keywords, as above
+    bought_source: object = None
+    not_checked: tuple = ()
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.

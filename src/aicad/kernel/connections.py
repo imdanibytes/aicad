@@ -148,6 +148,7 @@ class _Bore:
     d: np.ndarray
     lo: float
     hi: float
+    slot: tuple | None = None  # W3 fix batch 14: a slotted clearance hole's (unit direction, half length), world
 
     @property
     def purpose(self) -> str:
@@ -221,7 +222,7 @@ def _bores(kids: dict) -> list[_Bore]:
     """Every screw hole (clearance or one a screw takes) of each child in `kids` (name -> Built) and its
     descendants, as placed."""
     from aicad.core.features import Holes
-    from aicad.kernel.hole_checks import _world, hole_axes
+    from aicad.kernel.hole_checks import _world, hole_axes, slot_world
 
     out = []
     for name, kid in kids.items():
@@ -236,8 +237,11 @@ def _bores(kids: dict) -> list[_Bore]:
             for h in holes:
                 points = np.array([_vec(BRep_Tool.Pnt_s(v)) for key, tags in table.items()
                                    if any(t.feature is h for t in tags) for v in vertices_of(key.face)])
+                found = hole_axes(leaf, h)
                 axes = [(np.asarray(m, float), np.asarray(d, float)) for m, d, _ in
-                        (_world(leaf, ax) for ax in hole_axes(leaf, h))]
+                        (_world(leaf, ax) for ax in found)]
+                slots = [slot_world(leaf, ax, h.spec) if getattr(h.spec, "slot_length", None) else None
+                         for ax in found]
                 for i, (mouth, d) in enumerate(axes):
                     others = [np.linalg.norm((m - mouth) - ((m - mouth) @ d) * d) for k, (m, _) in enumerate(axes)
                               if k != i]
@@ -246,8 +250,21 @@ def _bores(kids: dict) -> list[_Bore]:
                     if span is None:  # no faces tagged: the coaxial cylinders and cones of its body
                         rounds = _round_faces(leaf.body.shape) if rounds is None else rounds
                         span = _span(rounds, mouth, d)
-                    out.append(_Bore(name, h, mouth, d, *span))
+                    slot = slots[i]
+                    out.append(_Bore(name, h, mouth, d, *span,
+                                     None if slot is None else (np.asarray(slot[0], float), slot[1])))
     return out
+
+
+def _apart(w: np.ndarray, *bores: _Bore) -> float:
+    """How far two bores' axes lie apart, `w` their offset across them, a slotted bore's free length along its slot
+    taken as on the axis (W3 fix batch 14: its screw sits anywhere along it)."""
+    for b in bores:
+        if b.slot is not None:
+            v, half = b.slot
+            along = float(w @ v)
+            w = w - max(-half, min(half, along)) * v  # the part of the offset the slot's free length takes
+    return float(np.linalg.norm(w))
 
 
 def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> Screw:
@@ -292,7 +309,7 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
         for g in groups:
             r = g[0]
             v = b.mouth - r.mouth
-            if abs(float(b.d @ r.d)) >= PARALLEL and np.linalg.norm(v - (v @ r.d) * r.d) <= COAXIAL:
+            if abs(float(b.d @ r.d)) >= PARALLEL and _apart(v - (v @ r.d) * r.d, b, r) <= COAXIAL:
                 g.append(b)
                 break
         else:

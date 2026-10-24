@@ -105,8 +105,9 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
     # W1 Task 9b: 51 and 42, the chain's riser's two M4 and the cable mast's two into X's plate (49 and 40 before);
     # R2 Task 9: 54 reaches, each stage's four groups of carriage screws in their build state. W3 Task 11: 66 and 69,
     # fifteen more of each: the three drivers, the LRS-350's panel and its four M4, the LRS-50, the governor's two
-    # straps, the three switches and the X block and Y post, and the two dogs
-    assert (len(fits), len(reaches)) == (66, 69), (len(fits), len(reaches))
+    # straps, the three switches and the X block and Y post, and the two dogs. W3 fix batch 14: 68 and 71, the X and
+    # Z switches' plates' two M3 through their slots into their hosts
+    assert (len(fits), len(reaches)) == (68, 71), (len(fits), len(reaches))
     assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
@@ -167,20 +168,24 @@ def test_every_screw_engages_2d_but_four_joints_each_allowed_on_its_own_taps(rou
         "M5x40 engages 14.2mm in the 20mm thread of the 22.5mm tapped hole") for c in caps), [c.message for c in caps]
     short = [d for d in router.diagnostics if d.code == "short-engagement"]
     reasons = {(d.path, d.message.split(":")[0]): d.suppressed_reason for d in short}
-    # W3 Task 11: and the LRS-350-48's four M4 into the 3mm thread Mean Well draws (the maker's, under 1·d)
-    assert sorted(reasons) == [("router", "screw_fits(M4x10)"), ("router", "screw_fits(M5x12)"),
+    # W3 Task 11: and the LRS-350-48's four M4 into the 3mm thread Mean Well draws (the maker's, under 1·d). W3 fix
+    # batch 14: and the LRS-50-24's two M3x10 into its 3.0mm (an M3's 3mm least engagement leaves its length
+    # tolerance no room, so the maker's rule takes it: it failed bottoming out before)
+    assert sorted(reasons) == [("router", "screw_fits(M3x10)"), ("router", "screw_fits(M4x10)"),
+                               ("router", "screw_fits(M5x12)"),
                                ("router", "screw_fits(M5x16)"), ("router.x", "screw_fits(M5x16)"),
                                ("router.y", "screw_fits(M5x20)")], reasons
-    own = {("router", "screw_fits(M4x10)"): "the LRS-350-48's four M4 engage all 3mm of the base threads Mean Well",
+    own = {("router", "screw_fits(M3x10)"): "the LRS-50-24's two M3x10 engage 2.5mm of the 3mm",
+           ("router", "screw_fits(M4x10)"): "the LRS-350-48's four M4x10 engage 2.5mm of the 3mm",
            ("router", "screw_fits(M5x12)"): "each foot bracket's two M5x12 engage 9.2mm (1.84·d)",
            ("router", "screw_fits(M5x16)"): "Y's bed's eight M5x16 engage 9.5mm (1.9·d)",
            ("router.x", "screw_fits(M5x16)"): "Z's bed's four M5x16 engage 9.5mm (1.9·d)",
            ("router.y", "screw_fits(M5x20)"): "the spoilboard's four M5x20 countersunk engage 8.2mm (1.64·d)"}
     assert all(text in reasons[key] for key, text in own.items()), reasons
-    assert len(short) == 8  # the four brackets' pairs down into the base, each its own screw_fits
+    assert len(short) == 9  # the four brackets' pairs down into the base, each its own screw_fits
     root = router.built.part
     assert [(a.code, a.on) for a in root.scoped_allows if a.code == "short-engagement"] == [
-        ("short-engagement", root.base), ("short-engagement", root.psu)]
+        ("short-engagement", root.base), ("short-engagement", root.psu), ("short-engagement", root.psu24)]
     assert [a.on for a in root.x.scoped_allows if a.code == "short-engagement"] == [root.x.plate]
     assert [a.on for a in root.y.scoped_allows if a.code == "short-engagement"] == [root.y.plate]
     assert not [a for part in (root.base, root.x.plate, root.y.plate) for a in part.scoped_allows
@@ -275,7 +280,8 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # R1 batch 9 to R2 fix F: feet[2] 7.83 to 7.97kg here, under its 8kg (a foot-load warning). W3 Task 11: the bay
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
-    assert feet.passed and not feet.warns and "9.27kg to 11.9kg per foot" in feet.message, feet.message
+    # W3 fix batch 14: 9.28kg, the two switch plates
+    assert feet.passed and not feet.warns and "9.28kg to 11.9kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -399,8 +405,16 @@ def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = Fal
     for e, runs in on.items():  # a junction's two cables on the same pins, a socket's on pins of their own
         firsts = sorted(r[0] for r in runs)
         assert firsts[0] == 1, (e, runs)
-        assert len({tuple(r) for r in runs}) == 1 or len({p for r in runs for p in r}) == sum(map(len, runs)), \
-            (e, runs)
+        # W3 fix batch 14 (review minor): a socket (a terminal block: its notes count its poles) never shares a pin,
+        # and names each cable on its own; only a junction (a housing, no poles) takes its two cables on one run
+        socket = " poles, " in harness["connectors"][e].get("notes", "")
+        if len(runs) > 1 and len({tuple(r) for r in runs}) == 1:
+            assert not socket and len(runs) == 2, (e, runs, harness["connectors"][e])
+        else:
+            assert len({p for r in runs for p in r}) == sum(map(len, runs)), (e, runs)
+        if socket and len(runs) > 1:
+            notes = harness["connectors"][e]["notes"]
+            assert all(f" on pins {r[0]}-{r[-1]}" in notes for r in runs), (e, runs, notes)
     return cuts
 
 
@@ -743,11 +757,12 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     eight rows. The guide's count is the build's."""
     allowed = [d for d in router.diagnostics if d.level == "warning" and d.suppressed_reason]
     counts = {code: sum(1 for d in allowed if d.code == code) for code in ALLOWED}
-    # W3 Task 11: eleven, the LRS-350-48's M4 into its maker's 3mm thread the eighth short-engagement
-    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 8}, counts
+    # W3 Task 11: eleven, the LRS-350-48's M4 into its maker's 3mm thread the eighth short-engagement. W3 fix batch
+    # 14: twelve, the LRS-50-24's M3 the ninth
+    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its eleven warnings allowed" in guide and len(allowed) == 11
-            and "eight short-engagement on five joints" in guide), (len(router.checks), len(allowed))
+    assert (f"Its {len(router.checks)} checks pass, its twelve warnings allowed" in guide and len(allowed) == 12
+            and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 
 def test_the_x_beds_open_u_takes_vlasovs_warping_at_its_stiff_end(router):

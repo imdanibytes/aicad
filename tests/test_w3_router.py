@@ -45,10 +45,13 @@ GAPS = (
 
 
 def test_the_router_builds_clean_with_every_link_rated(router):
-    """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly (the motors' stock leads'
-    gauge, the drivers' DC blocks, the governor's and the DLC32's terminals, the governor's derating, the board's and
-    the converter's draws are published by no maker aicad has), so the router runs `rated="list"` and the record names
-    each of those twelve gaps and no other (9 links, 1 derating, 2 draws)."""
+    """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly, so the router runs
+    `rated="list"` (the docstring's recorded decision) and the record names each of these twelve gaps and no other
+    (9 links, 1 derating, 2 draws), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
+    assumed, the three motors' stock leads' gauge (StepperOnline publishes none); unpublished, the drivers' DC blocks
+    (Leadshine rates no block), the board's and the converter's draws; not modelled, the governor's spindle terminal
+    and the board's and the converter's input terminals (no drawing names them; the converter's is a GAPS.md line of
+    its own, `not_checked`), and the governor's derating (no supply row to read)."""
     assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
     assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
     rated = _check(router, "electrics_ok(rated, router)")
@@ -90,8 +93,9 @@ TRIPS = {  # switch: (trip mm, t, d, room before the hard stop, its stop, presse
 def test_each_switch_trips_with_room(router):
     """Each switch trips past its travel's end and stops before its hard stop, pressed within its limit. X and Y
     (D2HW_ROLLER on dogs) trip at the homing seek only (seek_only=True: at their rapid, 100mm/s at 1000mm/s², d is
-    5mm and runs past the hard stop, so soft limits keep rapids off them); Z (D2HW_LONG_HINGE head-on, on machined
-    holes in its motor plate) at its rapid. All three are adjusted=True: set at assembly (slotted)."""
+    5mm and runs past the hard stop, so soft limits keep rapids off them); Z (D2HW_LONG_HINGE head-on, on a plate in
+    a step of its motor plate) at its rapid. All three are adjusted=True: set at assembly, each on a plate or a post
+    whose screws pass 3mm slots along its travel (W3 fix batch 14: trips reads them; the figures are unchanged)."""
     for sw, (at, t, d, room, stop, pressed, limit) in TRIPS.items():
         c = _check(router, f"trips({sw})")
         assert c.passed, c.message
@@ -102,6 +106,14 @@ def test_each_switch_trips_with_room(router):
         assert ("seek_only: only the homing seek reaches it" in c.message) == (sw != "x.z.switch"), c.message
     for sw in ("self.x_switch", "self.y_switch", "self.switch"):
         assert re.search(rf'{re.escape(sw)} = LimitSwitch\("D2HW_[A-Z_]+", adjusted=True\)', SOURCE), sw
+    # W3 fix batch 14: adjusted=True is read: each mount is slotted along its travel, 1.5mm free each way
+    for sw, words in (("x_switch", "its host x_sw_plate is set on slots along the travel (router.x_sw_plate.screws"),
+                      ("y_switch", "its host y_sw_post is set on slots along the travel (router.y_sw_post.screws"),
+                      ("x.z.switch", "its host x.z.sw_plate is set on slots along the travel "
+                                     "(router.x.z.sw_plate.screws")):
+        mount = next(i for i in _check(router, f"trips({sw})").inputs if i.name == "mount tolerance")
+        assert mount.value.value == 0 and words in mount.source, mount.source
+        assert "each screw 1.5mm free each way at least" in mount.source, mount.source
 
 
 def test_the_spindle_current_is_the_circuits(router):
@@ -115,7 +127,7 @@ def test_the_spindle_current_is_the_circuits(router):
 
 
 BAY = ("psu", "panel", "psu24", "drv_x", "drv_y", "drv_z", "governor", "strap_a", "strap_b", "converter", "x_switch",
-       "x_sw_block", "y_switch", "y_sw_post")
+       "x_sw_block", "x_sw_plate", "y_switch", "y_sw_post")
 
 
 def test_no_part_left_the_base_footprint(router):

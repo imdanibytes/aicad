@@ -118,13 +118,16 @@ class Resolved:
     fit_class: str | None
     lines: tuple[str, ...]
     thread: object = None
+    # W3 fix batch 14: a slotted clearance hole's `(free length mm, along)` (`hole.clearance(..., slot=, along=)`)
+    slot: tuple | None = None
 
 
 @dataclass(frozen=True)
 class HoleSpec:
     """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`, `hole.insert`,
     `hole.bore`, `hole.panel`, `hole.nut_trap` (D1) or `hole.belt_clamp` (G2b: `teeth`, `clamp_length`, `along`,
-    `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. `purpose` names the
+    `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. W3 fix batch 14: a slotted clearance hole's
+    `slot_length` and `slot_along` (`hole.clearance(M4, slot=4*mm, along="x")`). `purpose` names the
     constructor; `item` the screw, insert, shaft, bearing, diameter or panel part; `fit` the fit's canonical name;
     `segments` from the surface down, nominal; `thread` a tapped hole's designation (a cosmetic thread); `checks` the
     checks it brings; `sources` a citation per number; `seat`, `recess` a seated clearance hole's; `call` how it was
@@ -159,6 +162,12 @@ class HoleSpec:
     thread_length: Quantity | None = None
     # W3 fix 5: a maker's stated hole whose drawing names its screw (`hole.clearance(M2, d=2*mm, named=True)`)
     named: bool = False
+    # W3 fix batch 14: a slotted clearance hole (`hole.clearance(M4, slot=4*mm, along="x")`): the free length its
+    # screw's centre may sit anywhere along (each segment drawn as a slot of its own diameter's width, this much
+    # longer than wide), and the direction in the drilled face it runs along ("+u", "+v" of the face or "+x", "+y",
+    # "+z" of the part, as it lies in the face)
+    slot_length: Quantity | None = None
+    slot_along: str | None = None
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"
@@ -220,7 +229,14 @@ class HoleSpec:
             lines.append(f"  note: a pilot is sized for a print; on a {process} part this is a tap drill (machine) or "
                          f"a thread-forming screw's hole; hole.tapped({_who(self.item)}) records the thread")
         lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]
-        teardrop = fdm and len(segments) == 1 and segments[0].shape == "circle"
+        slot = None
+        if self.slot_length is not None:
+            slot = (self.slot_length.value, self.slot_along)
+            lines.append(f"  slot: {mm_text(slot[0])} free along {self.slot_along} (each segment a slot its own "
+                         f"width wide, {mm_text(slot[0])} longer than wide: the screw sits anywhere over the "
+                         f"{mm_text(slot[0])}, +/-{mm_text(slot[0] / 2)} from the hole's centre)"
+                         + ("; never a teardrop" if fdm else ""))
+        teardrop = fdm and len(segments) == 1 and segments[0].shape == "circle" and slot is None
         if teardrop:
             lines.append("  across a horizontal axis on FDM: cut as a teardrop (Holes(..., teardrop=False) keeps it "
                          "round)")
@@ -243,7 +259,7 @@ class HoleSpec:
                 lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
                              f"inset {mm_text(self.inset.value)}")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
-        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines))
+        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines), slot=slot)
 
     def _resolve_modelled(self, process: str, p: Profile, fdm: bool) -> Resolved:
         """A modelled tapped hole (G2a spec §2.2): one round bore at the thread's internal root (D1, plus

@@ -827,7 +827,8 @@ def _board_names() -> frozenset:
     from aicad.core.part import Part
 
     return BOARD_OWN | Part._reserved | MEASURE_NAMES | PART_ATTRIBUTES | {"kind", "cuts", "designation", "sku",
-                                                                            "own_row", "shop_frame", "supplied_with"}
+                                                                            "own_row", "shop_frame", "supplied_with",
+                                                                            "bought_source", "not_checked"}
 
 
 @dataclass(frozen=True, repr=False)

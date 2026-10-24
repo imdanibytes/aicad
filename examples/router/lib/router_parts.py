@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
+from aicad.cards import Source
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
@@ -345,7 +346,7 @@ class PsuPanel(Part):
         t, w, h = PSU_PANEL
         self.body = Box(t, w, h)
         self.outer = Datum.frame(at=(t / 2, 0 * mm, 0 * mm), normal="+x")
-        self.psu_screws = Holes(hole.clearance(M4, cbore=(8 * mm, 5 * mm)),  # an M4x10 engages its whole 3mm
+        self.psu_screws = Holes(hole.clearance(M4, cbore=(8 * mm, 4.5 * mm)),  # an M4x10 engages 2.5 of its 3mm
                                 at=[xyz(y=y, z=z) for y, z in PSU_HOLES]).through(self.outer)
         self.base_taps = Holes(*tap(M5, 14 * mm), at=[xyz(x=0 * mm, y=y) for y in PANEL_FIX]).through(self.body.bottom)
 
@@ -382,6 +383,10 @@ PWM2V = ("LC-LM358-PWM2V, a PWM to 0-10V converter module: supply 12 to 30V DC, 
          "supply current reads \"(> 100MA)\", no figure")
 PWM2V_PORT = f"{PWM2V}; its terminals' places on its ends assumed (no drawing places them)"
 PWM2V_SIZE = (33.14, 33.02, 15.0)   # mm; the height assumed (no drawing): its terminal blocks' 5.08mm class
+# W3 fix batch 14: the module's own source, for the BOM (a part of the router's own: no catalogue spec)
+PWM2V_SOURCE = Source("tinycontrol LC-LM358-PWM2V, PWM to voltage converter", "the sheet: supply, PWM input, output",
+                      "maker", url="https://cdn.shopify.com/s/files/1/0672/9409/files/pwm_to_voltage.pdf",
+                      note="its outline and weight from 100mega's listing; its terminals' places and type unpublished")
 
 
 class PwmConverter(Part):
@@ -390,10 +395,17 @@ class PwmConverter(Part):
     Its outline box, its terminals at mid-height (assumed: no drawing places them), its input block on its -x end:
     `dc_in` (12 to 30V, its draw unpublished) and `pwm` (a PWM input), its output block on its +x end: `out` (0 to
     10V analog). No holes are published: it sits on a 3M VHB pad (assumed: the router's choice). It weighs its
-    listing's 10g."""
+    listing's 10g. W3 fix batch 14: its source in the BOM (`bought_source`), and the pad and its terminals in GAPS
+    (`not_checked`): nothing models the pad, and its terminal blocks are not named by its sheet, so its feed's
+    terminal is not rated (the rated record lists it)."""
 
     process = "none"
     material = "pwm2v_module"
+    bought_source = PWM2V_SOURCE
+    not_checked = (("its mount: a 3M VHB pad under it (no holes are published), not modelled, so no check holds it "
+                    "(the pad's area and hold, the base's surface prep)"),
+                   ("its terminal blocks: their type, pitch and rating are not on its sheet, so its feeds' terminals "
+                    "are not rated"))
 
     def own_density(self, name):
         if name != "pwm2v_module":
@@ -415,17 +427,84 @@ class PwmConverter(Part):
 
 # --- W3 Task 11: the limit switches' blocks ---------------------------------------------------------------------------
 
-XSW_BLOCK = (-235 * mm, -200 * mm, 128 * mm, 144 * mm, 122 * mm, 152.35 * mm)  # world x, y, z spans: its +y face
-# flush with the switch's back, where its contacts' cable leaves (+y) and turns down
+XSW_BLOCK = (-235 * mm, -200 * mm, 128 * mm, 144 * mm, 105 * mm, 142.35 * mm)  # world x, y, z spans: its +y face
+# flush with the switch's back, where its contacts' cable leaves (+y) and turns down; W3 fix batch 14: its top 10mm
+# under the switch's mounting face, where the switch's plate sits
 XSW_BLOCK_Y = 136 * mm                         # its two M4 into the left upright, one over the other at this y
-XSW_BLOCK_ZS = (130 * mm, 140 * mm)
+XSW_BLOCK_ZS = (112 * mm, 124 * mm)
 D2HW_HOLE, D2HW_POST = 6.5 * mm, 3 * mm        # the D2HW -C's M3 and its post, each this far from its middle
+SW_SLOT = 3 * mm  # W3 fix batch 14: each switch plate's slots, free along the travel (+/-1.5mm)
+SW_PLATE_T = 10 * mm  # the X switch's plate: its 7mm tap for the switch's M3x12 (6.7mm engaged), drilled 8.5
+
+
+class SwitchPlate(Part):
+    """W3 fix batch 14: a switch's plate, 6061, set at assembly (`LimitSwitch(adjusted=True)`): the D2HW -C on its
+    top (its M3 tap, `tap_at`, and the post's plain 3mm hole, `post_at`, the post locating it on the plate), the
+    plate on two M3 counterbored through slots `SW_SLOT` free along its x (the travel), into its host's taps
+    (`screws_at`): loosened, the plate and the switch slide together along the travel to trip where the trips
+    record says. Origin at the switch's mounting point on its top face, the plate below it (`t` thick), `x0` to `x1`
+    and `y0` to `y1`. A real machine's adjustable bracket: a tapped hole cannot be slotted, so the slots are the
+    plate's and the switch's own hole and post stay round in it."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    x0: Length = -10 * mm
+    x1: Length = 10 * mm
+    y0: Length = -10 * mm
+    y1: Length = 10 * mm
+    t: Length = SW_PLATE_T
+    thread: Length = 7 * mm
+    tap_at = (D2HW_HOLE, 0 * mm)
+    post_at = (-D2HW_HOLE, 0 * mm)
+    screws_at = ((0 * mm, -7 * mm), (0 * mm, 7 * mm))
+
+    def build(self):
+        self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.t).at((self.x0 + self.x1) / 2,
+                                                                        (self.y0 + self.y1) / 2, -self.t)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        tx, ty = self.tap_at
+        px, py = self.post_at
+        spec = tap(M3, self.thread) if self.thread.value + 1.5 < self.t.value else (hole.tapped(M3), None)
+        self.sw_tap = Holes(*spec, at=[xyz(x=tx, y=ty)]).through(self.top)
+        self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(x=px, y=py)]).through(self.top)
+        self.screws = Holes(hole.clearance(M3, seat="counterbore", slot=SW_SLOT, along="x"),
+                            at=[xyz(x=x, y=y) for x, y in self.screws_at]).through(self.top)
+
+
+class XSwitchPlate(SwitchPlate):
+    """W3 fix batch 14: the X switch's plate on its block's top, the slots along x (X's travel), its two M3 in front
+    of the switch's case (-y), clear of the lever (y 123.8 to 127) and the dog's path (y 121 to 126). World-aligned,
+    its origin at `X_SW`."""
+
+    x0: Length = -18.1 * mm
+    x1: Length = 16.9 * mm
+    y0: Length = -12.3 * mm
+    y1: Length = 3.7 * mm
+    screws_at = ((-11.6 * mm, -7.8 * mm), (10.4 * mm, -7.8 * mm))
+
+
+class ZSwitchPlate(SwitchPlate):
+    """W3 fix batch 14: the Z switch's plate in a step 8mm down Z's motor plate's front face (its top edge, 12mm
+    along the travel), 8mm, flush with the face, its slots along x (Z's travel), its two M3 either side of the
+    switch's case (y +/-12), the switch's holes across it (y), as the motor plate's were. In Z's frame, its origin
+    at `Z_SW`."""
+
+    x0: Length = -6.25 * mm
+    x1: Length = 5.75 * mm
+    y0: Length = -16.25 * mm
+    y1: Length = 16.25 * mm
+    t: Length = 8 * mm
+    thread: Length = 8 * mm
+    tap_at = (0 * mm, -D2HW_HOLE)
+    post_at = (0 * mm, D2HW_HOLE)
+    screws_at = ((-0.25 * mm, -12 * mm), (-0.25 * mm, 12 * mm))
 
 
 class XSwitchBlock(Part):
     """W3: the X switch's block, 6061, on the left upright's inner face under the beam (two M4 counterbored along x
-    into it): the D2HW_ROLLER on its top, its lever toward X's plate, an M3 tap and the post's plain 3mm hole.
-    Placed by its world spans (`XSW_BLOCK`); `sw_x` the switch's middle along x."""
+    into it). W3 fix batch 14: the switch on its plate (`XSwitchPlate`, set along x on slots), the plate's two M3
+    tapped into the block's top (`plate_taps`). Placed by its world spans (`XSW_BLOCK`); `sw_x`, `sw_y` the switch's
+    middle."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -436,17 +515,23 @@ class XSwitchBlock(Part):
         x0, x1, y0, y1, z0, z1 = XSW_BLOCK
         self.body = Box(x1 - x0, y1 - y0, z1 - z0).at((x0 + x1) / 2, (y0 + y1) / 2, z0)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, z1), normal="+z")
-        self.sw_tap = Holes(*tap(M3, 7 * mm), at=[xyz(x=self.sw_x + D2HW_HOLE, y=self.sw_y)]).through(self.top)
-        self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(x=self.sw_x - D2HW_HOLE, y=self.sw_y)]).through(self.top)
+        self.plate_taps = Holes(*tap(M3, 10 * mm), at=[xyz(x=self.sw_x + x, y=self.sw_y + y)
+                                                       for x, y in XSwitchPlate.screws_at]).through(self.top)
         self.face = Datum.frame(at=(x1, 0 * mm, 0 * mm), normal="+x")
         self.screws = Holes(hole.clearance(M4, seat="counterbore"),
                             at=[xyz(y=XSW_BLOCK_Y, z=z) for z in XSW_BLOCK_ZS]).through(self.face)
 
 
+YSW_FOOT = 36 * mm  # W3 fix batch 14: the Y post's foot along y, for its two slots
+YSW_SCREWS = (-10 * mm, 10 * mm)  # the foot's two M4 along y from the switch's middle
+
+
 class YSwitchPost(Part):
     """W3: the Y switch's post, 6061, on the base under the table's overhang: a 10mm column whose -x face takes the
     D2HW_ROLLER on its side (an M3 tap, the post's 3mm hole), its lever up to the dog under the table, on a foot
-    with two M4 counterbored into the base. Origin at the column's face, on the base, at the switch's middle (y)."""
+    with two M4 counterbored into the base. W3 fix batch 14: the foot's two M4 pass slots `SW_SLOT` free along y (Y's
+    travel): the post and its switch are set at assembly together. Origin at the column's face, on the base, at the
+    switch's middle (y)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -454,10 +539,10 @@ class YSwitchPost(Part):
 
     def build(self):
         self.column = Box(10 * mm, 26 * mm, 55 * mm).at(5 * mm, 0 * mm, 0 * mm)
-        self.foot = Box(12 * mm, 26 * mm, 8 * mm).at(16 * mm, 0 * mm, 0 * mm)
+        self.foot = Box(12 * mm, YSW_FOOT, 8 * mm).at(16 * mm, 0 * mm, 0 * mm)
         self.face = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-x")
         self.sw_tap = Holes(*tap(M3, 7 * mm), at=[xyz(y=D2HW_HOLE, z=self.sw_z)]).through(self.face)
         self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(y=-D2HW_HOLE, z=self.sw_z)]).through(self.face)
         self.foot_top = Datum.frame(at=(0 * mm, 0 * mm, 8 * mm), normal="+z")
-        self.screws = Holes(hole.clearance(M4, seat="counterbore"),
-                            at=[xyz(x=16 * mm, y=-8 * mm), xyz(x=16 * mm, y=8 * mm)]).through(self.foot_top)
+        self.screws = Holes(hole.clearance(M4, seat="counterbore", slot=SW_SLOT, along="y"),
+                            at=[xyz(x=16 * mm, y=y) for y in YSW_SCREWS]).through(self.foot_top)

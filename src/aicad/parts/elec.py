@@ -265,7 +265,8 @@ class LimitSwitch(Assembly):
     `contacts` (its terminals, `power=Power.signal("out", ...)` with its DC rating or its sensor's supply window).
     `wiring` is "nc" (normally closed, grbl's advice: a broken wire reads as a trip) or "no"; a sensor whose output is
     NO only takes `wiring="no"`. `adjusted=True`: it sits on a slotted mount, set at assembly (`trips` takes no mount
-    tolerance; the fab pack notes the setting). A row with no drawn outline (EE-SX670's body, E2E-X4MD1's length) is
+    tolerance where the mount's screws pass slots along the travel, and fails one that cannot move; the fab pack notes
+    the setting). A row with no drawn outline (EE-SX670's body, E2E-X4MD1's length) is
     refused naming the field to give."""
 
     spec: SwitchSpec = switch("D2HW_LONG_HINGE")
@@ -396,6 +397,22 @@ class PowerSupply(Part):
     @property
     def material(self) -> str:
         return _box_material(self, None)
+
+    def thread_source(self, holes) -> str | None:
+        """W3 fix batch 14: the maker's word for `holes`' drawn depth (`hole_checks`' bought-thread rule): a catalogue
+        row's base_thread depth with its source; None where the depth is assumed (a supply of your own, drawn 3mm,
+        or a row whose depth is unpublished)."""
+        from aicad.parts.elec_data import SUPPLIES
+
+        s = self.spec
+        if holes is not getattr(self, "mount_holes", None) or s.base_thread is None or s.base_thread[2] is None:
+            return None
+        if SUPPLIES.get(s.name.strip().upper()) is not s or _series(s.name) not in SUPPLY_HOLES:
+            return None
+        src = s.field_sources.get("base_thread")
+        if src is None:
+            return None
+        return src.title
 
     def build(self):
         s = self.spec

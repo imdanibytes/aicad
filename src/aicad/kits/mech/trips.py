@@ -16,6 +16,7 @@ from aicad.errors import caller_source
 
 __all__ = [
     "GRBL_DEFAULTS",
+    "GRBL_SETTINGS",
     "IEC_REPEAT",
     "IEC_SPREAD",
     "ISO_2768_M",
@@ -35,6 +36,11 @@ GRBL_DEFAULTS = Source("grbl 1.1 defaults.h", "DEFAULT_HOMING_SEEK_RATE 500.0 (m
                        "(mm)", "typical",
                        url="https://github.com/gnea/grbl/blob/bfb67f0c7963fe3ce4aaf8a97f9009ea5a8db36e/grbl/defaults.h",
                        note="Limit switches and homing.md, firmware table; FluidNC's pulloff_mm is 1.0 too (Motor.h)")
+# W3 fix batch 14: what a seek_only switch leans on, the controller's settings (the fab pack's commissioning note)
+GRBL_SETTINGS = Source("Grbl v1.1 Configuration (gnea/grbl wiki)", "$20 soft limits (boolean, needs homing $22 on), "
+                       "$130/$131/$132 X/Y/Z max travel (mm), $25 homing seek (mm/min)", "typical",
+                       url="https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration",
+                       note="the settings' meanings as the wiki gives them; not fetched for this note")
 SEEK_SPEED = 500 / 60  # mm/s: grbl's DEFAULT_HOMING_SEEK_RATE, 500mm/min
 PULL_OFF = 1.0  # mm: grbl's DEFAULT_HOMING_PULLOFF and FluidNC's pulloff_mm
 OMRON_GENERAL = Source("Omron SS subminiature basic switches (en-ss)", "general tolerance +/-0.4mm on every "
@@ -129,11 +135,14 @@ def trips(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=
     actuator's depression along its contact line (its `actuator` port) at each pose past the end, the hard stop by the
     stroke sweep (the slide's moving parts against every still part but the actuator: the case counts), the trip
     tolerance by the host the switch's screws go into (a printed host Omron's +/-0.4, a machined one ISO 2768-m,
-    `LimitSwitch(adjusted=True)` none: set at assembly; counted both along the actuator's line and along the travel).
+    `LimitSwitch(adjusted=True)` none: set at assembly, where its mount's screws pass slots along the travel free
+    that tolerance each way, else it fails naming the slot; counted both along the actuator's line and along the
+    travel).
     `striker` the parts that press it (default the slide's part and carried); `speed` and `accel` the axis's rapid,
     else the `drives` declared on the slide in the same checks()
     (`speed=self.x.speed, accel=self.x.accel` for a stage's own); `seek_only=True` grbl's 500mm/min homing seek (the
-    design then depends on soft limits); `pull_off` the firmware's ($27 in grbl, pulloff_mm in FluidNC).
+    design then depends on soft limits: the record's "seek only" input, the fab pack's commissioning note);
+    `pull_off` the firmware's ($27 in grbl, pulloff_mm in FluidNC).
     `turns` leaves the switch's actuator to this check, on a sweep along this slide and for these strikers alone: a
     striker pressing it is pressed by design, and anything else that reaches it is swept as any pair."""
     source = caller_source()

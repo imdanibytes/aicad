@@ -17,6 +17,11 @@ _LINES = (
     "    d=5*mm: a maker's own hole (screw_fits passes any screw thinner); named=True with it where the maker's "
     "drawing names the screw for a hole no wider than it (Omron D2F: hole.clearance(M2, d=2*mm, named=True)): the "
     "screw passes at no clearance, and screw_fits says so",
+    "    slot=3*mm, along=\"x\": a slot, the bore's width and slot free along the part's x (u, v, x, y or z; a seat "
+    "slotted with it, a counterbore its own stadium; no countersink): screw_fits passes a screw anywhere along it "
+    "and says how far it sits from the middle, reach tries its head at both ends, the fab hole tables list it as a "
+    "slot (its width, length and free travel), and trips reads it as a switch's mount set at assembly "
+    "(LimitSwitch(adjusted=True))",
     "  hole.tapped(screw)  a threaded hole, screw a catalog screw or thread.metric(\"M10\"): on an FDM part its "
     "thread is modelled (the bore D1 + 2 x [fits] thread, the groove along a true helix, 90deg countersinks at the "
     "open ends; M5 and up); elsewhere the tap drill d - P (M3 2.5mm) and the thread (M3x0.5) as metadata, unless "

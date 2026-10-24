@@ -474,14 +474,15 @@ def _screw_heads(node, flat, screws, tools=None):
     mouth (`access.head_top`), its axis out of the part it is driven into, where `moves` puts its part. `tools`
     (W3 Task 11): a clearance Holes' path to the `(tool, room)` the model's own `reach` drives its screws with."""
     from aicad.access import head_top
-    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
 
     placed = []
     for s in screws:
         unit = flat.children[s.a]
         for a in hole_axes(unit, s.through):
-            mouth, into, _ = _world(unit, a)
-            if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+            _, into, _ = _world(unit, a)
+            mouth = screw_mouth(unit, a, s.through, s.point) if _dot(into, s.axis) > 0.999 else None
+            if mouth is not None:  # W3 fix batch 14: a slot's screw where it sits along the slot
                 spec = s.through.spec
                 out = tuple(-c for c in into)
                 top = head_top(spec, s.screw) if spec.purpose == "clearance" else 0.0

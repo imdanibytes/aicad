@@ -25,8 +25,10 @@ HAND = {  # the probe's hand count (fab-probe-baseline/project/fab/bom.csv), by 
 }
 W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and their dogs): designation: qty
     "ISO 4762 M3x8": 4,     # the two dogs, two each into their plates
-    "ISO 4762 M3x10": 12,   # the three DM556T, four each into the base
-    "ISO 4762 M3x12": 5,    # the LRS-50-24's two from under the base, each switch's one
+    "ISO 4762 M3x10": 14,   # the three DM556T, four each into the base; the LRS-50-24's two from under the base (W3
+    #                         fix batch 14: M3x12 before, its maker's 3mm thread with the length tolerance kept)
+    "ISO 4762 M3x12": 5,    # each switch's one, Z's switch plate's two (W3 fix batch 14)
+    "ISO 4762 M3x16": 2,    # X's switch plate's two through its slots into the block (W3 fix batch 14)
     "ISO 4762 M4x10": 4,    # the LRS-350-48's four through its panel (Mean Well's 3mm thread)
     "ISO 4762 M4x16": 6,    # Y's switch post's two, the governor's straps' two each
     "ISO 4762 M4x40": 2,    # X's switch block into the left upright
@@ -85,11 +87,11 @@ def test_alike_parts_share_a_row(pack):
     assert any("brackets_l" in k and "brackets_r" in k and v == 4 for k, v in made.items()), made
 
 
-def test_the_machined_parts_are_twenty_seven_with_their_files(pack):
+def test_the_machined_parts_are_twenty_nine_with_their_files(pack):
     """F1's twenty, and W3 Task 11's seven: the LRS-350's panel, the governor's two straps, X's switch block, Y's
-    switch post and the two dogs."""
+    switch post and the two dogs; and W3 fix batch 14's two, the X and Z switches' slotted plates."""
     made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
-    assert sum(r["qty"] for r in made) == 27
+    assert sum(r["qty"] for r in made) == 29
     assert all((pack[0] / r["file"]).is_file() for r in made)
 
 
@@ -143,11 +145,12 @@ def test_the_assembly_step_reads_back_as_the_study_found(pack):
     from aicad.kernel.xcaf import read_back
     text = (pack[0] / "router.step").read_text(encoding="latin-1")
     products = re.findall(r"[=,(]\s*PRODUCT\s*\(\s*'([^']*)'", text)
-    assert len(products) == 78 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    # W3 fix batch 14: 80 products and 131 instances, 65 names: the two switch plates
+    assert len(products) == 80 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
     assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
     tree = read_back(pack[0] / "router.step")
     nodes = list(tree.walk())
-    assert len(nodes) - 1 == 129 and len({n.product for n in nodes}) == 63
+    assert len(nodes) - 1 == 131 and len({n.product for n in nodes}) == 65
     assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
 
 
@@ -198,14 +201,15 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
     assert reply["warnings"] == 0, reply["warnings"]  # an unlisted-hole would be a warning, and a GAPS line
     assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
     assert "unlisted-hole" not in (out / "GAPS.md").read_text()
-    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (464, 22), reply["counts"]
+    # W3 fix batch 14: 489 in 472 rows on 24 plates, the two switch plates' four each (two slots, a tap, a post's)
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (472, 24), reply["counts"]
     per_instance = 0
     for r in _rows(pack):
         table = out / "holes" / f"{Path(r['file']).stem}.csv"
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
-    assert per_instance == 481
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 464  # 22 tables
+    assert per_instance == 489
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 472  # 24 tables
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 

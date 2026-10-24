@@ -24,16 +24,27 @@ ROTATIONS = [tuple(tuple(float(s[i]) if p[i] == j else 0.0 for j in range(3)) fo
 
 @st.composite
 def trees(draw, path="r", level=1):
-    n = draw(st.integers(1, 5))
+    """Most levels pass and move parts: 2-5 children, a passing plan nine times in ten, directions from a few axes
+    with +x and +z favoured (so same-direction pairs are common), None one time in fifteen, sometimes an "already
+    off" part (direction None, a later moving step's companion, as `build_order.try_off` records it), and above the
+    third level a sub-assembly one child in two. At the ci size about 21 of 25 examples move parts, 18 have a
+    same-direction pair and 11 a moved sub-assembly."""
+    n = draw(st.integers(2, 5))
     names = [f"p{i}" for i in range(n)]
-    subs = [nm for nm in names if level < 3 and draw(st.integers(0, 3)) == 0]
+    subs = [nm for nm in names if level < 3 and draw(st.booleans())]
     order = draw(st.permutations(names))
-    flexible = tuple(nm for nm in names if nm not in subs and draw(st.integers(0, 5)) == 0)
-    ways = st.one_of(st.none(), *[st.just(a) for a in AXES])  # None about one time in eight
-    steps = tuple(ExplodeStep(nm, direction=draw(ways), travel=draw(st.floats(0, 100))) for nm in order)
-    has_plan = draw(st.integers(0, 6)) > 0
+    flexible = tuple(nm for nm in names if nm not in subs and draw(st.integers(0, 7)) == 0)
+    ways = st.sampled_from([None] + [AXES[0]] * 4 + [AXES[4]] * 4 + AXES[1:4] + AXES[5:])  # +x and +z favoured
+    rows = [[nm, [], draw(ways), draw(st.one_of(st.sampled_from([0.0, 5.0, 10.0]), st.floats(0, 100)))]
+            for nm in order]
+    for i, row in enumerate(rows[1:], 1):
+        later = [r for r in rows[i + 1:] if r[2] is not None]
+        if row[2] is None and later and draw(st.booleans()):
+            draw(st.sampled_from(later))[1].append(row[0])
+    steps = tuple(ExplodeStep(nm, tuple(comps), way, travel) for nm, comps, way, travel in rows)
+    has_plan = draw(st.integers(0, 9)) > 0
     node = ExplodeNode(path, rotation=draw(st.sampled_from(ROTATIONS)), steps=steps if has_plan else (),
-                       passed=draw(st.integers(0, 6)) > 0, has_plan=has_plan, children=tuple(names), flexible=flexible)
+                       passed=draw(st.integers(0, 9)) > 0, has_plan=has_plan, children=tuple(names), flexible=flexible)
     out = [node]
     for s in subs:
         out += draw(trees(f"{path}.{s}", level + 1))
@@ -91,7 +102,8 @@ def test_moved_parts_go_along_their_own_way_off(nodes, depth):
     for n, rel in _levels(nodes, depth):
         for s in n.steps[1:]:
             if s.direction is not None:
-                assert _dot(rel[s.part], _rot(n.rotation, s.direction)) >= -1e-9
+                for c in (s.part, *s.companions):
+                    assert _dot(rel[c], _rot(n.rotation, s.direction)) >= -1e-9
 
 
 @given(trees(), depths)

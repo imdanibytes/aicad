@@ -145,3 +145,66 @@ def test_a_negative_travel_is_refused():
 def test_level_offsets_are_in_the_assembly_axes():
     local, out = level_offsets(nested()[1])
     assert local == {"block": (20.0, 0.0, 0.0)} and out == []
+
+
+def test_an_already_off_companion_moves_with_its_step_and_is_not_reported():
+    # build_order.try_off: the cap came off with the lid, so it has its own step (direction None) and is the lid's
+    # companion
+    node = ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0),
+                                   ExplodeStep("cap", direction=None, travel=0.0),
+                                   ExplodeStep("lid", companions=("cap",), direction=Z, travel=3.0)))
+    off, skipped = offsets([node])
+    assert off["a.cap"] == off["a.lid"] == (0.0, 0.0, 3.0)
+    assert skipped == []
+
+
+def test_a_flexible_step_one_keeps_its_companions_as_the_base():
+    node = ExplodeNode("a", flexible=("cable",),
+                       steps=(ExplodeStep("cable", companions=("clip",), direction=Z, travel=1.0),
+                              ExplodeStep("cover", direction=Z, travel=2.0)))
+    off, skipped = offsets([node])
+    assert off["a.clip"] == off["a.cable"] == (0.0, 0.0, 0.0)
+    assert off["a.cover"] == (0.0, 0.0, 2.0)
+    assert skipped == [("a.cable", FLEXIBLE)]
+
+
+def _step(**kw):
+    return ExplodeNode("a", steps=(ExplodeStep("base", direction=Z, travel=1.0), ExplodeStep("cap", **kw)))
+
+
+@pytest.mark.parametrize("node", [
+    _step(direction=("x", 0, 1), travel=1.0),  # not numbers
+    _step(direction=(0.0, 1.0), travel=1.0),  # not three
+    _step(direction=5.0, travel=1.0),  # not a vector
+    _step(direction=Z, travel=None),  # no travel
+    _step(direction=Z, travel=float("nan")),
+    _step(direction=Z, travel=-2.0),
+    _step(direction=(0.0, 0.0, 2.0), travel=1.0),  # not a unit vector
+    _step(direction=(0.0, 0.0, 1.0 + 1e-4), travel=1.0),
+    ExplodeNode("a", rotation=((1.0, 0.0), (0.0, 1.0)), steps=stack().steps),  # not 3x3
+    ExplodeNode("a", rotation=None, steps=stack().steps),
+    ExplodeNode("a", steps=(ExplodeStep("base", companions="foot", direction=Z, travel=1.0),)),  # a str, not names
+    ExplodeNode("a", children=("base",), steps=stack().steps),  # steps name children not listed
+    ExplodeNode("a", children=("base",), flexible=("belt",), steps=stack().steps[:1]),
+], ids=lambda n: repr(n)[:60])
+def test_malformed_input_is_bad_render_args(node):
+    with pytest.raises(AicadError) as e:
+        offsets([node])
+    assert e.value.code == "bad-render-args"
+
+
+def test_a_node_its_parent_does_not_list_is_refused():
+    top, sub = nested()
+    orphan = ExplodeNode("m.frame.bracket", steps=(ExplodeStep("bolt", direction=Z, travel=1.0),))
+    with pytest.raises(AicadError) as e:
+        offsets([top, sub, orphan])
+    assert e.value.code == "bad-render-args" and "m.frame.bracket" in e.value.message
+    deep = ExplodeNode("m.nowhere.bracket", steps=orphan.steps)  # no node at m.nowhere either
+    with pytest.raises(AicadError):
+        offsets([top, sub, deep])
+
+
+def test_numpy_scalars_are_accepted():
+    np = pytest.importorskip("numpy")
+    assert offsets(nested(), np.float64(2.0), np.int64(1)) == offsets(nested(), 2.0, 1)
+    assert offsets([stack()], np.float32(1.0))[0]["a.top"] == (0.0, 0.0, 20.0)

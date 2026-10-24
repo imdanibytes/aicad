@@ -31,7 +31,15 @@ children ride with it, without offsets of their own (and without not-exploded li
 **Not moved, and said so:** every child of an assembly with no plan ("no build order") or whose plan failed ("build
 order did not pass"); a step whose direction is None, its companions with it ("no way off"); flexible children
 ("cable or belt", even when a step names them); a child no step names ("no build step"). Such a child still
-carries its parent's offset; its own level adds nothing, and nothing rides on it.
+carries its parent's offset; its own level adds nothing, and nothing rides on it. Step 1's companions are the base
+with it, so they stay put unreported even when step 1 is a cable. A part "already off" with another
+(`build_order.try_off` gives it its own step, direction None, and lists it as that step's companion) moves as the
+companion and is not reported.
+
+**Checked input.** Every node is validated before anything is computed, and a malformed one is `bad-render-args`:
+a rotation that is not 3x3 finite numbers, a direction that is not a finite unit vector (within 1e-6), a travel
+that is not a finite number >= 0, a step or flexible name missing from an explicit `children`, two nodes at one
+path, or a node below another node's path that no node lists as a child.
 
 **Deterministic.** The result depends on the nodes' contents only, never on the order they are given in (a
 mapping's values or any iterable), and the dict and list come sorted by path.
@@ -42,6 +50,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from numbers import Integral, Real
 
 from aicad.errors import AicadError
 
@@ -98,6 +107,72 @@ def _bad(message: str) -> AicadError:
     return AicadError(message, code=BAD_ARGS_CODE)
 
 
+def _real(x) -> bool:
+    return isinstance(x, Real) and not isinstance(x, bool) and math.isfinite(float(x))
+
+
+def _vector(v, what: str) -> tuple:
+    if isinstance(v, (str, bytes)) or not isinstance(v, Iterable):
+        raise _bad(f"{what} must be three finite numbers, not {v!r}")
+    v = tuple(v)
+    if len(v) != 3 or not all(_real(c) for c in v):
+        raise _bad(f"{what} must be three finite numbers, not {v!r}")
+    return tuple(float(c) for c in v)
+
+
+def _names(names, what: str) -> tuple:
+    if isinstance(names, (str, bytes)) or not isinstance(names, Iterable):
+        raise _bad(f"{what} must be a tuple of names, not {names!r}")
+    names = tuple(names)
+    if not all(isinstance(n, str) and n for n in names):
+        raise _bad(f"{what} must be a tuple of names, not {names!r}")
+    return names
+
+
+def _checked(node) -> ExplodeNode:
+    """`node` validated and normalized (floats, tuples), or `bad-render-args` saying what is wrong."""
+    if not isinstance(node, ExplodeNode):
+        raise _bad(f"explode: expected an ExplodeNode, not {node!r}")
+    if not isinstance(node.path, str) or not node.path:
+        raise _bad(f"explode: an assembly's path must be a non-empty string, not {node.path!r}")
+    where = node.path
+    rot = node.rotation
+    if isinstance(rot, (str, bytes)) or not isinstance(rot, Iterable):
+        raise _bad(f"{where}: rotation must be 3x3 rows of finite numbers, not {rot!r}")
+    rows = tuple(rot)
+    if len(rows) != 3:
+        raise _bad(f"{where}: rotation must be 3x3 rows of finite numbers, not {rot!r}")
+    rows = tuple(_vector(r, f"{where}: a rotation row") for r in rows)
+    steps = []
+    if isinstance(node.steps, (str, bytes)) or not isinstance(node.steps, Iterable):
+        raise _bad(f"{where}: steps must be a tuple of ExplodeSteps, not {node.steps!r}")
+    for st in node.steps:
+        if not isinstance(st, ExplodeStep) or not isinstance(st.part, str) or not st.part:
+            raise _bad(f"{where}: a step must be an ExplodeStep naming its part, not {st!r}")
+        what = f"{where}: step {st.part!r}"
+        companions = _names(st.companions, f"{what}'s companions")
+        u = None
+        if st.direction is not None:
+            u = _vector(st.direction, f"{what}'s direction")
+            if abs(math.sqrt(sum(c * c for c in u)) - 1.0) > SAME_DIRECTION:
+                raise _bad(f"{what}'s direction must be a unit vector, not {st.direction!r}")
+        if not _real(st.travel) or st.travel < 0:
+            raise _bad(f"{what}'s travel must be a finite number >= 0 (mm), not {st.travel!r}")
+        steps.append(ExplodeStep(st.part, companions, u, float(st.travel)))
+    children = _names(node.children, f"{where}: children")
+    flexible = _names(node.flexible, f"{where}: flexible")
+    if children:
+        known = set(children)
+        for st in steps:
+            for n in (st.part, *st.companions):
+                if n not in known:
+                    raise _bad(f"{where}: step {st.part!r} names {n!r}, which is not one of its children")
+        for n in flexible:
+            if n not in known:
+                raise _bad(f"{where}: flexible {n!r} is not one of its children")
+    return ExplodeNode(where, rows, tuple(steps), bool(node.passed), bool(node.has_plan), children, flexible)
+
+
 def _same(a: tuple, b: tuple) -> bool:
     return all(abs(x - y) <= SAME_DIRECTION for x, y in zip(a, b))
 
@@ -112,58 +187,64 @@ def _add(a: tuple, b: tuple) -> tuple:
 
 def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
     """One level's offsets at factor 1, in `node`'s own axes: `({child name: vector}, [(child name, why)])`; a child
-    absent from the dict stays put (step 1, or one in the list)."""
+    absent from the dict stays put (step 1, or one in the list). `node` is validated first (`bad-render-args`)."""
+    node = _checked(node)
     names = node.child_names()
     if not node.has_plan or not node.passed:
         why = NO_PLAN if not node.has_plan else FAILED
         return {}, [(n, why) for n in names]
     flexible = set(node.flexible)
-    local, out, named = {}, [], set()
-    # disassembly order: the last fitted comes off first; `below` the (direction, travel) of each part still on,
-    # step 1 excepted (it stays put, so it carries nothing).
     steps = node.steps
-    for s in steps:
-        named.update((s.part, *s.companions))
-    for i in range(len(steps) - 1, -1, -1):
+    named = {n for s in steps for n in (s.part, *s.companions)}
+    if not steps:
+        return {}, sorted({(n, FLEXIBLE if n in flexible else NO_STEP) for n in names})
+    # step 1 and its companions are the base: they stay put, flexible or not, and carry nothing.
+    base = {steps[0].part, *steps[0].companions} - flexible
+    # what a moving step takes with it: a part "already off" with another (`build_order.try_off` gives it a step of
+    # its own, direction None, and lists it as that step's companion) moves as that companion and is not reported.
+    moving = [s for s in steps[1:] if s.direction is not None and s.part not in flexible]
+    carried = {n for s in moving for n in (s.part, *s.companions)} - flexible
+    local, out = {}, []
+    for i in range(len(steps) - 1, 0, -1):  # disassembly order: the last fitted comes off first
         s = steps[i]
-        if s.part in flexible:  # its companions can't ride on a cable
-            out.extend((n, NO_WAY) for n in s.companions if n not in flexible)
+        if s.part in flexible or s.direction is None:  # nothing to move along, and nothing rides on a cable
+            stays = (s.companions if s.part in flexible else (s.part, *s.companions))
+            out.extend((n, NO_WAY) for n in stays if n not in flexible and n not in carried and n not in base)
             continue
-        if i == 0:
-            continue
-        if s.direction is None:
-            out.extend((n, NO_WAY) for n in (s.part, *s.companions) if n not in flexible)
-            continue
-        u = tuple(float(c) for c in s.direction)
-        t = float(s.travel)
-        if len(u) != 3 or not all(math.isfinite(c) for c in u) or not math.isfinite(t) or t < 0:
-            raise _bad(f"{node.path}: step {s.part!r} has a bad way off ({s.direction!r}, travel {s.travel!r})")
-        total = t + sum(float(b.travel) for b in steps[1:i]
-                        if b.direction is not None and b.part not in flexible and _same(tuple(b.direction), u))
+        u = s.direction
+        total = s.travel + sum(b.travel for b in steps[1:i]
+                               if b.direction is not None and b.part not in flexible and _same(b.direction, u))
         vec = tuple(c * total for c in u)
         for n in (s.part, *s.companions):
-            if n not in flexible:
-                local[n] = vec
+            if n not in flexible and n not in base:
+                local.setdefault(n, vec)  # a part named by two moving steps goes with the last fitted
     out.extend((n, FLEXIBLE) for n in names if n in flexible)
     out.extend((n, NO_STEP) for n in names if n not in named and n not in flexible)
-    return local, out
+    return local, sorted(set(out))
 
 
 def offsets(nodes: Iterable[ExplodeNode] | Mapping[str, ExplodeNode], factor: float = 1.0,
             depth: int | None = None) -> tuple[dict, list]:
     """The world offset of every node and child path (`{path: (x, y, z)}`, sorted by path) and the children left in
     place (`[(path, why)]`, sorted), per the module docstring. `factor` >= 0; `depth` None or >= 1."""
-    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not math.isfinite(factor) or factor < 0:
+    if not _real(factor) or factor < 0:
         raise _bad(f"explode factor must be a finite number >= 0, not {factor!r}")
-    if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 1):
+    factor = float(factor)
+    if depth is not None and (isinstance(depth, bool) or not isinstance(depth, Integral) or depth < 1):
         raise _bad(f"explode depth must be a whole number >= 1, or none for every level; not {depth!r}")
-    items = list(nodes.values() if isinstance(nodes, Mapping) else nodes)
+    depth = None if depth is None else int(depth)
+    items = [_checked(n) for n in (nodes.values() if isinstance(nodes, Mapping) else nodes)]
     by_path = {}
     for n in items:
         if n.path in by_path:
             raise _bad(f"explode: two assemblies at {n.path!r}")
         by_path[n.path] = n
     owned = {f"{n.path}.{c}" for n in items for c in n.child_names()}
+    for path in by_path:  # a sub-assembly its parent doesn't list would be silently dropped or made a root
+        parents = [p for p in by_path if path.startswith(p + ".")]
+        if parents and path not in owned:
+            raise _bad(f"explode: assembly {path!r} is below {max(parents, key=len)!r} but no assembly lists it "
+                       "as a child")
     world: dict = {}
     skipped: list = []
 

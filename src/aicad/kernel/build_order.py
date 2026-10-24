@@ -30,6 +30,7 @@ children go on, planned by greedy disassembly read backwards and verified.
 
 It does not check (the record says so): straight moves only, rigid parts, no flexing covers, what remains not checked
 as held up."""
+import math
 import time
 from dataclasses import dataclass, field, replace
 
@@ -180,7 +181,10 @@ class Step:
     count)` each (the pack's BOM ids are matched by joint: `kernel.fab_screws.screw_rows`), `tool` the tools in words,
     `fitted` the children already on, `notes` its `step_note`s, `companions` the children that come with it
     (`joint()` alone), `way` the way it goes on (in the assembly's axes), `words` its line's words, `screws_at` the
-    positions its screws are driven in (each in one: "as placed", or an `at=` position's label)."""
+    positions its screws are driven in (each in one: "as placed", or an `at=` position's label). X1: `direction` the
+    unit vector it comes off along (`-way`, in the assembly's axes; None: no body to sweep, or already off with an
+    earlier part) and `travel` how far it was swept clear (mm; 0.0 with no direction), from the `_Off` it was
+    verified with (an exploded view moves it by them)."""
 
     part: str
     pose: str
@@ -192,10 +196,13 @@ class Step:
     way: str
     words: str = ""
     screws_at: tuple = ()
+    direction: tuple | None = None
+    travel: float = 0.0
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
-                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at))
+                tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at),
+                None if self.direction is None else tuple(self.direction), self.travel)
 
 
 @dataclass(frozen=True)
@@ -223,7 +230,8 @@ def _plain_plan(plan: Plan) -> tuple:
 
 def orders_of(result) -> list:
     """The build orders a build ran (a `BuildResult` or its checks), each a `Plan`, read back from the passing
-    `build_order` checks' records (`measured`), in check order; a replayed one too."""
+    `build_order` checks' records (`measured`), in check order; a replayed one too (a step's record from before X1,
+    10 fields, reads with no direction and no travel)."""
     checks = getattr(result, "checks", result)
     out = []
     for c in checks:
@@ -231,9 +239,16 @@ def orders_of(result) -> list:
         if not c.passed or not isinstance(m, (tuple, list)) or not m or m[0] != TAG:
             continue
         _, node, verified, default, calls, last, steps = m
-        out.append(Plan(node, tuple(Step(*s[:8], words=s[8], screws_at=tuple(s[9])) for s in steps), bool(verified),
-                        bool(default), c.seconds, int(calls), tuple(last)))
+        out.append(Plan(node, tuple(_step_of(s) for s in steps), bool(verified), bool(default), c.seconds, int(calls),
+                        tuple(last)))
     return out
+
+
+def _step_of(s) -> Step:
+    """A step's plain record (`Step.plain`) read back; one of 10 fields (before X1) with no direction, no travel."""
+    d = s[10] if len(s) > 10 else None
+    return Step(*s[:8], words=s[8], screws_at=tuple(s[9]), direction=None if d is None else tuple(d),
+                travel=float(s[11]) if len(s) > 11 else 0.0)
 
 
 # --- the step ------------------------------------------------------------------------------------------------------
@@ -646,11 +661,24 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         way = "no body to sweep" if o is None or o.direction is None else S._local_way(node, tuple(-c for c in o.direction))
         pose = "as placed" if o is None or o.at is None else o.at.label
         at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
+        off, travel = _off_way(node, o)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
-                          at))
+                          at, off, travel))
         fitted += [k, *comps]
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
                 tuple(last))
+
+
+def _off_way(node, o) -> tuple:
+    """X1: `(direction, travel)` of a step verified with `o` (an `_Off`, or None): the world way off turned into
+    `node`'s axes, made a unit vector (rigid placements keep it one; rounding off) of plain floats (a sweep's way may
+    be numpy's, which the check cache cannot store), and its sweep's length; `(None, 0.0)` with no body to sweep or
+    already off."""
+    if o is None or o.direction is None:
+        return None, 0.0
+    v = S._local(node, o.direction)
+    n = math.sqrt(sum(c * c for c in v))
+    return tuple(float(c / n) + 0.0 for c in v), float(o.travel)
 
 
 def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:

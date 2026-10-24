@@ -581,9 +581,14 @@ def _names(keys) -> str:
     return ", ".join(sorted(keys))
 
 
-def _local_way(node, d) -> str:
+def _local(node, d) -> tuple:
+    """World vector `d` in `node`'s own axes (its world placement undone)."""
     place = node.placement
-    return _direction_text(_turn(d, None if place is None else place.Inverted()))
+    return _turn(d, None if place is None else place.Inverted())
+
+
+def _local_way(node, d) -> str:
+    return _direction_text(_local(node, d))
 
 
 def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None) -> Verdict:

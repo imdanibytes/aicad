@@ -26,6 +26,7 @@ dev = [
     "aicad[mcp]",
     "hypothesis>=6",
     "pytest>=8",
+    "pytest-xdist>=3.8.0",
 ]
 
 [build-system]

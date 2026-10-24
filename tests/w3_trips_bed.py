@@ -24,6 +24,10 @@ middle at (`bolt_y`, `bolt_z`): (8, 12) by default, 8mm off the head-on contact 
 (default 100); `mirror` runs the slide along -x
 from 0 to -`end_at` (each layout as drawn, so its end is "low" and it trips at s -101.7 head-on).
 
+`skid` (fix batch 13) carries a 4x4x3mm skid under the carriage's -x end (its middle at x 10, y -10, s 0) dipping 1mm
+into the base, in contact all along the travel and past it; with `bump_at` a 4x4x1mm bump on the base's top that the
+skid's +x face (x 12 + s) meets at s `bump_at` (under the carriage's bottom, 1mm clear of it).
+
 `toward` moves the switch toward the striker along its stroke, `side` sideways (+y), `stop` the end block toward the
 carriage; `host` is the bracket's process ("cnc", tapped M3; "fdm", an M3 heat-set insert)."""
 import math
@@ -144,15 +148,17 @@ class Bed(Assembly):
     rib_y: Length = 0 * mm
     rib_dx: Length = 0.5 * mm
     rib_h: Length = 5.2 * mm
+    bump_at: Length = 0 * mm
     bolt = False
     mirror = False
     rib = False
+    skid = False
 
     def __init__(self, layout="head", switch_name="D2HW_LONG_HINGE", adjusted=True, host="cnc", bolt=False,
-                 mirror=False, rib=False, **params):
+                 mirror=False, rib=False, skid=False, **params):
         super().__init__(**params)
         self.layout, self.name_of_switch, self.adjusted, self.host = layout, switch_name, adjusted, host
-        self.bolt, self.mirror, self.rib = bolt, mirror, rib
+        self.bolt, self.mirror, self.rib, self.skid = bolt, mirror, rib, skid
 
     def build(self):
         self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
@@ -226,6 +232,11 @@ class Bed(Assembly):
         if self.bolt:
             self.bolt_head = Block(dx=3 * mm, dy=2 * mm, dz=2 * mm).at(41.5 * mm, self.bolt_y, self.bolt_z - 1 * mm)
             carried.append(self.bolt_head)
+        if self.skid:  # in the base from the start: a contact the slide carries, no stop
+            self.skid_part = Block(dx=4 * mm, dy=4 * mm, dz=3 * mm).at(10 * mm, -10 * mm, -1 * mm)
+            carried.append(self.skid_part)
+            if self.bump_at.value:  # the skid's +x face (x 12 + s) meets its -x face at s bump_at: a stop
+                self.bump = Block(dx=4 * mm, dy=4 * mm, dz=1 * mm).at((14 + self.bump_at.value) * mm, -10 * mm, 0 * mm)
         if self.mirror:
             self.slide = mech.Slide(self.carriage, along="-x", range=(-self.end_at, 0 * mm), at=0 * mm,
                                     carried=carried)
@@ -250,12 +261,12 @@ class Checked(Bed):
 
 def bed(**kw):
     """A `Checked` Bed: the layout's arguments (`layout`, `switch_name`, `adjusted`, `host`, `toward`, `side`,
-    `stop`, `flat`, `gap`, `fin`, `end_at`, `bolt`, `bolt_y`, `bolt_z`, `mirror`), `turns=True` for a turns of the
+    `stop`, `flat`, `gap`, `fin`, `end_at`, `bolt`, `bolt_y`, `bolt_z`, `mirror`, `skid`, `bump_at`), `turns=True` for a turns of the
     slide, `trips=False` for none; the rest trips'."""
     turns = kw.pop("turns", False)
     with_trips = kw.pop("trips", True)
     layout = {k: kw.pop(k) for k in ("layout", "switch_name", "adjusted", "host", "toward", "side", "stop", "flat",
                                      "gap", "fin", "end_at", "bolt", "bolt_y", "bolt_z", "mirror", "ramp", "rib",
-                                     "rib_at", "rib_y", "rib_dx", "rib_h")
+                                     "rib_at", "rib_y", "rib_dx", "rib_h", "skid", "bump_at")
               if k in kw}
     return Checked(trips_kw=kw, turns=turns, with_trips=with_trips, **layout)

@@ -80,6 +80,34 @@ def test_a_dog_with_a_flat_passes_at_rapid():
     assert "flat" in short.message and "releases" in short.message
 
 
+def test_a_contact_already_present_at_the_end_is_no_hard_stop():
+    """W3 fix batch 13: a skid under the carriage, in the base all along the travel and past it (the router's cutter
+    in its spoilboard at a moved Z), is carried, not run into: the end block stays the hard stop, the skid named as
+    present; `turns` judges it over the travel, and fails it."""
+    check = _trips(build(bed(skid=True, **SEEK)))
+    assert check.status == "pass", check.message
+    stop = _inputs(check)["hard stop"]
+    assert stop.value.value == pytest.approx(103.4, abs=0.1), stop.source
+    assert "carriage against end" in stop.source
+    assert "already in contact at the travel's end" in stop.source and "skid_part against base" in stop.source
+    turns = [c for c in build(bed(skid=True, turns=True, **SEEK)).checks if c.name.startswith("turns(")]
+    assert [c.status for c in turns] == ["fail"] and "skid_part" in turns[0].message
+
+
+def test_a_contact_that_begins_in_the_stroke_is_the_hard_stop():
+    """W3 fix batch 13: the same skid meeting a bump on the base at s 101.5 stops there, before the trip + d; an end
+    block set at the travel's end (touching from the end on, apart inside the travel) is a stop at the end."""
+    check = _trips(build(bed(skid=True, bump_at=101.5 * mm, **SEEK)))
+    assert check.status == "fail" and "in time" in check.message, check.message
+    stop = _inputs(check)["hard stop"]
+    assert stop.value.value == pytest.approx(101.5, abs=0.01) and "skid_part against bump" in stop.source
+    at_end = _trips(build(bed(stop=3.4 * mm, **SEEK)))
+    assert at_end.status == "fail" and "in time" in at_end.message, at_end.message
+    stop = _inputs(at_end)["hard stop"]
+    assert stop.value.value == pytest.approx(100.0, abs=0.01) and "carriage against end" in stop.source
+    assert "already in contact" not in stop.source
+
+
 def test_pull_off_under_md_names_dollar_27():
     check = _trips(build(bed(switch_name="V-156-1C25", pull_off=1 * mm, **SEEK)))
     assert check.status == "fail" and "pull-off" in check.message, check.message

@@ -167,10 +167,10 @@ R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 2
 CF9_3X014 | sep | CF10_4X05C |, 25%).
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
-table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but X's
-and Y's trips: trips reads each seek with Z where it is built, and at z_pos=-40mm the cutter is 1mm into the
-spoilboard (turns allows it 2mm), which the sweep takes for a hard stop at the travel's end. A homing seek runs with
-Z homed first, so that contact is not met in service (W3 Task 11, reported: kernel/trips.py to read it). feet_ok
+table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above, X's and
+Y's trips with them: at z_pos=-40mm the cutter is 1mm into the spoilboard, which turns allows (2mm), and trips' hard
+stop is a contact the seek runs into, so it sweeps that pair as turns does, past its allowance, and a contact already
+there at the travel's end is carried, not a stop (W3 fix batch 13; no homing order assumed). feet_ok
 reads the built pose: each foot carries 9.27 to 11.9kg, within its window at the moved pose too (W3: the back middle
 foot at x 160 for the bay's mass on the right; at x 0, feet[1] carried 13.4kg here). The table's 5.3kg and X's
 10.8kg move the centre of mass 62 x 30mm over the travel (W3: 65 x 33mm at 49.5kg), more than five of these

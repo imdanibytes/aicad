@@ -270,8 +270,7 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     [c] = _checks(moved, "covers")
     assert c.passed and "x.z.cutter.tip reaches all of" in c.message and "(300mm x 300mm)" in c.message, c.message
     assert "to spare 0mm on -x, 0mm on +x, 0mm on -y, 0mm on +y" in c.message, c.message
-    others = [c for c in moved.checks if (not c.passed or c.warns) and c.warns not in ALLOWED  # W1, R2: allowed
-              and c.name not in MOVED_TRIPS]  # W3 Task 11: the next test's
+    others = [c for c in moved.checks if (not c.passed or c.warns) and c.warns not in ALLOWED]  # W1, R2: allowed
     assert others == [], [c.message for c in others]
     # R1 batch 9 to R2 fix F: feet[2] 7.83 to 7.97kg here, under its 8kg (a foot-load warning). W3 Task 11: the bay
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
@@ -283,15 +282,10 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
 MOVED_TRIPS = ("trips(x_switch)", "trips(y_switch)")
 
 
-@pytest.mark.xfail(strict=True, reason="W3 Task 11, reported: trips reads X's and Y's hard stop with Z where it is "
-                   "built; at z_pos=-40mm the cutter is 1mm into the spoilboard (turns allows 2mm), so the sweep meets "
-                   "x.z.cutter against y.spoil at the travel's end (u = 0) and calls it the hard stop. A homing seek "
-                   "runs with Z homed first (grbl's $HOMING cycle), so the contact is not reached in service: "
-                   "kernel/trips.py to fix (Z at its homed end for a seek_only switch, or a contact already present "
-                   "at the travel's end not a stop)")
 def test_the_moved_pose_passes_every_check(moved):
-    """The whole moved build passes, X's and Y's trips with it (strict: passes once trips reads the seek with Z
-    homed)."""
+    """The whole moved build passes, X's and Y's trips with it: the cutter 1mm into the spoilboard (turns allows 2mm)
+    is no hard stop (W3 fix batch 13: swept past its allowance, and a contact already there at the travel's end is
+    carried, not run into)."""
     assert moved.ok, [c.message for c in moved.checks if not c.passed]
     for name in MOVED_TRIPS:
         [c] = _checks(moved, name)

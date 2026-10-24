@@ -9,7 +9,8 @@ depression is how far behind the tip the striker's nearest face lies, a sensor's
 target lies. Each threshold crossing is bisected to 0.001mm. The hard stop is the first contact of the slide's moving
 parts with any still part but the actuator (the case counts), found by the stroke sweep
 (`kernel.measure.sweep_samples`) from the end to the latest trip + d + `ROOM` (3mm; rules 2 and 3 read only up to the
-latest trip + d). The trip tolerance `t` is the row's op_tol plus the mount's: none when `adjusted`, ISO 2768-m when
+latest trip + d): a contact that begins in that stroke, not one the slide already carries at the end (`_hard_stop`,
+W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it). The trip tolerance `t` is the row's op_tol plus the mount's: none when `adjusted`, ISO 2768-m when
 the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's +/-0.4.
 
 The mount's tolerance `t_m` is taken both ways (fix batch 9, the Task 8 review's I2): along the line (the depression
@@ -53,6 +54,7 @@ PAST = 30.0  # mm: how far past the travel's end the depression is read
 FINE = 0.001  # mm: each threshold crossing bisected to this
 TOUCH = 1e-6  # mm: a gap this small touches
 ROOM = 3.0  # mm: the hard stop is searched to the latest trip + d + this
+BEFORE = 1.0  # mm: a contact touching at the travel's end and this far inside it is carried, not run into
 LINE = 100.0  # mm: "not struck" measures an edge this far each side of the tip along the line
 HARD_STEPS = 4  # the hard-stop sweep's samples (both ends: 5); the sweep bisects between them (1.6s on the router's X)
 MATERIALS = (("alumin", "aluminium"), ("stainless", "stainless"), ("steel", "steel"), ("brass", "brass"),
@@ -270,10 +272,22 @@ def _factor(spec, part, profile) -> tuple:
 # --- the sweep for the hard stop -----------------------------------------------------------------------------------
 
 
-def _hard_stop(node, decl, actuator, place, u_far: float) -> tuple:
-    """`(u, a, b)`: the first contact of the slide's moving parts with a still part but the actuator, from the
-    travel's end to `u_far` past it (`place(u)` the slide's position), its pair's paths; `(None, "", "")` for none."""
-    from aicad.kernel.measure import sweep_samples
+def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = ()) -> tuple:
+    """`(u, a, b, present)`: the first contact of the slide's moving parts with a still part but the actuator, from
+    the travel's end to `u_far` past it (`place(u)` the slide's position), its pair's paths, `(None, "", "")` for none;
+    `present` the pairs, `(a, b)`, already in contact at the end, which are no stop (W3 fix batch 13).
+
+    A stop is a contact the axis runs into: one that begins during the stroke. So (W3 fix batch 13):
+    - a pair a `turns` in the same checks() lets touch (its `allow=`: a cutter into its spoilboard) is swept as `turns`
+      sweeps it, the part moved its allowed depth away (`kernel.measure._allowed`): a stop only where the cutter would
+      go deeper than allowed, as a lip on the spoilboard or a clamp would make it;
+    - a pair still touching at the end, and `BEFORE` short of it, inside the travel, is a contact the axis already
+      carries, not one it runs into: it is left out of the search and named (`present`), as it is `turns`' to judge
+      over the travel (a clash there fails it). A pair that touches only from the end on (an end block set at the
+      travel's end) is a stop at the end, and every pair apart at the end is a stop wherever it first touches; a
+      contact with the switch itself (a target in a slot sensor's walls) is always a stop.
+    The other axes stay where they are built: no machine's homing order (grbl's Z first) is assumed."""
+    from aicad.kernel.measure import _Bands, sweep_samples
     from aicad.kits.mech.checks import _deformable, _leaves, _units
 
     slide = decl.slide
@@ -281,10 +295,10 @@ def _hard_stop(node, decl, actuator, place, u_far: float) -> tuple:
     skip = {id(p) for p in (*_leaves(slide.moving), *_leaves(slide.rides), *slide.chains)} | {id(actuator)}
     still = [u for u in _units(node.part) if id(u) not in skip and not _deformable(u)]
     if not moving or u_far <= 0:
-        return None, "", ""
+        return None, "", "", []
     pairs = _near(node, decl, moving, still, place, u_far)
     if not pairs:
-        return None, "", ""
+        return None, "", "", []
     at_u: dict = {}
 
     def at(t: float):
@@ -296,14 +310,56 @@ def _hard_stop(node, decl, actuator, place, u_far: float) -> tuple:
 
     ts = tuple(k / HARD_STEPS for k in range(HARD_STEPS + 1))
     sweep = RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=u_far,
-                       name=f"{decl.label}: hard stop", source=decl.source)
+                       name=f"{decl.label}: hard stop", source=decl.source, allow=allow)
+    bands, units = _Bands(node, sweep), {}
+    present: list = []
+
+    def own(sample) -> bool:  # the switch's own case: what the check is about, never a carried contact
+        return any(p.startswith(decl.switch.path + ".") for p in (sample.a, sample.b))
+
     for s in sweep_samples(node, sweep, prune=True):
+        if (s.a, s.b) in present:
+            continue  # carried from before the end: not a stop it runs into
         if s.distance <= sweep.clear.value and not s.slack:
             second = s.recheck() if s.recheck is not None else None
             if second is not None and second > sweep.clear.value:
                 continue  # OCCT-045: the kernel's first reading, measured apart whole
-            return _finer(node, sweep, s, at_u.get(s.label, 0.0), u_far), s.a, s.b
-    return None, "", ""
+            u = at_u.get(s.label, 0.0)
+            if u <= 0 and not own(s) and _pair_probe(node, sweep, s.a, s.b, bands, units)(-BEFORE / u_far)[1] \
+                    is not None:
+                present.append((s.a, s.b))
+                continue
+            return _finer(node, sweep, s, u, u_far, bands, units), s.a, s.b, present
+    return None, "", "", present
+
+
+def _pair_probe(node, sweep, a: str, b: str, bands, units: dict):
+    """The sweep's pair at paths `a` and `b` as a probe, `t -> (distance, Sample or None)` (`kernel.measure._probe`),
+    with its `allow=` and the drag chains as the sweep measures them."""
+    from aicad.kernel.measure import _by_path, _node_axis, _probe, _unit, _unit_of, rel
+
+    x, y = (_unit_of(node, _by_path(node, p), sweep) for p in (a, b))
+    return _probe(node, sweep, None if rel(node, x.part) in bands else _unit(units, x),
+                  None if rel(node, y.part) in bands else _unit(units, y), x, y, _node_axis(node), bands, units)
+
+
+def _allowances(declared) -> tuple:
+    """Every `(cutter, part, depth)` a `turns` in the same checks() allows (`RigidSweep.allow`, `Swept.allow`)."""
+    out: list = []
+    for d in declared:
+        got = getattr(d, "allow", ())
+        if isinstance(got, tuple):
+            out += [a for a in got if a not in out]
+    return tuple(out)
+
+
+def _present_note(node, present) -> str:
+    """The hard stop's note on the contacts already present at the travel's end (`_hard_stop`), else ""."""
+    if not present:
+        return ""
+    said = ", ".join(f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" for a, b in present)
+    return (f"; already in contact at the travel's end and {_mm(BEFORE)} inside it, so no stop it runs into: {said} "
+            f"(turns' to judge over the travel)")
 
 
 CULL = 1.0  # mm: a still unit whose box stays this far from the moving parts' swept box is not swept
@@ -334,23 +390,14 @@ def _near(node, decl, moving, still, place, u_far: float) -> tuple:
     return tuple(out)
 
 
-def _finer(node, sweep, sample, u: float, u_far: float) -> float:
+def _finer(node, sweep, sample, u: float, u_far: float, bands, units: dict) -> float:
     """The sweep's first touch (found to its 0.1mm, `kernel.measure.REFINE`, on the touching side) bisected on its
     pair to `FINE` x 10 from the apart side below it."""
-    from aicad.kernel.measure import (
-        REFINE,
-        _by_path,
-        _node_axis,
-        _probe,
-        _unit,
-        _unit_of,
-    )
+    from aicad.kernel.measure import REFINE
 
     if u <= 0:
         return 0.0
-    x, y = (_unit_of(node, _by_path(node, p), sweep) for p in (sample.a, sample.b))
-    units: dict = {}
-    probe = _probe(node, sweep, _unit(units, x), _unit(units, y), x, y, _node_axis(node))
+    probe = _pair_probe(node, sweep, sample.a, sample.b, bands, units)
     lo, hi = max(0.0, u - 2 * REFINE), u
     if probe(lo / u_far)[1] is not None:
         return lo if lo == 0 else u  # touching below its own bound: keep the sweep's reading
@@ -455,9 +502,9 @@ def measure_trips(node, decl, declared, profile=None):
         unit = _unit_of(node, actuator, decl)
         holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
         return _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator,
-                      inputs, _result, holes, motion, unit)
+                      inputs, _result, holes, motion, unit, _allowances(declared))
     return _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile,
-                   _result, _across(line, motion))
+                   _result, _across(line, motion), _allowances(declared))
 
 
 def _motion_dir(poses):
@@ -509,7 +556,7 @@ def _seek(decl) -> str:
 
 
 def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs, result,
-           holes, motion, unit):
+           holes, motion, unit, allow=()):
     spec = decl.switch.spec
     deepest = spec.fp
     # the mount's error along its holes' line in its mounting face (the actuator's x) moves the trip along the
@@ -575,13 +622,14 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
         inputs.insert(1, Input("past the end", _q(u_nom), "measured",
                                f"the trip's distance past the travel's end ({decl.end}, at {_mm(s_end)})"))
     reach = (u_late if u_late is not None else PAST) + d + ROOM
-    u_hs, a, b = _hard_stop(node, decl, actuator, place, reach)
+    u_hs, a, b, present = _hard_stop(node, decl, actuator, place, reach, allow)
     hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if u_hs is not None else ""
     room = u_hs is None
     u_stop = reach if room else u_hs
     inputs.append(Input("hard stop", _q(place(u_stop)), "measured",
-                        f"room past the trip: no contact up to {_mm(place(reach))} (the latest trip + d + "
-                        f"{_mm(ROOM)})" if room else f"the first contact past the end: {hit} (the stroke sweep)"))
+                        (f"room past the trip: no contact up to {_mm(place(reach))} (the latest trip + d + "
+                         f"{_mm(ROOM)})" if room else f"the first contact past the end: {hit} (the stroke sweep)")
+                        + _present_note(node, present)))
     if u_early is not None and u_early <= 0:
         worst = max(v for g in grids for u, v in zip(us, g) if u <= 1e-9)
         need = worst + t_m - op_lo
@@ -855,7 +903,7 @@ FAR = 1.21  # x sn: the farthest an inductive sensor may operate (Su <= 1.1 Sr, 
 
 
 def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile, result,
-            across):
+            across, allow=()):
     spec = decl.switch.spec
     slot = spec.family == "slot"
     # the mount's error: across the line it moves the trip along the travel (the line moved +/-t_m along the
@@ -963,13 +1011,13 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                                     f"target steel"))
     u_late = max((u for u in lates if u is not None), default=u_op)
     reach = u_late + d + ROOM
-    u_hs, a, b = _hard_stop(node, decl, None, place, reach)
+    u_hs, a, b, present = _hard_stop(node, decl, None, place, reach, allow)
     room = u_hs is None
     u_stop = reach if room else u_hs
     hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if not room else ""
     inputs.append(Input("hard stop", _q(place(u_stop)), "measured",
-                        f"room past the trip: no contact up to {_mm(place(reach))}" if room else
-                        f"the first contact past the end: {hit} (the stroke sweep)"))
+                        (f"room past the trip: no contact up to {_mm(place(reach))}" if room else
+                         f"the first contact past the end: {hit} (the stroke sweep)") + _present_note(node, present)))
     if u_early <= 0:
         fails.append(("no false trip", f"it may operate inside the travel: at {_mm(place(u_early))}, at or before the "
                                         f"end at {_mm(s_end)}" + ("" if slot else

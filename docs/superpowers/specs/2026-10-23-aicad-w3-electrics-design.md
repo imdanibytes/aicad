@@ -241,3 +241,118 @@ Its own design choices agree with the research: it chose a roller lever and a do
 8. **OCCT IDs 080 to 089** (the parallel rule's next block).
 9. **A render at the close** (the user's standing rule, 2026-10-23): both ends of travel, the switches and the bay in view, with what the router still lacks.
 10. **The example picks its own parts.** The user (2026-10-23): aicad is a generic system and you model what you need with it. So the catalogue carries every sourced variant with its source, and the router's part choices are the controller's, recorded here and in the Outcome.
+
+## Outcome
+
+W3 was built in a cloud thread from master `ea04983` (R3's close-out, PR #7), on branch `claude/project-thread-ysdlkx`. The branch is 40 commits: 197 files, +27,230/−647 against master (`src`: 63 files, +8,262/−301). The maker PDFs the cloud box could not reach (its network denies meanwell.com, leadshine.com, omc-stepperonline.com and the distributors) were read on the user's server and committed as `research_notes/Electrical parts/datasheets.md` (fix batch 3).
+
+**How it ran.**
+- Plan Tasks 1 to 12 were each built by a subagent and reviewed by a fresh one. Every review asked for changes. There were 17 fix batches, each re-reviewed (alone, in pairs, or folded into the next task's review), then the final whole-branch review, its fix batch (16), a re-review, and fix batch 17. The polish loop was capped there; fix batch 17 was not re-reviewed.
+- Fix batches 5, 7 and 9 and Task 8 ran in worktrees beside the next task, and were cherry-picked in.
+- Two Criticals were found:
+  - Task 2: the W1 pin's 0.34mm² resistance.
+  - Task 11: `adjusted=True` on all three router switches, whose mounts were round holes and a round post hole, so nothing could be set at assembly. Y's 0.1mm of room and Z's 3.4 of 3.65mm rested on the declaration. Fix batch 14 added slotted clearance holes (`hole.clearance(..., slot=, along=)`), and `trips` now reads `adjusted=True` from the mount's slots or fails "set at assembly".
+- The Importants that changed the model most:
+  - Task 5: the circuit cache went stale across a pass-through, and an unknown load drew 0A (fix 6).
+  - Task 6: fits were skipped when no current was known, and a DC pair's conductor count was wrong at a socket (fix 7).
+  - Task 7: an unread derating curve and an uncounted load passed `rated="all"`, and `rated` classified links by their text (fix 8: structured `Link` fields).
+  - Task 8: `turns` exempted a switch's actuator against every mover, and the mount tolerance was read along the stroke only (fix 9). Fix 9's re-review found a sub-1mm rib on the contact line false-failing (fix 10).
+  - Task 9: socket poles were the maximum, not the sum; feeds landed on the same pins; the power table was written without `electrics_ok`; a 0A load passed (fix 11).
+  - Task 10: the guide and help were stale against fix 8; a rating not its maker's became a gap at every link (fix 12).
+  - Task 11: the documented moved pose failed: `trips` took the cutter, 1mm into the spoilboard at `z_pos=-40mm`, for X's and Y's hard stop (fix 13: the hard stop is a contact the seek runs into, past `turns`' allowances). Also the maker-thread path in `hole_checks` called an assumed depth "the maker's" (fix 14).
+  - Task 12 and fixes 13 and 14: the EiBotBoard's catalogue ports contradicted the board file the task had read; `drives` read the 2A winding where the board sets 1.25A; `trips` skipped a contact present at the travel's end for the whole sweep (fix 15).
+  - **The final review** (five Important, fix 16): one build carried three figures for one motor current; `drives` read the set current only over a direct cable; every load's draw was labelled "typical", so `rated` could not see an assumed draw; the library `Servo` carried the plotter's pen-lift reasoning and never read `stall_amps`; `cables_ok` and `electrics_ok` each took their own `ambient`.
+  - **Fix 16's re-review** (one Important, fix 17): Geckodrive's 0.67 share counted as the maker's figure on Leadshine's and StepperOnline's drivers, hiding the router's three driver draws from `rated`.
+
+**What shipped** (§1 to §8):
+- **Units and power:** `V` joins `W` and `A`; `drives` takes `supply=48*V`. `Power.out`, `Power.into` and `Power.signal` (`aicad.core.power`) on `port(power=)`, each refusal naming its field. `Power.into` takes `share=` per feed (a driver's 0.67, a linear regulator's 1.0) or `efficiency=` (both refused), `peak=` (reported, never counted), and `basis=` (maker, standard, typical or assumed; none is "declared"). A `set_by="motor"` source holds its load at the port's top, keeping the winding's figure as `asked`.
+- **The catalogue** (`parts/elec_data.py`), every value with its source: 18 switch rows (Omron levers, rollers and plungers, the D2HW, two inductive sensors and two slot sensors), 8 supplies (the six Mean Well rows of §1 plus LRS-50-24 and LRS-50-12, with their derating curves, outlines and base holes read from the PDFs), 3 drivers (DM556, DM556T, DM542T), 2 speed controllers (the 500W kit's governor, the 10-50V PWM board), the device-side `Socket` rows, `CableSpec.amps` from igus' tables with IEC 60204-1 and VDE 0298-4 derating, `Terminal.wire`, and `ToolSpec.volts` (`DC52_500W` at 100V and `DC52_500W_48V`, both sourced). Board ports for the DLC32 and the EiBotBoard (the latter from SparkFun's v2.3 board file). The limit switch leaves `NOT_YET`; the KW12-3 stays there (no travel figures published).
+- **Parts:** `LimitSwitch` (an assembly of a case and a named actuator), `PowerSupply`, `StepperDriver`, `SpeedController`, each with its maker's outline, holes and powered ports; `Nema`, `Spindle`, `Servo` and `Board` declare theirs.
+- **Circuits** (`aicad.parts.circuits`, pure): one walk per build from each source through junctions and pass-throughs. Two sources or a loop are refused naming the ports or cables. A socket port takes several cables and is never a junction; `Cable(terminals=)` names the crimp at a socket. Signal circuits carry grbl's 5mA.
+- **Cable ratings at every link:** `cables_ok`'s `current` reads the conductor (its amps × grouping, at the ambient), each end's terminal, each end's socket, and the terminal's fit to the core, each with its source and its fix. Ferrules take their socket's rating (Decision 3). `resistance` gives the loop's drop as an info line, with no threshold.
+- **`electrics_ok(machine, *, ambient=40, margin=None, rated="list")`:** `supply` (all loads at once against the derated curve, Jameco's 20% by default, Mean Well's 70% quoted), `volts`, `fed`, `wired` (header supply against a sensor's window, a 2-wire residual, a PWM output on an analog input, shared inputs; `limit-no` and `driver-current` warnings), and `rated` (every link, unread curve and draw whose figure is not its maker's or a standard's, listed; `rated="all"` fails while any remains). `rated` fails when a sibling `cables_ok` reads another ambient.
+- **Trips and slotted holes:** `mech.trips(switch, slide, end, ...)` holds the research's four rules (no false trip, in time, not crushed, pull-off over md), each measured: the actuator's depression along its contact line, the hard stop by a sweep (a contact already present at the end is swept for deepening, and fails "carried contact" where no `turns` judges it), and the mount's tolerance by its host or its slots. `turns` leaves a pressed pair to the `trips` that names it, and keeps the case checked. `hole.clearance(slot=, along=)` is read by `screw_fits`, `reach`, the connections graph, the hole tables and `build_order`.
+- **Outputs:** the BOM buys the new parts with their rows' sources, and a bought part of your own states its own (`Part.bought_source`, with `not_checked` for GAPS.md). The harness takes a socket's poles; `<root>.power.tsv` in the cables export and the fab pack; GAPS.md lists unrated links, unread curves and fits, assumed draws, mains inputs and `seek_only` switches; the build order gives each adjusted or seek-only switch its setting note (grbl `$20`, `$22`, `$25`, `$130` to `$132`). `build_order` drives each screw with the key the model's own `reach` names.
+- **Discovery:** `aicad help electrics`, `docs/guide/electrics.md` (three built examples), MCP (`aicad://reference/electrics`), the five catalogue kinds, `--find homing` and `--find "power budget"`, the skills, main spec §4.2's new codes.
+- **The router:** an electronics bay inside the base's footprint (no fifth foot): three DM556T drivers on an LRS-350-48 (5.63A of 7.3A, 77%), the spindle on its kit's KIT_GOVERNOR_500W (5A of 6A, 83%: `margin=0.1`, Jameco's lower bound, stated), the board and a PWM-to-0-10V converter (tinycontrol's LC-LM358-PWM2V, the router's own part: the DLC32's spindle output is PWM, the governor's input 0-10V) on an LRS-50-24. Thirteen new cables (20 in all) on seventeen clips; three switches, all `adjusted=True` on slots: X and Y a D2HW_ROLLER on a dog, Z a D2HW_LONG_HINGE head-on. 647 checks (332 before), 52.5kg (49.5kg), the back middle foot moved from x 0 to 160 (feet[1] read 13.4kg at the moved pose). The spindle's 10.4A `current=` is gone: the walk gives 5A, the governor's 100V into 500W.
+  - **First failures, per switch** (the docstring records them): the DM556 failed `volts` on every driver at 48V (its window tops at 45V), so the row is the DM556T. Not adjusted, at the rapid, X failed no false trip, in time and not crushed (pressed 2.7mm); Y no false trip and in time; Z not crushed (4.4 of 3.65mm). Adjusted, Z passes at its rapid; X and Y still fail in time (5mm of stopping distance against 1.6mm and 0.1mm to their hard stops: X's nut on its BF10, Y's carriage on its motor plate).
+- **The plotter:** an LRS-50-12 in a bracket of its own feeds the EiBotBoard. The supply gives 1.93A of 4.2A (46%: 0.67 × 2 × 1.25A + 0.25A), and the SG90's 0.65A stall is reported as a peak over the LM317M's 0.5A, not counted. `drives` reads the motors at the board's 1.25A (X ×7.0, Y ×6.5). The leads pass at 1.25A with no allow. 260 checks.
+
+**The after-probe** (`docs/superpowers/practice/electrical-probe-after/`, a fresh Sonnet agent with the baseline's brief, which differs only in its SHA line and work folder, and the baseline's starting project, on `db76df8`, before fix batches 16 and 17). No `COMPARISON.md` was written; the figures are from each run's `metrics.md` and `REPORT.md`.
+
+| | Baseline (master `2e53f0f`) | After (W3 `db76df8`) |
+|---|---|---|
+| Tool calls | 132 | 170 |
+| Wall time | 1h29m (two builds lost to the controller) | 3h08m (the model 2h22m) |
+| Builds | 26, 20 failed | 42, 20 failed |
+| Cost, API-equivalent | $11.82 | $17.22 |
+| Last full build | 457 checks | 560 checks |
+| Stuck points | 13 | 11 |
+
+- **What it could now do and check:** it placed catalogue parts for everything (three D2HW_ROLLERs, an LRS-600-48, an LRS-350-48, an LRS-50-24, the PWM_10_50V_40A controller, three DM556Ts, the DC52_500W_48V), each in the BOM. aicad checked `trips` on all three axes (`seek_only`: 1mm past the travel's end, 0.97mm before X's and Y's hard stops), `electrics_ok` at 40°C and its own 15% margin (the spindle supply 10.4A of 12.5A, 83%; the drivers' 5.63A of 7.3A, 77%; the board's 1A of 2.2A), and every cable's links (the spindle's CF10_4G15C rated 14.6A at 40°C carrying 10.42A, ferrule fits into each socket). The fab pack wrote `power.tsv`. The baseline wrote its own `psu_margin`, assumed every rating, and measured dog-to-stop distances by hand.
+- **Its own figures, labelled as such:** the 15% margin, a 40A terminal on the PWM board, 48V out of the PWM board, the board's 1A draw. The JST_XH to VH change at the junctions was a failure the baseline's model had and `cables_ok` now reads.
+- **Its stuck points:** none of the baseline's 1 to 4, 7 to 9 or 11 to 13. Two touch the baseline's 6 and 10 in a narrower form. None was fixed before the close:
+  1. A terminal rating with a source has no documented place (the PWM board's block, the DM556T's `BLOCK_508_DEVICE`, the board's `dc_in`): carry-over.
+  2. A speed controller's output volts can't follow its input: carry-over.
+  3. A `turn` failure names a distance, not a neighbour order that works: carry-over.
+  4. Mean Well's 3mm base threads through a 12mm plate: the failure doesn't offer a counterbore or spacer: carry-over.
+  5. The root's `turns` doesn't read stage-level `trips`, so they were declared twice; `turns(allow=)` takes cutters only: carry-over.
+  6. `Clip(on=)` takes a direct child only: carry-over (W2).
+  7. The `contacts` port's direction is fixed: carry-over.
+  8. A clip's sense along `along=` can't be stated: carry-over (W2).
+  9. A head-on lever can't stop at rapid, so `seek_only`: `trips`' own answer, as on the router.
+  10. Mains, fuses, e-stop, EMC between the spindle and limit cables, enclosure heat: out of scope (§9).
+  11. series 08's separator thickness is unpublished: a catalogue gap.
+- It missed two lookups: a grep for `LimitSwitch` (no hits in what it searched) and `help SpindleSpec` (no topic). Its cold build of its copy took about 7 min; `turns` once took 268s alone.
+
+**§10, one by one:**
+1. **Units:** met (`tests/test_w3_*.py`, 20 files; the final review's light set, 875 passed).
+2. **Properties:** met by 13 `test_fuzz_w3_*` files with `ci` and `fuzz` profiles: load monotonicity, a failing link stays failing, derating monotone in ambient, the trip's offset and its one-interval pass region, plus the set current, slots, harness and the build order's tool.
+3. **Real models:** the router and the plotter build with `electrics_ok`. **`rated="all"` is not met on the router.** It states `rated="list"` (a recorded decision, against §8 and §10), and its `rated` record lists nineteen gaps, none fitted away:
+   - the three stock motor leads' gauge (assumed);
+   - the three DM556T DC blocks (no block rating published);
+   - the governor's spindle terminal, and the board's and the converter's input terminals (no drawing names them);
+   - the governor's derating (no supply row to read);
+   - the board's and the converter's draws (unpublished);
+   - the three motors' 2.8A windings and the spindle's 500W (typical rows);
+   - the three drivers' 0.67 shares (Geckodrive's rule on StepperOnline's driver).
+
+   **X and Y `trips` are `seek_only=True`,** against §8's "no `seek_only`" (a recorded decision): no switch or bracket stops 100mm/s at 1000mm/s² inside 1.6mm and 0.1mm of the hard stops, and moving the stops costs travel. The design depends on grbl's soft limits and a homing seek at 500mm/min or less; the build order and GAPS.md say so.
+4. **Speed:** Decision 30's budget is +8s on the Mac or +10% back to back here. Task 11 measured +52.6% on the cloud box (master 237.6s, W3 362.7s), most of it in `turns` (+108s: X's sweep pairs 875 to 1924, `z_limit` re-solved at every step, the X × Y cable cells 87 to 544). The router's docstring states "about 118s cold" as an estimate (77s × 363/238).
+   BUDGET: pending theaiserver measurement
+5. **Discovery:** met (`tests/test_w3_discovery.py`).
+6. **The after-probe:** fewer stuck points (11 against 13), none of them the baseline's electrical ones but in narrower form (above): met. Fewer tool calls: **not met** (170 against 132). Every figure it reported came from aicad apart from the four it labelled its own.
+
+**Departures from the plan:**
+- The stock motor leads did not gain an `mm2` (the drawings give no AWG): their rating rests on an assumed gauge, which `rated` lists.
+- Several signal outputs may share one input, as one signal circuit (`Circuit.sources`) (Task 5).
+- The plan's "four 3A loads on an LRS-350-24 pass" contradicts the 20% margin (12A of 14.6A is 82%): the test passes them on the LRS-600-24 and holds the LRS-350-24 to fail at the default and pass at `margin=0.1` (Task 7).
+- `trips` samples the depression every 0.5mm, not 0.25mm (Task 8).
+- The router's drivers are DM556T, not DM556 (the DM556's 45V top). The converter is a part of the router's own, as §8's contingency allowed.
+- Task 11 changed the library: `LimitSwitch` exports its case, `hole_checks` takes a bought part's sourced thread depth as the least engagement (warning `short-engagement`), and `build_order` uses `reach`'s key.
+- Additions the reviews asked for, beyond the spec: slotted clearance holes, `Part.bought_source` and `not_checked`, `Power(basis=)`, `Power.into(peak=)`, a share per feed, and `trips`' "carried contact".
+- The after-probe ran on `db76df8`, before fix batches 16 and 17.
+
+**The suite:** the full suite and the long fuzz run were sent to theaiserver after fix batch 16; their counts go in the merge commit's message (plan Task 13).
+
+**OCCT:** none. No misbehaviour was met or worked around, so none of W3's 080 to 089 was used, as R3 used none of 070 to 079. The next free ID stays OCCT-070 (`occt-issues.md` ends at 069).
+
+**Carry-overs:**
+1. **No way to declare a driver's set current.** A `set_by="motor"` port's amps is its range's top (the DM556T's 5.6A, the EiBotBoard's trimpot at 1.25A), so a DIP switch set to 2.0A on a 2.8A winding can't be stated. The messages say "at most".
+2. **Per-core-group current:** one circuit per cable (Decision 11, the baseline's stuck point 7).
+3. **A grouping factor for three or more loaded cables** in one chain: 0.8 is applied and labelled unsourced (Decision 7).
+4. **A volt-drop threshold** with a read source (Decision 16).
+5. **Ambient agreement only within one `checks()`:** a `cables_ok` in a sub-assembly's own `checks()` at another ambient is not compared.
+6. **Peaks are not passed up through pass-throughs:** a servo's stall is reported at its own rail only.
+7. **One word, two meanings:** a `Power` with no basis reads "declared" in its source text, where the links' provenance reads "datasheet" for a maker's or a standard's rating.
+8. **A sensor's slotted adjustment:** its nuts and its bracket's hole are not modelled, so a sensor shows no screw and fails `adjusted=True`.
+9. **The present-contact sweep** samples at 0.5mm and judges a deepening by boolean common volume: a step under 0.5mm can be missed, and tessellation can give a false stop on a skid (the safe side).
+10. **The SG90's figures** (4.8 to 6V, 0.25A, 0.65A) are resellers', recalled, not read (the TowerPro host refused).
+11. **The EiBotBoard's motor headers** are taken as plugged from the top; the board file places them mirrored.
+12. **Mains, fuses, the e-stop, EMC and enclosure heat** are not modelled (§9; the after-probe's point 10).
+13. **A bought part's BOM row groups by name,** ignoring `bought_source`.
+14. **`turns`' speed** (the budget, criterion 4): the swept pairs and cable cells the bay added.
+15. **From the after-probe:** a socket rating with a source; a speed controller's output following its input; the root's `turns` reading stage-level `trips` (and `turns(allow=)` for a named pair); `Clip(on=)` on a grandchild; a `contacts` port's direction; a clip's sense; a `turn` fix naming an order; a counterbore or spacer offered for a short maker thread; a chain with published separators.
+16. **From the plan, still open:** board ports for the SKR and the Uno; Mini-Fit Jr.'s derating by circuit count; a two-motor gantry's squaring switches; the clearance round a flush inductive face; the spindle's start current; a dog's ramp angle against speed; `cnc-small-hole` on M2 taps.
+17. **Data still unread:** the terminal blocks' wire ranges and torques; a ferrule's minimum section; the DM542T's source (a maker host); the LRS-50, RSP-500 and SE-600 strips carried as the 9-pole `MW_BARRIER`; a head-on sensor's earliest operate (taken at sa less 0.1·sn, where a unit may operate out to 1.1·sr).
+18. **Smaller ones:** the converter's VHB pad, its PWM input's volts window and its 1 to 3kHz against the firmware's PWM; the `inductive sensor` and `optical endstop` asks rank lever rows first; fix 7's ferrule swaps moved those ends' allowance from 15 to 11mm, unrecorded in its commit.

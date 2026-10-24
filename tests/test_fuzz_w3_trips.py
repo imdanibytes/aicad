@@ -1,11 +1,11 @@
-"""W3 Task 8 fuzz (spec §10.2; fix batch 9 adds the bolt property below): `trips` itself, on the `Bed` of
+"""W3 Task 8 fuzz (spec §10.2; fix batch 9 adds the bolt property below, fix batch 15 the hard stop's): `trips` itself, on the `Bed` of
 `tests/w3_trips_bed.py` built with its head-on switch offset `δ` along its stroke (away from the carriage), on a 0.05mm
 grid from -3 to 3mm: the trip position moves by `δ` to 0.01mm, and the offsets that pass form one interval (any offset
 between two passing ones passes)."""
 import functools
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from aicad import build, deg, mm, s
@@ -96,3 +96,47 @@ def test_a_rib_beside_the_line_on_a_dog_always_fails(y, at):
     status, message = _ribbed(y, at)
     assert status == "fail" and "struck off its line" in message, (y, at, message)
     assert f"{abs(y) - 0.25:g}mm off its contact line" in message, (y, at, message)
+
+
+# fix batch 15 (the fix batch 13 review's I3 and M5): fix batch 13's invariant, the hard stop is a contact the stroke
+# runs into. A contact that begins during the stroke is always the stop: a 4x4x1mm block the skid meets at s `at`, past
+# the travel's end and before the end block (103.4), whether a part of its own (a new pair) or a ledge of the base the
+# skid already rides in (the same pair, driven deeper), stops it there. A constant contact present at the end never
+# is: with the skid riding in the base all along, the end block moved δ toward the carriage moves the stop by δ, as
+# with no skid.
+stop_ats = st.integers(1, 12).map(lambda k: 100 + k / 4)  # s 100.25 to 103mm
+end_moves = st.integers(-4, 6).map(lambda k: k / 2)  # δ in mm, -2 to 3 (the stop within the search: 105.53mm)
+
+
+def _stop(check) -> tuple[float, str]:
+    stop = next(i for i in check.inputs if i.name == "hard stop")
+    return stop.value.value, stop.source
+
+
+@functools.cache
+def _met(at: float, ledge: bool) -> tuple[float, str]:
+    kw = {"ledge_at": at * mm} if ledge else {"bump_at": at * mm}
+    [check] = [c for c in build(bed(skid=True, **kw, **SEEK)).checks if c.name.startswith("trips(")]
+    return _stop(check)
+
+
+@functools.cache
+def _ended(delta: float, skid: bool) -> tuple[float, str]:
+    [check] = [c for c in build(bed(skid=skid, stop=delta * mm, **SEEK)).checks if c.name.startswith("trips(")]
+    return _stop(check)
+
+
+@given(stop_ats, st.booleans())
+@example(103.0, False)  # its first falsifying example: a bump 0.4mm before the end block, read past (fixed)
+def test_a_contact_that_begins_in_the_stroke_is_always_the_stop(at, ledge):
+    value, source = _met(at, ledge)
+    assert value == pytest.approx(at, abs=0.01), (at, ledge, source)
+    assert ("skid_part against base, driven deeper" if ledge else "skid_part against bump") in source, source
+
+
+@given(end_moves)
+def test_a_constant_contact_present_at_the_end_is_never_the_stop(delta):
+    value, source = _ended(delta, True)
+    assert value == pytest.approx(103.4 - delta, abs=0.01), (delta, source)
+    assert "carriage against end" in source and "skid_part against base" in source, source
+    assert value == pytest.approx(_ended(delta, False)[0], abs=1e-6), delta

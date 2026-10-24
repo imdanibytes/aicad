@@ -49,7 +49,7 @@ def test_the_board_takes_the_supplys_volts_and_the_motors_run_at_the_boards_top(
     assert board.status == "pass" and "12V" in board.message, board.message
     low, high = EIBOTBOARD.ports[0].power.volts
     assert (low.value, high.value) == (9, 30)
-    for name in ("x_motor", "y_motor"):
+    for name in ("motor1", "motor2"):  # W3 fix batch 15: the board file's MOTOR1 and MOTOR2
         (wired,) = [c for c in _rules(result, "wired") if f"board.{name}" in c.name]
         assert wired.status == "pass" and "1.25A" in wired.message and "2A" in wired.message, wired.message
 
@@ -59,7 +59,29 @@ def test_each_motors_driver_current_warning_is_allowed_with_its_reason(result):
     assert allowed and all(d.suppressed_reason and "1.25A" in d.suppressed_reason for d in allowed), [
         (d.message, d.suppressed_reason) for d in allowed]
     subjects = " ".join(d.message for d in allowed)
-    assert "x_motor" in subjects and "y_motor" in subjects, subjects
+    assert "board.motor1" in subjects and "board.motor2" in subjects, subjects
+    # W3 fix batch 15 (review M1): the allow is the board's alone, not the whole plotter's
+    root = result.built.part
+    scoped = [a for a in root.scoped_allows if a.code == "driver-current"]
+    assert [a.on for a in scoped] == [root.board] and "driver-current" not in root.allows, (scoped, root.allows)
+
+
+def test_each_axis_drives_at_the_current_its_board_output_sets(result):
+    """W3 fix batch 15 (Decision 36, the review's I2): drives reads the 1.25A each EiBotBoard output sets, not the
+    17HS19's 2A winding: the torque taken in proportion (0.625, Jones, labelled assumed), and both axes still pass:
+    X x7.0, Y x6.5 (x11.2 and x10.5 at the winding's)."""
+    drives = {c.path.rpartition(".")[2]: c for c in result.checks if c.name.startswith("drives(")}
+    assert set(drives) == {"x", "y"}, list(drives)
+    for axis, (port, margin) in {"x": ("board.motor1", "x7.0"), "y": ("board.motor2", "x6.5")}.items():
+        c = drives[axis]
+        got = {i.name: i for i in c.inputs}
+        assert got["set current"].value.value == pytest.approx(1.25) and port in got["set current"].source, got
+        assert got["current scale"].value == pytest.approx(0.625) and got["current scale"].provenance == "typical"
+        assert "Jones" in got["current scale"].source and "assumed" in got["current scale"].source
+        assert c.status == "pass" and "at the 1.25A its driver sets (0.625 of the" in c.message, c.message
+        assert f": {margin};" in c.message, c.message
+        need, avail = c.measured.value, c.expected.value
+        assert avail >= need, (need, avail)
 
 
 def test_the_servo_is_fed_from_the_board(result):
@@ -71,6 +93,14 @@ def test_the_servo_is_fed_from_the_board(result):
     fed = [c for c in _rules(result, "fed") if "servo" in c.name]
     assert fed and all(c.status == "pass" for c in fed), [c.message for c in fed]
     assert "board.servo" in " ".join(c.message for c in fed), [c.message for c in fed]
+
+
+def test_the_servos_stall_against_the_boards_regulator_is_a_gap(result):
+    """W3 fix batch 15 (review M2): the SG90's 0.65A stall over the LM317M's 500mA, which electrics_ok does not
+    count, is the board's not_checked: a GAPS.md line in the fab pack."""
+    root = result.built.part
+    (said,) = root.board.not_checked
+    assert "0.65A" in said and "500mA" in said and "running 0.25A only" in said, said
 
 
 def test_the_servos_figures_are_labelled_assumed():

@@ -183,7 +183,7 @@ def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
     """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
     print `direction`)."""
     return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop,
-                        direction)
+                        direction, getattr(holes, "_source", None))
 
 
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"

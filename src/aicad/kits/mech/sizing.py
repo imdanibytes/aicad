@@ -62,6 +62,10 @@ class Drives(Declaration):
     force: object = None
     counter: Quantity | None = None
     rule: str = ""
+    # W3 fix batch 15 (Decision 36): the phase current the motor's driver sets under its winding's (`_set_current`),
+    # read when the declaration is made, and the words naming the port that sets it; None: the winding's own
+    current: Quantity | None = None
+    current_by: str = ""
 
     def default_name(self) -> str:
         from aicad.checks import short_name
@@ -246,9 +250,45 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         if not (math.isfinite(counter.value) and counter.value >= 0):
             raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
                        f"(counter=10*N), got {counter}", source)
+    current, current_by = _set_current(motor)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, load, supply, force, counter,
+                  bool(closed_loop), friction, load, supply, force, counter, current=current, current_by=current_by,
                   name=name, source=source)
+
+
+def _set_current(motor) -> tuple:
+    """`(amps or None, words)` (W3 fix batch 15, Decision 36): the phase current the motor runs at where its driver
+    sets it under the winding's: a `Cable` anywhere below the model's root runs from the motor's `lead` straight to
+    a driver's or a board's output whose `Power.out(..., set_by="motor")` tops out under the motor's winding current
+    (the EiBotBoard's 1.25A against the 17HS19's 2A). None where none does (no such cable, a junction between, or a
+    top at or over the winding: the driver then sets the motor's own); the words name the port and its source.
+    Read when the declaration is made, the model built, so the check cache keys it by value."""
+    from aicad.core.part import port_origin
+    from aicad.parts.cable_checks import cables_below
+    from aicad.parts.electrics import power_of, subject_name
+
+    winding = getattr(getattr(motor.spec, "torque", None), "current", None)
+    lead = motor._ports.get("lead")
+    if winding is None or lead is None:
+        return None, ""
+    root = motor
+    while root.owner is not None:
+        root = root.owner
+    lead = port_origin(lead)
+    for cable in cables_below(root):
+        ends = tuple(cable.ends)
+        if len(ends) != 2 or not any(port_origin(e) is lead for e in ends):
+            continue
+        other = ends[1] if port_origin(ends[0]) is lead else ends[0]
+        pw = power_of(other)
+        if pw is None or pw.role != "out" or pw.set_by != "motor" or pw.amps is None:
+            continue
+        top = pw.amps.value
+        if top < winding - 1e-9:
+            said = pw.source or "its power="
+            return Quantity(top, "current"), (f"{subject_name(root, other)} sets at most {top:g}A ({said}), under "
+                                              f"the {winding:g}A winding")
+    return None, ""
 
 
 @declares

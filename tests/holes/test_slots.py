@@ -47,6 +47,26 @@ def test_a_slot_half_given_or_wrong_is_refused(kw, words):
         hole.clearance(M3, **kw)
 
 
+def test_a_slot_along_the_holes_axis_is_refused_at_the_users_line():
+    """W3 fix batch 15 (review M7): along= the hole's own axis has no direction in the drilled face: refused naming an
+    axis across it, at the line that drilled it."""
+    import inspect
+
+    class Plate(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 5 * mm)
+            self.h = Holes(hole.clearance(M3, slot=2 * mm, along="z")).through(self.body.top)
+
+    result = build(Plate())
+    [err] = [d for d in result.diagnostics if d.level == "error"]
+    assert err.code == "bad-hole" and "lies along the hole's axis" in err.message and "'x'" in err.message, err.message
+    line = inspect.getsourcelines(Plate.build)[1] + 2
+    assert err.source is not None and err.source.endswith(f"test_slots.py:{line}"), err.source
+
+
 def test_a_countersunk_slot_is_refused():
     with pytest.raises(HoleError, match="countersink's cone is not slotted"):
         hole.clearance(M3_FLAT, seat="countersink", slot=2 * mm, along="x")

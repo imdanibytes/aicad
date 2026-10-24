@@ -165,7 +165,45 @@ def test_the_dlc32_ports_sit_where_the_pin_sheet_draws_them():
 def test_a_boards_port_is_checked():
     with pytest.raises(AicadError, match="facing"):
         BoardPort("x", (1 * mm, 1 * mm), "up", None, None, MKS_DLC32.ports[0].source)
-    assert [p.name for p in EIBOTBOARD.ports] == ["dc_in", "x_motor", "y_motor", "servo"]  # W3 Task 12 filled them
+    # W3 Task 12 filled them; fix batch 15: named as its board file labels them (MOTOR1, MOTOR2)
+    assert [p.name for p in EIBOTBOARD.ports] == ["dc_in", "motor1", "motor2", "servo"]
+    # W3 fix batch 15 (review M3): the refusal names a Terminal's name as the other thing socket= takes
+    with pytest.raises(AicadError, match="Terminal") as got:
+        BoardPort("x", (1 * mm, 1 * mm), "+z", 42, None, MKS_DLC32.ports[0].source)
+    assert "HARWIN_254" in str(got.value) and "aicad catalog socket" in str(got.value)
+
+
+def test_a_misspelt_board_socket_names_the_terminals_it_may_be():
+    """W3 fix batch 15 (review M3): a socket= that is neither a Socket nor a Terminal fails at the board's build
+    naming both, the housings a header takes among them."""
+    import dataclasses
+
+    port = dataclasses.replace(EIBOTBOARD.ports[1], socket="HARWIN_2540")
+    spec = dataclasses.replace(EIBOTBOARD, ports=(port,))
+    with pytest.raises(AicadError) as got:
+        evaluate(Board(spec=spec))
+    text = str(got.value)
+    assert "neither a catalogue Socket" in text and "HARWIN_254" in text and "JST_XH" in text, text
+
+
+def test_the_eibotboards_ports_sit_where_its_board_file_puts_them():
+    """W3 fix batch 15 (the review's I1): SparkFun's v2.3 .brd (its outline from -0.508, so each place is the file's +
+    0.508 from the board's corner): J7, the V+ jack, at (40.64, 3.81) on the -y edge, mouth out; MOTOR1 (JP9) and
+    MOTOR2 (JP10) along the +y edge, their pads' centres at (25.4, 50.8) and (41.91, 50.8); the pen servo's B1 (JP1,
+    RB1) at (8.89, 52.07). Each port's source the board file, read (a maker's, its url)."""
+    ports = {p.name: p for p in EIBOTBOARD.ports}
+    expect = {"dc_in": ((40.64, 3.81), "-y"), "motor1": ((25.4, 50.8), "+z"), "motor2": ((41.91, 50.8), "+z"),
+              "servo": ((8.89, 52.07), "+z")}
+    for name, ((x, y), facing) in expect.items():
+        p = ports[name]
+        assert (p.at[0].value, p.at[1].value) == pytest.approx((x + 0.508, y + 0.508), abs=1e-6), name
+        assert p.facing == facing, name
+        assert p.source.kind == "maker" and p.source.url.endswith("EiBotBoard-v23.brd"), (name, p.source)
+    assert ports["dc_in"].power.feeds == ("motor1", "motor2", "servo")
+    built = evaluate(Board(spec=EIBOTBOARD))
+    jack = _frame(built, "dc_in")
+    assert jack.origin[1] == pytest.approx(-56.896 / 2) and tuple(jack.n) == pytest.approx((0, -1, 0))
+    assert jack.origin[0] == pytest.approx(41.148 - 56.896 / 2)
 
 
 def test_a_motors_lead_draws_its_winding_current():

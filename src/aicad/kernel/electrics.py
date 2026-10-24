@@ -309,9 +309,11 @@ def _driver(node, decl, names, walk):
         rated = sorted((d for d in DRIVERS.values() if d.amps[1] >= used - EPS), key=lambda d: (d.amps[1], d.name))
         other = f"a driver rated for it ({rated[0].name}, to {rated[0].amps[1]:g}A)" if rated else \
             "a driver rated for it"
+        owner = name.rpartition(".")[0]  # W3 fix batch 15: the allow scoped to the driver that sets it
+        on = f"on=self.{owner}, " if owner else ""
         return PASS, (f"{name} sets at most {top:g}A ({pw.source or 'its power='}), and its motor asks {used:g}A "
                       f"({loads}): the driver runs it at {top:g}A, under its rating, at less torque (read drives at "
-                      f"that current); {other}, or allow('driver-current', reason=...){left}"), "driver-current", \
+                      f"that current); {other}, or allow('driver-current', {on}reason=...){left}"), "driver-current", \
             inputs
     return PASS, f"{name} sets {used:g}A of its {top:g}A: {loads}{left}", None, inputs
 

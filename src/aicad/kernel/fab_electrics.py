@@ -130,11 +130,20 @@ def adjusted_notes(result) -> dict:
                      f" with the axis {far} past the travel's end (where the record says it trips)")
         else:
             where = "" if trip is None else f" with the axis at {trip.value} (where the record says it trips)"
-        tol = "" if t is None else (f"; trips took no mount tolerance, so t = {t.value}, the switch's own operating "
-                                    f"tolerance")
-        notes[node.part.path] = (f"set {node.part.name} at assembly: its mount is slotted (LimitSwitch(adjusted=True)); "
-                                 f"slide it until it just trips{where}, checking with a meter across its contacts, "
-                                 f"then lock it{tol}")
+        slots, room = got.get("slots"), got.get("room")
+        on = f": {slots.value}" if slots is not None else ""
+        if t is None:
+            tol = ""
+        else:  # W3 fix batch 15 (review M6): the setting's budget, and what the pass leaves past it
+            t_mm = getattr(t.value, "value", t.value)
+            left = getattr(room.value, "value", None) if room is not None else None
+            tol = (f"; trips took no mount tolerance, so t = {t.value}, the switch's own operating tolerance: set it "
+                   f"within +/-{t_mm:g}mm of that point, the budget the check passed on"
+                   + (f", which leaves {left:.2f}".rstrip("0").rstrip(".") + "mm before the hard stop past its "
+                      "latest trip and stopping distance" if isinstance(left, float) else ""))
+        notes[node.part.path] = (f"set {node.part.name} at assembly: its mount is slotted (LimitSwitch(adjusted=True))"
+                                 f"{on}; slide it until it just trips{where}, checking with a meter across its "
+                                 f"contacts, then lock it{tol}")
     return notes
 
 

@@ -488,6 +488,14 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
     fraction, out_input, curve = _pullout(torque, speed_rpm, decl.supply)
+    # W3 fix batch 15 (Decision 36): the driver's set current under the winding's scales the torque (`_set_current`)
+    winding = getattr(torque, "current", None)
+    scale = 1.0 if decl.current is None or not winding else min(1.0, decl.current.value / winding)
+    currents = [] if scale >= 1.0 else [
+        Input("set current", decl.current, "declared", decl.current_by),
+        Input("current scale", scale, "typical", f"{decl.current.value:g}A of the {winding:g}A winding: "
+                                                 f"{dd.CURRENT_TORQUE}: "
+                                                 f"({dd.CURRENT_TORQUE.note})")]
     lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({axis.slope}): drives adds "
                                                                   f"it")] if rise else []
     countered = [Input("counter", decl.counter, "declared", "drives(..., counter=): a counterbalance's lift")] \
@@ -500,15 +508,19 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
               _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
               Input("speed", speed_rpm * rpm, "derived", f"v / (2π·r) on the {drive.what}"),
               *([Input("supply", decl.supply, "declared", "drives(..., supply=)")] if decl.supply is not None else []),
-              *([out_input] if out_input is not None else [])]
+              *([out_input] if out_input is not None else []), *currents]
     if fraction is None:
         return _result(node, decl, FAIL, _no_curve(torque, speed_rpm, decl, drive, _slower(node, decl, axis, torque)),
                        inputs=inputs)
-    avail = holding * fraction
+    avail = holding * fraction * scale
     ratio = (m_kg * 1000 * r * r + screw_j) / rotor  # R1: the load's inertia at the motor, its screw's too
     limit = (dd.INERTIA_CLOSED if decl.closed_loop else dd.INERTIA_OPEN).value
+    at = "" if scale >= 1.0 else (
+        f" at the {decl.current.value:g}A its driver sets ({scale:.3g} of the "
+        f"{torque_text(Quantity(holding * fraction / 1000, 'torque'))} at its {winding:g}A winding: torque in "
+        f"proportion to the phase current under the rating, {dd.CURRENT_TORQUE.title}, assumed)")
     head = (f"{torque_text(Quantity(need / 1000, 'torque'))} needed (x{sf:g}) at {speed_rpm:.0f}rpm, "
-            f"{torque_text(Quantity(avail / 1000, 'torque'))} available: {_times(avail, need, 1)}")
+            f"{torque_text(Quantity(avail / 1000, 'torque'))} available{at}: {_times(avail, need, 1)}")
     unchecked = ("belt dynamics" if isinstance(decl.link, Belt) else
                  "the screw's preload drag and its supports' friction (unpublished)" if screw_j else
                  "the screw's own inertia (about 10 to 15% of the acceleration torque at NEMA 17 scale)")

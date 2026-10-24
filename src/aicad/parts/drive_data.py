@@ -807,7 +807,9 @@ class BoardPort:
                             f"{value_text(self.facing)}", source=src)
         if self.socket is not None and not isinstance(self.socket, str):
             raise PartError(f"BoardPort {self.name}: socket is a catalogue Socket's name (socket=\"JST_XH_HEADER\": "
-                            f"aicad catalog socket), or None; got {value_text(self.socket)}", source=src)
+                            f"aicad catalog socket), or a Terminal's where the header takes that housing itself "
+                            f"(socket=\"HARWIN_254\": aicad catalog terminal), or None; got {value_text(self.socket)}",
+                            source=src)
         if self.power is not None and not isinstance(self.power, Power):
             raise PartError(f"BoardPort {self.name}: power is its aicad Power (Power.signal(\"in\", volts=3.3*V)), "
                             f"or None; got {value_text(self.power)}", source=src)
@@ -915,45 +917,58 @@ EBB_SCH = Source("SparkFun EiBotBoard v2.3 schematic (EiBotBoard-v23.sch, Eagle)
                  url="https://raw.githubusercontent.com/sparkfun/EiBotBoard/master/Hardware/EiBotBoard-v23.sch",
                  note="retrieved 2026-10-24 (GitHub raw), the text notes read from the Eagle file; v2.3 is the newest "
                       "board file in SparkFun's repository, so a shipping v2.x board's figures may differ")
-EBB_BRD = Source("SparkFun EiBotBoard v2.3 board file (EiBotBoard-v23.brd, Eagle)", "J7 POWER_JACK_SMD at (40.64, 3.81) "
-                 "rotated R90 (its mouth toward the -y edge), the outline -0.508 to 56.388 square; IC5 and IC4 "
+EBB_BRD = Source("SparkFun EiBotBoard v2.3 board file (EiBotBoard-v23.brd, Eagle)", "the outline -0.508 to 56.388 square "
+                 "(so a place here is the file's + 0.508, from the board's lower-left corner); J7 POWER_JACK_SMD at "
+                 "(40.64, 3.81) R90, its body from y -1.19 to 13.61, its mouth at the -y edge (silk '9-30VDC', 'IN'); "
+                 "JP9 and JP10 MOLEX-1X4 (2.54 pitch), their pads at y 50.8, x 21.59 to 29.21 (M1_OUT1B to M1_OUT2B: "
+                 "silk 'MOTOR1') and 38.1 to 45.72 (M2_OUT*: 'MOTOR2'), placed MR0; JP1 1X03_LOCK (2.54 pitch) at x "
+                 "8.89, its pads y 49.53 to 54.61 (pin 1 GND, 2 5V_SVO, 3 RB1: silk 'B1'), the servo row JP1 to JP4 "
+                 "(B1, B0, B2, B3) along the +y edge and JP5 to JP8 (B4 to B7) down the -x edge; IC5 and IC4 "
                  "'LM317MABDT' (the schematic library's own description: '500 mA Adjustable Output Positive Voltage "
                  "Regulator', ON Semiconductor's LM317M-D)", "maker",
                  url="https://raw.githubusercontent.com/sparkfun/EiBotBoard/master/Hardware/EiBotBoard-v23.brd",
-                 note="retrieved 2026-10-24 (GitHub raw), the jack's place from the board file's element, to the board "
-                      "file's drawing; the motor and servo headers stand elsewhere (the file places them on the back "
-                      "and left edges, the motor ones on the bottom side): this example's are its own (assumed, W1)")
-EBB_JACK = Source("the EiBotBoard's V+ input", "J7 (a power jack) is on the lower edge, mouth toward -y, in "
-                  "the board file (EBB_BRD)", "typical",
-                  note="assumed: the plotter's supply cable arrives at the board's back edge, through the gap between "
-                       "the gantry's posts, so the input is taken at the back edge, 21.4mm from the left (a jack or "
-                       "screw terminal there); the board file's J7 stands on the opposite edge. The 9 to 30V window "
-                       "is EBB_SCH's")
-EBB_HEADER = Source("the EiBotBoard's motor and servo headers", "the places a cable meets the board", "typical",
-                    note="assumed: where the plotter's motor and servo headers stand is its own (W1: no drawing in the "
-                         "research places them); the figures are EBB_SCH's")
+                 note="retrieved 2026-10-24 (GitHub raw), each element's place and pads read from the file's XML, the "
+                      "nets from its signals; a connector's place is its pads' centre (the jack's, its element's)")
+EBB_CMD = Source("EiBotBoard command reference (evil-mad/EggBot docs/ebb.html)", "'SC,1,1 Enable only the RC servo "
+                 "output (RB1) for pen up/down movement'; its RPx table labels RB1 'B1' on the board", "maker",
+                 url="https://raw.githubusercontent.com/evil-mad/EggBot/master/docs/ebb.html",
+                 note="retrieved 2026-10-24 (GitHub raw): the pen-lift servo output is RB1, the board file's JP1")
+EBB_MOTOR = Source(EBB_BRD.title, "JP9 (MOTOR1) and JP10 (MOTOR2): 4-pin 2.54mm headers along the +y edge", "maker",
+                   url=EBB_BRD.url,
+                   note="their places read (EBB_BRD); plugged from above (+z), assumed: the file places both MR0 (the "
+                        "footprint mirrored, its silk on the bottom) while the top silk labels them MOTOR1 and MOTOR2 "
+                        "too, so a through-hole header may be stuffed from either face; HARWIN_254 taken for a 2.54mm "
+                        "4-pin header (assumed: the 17HS19 lead's own housing, which a 2.54 header takes)")
+EBB_SERVO = Source(EBB_BRD.title, "JP1 (B1, RB1: the pen-lift servo output, EBB_CMD), a 3-pin 2.54mm header at the +y "
+                   "edge", "maker", url=EBB_BRD.url,
+                   note="its place read (EBB_BRD), on the top side (not mirrored), plugged from above; HARWIN_254 taken "
+                        "for a 2.54mm header (assumed)")
+EBB_JACK = Source(EBB_BRD.title, "J7, a power jack, at (40.64, 3.81), mouth toward -y", "maker", url=EBB_BRD.url,
+                  note="its place read (EBB_BRD); the 9 to 30V window is EBB_SCH's")
 
 
 def _ebb_ports() -> tuple:
+    """The EiBotBoard's ports where its v2.3 board file puts them (EBB_BRD): each place the file's + 0.508 (its outline
+    starts at -0.508), from the board's lower-left corner."""
     motor = ("an A4983 chopper driver's motor output: the trimpot sets the phase current from 46mA to 1.25A (the "
              "schematic's note), so the motor runs at its top, less than its winding (EiBotBoard v2.3 schematic)")
     return (
-        BoardPort("dc_in", (21.448 * mm, 56.4 * mm), "+y", None,
-                  Power.into((9 * V, 30 * V), feeds=("x_motor", "y_motor", "servo"), share=0.67,
+        BoardPort("dc_in", (41.148 * mm, 4.318 * mm), "-y", None,
+                  Power.into((9 * V, 30 * V), feeds=("motor1", "motor2", "servo"), share=0.67,
                              source="EiBotBoard v2.3 schematic: V+ 9V to 30V DC, centre positive; share 0.67, assumed: "
                                     "Gecko's ceiling of a chopper driver's draw as a share of its motor's phase "
                                     "current (the A4983s' draw is not published), taken over the motors' own winding "
                                     "current, which runs 1.6 times the 1.25A the board sets, so the sum also covers "
                                     "the servo's linear regulator, which passes its load's current whole"),
                   EBB_JACK),
-        BoardPort("x_motor", (14.948 * mm, 25 * mm), "+z", "HARWIN_254",
-                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_HEADER),
-        BoardPort("y_motor", (28.448 * mm, 24.448 * mm), "+x", "HARWIN_254",
-                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_HEADER),
-        BoardPort("servo", (8.448 * mm, 28.448 * mm), "+y", "HARWIN_254",
+        BoardPort("motor1", (25.908 * mm, 51.308 * mm), "+z", "HARWIN_254",
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_MOTOR),
+        BoardPort("motor2", (42.418 * mm, 51.308 * mm), "+z", "HARWIN_254",
+                  Power.out(None, 1.25 * A, set_by="motor", source=motor), EBB_MOTOR),
+        BoardPort("servo", (9.398 * mm, 52.578 * mm), "+z", "HARWIN_254",
                   Power.out(5 * V, 0.5 * A, source="IC5, an LM317M (500mA), the board's 5V RC servo regulator "
                             "(EiBotBoard v2.3 board file and schematic); the schematic's note: 'only good for 1 or 2 "
-                            "servos worth of power'"), EBB_HEADER),
+                            "servos worth of power'"), EBB_SERVO),
     )
 
 
@@ -1279,6 +1294,15 @@ def nema23_model(name: str) -> Nema23Model:
 
 ETA = Factor(0.85, ORIENTAL)  # a belt or rack drive's efficiency, 0.85 to 0.95: the conservative end
 SAFETY = Factor(2.0, ORIENTAL)  # S_f for an open-loop stepper (RK series)
+# W3 fix batch 15 (Decision 36): a stepper's torque at a phase current under its rating, in proportion to it
+CURRENT_TORQUE = Source("Jones, Stepping Motor Physics (University of Iowa)", "a stepper's torque is 'directly "
+                        "proportional to the currents' in the absence of saturation", "typical",
+                        url="https://homepage.cs.uiowa.edu/~jones/step/physics.html",
+                        note="read by the R3 research (research_notes/Router stiffness R3/longmill_and_vwheels.md), "
+                             "not re-read in W3 (the host refused this session's fetch); assumed: applied to the "
+                             "holding torque and the pull-out curve alike under the rating, an approximation: past "
+                             "the curve's corner a lower current loses less (the corner speed rises as V/(I·L)), so "
+                             "scaling the whole curve is the conservative reading")
 INERTIA_OPEN, INERTIA_CLOSED = Factor(10.0, ORIENTAL), Factor(30.0, ORIENTAL)
 INERTIA_CLOSE = Factor(0.9, CLOSE)  # warn over 90% of the limit
 MU_BALL_BUSHING = Factor(0.003, THK_FRICTION)  # 0.001 to 0.003: the conservative end

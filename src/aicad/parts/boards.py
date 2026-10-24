@@ -127,7 +127,15 @@ def _port_hardware(name):
 
     if name is None:
         return None
-    return TERMINALS[name] if name in TERMINALS else socket(name)
+    if name in TERMINALS:
+        return TERMINALS[name]
+    try:
+        return socket(name)
+    except PartError as e:  # W3 fix batch 15 (M3): a misspelt Terminal's name is named as one too
+        housings = ", ".join(sorted(k for k, t in TERMINALS.items() if t.form == "housing"))
+        raise PartError(f"BoardPort socket {name!r} is neither a catalogue Socket (aicad catalog socket) nor a "
+                        f"Terminal a header takes itself (a housing: {housings}; aicad catalog terminal): check "
+                        f"socket=", source=getattr(e, "source", None)) from e
 
 
 def _port_at(s, p) -> tuple:

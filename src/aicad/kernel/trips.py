@@ -10,7 +10,9 @@ target lies. Each threshold crossing is bisected to 0.001mm. The hard stop is th
 parts with any still part but the actuator (the case counts), found by the stroke sweep
 (`kernel.measure.sweep_samples`) from the end to the latest trip + d + `ROOM` (3mm; rules 2 and 3 read only up to the
 latest trip + d): a contact that begins in that stroke, not one the slide already carries at the end (`_hard_stop`,
-W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it). The trip
+W3 fix batch 13: a pair a `turns` in the same checks() lets touch, its `allow=`, is swept with it), unless the stroke
+drives that one deeper (fix batch 15: its overlap grows); a carried contact no `turns` of the slide sweeps fails
+("carried contact"), as nothing else judges it over the travel. The trip
 tolerance `t` is the row's op_tol plus the mount's: none when `adjusted` and the mount can be set (`_host`), ISO
 2768-m when the host its screw goes into (the connection graph, `kernel.connections`) is machined, else Omron's
 +/-0.4.
@@ -20,7 +22,9 @@ joining the switch to its host, or (one level out) its host to the next part, pa
 the travel (within 5deg, `AXIS_COS`), each screw free at least the round hole's tolerance each way (the next part's
 added one level out), and the switch's locating post, where it has one, sits in a slot too (a post in a round hole
 pins the case). Else adjusted=True fails "set at assembly", naming the slot to cut (`slot=`, `along=`) or
-`adjusted=False`, and t takes the round tolerance. A sensor's mount is declared, not read. With `seek_only`, the
+`adjusted=False`, and t takes the round tolerance. A sensor's mount is read the same way (W3 fix batch 15): one held
+by its own nuts in a bracket (every catalogue sensor: none has screw holes) shows no screw into a host, so
+adjusted=True fails on it, naming `adjusted=False`. With `seek_only`, the
 record's "seek only" input says what the pass leans on (soft limits, the homing seek), for the fab pack's
 commissioning note.
 
@@ -237,11 +241,12 @@ AXIS_COS = math.cos(math.radians(5.0))  # a slot runs along the travel within 5d
 
 
 def _host(node, decl, profile, motion=None) -> tuple:
-    """`(t_mount mm, why, a failure or None)`: the mount's tolerance (Decision 25) by the host the switch's screw
+    """`(t_mount mm, why, a failure or None, the slots read or "")`: the mount's tolerance (Decision 25) by the host the switch's screw
     goes into. `LimitSwitch(adjusted=True)` takes 0 only where the geometry lets it be set (W3 fix batch 14,
     `_slotted_mount`): a lever's or plunger's mount screws through slots along the travel (`motion`), free at least
     the round hole's tolerance each way; otherwise the round hole's tolerance and the failure naming the fix. A
-    sensor's adjustment is not read (its bracket and nuts are not modelled): declared, said so."""
+    sensor's the same way (W3 fix batch 15): its nuts and its bracket's hole are not modelled, so one held so shows
+    no screw and fails adjusted=True, naming the fix."""
     from aicad.kernel.connections import graph
     from aicad.kernel.units import rel, view
 
@@ -255,18 +260,17 @@ def _host(node, decl, profile, motion=None) -> tuple:
     else:
         t, why = _round_host(g, name, profile)
     if not sw.adjusted:
-        return t, why, None
-    if sw.spec.family not in ("lever", "plunger"):
-        return 0.0, ("0: set at assembly (LimitSwitch(adjusted=True)), declared: a sensor's mount is not read (its "
-                     "bracket and nuts are not modelled), so nothing checks that it can be set; the fab pack's build "
-                     "order notes it"), None
+        return t, why, None, ""
     if g is None:
-        return t, why, (f"adjusted=True, but its mount could not be read, so nothing shows it can be set: {why}")
+        return t, why, (f"adjusted=True, but its mount could not be read, so nothing shows it can be set: {why}"), ""
     ok, said = _slotted_mount(node, decl, g, name, motion, t, profile)
+    if not ok and sw.spec.family not in ("lever", "plunger"):  # W3 fix batch 15 (review M4): read, as a lever's
+        said += ("; a sensor held by its own nuts in a bracket is not read (the nuts and the bracket's hole are not "
+                 "modelled), so give adjusted=False (its mount's tolerance then counted)")
     if ok:
         return 0.0, (f"0: set at assembly (LimitSwitch(adjusted=True)): {said}; the round hole's would be {why}; the "
-                     f"fab pack's build order notes the setting"), None
-    return t, f"{why}; adjusted=True not taken: {said}", f"adjusted=True, but {said}"
+                     f"fab pack's build order notes the setting"), None, said
+    return t, f"{why}; adjusted=True not taken: {said}", f"adjusted=True, but {said}", ""
 
 
 def _round_host(g, name: str, profile) -> tuple:
@@ -442,20 +446,26 @@ def _factor(spec, part, profile) -> tuple:
 # --- the sweep for the hard stop -----------------------------------------------------------------------------------
 
 
-def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = ()) -> tuple:
-    """`(u, a, b, present)`: the first contact of the slide's moving parts with a still part but the actuator, from
-    the travel's end to `u_far` past it (`place(u)` the slide's position), its pair's paths, `(None, "", "")` for none;
-    `present` the pairs, `(a, b)`, already in contact at the end, which are no stop (W3 fix batch 13).
+def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), declared=()) -> tuple:
+    """`(u, a, b, present, deeper, unjudged)`: the first contact of the slide's moving parts with a still part but the
+    actuator, from the travel's end to `u_far` past it (`place(u)` the slide's position), its pair's paths, `(None, "",
+    "")` for none; `present` the pairs, `(a, b)`, already in contact at the end (W3 fix batch 13); `deeper` whether the
+    stop is one of those getting deeper (fix batch 15); `unjudged` the present pairs no `turns` in `declared` sweeps
+    along this slide (`_judged`).
 
-    A stop is a contact the axis runs into: one that begins during the stroke. So (W3 fix batch 13):
+    A stop is a contact the axis runs into: one that begins during the stroke, or one already there that the stroke
+    drives deeper. So (W3 fix batches 13 and 15):
     - a pair a `turns` in the same checks() lets touch (its `allow=`: a cutter into its spoilboard) is swept as `turns`
       sweeps it, the part moved its allowed depth away (`kernel.measure._allowed`): a stop only where the cutter would
       go deeper than allowed, as a lip on the spoilboard or a clamp would make it;
     - a pair still touching at the end, and `BEFORE` short of it, inside the travel, is a contact the axis already
-      carries, not one it runs into: it is left out of the search and named (`present`), as it is `turns`' to judge
-      over the travel (a clash there fails it). A pair that touches only from the end on (an end block set at the
-      travel's end) is a stop at the end, and every pair apart at the end is a stop wherever it first touches; a
-      contact with the switch itself (a target in a slot sensor's walls) is always a stop.
+      carries (named, `present`): no stop while it stays as it is at the end, but swept on (`_deepens`), every
+      `PRESENT_STEP` and bisected, and a stop where its overlap (the two solids' common volume) grows past the end's
+      by `DEEPER`: a stop block set inside the travel, or a shoulder on the part a skid rides in. A deepening narrower
+      than `PRESENT_STEP` between two samples may be missed. It is `turns`' to judge over the travel: one the same
+      checks() do not sweep along this slide is named (`unjudged`), and `trips` fails it. A pair that touches only from
+      the end on (an end block set at the travel's end) is a stop at the end, and every pair apart at the end is a stop
+      wherever it first touches; a contact with the switch itself (a target in a slot sensor's walls) is always a stop.
     The other axes stay where they are built: no machine's homing order (grbl's Z first) is assumed."""
     from aicad.kernel.measure import _Bands, sweep_samples
     from aicad.kits.mech.checks import _deformable, _leaves, _units
@@ -465,10 +475,10 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = ()) -> 
     skip = {id(p) for p in (*_leaves(slide.moving), *_leaves(slide.rides), *slide.chains)} | {id(actuator)}
     still = [u for u in _units(node.part) if id(u) not in skip and not _deformable(u)]
     if not moving or u_far <= 0:
-        return None, "", "", []
+        return None, "", "", [], False, []
     pairs = _near(node, decl, moving, still, place, u_far)
     if not pairs:
-        return None, "", "", []
+        return None, "", "", [], False, []
     at_u: dict = {}
 
     def at(t: float):
@@ -483,13 +493,19 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = ()) -> 
                        name=f"{decl.label}: hard stop", source=decl.source, allow=allow)
     bands, units = _Bands(node, sweep), {}
     present: list = []
+    found: list = []  # (u, a, b, deeper): each candidate stop; the first in the stroke wins
 
     def own(sample) -> bool:  # the switch's own case: what the check is about, never a carried contact
         return any(p.startswith(decl.switch.path + ".") for p in (sample.a, sample.b))
 
+    seen: set = set()  # the pairs whose first touch is found
+    span = u_far / HARD_STEPS
     for s in sweep_samples(node, sweep, prune=True):
-        if (s.a, s.b) in present:
-            continue  # carried from before the end: not a stop it runs into
+        if (s.a, s.b) in present or (s.a, s.b) in seen:
+            continue  # carried from before the end (`_deepens` has swept it), or its first touch found
+        best = min((f[0] for f in found), default=None)
+        if best is not None and at_u.get(s.label, 0.0) > best + span + 1e-9:
+            break  # past the step after the earliest found: nothing later can come first
         if s.distance <= sweep.clear.value and not s.slack:
             second = s.recheck() if s.recheck is not None else None
             if second is not None and second > sweep.clear.value:
@@ -498,9 +514,104 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = ()) -> 
             if u <= 0 and not own(s) and _pair_probe(node, sweep, s.a, s.b, bands, units)(-BEFORE / u_far)[1] \
                     is not None:
                 present.append((s.a, s.b))
+                deeper = _deepens(node, sweep, s.a, s.b, bands, units, u_far)
+                if deeper is not None:
+                    found.append((deeper, s.a, s.b, True))
                 continue
-            return _finer(node, sweep, s, u, u_far, bands, units), s.a, s.b, present
-    return None, "", "", present
+            # W3 fix batch 15: the samples run in stroke order by step, but two pairs' touches refined between the same
+            # two steps come in pair order, so each pair's first is kept and the earliest wins (a bump 0.4mm before
+            # the end block was read past)
+            seen.add((s.a, s.b))
+            found.append((_finer(node, sweep, s, u, u_far, bands, units), s.a, s.b, False))
+    unjudged = [p for p in present if not _judged(node, decl, *p, declared)]
+    if not found:
+        return None, "", "", present, False, unjudged
+    u, a, b, deeper = min(found, key=lambda f: f[0])
+    return u, a, b, present, deeper, unjudged
+
+
+PRESENT_STEP = 0.5  # mm: a contact present at the end is swept on at this step (`_deepens`), then bisected
+DEEPER = 1e-3  # mm³: its overlap grown this much past the end's is the stroke driving it deeper
+
+
+def _overlap(node, sweep, a: str, b: str, bands, units: dict):
+    """The sweep's pair at paths `a` and `b` as `u -> the volume (mm³) the two solids share` there, each moved as the
+    sweep moves it (its `allow=` too); a boolean that does not finish reads infinite (a stop: never a pass on a reading
+    that failed)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    from OCP.TopLoc import TopLoc_Location
+
+    from aicad.kernel.measure import _allowed, _by_path, _step_moves, _unit, _unit_of, rel
+
+    x, y = (_unit_of(node, _by_path(node, p), sweep) for p in (a, b))
+    ux, uy = _unit(units, x), _unit(units, y)
+    kx, ky = rel(node, x.part), rel(node, y.part)
+
+    def volume(u: float) -> float:
+        _, motions = sweep.between(u / sweep.stroke)
+        moves = _step_moves(node, sweep, motions)
+        tx, ty = _allowed(bands, x, y, moves.get(kx), moves.get(ky))
+        sx, sy = (unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t)) for unit, t in ((ux, tx), (uy, ty)))
+        common = BRepAlgoAPI_Common(sx, sy)
+        if not common.IsDone():
+            return math.inf
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(common.Shape(), props)
+        return abs(props.Mass())
+
+    return volume
+
+
+def _deepens(node, sweep, a: str, b: str, bands, units: dict, u_far: float) -> float | None:
+    """W3 fix batch 15 (the fix batch 13 review's I3): where a pair already in contact at the travel's end first goes
+    deeper than it is there (`_overlap` past the end's by `DEEPER`), swept every `PRESENT_STEP` to `u_far` and bisected
+    to `FINE` x 10; None where it stays as it is (a skid riding its base, a bushing on its rod)."""
+    volume = _overlap(node, sweep, a, b, bands, units)
+    base = volume(0.0)
+    if not math.isfinite(base):
+        return 0.0
+    grid = [k * PRESENT_STEP for k in range(1, int(u_far / PRESENT_STEP) + 1)]
+    if not grid or grid[-1] < u_far - 1e-9:
+        grid.append(u_far)
+    lo = 0.0
+    for u in grid:
+        if volume(u) > base + DEEPER:
+            hi = u
+            while hi - lo > 10 * FINE:
+                mid = (lo + hi) / 2
+                if volume(mid) > base + DEEPER:
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+        lo = u
+    return None
+
+
+def _judged(node, decl, a: str, b: str, declared) -> bool:
+    """Whether a `turns` in `declared` (a `RigidSweep`, or a `Swept`'s sweeps) moves `decl`'s slide (its own, one of
+    its members', or a grid's) and sweeps the pair at paths `a` and `b` (its pairs or pressed pairs, a group by its
+    path or any part below it): the contact `_hard_stop` leaves to it is then judged over the travel."""
+    from aicad.kits.mech.checks import _leaves
+
+    slide = decl.slide
+
+    def within(path: str, part) -> bool:
+        return any(path == p.path or path.startswith(p.path + ".") for p in (part, *_leaves((part,))))
+
+    for d in declared:
+        sweeps = d.sweeps if isinstance(d, Swept) else (d,) if isinstance(d, RigidSweep) else ()
+        for sw in sweeps:
+            on = getattr(sw, "slide", None)
+            slides = (on,) if on is not None else tuple(getattr(getattr(sw, "grid", None), "slides", ()) or ())
+            if not any(x is slide or slide in getattr(x, "members", ()) for x in slides):
+                continue
+            for ga, gb in (*sw.pairs, *sw.pressed):
+                if (within(a, ga) and within(b, gb)) or (within(a, gb) and within(b, ga)):
+                    return True
+    return False
 
 
 def _pair_probe(node, sweep, a: str, b: str, bands, units: dict):
@@ -523,13 +634,33 @@ def _allowances(declared) -> tuple:
     return tuple(out)
 
 
+def _hit(node, a: str, b: str, deeper: bool) -> str:
+    """The hard stop's pair as its message names it; one already in contact at the end that the stroke drives deeper
+    says so (W3 fix batch 15)."""
+    said = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}"
+    return f"{said}, driven deeper than it already touches at the travel's end" if deeper else said
+
+
+def _unjudged_fail(node, decl, unjudged) -> tuple | None:
+    """W3 fix batch 15 (the fix batch 13 review's I3): `("carried contact", why)` when a contact present at the
+    travel's end, which `trips` leaves to `turns` while it stays as it is there, has no `turns` in the same checks()
+    sweeping this slide against it, else None."""
+    if not unjudged:
+        return None
+    said = ", ".join(f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" for a, b in unjudged)
+    return ("carried contact", (f"{said} already touches at the travel's end and {_mm(BEFORE)} inside it, and no "
+                                "turns in the same checks() sweeps this slide against it, so nothing judges that "
+                                "contact over the travel: declare mech.turns(self, <this slide>) beside the trips "
+                                "(it fails a clash), or part them"))
+
+
 def _present_note(node, present) -> str:
     """The hard stop's note on the contacts already present at the travel's end (`_hard_stop`), else ""."""
     if not present:
         return ""
     said = ", ".join(f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" for a, b in present)
-    return (f"; already in contact at the travel's end and {_mm(BEFORE)} inside it, so no stop it runs into: {said} "
-            f"(turns' to judge over the travel)")
+    return (f"; already in contact at the travel's end and {_mm(BEFORE)} inside it, so no stop while it stays as it is "
+            f"there (swept on: a stop where the stroke drives it deeper): {said} (turns' to judge over the travel)")
 
 
 CULL = 1.0  # mm: a still unit whose box stays this far from the moving parts' swept box is not swept
@@ -661,13 +792,15 @@ def measure_trips(node, decl, declared, profile=None):
     us = _grid(-(slide.hi - slide.lo))
     family = spec.family
     motion = _motion_dir(poses)
-    t_m, mount_why, mount_fail = _host(node, decl, profile, motion)
+    t_m, mount_why, mount_fail, slots = _host(node, decl, profile, motion)
     note = tr.ROLLER_NOTE if family in ("lever", "plunger") else tr.SENSOR_NOTE
     inputs = [Input("line", f"{_pt(line[0])} along {_pt(line[1], 3)}", "measured",
                     f"{short_name(sw)}'s actuator port; {note}"),
               Input("speed", _q(speed, "speed"), "declared" if "trips" in said else "typical", said),
               Input("accel", _q(accel, "acceleration"), "declared" if "trips" in told else "typical", told),
               Input("d", _q(d), "derived", "v²/2a at that speed and accel")]
+    if slots:  # W3 fix batch 15 (review M6): the slots the setting is made on, for the build order's note
+        inputs.append(Input("slots", slots, "measured", "the slotted mount adjusted=True is read from"))
     if decl.seek_only:  # W3 fix batch 14: what the pass leans on, read by the fab pack's commissioning note
         inputs.append(Input("seek only", "soft limits on", "declared",
                             f"trips(seek_only=True): only the homing seek, at {speed * 60:.4g}mm/min, reaches it, so "
@@ -678,9 +811,9 @@ def measure_trips(node, decl, declared, profile=None):
         unit = _unit_of(node, actuator, decl)
         holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
         return _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator,
-                      inputs, _result, holes, motion, unit, _allowances(declared), mount_fail)
+                      inputs, _result, holes, motion, unit, _allowances(declared), mount_fail, tuple(declared))
     return _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile,
-                   _result, _across(line, motion), _allowances(declared))
+                   _result, _across(line, motion), _allowances(declared), tuple(declared), mount_fail)
 
 
 def _motion_dir(poses):
@@ -732,7 +865,7 @@ def _seek(decl) -> str:
 
 
 def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator, inputs, result,
-           holes, motion, unit, allow=(), mount_fail=None):
+           holes, motion, unit, allow=(), mount_fail=None, declared=()):
     spec = decl.switch.spec
     deepest = spec.fp
     # the mount's error along its holes' line in its mounting face (the actuator's x) moves the trip along the
@@ -798,14 +931,17 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
         inputs.insert(1, Input("past the end", _q(u_nom), "measured",
                                f"the trip's distance past the travel's end ({decl.end}, at {_mm(s_end)})"))
     reach = (u_late if u_late is not None else PAST) + d + ROOM
-    u_hs, a, b, present = _hard_stop(node, decl, actuator, place, reach, allow)
-    hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if u_hs is not None else ""
+    u_hs, a, b, present, deeper, unjudged = _hard_stop(node, decl, actuator, place, reach, allow, declared)
+    hit = _hit(node, a, b, deeper) if u_hs is not None else ""
     room = u_hs is None
     u_stop = reach if room else u_hs
     inputs.append(Input("hard stop", _q(place(u_stop)), "measured",
                         (f"room past the trip: no contact up to {_mm(place(reach))} (the latest trip + d + "
                          f"{_mm(ROOM)})" if room else f"the first contact past the end: {hit} (the stroke sweep)")
                         + _present_note(node, present)))
+    carried = _unjudged_fail(node, decl, unjudged)
+    if carried is not None:
+        fails.append(carried)
     if u_early is not None and u_early <= 0:
         worst = max(v for g in grids for u, v in zip(us, g) if u <= 1e-9)
         need = worst + t_m - op_lo
@@ -827,6 +963,11 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
     bound = min(u_stop, (u_late if u_late is not None else PAST) + d)
     pressed = max(max([v for u, v in zip(us, g) if u <= bound + 1e-9] + [dep_of(bound, k)])
                   for k, g in enumerate(grids))
+    if u_late is not None:  # W3 fix batch 15 (review M6): the room past the latest trip and d, for the setting note
+        inputs.append(Input("room", _q(u_stop - u_late - d), "derived",
+                            ("at least: no contact in the search past it" if room else
+                             f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at "
+                            f"{_mm(place(u_late))} and d {_mm(d)}"))
     inputs.append(Input("depression at the stop", _q(pressed + t_m), "measured",
                         f"the most it is pressed up to {_mm(place(bound))} (where the axis stops), with the mount's "
                         f"{_mm(t_m)}"))
@@ -1079,7 +1220,7 @@ FAR = 1.21  # x sn: the farthest an inductive sensor may operate (Su <= 1.1 Sr, 
 
 
 def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile, result,
-            across, allow=()):
+            across, allow=(), declared=(), mount_fail=None):
     spec = decl.switch.spec
     slot = spec.family == "slot"
     # the mount's error: across the line it moves the trip along the travel (the line moved +/-t_m along the
@@ -1134,7 +1275,7 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                Input("pull_off", _q(decl.pull_off), "declared", f"trips(pull_off=) (grbl's $27; "
                                                                  f"{tr.GRBL_DEFAULTS.title}: 1.0mm)"),
                Input("crush limit", _q(0.0), "derived", "a sensor has no overtravel: its target never touches it")]
-    fails = []
+    fails = [("set at assembly", mount_fail)] if mount_fail else []  # W3 fix batch 15: read as a lever's
     lims = [lim for lim in sure if lim is not None]
     if not slot:
         nearest = min((x for g in readings for x in g if x is not None), default=None)
@@ -1177,23 +1318,25 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
     u_early = min((u for u in earlies if u is not None), default=u_op)
     if any(u is None for u in lates) and slot:
         fails.append(("not sensed", f"its flag misses its beam with the mount's +/-{_mm(t_m)} along the travel: "
-                                    f"widen the flag, or set the sensor at assembly (adjusted=True)"))
+                                    f"widen the flag"))
     elif any(u is None for u in lates):
         lim = max(lims) if lims else spec.sa
         fails.append(("not sensed", f"the target passes {_mm(nearest)} from its face at nearest: with the mount's "
                                     f"+/-{_mm(t_m)} on the gap it may pass {_mm(nearest + t_m)} away, over its assured "
                                     f"gap {lim:.3g}mm (sa x the target's factor): bring it within "
-                                    f"{_mm(lim - t_m)}, set the sensor at assembly (adjusted=True), or make the "
-                                    f"target steel"))
+                                    f"{_mm(lim - t_m)}, or make the target steel"))
     u_late = max((u for u in lates if u is not None), default=u_op)
     reach = u_late + d + ROOM
-    u_hs, a, b, present = _hard_stop(node, decl, None, place, reach, allow)
+    u_hs, a, b, present, deeper, unjudged = _hard_stop(node, decl, None, place, reach, allow, declared)
     room = u_hs is None
     u_stop = reach if room else u_hs
-    hit = f"{short_name(_part(node, a))} against {short_name(_part(node, b))}" if not room else ""
+    hit = _hit(node, a, b, deeper) if not room else ""
     inputs.append(Input("hard stop", _q(place(u_stop)), "measured",
                         (f"room past the trip: no contact up to {_mm(place(reach))}" if room else
                          f"the first contact past the end: {hit} (the stroke sweep)") + _present_note(node, present)))
+    carried = _unjudged_fail(node, decl, unjudged)
+    if carried is not None:
+        fails.append(carried)
     if u_early <= 0:
         fails.append(("no false trip", f"it may operate inside the travel: at {_mm(place(u_early))}, at or before the "
                                         f"end at {_mm(s_end)}" + ("" if slot else
@@ -1208,6 +1351,10 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
     touched = [u for u, g in zip(us, readings) if u <= bound + 1e-9 and not slot
                and any(x is not None and x - t_m <= TOUCH for x in g)]
     own = not room and any(p.startswith(decl.switch.path + ".") for p in (a, b))
+    inputs.append(Input("room", _q(u_stop - u_late - d), "derived",  # W3 fix batch 15 (review M6)
+                        ("at least: no contact in the search past it" if room else
+                         f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at {_mm(place(u_late))} "
+                        f"and d {_mm(d)}"))
     inputs.append(Input("depression at the stop", _q(0.0), "measured", "a sensor is never pressed"))
     if touched or own:
         where = place(touched[0]) if touched else place(u_stop)

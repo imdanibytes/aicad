@@ -26,7 +26,8 @@ from 0 to -`end_at` (each layout as drawn, so its end is "low" and it trips at s
 
 `skid` (fix batch 13) carries a 4x4x3mm skid under the carriage's -x end (its middle at x 10, y -10, s 0) dipping 1mm
 into the base, in contact all along the travel and past it; with `bump_at` a 4x4x1mm bump on the base's top that the
-skid's +x face (x 12 + s) meets at s `bump_at` (under the carriage's bottom, 1mm clear of it).
+skid's +x face (x 12 + s) meets at s `bump_at` (under the carriage's bottom, 1mm clear of it); with `ledge_at` (fix batch
+15) the same bump made one solid with the base (a shoulder on the part the skid already rides in: one pair, not two).
 
 `toward` moves the switch toward the striker along its stroke, `side` sideways (+y), `stop` the end block toward the
 carriage; `host` is the bracket's process ("cnc", tapped M3; "fdm", an M3 heat-set insert)."""
@@ -79,6 +80,17 @@ class Block(Part):
 
     def build(self):
         self.body = Box(self.dx, self.dy, self.dz)
+
+
+class LedgedBase(Block):
+    """W3 fix batch 15: the base with a 4x4x1mm ledge on its top, its middle `lx` along x from the base's middle at y
+    -10 (one solid with it)."""
+
+    lx: Length = 0 * mm
+
+    def build(self):
+        self.body = Box(self.dx, self.dy, self.dz)
+        self.ledge = Box(4 * mm, 4 * mm, 1 * mm).at(self.lx, -10 * mm, self.dz)
 
 
 class Flag(Block):
@@ -167,6 +179,7 @@ class Bed(Assembly):
     rib_dx: Length = 0.5 * mm
     rib_h: Length = 5.2 * mm
     bump_at: Length = 0 * mm
+    ledge_at: Length = 0 * mm
     bolt = False
     mirror = False
     rib = False
@@ -186,7 +199,11 @@ class Bed(Assembly):
         return {"slot": 2 * mm, "pd": 3.1 * mm if g.post is not None else 0 * mm} if self.adjusted else {}
 
     def build(self):
-        self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
+        if self.ledge_at.value:  # the ledge's -x face (12 + ledge_at) meets the skid's +x face at s ledge_at
+            self.base = LedgedBase(dx=260 * mm, dy=100 * mm, dz=10 * mm, lx=(14 + self.ledge_at.value - 100) * mm).at(
+                100 * mm, 0 * mm, -10 * mm)
+        else:
+            self.base = Block(dx=260 * mm, dy=100 * mm, dz=10 * mm).at(100 * mm, 0 * mm, -10 * mm)
         self.carriage = Block(dx=40 * mm, dy=30 * mm, dz=20 * mm).at(20 * mm, 0 * mm, 2 * mm)
         carried = []
         stop_x = (DOG_STOP_X if self.layout == "dog" else STOP_X) - self.stop.value
@@ -290,12 +307,12 @@ class Checked(Bed):
 
 def bed(**kw):
     """A `Checked` Bed: the layout's arguments (`layout`, `switch_name`, `adjusted`, `host`, `toward`, `side`,
-    `stop`, `flat`, `gap`, `fin`, `end_at`, `bolt`, `bolt_y`, `bolt_z`, `mirror`, `skid`, `bump_at`), `turns=True` for a turns of the
+    `stop`, `flat`, `gap`, `fin`, `end_at`, `bolt`, `bolt_y`, `bolt_z`, `mirror`, `skid`, `bump_at`, `ledge_at`), `turns=True` for a turns of the
     slide, `trips=False` for none; the rest trips'."""
     turns = kw.pop("turns", False)
     with_trips = kw.pop("trips", True)
     layout = {k: kw.pop(k) for k in ("layout", "switch_name", "adjusted", "host", "toward", "side", "stop", "flat",
                                      "gap", "fin", "end_at", "bolt", "bolt_y", "bolt_z", "mirror", "ramp", "rib",
-                                     "rib_at", "rib_y", "rib_dx", "rib_h", "skid", "bump_at")
+                                     "rib_at", "rib_y", "rib_dx", "rib_h", "skid", "bump_at", "ledge_at")
               if k in kw}
     return Checked(trips_kw=kw, turns=turns, with_trips=with_trips, **layout)

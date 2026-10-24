@@ -710,3 +710,28 @@ def test_a_build_runs_the_rules_and_the_cache_keys_the_ambient(tmp_path):
     [supply_check] = [c for c in second.checks if c.name == "electrics_ok(supply, psu.dc_out)"]
     assert supply_check.status == FAIL and "88%" in supply_check.message, supply_check.message
     assert "machine: electrics_ok(supply, psu.dc_out)" in set(second.check_cache["misses"])
+
+
+def test_a_driver_current_allow_on_one_driver_covers_its_outputs_only():
+    """W3 fix batch 15 (the review's M1): `driver-current` flags its driver's output port, so `allow("driver-current",
+    on=self.a)` covers a's motor only: b's, the same warning on another driver, still warns."""
+    from aicad import build
+
+    class Two(Assembly):
+        def build(self):
+            self.a = SmallDriver()
+            self.b = SmallDriver().at(0 * mm, 200 * mm, 0 * mm)
+            self.ma = Winding(2 * A).at(250 * mm, 0 * mm, 0 * mm)
+            self.mb = Winding(2 * A).at(250 * mm, 200 * mm, 0 * mm)
+            self.la = Cable("CF9_4X05", ends=(self.a.motor, self.ma.lead))
+            self.lb = Cable("CF9_4X05", ends=(self.b.motor, self.mb.lead))
+            self.allow("driver-current", on=self.a, reason="a's motor runs under its winding, as meant")
+
+        def checks(self):
+            yield from electrics_ok(self)
+
+    result = build(Two())
+    got = {d.message.split(": ", 1)[1].split(" ")[0]: d for d in result.diagnostics if d.code == "driver-current"}
+    assert set(got) == {"a.motor", "b.motor"}, [d.message for d in result.diagnostics if d.code == "driver-current"]
+    assert got["a.motor"].suppressed_reason == "a's motor runs under its winding, as meant"
+    assert got["b.motor"].suppressed_reason is None and got["b.motor"].level == "warning"

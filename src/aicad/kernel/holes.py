@@ -160,7 +160,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     tools, said, axes, rays = [], {}, [], None
     for f, i in drilled:
         try:
-            outline = hole_outline(f, resolved, feature.teardrop, direction)
+            outline = hole_outline(f, resolved, feature.teardrop, direction, feature._source)
         except HoleError as err:  # hole.bore(flat=) along the axis
             raise HoleError(err.message, path=feature.path, source=feature._source) from None
         turned = _turned_flat(f, outline, feature)
@@ -579,10 +579,11 @@ class Outline:
         return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]
 
 
-def flat_toward(f, name: str) -> tuple[float, float]:
+def flat_toward(f, name: str, source: str | None = None) -> tuple[float, float]:
     """A unit (u, v) on the drilled face `f` for a D-bore's `flat=` (`hole.bore`): `"+u"`..`"-v"` of the face, or
     `"+x"`..`"-z"` the part's own axis as it lies in the face's plane (the turn of the sketch that made the face
-    does not move it). A direction along the hole's axis has no such part: a `HoleError`."""
+    does not move it). A direction along the hole's axis has no such part: a `HoleError` at `source` (the hole's line,
+    where the caller has it)."""
     sign = -1.0 if name[0] == "-" else 1.0
     if name[1] in "uv":
         return (sign, 0.0) if name[1] == "u" else (0.0, sign)
@@ -592,21 +593,22 @@ def flat_toward(f, name: str) -> tuple[float, float]:
     if n < 1e-6:
         raise HoleError(f"hole.bore flat={name!r} lies along the hole's axis {_direction(tuple(-c for c in f.n))}, "
                         f"so the flat has no direction in the drilled face: give an axis across it, such as "
-                        f"{'+y' if k == 0 else '+x'}, or '+u', '-u', '+v', '-v' of the face", source=None)
+                        f"{'+y' if k == 0 else '+x'}, or '+u', '-u', '+v', '-v' of the face", source=source)
     return pu / n, pv / n
 
 
-def slot_toward(f, along: str) -> tuple[float, float]:
+def slot_toward(f, along: str, source: str | None = None) -> tuple[float, float]:
     """A slotted clearance hole's direction (W3 fix batch 14, `hole.clearance(..., slot=, along=)`) as a unit (u, v)
     on the drilled face `f`: "+u", "+v" of the face, or the part's "+x" to "+z" as it lies in the face's plane. An
-    axis along the hole's own has no direction in the face: a `HoleError` naming one that does."""
+    axis along the hole's own has no direction in the face: a `HoleError` naming one that does, at `source` (the
+    hole's line: W3 fix batch 15, the review's M7)."""
     try:
         return flat_toward(f, along)
     except HoleError:
         k = "xyz".index(along[1])
         raise HoleError(f"hole.clearance along={along[1]!r} lies along the hole's axis, so the slot has no direction "
                         f"in the drilled face: give an axis across it, such as {'y' if k == 0 else 'x'!r}, or 'u', "
-                        f"'v' of the face", source=None) from None
+                        f"'v' of the face", source=source) from None
 
 
 def slot_vector(f, spec) -> tuple | None:
@@ -659,7 +661,7 @@ def slotted_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, in
     return compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
 
 
-def hole_outline(f, resolved, teardrop: bool, direction) -> Outline:
+def hole_outline(f, resolved, teardrop: bool, direction, source: str | None = None) -> Outline:
     """The section `resolved` is cut at on `f` (the drilled face's frame: anything with `n`, `u`, `v`), its bore
     (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
     feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
@@ -669,7 +671,7 @@ def hole_outline(f, resolved, teardrop: bool, direction) -> Outline:
     s = resolved.segments[-1]
     r = s.d / 2
     if resolved.slot is not None:  # W3 fix batch 14: a slot, never a teardrop
-        su, sv = slot_toward(f, resolved.slot[1])
+        su, sv = slot_toward(f, resolved.slot[1], source)
         return Outline(r, slot=(su, sv, resolved.slot[0] / 2))
     if len(resolved.segments) != 1:
         return Outline(r)
@@ -677,7 +679,7 @@ def hole_outline(f, resolved, teardrop: bool, direction) -> Outline:
     point = _toward(f, direction) if resolved.process == "fdm" and teardrop and not aimed else None
     if s.shape == "d":
         if point is None:
-            return Outline(r, flat_toward(f, s.flat_toward) if aimed else (0.0, 1.0), None, s.flat - r)
+            return Outline(r, flat_toward(f, s.flat_toward, source) if aimed else (0.0, 1.0), None, s.flat - r)
         return Outline(r, point, resolved.max_overhang, s.flat - r)
     if resolved.teardrop and point is not None:
         return Outline(r, point, resolved.max_overhang, TEARDROP_CLIP * r)

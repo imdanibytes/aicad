@@ -642,8 +642,9 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if isinstance(d, Reach)]
     if name in ("RigidSweep", "Swept"):  # W3: turns' pressed pairs pass only where a trips names their switch
         return [d for d in declared if type(d).__name__ == "Trips"]
-    if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`)
-        return [d for d in declared if type(d).__name__ == "Drives"]
+    if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`); fix batches 13
+        # and 15: the turns whose allow= its hard stop sweeps with, and whose sweeps judge a contact present at the end
+        return [d for d in declared if type(d).__name__ in ("Drives", "RigidSweep", "Swept")]
     return []
 
 

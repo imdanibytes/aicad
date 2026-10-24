@@ -47,6 +47,21 @@ def test_a_seek_only_switch_gets_a_commissioning_note_at_its_step(seek_pack):
     assert "soft limits" in commission and "$25" in commission, commission
 
 
+def test_the_setting_note_names_its_slots_its_budget_and_the_room_left(seek_pack):
+    """W3 fix batch 15 (the fix batch 14 review's M6): the adjusted switch's note names the slotted part it is set on,
+    the +/-t (its own operating tolerance) the check passed on as the setting's budget, and the room left before the
+    hard stop, each from the trips record (its "slots", "t" and "room" inputs)."""
+    fab, result = seek_pack
+    [c] = [c for c in result.checks if c.name.startswith("trips(")]
+    got = {i.name: i for i in c.inputs}
+    [note] = [line for line in (fab / "build-order.md").read_text().splitlines() if "set sw at assembly" in line]
+    assert got["slots"].value in note and "pass slots along the travel" in note, note
+    t = got["t"].value.value
+    assert f"within +/-{t:g}mm of that point" in note, note
+    room = f"{got['room'].value.value:.2f}".rstrip("0").rstrip(".")
+    assert f"which leaves {room}mm before the hard stop" in note, note
+
+
 def test_a_seek_only_switch_is_a_gap(seek_pack):
     fab, _ = seek_pack
     text = (fab / "GAPS.md").read_text()

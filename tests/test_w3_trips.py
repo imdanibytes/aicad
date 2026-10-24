@@ -83,15 +83,38 @@ def test_a_dog_with_a_flat_passes_at_rapid():
 def test_a_contact_already_present_at_the_end_is_no_hard_stop():
     """W3 fix batch 13: a skid under the carriage, in the base all along the travel and past it (the router's cutter
     in its spoilboard at a moved Z), is carried, not run into: the end block stays the hard stop, the skid named as
-    present; `turns` judges it over the travel, and fails it."""
-    check = _trips(build(bed(skid=True, **SEEK)))
+    present; `turns` judges it over the travel, and fails it. Fix batch 15 (the review's I3): with no `turns` of the
+    slide beside it, nothing would judge it, so `trips` fails it, naming the pair (it passed before)."""
+    alone = _trips(build(bed(skid=True, **SEEK)))
+    assert alone.status == "fail" and "carried contact" in alone.message, alone.message
+    assert "skid_part against base" in alone.message and "mech.turns(self" in alone.message, alone.message
+    assert "in time" not in alone.message, alone.message
+    built = build(bed(skid=True, turns=True, **SEEK))
+    check = _trips(built)
     assert check.status == "pass", check.message
     stop = _inputs(check)["hard stop"]
     assert stop.value.value == pytest.approx(103.4, abs=0.1), stop.source
     assert "carriage against end" in stop.source
     assert "already in contact at the travel's end" in stop.source and "skid_part against base" in stop.source
-    turns = [c for c in build(bed(skid=True, turns=True, **SEEK)).checks if c.name.startswith("turns(")]
+    turns = [c for c in built.checks if c.name.startswith("turns(")]
     assert [c.status for c in turns] == ["fail"] and "skid_part" in turns[0].message
+
+
+def test_a_contact_present_at_the_end_that_the_stroke_drives_deeper_is_the_hard_stop():
+    """W3 fix batch 15 (the review's I3): a pair present at the end is swept on, and is the stop where it goes deeper:
+    the end block set 1mm inside the travel (touching the carriage from s 99) stops it at the end, so the trip + d
+    is past it (fix batch 13 skipped it for the rest of the sweep); a ledge on the base the skid rides in
+    (one solid with it, so the same pair) stops it at s 101.5, as a separate bump does."""
+    inside = _trips(build(bed(stop=4.4 * mm, turns=True, **SEEK)))
+    assert inside.status == "fail" and "in time" in inside.message, inside.message
+    stop = _inputs(inside)["hard stop"]
+    assert stop.value.value == pytest.approx(100.0, abs=0.01), stop.source
+    assert "carriage against end, driven deeper than it already touches" in stop.source, stop.source
+    ledge = _trips(build(bed(skid=True, ledge_at=101.5 * mm, turns=True, **SEEK)))
+    assert ledge.status == "fail" and "in time" in ledge.message, ledge.message
+    stop = _inputs(ledge)["hard stop"]
+    assert stop.value.value == pytest.approx(101.5, abs=0.01), stop.source
+    assert "skid_part against base, driven deeper" in stop.source, stop.source
 
 
 def test_a_contact_that_begins_in_the_stroke_is_the_hard_stop():
@@ -115,14 +138,28 @@ def test_pull_off_under_md_names_dollar_27():
 
 
 def test_an_inductive_sensor_holds_its_gap_on_aluminium():
-    ok = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", **SEEK)))
+    """W3 fix batch 15 (review M4): adjusted=False, its mount's +/-0.4 counted (a sensor's adjusted=True is read now,
+    and fails: no screw of its mount), so it passes at 0.8mm (1.2mm at worst, under the assured 1.28mm), not 1mm."""
+    prox = {"layout": "prox", "switch_name": "LJ12A3-4-Z/BX", "adjusted": False}
+    ok = _trips(build(bed(gap=0.8 * mm, **prox, **SEEK)))
     assert ok.status == "pass", ok.message
     sa = _inputs(ok)["assured gap"]
     assert sa.value.value == pytest.approx(3.2 * 0.4) and "aluminium" in sa.source
-    far = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", gap=1.5 * mm, **SEEK)))
+    far = _trips(build(bed(gap=1.5 * mm, **prox, **SEEK)))
     assert far.status == "fail" and "not sensed" in far.message and "1.28" in far.message, far.message
-    touching = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", gap=0 * mm, **SEEK)))
+    touching = _trips(build(bed(gap=0 * mm, **prox, **SEEK)))
     assert touching.status == "fail" and "touch" in touching.message, touching.message
+
+
+def test_an_adjusted_sensor_is_read_and_fails_with_no_screw_to_set():
+    """W3 fix batch 15 (review M4): a sensor's adjusted=True is read as a lever's, not taken: an LJ12A3 held by its own
+    nuts (no screw of its mount found into a host) fails "set at assembly" naming adjusted=False, and its mount's
+    tolerance is counted (0 before: declared)."""
+    check = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", gap=0.8 * mm, **SEEK)))
+    assert check.status == "fail" and "set at assembly" in check.message, check.message
+    assert "no screw of its mount is found" in check.message and "adjusted=False" in check.message, check.message
+    mount = _inputs(check)["mount tolerance"]
+    assert mount.value.value == pytest.approx(0.4) and "adjusted=True not taken" in mount.source, mount.source
 
 
 def test_the_mount_tolerance_depends_on_the_host():
@@ -206,7 +243,9 @@ def test_the_check_cache_keys_turns_on_trips():
     assert _siblings(sweep, declared) == [tripped]
     assert _siblings(sweep, [sweep]) == []
     drives = Drives(slide=built.part.slide, speed=100 * mm / s, accel=1000 * mm / s**2)
-    assert _siblings(tripped, [tripped, drives, sweep]) == [drives]
+    # fix batches 13 and 15: trips reads the turns beside it too (their allow=, and whether one judges a contact
+    # present at the end), so the turns is keyed with the drives
+    assert _siblings(tripped, [tripped, drives, sweep]) == [drives, sweep]
     store = CheckStore(cache, Profile())
     with_trips, without = store.key(built, sweep, declared), store.key(built, sweep, [sweep])
     assert with_trips is not None and without is not None and with_trips != without, store.uncached
@@ -279,7 +318,8 @@ def test_a_side_sensed_sensor_counts_the_mount_on_its_gap():
     passes, its trip spread +/-0.4mm along the travel."""
     far = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", adjusted=False, **SEEK)))
     assert far.status == "fail" and "not sensed" in far.message, far.message
-    assert "1.4mm" in far.message and "1.28" in far.message and "adjusted=True" in far.message
+    assert "1.4mm" in far.message and "1.28" in far.message and "make the target steel" in far.message
+    assert "adjusted=True" not in far.message  # fix batch 15: no longer offered, a sensor's is refused unread
     near = _trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", adjusted=False, gap=0.8 * mm, **SEEK)))
     assert near.status == "pass", near.message
     assert "from 101.6mm to 102.4mm" in near.message  # the mount's +/-0.4 along the travel, measured
@@ -288,24 +328,28 @@ def test_a_side_sensed_sensor_counts_the_mount_on_its_gap():
 def test_a_head_on_sensor_may_trip_as_far_out_as_1_21_sn():
     """M1: head-on on aluminium (k 0.4), a unit may operate as far out as 1.21 x 4 x 0.4 = 1.94mm (Sr within 10% of
     Sn, Su within 10% of Sr): 1.8mm from the carriage at the travel's end may trip inside the travel (before the fix
-    its 0.1 sn repeat only, 1.68mm, passed it); 2.2mm does not."""
-    close = _trips(build(bed(layout="headprox", switch_name="LJ12A3-4-Z/BX", gap=1.8 * mm, stop=1.9 * mm, **SEEK)))
+    its 0.1 sn repeat only, 1.68mm, passed it); 2.4mm does not. W3 fix batch 15 (review M4): adjusted=False, its
+    unread mount's +/-0.4 on the gap counted (it was taken as 0 while a sensor's adjusted=True was declared): the
+    earliest at 99.46mm (was 99.86), and the pass at 2.4mm, not 2.2 (2.0mm at nearest, over 1.94), its end block
+    0.4mm farther (stop 1.5mm) for its latest trip, 0.4mm later."""
+    head = {"layout": "headprox", "switch_name": "LJ12A3-4-Z/BX", "adjusted": False}
+    close = _trips(build(bed(gap=1.8 * mm, stop=1.9 * mm, **head, **SEEK)))
     assert close.status == "fail" and "no false trip" in close.message, close.message
-    assert "1.21 x sn" in close.message and "99.86" in close.message
-    ok = _trips(build(bed(layout="headprox", switch_name="LJ12A3-4-Z/BX", gap=2.2 * mm, stop=1.9 * mm, **SEEK)))
+    assert "1.21 x sn" in close.message and "99.46" in close.message
+    ok = _trips(build(bed(gap=2.4 * mm, stop=1.5 * mm, **head, **SEEK)))
     assert ok.status == "pass", ok.message
-    assert _inputs(ok)["trip"].value.value == pytest.approx(100 + 2.2 - 1.28, abs=0.01)
+    assert _inputs(ok)["trip"].value.value == pytest.approx(100 + 2.4 - 1.28, abs=0.01)
     assert "1.21" in _inputs(ok)["op tolerance"].source and "Su" in _inputs(ok)["op tolerance"].source
 
 
 def test_a_slot_sensor_trips_where_its_beam_meets_the_flag():
     """M6: a TCST2103 on the base, a 1.5mm fin through its 3.1mm slot: it trips where the fin's front crosses the
     beam (s 102); a 3.5mm fin runs into its walls and fails "not touched"."""
-    ok = _trips(build(bed(layout="slot", switch_name="TCST2103", **SEEK)))
+    ok = _trips(build(bed(layout="slot", switch_name="TCST2103", adjusted=False, **SEEK)))  # fix batch 15: unread
     assert ok.status == "pass", ok.message
     assert _inputs(ok)["trip"].value.value == pytest.approx(102.0, abs=0.01)
     assert "assumed" in _inputs(ok)["trip"].source and "beam" in _inputs(ok)["trip"].source
-    wide = _trips(build(bed(layout="slot", switch_name="TCST2103", fin=3.5 * mm, **SEEK)))
+    wide = _trips(build(bed(layout="slot", switch_name="TCST2103", adjusted=False, fin=3.5 * mm, **SEEK)))
     assert wide.status == "fail" and "not touched" in wide.message, wide.message
 
 
@@ -326,7 +370,7 @@ def test_the_record_names_its_assumptions():
     lever = _inputs(_trips(build(bed(adjusted=False, host="cnc", **SEEK))))
     assert "assumed" in lever["line"].source and "struck off its line" in lever["line"].source
     assert "assumed" in lever["mount tolerance"].source and "origin" in lever["mount tolerance"].source
-    sensor = _inputs(_trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", **SEEK))))
+    sensor = _inputs(_trips(build(bed(layout="prox", switch_name="LJ12A3-4-Z/BX", adjusted=False, **SEEK))))
     assert "assumed" in sensor["line"].source and "SENSOR_BEHIND" in sensor["line"].source
 
 

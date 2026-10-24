@@ -80,6 +80,9 @@ def test_the_pack_buys_the_supply_and_writes_its_power_table(pack):
     assert any("LRS-50-12" in r["designation"] for r in _rows(pack)), [r["designation"] for r in _rows(pack)]
     text = (out / "power.tsv").read_text()
     assert "psu\tdc_out\t12V\t4.2A" in text and "2.85A" in text, text
+    # W3 fix batch 15 (review M2): the servo's stall against the board's 500mA regulator, a gap the pack names
+    gaps = (out / "GAPS.md").read_text()
+    assert "not checked: its 5V servo regulator (IC5, an LM317M, 500mA) against the SG90's stall" in gaps, gaps
 
 
 def test_no_hole_tables_and_the_readme_says_so(pack):

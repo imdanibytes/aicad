@@ -56,6 +56,15 @@ What a picture shows:
   cable or belt). `explode=0` moves and hides nothing: the plain picture,
   byte for byte, its cables unlisted. With `section` or `print_pose`, or
   `highlight` when it moves anything, it is `bad-render-args`.
+- `steps` (X1, with `explode`): a marker numbered as its build step on
+  each part the exploded view moved (`3` at the top level, `2.3` for
+  step 3 of the second step's sub-assembly, `kernel.exploded.step_units`),
+  placed as `labels` places a face's (its visible pixel deepest inside the
+  part's own outline), and a legend panel `N  <part>  off along +z, 16mm`
+  (its way off in the world's axes, its true travel; `with <assembly>`
+  for a part moved only with its sub-assembly), then `\u2013 N  <part>
+  (not visible in this view)` for each one with no marker. It takes no
+  `labels`.
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -159,7 +168,7 @@ class LabelMarker:
     (`bracket.base.right (+1)`: its first tag, and how many more it has),
     drawn centred on pixel (`x`, `y`), which shows face `face`."""
 
-    number: int
+    number: int | str  # a step marker's is its step, `"2.3"` (`steps=True`)
     text: str
     x: int
     y: int
@@ -222,6 +231,8 @@ class _Scene:
     markers: list  # world points
     frames: list = field(default_factory=list)  # (name, frame) of each highlighted datum or frame port: a triad
     labels: bool = False  # number the faces (and triads) and list them in a legend
+    steps: list = field(default_factory=list)  # X1: the exploded view's `exploded.StepUnit`s (`steps=True`)
+    body_units: list = field(default_factory=list)  # each body's index into `steps` (-1: none)
 
 
 def _unit(v) -> np.ndarray:
@@ -802,6 +813,8 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         ids[covered] = scene.tri_face[tri[covered]]
     ids = ids.reshape(h, w)
     markers, legend = (), ()
+    if scene.steps:
+        markers, legend = _step_labels(scene, ids, font)
     if any(f.label for f in scene.faces):
         markers, legend = _labels(scene, ids)
     if scene.labels:
@@ -871,27 +884,77 @@ def _labels(scene: _Scene, ids: np.ndarray) -> tuple[tuple, tuple]:
         if len(cand) < LABEL_MIN_PIXELS or not ok.any():
             hidden.append(record.label)
             continue
-        xs, ys = cand % w, cand // w
-        for m in markers:
-            ok &= (xs - m.x) ** 2 + (ys - m.y) ** 2 >= MARKER_GAP ** 2
-        if not ok.any():
+        spot = _spot(cand, dd, ok, w, markers, MARKER_GAP)
+        if spot is None:
             hidden.append(record.label)
             continue
-        # of the deepest pixels (a strip's whole centre line), the one nearest their middle
-        deepest = ok & (dd == dd[ok].max())
-        mx, my = xs[deepest].mean(), ys[deepest].mean()
-        k = int(np.argmin(np.where(deepest, (xs - mx) ** 2 + (ys - my) ** 2, np.inf)))
-        markers.append(LabelMarker(len(markers) + 1, record.label, int(xs[k]), int(ys[k]), i))
+        markers.append(LabelMarker(len(markers) + 1, record.label, *spot, i))
     shown = {m.text for m in markers}
     unseen = list(dict.fromkeys(t for t in hidden if t not in shown))
     legend = [f"{m.number}  {m.text}" for m in markers] + [f"\u2013 {t} {NOT_VISIBLE}" for t in unseen]
     return tuple(markers), tuple(legend)
 
 
-def _draw_markers(draw, markers, font) -> None:
-    r = MARKER_RADIUS
+def _spot(cand, dd, ok, w: int, markers, gap: int) -> tuple[int, int] | None:
+    """The pixel a marker goes on among `cand` (flat pixel indices, `dd` their depths inside their outline, `ok` the
+    deep enough ones): clear of every marker in `markers` by `gap`, of the deepest pixels left (a strip's whole centre
+    line) the one nearest their middle; None if no pixel is clear."""
+    xs, ys = cand % w, cand // w
     for m in markers:
-        draw.ellipse((m.x - r, m.y - r, m.x + r, m.y + r), fill=(255, 255, 238), outline=EDGE, width=1)
+        ok &= (xs - m.x) ** 2 + (ys - m.y) ** 2 >= gap ** 2
+    if not ok.any():
+        return None
+    deepest = ok & (dd == dd[ok].max())
+    mx, my = xs[deepest].mean(), ys[deepest].mean()
+    k = int(np.argmin(np.where(deepest, (xs - mx) ** 2 + (ys - my) ** 2, np.inf)))
+    return int(xs[k]), int(ys[k])
+
+
+def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
+    """`(markers, legend)` of an exploded view's steps (`steps=True`): a marker numbered as its step (`3`, `2.3`) on
+    each step unit with room for one, at its visible pixel deepest inside the unit's own outline (all its bodies'),
+    in step order, clear of the markers before it; a legend line `N  <part>  <way off>` each, then `– N  <part>
+    (not visible in this view)` for the units with no marker."""
+    w = ids.shape[1]
+    body_unit = np.array([scene.body_units[f.body] for f in scene.faces] + [-1], dtype=np.int64)
+    units = np.where(ids >= 0, body_unit[ids], -1)
+    depth = _inside_depth(units).ravel()
+    flat = units.ravel()
+    pix = np.nonzero(flat >= 0)[0]
+    unit = flat[pix]
+    order = np.argsort(unit, kind="stable")
+    unit, pix = unit[order], pix[order]
+    at = np.searchsorted(unit, np.arange(len(scene.steps) + 1))
+    gap = 2 * _marker_radius(max((u.number for u in scene.steps), key=len, default="0"), font) + 1
+    markers: list[LabelMarker] = []
+    shown, unseen = [], []
+    for i, u in enumerate(scene.steps):
+        cand = pix[at[i]:at[i + 1]]
+        dd = depth[cand]
+        ok = dd >= LABEL_MIN_DEPTH
+        spot = None if len(cand) < LABEL_MIN_PIXELS or not ok.any() else _spot(cand, dd, ok, w, markers, gap)
+        if spot is None:
+            unseen.append(u)
+            continue
+        markers.append(LabelMarker(u.number, u.path, *spot, -1))
+        shown.append(u)
+    legend = [f"{u.number}  {u.text}" for u in shown] + [f"\u2013 {u.number}  {u.path} {NOT_VISIBLE}" for u in unseen]
+    return tuple(markers), tuple(legend)
+
+
+def _marker_radius(number, font) -> int:
+    """A marker's radius: `MARKER_RADIUS`, or wide enough for a step number like `2.3` (a label's is a whole number:
+    its markers are drawn as they always were)."""
+    if not isinstance(number, str):
+        return MARKER_RADIUS
+    return max(MARKER_RADIUS, int(_widths(font).length(number) / 2 + 0.999) + 3)
+
+
+def _draw_markers(draw, markers, font) -> None:
+    for m in markers:
+        r = _marker_radius(m.number, font)
+        draw.ellipse((m.x - r, m.y - MARKER_RADIUS, m.x + r, m.y + MARKER_RADIUS), fill=(255, 255, 238), outline=EDGE,
+                     width=1)
         draw.text((m.x + 0.5, m.y + 0.5), str(m.number), fill=EDGE, font=font, anchor="mm")
 
 
@@ -968,6 +1031,12 @@ def _legend_width(scene: _Scene, w: int, font) -> int:
     """Pixels to keep free on the right for the legend: wide enough for its
     longest possible line, at most 40% of the image."""
     texts = [f.label for f in scene.faces if f.label] + [f"{name}  {TRIAD_KEY}" for name, _ in scene.frames]
+    if scene.steps:  # a step's line is numbered already
+        widths = _widths(font)
+        longest = max(max(widths.length(f"{u.number}  {u.text}"), widths.length(f"\u2013 {u.number}  {u.path} "
+                                                                                    f"{NOT_VISIBLE}"))
+                      for u in scene.steps)
+        return int(min(0.4 * w, longest + 20))
     if not texts:
         return 0
     widths = _widths(font)
@@ -1051,6 +1120,7 @@ def render(
     explode_depth=None,
     show_flexible: bool = False,
     plans=None,
+    steps: bool = False,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -1064,7 +1134,7 @@ def render(
     `render --print`) draws `part`'s own body alone, in its print pose, as
     `export --each` writes it (its print direction up, on z = 0, centred):
     it needs `part` and takes no `highlight`. `explode`, `explode_depth`,
-    `show_flexible`: the module docstring; `plans` the build orders
+    `show_flexible`, `steps`: the module docstring; `plans` the build orders
     (`build_order.Plan`s) to explode by (None: `orders_of(result)`; render
     never runs a build order itself)."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
@@ -1087,6 +1157,10 @@ def render(
     if explode is not None and explode != 0 and highlight is not None:
         raise AicadError("explode and highlight don't combine: the highlighted faces, markers and triads stay where "
                          "the parts were; highlight the assembled view instead", code=BAD_ARGS_CODE)
+    if steps and explode is None:
+        raise AicadError("steps numbers the parts of an exploded view: give explode too", code=BAD_ARGS_CODE)
+    if steps and labels:
+        raise AicadError("steps and labels don't combine: number the build steps or the faces", code=BAD_ARGS_CODE)
     if explode is not None and print_pose:
         raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
     names = [views] if isinstance(views, str) else list(views)
@@ -1105,9 +1179,13 @@ def render(
     if explode is not None:
         from aicad.kernel.exploded import exploded_bodies
 
-        bodies, skipped = exploded_bodies(built, bodies, explode, explode_depth, plans,
-                                          None if isinstance(result, Built) else result, show_flexible)
+        got = exploded_bodies(built, bodies, explode, explode_depth, plans,
+                              None if isinstance(result, Built) else result, show_flexible, steps=steps)
+        bodies, skipped = got[0], got[1]
+        units, body_units = (got[2], got[3]) if steps else ([], [])
         not_exploded = tuple(skipped)
+    else:
+        units, body_units = [], []
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")
     maps = _face_maps(bodies)
@@ -1141,7 +1219,8 @@ def render(
             scene.markers = markers
             scene.frames = frames
             scene.labels = labels
-            scenes[side] = (scene, _legend_width(scene, w, font) if labels else 0)
+            scene.steps, scene.body_units = units, body_units
+            scenes[side] = (scene, _legend_width(scene, w, font) if labels or units else 0)
         scene, panel = scenes[side]
         view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
         out.append(replace(view, not_exploded=not_exploded) if not_exploded else view)

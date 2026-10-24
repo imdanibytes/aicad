@@ -13,14 +13,29 @@ moved by their world offsets, for an exploded render.
 - **The bodies** (`exploded_bodies`): `Built.bodies()`'s list, each moved (`ops.moved`) by its node's world offset;
   the bodies of a flexible child's subtree are left out where its assembly is exploded, or (`show_flexible`, or
   below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object:
-  `explode=0` draws the plain picture, cables and belts too)."""
+  `explode=0` draws the plain picture, cables and belts too).
+- **The steps** (`step_units`, `steps=True`): each build step's part (with its companions) a `StepUnit`, numbered by
+  its index path down the plans (`2.3`: step 3 of the second step's sub-assembly); a sub-assembly pulled apart by
+  its own plan is numbered through its children, one below `explode_depth` (or with no passing plan) is one unit.
+  Only the units the exploded view moved are kept; each says its way off in the world's axes and its true travel
+  (`off along +z, 16mm`), or, moved only with its sub-assembly, `with <sub-assembly>`. Cables and belts get none."""
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
 
-from aicad.explode import FLEXIBLE, IDENTITY, ExplodeNode, ExplodeStep, offsets
+from aicad.explode import (
+    FLEXIBLE,
+    IDENTITY,
+    ExplodeNode,
+    ExplodeStep,
+    level_offsets,
+    offsets,
+)
+from aicad.kernel.access import _direction_text
 from aicad.kernel.build_order import TAG, _is_last, orders_of
 from aicad.kernel.ops import moved
 
@@ -93,13 +108,15 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
     return nodes, paths, flexible
 
 
-def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False):
+def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False, steps=False):
     """`(bodies, not_exploded)`: `bodies` (`(node, TaggedShape)`, of `built`'s subtree) each moved by its world
     offset, and the `(path, why)` of the children left in place (`explode.offsets`). A flexible child of an assembly
     that is exploded (at `depth` or above) is left out with its subtree, unless `show_flexible`: then it is drawn
     with its assembly's offset (`offsets` gives a flexible child its parent's), riding with it but not pulled off
     itself. Below `depth` a flexible child rides with its sub-assembly and is drawn. At factor 0 nothing moves and
-    nothing is hidden, and no cable or belt is listed (it is drawn where it is)."""
+    nothing is hidden, and no cable or belt is listed (it is drawn where it is). `steps`: also the `StepUnit`s
+    (`step_units`) and, for each body returned, the index of its unit (-1: none), as `(bodies, not_exploded, units,
+    body_units)`; a unit with no body drawn is dropped."""
     nodes, paths, flexible = explode_nodes(built, plans, result)
     world, skipped = offsets(nodes, factor, depth)
     if factor == 0:
@@ -136,4 +153,92 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
             t.SetTranslation(gp_Vec(*v))
             body = moved(body, t)
         out.append((node, body))
-    return out, skipped
+    if not steps:
+        return out, skipped
+    units = step_units(nodes, world, depth)
+    owner = {m: i for i, u in enumerate(units) for m in u.members}
+
+    def unit_of(path: str) -> int:
+        while True:
+            if path in owner:
+                return owner[path]
+            if "." not in path:
+                return -1
+            path = path.rsplit(".", 1)[0]
+
+    found = [unit_of(paths[id(node)]) for node, _ in out]
+    keep = sorted(set(found) - {-1})
+    renum = {old: new for new, old in enumerate(keep)}
+    return out, skipped, [units[i] for i in keep], [renum.get(i, -1) for i in found]
+
+
+@dataclass(frozen=True)
+class StepUnit:
+    """One numbered build step of an exploded view: `number` (`"3"`, `"2.3"`), `path` its part's, `members` the
+    paths whose bodies (and their subtrees') carry its marker (its part and companions), `text` its legend line's
+    part and way: `bench.lid (with top)  off along +z, 16mm`."""
+
+    number: str
+    path: str
+    members: tuple
+    text: str
+
+
+def _mm(x: float) -> str:
+    return f"{round(x, 1) + 0.0:g}mm"
+
+
+def step_units(nodes, world: dict, depth=None) -> list:
+    """The `StepUnit`s of `nodes` (`explode_nodes`'s) whose parts `world` (`explode.offsets`) moves, in step order
+    (the module docstring)."""
+    by_path = {n.path: n for n in nodes}
+    owned = {f"{n.path}.{c}" for n in nodes for c in n.child_names()}
+
+    def moving(path: str) -> bool:
+        return any(abs(c) > 1e-9 for c in world.get(path, (0.0, 0.0, 0.0)))
+
+    out: list = []
+
+    def walk(node, prefix: tuple, level: int):
+        if not node.has_plan or not node.passed or not node.steps:
+            return
+        soft = set(node.flexible)
+        local, _ = level_offsets(node)
+        at = {}  # child -> its step (1-based): the step it is the part of, or the last moving step it comes off with
+        for i, s in enumerate(node.steps, 1):
+            at.setdefault(s.part, i)
+        for i, s in enumerate(node.steps, 1):
+            if s.direction is not None and s.part not in soft:
+                for n in (s.part, *s.companions):
+                    at[n] = i
+        for i, s in enumerate(node.steps, 1):
+            number = prefix + (i,)
+            members = []
+            for n in (s.part, *s.companions):
+                if at.get(n) != i or n in soft or n in members:
+                    continue
+                path = f"{node.path}.{n}"
+                sub = by_path.get(path)
+                if (sub is not None and (depth is None or level + 1 <= depth) and sub.has_plan and sub.passed
+                        and sub.steps):
+                    walk(sub, number, level + 1)  # pulled apart by its own plan: numbered through its children
+                    continue
+                members.append(n)
+            if not members:
+                continue
+            head = f"{node.path}.{members[0]}"
+            if not moving(head):
+                continue
+            text = head + (f" (with {', '.join(members[1:])})" if len(members) > 1 else "")
+            if any(abs(c) > 1e-9 for c in local.get(members[0], (0.0, 0.0, 0.0))) and s.direction is not None:
+                u = tuple(sum(node.rotation[r][k] * s.direction[k] for k in range(3)) for r in range(3))
+                way = f"off along {_direction_text(u)}, {_mm(s.travel)}"
+            else:
+                way = f"with {node.path}"
+            out.append(StepUnit(".".join(map(str, number)), head, tuple(f"{node.path}.{m}" for m in members),
+                                f"{text}  {way}"))
+
+    for path in sorted(by_path):
+        if path not in owned:
+            walk(by_path[path], (), 1)
+    return out

@@ -35,7 +35,6 @@ from aicad.explode import (
     level_offsets,
     offsets,
 )
-from aicad.kernel.access import _direction_text
 from aicad.kernel.build_order import TAG, _is_last, orders_of
 from aicad.kernel.ops import moved
 
@@ -184,6 +183,15 @@ class StepUnit:
     text: str
 
 
+def _way_words(u) -> str:
+    """A way off in words: an axis (`+z`) when it is one within about 2.6 degrees (a component above 0.999), else
+    the unit vector to 2 decimals (`(0.39, 0, 0.92)`), so a slanted way never reads as an axis."""
+    i = max(range(3), key=lambda k: abs(u[k]))
+    if abs(u[i]) > 0.999:
+        return f"{'+' if u[i] > 0 else '-'}{'xyz'[i]}"
+    return "(" + ", ".join(f"{round(c, 2) + 0.0:g}" for c in u) + ")"
+
+
 def _mm(x: float) -> str:
     return f"{round(x, 1) + 0.0:g}mm"
 
@@ -199,21 +207,27 @@ def step_units(nodes, world: dict, depth=None) -> list:
 
     out: list = []
 
-    def walk(node, prefix: tuple, level: int):
+    def walk(node, prefix: tuple, level: int, start: int = 0) -> int:
+        """`node`'s units numbered `prefix + (start + i,)` for its step i; returns how many steps it numbered."""
         if not node.has_plan or not node.passed or not node.steps:
-            return
+            return 0
         soft = set(node.flexible)
         local, _ = level_offsets(node)
-        at = {}  # child -> its step (1-based): the step it is the part of, or the last moving step it comes off with
+        # child -> its step (1-based): the step it is the part of, else the first it is a companion of (step 1's and a
+        # no-way step's companions too: they move with their step's part), but the last moving step it comes off with
+        at = {}
         for i, s in enumerate(node.steps, 1):
             at.setdefault(s.part, i)
+        for i, s in enumerate(node.steps, 1):
+            for n in s.companions:
+                at.setdefault(n, i)
         for i, s in enumerate(node.steps, 1):
             if s.direction is not None and s.part not in soft:
                 for n in (s.part, *s.companions):
                     at[n] = i
         for i, s in enumerate(node.steps, 1):
-            number = prefix + (i,)
-            members = []
+            number = prefix + (start + i,)
+            members, inner = [], 0
             for n in (s.part, *s.companions):
                 if at.get(n) != i or n in soft or n in members:
                     continue
@@ -221,7 +235,9 @@ def step_units(nodes, world: dict, depth=None) -> list:
                 sub = by_path.get(path)
                 if (sub is not None and (depth is None or level + 1 <= depth) and sub.has_plan and sub.passed
                         and sub.steps):
-                    walk(sub, number, level + 1)  # pulled apart by its own plan: numbered through its children
+                    # pulled apart by its own plan: numbered through its children, a second sub-assembly fitted in
+                    # this step numbered on after the first's
+                    inner += walk(sub, number, level + 1, inner)
                     continue
                 members.append(n)
             if not members:
@@ -232,11 +248,12 @@ def step_units(nodes, world: dict, depth=None) -> list:
             text = head + (f" (with {', '.join(members[1:])})" if len(members) > 1 else "")
             if any(abs(c) > 1e-9 for c in local.get(members[0], (0.0, 0.0, 0.0))) and s.direction is not None:
                 u = tuple(sum(node.rotation[r][k] * s.direction[k] for k in range(3)) for r in range(3))
-                way = f"off along {_direction_text(u)}, {_mm(s.travel)}"
+                way = f"off along {_way_words(u)}, {_mm(s.travel)}"
             else:
                 way = f"with {node.path}"
             out.append(StepUnit(".".join(map(str, number)), head, tuple(f"{node.path}.{m}" for m in members),
                                 f"{text}  {way}"))
+        return len(node.steps)
 
     for path in sorted(by_path):
         if path not in owned:

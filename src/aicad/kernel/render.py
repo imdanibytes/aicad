@@ -61,11 +61,14 @@ What a picture shows:
   step 3 of the second step's sub-assembly, `kernel.exploded.step_units`),
   placed as `labels` places a face's (its visible pixel deepest inside the
   part's own outline), and a legend panel `N  <part>  off along +z, 16mm`
-  (the part named from the rendered root: `y.carriages[0]`)
-  (its way off in the world's axes, its true travel; `with <assembly>`
-  for a part moved only with its sub-assembly), then `\u2013 N  <part>
-  (not visible in this view)` for each one with no marker. It takes no
-  `labels`.
+  (the part named from the rendered root, `y.carriages[0]`; its way off
+  in the world's axes, an axis word only within about 2.6 degrees of one,
+  else the unit vector `(0.39, 0, 0.92)`; its true travel; `with
+  <assembly>` for a part moved only with its sub-assembly), then
+  `\u2013 N  <part> (not visible in this view)` for each one with no
+  marker; a view that moved nothing says `no moved parts to number`. A
+  step marker's `number` is a string (`"2.3"`), a face label's an int. It
+  takes no `labels`.
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -160,6 +163,7 @@ MARKER_GAP = 2 * MARKER_RADIUS + 1  # the least distance between two marker cent
 LABEL_MIN_PIXELS = 40  # a face needs this many visible pixels for a marker...
 LABEL_MIN_DEPTH = 6  # ...and a pixel at least this far (px) inside its outline
 NOT_VISIBLE = "(not visible in this view)"
+NO_STEPS = "no moved parts to number"  # X1: steps=True on a view that moved nothing (explode=0, no passing plan)
 _FLAT_CUT = -2  # face index of a section cut face
 
 
@@ -169,7 +173,7 @@ class LabelMarker:
     (`bracket.base.right (+1)`: its first tag, and how many more it has),
     drawn centred on pixel (`x`, `y`), which shows face `face`."""
 
-    number: int | str  # a step marker's is its step, `"2.3"` (`steps=True`)
+    number: int | str  # a face label's a whole number; a step marker's its step as a string, `"3"`, `"2.3"` (`steps=True`)
     text: str
     x: int
     y: int
@@ -234,6 +238,7 @@ class _Scene:
     labels: bool = False  # number the faces (and triads) and list them in a legend
     steps: list = field(default_factory=list)  # X1: the exploded view's `exploded.StepUnit`s (`steps=True`)
     body_units: list = field(default_factory=list)  # each body's index into `steps` (-1: none)
+    numbering: bool = False  # X1 `steps=True`: with no step to number, the legend says so (`NO_STEPS`)
 
 
 def _unit(v) -> np.ndarray:
@@ -816,6 +821,8 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     markers, legend = (), ()
     if scene.steps:
         markers, legend = _step_labels(scene, ids, font)
+    elif scene.numbering:
+        legend = (NO_STEPS,)
     if any(f.label for f in scene.faces):
         markers, legend = _labels(scene, ids)
     if scene.labels:
@@ -1032,6 +1039,8 @@ def _legend_width(scene: _Scene, w: int, font) -> int:
     """Pixels to keep free on the right for the legend: wide enough for its
     longest possible line, at most 40% of the image."""
     texts = [f.label for f in scene.faces if f.label] + [f"{name}  {TRIAD_KEY}" for name, _ in scene.frames]
+    if scene.numbering and not scene.steps:
+        return int(min(0.4 * w, _widths(font).length(NO_STEPS) + 20))
     if scene.steps:  # a step's line is numbered already
         widths = _widths(font)
         longest = max(max(widths.length(f"{u.number}  {u.text}"), widths.length(f"\u2013 {u.number}  {u.path} "
@@ -1232,8 +1241,8 @@ def render(
             scene.markers = markers
             scene.frames = frames
             scene.labels = labels
-            scene.steps, scene.body_units = units, body_units
-            scenes[side] = (scene, _legend_width(scene, w, font) if labels or units else 0)
+            scene.steps, scene.body_units, scene.numbering = units, body_units, steps
+            scenes[side] = (scene, _legend_width(scene, w, font) if labels or steps else 0)
         scene, panel = scenes[side]
         view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
         out.append(replace(view, not_exploded=not_exploded) if not_exploded else view)

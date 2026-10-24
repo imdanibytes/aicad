@@ -650,7 +650,8 @@ class AicadTools:
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled, then each `not exploded: <path> (<why>)` when exploded. Structured: `{"views": [{"view",
-        "width", "height", "path", "markers", "legend"}]}`, exploding adds `"not_exploded": [{"path", "why"}]`."""
+        "width", "height", "path", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string
+        for a step, `"2.3"`), exploding adds `"not_exploded": [{"path", "why"}]`."""
         cut = None
         if section:
             cut = parse_section(section)

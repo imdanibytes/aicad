@@ -358,8 +358,9 @@ _CABLES = (
         "it, another stop's part among them, are turns'; a free span against its own chain is read by neither), "
         "rated (cable-unrated), reaches (a "
         "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
-        "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (a terminal's "
-        "rating: cable-current), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "
+        "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (every link the "
+        "cable's current passes, W3: the conductor, each terminal and socket, cable-current or cable-fit; "
+        "cables_ok(ambient=40); aicad help electrics), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "
         "the k used).", more="    "),
     *_wrapped(
         f"each chain: slot (d + max({cr.CLEAR_FACTOR.value:g}·d, {cr.CLEAR_FLOOR.value:g}mm) at most its inner "

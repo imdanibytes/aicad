@@ -103,7 +103,9 @@ def test_no_hits_says_so_and_lists_the_topics(capsys):
     lines = out.splitlines()
     assert lines[0] == ("no hits for zqxjv: no help page, exported name, guide, skill or example mentions it, so "
                         "aicad may have none yet")
-    assert lines[1] == "the topics: " + ", ".join(n for n, _, _ in TOPICS) + " (aicad help TOPIC)"
+    # the topics line wraps (with a two-space indent) once the list outgrows the 200-character cut
+    topics = lines[1:next(i for i, line in enumerate(lines) if line.startswith("hardware:"))]
+    assert " ".join(part.strip() for part in topics) == "the topics: " + ", ".join(n for n, _, _ in TOPICS) + " (aicad help TOPIC)"
     assert "aicad catalog zqxjv" in out
 
 

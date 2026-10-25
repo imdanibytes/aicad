@@ -90,11 +90,11 @@ body for from the checks' buy(...): the igus chain's two mounting brackets (on t
 ties are its cut list's, with 12 M3
 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
-the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 530mm
+the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
 (+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (300mm; 172.8,
 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow), and W3's thirteen more (the three
 feeds, three step cables, three limit cables, the board's and the converter's feeds, the PWM and speed cables); to buy
-1.57m of CF10_4G15C, 2.24m of CF10_4X05C and 2.03m of CF9_4X05, 6.01m of CF9_3X014, 6 JST_VH housings (a pair at each
+1.57m of CF10_4G15C, 2.24m of CF10_4X05C and 2.05m of CF9_4X05, 6.01m of CF9_3X014, 6 JST_VH housings (a pair at each
 junction), 4 JST_XH (the limit and PWM inputs on the board) and 44 FERRULE_05.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
@@ -860,6 +860,11 @@ class Router(Assembly):
         self.allow("short-engagement", on=self.psu24, reason="the LRS-50-24's two M3x10 engage 2.5mm of the 3mm "
                    "base threads Mean Well draws (M3, L = 3.0), their length tolerance kept under it, under 1·d; "
                    "their load is the supply's own weight, on two")
+        # sheaths: the bundle mates (cables sharing a tie, a block or a supply's output) drawn into each other as
+        # they converge on it, past the fan-out `apart` allows there: each is drawn taut and straight from where it
+        # leaves its own route, which a real loom lies side by side; each pair and its overlap is in the warning
+        self.allow("cable-apart", reason="bundle mates converging on the tie, block or output they share, drawn taut "
+                   "and straight where a loom lies them side by side; each pair's overlap is listed")
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's layout "
                    "leaves 3.5mm for each of its two (W3: Z's limit cable between the two chain cables; 12mm for one "
                    "before), assumed to hold series 08's: measure one")
@@ -934,8 +939,8 @@ class Router(Assembly):
             yield screw_fits(M4, 16 * mm, through=strap.screws, into=getattr(self.base, f"strap_taps_{i}"))
             yield reach(strap.screws, tool=ball_key(room=20 * mm))
         yield screw_fits(M4, 16 * mm, through=self.z_bridge.screws, into=self.base.bridge_taps)
-        yield reach(self.z_bridge.screws, tool=ball_key(room=45 * mm), desk=False,
-                    without=[self.feet[0], self.psu24])  # on the bench, before the supply and its feet
+        yield reach(self.z_bridge.screws, tool=ball_key(room=45 * mm), desk=False, without=[self.feet[0], self.psu24],
+                    at=self.y.travel.to(150 * mm))  # on the bench, before the supply and its feet, the table back
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,

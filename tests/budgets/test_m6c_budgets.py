@@ -6,8 +6,10 @@ one-leaf edit <= 5s, the 3-view render <= 10s, the root inspect <= 9,000 bytes);
 this machine's baseline in `tests/budgets/baselines.json`, and a machine without baselines skips that check
 with the numbers printed. The router's cold build and render (regression only) take minutes: they run with
 `AICAD_BUDGETS=router`. Inside a parallel run (pytest-xdist) the box is loaded by the other workers, which no
-baseline was taken under, so the 2x checks skip there unless `AICAD_BUDGETS` is set: the merge runs
-`AICAD_BUDGETS=fixture,router uv run pytest tests/budgets -m budget` on its own, after the full suite.
+baseline was taken under, so the 2x checks skip there unless `AICAD_BUDGETS` is set: the merge records
+theaiserver's baselines once (`uv run python tools/budgets.py --record --router`, committing baselines.json) and
+runs `AICAD_BUDGETS=fixture,router uv run pytest tests/budgets -m budget` on its own, after the full suite
+(spec §9). A measurement with no baseline for this host (the router's, recorded without `--router`) skips.
 
     uv run pytest tests/budgets -m budget -s                       # the fixture, numbers printed
     AICAD_BUDGETS=router uv run pytest tests/budgets -m budget -s  # and the router
@@ -36,9 +38,9 @@ def _regression(measured):
     if PARALLEL and not ASKED:
         pytest.skip("a parallel run loads the box: the 2x checks run alone (AICAD_BUDGETS=fixture)")
     baselines = budgets.host_baselines()
-    if not baselines:
-        pytest.skip(f"no baselines for {budgets.host()} (tools/budgets.py --record writes them); measured:\n"
-                    + budgets.table(measured, {}))
+    if not any(k in baselines for k in measured):  # none of these recorded (the router's need --record --router)
+        pytest.skip(f"no baselines for {budgets.host()} (tools/budgets.py --record --router writes them); "
+                    "measured:\n" + budgets.table(measured, {}))
     assert not budgets.regressions(measured, baselines), budgets.regressions(measured, baselines)
 
 

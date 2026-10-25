@@ -96,11 +96,13 @@ An add or cut pattern on a derived face (a face with no nominal frame, anchored 
 
 ## 9. Budgets
 
-`tests/budgets/` holds timing budgets for the fixture and the router, with the `budget` marker (and `slow`), run in the full suite on theaiserver, which is this project's CI (there is no GitHub Actions workflow, and M6c adds none):
+`tests/budgets/` holds timing budgets for the fixture and the router, with the `budget` marker (and `slow`), measured by `tools/budgets.py` (each measurement a fresh `aicad` subprocess on a copy of the example with empty caches; the fixture's the median of 3 runs). theaiserver is this project's CI (there is no GitHub Actions workflow, and M6c adds none):
 
 - **Absolute** (the roadmap's exit demo, on any machine): the fixture's cold build ≤ 90s, a warm build after a one-leaf edit ≤ 5s, `render` at the default views ≤ 10s, the root `inspect` ≤ `TREE_BUDGET`.
-- **Regression:** `tests/budgets/baselines.json` holds each measurement per machine (by hostname). A measurement over 2× its machine's baseline fails. A machine with no baselines is measured and skipped with the numbers printed. `tools/budgets.py --record` writes a machine's baselines; the merge refreshes theaiserver's.
+- **Regression:** `tests/budgets/baselines.json` holds each measurement per machine (by hostname). A measurement over 2× its machine's baseline fails. A machine with no baselines is measured and skipped with the numbers printed. `tools/budgets.py --record` writes a machine's baselines (with `--router`, the router's too).
 - The router's cold build and render are measured too (regression only).
+
+**Where each runs.** The full suite (`uv run pytest -n auto --dist loadfile --record-deps`) runs the absolute budgets and the tests of the comparison itself (`regressions`, `over_absolute`, `record`, the baselines file). It does not run the 2× regressions: under pytest-xdist the other workers load the box, which no baseline was measured under, so those tests skip there unless `AICAD_BUDGETS` is set, and the router's run only with `AICAD_BUDGETS=router`. The regressions are their own step, on theaiserver, after the full suite is green: at the merge, `uv run python tools/budgets.py --record --router` once (it measures the fixture and the router and writes theaiserver's entry; commit `tests/budgets/baselines.json` with the merge), and then, and before any later merge, `AICAD_BUDGETS=fixture,router uv run pytest tests/budgets -m budget` alone, with no `-n`, which fails a measurement over 2× that entry. `--record` without `--router` leaves the router's baselines out, and its 2× check would then pass with nothing to compare.
 
 ## 10. Sequencing and size
 
@@ -141,7 +143,7 @@ An add or cut pattern on a derived face (a face with no nominal frame, anchored 
 - A leaf edit replays every check whose operands it did not touch.
 - A 10 × 10 grid on a derived face builds in under 2s.
 - The cache stays under its cap; `aicad cache` reports and collects.
-- The budget tests run in the full suite and fail at 2× a baseline.
+- The absolute budget tests run in the full suite; the 2× regression tests run as their own step after it on theaiserver (`tools/budgets.py --record --router` at the merge, then `AICAD_BUDGETS=fixture,router uv run pytest tests/budgets -m budget`, §9) and fail at 2× a baseline.
 - Every small model's `build` and `inspect` text is unchanged; the full suite is green.
 - The router's cold build is within ±2% of master.
 

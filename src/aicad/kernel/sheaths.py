@@ -68,9 +68,15 @@ def same_pieces(mine, theirs) -> bool:
     return along(mine, theirs) or along(mine, [reversed_piece(p) for p in reversed(theirs)])
 
 
-def lay(sheath, solved: dict) -> Laid:
-    """`sheath` on its members' `solved` (id(cable) -> `Solved`): its first member's pieces, and each member's tag,
-    where every member's pieces are those; else no pieces (each member draws its own)."""
+def lay(sheath, solved: dict, node: Built) -> Laid:
+    """`sheath` on its members' `solved` (id(cable) -> `Solved`, in `node`'s frame): a clip's, the clip's straight on
+    the bundle's axis (each member's own runs to its lane where it breaks out: `kernel.cables.laned`); a span's, its
+    first member's pieces where every member's are those, else no pieces (each member draws its own). Each member's
+    tag of the piece it holds."""
+    from aicad.kernel.cables import stop_way
+    from aicad.parts.cable_path import Line
+    from aicad.parts.cables import held_ways, stop_port
+
     members = tuple(m for m in sheath.members if id(m) in solved)
     found = []
     for m in members:
@@ -78,6 +84,11 @@ def lay(sheath, solved: dict) -> Laid:
         found.append(got)
     if len(members) < 2 or any(g is None for g in found):
         return Laid(sheath, members, None, {})
+    if not sheath.span:
+        clip = sheath.clips[0]
+        entry, leave = held_ways(stop_way(node, stop_port(clip)), 1, clip.width)
+        return Laid(sheath, members, (Line(entry.point, leave.point),),
+                    {id(m): tag for m, (tag, _) in zip(members, found)})
     first = found[0][1]
     apart = tuple(m.path for m, (_, p) in zip(members, found) if not same_pieces(first, p))
     if apart:
@@ -89,7 +100,7 @@ def laid_all(built: Built, solved: dict) -> list:
     """Every sheath of `built`'s part laid on `solved`."""
     from aicad.parts.sheaths import sheaths_of
 
-    return [lay(s, solved) for s in sheaths_of(built.part)]
+    return [lay(s, solved, built) for s in sheaths_of(built.part)]
 
 
 def skipped(laid: list) -> dict:

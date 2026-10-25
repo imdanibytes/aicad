@@ -13,9 +13,10 @@ from aicad.core.units import value_text
 from aicad.errors import caller_source
 
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
-         "life", "span", "lead_in")  # W2: span and lead_in
+         "life", "span", "lead_in", "apart")  # W2: span and lead_in; sheaths spec §3: apart
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold", "clear")  # W2 spec §7: per clip; clear: W2 fix E2
+SHEATH_RULES = ("clear", "members")  # sheaths spec §2: per sheath
 
 
 @dataclass(frozen=True, eq=False)
@@ -70,6 +71,38 @@ class ClipRule(Declaration):
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.clip)}): {self.rule}"
+
+
+@dataclass(frozen=True, eq=False)
+class SheathRule(Declaration):
+    """One of `cables_ok`'s per-sheath rules (`SHEATH_RULES`, sheaths spec §2) for `sheath` (a `Sheath` below
+    `machine`) and its `members`, sampled over `motions`."""
+
+    machine: object = None
+    sheath: object = None
+    members: tuple = ()
+    rule: str = ""
+    motions: tuple = ()
+
+    def default_name(self) -> str:
+        return f"cables_ok({short_name(self.sheath)}): {self.rule}"
+
+
+def sheaths_below(machine) -> tuple:
+    """Every `Sheath` below `machine`, at any depth, in tree order."""
+    from aicad.parts.sheaths import is_sheath
+
+    out = []
+
+    def walk(part):
+        for child in part.children.values():
+            if is_sheath(child):
+                out.append(child)
+            elif child.kind == "assembly":
+                walk(child)
+
+    walk(machine)
+    return tuple(out)
 
 
 def clips_below(machine) -> tuple:
@@ -500,4 +533,7 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
     for clip_ in clips_below(machine):  # W2 spec §7
         out += [ClipRule(machine, clip_, clip_cables(clip_), rule, motions, down_v,
                          name=f"cables_ok({short_name(clip_)}): {rule}", source=source) for rule in CLIP_RULES]
+    for sheath in sheaths_below(machine):  # sheaths spec §2
+        out += [SheathRule(machine, sheath, sheath.members, rule, motions,
+                           name=f"cables_ok({short_name(sheath)}): {rule}", source=source) for rule in SHEATH_RULES]
     return tuple(out)

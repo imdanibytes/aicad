@@ -81,6 +81,106 @@ def clip_lift(node: Built, part):
     return lift, (z.X(), z.Y(), z.Z())
 
 
+# The lanes in a clip several cables share (sheaths spec §1): each member's place in the bundle's section, a ring at
+# (D - d)/2 off its axis, the first lane across the clip (its face's normal x the run), the rest round it evenly; each
+# member given the lane facing the way it breaks out (up to this many members by trying every order, then by angle)
+LANE_ORDERS = 6
+
+
+def lanes(node: Built, clip) -> dict:
+    """id(cable) -> `(offset, before, after)` for each cable through `clip` (W2: every cable in the model through it),
+    as built in `node`'s frame: its lane's offset from the bundle's axis (a 3-vector, mm) and whether it breaks out of
+    the bundle on the side of the stop before the clip in its `via` and on the side of the one after (the span there is
+    not one another cable runs straight along to that clip too: a sheath's). {} for a clip one cable or none passes.
+    Once a run (`_PLANS`)."""
+    import itertools
+
+    import numpy as np
+
+    from aicad.parts.cables import model_cables
+    from aicad.parts.clips import clip_bundle, clip_cables
+    from aicad.parts.sheaths import passes
+
+    store = _PLANS.get()
+    key = ("lanes", id(node), id(clip))
+    if store is not None and key in store:
+        return store[key]
+    cables = clip_cables(clip)
+    out = {}
+    if len(cables) >= 2:
+        D = clip_bundle(clip)
+        way = stop_way(node, stop_port(clip))
+        p, t = np.asarray(way.point), np.asarray(way.direction, dtype=float)
+        z = np.asarray(clip_lift(node, clip)[1], dtype=float)
+        y = np.cross(z, t)
+        y = y / (np.linalg.norm(y) or 1.0)
+        z = np.cross(t, y)
+        everyone = model_cables(clip)
+        wants, sides = [], []
+        for c in cables:
+            i = next(j for j, v in enumerate(c.via) if v is clip)
+            near = [c.via[i - 1] if i > 0 else c.ends[0], c.via[i + 1] if i + 1 < len(c.via) else c.ends[1]]
+            broke = [not (_is_clip(n) and any(o is not c and passes(o, (n, clip)) for o in everyone)) for n in near]
+            want = np.zeros(3)
+            for n, b in zip(near, broke):
+                if b:
+                    v = np.asarray(_where(node, n, p)) - p
+                    v = v - np.dot(v, t) * t
+                    norm = np.linalg.norm(v)
+                    if norm > 1e-9:
+                        want += v / norm
+            wants.append(np.array([np.dot(want, y), np.dot(want, z)]))
+            sides.append(broke)
+        n = len(cables)
+        dirs = [np.array([math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)]) for k in range(n)]
+        if n <= LANE_ORDERS:
+            order = max(itertools.permutations(range(n)),
+                        key=lambda o: round(sum(float(np.dot(wants[i], dirs[o[i]])) for i in range(n)), 9))
+        else:
+            ranked = sorted(range(n), key=lambda i: math.atan2(wants[i][1], wants[i][0]) % (2 * math.pi))
+            order = [0] * n
+            for k, i in enumerate(ranked):
+                order[i] = k
+        for i, c in enumerate(cables):
+            rho = max(D - c.spec.od.value, 0.0) / 2
+            u, v = dirs[order[i]]
+            off = rho * (u * y + v * z)
+            out[id(c)] = (tuple(float(x) for x in off), sides[i][0], sides[i][1])
+    if store is not None:
+        store[key] = out
+    return out
+
+
+def _where(node: Built, item, near):
+    """Where a via item or an end sits as built: a port's origin, a clip's axis, a chain's bracket nearer `near`."""
+    if isinstance(item, Port) or _is_clip(item):
+        return tuple(port_frame(node, stop_port(item)).origin)
+    fixed, moving = (tuple(port_frame(node, b).origin) for b in (item.fixed, item.moving))
+    return min((fixed, moving), key=lambda q: math.dist(q, tuple(near)))
+
+
+def laned(node: Built, clip, cable, entry: Way, leave: Way, moves=None) -> tuple:
+    """`(entry, leave)` of `cable`'s straight through `clip`, each moved off the bundle's axis to its lane (`lanes`) on
+    a side it breaks out of the bundle on (sheaths spec §1: it leaves its place in the tie, so two members are never
+    drawn into one another there); at `moves` the lane turns with the clip."""
+    found = lanes(node, clip).get(id(cable))
+    if found is None:
+        return entry, leave
+    off, before, after = found
+    trsf = None if moves is None else moves.get(rel(node, clip))
+    if trsf is not None:
+        from OCP.gp import gp_Vec
+
+        v = gp_Vec(*off).Transformed(trsf)
+        off = (v.X(), v.Y(), v.Z())
+    # `entry` faces the stop before the clip in its via (`route` keeps the via's order)
+    if before:
+        entry = Way(tuple(a + b for a, b in zip(entry.point, off)), entry.direction)
+    if after:
+        leave = Way(tuple(a + b for a, b in zip(leave.point, off)), leave.direction)
+    return entry, leave
+
+
 def label(node: Built, port) -> str:
     """A port as a cable's messages name it: its path below `node` (`x.plate.z_join`)."""
     return f"{rel(node, port.owner)}.{port.name}"
@@ -291,6 +391,7 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
         if _is_clip(item):  # W2: a catalogue clip, straight across its width at its axis
             port = stop_port(item)
             entry, leave = held_ways(stop_way(node, port, moves), plan.signs[k], item.width)
+            entry, leave = laned(node, item, cable, entry, leave, moves)  # sheaths spec §1: a breakout at its lane
             stops.append(Held(item, label(node, port), port, (Line(entry.point, leave.point),), item.width, entry,
                               leave))
             k += 1

@@ -18,6 +18,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.units import _below, rel
 from aicad.parts import clip_rules as clr
 from aicad.parts.clip_data import AICAD_TIE_SLOT, CLIPS, TIES
+from aicad.kernel.sheath_checks import split_text
 from aicad.parts.clips import clip_bundle
 
 
@@ -100,7 +101,10 @@ def _fits(node, holder, decl):
     verdict = clr.fit_verdict(D, lo, hi, clip.spec.opening.value if clip.spec.family == "p_clip" else None)
     if verdict in ("over", "under"):
         side = f"overflows {where} {_mm(hi)}" if verdict == "over" else f"is under {where} {_mm(lo)} minimum"
-        return FAIL, f"{what} {side}: {_next_fit(_offer_case(node, holder, decl), clip)}", None, inputs
+        opening = clip.spec.opening.value if clip.spec.family == "p_clip" else None
+        split = split_text(node, decl, lambda d: clr.fit_verdict(d, lo, hi, opening) not in ("over", "under")) \
+            if verdict == "over" else ""  # sheaths spec §4: a bundle grown past its clip, split in two
+        return FAIL, f"{what} {side}: {_next_fit(_offer_case(node, holder, decl), clip)}{split}", None, inputs
     message = f"{what} within {where} {'' if lo is None else _mm(lo) + ' to '}{_mm(hi)}"
     if verdict == "near":
         bigger = _next_fit(_offer_case(node, holder, decl), clip)
@@ -141,8 +145,10 @@ def _tie(node, holder, decl):
                     clip.spec, clip.fix, x, case.process, case.wall, slot=case.slot, allowance=case.allowance,
                     across_layers=case.across_layers, bundle=case.bundle, suggest=False, case=case), case) is None]
         fix = f'tie="{ties[0].name}"' if ties else f"a clip that holds it ({_next_fit(case, clip)})"
+        split = split_text(node, decl, lambda d: (lo is None or d >= lo - 1e-9) and d <= hi + 1e-9) \
+            if D > hi + 1e-9 else ""  # sheaths spec §4
         return FAIL, (f"{width}; a {_mm(D)} bundle is beyond {t.name}'s {_mm(lo or 0)} to {_mm(hi)} "
-                      f"({t.bundle[1].source.title}): {fix}"), None, ()
+                      f"({t.bundle[1].source.title}): {fix}{split}"), None, ()
     return PASS, f"{width}; the {_mm(D)} bundle within its {_mm(lo or 0)} to {_mm(hi)}", None, ()
 
 

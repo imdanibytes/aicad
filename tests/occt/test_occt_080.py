@@ -7,8 +7,9 @@ in the face's own frame (`BRep_Tool.Triangulation_s`, the nodes as stored, not t
 Expected: the mesh of a rigidly moved shape is the unlocated mesh moved: the stored nodes and triangles equal, since
 the deflection is absolute and a rigid motion keeps every distance.
 Actual: the mesher works on the located geometry and stores its nodes back in the face's frame, so the stored nodes
-differ in their last bits and, on the curved faces, the triangles join the same number of nodes differently (other
-diagonals). A pure translation is enough.
+differ in their last bits and, on the curved faces, the triangles join the nodes differently (other diagonals). A
+pure translation is enough. Here the node counts agree; on other faces they do not (the slide example's wheel teeth:
+the catalog entry), so the test does not require them to.
 
 Pure OCP, no aicad import.
 """
@@ -81,10 +82,12 @@ def test_a_located_shape_meshes_differently_from_its_unlocated_tshape():
         moved = _meshed(body.Moved(TopLoc_Location(trsf)))
         assert len(moved) == len(plain)
         for (n0, t0), (n1, t1) in zip(plain, moved):
-            assert n0.shape == n1.shape  # the same nodes, counted
+            if n0.shape != n1.shape or t0.shape != t1.shape:  # other node or triangle counts: a different mesh
+                unlike_triangles += 1
+                continue
             unlike_triangles += not np.array_equal(t0, t1)
             unlike_nodes += not np.array_equal(n0, n1)
-            assert np.abs(n0 - n1).max() < 1e-9  # ... in the same places, but for the last bits
+            assert np.abs(n0 - n1).max() < 1e-9  # the same nodes in the same places, but for the last bits
     assert unlike_triangles or unlike_nodes, (
         f"{ENTRY} appears fixed in this OCCT version ({occt_version()}): a located shape meshes as its TShape does; "
         f"re-check the guard at {GUARD} and the catalog entry")

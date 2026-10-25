@@ -1,6 +1,6 @@
 """Fuzz M6c's render instancing (spec §3, §11): random small patterns of parts, turned and nested (a pattern of
-sub-assemblies, each holding a pattern of its own), rendered with shared meshes and with a mesh per body, plain or
-with one instance highlighted, give byte-identical PNGs, and the shared render meshes each part class once.
+sub-assemblies, each holding a pattern of its own) and parts laid along another axis (`.at(..., axis=)`), rendered with shared meshes and with a mesh per body, plain or
+with one instance highlighted, with labels or not, give byte-identical PNGs, and the shared render meshes each part class once.
 `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 from hypothesis import given
 from hypothesis import strategies as st
@@ -57,8 +57,11 @@ class Rig(Assembly):
     cells: tuple = ()
     peg_radius = 3.0
     inner: tuple = ()
+    tilted: tuple = ()  # ((x, y, z), turn, axis): tiles laid along another axis than z, one by one
 
     def build(self):
+        for i, (at, turned, axis) in enumerate(self.tilted):
+            setattr(self, f"tilted_{i}", Tile().at(*(c * mm for c in at), turned * deg, axis=axis))
         if self.pegs:
             self.pegs_ = Peg(radius=self.peg_radius * mm).at_each(list(self.pegs))
         if self.cells:
@@ -67,6 +70,8 @@ class Rig(Assembly):
 
 
 turn = st.floats(-360, 360, allow_nan=False)
+axes = st.one_of(st.sampled_from(["+x", "-x", "+y", "-y", "-z"]),
+                 st.tuples(*[st.floats(-1, 1)] * 3).filter(lambda v: sum(c * c for c in v) > 0.05))
 
 
 def _poses(draw, cells, spread, z=(0.0, 30.0)):
@@ -84,7 +89,11 @@ def rigs(draw):
     if draw(st.booleans()) or "pegs" not in attrs:
         attrs["cells"] = _poses(draw, 4, PITCH, z=(-40.0, -10.0))
         attrs["inner"] = _poses(draw, 3, 3.0, z=(4.0, 4.0)) if draw(st.booleans()) else ()
-    return type("Rig", (Rig,), attrs), draw(st.booleans()), draw(st.sampled_from(["iso", "from+x-y+z", "top"]))
+    if draw(st.booleans()):
+        attrs["tilted"] = tuple(((PITCH * 3 + 30.0 * i, draw(st.floats(-40, 40)), draw(st.floats(0, 40))), draw(turn),
+                                 draw(axes)) for i in range(draw(st.integers(1, 3))))
+    return (type("Rig", (Rig,), attrs), draw(st.booleans()), draw(st.booleans()),
+            draw(st.sampled_from(["iso", "from+x-y+z", "top"])))
 
 
 def _pngs(result, view, **kw) -> list[bytes]:
@@ -93,12 +102,13 @@ def _pngs(result, view, **kw) -> list[bytes]:
 
 @given(rigs())
 def test_shared_meshes_render_byte_identical(program):
-    cls, lit, view = program
+    cls, lit, labels, view = program
     result = build(cls(), cache=BuildCache(None), checks=False)
     assert result.ok, str(result)
     bodies = result.built.bodies()
     assert all(n.key is not None for n, _ in bodies)  # cached, so the instances share a key: the case to fuzz
     kw = {"highlight": bodies[len(bodies) // 2][0].part.path} if lit else {}
+    kw["labels"] = labels
     calls, mesh = [], R._mesh
     try:
         R._mesh = lambda shape, *a, **k: calls.append(shape) or mesh(shape, *a, **k)

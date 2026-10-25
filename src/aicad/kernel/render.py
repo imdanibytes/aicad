@@ -131,7 +131,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import _shape_or_raise
+from aicad.kernel.ops import _box, _shape_or_raise
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
 from aicad.timing import timed
@@ -517,11 +517,13 @@ def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
     the same effective cache key (`Built.key`: pattern instances do not
     share a `TShape`, each cache hit reads its own copy and a miss builds
     one, but one key is one body as modelled, as `export._same_body`
-    takes it) and the same box in that frame. A body its assembly solves
-    (`solved_by_owner`: a cable, a belt) keeps its declaration's key, so it
-    is keyed by its shape alone. The orientation is part of either key."""
+    takes it) and the same box in that frame (from the geometry, never a
+    triangulation left on the shape, to 1e-6mm: a cheap guard, not the
+    test). A body its assembly solves (`solved_by_owner`: a cable, a belt)
+    keeps its declaration's key, so it is keyed by its shape alone. The
+    orientation is part of either key."""
     if node.key is not None and not getattr(type(node.part), "solved_by_owner", False):
-        return "key", node.key, local.Orientation(), bounds(local)
+        return "key", node.key, local.Orientation(), tuple(round(x, 6) for x in _box(local))
     return "shape", shared.Add(local), local.Orientation()
 
 

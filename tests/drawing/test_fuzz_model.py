@@ -39,3 +39,15 @@ def test_samples_lie_in_the_box(ps):
         for q in samples(p, 25):
             assert x0 - 1e-5 <= q[0] <= x1 + 1e-5 and y0 - 1e-5 <= q[1] <= y1 + 1e-5
     assert box_of(v.prims) == v.box
+
+
+near = st.tuples(st.integers(-3, 3), st.integers(-3, 3)).map(lambda t: (1 + t[0] * 1e-5, 2 + t[1] * 1e-5))
+close = st.lists(st.builds(Seg, st.just((0.0, 0.0)), near, kind), min_size=2, max_size=8)
+
+
+@given(close, st.randoms(use_true_random=False))
+def test_ties_at_the_key_place_are_ordered_in_full(ps, rnd):
+    """Segments whose keys tie at 1e-4mm but differ at 1e-6mm: one order still, whatever the input's."""
+    other = list(ps)
+    rnd.shuffle(other)
+    assert View2D.of("v", ps) == View2D.of("v", other)

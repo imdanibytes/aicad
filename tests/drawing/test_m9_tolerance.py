@@ -75,10 +75,15 @@ def test_outside_the_tables_is_a_gap(fit, d):
     assert fit_text(d, fit, strict=False).endswith(f" {fit}")
 
 
-@pytest.mark.parametrize("fit", ["H", "7", "HH7", "h 7", "", None])
+@pytest.mark.parametrize("fit", ["H", "7", "HH7", "h 7", "H7x", "", None])
 def test_malformed_fit(fit):
-    with pytest.raises(ToleranceError):
+    with pytest.raises(ToleranceError) as err:
         parse_fit(fit)
+    assert err.value.code == "bad-fit"
+    if isinstance(fit, str):
+        with pytest.raises(ToleranceError) as err:  # never printed as a gap: it is no class at all
+            fit_text(8, fit, strict=False)
+        assert err.value.code == "bad-fit"
 
 
 def test_delta_is_the_grade_step():

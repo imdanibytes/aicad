@@ -6,15 +6,15 @@ SVG, PDF, PNG and DXF writers only print. Pure: no OCP, no kernel.
   edge of the part: a detail's circle, the viewing arrows, hatch lines, the title block's cells).
 - `Text`, `Hatch` (ISO 128-50: loops, angle, pitch) and `Symbol` (a drawing symbol drawn as paths, spec §5).
 - `canon` puts a primitive in its one canonical form (rounded, endpoints ordered, arcs counter-clockwise from
-  [0, 360)), `sort_key` orders primitives so HLR's own order never reaches the bytes (Principle 3), `canonical`
-  does both and drops duplicates.
+  [0, 360); None for an arc of no sweep), `sort_key` orders primitives so HLR's own order never reaches the bytes
+  (Principle 3), `canonical` does both (keys that tie at 1e-4mm ordered at full precision) and drops duplicates.
 - `View2D`: one view's primitives, its box, label and whether its lines are approximate (polygonal HLR).
 - Geometry the views, sections and details share: `box_of`, `distance` (a point to a primitive), `samples`,
   `moved`.
 - `Placed` (a view on the sheet, in sheet mm) and `Sheet` (one drawing sheet: its views, its frame and title block,
   its notes), which `aicad.drawing.sheet` lays out and the writers print."""
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut", "thin")
 LAYERS = ("visible", "hidden", "centre", "thread", "hatch", "dims", "text", "frame")
@@ -127,18 +127,23 @@ def _norm_deg(a: float) -> float:
 
 def canon(p):
     """`p` in its canonical form: coordinates rounded to 1e-6mm, a segment's endpoints and a polyline's direction in
-    ascending order, an arc's start in [0, 360) and its end after it (a full circle 0..360)."""
+    ascending order, an arc's start in [0, 360) and its end after it (a full circle 0..360); None for an arc whose
+    sweep rounds to nothing (no line, never a full circle)."""
     if isinstance(p, Seg):
         a, b = _pt(p.a), _pt(p.b)
         return Seg(*sorted((a, b)), p.kind)
     if isinstance(p, Arc):
         sweep = p.a1 - p.a0
+        if abs(sweep) < 10 ** -PLACES:
+            return None
         if sweep >= 360 - 1e-9:
             a0, a1 = 0.0, 360.0
         else:
             a0 = _r(_norm_deg(p.a0))
             a0 = 0.0 if a0 >= 360 else a0
             a1 = _r(a0 + _norm_deg(sweep) if _norm_deg(sweep) > 0 else a0 + 360.0)
+            if a1 <= a0:
+                return None
         return Arc(_pt(p.c), _r(p.r), a0, a1, p.kind)
     if isinstance(p, Poly):
         pts = tuple(_pt(q) for q in p.points)
@@ -175,12 +180,14 @@ def sort_key(p) -> tuple:
 
 
 def canonical(prims) -> tuple:
-    """`prims` canonical, duplicates dropped, sorted by `sort_key`."""
+    """`prims` canonical, duplicates and arcs of no sweep dropped, sorted by `sort_key` and, where two keys tie at
+    1e-4mm, by their fields in full precision: the input's order never reaches the output."""
     seen = {}
     for p in prims:
         c = canon(p)
-        seen.setdefault((sort_key(c), c), c)
-    return tuple(seen[k] for k in sorted(seen, key=lambda k: k[0]))
+        if c is not None:
+            seen.setdefault((sort_key(c), tuple(getattr(c, f.name) for f in fields(c))), c)
+    return tuple(seen[k] for k in sorted(seen))
 
 
 def box_of(prims) -> tuple | None:
@@ -257,7 +264,10 @@ def samples(p, n: int = 9) -> list:
 
 
 def moved(p, dx: float = 0.0, dy: float = 0.0, scale: float = 1.0):
-    """`p` scaled by `scale` about the origin, then shifted by (dx, dy)."""
+    """`p` scaled by `scale` (over 0) about the origin, then shifted by (dx, dy)."""
+    if not scale > 0:
+        raise ValueError(  # builtin-ok: the kernel's own misuse (a negative scale would turn arcs and texts round)
+            f"moved() scales by a factor over 0, got {scale!r}")
     def m(q):
         return (q[0] * scale + dx, q[1] * scale + dy)
 

@@ -235,9 +235,9 @@ STOPPING = frozenset({
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",
     # M9 (aicad.drawing.tolerance, text): an ISO 286 class or size outside the tables (a drawing records it as a gap
-    # and draws the plain fit name), an ISO 2768 class that is none of f/m/c/v, an upper deviation below the lower,
-    # a character the PDF's Helvetica cannot show
-    "fit-not-in-table", "unknown-tolerance-class", "bad-tolerance", "not-winansi",
+    # and draws the plain fit name), a fit that is no ISO 286 class at all (a letter and a grade), an ISO 2768 class
+    # that is none of f/m/c/v, an upper deviation below the lower, a character the PDF's Helvetica cannot show
+    "fit-not-in-table", "bad-fit", "unknown-tolerance-class", "bad-tolerance", "not-winansi",
     # M9 (aicad.drawing.decl, sheet; kernel.drawing): a section, detail, view, sheet or scale a drawing cannot draw
     "bad-drawing-args",
 })

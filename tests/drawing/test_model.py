@@ -11,6 +11,7 @@ from aicad.drawing.model import (
     canon,
     canonical,
     distance,
+    moved,
 )
 
 
@@ -43,6 +44,26 @@ def test_distances():
     assert distance((0, 3), Arc((0, 0), 2, 0, 360)) == pytest.approx(1)
     assert distance((0, -2), Arc((0, 0), 2, 0, 180)) == pytest.approx(8 ** 0.5)  # off the sweep: to its nearer end
     assert distance((1, 1), Poly(((0, 0), (2, 0), (2, 2)))) == pytest.approx(1)
+
+
+def test_an_arc_of_no_sweep_is_dropped_not_a_full_circle():
+    assert canon(Arc((0, 0), 1, 30, 30)) is None
+    assert canon(Arc((0, 0), 1, 30, 30 + 1e-9)) is None
+    assert canonical([Arc((0, 0), 1, 30, 30), Seg((0, 0), (1, 0))]) == (Seg((0.0, 0.0), (1.0, 0.0)),)
+    assert canon(Arc((0, 0), 1, 30, 30.001)) == Arc((0.0, 0.0), 1.0, 30.0, 30.001)
+
+
+def test_ties_on_the_rounded_key_never_take_the_inputs_order():
+    a, b = Seg((0, 0), (1, 0.0)), Seg((0, 0), (1, 0.00002))  # one key at 1e-4mm, apart at 1e-6mm
+    assert canonical([a, b]) == canonical([b, a])
+    assert [p.b for p in canonical([b, a])] == [(1.0, 0.0), (1.0, 0.00002)]
+
+
+def test_moved_refuses_a_scale_that_is_not_over_zero():
+    assert moved(Arc((1, 0), 2, 0, 90), 1, 1, 2) == Arc((3, 1), 4, 0, 90)
+    for s in (0, -1):
+        with pytest.raises(ValueError, match="over 0"):
+            moved(Seg((0, 0), (1, 1)), scale=s)
 
 
 def test_kinds_are_checked():

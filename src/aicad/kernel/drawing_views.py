@@ -8,28 +8,30 @@ pure drawing model (`aicad.drawing.model`), and the centre lines and cosmetic th
   in where the views go (`aicad.drawing.sheet`, Task 4). `iso` looks from +X -Y +Z, Z up.
 - `project`: the exact HLR (`HLRBRep_Algo`) of a shape already in its shop frame: visible sharp edges and
   silhouettes (`outline`), hidden ones (`hidden`); smooth (`Rg1`) and seam lines left out. Lines stay segments,
-  circles and arcs stay arcs, the rest become polylines at 0.01mm. A hidden line whose samples all lie within
-  0.01mm of visible lines is dropped (a through hole's back circle), as is a silhouette on a visible edge. The
-  projected shop origin is the view's (0, 0). `exact=False` uses `HLRBRep_PolyAlgo` on a mesh, and the view's label
-  says `(approximate: polygonal HLR)`.
-- `project_views`: several views of one shape; once an exact view has taken over `SLOW` seconds the rest of that
-  shape's views are polygonal (the roadmap's kill). OpenCascade's HLR holds the GIL and has no user break, and a fork
-  with the kernel loaded is unsafe (`aicad.supervise`), so a running view cannot be cut short: the first slow view
-  is kept exact and the ones after it switch.
+  circles and arcs stay arcs, the rest become polylines at 0.01mm. A silhouette or hidden line keeps only the
+  pieces that no line already drawn covers (within 0.01mm, sampled every 0.5mm): a through hole's back circle goes,
+  a hidden line behind a gap in a visible one keeps the gap's piece, and of two overlapping hidden lines the longer
+  is drawn whole. The projected shop origin is the view's (0, 0). `exact=False` uses `HLRBRep_PolyAlgo` on a mesh
+  (its coverage tolerance the mesh's 0.05mm), and the view's label says `(approximate: polygonal HLR)`.
+- `project_views`: several views of one shape, all polygonal when the shape has over `HEAVY` faces (the roadmap's
+  kill). *Spec deviation:* spec §1 kills a view by its time (over 5s); a face count stands for it so the bytes are the
+  same on every machine, and since OpenCascade's HLR holds the GIL and has no user break, and a fork with the kernel
+  loaded is unsafe (`aicad.supervise`), a running view could not be cut short anyway.
 - `shop_body`: a made part's own body moved into its shop frame (`kernel.shop_frame`), as `write_parts` writes it.
 - `hole_sites` and `annotations`: each hole of the part's `Holes` features and its clips' mount holes, from
   `hole_axes` and the specs (never the B-rep), in the shop frame; and per view their centre lines (ISO 128-2: a
   cross end on, an axis line side on, a pattern's pitch circle) and cosmetic threads (ISO 6410-1: a 3/4 circle end
   on, two thin lines and a wide end line side on)."""
+import bisect
 import itertools
 import math
-import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
@@ -40,11 +42,21 @@ from OCP.HLRBRep import (
     HLRBRep_PolyAlgo,
     HLRBRep_PolyHLRToShape,
 )
-from OCP.TopAbs import TopAbs_EDGE
-from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from aicad.drawing.model import Arc, Poly, Seg, View2D, canonical, distance, samples
+from aicad.drawing.model import (
+    Arc,
+    Poly,
+    Seg,
+    View2D,
+    canon,
+    canonical,
+    distance,
+    samples,
+    sort_key,
+)
 
 VIEWS = {
     "front": ((0, 1, 0), (0, 0, 1)),
@@ -56,9 +68,16 @@ VIEWS = {
     "iso": ((-1, 1, -1), (0, 0, 1)),
 }
 DEFLECTION = 0.01  # mm: the chordal deflection a curve that is no line or circle is drawn at
-COINCIDE = 0.01  # mm: a hidden line this close to visible ones everywhere is dropped
-SLOW = 5.0  # s: past this, the shape's next views use polygonal HLR
-MESH = 0.05  # mm: the polygonal HLR's mesh deflection
+COINCIDE = 0.01  # mm: a stretch of a hidden line or silhouette this close to a line already drawn is left out
+MESH = 0.05  # mm: the polygonal HLR's mesh deflection, and its views' COINCIDE
+STEP = 0.5  # mm: a line's coverage by others is sampled this often along it, its ends included
+PIECE = 0.05  # mm: a covered or uncovered stretch of a line shorter than this is ignored
+# faces: a shape with more is drawn with polygonal HLR: the spec's kill (5s a view) as a face count, never a wall
+# time, so a drawing's bytes match on every machine. The router's heaviest made part has 156 faces (0.15s a view).
+# Exact HLR's time grows about as the square of the faces: on the 4-CPU cloud box a plate of 400 through holes
+# (406 faces) takes 1.8s for its iso view, of 900 (906 faces) 8.8s, of 2025 (2031) 43s. 600 faces is about where
+# an iso view reaches 5s there, and four times the router's heaviest part.
+HEAVY = 600
 APPROXIMATE = "(approximate: polygonal HLR)"
 CENTRE_PAST = 2.0  # mm: a centre line runs this far past its circle or its hole's ends (ISO 128-2)
 THREAD_GAP = (90.0, 360.0)  # the cosmetic thread's 3/4 circle, open at the upper right (ISO 6410-1)
@@ -128,6 +147,8 @@ def _prim(edge, kind):
         o = circ.Location()
         centre, r = (o.X(), o.Y()), circ.Radius()
         sweep = math.degrees(t1 - t0)
+        if sweep < 1e-6:  # no line (model.canon drops it)
+            return None
         if sweep >= 360 - 1e-7:
             return Arc(centre, r, 0.0, 360.0, kind)
 
@@ -145,35 +166,158 @@ def _prim(edge, kind):
 
 
 class _Grid:
-    """Line primitives bucketed by their boxes, for the coincidence test."""
+    """Line primitives bucketed by the cells they pass through, for the coverage test: a point is `near` one when
+    within `tol` mm of it (plus `DEFLECTION` for a polyline, which is bucketed segment by segment)."""
 
-    CELL = 5.0
+    CELL = 1.0
 
-    def __init__(self, prims):
+    def __init__(self, prims, tol: float = COINCIDE):
         self.cells: dict = {}
+        self.tol = tol
         for p in prims:
-            pts = samples(p, 5) if not isinstance(p, Arc) else [p.point(a) for a in range(0, 361, 15)] + [p.c]
-            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
-            if isinstance(p, Arc):
-                xs, ys = [p.c[0] - p.r, p.c[0] + p.r], [p.c[1] - p.r, p.c[1] + p.r]
-            pad = 2 * COINCIDE
-            for i in range(self._i(min(xs) - pad), self._i(max(xs) + pad) + 1):
-                for j in range(self._i(min(ys) - pad), self._i(max(ys) + pad) + 1):
-                    self.cells.setdefault((i, j), []).append(p)
+            self.add(p)
+
+    def add(self, p) -> None:
+        if isinstance(p, Poly):
+            for a, b in itertools.pairwise(p.points):
+                if a != b:
+                    self._put(Seg(a, b, p.kind), DEFLECTION)
+        else:
+            self._put(p, 0.0)
+
+    def _put(self, p, slack: float) -> None:
+        # points along p at most CELL/2 apart: every point of p is within CELL/4 of one, so the cells round each
+        # point by CELL/4 (and the tolerance) hold every cell p passes near
+        if isinstance(p, Seg):
+            n = math.ceil(math.dist(p.a, p.b) / (self.CELL / 2)) + 1
+        else:
+            n = math.ceil(p.r * math.radians(p.a1 - p.a0) / (self.CELL / 2)) + 1
+        pad = self.CELL / 4 + self.tol + slack
+        cells = set()
+        for q in samples(p, max(n, 2)):
+            for i in range(self._i(q[0] - pad), self._i(q[0] + pad) + 1):
+                for j in range(self._i(q[1] - pad), self._i(q[1] + pad) + 1):
+                    cells.add((i, j))
+        for c in cells:
+            self.cells.setdefault(c, []).append((p, slack))
 
     def _i(self, x: float) -> int:
         return math.floor(x / self.CELL)
 
     def near(self, q) -> bool:
-        for p in self.cells.get((self._i(q[0]), self._i(q[1])), ()):
-            if distance(q, p) <= COINCIDE + (DEFLECTION if isinstance(p, Poly) else 0.0) + 1e-9:
+        for p, slack in self.cells.get((self._i(q[0]), self._i(q[1])), ()):
+            if distance(q, p) <= self.tol + slack + 1e-9:
                 return True
         return False
 
 
-def _coincident(p, grid) -> bool:
-    pts = list(p.points) if isinstance(p, Poly) else samples(p, 9)
-    return all(grid.near(q) for q in pts)
+class _Path:
+    """A line primitive by the length `s` along it from its start: its `length`, `at(s)`, and `piece(s0, s1)` (a
+    `Seg` of a segment, an `Arc` of an arc, a `Poly` of a polyline). A full circle or a closed polyline `wraps`: an
+    `s` past its length goes on round it."""
+
+    def __init__(self, p):
+        self.p = p
+        if isinstance(p, Seg):
+            self.length, self.wraps = math.dist(p.a, p.b), False
+        elif isinstance(p, Arc):
+            self.length, self.wraps = p.r * math.radians(p.a1 - p.a0), p.full
+        else:
+            self.cum = list(itertools.accumulate((math.dist(a, b) for a, b in itertools.pairwise(p.points)),
+                                                 initial=0.0))
+            self.length = self.cum[-1]
+            self.wraps = len(p.points) > 2 and p.points[0] == p.points[-1]
+
+    def _deg(self, s: float) -> float:
+        return self.p.a0 + (self.p.a1 - self.p.a0) * s / self.length
+
+    def at(self, s: float) -> tuple:
+        p = self.p
+        if isinstance(p, Seg):
+            t = s / self.length
+            return (p.a[0] + (p.b[0] - p.a[0]) * t, p.a[1] + (p.b[1] - p.a[1]) * t)
+        if isinstance(p, Arc):
+            return p.point(self._deg(s))
+        if self.wraps and s > self.length:
+            s -= self.length
+        k = min(max(bisect.bisect_right(self.cum, s) - 1, 0), len(self.cum) - 2)
+        a, b = p.points[k], p.points[k + 1]
+        n = self.cum[k + 1] - self.cum[k]
+        t = 0.0 if n == 0 else (s - self.cum[k]) / n
+        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+    def piece(self, s0: float, s1: float):
+        p = self.p
+        if isinstance(p, Seg):
+            return Seg(self.at(s0), self.at(s1), p.kind)
+        if isinstance(p, Arc):
+            return Arc(p.c, p.r, self._deg(s0), self._deg(s1), p.kind)
+        if s1 > self.length:  # on round a closed polyline's start
+            return Poly(self.piece(s0, self.length).points + self.piece(0.0, s1 - self.length).points[1:], p.kind)
+        inner = tuple(q for q, c in zip(p.points, self.cum) if s0 < c < s1)
+        return Poly((self.at(s0), *inner, self.at(s1)), p.kind)
+
+
+def _uncovered(p, grid) -> list:
+    """The pieces of `p` the lines in `grid` do not cover, sampled every `STEP` mm along it (its ends included) and
+    each boundary bisected to 1e-4mm: `[p]` itself when nothing covers it, `[]` when it is covered all along. A
+    covered stretch under `PIECE` mm is a crossing or a corner, which leaves the line whole, and an uncovered one
+    under `PIECE` is dropped."""
+    path = _Path(p)
+    if path.length < 1e-9:
+        return []
+    n = max(2, math.ceil(path.length / STEP) + 1)
+    ss = [path.length * k / (n - 1) for k in range(n)]
+    cover = [grid.near(path.at(s)) for s in ss]
+    if not any(cover):
+        return [p]
+    if all(cover):
+        return []
+    runs = [[0.0, path.length, cover[0]]]  # [start, end, covered]
+    for k in range(n - 1):
+        if cover[k] != cover[k + 1]:
+            lo, hi = ss[k], ss[k + 1]
+            while hi - lo > 1e-4:
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if grid.near(path.at(mid)) == cover[k] else (lo, mid)
+            runs[-1][1] = (lo + hi) / 2
+            runs.append([(lo + hi) / 2, path.length, cover[k + 1]])
+
+    def join(runs):
+        out = []
+        for r in runs:
+            if out and out[-1][2] == r[2]:
+                out[-1][1] = r[1]
+            else:
+                out.append(r)
+        if path.wraps and len(out) > 1 and out[0][2] == out[-1][2]:  # one run on round the start
+            out[-1][1] = out.pop(0)[1] + path.length
+        return out
+
+    runs = join(runs)
+    for r in runs:
+        if r[2] and r[1] - r[0] < PIECE:
+            r[2] = False
+    runs = join(runs)
+    if not any(r[2] for r in runs):
+        return [p]
+    return [path.piece(r[0], r[1]) for r in runs if not r[2] and r[1] - r[0] >= PIECE]
+
+
+def _longest_first(p) -> tuple:
+    c = canon(p)
+    return (-round(_Path(p).length, 6), sort_key(c), tuple(getattr(c, f.name) for f in fields(c)))
+
+
+def _dedupe(prims, grid) -> list:
+    """`prims` less what `grid` draws already and what a longer one of them draws (longest first, ties in canonical
+    order): each one's uncovered pieces (`_uncovered`), added to `grid` as they are kept."""
+    out = []
+    for p in sorted(prims, key=_longest_first):
+        for q in _uncovered(p, grid):
+            out.append(q)
+            grid.add(q)
+    return out
 
 
 def _projector(direction, up) -> HLRAlgo_Projector:
@@ -220,26 +364,26 @@ def project(shape, direction, up, *, hidden: bool = True, exact: bool = True, na
             p = _prim(e, kind)
             if p is not None:
                 lines[kind].append(p)
-    grid = _Grid(lines["visible"])
-    outline = [p for p in lines["outline"] if not _coincident(p, grid)]
-    grid = _Grid(lines["visible"] + outline)
-    hidden_lines = [p for p in lines["hidden"] if not _coincident(p, grid)]
+    grid = _Grid(lines["visible"], COINCIDE if exact else MESH)
+    outline = _dedupe(lines["outline"], grid)
+    hidden_lines = _dedupe(lines["hidden"], grid)
     if not exact:
         label = f"{label} {APPROXIMATE}".strip()
     return View2D.of(name, lines["visible"] + outline + hidden_lines, label, approximate=not exact)
 
 
-def project_views(shape, names, *, hidden: bool = True, exact: bool = True, slow: float = SLOW) -> dict:
-    """`{name: View2D}` for the `VIEWS` named, in order; once an exact view took over `slow` seconds, the rest are
-    polygonal (`project(exact=False)`)."""
-    out, polygonal = {}, not exact
-    for name in names:
-        direction, up = VIEWS[name]
-        t = time.perf_counter()
-        out[name] = project(shape, direction, up, hidden=hidden, exact=not polygonal, name=name)
-        if not polygonal and time.perf_counter() - t > slow:
-            polygonal = True
-    return out
+def face_count(shape) -> int:
+    """The number of distinct faces of `shape`."""
+    faces = ShapeMap()
+    TopExp.MapShapes_s(shape, TopAbs_FACE, faces)
+    return faces.Extent()
+
+
+def project_views(shape, names, *, hidden: bool = True, exact: bool = True, heavy: int = HEAVY) -> dict:
+    """`{name: View2D}` for the `VIEWS` named, in order: all polygonal (`project(exact=False)`) when `exact` is False
+    or `shape` has over `heavy` faces (`face_count`)."""
+    exact = exact and face_count(shape) <= heavy
+    return {name: project(shape, *VIEWS[name], hidden=hidden, exact=exact, name=name) for name in names}
 
 
 def shop_body(node, profile, frame=None):
@@ -372,10 +516,12 @@ def _circle_of(points) -> tuple | None:
 
 
 def pitch_circles(sites) -> list[PitchCircle]:
-    """The pitch circles of the hole patterns among `sites`: a `Holes` feature's holes on one plane (3 or more) that
-    lie on one circle (within 1e-3mm) evenly spaced round it, or (4 or more) evenly spaced along an arc of it, every
-    gap but one equal within 0.01deg. Three holes are always on some circle, and a rectangle's four too: the even
-    spacing tells a bolt circle from them."""
+    """The pitch circles of the hole patterns among `sites`: a `Holes` feature's holes on one plane, 3 or 5 and more,
+    that lie on one circle (within 1e-3mm) evenly spaced round it, or (5 or more) evenly spaced along an arc of it,
+    every gap but one equal within 0.01deg. Three holes are always on some circle, and a rectangle's four too: the
+    even spacing tells a bolt circle from them, except for four, which a square's corners (a NEMA motor's screws)
+    space evenly too. `Holes` keeps no record of a `polar()` layout (`at=` holds only the offsets), so four holes
+    never get a pitch circle."""
     groups: dict = {}
     for s in sites:
         if s.group is not None:
@@ -386,7 +532,7 @@ def pitch_circles(sites) -> list[PitchCircle]:
         if len(group) < 3:
             continue
         pts = sorted({tuple(round(c, 6) for c in s.mouth) for s in group})
-        if len(pts) < 3:
+        if len(pts) < 3 or len(pts) == 4:
             continue
         got = _circle_of(pts)
         if got is None:
@@ -402,7 +548,7 @@ def pitch_circles(sites) -> list[PitchCircle]:
                                                 float((np.asarray(p) - centre) @ u))) % 360 for p in pts)
         gaps = sorted([b - a for a, b in itertools.pairwise(angles)] + [angles[0] + 360 - angles[-1]])
         even = gaps[-1] - gaps[0] < 0.01
-        arc = len(pts) >= 4 and gaps[-2] - gaps[0] < 0.01
+        arc = len(pts) >= 5 and gaps[-2] - gaps[0] < 0.01
         if even or arc:
             out.append(PitchCircle(key[0], tuple(float(c) + 0.0 for c in centre), group[0].axis, r))
     return out

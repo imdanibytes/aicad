@@ -10,6 +10,7 @@ from aicad.drawing.model import Arc, Seg
 from aicad.kernel.drawing_views import (
     CENTRE_PAST,
     VIEWS,
+    HoleSite,
     annotations,
     hole_sites,
     pitch_circles,
@@ -151,3 +152,29 @@ def test_a_clip_mount_gets_a_cross(made):
     got = crosses(top, (mount.x, mount.y))
     assert set(got) == {"h", "v"} and got["h"] > CENTRE_PAST
     assert crosses(annotations(node, frame, r.profile, "top"), (mount.x, mount.y)) == {}
+
+
+def _sites(points, feature="p.holes"):
+    return [HoleSite(feature, (x, y, 0.0), (0.0, 0.0, -1.0), 1.6, 5.0, True, group=(feature, (0.0, 0.0, -1.0), 0.0))
+            for x, y in points]
+
+
+@pytest.mark.parametrize("n", [3, 5, 6, 8])
+def test_three_or_five_and_more_evenly_spaced_holes_get_a_pitch_circle(n):
+    pts = [(10 + 25 * math.cos(2 * math.pi * k / n), 7 + 25 * math.sin(2 * math.pi * k / n)) for k in range(n)]
+    [pc] = pitch_circles(_sites(pts))
+    assert pc.radius == pytest.approx(25) and pc.centre == pytest.approx((10, 7, 0))
+
+
+@pytest.mark.parametrize("half", [15.5, 47.14 / 2])  # a NEMA 17 and the router's NEMA 23 (47.14mm) square
+def test_a_square_of_four_holes_gets_no_pitch_circle(half):
+    square = [(sx * half, sy * half) for sx in (-1, 1) for sy in (-1, 1)]
+    assert pitch_circles(_sites(square)) == []
+    four_on_an_arc = [(25 * math.cos(math.radians(a)), 25 * math.sin(math.radians(a))) for a in (0, 30, 60, 90)]
+    assert pitch_circles(_sites(four_on_an_arc)) == []  # four: `Holes` records no polar layout
+
+
+def test_five_along_an_arc_get_a_pitch_circle():
+    pts = [(25 * math.cos(math.radians(a)), 25 * math.sin(math.radians(a))) for a in (0, 30, 60, 90, 120)]
+    [pc] = pitch_circles(_sites(pts))
+    assert pc.radius == pytest.approx(25)

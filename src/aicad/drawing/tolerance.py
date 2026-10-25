@@ -4,7 +4,8 @@
   has no value; `general_angle(cls, leg)` the angular ± in degrees by the shorter leg.
 - `limits(fit, d)`: an ISO 286 class's `(upper, lower)` deviations in mm (`"H7"`, `"g6"`, `"JS7"`, `"js6"`); a class
   or size outside the tables raises `ToleranceError` (`fit-not-in-table`), which a drawing records as a gap and
-  draws as the plain fit name (`fit_text(..., strict=False)`).
+  draws as the plain fit name (`fit_text(..., strict=False)`); a text that is no class at all (`"H7x"`) is
+  `bad-fit`, which no drawing prints.
 - The text: `fit_text(8, "H7")` reads `⌀8 H7 (+0.015/0)`; `tol_text(40, 0.05)` `40 ±0.05`, `tol_text(40, (0.1, 0))`
   `40 +0.1/0` (ISO 129-1 §8's limits; a writer stacks them). Numbers in mm, trailing zeros trimmed, ASCII `-` (the
   PDF's WinAnsi has no minus sign); `⌀` is the diameter symbol, which writers draw as a path (`drawing.symbols`).
@@ -23,8 +24,8 @@ _CLASS = re.compile(r"(?:ISO\s*2768-?1?\s*-?\s*)?([fmcv])[HKL]?", re.IGNORECASE)
 
 
 class ToleranceError(AicadError):
-    """An ISO 286 class or size the tables lack (`fit-not-in-table`), or an ISO 2768 class that is none of f/m/c/v
-    (`unknown-tolerance-class`)."""
+    """An ISO 286 class or size the tables lack (`fit-not-in-table`), a fit that is no ISO 286 class (`bad-fit`), or
+    an ISO 2768 class that is none of f/m/c/v (`unknown-tolerance-class`)."""
 
     code = "fit-not-in-table"
 
@@ -91,7 +92,8 @@ def parse_fit(fit: str) -> tuple[str, int]:
     """`(letter, grade)` of an ISO 286 class: `"H7"` is `("H", 7)`, `"js6"` `("js", 6)`."""
     match = _FIT.fullmatch(fit.strip()) if isinstance(fit, str) else None
     if match is None:
-        raise ToleranceError(f"not an ISO 286 tolerance class: {fit!r} (a letter and a grade, as H7 or g6)")
+        raise ToleranceError(f"not an ISO 286 tolerance class: {fit!r} (a letter and a grade, as H7 or g6)",
+                             code="bad-fit")
     return match.group(1), int(match.group(2))
 
 

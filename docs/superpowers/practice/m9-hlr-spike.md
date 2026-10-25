@@ -2,7 +2,7 @@
 
 The roadmap's drawing risk (spec §1, "The kill"): is OpenCascade's exact hidden-line removal (`HLRBRep_Algo`) fast enough for the router's part drawings, or do the views need `HLRBRep_PolyAlgo`?
 
-**Answer: exact is fast enough.** The three heaviest made parts take 0.03–0.28s a view, and all four default views of all 25 made rows take 4.3s in all. The 5s fallback stays as a safety net and is never used on the router.
+**Answer: exact is fast enough.** The three heaviest made parts take 0.03–0.28s a view, and all four default views of all 25 made rows take 4.3s in all. The fallback stays as a safety net and is never used on the router. It is a face count, not a time (see Findings).
 
 ## How it was measured
 
@@ -34,7 +34,7 @@ The exact views keep every round hole as one arc. The polygonal ones break each 
 
 ## Findings
 
-- **The kill can't interrupt a running view.** OpenCascade's HLR holds the GIL for the whole of `Hide()`: a Python ticker thread ran once in 1.9s on a 625-hole plate. HLR also has no user break in OCCT 8.0.1. A fork with the kernel loaded is unsafe, as `aicad.supervise` documents. So `project_views` keeps the first slow exact view, and switches that shape's later views to polygonal HLR, labelled `(approximate: polygonal HLR)`. A runaway view is still bounded by the command's own time limit.
+- **The kill can't interrupt a running view.** OpenCascade's HLR holds the GIL for the whole of `Hide()`: a Python ticker thread ran once in 1.9s on a 625-hole plate. HLR also has no user break in OCCT 8.0.1. A fork with the kernel loaded is unsafe, as `aicad.supervise` documents. A wall-time switch would also make a drawing's bytes depend on the machine. So `project_views` draws a shape with polygonal HLR, labelled `(approximate: polygonal HLR)`, when it has over `HEAVY` = 600 faces, decided before any view runs. On this box an iso view of a plate of 400 through holes (406 faces) took 1.8s, of 900 (906 faces) 8.8s and of 2025 (2031 faces) 43s, about the square of the faces, so 600 is about where a view reaches the 5s kill. It is four times the router's heaviest part (156 faces). A runaway view is still bounded by the command's own time limit. (Fix batch, 2026-10-25: it was "keep the first view over 5s, switch the later ones".)
 - **OCCT-070:** a silhouette that lies on a cylinder's seam comes out in `VCompound` as a sharp edge, not in `OutLineVCompound`. It is harmless, because ISO 128 draws silhouettes and visible edges alike.
 - **Edge-on circles become B-splines.** A circle seen edge on comes out of HLR as a B-spline along a line. `project` turns a polyline whose points are collinear into one segment, and a hidden one on a visible line is then dropped as coincident.
 - **The polygonal path meshes a copy of the shape.** That way it never changes the triangulation the renderer reads.

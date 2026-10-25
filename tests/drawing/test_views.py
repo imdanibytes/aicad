@@ -10,8 +10,18 @@ from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from aicad.drawing.model import Arc, Seg
-from aicad.kernel.drawing_views import APPROXIMATE, VIEWS, project, project_views
+from aicad.drawing.model import Arc, Poly, Seg, canonical
+from aicad.kernel.drawing_views import (
+    APPROXIMATE,
+    COINCIDE,
+    MESH,
+    VIEWS,
+    _dedupe,
+    _Grid,
+    face_count,
+    project,
+    project_views,
+)
 
 
 def _plate(block=False):
@@ -109,6 +119,61 @@ def test_the_polygonal_fallback_is_labelled():
     v = view(_plate(), "top", exact=False)
     assert v.approximate and APPROXIMATE in v.label
     assert v.box == pytest.approx((0, 0, 100, 60), abs=1e-6)
-    views = project_views(_plate(), ("front", "top", "iso"), slow=0.0)  # every exact view is "slow"
-    assert [views[n].approximate for n in ("front", "top", "iso")] == [False, True, True]
+    assert face_count(_plate()) == 7
+    views = project_views(_plate(), ("front", "top", "iso"), heavy=6)  # over 6 faces: every view polygonal
+    assert [views[n].approximate for n in ("front", "top", "iso")] == [True, True, True]
+    assert not any(v.approximate for v in project_views(_plate(), ("front", "top"), heavy=7).values())
     assert not any(v.approximate for v in project_views(_plate(), ("front", "top")).values())
+    assert all(v.approximate for v in project_views(_plate(), ("front",), exact=False).values())
+
+
+def test_the_polygonal_views_coverage_is_the_meshs(monkeypatch):
+    import aicad.kernel.drawing_views as dv
+
+    tols = []
+
+    class Spy(dv._Grid):
+        def __init__(self, prims, tol=dv.COINCIDE):
+            tols.append(tol)
+            super().__init__(prims, tol)
+
+    monkeypatch.setattr(dv, "_Grid", Spy)
+    view(_plate(), "front", exact=False)
+    view(_plate(), "front")
+    assert tols == [MESH, COINCIDE]
+
+
+def _hidden_pieces(visible, hidden):
+    return sorted((p.a, p.b) for p in canonical(_dedupe(hidden, _Grid(visible))))
+
+
+def test_a_hidden_line_keeps_the_pieces_no_visible_line_covers():
+    hidden = [Seg((0, 0), (80, 0), "hidden")]
+    got = _hidden_pieces([Seg((0, 0), (31, 0)), Seg((39, 0), (80, 0))], hidden)  # a gap between two samples' worth
+    assert got == [(pytest.approx((31.01, 0), abs=1e-3), pytest.approx((38.99, 0), abs=1e-3))]
+    assert _hidden_pieces([Seg((0, 0), (39.98, 0)), Seg((40.02, 0), (80, 0))], hidden) == []  # under PIECE: gone
+    assert _hidden_pieces([Seg((0, 0), (80, 0))], hidden) == []
+    assert _hidden_pieces([Seg((0, 5), (80, 5))], hidden) == [((0.0, 0.0), (80.0, 0.0))]  # untouched: itself
+    # a visible line meeting it at a corner or across it leaves it whole
+    assert _hidden_pieces([Seg((0, 0), (0, 10)), Seg((40, -5), (40, 5))], hidden) == [((0.0, 0.0), (80.0, 0.0))]
+
+
+def test_a_hidden_arcs_uncovered_piece_is_an_arc_and_a_polylines_a_polyline():
+    [piece] = canonical(_dedupe([Arc((0, 0), 10, 0, 360, "hidden")], _Grid([Arc((0, 0), 10, 90, 360)])))
+    assert isinstance(piece, Arc) and piece.r == 10
+    assert (piece.a0, piece.a1) == (pytest.approx(0.0573, abs=1e-3), pytest.approx(89.9427, abs=1e-3))  # 0.01mm on
+    # covered round the start: the one piece left does not wrap
+    [piece] = canonical(_dedupe([Arc((0, 0), 10, 0, 360, "hidden")], _Grid([Arc((0, 0), 10, 300, 420)])))
+    assert (piece.a0, piece.a1) == (pytest.approx(60.0573, abs=1e-3), pytest.approx(299.9427, abs=1e-3))
+    poly = Poly(((0, 0), (10, 0), (10, 10), (20, 10)), "hidden")
+    [piece] = canonical(_dedupe([poly], _Grid([Seg((0, 0), (10, 0))])))
+    assert isinstance(piece, Poly) and piece.points[-1] == (20.0, 10.0)
+    assert piece.points[0] == (pytest.approx(10.0, abs=1e-3), pytest.approx(0.01, abs=1e-3))
+
+
+def test_overlapping_hidden_lines_are_drawn_once():
+    a, b = Seg((0, 0), (50, 0), "hidden"), Seg((30, 0), (90, 0), "hidden")
+    got = _hidden_pieces([], [a, b])
+    assert got == [((0.0, 0.0), pytest.approx((29.99, 0), abs=1e-3)), ((30.0, 0.0), (90.0, 0.0))]
+    assert _hidden_pieces([], [b, a]) == got  # the longer first, whatever the order
+    assert _hidden_pieces([], [a, Seg((50, 0), (0, 0), "hidden")]) == [((0.0, 0.0), (50.0, 0.0))]

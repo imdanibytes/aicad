@@ -1,7 +1,8 @@
 """M6c Task 4 fuzz (spec 2026-10-24-aicad-m6c-scale-design.md §11): random pattern assemblies (part patterns, a
 pattern of sub-assemblies, a pattern of parts with children, turned and moved, some instances cut by a small pilot)
-written as the plain STEP read back through OCCT and through the pure-Python counter to the same placements, an
-instance per body (every own body named, OCCT-081), every instance's product a body of its faces, edges and vertices
+written as the plain STEP read back through OCCT and through the pure-Python counter to the same placements and the
+same instance names in one order (a leaf under a shared sub-assembly by its relative name joined), alike
+sub-assemblies one product (the products within the alike-class bound), an instance per body (every own body named, OCCT-081), every instance's product a body of its faces, edges and vertices
 and the faces and volume of the build (no cut lost to a shared product); written twice, the same
 bytes; `share_values` is idempotent and `positive_zeros` changes no number and no string. `ci` and `fuzz` profiles
 (`tests/conftest.py`): `--hypothesis-profile=fuzz` for the long run."""
@@ -118,6 +119,13 @@ def _instances(b):
         yield from _instances(c)
 
 
+def _nodes(b):
+    yield b
+    for c in b.children.values():
+        if c.part.kind != "tool":
+            yield from _nodes(c)
+
+
 def _node(b, path):
     if b.part.path == path:
         return b
@@ -161,9 +169,12 @@ def test_random_pattern_assemblies_read_back_to_the_same_placements_and_solids(s
 
     c = count_bytes(data)
     assert sorted(c.part_instances) == sorted(name for name, _ in instances)
-    assert len(c.part_instances) == stats.instances - (stats.assemblies - 1)
+    assert len(c.part_instances) == stats.placed and len(c.instances) == stats.instances
     assert len(classes) <= len(c.parts) == stats.products <= len(classes) + 1 + len(spec[2])  # cuts, own bodies
     assert c.entities["MANIFOLD_SOLID_BREP"] == stats.products
+    # alike sub-assemblies share a product (no cut is inside one): the root and one per sub-assembly class
+    sub_classes = {type(b.part) for b in _nodes(r.built) if b.children and b is not r.built}
+    assert c.entities["PRODUCT"] == stats.products + stats.assemblies <= len(c.parts) + 1 + len(sub_classes)
 
     import tempfile
     from pathlib import Path
@@ -171,8 +182,10 @@ def test_random_pattern_assemblies_read_back_to_the_same_placements_and_solids(s
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "rand.step"
         path.write_bytes(data)
-        by = {n.name: n for n in read_back(path).walk()}
+        tree = read_back(path)
+        by = {n.name: n for n in tree.walk()}
         faces, vol = _read(path)
+    assert c.part_instances == tuple(n.name for n in tree.walk() if not n.assembly and n is not tree)  # one order
     assert faces == sum(_topology(b.local_body.shape)[0] for _, b in instances)  # no cut lost to a shared product
     assert vol == pytest.approx(sum(volume(b.local_body.shape) for _, b in instances), rel=1e-9)
     for name, b in instances:

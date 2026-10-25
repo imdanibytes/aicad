@@ -95,7 +95,10 @@ def test_the_fixture_reads_back_through_occt_with_12_part_products_and_300_insta
     assert by["machine_scale.base_screws[7]"].product == "CapScrew machine_scale.base_screws[0]"
     assert by["machine_scale.carriages[3].screws[2]"].product == "CapScrew machine_scale.base_screws[0]"
     carriage = by["machine_scale.carriages[3]"]
-    assert carriage.product == "Carriage machine_scale.carriages[3]" and carriage.assembly  # by full path
+    assert carriage.product == "Carriage machine_scale.carriages[0]" and carriage.assembly  # one, shared by all 8
+    assert {by[f"machine_scale.carriages[{i}]"].product for i in range(8)} == {carriage.product}
+    assert [n.name for n in carriage.children] == ["machine_scale.carriages[3].block"] + [
+        f"machine_scale.carriages[3].screws[{i}]" for i in range(4)]  # its relative names joined to its own
     assert by["machine_scale.motor_2"].product == "Motor machine_scale.motor_0"
 
 
@@ -104,24 +107,31 @@ def test_the_fixture_reads_back_through_the_pure_python_counter(written):
     assert len(c.parts) == CLASSES and len(set(c.parts)) == CLASSES
     assert len(c.part_instances) == 300
     assert c.entities["MANIFOLD_SOLID_BREP"] == CLASSES  # each class's solid written once
-    assert c.entities["PRODUCT"] == CLASSES + 1 + 8  # the root and the eight carriages
-    assert c.entities["NEXT_ASSEMBLY_USAGE_OCCURRENCE"] == 300 + 8
+    assert c.entities["PRODUCT"] == CLASSES + 1 + 1  # the root and one carriage: the alike-class bound
+    assert c.entities["NEXT_ASSEMBLY_USAGE_OCCURRENCE"] == 300 - 8 * 5 + 5 + 8  # a carriage's five written once
     assert c.instances_of["CapScrew machine_scale.base_screws[0]"] == 40 + 20 + 32 + 12 + 16 + 32
-    assert "Carriage machine_scale.carriages[0]" in c.assemblies
+    assert c.instances_of["Carriage machine_scale.carriages[0]"] == 8
+    assert c.assemblies == ("MachineScale machine_scale", "Carriage machine_scale.carriages[0]")
+    assert c.instances.count(".screws[2]") == 1  # in the carriage product, named relative to it
 
 
-def test_sampled_instances_are_where_the_build_put_them(fixture, written):
+def test_the_two_readers_agree_on_every_instance(written):
+    tree = read_back(written)
+    assert count_file(written).part_instances == tuple(n.name for n in tree.walk() if not n.assembly and n is not tree)
+
+
+def test_every_instance_is_where_the_build_put_it(fixture, written):
     by = {n.name: n for n in read_back(written).walk()}
     leaves = list(_leaves(fixture.built))
-    sample = leaves[::15]
-    assert len(sample) == 20
-    for b in sample:
+    assert len(leaves) == 300
+    for b in leaves:  # those under the shared carriage too, by their relative names
         assert trsf_err(by[b.part.path].world, b.placement) < 1e-6, b.part.path
 
 
-def test_the_solids_read_back_at_the_builds_volume(fixture, written):
+def test_the_solids_read_back_at_the_builds_faces_and_volume(fixture, written):
     built = sum(volume(s.shape) for s in fixture.built.solids())
     assert _step_volume(written) == pytest.approx(built, rel=1e-6)
+    assert _read_faces(written) == sum(_faces(body.shape) for _, body in fixture.built.bodies())
 
 
 def test_it_is_at_most_1_3_times_a_step_per_class(fixture, written):
@@ -400,8 +410,7 @@ def test_a_pattern_of_parts_with_children_names_each_own_body(tmp_path):
         if names is None:
             own = {n.product for n in tree.walk() if n.name.endswith("(own body)")}
             assert own == {"Housing rack.hs[0] (own body)"}
-            assert {n.product for n in tree.walk() if n.assembly} == {"Rack rack", "Housing rack.hs[0]",
-                                                                       "Housing rack.hs[1]"}
+            assert {n.product for n in tree.walk() if n.assembly} == {"Rack rack", "Housing rack.hs[0]"}  # shared
 
 
 def test_a_root_part_with_children_names_its_own_body_apart():
@@ -458,3 +467,70 @@ def test_non_ascii_names_are_written_as_utf_8_once(tmp_path):
     assert {n.name for n in read_back(path).walk()} == {"Gerät gerät", "gerät.schrauben_ä[0]", "gerät.schrauben_ä[1]"}
     with pytest.raises(UnicodeDecodeError):
         count_bytes("PRODUCT('Ger\xe4t')".encode("latin-1"))  # not UTF-8: strict, never read past
+
+
+class Cart(Assembly):
+    notch: Length = 0 * mm
+
+    def build(self):
+        self.sheets = Sheet().at_each([Pose(i * 400 * mm, 0 * mm, 0 * mm) for i in range(2)])
+        if self.notch > 0 * mm:
+            self.pilot = Pilot().at(400 * mm, 0 * mm, 9.5 * mm)
+            self.mark = Cut(self.sheets[1], by=self.pilot)
+
+
+class Carts(Assembly):
+    def build(self):
+        for i in range(3):
+            setattr(self, f"cart_{i}", Cart(notch=(1 if i == 1 else 0) * mm).at(0 * mm, i * 500 * mm, 0 * mm,
+                                                                                    i * 30 * deg))
+        self.more = Cart().at_each([Pose(2000 * mm, 0 * mm, 0 * mm), Pose(2000 * mm, 500 * mm, 7 * mm, 45 * deg)])
+
+
+def test_alike_sub_assemblies_share_a_product_and_one_with_a_cut_inside_does_not(tmp_path):
+    """Spec §4: a sub-assembly of one class whose components are the same products at the same places is one
+    product; `cart_1`'s second sheet has a pilot cut in it, so `cart_1` is its own. Read back, every leaf is where
+    the build put it, by its path, and the faces and volume are the build's."""
+    r = build(Carts(), checks=False)
+    assert r.ok, str(r)
+    data, stats = plain_step(r.built, r.profile)
+    c = count_bytes(data)
+    assert c.assemblies == ("Carts carts", "Cart carts.cart_0", "Cart carts.cart_1")
+    assert c.parts == ("Sheet carts.cart_0.sheets[0]", "Sheet carts.cart_1.sheets[1]")
+    assert c.instances_of == {"Cart carts.cart_0": 4, "Cart carts.cart_1": 1, "Sheet carts.cart_0.sheets[0]": 9,
+                              "Sheet carts.cart_1.sheets[1]": 1}
+    assert (stats.products, stats.assemblies, stats.instances, stats.placed) == (2, 3, 5 + 4, 10)
+    path = tmp_path / "carts.step"
+    path.write_bytes(data)
+    tree = read_back(path)
+    leaves = list(_leaves(r.built))
+    assert c.part_instances == tuple(n.name for n in tree.walk() if not n.assembly and n is not tree) == tuple(
+        b.part.path for b in leaves)
+    by = {n.name: n for n in tree.walk()}
+    for b in leaves:
+        assert trsf_err(by[b.part.path].world, b.placement) < 1e-6, b.part.path
+    assert _read_faces(path) == sum(_faces(body.shape) for _, body in r.built.bodies()) == 9 * 6 + 8
+    assert _step_volume(path) == pytest.approx(sum(volume(s.shape) for s in r.built.solids()), rel=1e-9)
+    assert plain_step(r.built, r.profile)[0] == data
+
+
+def test_a_sub_assembly_moved_inside_is_not_alike():
+    """The same class and products, one component placed elsewhere: not alike (a relative placement differs)."""
+
+    class Wide(Assembly):
+        gap: Length = 400 * mm
+
+        def build(self):
+            self.a = Sheet()
+            self.b = Sheet().at(self.gap, 0 * mm, 0 * mm)
+
+    class Two(Assembly):
+        def build(self):
+            self.w0 = Wide()
+            self.w1 = Wide(gap=401 * mm).at(0 * mm, 500 * mm, 0 * mm)
+            self.w2 = Wide().at(0 * mm, 1000 * mm, 0 * mm)
+
+    r = build(Two(), checks=False)
+    c = count_bytes(plain_step(r.built, r.profile)[0])
+    assert c.assemblies == ("Two two", "Wide two.w0", "Wide two.w1")
+    assert c.instances_of["Wide two.w0"] == 2

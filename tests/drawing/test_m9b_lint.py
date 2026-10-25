@@ -19,7 +19,7 @@ from OCP.TopoDS import TopoDS
 from aicad import Assembly, Auto, Box, Dim, Holes, Part, Pose, Section, build, hole, mm, xyz
 from aicad import M4
 from aicad.cli import main
-from aicad.drawing.lint import CODE, undimensioned
+from aicad.drawing.lint import CODE, Feature, undimensioned
 from aicad.kernel.drawing import part_drawing
 from aicad.kernel.drawing_export import write_drawings
 from aicad.replies import drawing_text
@@ -48,8 +48,9 @@ class Bare(Plate):
 class Declared(Plate):
     def drawing(self):
         yield Auto(False)
-        yield Dim.distance(self.body.left, self.cb, view="top")  # locates cb
-        yield Dim.diameter("cl[0]", view="top")  # sizes cl
+        yield Dim.distance(self.body.left, self.cb, view="top")  # locates cb along x
+        yield Dim.distance(self.body.front, self.cb, view="top")  # and along y
+        yield Dim.diameter("cl", view="top")  # sizes each hole of cl
 
 
 def test_auto_false_leaves_every_feature_undimensioned_and_a_dim_covers_its_half():
@@ -66,29 +67,31 @@ def test_auto_false_leaves_every_feature_undimensioned_and_a_dim_covers_its_half
     got = {d.message for d in sheet.findings}
     assert f"{p}.cb: not sized" in got and f"{p}.cl: not located" in got
     assert {x for x in got if x.startswith((f"{p}.cb:", f"{p}.cl:"))} == {f"{p}.cb: not sized", f"{p}.cl: not located"}
-    assert sheet.dims[0]["located"] == (f"{p}.body", f"{p}.cb") and sheet.dims[1]["sized"] == (f"{p}.cl",)
+    assert sheet.dims[0]["located"] == (f"{p}.body", f"{p}.cb") and sheet.dims[2]["sized"] == (f"{p}.cl",)
+    assert sheet.dims[0]["covers"] == ("located B1 x",) and sheet.dims[1]["covers"] == ("located B1 y",)
 
 
-def _ordinate(edge, hole_id, placed="drawn"):
-    return {"kind": "ordinate", "edge": edge, "holes": ({"hole": hole_id},), "located": ("p.h",), "sized": (),
-            "placed": placed}
+def _ordinate(axis, hole_id, placed="drawn"):
+    return {"kind": "ordinate", "covers": (f"located {hole_id} {axis}",), "placed": placed}
 
 
-CALL = {"kind": "callout", "holes": ("A1",), "located": (), "sized": ("p.h",), "placed": "drawn"}
+CALL = {"kind": "callout", "covers": ("sized A1",), "placed": "drawn"}
+H = Feature("p.h", ("A1",), "f.py:3", (((("located A1 x"),),), ((("located A1 y"),),)), (((("sized A1"),),),))
 
 
 @pytest.mark.parametrize("auto, dims, what", [
-    ([_ordinate("bottom", "A1"), _ordinate("left", "A1"), CALL], [], None),
-    ([_ordinate("bottom", "A1", "table"), _ordinate("left", "A1", "table"), {**CALL, "placed": "table"}], [], None),
-    ([_ordinate("bottom", "A1"), CALL], [], "not located"),  # one edge only
-    ([_ordinate("bottom", "A1"), _ordinate("left", "A1"), {**CALL, "placed": "not placed"}], [], "not sized"),
-    ([_ordinate("bottom", "A1"), _ordinate("left", "A1"), {**CALL, "holes": ("A2",)}], [], "not sized"),
-    ([CALL], [{"located": ("p.h",), "sized": (), "placed": "drawn"}], None),
-    ([CALL], [{"located": ("p.h",), "sized": (), "placed": "not placed"}], "not located"),
+    ([_ordinate("x", "A1"), _ordinate("y", "A1"), CALL], [], None),
+    ([_ordinate("x", "A1", "table"), _ordinate("y", "A1", "table"), {**CALL, "placed": "table"}], [], None),
+    ([_ordinate("x", "A1"), CALL], [], "not located"),  # one edge only
+    ([_ordinate("x", "A1"), _ordinate("y", "A1"), {**CALL, "placed": "not placed"}], [], "not sized"),
+    ([_ordinate("x", "A1"), _ordinate("y", "A1"), {**CALL, "covers": ("sized A2",)}], [], "not sized"),
+    ([CALL], [{"covers": ("located A1 x", "located A1 y"), "placed": "drawn"}], None),
+    ([CALL], [{"covers": ("located A1 x",), "placed": "drawn"}], "not located"),  # its own direction only
+    ([CALL], [{"covers": ("located A1 x", "located A1 y"), "placed": "not placed"}], "not located"),
     ([], [], "neither located nor sized on its drawing"),
 ])
 def test_coverage(auto, dims, what):
-    got = undimensioned("p", [("p.h", ("A1",), "f.py:3")], auto, dims)
+    got = undimensioned("p", [H], auto, dims)
     assert [d.message for d in got] == ([] if what is None else [f"p.h: {what}"])
 
 

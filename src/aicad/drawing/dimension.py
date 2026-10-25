@@ -10,7 +10,8 @@ Sheet mm, the `dim` kind (continuous narrow, the writers' `dims` layer), its tex
 - `dim_prims(mark, box, origin, s)`: a linear dimension's extension lines (a `GAP` from the part, `PAST` beyond the
   dimension line), its dimension line `OFFSET` outside the view's box on the side nearer its points, open arrowheads
   (ISO 129-1's 30° open arrow, `HEAD` long) and its text centred above the line, turned with it and read from the
-  bottom or the right; a diameter's leader at 45° from the circle with a `SHOULDER`; an angle's arc of `ARC` mm or
+  bottom or the right, two limit deviations stacked after the nominal (`dim_texts`, ISO 129-1 §8: `40 +0.1/0` is
+  `40` with `+0.1` over `0`); a diameter's leader at 45° from the circle with a `SHOULDER`; an angle's arc of `ARC` mm or
   more about the crossing, with its arms extended to it.
 - The automatic marks (spec §8, M9b Task 8; Task 9's placement moves them apart): an `OrdinateMark`, a hole's (or
   the origin's) ordinate on the view's bottom or left edge, its extension line from the hole nearest that edge out
@@ -18,6 +19,7 @@ Sheet mm, the `dim` kind (continuous narrow, the writers' `dims` layer), its tex
   leader at 45° from the hole's circle (or from a point) to a shoulder and its text; a `LabelMark`, a hole's table
   id (`A1`) beside its circle, `LABEL` high. `MARKS` are the types `dim_prims` draws."""
 import math
+import re
 from dataclasses import dataclass
 
 from aicad.drawing import text as metrics
@@ -35,6 +37,51 @@ REACH = 8.0  # an ordinate's line ends this far outside the view's edge
 ROOM = 1.0  # mm a dimension's text keeps from its extension lines; less room between them: the text goes outside
 OUTSIDE = 4.5  # mm from an extension line to an outside text's near end (an arrowhead and a gap)
 LABEL = 2.5  # a hole id's text height
+DEV = 2.5  # stacked limit deviations' height (ISO 129-1 §8: the upper above the lower, after the nominal size)
+DEV_GAP = 0.6  # mm between the nominal and its deviations, and between the two deviations' lines
+_LIMITS = re.compile(r"^(.*\S) (\()?([+\-]\d[\d.]*|0)/([+\-]\d[\d.]*|0)(\))?$")
+
+
+def split_limits(text: str) -> tuple | None:
+    """`(nominal text, upper, lower, parenthesised)` of a dimension text ending in two limit deviations (`40
+    +0.1/0`, `⌀8 H7 (+0.015/0)`: `tolerance.limits_text`), None for any other (`40 ±0.05` reads on one line)."""
+    m = _LIMITS.match(text)
+    if m is None or bool(m.group(2)) != bool(m.group(5)):
+        return None
+    return m.group(1), m.group(3), m.group(4), bool(m.group(2))
+
+
+def text_width(text: str, height: float = TEXT) -> float:
+    """The advance in mm of a dimension text as `dim_texts` sets it: its limits stacked, the wider line counted."""
+    got = split_limits(text)
+    if got is None:
+        return metrics.width(text, height)
+    main, upper, lower, paren = got
+    w = metrics.width(main, height) + DEV_GAP + max(metrics.width(upper, DEV), metrics.width(lower, DEV))
+    return w + (metrics.width("()", height) + DEV_GAP if paren else 0.0)
+
+
+def dim_texts(at, text: str, height: float, anchor: str, angle: float = 0.0, layer: str = "dims") -> list:
+    """A dimension text's `Text`s at `at` (its baseline's `anchor` point, turned `angle`°): one, or with its two limit
+    deviations stacked (ISO 129-1 §8): the nominal at `height`, the upper deviation above the lower one, `DEV` high,
+    left-aligned after it, the lower on the nominal's baseline; a fit's parentheses round the pair."""
+    got = split_limits(text)
+    if got is None:
+        return [Text(at, text, height, anchor, angle, layer)]
+    main, upper, lower, paren = got
+    a = math.radians(angle)
+    r, up = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    x = -{"start": 0.0, "middle": 0.5, "end": 1.0}[anchor] * text_width(text, height)
+
+    def put(dx, dy, t, h):
+        return Text(_add(_add(at, r, dx), up, dy), t, h, "start", angle, layer)
+
+    out = [put(x, 0.0, main + (" (" if paren else ""), height)]
+    x += metrics.width(main + (" (" if paren else ""), height) + (0.0 if paren else DEV_GAP)
+    out += [put(x, DEV * CAP_HEIGHT + DEV_GAP, upper, DEV), put(x, 0.0, lower, DEV)]
+    if paren:
+        out.append(put(x + max(metrics.width(upper, DEV), metrics.width(lower, DEV)) + 0.2, 0.0, ")", height))
+    return out
 
 
 @dataclass(frozen=True)
@@ -166,7 +213,7 @@ def _linear(mark, box, at, offset: float = OFFSET, far: bool = False) -> list:
             out.append(Seg(_add(P, n, GAP * sign), _add(P2, n, PAST * sign), "dim"))
     u = _unit((B2[0] - A2[0], B2[1] - A2[1]))
     span = math.dist(A2, B2)
-    w = metrics.width(mark.text, TEXT)
+    w = text_width(mark.text, TEXT)
     mid = ((A2[0] + B2[0]) / 2, (A2[1] + B2[1]) / 2)
     angle = _readable(d)
     r = (math.cos(math.radians(angle)), math.sin(math.radians(angle)))  # the text's reading direction
@@ -185,7 +232,7 @@ def _linear(mark, box, at, offset: float = OFFSET, far: bool = False) -> list:
         out.append(Seg(_add(A2, u, lo_t), _add(A2, u, hi_t), "dim"))
         out += heads
     up = (-math.sin(math.radians(angle)), math.cos(math.radians(angle)))
-    out.append(Text(_add(mid, up, LIFT), mark.text, TEXT, "middle", angle, "dims"))
+    out += dim_texts(_add(mid, up, LIFT), mark.text, TEXT, "middle", angle)
     return out
 
 
@@ -216,9 +263,9 @@ def _diameter(mark, at, s) -> list:
     C, R = at(mark.a), mark.r * s
     u = (math.sqrt(0.5), math.sqrt(0.5))
     P, Q = _add(C, u, R), _add(C, u, R + LEADER)
-    w = metrics.width(mark.text, TEXT)
+    w = text_width(mark.text, TEXT)
     out = [Seg(P, Q, "dim"), Seg(Q, (Q[0] + SHOULDER + w, Q[1]), "dim"), *_head(P, u)]
-    out.append(Text((Q[0] + SHOULDER, Q[1] + LIFT), mark.text, TEXT, "start", 0.0, "dims"))
+    out += dim_texts((Q[0] + SHOULDER, Q[1] + LIFT), mark.text, TEXT, "start")
     return out
 
 

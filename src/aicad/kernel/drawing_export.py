@@ -23,12 +23,13 @@ the row's `file`: `P18-left`, `P19-brackets_l_0`). The `drawing` action, `aicad 
   limits it is drawn with is a warning on the sheet's `findings` and the row's `diagnostics`, after its
   `undimensioned-feature` infos.
 - `scale`: an ISO 5455 scale, `"1:2"`, a number, or a decimal string (`"0.5"`, `decl.scale_arg`).
-- **`keep_going`** (the fab pack's): a part whose drawing is refused (an `AicadError`: its `drawing()` raising, a
-  refused `Dim`, `Section` or `Detail`) does not stop the others. Its sheet is drawn again with fewer of its
-  declarations (without its `Dim`s, then without its sections and details as well, its notes and `Auto` kept; the
-  automatic dimensions stay), a note on the sheet saying what was left out; the row carries `"gap"` (`{"what",
-  "fill"}`) for the pack's `GAPS.md`. A part no sheet can be drawn for has no files. An aicad bug still
-  propagates.
+- **`keep_going`** (the fab pack's): a part whose drawing is refused (an `AicadError`) does not stop the others.
+  A refusal its declarations caused (its `drawing()` raising, a refused `Dim`, `Section` or `Detail`:
+  `kernel.drawing.CAUSE`) draws the sheet again without what caused it (its `Dim`s; its sections and details; all
+  of them when `drawing()` raised; its notes and `Auto` kept, the automatic dimensions stay), a note on the sheet
+  and in the row's notes saying what was left out; any other refusal is not retried and draws no sheet. Either way
+  the row carries `"gap"` (`{"what", "fill"}`) for the pack's `GAPS.md`. A part no sheet can be drawn for has no
+  files. An aicad bug still propagates.
 - **The assembly drawing** (spec §12, `write_assembly`; `kernel.drawing_assembly`): the root's (or a node's) sheets
   as `assembly.pdf` (a page a sheet), `assembly.svg` and `.png` for the first sheet and `assembly-<n>.svg`, `.png`
   for the n-th (`assembly_<name>` for a node); no DXF (it is an approximate picture, not geometry to cut).
@@ -58,7 +59,9 @@ DEFAULT = ("svg", "pdf", "png")  # `aicad drawing`'s, the action's and the MCP t
 ASSEMBLY = "assembly"
 ASSEMBLY_FORMATS = ("svg", "pdf", "png")
 INDEX = "drawings.md"
-LEFT_OUT = "Declared dimensions left out: see GAPS.md"
+def left_out(left) -> str:
+    """The note on a sheet drawn without some of its declarations (`keep_going`): what was left out."""
+    return f"Drawn without {' and '.join(left)}: see GAPS.md"
 
 
 def formats_for(formats, profile, default=DEFAULT) -> tuple:
@@ -124,42 +127,47 @@ def _where(result, source: str) -> str:
 
 
 def _drawn_leniently(result, node, profile, opts: dict):
-    """`(Sheet, notes, gap)` for `keep_going` (the module docstring); the Sheet None when none could be drawn."""
-    from aicad.kernel.drawing import part_drawing
+    """`(Sheet, notes, gap)` for `keep_going` (the module docstring); the Sheet None when none could be drawn. Only a
+    refusal its declarations caused is retried (fix batch 6): its `drawing()` raising (drawn without any of them), a
+    `Dim`'s (without its `Dim`s), a `Section`'s or `Detail`'s (without its sections and details); the note names
+    what was left out. Any other refusal (the part's views, its sheet) draws no sheet."""
+    from aicad.kernel.drawing import CAUSE, part_drawing
     from aicad.kernel.drawing_dims import declarations_as, run_drawing
     from aicad.kernel.shop_frame import shop_frame
 
     path, short = node.part.path, _short(result, node.part.path)
+    fill = f"fix it and check with `aicad drawing --part {short}`"
     try:
         decls = run_drawing(node, shop_frame(node, profile))
-        failed = None
     except AicadError as err:
-        decls, failed = [], err
-    if failed is None:
+        decls, first, given, left = [], err, [], ["its drawing() declarations"]
+    else:
+        given, first, left = list(decls), None, []
+    while True:
         try:
-            with declarations_as(path, decls):
+            with declarations_as(path, [*given, Note(left_out(left))] if left else given):
                 drawn, notes = part_drawing(result, path, profile, **opts)
-            return drawn, notes, None
+            break
         except AicadError as err:
-            failed = err
-    what = f"drawing refused ({failed.code}): {failed.message}" + (f" (at {_where(result, failed.source)})"
-                                                                     if failed.source else "")
-    fill = f"fix it and check with `aicad drawing --part {short}`"
-    kept = [d for d in decls if not isinstance(d, Dim)]
-    tries = [(kept, "without its declared dimensions"),
-             ([d for d in kept if not isinstance(d, (Section, Detail))],
-              "without its declared dimensions, sections and details")]
-    if not decls:
-        tries = [([], "without its drawing() declarations")]
-    for given, left in tries:
-        try:
-            with declarations_as(path, [*given, Note(LEFT_OUT)]):
-                drawn, notes = part_drawing(result, path, profile, **opts)
-            note = f"{what}; drawn {left}"
-            return drawn, [*notes, note], {"what": note, "fill": fill}
-        except AicadError:
-            continue
-    return None, [what], {"what": f"{what}; no sheet drawn", "fill": fill}
+            first = first or err
+            cause = getattr(err, CAUSE, None)
+            if cause == "dims" and any(isinstance(d, Dim) for d in given):
+                given, left = [d for d in given if not isinstance(d, Dim)], left + ["its declared dimensions"]
+            elif cause == "sections" and any(isinstance(d, (Section, Detail)) for d in given):
+                given = [d for d in given if not isinstance(d, (Section, Detail))]
+                left = left + ["its sections and details"]
+            else:
+                what = _refusal(result, first) + ("" if err is first else f"; then {_refusal(result, err)}")
+                return None, [what], {"what": f"{what}; no sheet drawn", "fill": fill}
+    if first is None:
+        return drawn, notes, None
+    note = f"{_refusal(result, first)}; drawn without {' and '.join(left)}"
+    return drawn, [*notes, note], {"what": note, "fill": fill}
+
+
+def _refusal(result, err) -> str:
+    return f"drawing refused ({err.code}): {err.message}" + (f" (at {_where(result, err.source)})" if err.source
+                                                             else "")
 
 
 def write_drawings(result, profile, folder, *, part=None, formats=None, views=None, sections=(), details=(),

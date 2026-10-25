@@ -270,7 +270,7 @@ def test_the_fab_pack_draws_a_refused_part_short_and_lists_the_gap(kit, capsys):
     text = (fab / "GAPS.md").read_text()
     assert "P01 drawing" in text and "P03 drawing" in text
     svg = (fab / "drawings" / "P01-plate.svg").read_text()
-    assert "Declared dimensions left out" in svg and "Deburr all edges" in svg  # its notes kept
+    assert "Drawn without its declared dimensions: see GAPS.md" in svg and "Deburr all edges" in svg  # notes kept
     notes = {d["id"]: d["notes"] for d in reply["drawing_notes"]}
     assert any("drawn without its declared dimensions" in n for n in notes["P01"])
     readme = (fab / "README.md").read_text()

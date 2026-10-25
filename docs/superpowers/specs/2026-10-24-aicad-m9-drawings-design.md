@@ -287,6 +287,24 @@ Each manufacturing feature of a made part must be located and sized on its drawi
   - Callout shoulders keep 3mm apart (`place.KNEE`): on the upright two leaders met at one knee.
   - A hole table that does not fit its sheet does not yet continue onto a second sheet (the writers draw one); no
     router table needs one.
+- **As built (fix batch 6):** the lint is per hole and per direction. Every record carries `covers`, plain keys of
+  what it shows (`located A1 x`, `sized A1`, `located p.pk[0] y`, `sized p.pk[0] z`, `corner p.pk[0] x lo`), and
+  each feature (`drawing.lint.Feature`) lists its needs as alternatives of keys; only `drawn` and `table` records
+  count.
+  - A declared `Dim` covers only the holes it names (by the hole's `measure` path, or by its feature's when the
+    dimension's point on that ref lies on the hole's axis; a diameter of a whole `Holes` sizes each of its holes),
+    and a distance only along its own direction, a shop axis (one at a slant covers none). Each hole needs both its
+    plan axes and its size.
+  - A pocket instance (each of a patterned one's, `pk[0]`, ...) needs its two plan axes located and its two plan
+    sizes and its depth sized; its floor's corner ordinates give the plan sizes. A through cut (`depth=None`) gets
+    its walls' corner ordinates (no depth). A view that is missing is a `not placed` note, and the lint reports
+    what it left uncovered.
+  - Cuts with no automatic dimensions (a cutting `Revolve`, `Loft`, `HelicalSweep`, a `Shell`, `Split`, `Draft`, an
+    assembly's `Cut` of the part that is no clip's mount) are listed; one that no declared `Dim` names is `<path>:
+    not checked (<kind>): ...`, so a clean lint never claims a check it didn't make.
+  - A declared `Dim` may also name a clip screwed to the part and a cut of it in its assembly (`c_mount.faces`, a
+    clip mount's hole), so a mount is coverable by hand.
+  - The router's 25 made rows stay at zero with no change to the automatic dimensioning.
 
 **Exit for M9b:** the router's left upright and the Y carriage plate, with zero `undimensioned-feature` rows, whose dimensions stay attached over a sweep of `Upright.height` and of the X switch block's position. A test re-runs `measure` on every dimension of every router plate's drawing.
 
@@ -304,6 +322,11 @@ Each manufacturing feature of a made part must be located and sized on its drawi
   - Each table cites its source, and a test checks its cells against values worked by hand (`⌀8 H7 = +0.015/0`, `⌀8 g6 = −0.005/−0.014`, `⌀20 H7 = +0.021/0`).
   - A fit or size outside the tables is a gap (`fit not in the table: <fit> at ⌀<d>`), drawn as the plain fit name.
   - `hole.bore(fit=…)`'s machined fits (`snug` and `slide` read `H7` now, `MACHINED_FITS`) get their limits this way.
+- **As built (stacked limits, after Task 14):** `drawing.dimension.dim_texts` sets a text ending in two limit
+  deviations (`40 +0.1/0`, `⌀8 H7 (+0.015/0)`) as ISO 129-1 §8 stacks them: the nominal, then the upper deviation
+  over the lower, 2.5mm high, left-aligned, the lower on the nominal's baseline (a fit's parentheses round the
+  pair). Linear dimensions, diameters and callouts use it; the placement measures the stacked width. A ± reads on
+  one line.
 - **Measured against the model:** a toleranced dimension whose measured value falls outside its own limits (a modelled press fit drawn as H7, say) is a warning, `drawing-tolerance: <expr> measures <v>, outside <limits>`. It is never moved to fit.
 
 ### 12. The assembly drawing: BOM table and balloons
@@ -314,6 +337,11 @@ Each manufacturing feature of a made part must be located and sized on its drawi
 - **Balloons** (ISO 6433): one per BOM row that has a body in view, numbered with the BOM id (`P07`, `B12`). Each is anchored on the part's visible pixel deepest inside its own outline. This is `render`'s z-buffer label placement (`kernel.render._labels`), with the same projection. Balloons are arranged in a ring outside the view, in angle order, with leaders that don't cross. A row whose parts are all hidden in this view is listed in the notes as `not visible: P12 …`.
 - **The BOM table** (ISO 7573) sits above the title block. Its columns are item (the BOM id), designation, qty, material/standard and note. Its rows are `bom_build`'s rows, in its order: made, then bought, fasteners and stock, the rows a part comes with included. A table too tall for the sheet continues on a second sheet (`BOM continued`), and the PDF has one page per sheet.
 - **Read only through the BOM API:** the rows, the ids and the path-to-row map come from `bom_build`. M6c may regroup the rows, and the drawing follows.
+- **As built (fix batch 6):** a node's drawing (`--assembly PATH`) counts each `each` row's members under the node
+  (any other row's qty stays the machine's, noted) and is numbered by its full path under the root
+  (`router-ASM-x.z`: two instances of one design, two numbers). A body with no BOM row is drawn, not ballooned. A
+  row's balloon keeps only the instance it points at clear of the later ones (`render.deepest_spots` takes a tuple
+  of alternatives).
 
 ### 13. DXF of the views (pure: `aicad/drawing/dxf.py`)
 
@@ -332,6 +360,11 @@ Each manufacturing feature of a made part must be located and sized on its drawi
 - `drawings.md`, the index: each drawing, its sheet and scale, its notes and its `undimensioned-feature` count.
 
 The pack's README lists them. The reply's `counts` gains `drawings`.
+
+- **As built (fix batch 6):** a part whose drawing is refused is drawn again only without what its declarations
+  caused (its `drawing()` raising: all of them; a `Dim`'s refusal: its `Dim`s; a `Section`'s or `Detail`'s: its
+  sections and details), and the sheet's note and the `GAPS.md` line say what was left out; any other refusal draws
+  no sheet and is a gap.
 
 **Exit for M9c (the roadmap's drawing pack, for the router):** every router plate's drawing with fits and general tolerances, the assembly sheet with balloons and the BOM table, and DXFs that read back. The eval is "make shop drawings for the router's machined plates".
 

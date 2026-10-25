@@ -978,8 +978,10 @@ def deepest_spots(groups: np.ndarray, order, gap: int, min_pixels: int = LABEL_M
     """For each group index in `order` (`groups`: an (h, w) array of group indices per pixel, -1 none), in that
     order, the pixel `(x, y)` a marker goes on: its visible pixel deepest inside the group's own outline (the next
     deepest if that would come within `gap` px of an earlier spot), or None when the group has under `min_pixels`
-    visible pixels, none `min_depth` px inside its outline, or none clear. The z-buffer label placement `labels`,
-    `steps` (X1) and the assembly drawing's balloons (M9 spec §12) share."""
+    visible pixels, none `min_depth` px inside its outline, or none clear. An entry of `order` may be a tuple of
+    group indices, the alternatives for one marker: the first with a spot gives it, and only that one keeps the
+    others clear (the assembly drawing's instances of one BOM row). The z-buffer label placement `labels`, `steps`
+    (X1) and the assembly drawing's balloons (M9 spec §12) share."""
     w = groups.shape[1]
     depth = _inside_depth(groups).ravel()
     flat = groups.ravel()
@@ -988,12 +990,16 @@ def deepest_spots(groups: np.ndarray, order, gap: int, min_pixels: int = LABEL_M
     by = np.argsort(group, kind="stable")
     group, pix = group[by], pix[by]
     out, taken = [], []
-    for g in order:
-        lo, hi = np.searchsorted(group, [g, g + 1])
-        cand = pix[lo:hi]
-        dd = depth[cand]
-        ok = dd >= min_depth
-        spot = None if len(cand) < min_pixels or not ok.any() else _spot(cand, dd, ok, w, taken, gap)
+    for entry in order:
+        spot = None
+        for g in (entry if isinstance(entry, tuple) else (entry,)):
+            lo, hi = np.searchsorted(group, [g, g + 1])
+            cand = pix[lo:hi]
+            dd = depth[cand]
+            ok = dd >= min_depth
+            spot = None if len(cand) < min_pixels or not ok.any() else _spot(cand, dd, ok, w, taken, gap)
+            if spot is not None:
+                break
         out.append(spot)
         if spot is not None:
             taken.append(spot)

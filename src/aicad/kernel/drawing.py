@@ -20,12 +20,16 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   callouts, pockets, fillets and chamfers, drawn before the declared ones (`Sheet.auto` holds their records) unless
   `drawing()` yields `Auto(False)`; what could not be placed, and a fit's gap, go in the notes.
 - **The `undimensioned-feature` lint** (M9b, spec §10; `drawing.lint`): each manufacturing feature not located or not
-  sized by the placed records is an info on `Sheet.findings`.
+  sized by the placed records is an info on `Sheet.findings`; a declared dimension covers what
+  `drawing_auto.declared_covers` says (the holes and instances it names, along its own direction: its `covers`).
+- **Refusals** a declaration caused carry `CAUSE` (`"dims"`: a `Dim`'s; `"sections"`: a `Section`'s or `Detail`'s),
+  which the fab pack's retry reads (`drawing_export._drawn_leniently`).
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
   the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
   so), and `aicad <version>`."""
 import subprocess
+from contextlib import contextmanager
 from dataclasses import replace
 
 from aicad.drawing import sheet as sheets
@@ -33,7 +37,8 @@ from aicad.drawing.clip import detail as clip_detail
 from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
 from aicad.drawing.lint import undimensioned
-from aicad.kernel.drawing_auto import auto_dims, features
+from aicad.errors import AicadError
+from aicad.kernel.drawing_auto import auto_dims, cut_items, declared_covers, features, guests
 from aicad.kernel.drawing_dims import mark as dim_mark
 from aicad.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.kernel.drawing_section import section, section_annotations, to_shop
@@ -158,16 +163,42 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
     clear round it (M9b's dimensions). `bom`: `bom_build(result, profile)` where the caller has it (it reads the
     model's checks, the slow part on a machine: a pack drawing every made part builds it once)."""
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     bom = bom if bom is not None else bom_build(result, profile)
     node, parent, row = find_made(result, path, bom)
-    where = node.part.path
     frame = shop_frame(node, profile)
     decls = run_drawing(node, frame)  # the part's own drawing() (spec §7): its sections and details join the given
     sections = [x for x in decls if isinstance(x, Section)] + [to_shop(x, frame) for x in sections]
     details = [x for x in decls if isinstance(x, Detail)] + list(details)
+    try:  # what a refusal from here to the sheet came from (`CAUSE`), which the fab pack's retry reads
+        return _drawing(result, node, parent, row, bom, profile, frame, decls, sections, details, views, sheet, scale,
+                        projection, band)
+    except AicadError as err:
+        if getattr(err, CAUSE, None) is None and err.source is not None and err.source in {
+                x.source for x in decls if isinstance(x, Dim)}:
+            setattr(err, CAUSE, "dims")
+        raise
+
+
+CAUSE = "drawing_cause"  # on a refusal: "sections" (a Section's or Detail's), "dims" (a Dim's); absent for others
+
+
+@contextmanager
+def _cause(what: str):
+    try:
+        yield
+    except AicadError as err:
+        if getattr(err, CAUSE, None) is None:
+            setattr(err, CAUSE, what)
+        raise
+
+
+def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, details, views, sheet, scale,
+             projection, band):
+    from aicad.kernel.fab_holes import hole_rows
+
+    where = node.part.path
     shape = shop_body(node, profile, frame)
     sites = hole_sites(node, frame, profile, parent)
     if views:
@@ -177,13 +208,14 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
             raise refused(f"no view {', '.join(bad)}: the views are {', '.join(VIEWS)}", where)
     else:
         names, notes = default_views(frame, sites)
-    labels = [s.label for s in sections] + [d.label for d in details]
-    dup = sorted({x for x in labels if labels.count(x) > 1})
-    if dup:
-        raise refused(f"label {', '.join(dup)} is used twice: each section and detail needs its own letter", where)
-    for x in labels:
-        if not isinstance(x, str) or not x or x in VIEWS:
-            raise refused(f"a section's or detail's label is a letter (A, B, ...), not a view name, got {x!r}", where)
+    with _cause("sections"):
+        labels = [s.label for s in sections] + [d.label for d in details]
+        dup = sorted({x for x in labels if labels.count(x) > 1})
+        if dup:
+            raise refused(f"label {', '.join(dup)} is used twice: each section and detail needs its own letter", where)
+        for x in labels:
+            if not isinstance(x, str) or not x or x in VIEWS:
+                raise refused(f"a section's or detail's label is a letter (A, B, ...), not a view name, got {x!r}", where)
     drawn = project_views(shape, [n for n in names if n != "iso"])
     if "iso" in names:  # a pictorial view draws no hidden lines (ISO 128-30)
         drawn["iso"] = project_views(shape, ["iso"], hidden=False)["iso"]
@@ -201,52 +233,60 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         notes.append(f"{n} is out of projection (no view between it and front): it is labelled with its name")
     marks: dict = {n: [] for n in names}
     extra = []  # (key, View2D, slot or None, scale or None)
-    for i, sec in enumerate(sections):
-        if not isinstance(sec, Section):
-            raise refused(f"sections= takes Section(...)s, got {sec!r}", where)
-        if sec.view not in views2d:
-            raise refused(f"section {sec.label}'s view {sec.view} is not drawn (drawn: {', '.join(views2d)})", where)
-        sv = section(shape, sec, angle=45.0 if i % 2 == 0 else 135.0, path=where)
-        axes = view_axes(sv.direction, sv.up)
-        view = sv.view.with_prims(section_annotations(sites, axes, sec.plane, mm(sec.at), sv.direction))
-        want = sheets.neighbour(slots[sec.view], sv.seen, projection) if sec.view in slots else None
-        taken = set(slots.values()) | {e[2] for e in extra}
-        slot = want if want is not None and want not in taken else None
-        if want is not None and slot is None:
-            notes.append(f"section {sec.label}-{sec.label} is out of projection: its place is taken")
-        extra.append((sec.label, view, slot, None))
-        views2d[sec.label] = view
-        marks[sec.label] = []
-        marks[sec.view].append(sv.mark)
-    for d in details:
-        if not isinstance(d, Detail):
-            raise refused(f"details= takes Detail(...)s, got {d!r}", where)
-        parent_view = views2d.get(d.view)
-        if parent_view is None:
-            raise refused(f"detail {d.label}'s view {d.view} is not drawn (drawn: {', '.join(views2d)})", where)
-        s = sheets.parse_scale(d.scale)
-        c, r = (mm(d.around[0]), mm(d.around[1])), mm(d.radius)
-        box = parent_view.box
-        if r <= 0:
-            raise refused(f"detail {d.label}'s radius is {r:g}mm: it must be over 0", where)
-        if box is None or not (box[0] <= c[0] <= box[2] and box[1] <= c[1] <= box[3]):
-            span = f"x {box[0]:g} to {box[2]:g}, y {box[1]:g} to {box[3]:g}mm" if box else "empty"
-            raise refused(f"detail {d.label}'s centre ({c[0]:g}, {c[1]:g}) is outside view {d.view} ({span})", where)
-        view = clip_detail(parent_view, c, r, d.label, sheets.scale_text(s))
-        if not view.prims:
-            raise refused(f"detail {d.label}: its circle of {r:g}mm about ({c[0]:g}, {c[1]:g}) on view {d.view} holds "
-                          f"no line of it", where)
-        extra.append((d.label, view, None, sheets.scale_value(s)))
-        marks[d.label] = []
-        marks[d.view].append(DetailMark(d.label, c, r))
+    with _cause("sections"):  # a Section's or Detail's refusal
+        for i, sec in enumerate(sections):
+            if not isinstance(sec, Section):
+                raise refused(f"sections= takes Section(...)s, got {sec!r}", where)
+            if sec.view not in views2d:
+                raise refused(f"section {sec.label}'s view {sec.view} is not drawn (drawn: {', '.join(views2d)})", where)
+            sv = section(shape, sec, angle=45.0 if i % 2 == 0 else 135.0, path=where)
+            axes = view_axes(sv.direction, sv.up)
+            view = sv.view.with_prims(section_annotations(sites, axes, sec.plane, mm(sec.at), sv.direction))
+            want = sheets.neighbour(slots[sec.view], sv.seen, projection) if sec.view in slots else None
+            taken = set(slots.values()) | {e[2] for e in extra}
+            slot = want if want is not None and want not in taken else None
+            if want is not None and slot is None:
+                notes.append(f"section {sec.label}-{sec.label} is out of projection: its place is taken")
+            extra.append((sec.label, view, slot, None))
+            views2d[sec.label] = view
+            marks[sec.label] = []
+            marks[sec.view].append(sv.mark)
+        for d in details:
+            if not isinstance(d, Detail):
+                raise refused(f"details= takes Detail(...)s, got {d!r}", where)
+            parent_view = views2d.get(d.view)
+            if parent_view is None:
+                raise refused(f"detail {d.label}'s view {d.view} is not drawn (drawn: {', '.join(views2d)})", where)
+            s = sheets.parse_scale(d.scale)
+            c, r = (mm(d.around[0]), mm(d.around[1])), mm(d.radius)
+            box = parent_view.box
+            if r <= 0:
+                raise refused(f"detail {d.label}'s radius is {r:g}mm: it must be over 0", where)
+            if box is None or not (box[0] <= c[0] <= box[2] and box[1] <= c[1] <= box[3]):
+                span = f"x {box[0]:g} to {box[2]:g}, y {box[1]:g} to {box[3]:g}mm" if box else "empty"
+                raise refused(f"detail {d.label}'s centre ({c[0]:g}, {c[1]:g}) is outside view {d.view} ({span})", where)
+            view = clip_detail(parent_view, c, r, d.label, sheets.scale_text(s))
+            if not view.prims:
+                raise refused(f"detail {d.label}: its circle of {r:g}mm about ({c[0]:g}, {c[1]:g}) on view {d.view} holds "
+                              f"no line of it", where)
+            extra.append((d.label, view, None, sheets.scale_value(s)))
+            marks[d.label] = []
+            marks[d.view].append(DetailMark(d.label, c, r))
     auto = []
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
+    cuts = cut_items(result, node, frame)
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
-        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows)
+        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts)
         for n, got in auto_marks.items():
             marks[n].extend(got)
         notes += auto_notes
-    dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names)
+    mounts, guest_paths = guests(node, parent)
+    feats = features(node, parent, rows, cuts[0])
+    others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
+    with _cause("dims"):
+        dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names, guest_paths)
+    for rec in dims:  # what each covers, for the lint (fix batch 6): the holes and instances it names, its direction
+        rec["covers"] = declared_covers(rec, rows, cuts[0], mounts, others)
     for i, rec in enumerate(dims):
         marks[rec["view"]].append(replace(dim_mark(rec), expr=rec["expr"], ref=("dims", i)))
     items = []
@@ -262,10 +302,12 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
                                drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=dims, auto=auto)
     k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
     small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
-    if small:
-        raise refused(f"detail {small[0].label}'s scale {sheets.scale_text(sheets.parse_scale(small[0].scale))} is "
+    if small:  # a Detail's
+        err = refused(f"detail {small[0].label}'s scale {sheets.scale_text(sheets.parse_scale(small[0].scale))} is "
                       f"not larger than the sheet's {sheet_out.scale}: a detail enlarges (pass a larger scale, or a "
                       f"smaller sheet scale=)", where)
-    lint = undimensioned(where, features(node, rows), sheet_out.auto, sheet_out.dims)
+        setattr(err, CAUSE, "sections")
+        raise err
+    lint = undimensioned(where, feats, sheet_out.auto, sheet_out.dims)
     return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

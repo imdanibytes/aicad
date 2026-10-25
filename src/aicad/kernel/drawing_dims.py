@@ -11,7 +11,8 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   back); a string is first a path from under the part's own path (`"cb[0]"`: one hole of a `Holes`, which Python
   cannot index; `"body.top"` is this part's even when the root has a `body` too), then one as `measure` takes it
   (full, or from under the root's name). A path that names nothing, or nothing of this part, is `unknown-path`, with
-  the close matches under the part. A `Datum.axial` is a plane (it answers `.normal`), so it measures as a plane,
+  the close matches under the part; besides the part's own, a clip screwed to it and a `Cut` of it in its assembly
+  (`drawing_auto.guests`: `c_mount.faces`, a clip mount's hole) may be named (fix batch 6). A `Datum.axial` is a plane (it answers `.normal`), so it measures as a plane,
   never as the axis it contains.
 - **The expression** (`expr`): `distance(a, b)`, `a.diameter` or `angle(a, b)`, run by `measure_expr.measure`; its
   refusals pass through with their codes (`unknown-path`, `not-measurable`, `ambiguous-measure`). Each ref is also
@@ -39,7 +40,7 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
 - **The record** (`Sheet.dims`): `{"expr", "value", "kind", "a_pt", "b_pt", "direction", "view", "tol", "fit",
   "text", "basis", "located", "sized", "nominal", "limits", "source"}`, points and direction in the shop frame (an
   angle's `direction` is the axis its plane turns about; a diameter's its axis, or None), `basis` the `measure`
-  replies the value was read from, by expression; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
+  replies the value was read from, by expression; `refs` the full paths it names; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
   the one a diameter names, which spec §10's lint (`drawing.lint`) reads; `nominal` and `limits` (`(low, high)`
   mm) the drawn size and limits of a toleranced one (`tolerance.bounds`: a fit on the value to 0.1mm), None else,
   which spec §11's `drawing-tolerance` warning reads (`drawing.lint.out_of_tolerance`); `source` the `Dim`'s line.
@@ -129,8 +130,9 @@ def _run_drawing(node) -> list:
 # --- references and measure ----------------------------------------------------------------------------------------
 
 
-def ref_path(root, node, ref) -> str:
-    """The full path of `ref` (the module docstring), refused (`unknown-path`) unless it names something of `node`."""
+def ref_path(root, node, ref, guests=()) -> str:
+    """The full path of `ref` (the module docstring), refused (`unknown-path`) unless it names something of `node`
+    or under one of `guests` (`drawing_auto.guests`: a clip screwed to it, a cut of it in its assembly)."""
     own = node.part.path
     if isinstance(ref, str):
         text, first = ref.strip(), None
@@ -145,7 +147,7 @@ def ref_path(root, node, ref) -> str:
     else:
         full = str(ref)
         resolve(root.part, full)
-    if not (full == own or full.startswith((own + ".", own + "["))):
+    if not any(full == g or full.startswith((g + ".", g + "[")) for g in (own, *guests)):
         raise UnknownPathError(f"{full} is not of {own}: a drawing's dimension measures its own part (a path under "
                                f"{own})", path=full)
     return full
@@ -394,8 +396,9 @@ def _feature_of(node, path: str | None) -> str | None:
     return None
 
 
-def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
-    """Each `Dim` of `dims` as its record (the module docstring), in order, its view one of `drawn`."""
+def resolve_dims(result, node, frame, dims, drawn=ORTHO, guests=()) -> list[dict]:
+    """Each `Dim` of `dims` as its record (the module docstring), in order, its view one of `drawn`; a ref may also
+    name something under `guests` (`ref_path`)."""
     root = result.built
     shop = _Shop(node, frame)
     drawn = [n for n in drawn if n in ORTHO]
@@ -404,18 +407,19 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
         basis: dict = {}
         b = None
         try:
-            a = ref_path(root, node, d.a)
+            a = ref_path(root, node, d.a, guests)
             if d.kind == "diameter":
                 rec = _diameter(result, node, d, a, shop, basis)
             else:
-                b = ref_path(root, node, d.b)
+                b = ref_path(root, node, d.b, guests)
                 rec = (_distance if d.kind == "distance" else _angle)(result, node, d, a, b, shop, basis)
             rec["view"] = _view_of(rec, d, drawn, node.part.path)
         except AicadError as err:
             if err.source is None:
                 err.source = d.source
             raise
-        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis, source=d.source)
+        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis, source=d.source,
+                   refs=(a,) if b is None else (a, b))
         got = tolerance.bounds(rec["value"], d.tol, d.fit) if d.kind != "angle" else None
         rec["nominal"], rec["limits"] = (got[0], got[1:]) if got is not None else (None, None)
         named = tuple(dict.fromkeys(f for f in (_feature_of(node, a), _feature_of(node, b)) if f is not None))

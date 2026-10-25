@@ -77,7 +77,7 @@ def test_a_bore_modelled_at_8_05_drawn_h7_warns(tmp_path):
     assert warned[0]["source"].endswith("test_m9c_pack.py:" + str(Bored.drawing.__code__.co_firstlineno + 1))
     assert "distance(bored.pair[0], bored.pair[1]) measures 30, outside 30.05 to 30.1" in warned[1]["message"]
     svg = Path(row["files"][0]).read_text()
-    assert ">8 H7 (+0.015/0)<" in svg and "30 +0.1/+0.05" in svg  # ⌀ is drawn as a path and "10 ±0.1" in svg
+    assert ">8 H7 (<" in svg and ">+0.015<" in svg and ">+0.1<" in svg and ">+0.05<" in svg  # stacked limits  # ⌀ is drawn as a path and "10 ±0.1" in svg
 
 
 def test_a_bore_modelled_at_8_drawn_h7_does_not(tmp_path):

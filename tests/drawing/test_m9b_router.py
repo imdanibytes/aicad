@@ -4,6 +4,7 @@ within 1e-6mm, the few with no `measure` path (a clip's mount) counted; and a sw
 `Upright.height` (two overrides) keeps every dimension attached (the same records, by what they measure), their
 values following the model. One router build per height per module (minutes cold), so `slow`. The M9b exit PNGs
 are written by a script, not here."""
+import re
 import shutil
 from pathlib import Path
 
@@ -19,7 +20,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 TOL = 1e-6
 HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
 MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
-UNMEASURED = 24  # ordinates with no measure path to re-derive them by (the clips' mounts: 22), at most
+UNMEASURED = 22  # ordinates no measure path re-derives: the 12 clip mounts' (an edge each way), less 2 shared with holes
 
 
 def _vec(q) -> np.ndarray:
@@ -88,8 +89,7 @@ def rederive(result, node, frame, rec: dict) -> float | None:
         return _declared(result, rec)
     k = "xyz".index(rec["axis"]) if rec.get("axis") else None
     if rec["kind"] == "size" and rec["what"] == "depth":
-        lo, hi = _shop_box(result, shop, f"bbox({rec['expr'][:-len('.end.normal')]})")  # the pocket's own faces
-        return float(hi[k] - lo[k])
+        return _depth(result, node, shop, rec["expr"][:-len(".end.normal")], k)
     if rec["kind"] == "size":
         lo, hi = _shop_box(result, shop, rec["expr"])
         return float(hi[k] - lo[k])
@@ -104,9 +104,40 @@ def rederive(result, node, frame, rec: dict) -> float | None:
         pockets = [f for f in rec["located"] if not any(h["feature"] == f for h in rec["holes"])]
         if not pockets:
             return None
-        lo, hi = _shop_box(result, shop, f"bbox({pockets[0]}.end)")
-        return min((float(lo[k]), float(hi[k])), key=lambda v: abs(v - rec["value"]))
+        walls = _walls(result, shop, pockets[0], k)
+        if len(walls) < 2:  # one side runs out of the part (a step at its edge): that end is the blank's face
+            walls += [0.0, float(frame.size[k])]
+        return min(walls, key=lambda v: abs(v - rec["value"]))
     return None
+
+
+def _walls(result, shop, item: str, k: int) -> list:
+    """A pocket instance's walls along shop axis `k`, from its side faces' own replies, not its floor's `bbox` (the
+    drawing's path): each planar side square to `k` at its `.normal` reply's point (a side the part's edge cut away
+    has none), or a round one's axis ± radius."""
+    from aicad.kernel.measure_expr import measure
+
+    out, planar = [], False
+    for key in ("+u", "-u", "+v", "-v"):
+        got = measure(result, f"{item}.side[{key}].normal")
+        planar = planar or "error" not in got
+        if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
+            out.append(float(shop.point(got["location"])[k]))
+    if not planar:
+        c = float(shop.point(_vec(_measure(result, f"{item}.side.axis")["value"]["point"]))[k])
+        r = float(_measure(result, f"{item}.side.diameter")["value"]["value"]) / 2
+        out = [c - r, c + r]
+    return out
+
+
+def _depth(result, node, shop, item: str, k: int) -> float:
+    """A pocket instance's depth from `measure` of its floor against the face or datum its sketch is on (planes: their
+    separation along the floor's normal), not the feature's own depth the drawing reads."""
+    feature = next(f for f in node.part.features if item == f.path or item.startswith(f.path + "["))
+    got = _measure(result, f"distance({item}.end, {feature.sketch.placement.ref})")
+    n = _vec(_measure(result, f"{item}.end.normal")["value"])
+    p, q = (_vec(x) for x in got["location"])
+    return abs(float(np.dot(q - p, n)))
 
 
 def _drawings(result):
@@ -171,13 +202,55 @@ def test_every_dimension_equals_measure(drawn):
             checked += 1
     # only a clip's mount has no measure path (fab_holes: "" where no path names it alone)
     assert all(f.endswith(" mount") for _, _, located in unmeasured for f in located), unmeasured
-    assert checked > 500 and len(unmeasured) <= UNMEASURED, (checked, unmeasured)
+    assert checked > 500 and len(unmeasured) == UNMEASURED, (checked, unmeasured)
     # the upright's declared dimension and section (examples/router: Upright.drawing())
     left = sheets["P18"][3]
     (dim,) = left.dims
     assert dim["expr"] == "distance(router.left.body.bottom, router.left.bed_screws[0])" and dim["placed"] == "drawn"
     assert dim["value"] == pytest.approx(226.5, abs=TOL)
     assert left.view("A").label == "A–A"
+
+
+def _numbers(text: str) -> list:
+    return sorted(float(x) for x in re.findall(r"\d+(?:\.\d+)?", text))
+
+
+def _cells(row) -> str:
+    """A hole table row's cells a callout prints (`holes.md`'s size, depth and seat), less the fit's words (`normal
+    fit for M5`, which a callout leaves to the table)."""
+    size = ", ".join(c for c in row.size.split(", ") if " fit" not in c and not c.startswith("for "))
+    return re.sub(r"\([^)]*\)", "", f"{size} {row.depth} {row.seat}")  # a slot's `(3 free)`, the table's alone
+
+
+def test_every_callout_reads_as_its_hole_table_rows(drawn):
+    """Each hole callout's numbers are its holes' table cells' (the same values, read apart from the drawing's own
+    path), its count the holes it names, `THRU` exactly where the table says `thru`, and its holes one row's kind."""
+    from aicad.kernel.fab_holes import hole_rows
+
+    result, sheets = drawn
+    n = 0
+    for i, (path, node, frame, sheet) in sheets.items():
+        parent = next(p for p in _parents(result.built) if node.part.path in {c.part.path for c in p.children.values()})
+        rows = {r.hole: r for r in hole_rows(node, frame, result.profile, {}, assembly=parent)[0]}
+        for rec in sheet.auto:
+            if rec["kind"] != "callout":
+                continue
+            mine = [rows[h] for h in rec["holes"]]
+            text = re.sub(r" [A-Za-z]{1,2}\d{1,2} \([^)]*\)", "", rec["text"].split(", from ")[0])  # a fit's class
+            count = re.match(r"^(\d+)× ", text)
+            assert (int(count.group(1)) if count else 1) == len(mine), (i, rec["text"])
+            body = text[count.end():] if count else text
+            assert len({(r.kind, r.size, r.depth, r.seat) for r in mine}) == 1, (i, rec["text"])
+            assert _numbers(body) == _numbers(_cells(mine[0])), (i, rec["text"], _cells(mine[0]))
+            assert ("THRU" in body) == ("thru" in mine[0].depth), (i, rec["text"], mine[0].depth)
+            n += 1
+    assert n > 100, n
+
+
+def _parents(node):
+    yield node
+    for c in node.children.values():
+        yield from _parents(c)
 
 
 def _key(rec: dict) -> tuple:

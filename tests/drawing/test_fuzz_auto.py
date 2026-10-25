@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from aicad import M3, M4, Assembly, Box, Holes, Part, build, deg, hole, mm, xyz
 from aicad.drawing.lint import undimensioned
-from aicad.kernel.drawing_auto import auto_dims, features
+from aicad.kernel.drawing_auto import auto_dims, cut_items, features
 from aicad.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 
@@ -80,7 +80,7 @@ def test_every_hole_is_located_once_and_called_out_once(feats, quarter, drop):
     assert np.allclose(sorted(frame.size), [10, 80, 150])
     assert sum(len(v) for v in marks.values()) >= len(ordinates) + len(rows)
     placed = [{**x, "placed": "drawn"} for x in records]
-    found = features(node, rows)
+    found = features(node, r.built, rows, cut_items(r, node, frame)[0])
     assert undimensioned(node.part.path, found, placed, []) == []
     calls = [j for j, x in enumerate(placed) if x["kind"] == "callout"]
     i = calls[drop % len(calls)]

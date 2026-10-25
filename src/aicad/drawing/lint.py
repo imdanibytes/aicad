@@ -1,22 +1,29 @@
-"""The `undimensioned-feature` lint (M9 spec §10, M9b Task 10): each manufacturing feature of a made part located and
-sized on its drawing, by its automatic dimensions (`Sheet.auto`), its declared ones (`Sheet.dims`) or a callout that
-covers it. Info, a check of completeness, not of correctness; never a build lint, since only a drawing knows. Pure.
+"""The `undimensioned-feature` lint (M9 spec §10, M9b Task 10; per hole and per direction since fix batch 6): each
+manufacturing feature of a made part located and sized on its drawing, by its automatic dimensions (`Sheet.auto`), its
+declared ones (`Sheet.dims`) or a callout that covers it. Info, a check of completeness, not of correctness; never a
+build lint, since only a drawing knows. Pure.
 
-- **The features** (`kernel.drawing_auto.features`): each `Holes` instance and each clip mount the hole table lists
-  (`<clip> mount`), with its holes' table ids; each cutting `Extrude` or `Box`; each chamfer and fillet.
-- **Counted:** a record whose `placed` is `drawn` or `table` (a hole located by, or a callout printed in, a hole
-  table); one `not placed` counts for nothing.
-- **Located:** a declared record that locates the feature (`located`: a `Dim.distance` or `Dim.angle` naming it or
-  one of its holes), else its automatic records do: there is one, every one of them is placed, and each of its holes
-  has its ordinates on both edges of its view (`bottom` and `left`, or the table's two columns).
-- **Sized:** a declared record that sizes it (`sized`: a `Dim.diameter` of it), else its automatic records do: there
-  is one, every one is placed, and each of its holes is in a placed callout.
-- **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`,
-  at the part's path and the feature's line, in feature order.
+- **Coverage keys:** each record carries `covers`, the plain-string keys of what it shows (`kernel.drawing_auto`:
+  `located A1 x`, the hole `A1` along shop x; `sized A1`, its size; `located p.pk[0] y`, `sized p.pk[0] z`, a
+  pocket instance along y, its depth along z; `corner p.pk[0] x lo`, one end of its floor's extent; `located
+  p.round`, `sized p.round`, a fillet's callout). Only records `placed` `drawn` or `table` count (a hole located by,
+  or a callout printed in, a hole table); one `not placed` counts for nothing.
+- **The features** (`Feature`, `kernel.drawing_auto.features`): each `Holes` and clip mount (each of its holes:
+  located along the two shop axes square to its axis, and sized), each cutting `Extrude` instance (located along
+  its two plan axes, sized along them and along its depth, a through cut has none), each fillet and chamfer, and
+  each cut with no automatic dimensions (a cutting `Revolve`, `Loft` or `HelicalSweep`, a `Shell`, `Split`, `Draft`,
+  an assembly's `Cut` of the part: `auto` False). A need is a tuple of alternatives, each a tuple of keys, met when
+  every key of one is covered: a pocket's plan size is `sized i x` (a declared dimension between two of its faces)
+  or both its `corner` ordinates.
+- **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`, at
+  the part's path and the feature's line, in feature order. A feature with no automatic dimensions that nothing
+  covers is `<path>: not checked (<kind>): ...`, so a clean lint never claims coverage it did not check.
 - **`drawing-tolerance`** (spec §11, a warning; `out_of_tolerance`): a declared dimension whose measured value lies
   outside the limits it is drawn with (`tolerance.bounds`: a modelled press fit drawn H7): `<expr> measures <v>,
   outside <low> to <high> (<its text>)`, at the `Dim`'s line. The dimension is drawn as declared, never moved to
   fit."""
+from dataclasses import dataclass
+
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.drawing import tolerance
 
@@ -25,35 +32,48 @@ TOLERANCE_CODE = "drawing-tolerance"
 COUNTED = ("drawn", "table")
 
 
-def _covered(path: str, holes: tuple, auto, dims, half: str) -> bool:
-    if any(path in r.get(half, ()) for r in dims if r.get("placed") in COUNTED):
-        return True
-    mine = [r for r in auto if path in r.get(half, ())]
-    if not mine or any(r.get("placed") not in COUNTED for r in mine):
-        return False
-    for h in holes:
-        if half == "located":
-            edges = {r["edge"] for r in mine if r["kind"] == "ordinate" and any(x.get("hole") == h for x in r["holes"])}
-            if len(edges) < 2:
-                return False
-        elif not any(r["kind"] == "callout" and h in r["holes"] for r in mine):
-            return False
-    return True
+@dataclass(frozen=True)
+class Feature:
+    """One manufacturing feature the lint asks of: its `path`, its holes' table ids (empty for none), its `source`
+    line, its `located` and `sized` needs (each a tuple of alternatives, each a tuple of keys), and `auto` False with
+    `kind` for a cut the drawing dimensions no part of by itself."""
+
+    path: str
+    holes: tuple = ()
+    source: str | None = None
+    located: tuple = ()
+    sized: tuple = ()
+    auto: bool = True
+    kind: str = ""
+    items: tuple = ()  # the paths its keys name (its instances, or itself), which `not checked` looks for
+
+
+def covered(records) -> set:
+    """The keys the placed records of `records` cover."""
+    return {k for r in records if r.get("placed") in COUNTED for k in r.get("covers", ())}
+
+
+def _met(needs, keys: set) -> bool:
+    return all(any(set(alt) <= keys for alt in need) for need in needs)
 
 
 def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
-    """The findings for the made part at `part` (the module docstring): `features` its `(path, holes, source)` (holes
-    the table ids, empty for a feature that is no hole; source its line), `auto` and `dims` the sheet's records with
-    their `placed`."""
+    """The findings for the made part at `part` (the module docstring): `features` its `Feature`s, `auto` and `dims`
+    the sheet's records with their `placed` and `covers`."""
+    keys = covered(list(auto) + list(dims))
     out = []
-    for path, holes, source in features:
-        located = _covered(path, tuple(holes), auto, dims, "located")
-        sized = _covered(path, tuple(holes), auto, dims, "sized")
+    for f in features:
+        if not f.auto and not any(k.split(" ")[1] in f.items for k in keys if " " in k):
+            out.append(Diagnostic(INFO, CODE, part, f"{f.path}: not checked ({f.kind}): the drawing dimensions no "
+                                  f"{f.kind} by itself; declare its Dims in drawing() to locate and size it",
+                                  source=f.source))
+            continue
+        located, sized = _met(f.located, keys), _met(f.sized, keys)
         if located and sized:
             continue
         what = "neither located nor sized on its drawing" if not (located or sized) else \
             "not located" if not located else "not sized"
-        out.append(Diagnostic(INFO, CODE, part, f"{path}: {what}", source=source))
+        out.append(Diagnostic(INFO, CODE, part, f"{f.path}: {what}", source=f.source))
     return out
 
 

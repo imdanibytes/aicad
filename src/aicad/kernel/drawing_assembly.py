@@ -12,8 +12,9 @@ part in view, and the BOM table above the title block, continued on further shee
   (`render._rasterise`, `PIXEL` sheet mm a pixel), each pixel keeping its body; each body's visible pixel deepest
   inside its own outline (`render.deepest_spots`, the placement of `render --labels` and `--steps`), in BOM order.
   A row's balloon points at its first instance in tree order with a spot (`MIN_DEPTH` px inside, `MIN_PIXELS`
-  seen). A row with bodies in view and no spot is noted `not visible: P12, B03`. A fastener has no body, so it is in
-  the table only.
+  seen), and only that instance keeps the later balloons' spots clear (fix batch 6). A row with bodies in view and
+  no spot is noted `not visible: P12, B03`. A fastener has no body, so it is in the table only; a body with no BOM
+  row (a part the BOM lists under no kind) is drawn, never ballooned.
 - **The balloons** (ISO 6433): circles `BALLOON` mm across with the row's id (`P07`, `B12`), their centres on a ring
   `RING` mm outside the view's box (the box grown by a circle: straight sides, round corners; clipped to the view's
   region, or the whole region when that ring has no room for them all, `ring_for`), each first at the
@@ -25,13 +26,15 @@ part in view, and the BOM table above the title block, continued on further shee
   unless `each`), material or standard (a fastener's ISO number) and note, each cut to its cell with `…`. Its
   heading is at the bottom, on the title block, and the items go up from it (ISO 7573 §4: a list above the title
   block reads upward). The rows are `bom_build`'s, in its order (spec §12, Principle 1: identity only through the
-  BOM API); for a `path`, the rows with a part under it. A table too tall for the sheet goes on in the same place on
-  further sheets, each headed `BOM continued`, with no view.
+  BOM API); for a `path`, the rows with a part under it, each `each` row's qty the count of its members under it
+  (`_rows_under`; any other row's stays the machine's, said in a note). A table too tall for the sheet goes on in
+  the same place on further sheets, each headed `BOM continued`, with no view.
 - **The sheet and scale** (`choose`): the first of 1:1, 1:2, 1:5 on A4 then A3 (`STEPS_SMALL`), then A2 at the
   largest ISO 5455 scale, on which the view, its ring and its label fit beside or above the table's first sheet (when
   none holds the ring, the largest scale at which the view alone fits); `sheet=` keeps to that sheet (at the largest
   scale that fits there), `scale=` to that scale (on the first sheet that holds it; refused when none does).
-- **The title block:** title `<name> assembly`, number `<root>-ASM` (`<root>-ASM-<name>` for a `path`), the part
+- **The title block:** title `<name> assembly`, number `<root>-ASM` (`<root>-ASM-<path under the root>` for a
+  `path`: `router-ASM-x.z`, and two instances of one design get two numbers), the part
   field the drawn node's path and its count of BOM rows, the mass of its bodies (`kernel.mass`), revision and
   `aicad <version>` as a part drawing's (`kernel.drawing.revision`)."""
 import math
@@ -250,15 +253,13 @@ def anchors(rows, bodies, groups, x0, y1, pixel, gap_px: int) -> tuple[dict, lis
 
     by_row: dict = {}
     for i, (row, _) in enumerate(bodies):
-        by_row.setdefault(row.id, []).append(i)
-    order = [i for r in rows for i in by_row.get(r.id, [])]
-    spots = dict(zip(order, deepest_spots(groups, order, gap_px, MIN_PIXELS, MIN_DEPTH)))
+        if row is not None:  # a body with no BOM row is drawn, never ballooned
+            by_row.setdefault(row.id, []).append(i)
+    order = [r for r in rows if r.id in by_row]
+    # each row's instances are one entry's alternatives: only the instance its balloon points at keeps its spot
+    found = deepest_spots(groups, [tuple(by_row[r.id]) for r in order], gap_px, MIN_PIXELS, MIN_DEPTH)
     got, hidden = {}, []
-    for r in rows:
-        mine = by_row.get(r.id)
-        if not mine:
-            continue
-        spot = next((spots[i] for i in mine if spots[i] is not None), None)
+    for r, spot in zip(order, found):
         if spot is None:
             hidden.append(r.id)
         else:
@@ -529,6 +530,29 @@ def choose(box, n_rows: int, n_balloons: int, sheet=None, scale=None) -> tuple:
     return n, down[-1], regions(n, min(n_rows, capacity(n)))[0]
 
 
+def _under(path: str, under: str) -> bool:
+    return path == under or path.startswith((under + ".", under + "["))
+
+
+def _rows_under(bom, under: str) -> tuple[list, list]:
+    """`(rows, whole)`: the BOM rows with a part under `under`, in the BOM's order, each counted there (`each` rows
+    with members: the members under it; fix batch 6), and the ids of those whose qty stays the whole machine's."""
+    from dataclasses import replace
+
+    mine = {r.id for p, r in bom.row_of.items() if _under(p, under)}
+    rows, whole = [], []
+    for r in bom.rows:
+        if r.id not in mine:
+            continue
+        members = bom.members.get(r.id) or [p for p, x in bom.row_of.items() if x.id == r.id]
+        if r.unit == "each" and members and r.qty == len(members):
+            r = replace(r, qty=sum(1 for p in members if _under(p, under)))
+        else:
+            whole.append(r.id)
+        rows.append(r)
+    return rows, whole
+
+
 def _fields(result, node, profile, rows) -> dict:
     from aicad.kernel.drawing import mass_text, revision
     from aicad.kernel.fab_export import _version
@@ -536,9 +560,10 @@ def _fields(result, node, profile, rows) -> dict:
 
     root = result.built.part.path
     name = node.part.path.rpartition(".")[2]
+    within = node.part.path[len(root) + 1:]  # its full path under the root: two instances of one design, two numbers
     return {
         "title": f"{name} assembly",
-        "number": f"{root}-ASM" if node is result.built else f"{root}-ASM-{name}",
+        "number": f"{root}-ASM" if node is result.built else f"{root}-ASM-{within}",
         "part": f"{node.part.path} ({len(rows)} BOM rows)",
         "mass": mass_text(mass_and_centre([node], profile)[0]),
         "revision": revision(getattr(result, "root", None)),
@@ -567,24 +592,24 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     bom = bom if bom is not None else bom_build(result, profile)
     node = find_node(result, path)
     under = node.part.path
+    notes = []
     if node is result.built:
         rows = list(bom.rows)
     else:
-        mine = {r.id for p, r in bom.row_of.items() if p == under or p.startswith(under + ".")}
-        rows = [r for r in bom.rows if r.id in mine]
+        rows, whole = _rows_under(bom, under)
+        notes.append(f"the BOM table lists the rows with a part under {under}, each qty the count under it; "
+                     f"fasteners and cables are in the root's")
+        if whole:
+            notes.append(f"qty in the whole machine: {', '.join(whole)}")
     bodies = [(row_for(bom, n.part.path), b) for n, b in view_bodies(node)]
-    bodies = [(r, b) for r, b in bodies if r is not None]
-    notes = []
-    if node is not result.built:
-        notes.append(f"the BOM table lists the rows with a part under {under}; fasteners and cables are in the "
-                     f"root's")
     if not bodies:
         raise refused(f"{under} has no body to draw: an assembly drawing needs placed parts", under)
     shapes = _meshed(bodies)
     view = iso_view(shapes)
     box = view.box or (0.0, 0.0, 1.0, 1.0)
     ids = {r.id for r in rows}
-    name, s, region = choose(box, len(rows), len({r.id for r, _ in bodies if r.id in ids}), sheet, forced)
+    name, s, region = choose(box, len(rows), len({r.id for r, _ in bodies if r is not None and r.id in ids}), sheet,
+                             forced)
     k = sheets.scale_value(s)
     groups, x0, y1, pixel = zbuffer(shapes, box, k)
     gap_px = max(math.ceil(2 * DOT / k / pixel), 1)

@@ -178,7 +178,8 @@ def test_views_and_marks(drawn):
     assert views[6] == "front"  # as given: side on
     assert views[7] == "front"  # the top and the left meet along y: front sees the angle true
     dims_text = {p.text for v in sh.views for p in v.prims if isinstance(p, Text) and p.layer == "dims"}
-    assert {"20", "30", "25 ±0.05", "⌀10 H7 (+0.015/0)", "⌀6.6", "90°"} <= dims_text
+    assert {"20", "30", "25 ±0.05", "⌀6.6", "90°"} <= dims_text
+    assert {"⌀10 H7 (", "+0.015", "0", ")"} <= dims_text  # a fit's limits stacked (ISO 129-1 §8)
     root = ET.fromstring(write_svg(sh).encode())
     layer = next(g for g in root if g.get("id") == "dims")
     assert layer.find(NS + "g").get("stroke-width") == "0.25"

@@ -333,8 +333,12 @@ def _deformable(part) -> bool:
 
 def _held_by(part) -> tuple:
     """What moves a belt (its wraps' parts and what holds its clamps) or a cable (W1: what holds its ends and clips,
-    and its chains)."""
-    return part.holders if _is_cable(part) else (*part.wrap_parts, *part.clamp_owners)
+    and its chains; crossings spec §2: and those of each cable it lies over, `kernel.crossings.holders`)."""
+    if _is_cable(part):
+        from aicad.kernel.crossings import holders
+
+        return holders(part)
+    return (*part.wrap_parts, *part.clamp_owners)
 
 
 def _sits_on(part, top) -> tuple:

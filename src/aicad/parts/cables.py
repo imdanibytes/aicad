@@ -475,9 +475,11 @@ def _terminals(terminals, ends, source) -> tuple:
 
 def _over(over, source) -> tuple:
     """`over=` checked (crossings spec §1): each item a `Cable` or `(cable, side)`, side one of
-    `crossing_path.SIDES`, no cable twice; as `((cable, side or None), ...)`."""
+    `crossing_path.SIDES`, no cable twice (a bare `(cable, side)` is one item); as `((cable, side or None), ...)`."""
     from aicad.parts.crossing_path import SIDES
 
+    if isinstance(over, tuple) and len(over) == 2 and isinstance(over[0], Cable) and isinstance(over[1], str):
+        over = (over,)  # over=(self.b, "+z"): one cable and its side, not two items
     items = over if isinstance(over, (list, tuple)) else (over,)
     out = []
     for item in items:

@@ -6,8 +6,9 @@ the bundle's D/2, read the same way round (the sheath's first clip to its second
 
 All lengths mm, in the solving node's frame."""
 import math
+from collections import OrderedDict
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from aicad.parts.cables import CableError
 # the cables being humped, outermost first (a cable met again lies over itself, through others: a cycle)
 _LAYING: ContextVar[tuple] = ContextVar("aicad_crossings_laying", default=())
 SAME_N = 1e-9  # two lifts whose unit n differ by less than this, sign and all, are one way
+SOLVES_KEPT = 64  # a node keeps the solves of this many (cable lain over, poses) last read (`_solve_over`)
 
 
 @dataclass(frozen=True)
@@ -45,10 +47,21 @@ class Crossing:
 @dataclass(frozen=True)
 class _Spans:
     """What a cable lies over, read once a node: `own` its `over=`; `held` per free span a span sheath holds:
-    `(sheath, over, r)`, the members' union and the bundle's D/2."""
+    `(sheath, over, r)`, the members' union and the bundle's D/2; `whose` per (span, id(b)) in `held`, the member
+    whose `over=` names b there (the first)."""
 
     own: tuple
     held: dict
+    whose: dict = field(default_factory=dict)
+
+    def named_by(self, cable, b, span=None):
+        """The cable whose `over=` puts b in this cable's over-set (on `span`, else anywhere): its own, else a
+        span-sheath mate's."""
+        if any(x is b for x, _ in self.own):
+            return cable
+        if span is not None:
+            return self.whose.get((span, id(b)), cable)
+        return next((m for (_, i), m in self.whose.items() if i == id(b)), cable)
 
 
 def _read(node, cable, solved):
@@ -63,26 +76,34 @@ def _read(node, cable, solved):
     from aicad.parts.clip_rules import bundle_d
     from aicad.parts.sheaths import sheaths_of
 
-    held = {}
+    held, whose = {}, {}
     for sheath in sheaths_of(cable.owner) if cable.owner is not None else ():
         if not sheath.span or not any(m is cable for m in sheath.members):
             continue
         found = span_tag(solved, *sheath.clips)
         members = sheath.members
-        union, seen = [], set()
+        union, by = {}, {}  # id(b) -> (b, side); id(b) -> the member naming it (with a side, where one does)
         for m in members:
             for b, side in m.over:
-                if id(b) not in seen:
-                    seen.add(id(b))
-                    union.append((b, side))
+                if any(b is x for x in members):
+                    raise CableError(f"{m.path} lies over {b.path}, but they run together in {sheath.path} there, "
+                                     f"not across: take {b.name} out of {m.name}'s over=", source=m.source)
+                had = union.get(id(b))
+                if had is not None and side is not None and had[1] is not None and side != had[1]:
+                    raise CableError(f"{m.path} lies over {b.path} on its side {side}, but {by[id(b)].path} names "
+                                     f"{had[1]}: {sheath.path} holds them there, lifted as one: give one side (or "
+                                     f"none) in both over=", source=m.source)
+                if had is None or (had[1] is None and side is not None):
+                    union[id(b)] = (b, side)
+                    by.setdefault(id(b), m)
+                    if side is not None:
+                        by[id(b)] = m
         if found is None or not union:
             continue
-        for b, _ in union:
-            if any(b is m for m in members):
-                raise CableError(f"{cable.path} lies over {b.path}, but they run together in {sheath.path} there, "
-                                 f"not across: take {b.name} out of over=", source=cable.source)
-        held[int(found[0][len("span"):])] = (sheath, tuple(union), bundle_d([m.spec.od.value for m in members]) / 2)
-    out = _Spans(tuple(cable.over), held) if cable.over or held else None
+        i = int(found[0][len("span"):])
+        held[i] = (sheath, tuple(union.values()), bundle_d([m.spec.od.value for m in members]) / 2)
+        whose.update({(i, k): m for k, m in by.items()})
+    out = _Spans(tuple(cable.over), held, whose) if cable.over or held else None
     store[id(cable)] = (cable, out)  # the cable kept, so its id holds while the node does
     return out
 
@@ -105,26 +126,59 @@ def lay(node, cable, solveds: list, poses, decl=None) -> list:
         overs = {}
         for b, _ in (*spans.own, *(x for _, u, _ in spans.held.values() for x in u)):
             if id(b) not in overs:
-                overs[id(b)] = (b, _solve_over(node, cable, b, poses, decl), _gathers(cable, b))
+                overs[id(b)] = (b, _solve_over(node, cable, spans.named_by(cable, b), b, poses, decl),
+                                _gathers(node, cable, b))
     finally:
         _LAYING.reset(token)
-    return [_humped(cable, s, k, spans, overs) for k, s in enumerate(solveds)]
+    fans = {}  # (span, id(b)) -> the gathers b shares with any member of the span sheath there (sheaths spec §3)
+    for i, (sheath, union, _) in spans.held.items():
+        for b, _ in union:
+            got = {}
+            for m in sheath.members:
+                got.update(_gathers(node, m, b))
+            fans[(i, id(b))] = got
+    return [_humped(cable, s, k, spans, overs, fans) for k, s in enumerate(solveds)]
 
 
-def _solve_over(node, cable, b, poses, decl) -> list:
-    """`b` solved at `poses` in `node`'s frame (its own humps first), refused when it is `cable` or not below
-    `cable`'s assembly."""
+def holders(cable) -> tuple:
+    """What moves `cable`'s drawn body (`Cable.holders`), and what moves each cable its humps are laid over
+    (`parts.cable_checks.over_reach`, crossings spec §2): a sweep re-solves the cable when any of them moves, and
+    moves a solve rigidly only when all of them move together."""
+    if not cable.over and len(cable.clips) < 2:
+        return cable.holders
+    from aicad.parts.cable_checks import over_reach
+
+    found = {id(p): p for p in cable.holders}
+    for b in over_reach(cable):
+        found.update((id(p), p) for p in b.holders)
+    return tuple(found.values())
+
+
+def _solve_over(node, cable, by, b, poses, decl) -> list:
+    """`b` solved at `poses` in `node`'s frame (its own humps first), refused when it is `cable` or not below `by`'s
+    assembly (`by`: the cable whose `over=` names it, `cable` or a span-sheath mate). Kept on the node for the last
+    `SOLVES_KEPT` (b, poses, decl) read: every cable lying over b at the same poses reads one solve."""
     from aicad.kernel.cables import solve_cables
 
     if b is cable:
         raise CableError(f"{cable.path} is in its own over=: a cable lies over another cable, never itself",
                          source=cable.source)
-    top = cable.owner
+    top = by.owner
     for target in (*(p.owner for p in b.stops), *b.chains):
         if target is not top and not target.path.startswith(top.path + "."):
-            raise CableError(f"{cable.path} lies over {b.path}, which runs to {target.path}, outside {top.path}: "
-                             f"declare {cable.name} in an assembly both cables are below", source=cable.source)
-    return solve_cables(node, b, poses, None, decl)
+            raise CableError(f"{by.path} lies over {b.path}, which runs to {target.path}, outside {top.path}: "
+                             f"declare {by.name} in an assembly both cables are below", source=by.source)
+    store = node.__dict__.setdefault("_crossing_solves", OrderedDict())
+    key = (id(b), tuple(id(p) for p in poses), id(decl))
+    hit = store.get(key)
+    if hit is not None:
+        store.move_to_end(key)
+        return hit[3]
+    out = solve_cables(node, b, poses, None, decl)
+    store[key] = (b, list(poses), decl, out)  # what it is keyed by kept, so the ids hold while it is
+    while len(store) > SOLVES_KEPT:
+        store.popitem(last=False)
+    return out
 
 
 def _runs(solved) -> list:
@@ -153,13 +207,16 @@ def _runs(solved) -> list:
     return out
 
 
-def _gathers(a, b) -> dict:
+def _gathers(node, a, b) -> dict:
     """gather key -> D for each gather (sheaths spec §3) `a` and `b` both touch: the fan-out is read there, not a
-    crossing."""
+    crossing. The model's gathers read once a node."""
     from aicad.kernel.sheath_checks import _touching, gathers
     from aicad.parts.cables import model_cables
 
-    found = gathers(model_cables(a))
+    store = node.__dict__.setdefault("_crossing_gathers", {})
+    if "found" not in store:
+        store["found"] = gathers(model_cables(a))
+    found = store["found"]
     touching = _touching([a, b])
     return {k: found[k] for k, cs in touching.items() if len(cs) == 2 and k in found}
 
@@ -192,9 +249,12 @@ def _flip(pieces) -> list:
     return [reversed_piece(p) for p in reversed(pieces)]
 
 
-def _humped(cable, solved, k: int, spans: _Spans, overs: dict):
-    """`solved` (pose `k`) humped over the cables in `overs` (id -> (cable, its solveds, the gathers they share))."""
+def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
+    """`solved` (pose `k`) humped over the cables in `overs` (id -> (cable, its solveds, the gathers they share)); on a
+    span a span sheath holds, the fan-out read at its two clips where b shares a gather with any member (`fans`), so
+    every member leaves out the same."""
     from aicad.kernel.cables import Free, Held
+    from aicad.kernel.sheath_checks import gather_key
     from aicad.parts import crossing_path as cp
     from aicad.parts.cable_path import Arc, Line
 
@@ -225,9 +285,14 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict):
         for b, side in over:
             _, solveds_b, shared = overs[id(b)]
             solved_b = solveds_b[k]
-            if id(b) not in fan:
-                fan[id(b)] = _points(solved, shared) if shared else []
-            near = fan[id(b)]
+            if what[0] == "span" and (what[1], id(b)) in fans:  # its two clips, as every member reads them
+                got = fans[(what[1], id(b))]
+                near = [(way.point, got[key]) for stop, way in ((part.stop_a, part.way_a), (part.stop_b, part.way_b))
+                        if stop[0] == "port" and (key := gather_key(stop[1])) in got]
+            else:
+                if id(b) not in fan:
+                    fan[id(b)] = _points(solved, shared) if shared else []
+                near = fan[id(b)]
             for tag_b, run, r_b in _runs(solved_b):
                 for ap in cp.approaches(what[2], run, r_a + r_b):
                     if any(math.dist(ap.p_a, q) < d for q, d in near):
@@ -244,9 +309,10 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict):
                     try:
                         lift = cp.lift_of(ap, r_a, r_b, side)
                     except ValueError:
-                        n_ = _square(ap)
-                        records.append(_failed(rec, f"its side= {side} is square to the lift (along ±({n_})): name "
-                                                    f"a side the lift can take"))
+                        by = spans.named_by(cable, b, what[1] if what[0] == "span" else None)
+                        whose = "its" if by is cable else f"{by.name}'s"
+                        records.append(_failed(rec, f"{whose} side= {side} is square to the lift (along "
+                                                    f"±({_square(ap)})): name a side the lift can take"))
                         continue
                     rec.update(theta=lift.theta, n=lift.n, chosen=lift.chosen)
                     if lift.theta < cp.CROSS_MIN.value:

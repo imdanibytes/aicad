@@ -2179,6 +2179,7 @@ class _Bands:
         self._memo: dict = {}
         self._solved: dict = {}
         self._plans: dict = {}  # W1: each cable's plan, read once as built
+        self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
         self.trayed: dict = {}  # R1 batch 7 (`_trayed`): the same, for a drag chain and its tray
         self.mount_ends: dict = {}  # W1 fix batch 5 (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
@@ -2397,9 +2398,16 @@ class _Bands:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
         `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly). A cable's
         (W1): what holds its ends and clips, and each chain it rides, its moving bracket one more (the chain's own move
-        and its slide's travel, `moves.rolls`)."""
+        and its slide's travel, `moves.rolls`); and those of each cable it lies over (`kernel.crossings.holders`)."""
         found = []
-        holders = belt.holders if _is_cable(belt) else (*belt.wrap_parts, *belt.clamp_owners)
+        if _is_cable(belt):  # crossings spec §2: and what moves each cable it lies over
+            from aicad.kernel.crossings import holders as cable_holders
+
+            if id(belt) not in self._holders:
+                self._holders[id(belt)] = (belt, cable_holders(belt))
+            holders = self._holders[id(belt)][1]
+        else:
+            holders = (*belt.wrap_parts, *belt.clamp_owners)
         rolls = getattr(moves, "rolls", {})
         for part in holders:  # R1 batch 9: what holds each clamp, as it moves
             key = rel(self.node, part)

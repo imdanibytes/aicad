@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.cards import Source
+from aicad.cards import Source, sourced
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
@@ -124,6 +124,8 @@ class ZPlate(Plate):
         self.cradle = Box(CRADLE_L, 84 * mm, CRADLE_H).at(cx, 0 * mm, TOP)
         self.saddle_frame = Datum.frame(at=(cx - CRADLE_L / 2, 0 * mm, BORE_Z), normal="-x")
         self.groove = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=BORE_Z)]).through(self.saddle_frame)
+        self.allow("hole-edge", on=self.groove, reason="the spindle clamp's lower half-bore: a split bore, open at the "
+                   "cap's joint by design (ClampCap.half is its upper half)")
         self.cap_plane = Datum.frame(at=(0 * mm, 0 * mm, BORE_Z), normal="+z")
         for tag, sx in (("a", -1), ("b", 1)):
             setattr(self, f"cap_taps_{tag}", Holes(*tap(M5, 20 * mm),
@@ -142,6 +144,8 @@ class ClampCap(Part):
         self.body = Box(36 * mm, 84 * mm, CRADLE_H)
         self.face = Datum.frame(at=(-18 * mm, 0 * mm, 0 * mm), normal="-x")
         self.half = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=0 * mm)]).through(self.face)
+        self.allow("hole-edge", on=self.half, reason="the spindle clamp's upper half-bore: a split bore, open at the "
+                   "cradle's joint by design")
         self.screws = Holes(hole.clearance(M5, seat="counterbore"),
                             at=[xyz(x=0 * mm, y=-CLAMP_Y), xyz(x=0 * mm, y=CLAMP_Y)]).through(self.body.top)
 
@@ -301,9 +305,16 @@ class FootBracket(Part):
                             at=[xyz(y=-12 * mm, z=24 * mm), xyz(y=12 * mm, z=24 * mm)]).through(self.leg.right)
 
 
+# the MKS DLC32's layout (its holes and connectors, from its 90 x 70 corner) centred on the brief's larger outline:
+# a replace() of length and width alone kept them on the 90 x 70 corner, so the holes sat 4mm from two edges and 14
+# and 9mm from the others, the board 5 and 2.5mm off its tray's middle, and its Ø8 wells cut through its side
+_GROW = ((100 - 90) / 2 * mm, (75 - 70) / 2 * mm)
 CONTROLLER = replace(MKS_DLC32, name="CTRL_100x75", length=100 * mm, width=75 * mm,
+                     holes=tuple((sourced(x + _GROW[0], x.source), sourced(y + _GROW[1], y.source))
+                                 for x, y in MKS_DLC32.holes),
+                     ports=tuple(replace(p, at=(p.at[0] + _GROW[0], p.at[1] + _GROW[1])) for p in MKS_DLC32.ports),
                      source="assumed: the brief's 100 x 75mm controller board, four holes 82 x 62 apart (the MKS DLC32 "
-                            "pattern, kept)")
+                            "pattern, kept, centred: 9 and 6.5mm from its edges)")
 
 
 class ControllerTray(Part):

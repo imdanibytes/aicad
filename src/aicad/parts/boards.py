@@ -12,6 +12,16 @@ from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
 from aicad.parts.elec_data import socket
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
+WELL_WALL = 0.5 * mm  # the envelope a well leaves at the board's edge, at the least (assumed)
+
+
+def well_d(s) -> Quantity:
+    """The wells' diameter on board `s`: `WELL`, narrowed where a hole lies nearer the board's edge than half of it so
+    each well keeps `WELL_WALL` of envelope at the edge (the envelope is assumed; a well cut through its side is a
+    hole breaking out of the board's edge, which `hole-edge` reports). Never under the hole itself."""
+    L, W = _plain(s.length).value, _plain(s.width).value
+    edge = min(min(L / 2 - abs(u.value), W / 2 - abs(v.value)) for u, v in s.pattern())
+    return max(min(WELL.value, 2 * (edge - WELL_WALL.value)), _plain(s.hole_d).value) * mm
 
 
 def _window(s) -> None:
@@ -79,7 +89,8 @@ class Foot(Part):
 class Board(Part):
     """A controller board (`Board("arduino_uno")`, `"eibotboard"`, `"skr_mini_e3_v3"`, `"mks_dlc32"`): origin at
     its underside's centre, the board up to its thickness, its components envelope `parts_h` above it over the whole
-    outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it. Its holes `mounting_holes` (M3
+    outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it (narrower on a board whose hole
+    lies nearer its edge: `well_d`). Its holes `mounting_holes` (M3
     close clearance) are drilled from the board's top, so a screw driven down through them into standoffs below fits:
     `screw_fits(M3, 8*mm, through=self.board.mounting_holes, into=self.tray.inserts)`. Ports `mounting` (the holes,
     on the underside, n -z: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `reach`), `top` (a frame
@@ -88,7 +99,7 @@ class Board(Part):
     `x_step`, `y_step`, `z_step`), its `Socket` as hardware and its `power=`: a header plugged from above on the
     components envelope's top, an edge connector on its edge (`aicad catalog mks_dlc32`). Its material is
     `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
-    listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
+    listed 25g, the others weigh by their volume at that density (the SKR Mini about 42g, the MKS DLC32 47g, the
     EiBotBoard 13g)."""
 
     process = "none"
@@ -110,7 +121,7 @@ class Board(Part):
         self.mounting_holes = Holes(_maker_holes(s.screw, s.hole_d), at=points).through(self.slab.top)
         self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
-        self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
+        self.wells = Holes(well_d(s), _plain(s.parts_h), at=points).through(self.parts.top)
         self.port("mounting", self.mounting_holes, face=self.slab.bottom, **_screw_hardware(s.screw))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")

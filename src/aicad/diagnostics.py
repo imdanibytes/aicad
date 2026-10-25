@@ -88,6 +88,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # knife edges; and the face a rail is screwed to
              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
              "cnc-acute-edge", "rail-datum",
+             # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.5·d from it
+             # (`kernel.hole_edge`)
+             "hole-edge",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
              # an info where the derived length is short of its target or a declared one differs
              "fab-screw-length",
@@ -106,6 +109,8 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             # R2: the CNC lints, by the feature (and its faces) each flags
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
+            # the hole-edge lint, by the Holes feature it flags
+            "hole-edge",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
             "short-engagement",
             # W3 fix batch 7: cables_ok's current warning, by the cable it flags (allow on= that cable)

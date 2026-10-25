@@ -173,7 +173,7 @@ table (its corners are read where the parts are built: y offset by y_pos), and e
 Y's trips with them: at z_pos=-40mm the cutter is 1mm into the spoilboard, which turns allows (2mm), and trips' hard
 stop is a contact the seek runs into, so it sweeps that pair as turns does, past its allowance, and a contact already
 there at the travel's end is carried, not a stop (W3 fix batch 13; no homing order assumed). feet_ok
-reads the built pose: each foot carries 9.27 to 11.9kg, within its window at the moved pose too (W3: the back middle
+reads the built pose: each foot carries 9.28 to 11.8kg, within its window at the moved pose too (W3: the back middle
 foot at x 160 for the bay's mass on the right; at x 0, feet[1] carried 13.4kg here). The table's 5.3kg and X's
 10.8kg move the centre of mass 62 x 30mm over the travel (W3: 65 x 33mm at 49.5kg), more than five of these
 feet under this base can keep

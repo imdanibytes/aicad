@@ -297,6 +297,8 @@ class Jaw(Part):
         self.bar = Box(100 * mm, 25 * mm, 50 * mm).at(0 * mm, y0, z0)
         self.lower = Datum.frame(at=(0 * mm, 0 * mm, z0), normal="-z")
         self.arc = Holes(hole.bore(65 * mm, fit="slide"), at=[xyz(x=0 * mm, y=ROUTER_Y)]).through(self.lower)
+        self.allow("hole-edge", on=self.arc, reason="the router's clamp: each jaw holds an arc of the Ø65 bore, open "
+                   "at the jaws' split by design")
         zs = (z0 + 12.5 * mm, z0 + 37.5 * mm)
         front = [xyz(x=x, z=z0 + 25 * mm) for x in (-44 * mm, 44 * mm)]   # the front jaw's two, between these
         if self.back:

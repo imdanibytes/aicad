@@ -48,7 +48,7 @@ SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: 
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
-FORMAT = 1  # the stored findings' entry (`_dump`)
+FORMAT = 2  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc_cutter", "cnc_shop", "density", "material", "materials"})
 # The build cache the findings are stored in while a build lints (`storing`), else None: not stored
@@ -93,6 +93,7 @@ def findings(node, profile) -> list[Diagnostic]:
 def _made(node, profile, store, key) -> list[Diagnostic]:
     """The findings made from the body, stored under `key` when they read no field outside `LINT_FIELDS` and every
     value and face has an exact stored form."""
+    from aicad.kernel import hole_edge
     from aicad.profile import _reads, recording_reads
 
     made: list = []
@@ -100,6 +101,9 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
     try:
         with recording_reads() as reads:
             found = feature_findings(node, profile) + brep_findings(node, profile)
+        # the hole-edge lint's too (`kernel.hole_edge`), stored with them: what it reads beyond the body is the holes'
+        # specs, cut nominal on a cnc part, which the node's key holds
+        found += hole_edge._made(node, profile)
     finally:
         _FACES.reset(token)
         outer = _reads.get()

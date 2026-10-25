@@ -10,8 +10,10 @@ X's and Y's motors along the frame, all to the controller's board. W2: held by n
 cut (eight HT_MB4A screwed into tapped M3, one adhesive HT_MB3A), the chain cables sharing three of them as a bundle,
 no still span over its 250mm (two placed by span's proposals: the docstring's Layout). W3: switched on (the
 docstring's "The electrics"): the bay on the base (an LRS-350-48 for three DM556T drivers, an LRS-50-24 for the board
-and a PWM-to-0-10V converter, the spindle's KIT_GOVERNOR_500W), three limit switches, 20 cables held by seventeen
-catalogue clips (twelve HT_MB4A, five HT_MB3A), electrics_ok on all of it.
+and a PWM-to-0-10V converter, the spindle's KIT_GOVERNOR_500W), three limit switches, 20 cables held by eighteen
+catalogue clips (twelve HT_MB4A, six HT_MB3A), electrics_ok on all of it. Sheaths: a sheath at the bundle's D wherever
+two cables share a clip or a span, and no two wires drawn into each other (Y's motor cable over the driver channel on
+a clip on the supply's panel, Z's over the small supply's feeds on a cable bridge, `CableBridge`).
 
     aicad build parts/router.py                    about 117s cold, 3s cached (lib/stage.py: one axis); measured
                                                    on theaiserver at the W3 close (48 cores, fresh caches; master
@@ -133,7 +135,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (647 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (713 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -173,7 +175,7 @@ table (its corners are read where the parts are built: y offset by y_pos), and e
 Y's trips with them: at z_pos=-40mm the cutter is 1mm into the spoilboard, which turns allows (2mm), and trips' hard
 stop is a contact the seek runs into, so it sweeps that pair as turns does, past its allowance, and a contact already
 there at the travel's end is carried, not a stop (W3 fix batch 13; no homing order assumed). feet_ok
-reads the built pose: each foot carries 9.27 to 11.9kg, within its window at the moved pose too (W3: the back middle
+reads the built pose: each foot carries 9.28 to 11.8kg, within its window at the moved pose too (W3: the back middle
 foot at x 160 for the bay's mass on the right; at x 0, feet[1] carried 13.4kg here). The table's 5.3kg and X's
 10.8kg move the centre of mass 62 x 30mm over the travel (W3: 65 x 33mm at 49.5kg), more than five of these
 feet under this base can keep
@@ -255,7 +257,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 647 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 713 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals

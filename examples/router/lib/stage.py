@@ -199,6 +199,10 @@ class MotorPlate(Part):
             self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
             self.set_screw_channel = Holes(8 * mm, self.z_hi - AXIS_Z, at=[xyz(x=self.slot_x, y=0 * mm)]
                                            ).through(self.top_plane)
+            self.allow("hole-edge", on=self.set_screw_channel, reason="the coupler's clamp-screw channel, open "
+                       "through the plate's face by design: a slot its key comes down, not a screw's hole")
+            self.allow("hole-edge", on=self.pilot, reason="the coupler's key channel comes down into the pilot by "
+                       "design, to reach the clamp screw")
 
 
 class Stage(Assembly):

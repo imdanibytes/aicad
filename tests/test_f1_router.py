@@ -213,7 +213,7 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
     assert per_instance == 493  # sheaths: the four more (above)
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 472  # 24 tables
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 476  # 25 tables (sheaths: the bridge's)
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 

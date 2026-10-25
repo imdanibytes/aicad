@@ -271,6 +271,18 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
     register(_info)
 
 register(LintInfo(
+    "hole-edge", "warning", ("fdm", "sls", "cnc", "none"),
+    "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
+    "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
+    "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "
+    "it breaks out, a warning on every process (a bought-in part's model too); and an info where a made part's "
+    "(any process but none) clearance or tapped hole has its centre under 1.2·d from the edge (EN 1993-1-8 Table "
+    "3.3's least edge distance, for steel plate: a pointer, not a rule); nut traps, belt clamps and panel cut-outs "
+    "are not read",
+    "move the hole in from the edge (a pattern placed for another outline?), or widen the part there; or "
+    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side)"))
+
+register(LintInfo(
     "rail-datum", "info", ("cnc",),
     "a cnc part's face an aicad.parts Rail stands on: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF; halved for "
     "Z1 or two rails on one face)",
@@ -287,7 +299,7 @@ def lints_text() -> str:
     """The registry as text (`aicad help lints`, `aicad://reference/lints`):
     per lint `code  level  processes`, then `measures: ...` and `fix:
     ...`, indented; no trailing newline."""
-    lines = ["aicad lints: each warns (info for unused-port and load-path) and never blocks, but a CNC lint's error "
+    lines = ["aicad lints: each warns (info for unused-port and load-path, and hole-edge's edge distance) and never blocks, but a CNC lint's error "
              "(R2), which fails the build like a failed check until allowed; accept one with "
              "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
              "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "

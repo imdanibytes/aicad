@@ -32,7 +32,7 @@ def _input(check, name):
     return i
 
 
-ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "cable-apart")  # sheaths: the mates
+ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "hole-edge", "cable-apart")  # sheaths: mates
 
 
 def test_it_builds_clean(router):
@@ -282,9 +282,9 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # R1 batch 9 to R2 fix F: feet[2] 7.83 to 7.97kg here, under its 8kg (a foot-load warning). W3 Task 11: the bay
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
-    # W3 fix batch 14: 9.28kg, the two switch plates
+    # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit;
     # sheaths: 9.29kg, the bridge and Y's panel clip
-    assert feet.passed and not feet.warns and "9.29kg to 11.9kg per foot" in feet.message, feet.message
+    assert feet.passed and not feet.warns and "9.29kg to 11.8kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -450,9 +450,10 @@ def test_its_cut_list_exports(router, tmp_path):
     assert said in doc, said
     # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
     # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here length to suit (tapped blind)
-    # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip)
+    # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip);
+    # sheaths: six HT_MB3A, zc on Z's cable bridge (an MB4A on the base before), and Y's MB4A on the supply's panel
     screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("12", "5", "12", "5",
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("12", "6", "12", "6",
                                                                                                 "12"), buy
     assert f"12 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
@@ -764,10 +765,14 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     allowed = [d for d in router.diagnostics if d.level == "warning" and d.suppressed_reason]
     counts = {code: sum(1 for d in allowed if d.code == code) for code in ALLOWED}
     # W3 Task 11: eleven, the LRS-350-48's M4 into its maker's 3mm thread the eighth short-engagement. W3 fix batch
-    # 14: twelve, the LRS-50-24's M3 the ninth. Sheaths: 27, fifteen cable-apart (the bundle mates)
-    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "cable-apart": 15}, counts
+    # 14: twelve, the LRS-50-24's M3 the ninth
+    # the hole-edge lint: nine holes open through an edge by design (the clamp's half-bores in the cradle and its two
+    # caps; in each motor plate the coupler's key channel and the pilot it comes down into). Sheaths: fifteen
+    # cable-apart (the bundle mates)
+    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 9,
+                      "cable-apart": 15}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its 27 warnings allowed" in guide and len(allowed) == 27
+    assert (f"Its {len(router.checks)} checks pass, its thirty-six warnings allowed" in guide and len(allowed) == 36
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 

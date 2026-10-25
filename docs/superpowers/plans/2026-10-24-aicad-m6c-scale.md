@@ -34,6 +34,13 @@ File: `src/aicad/kernel/render.py` (`_scene` and its body loop, `_edge_segments`
 - Tests (`tests/kernel/test_m6c_render_instancing.py`): the fixture, the bookshelf and the router-free examples render byte-identical PNGs with sharing on and off (a module flag); the fixture's mesh calls drop to one per distinct body (count via a hook or the timing span); a fuzz over random patterns and turns.
 - Measure: the fixture's 3-view render before/after.
 
+## Task 3b: Instancing in the build (found in Task 3)
+
+Task 3 found that pattern instances do not share a `TShape`: every cache hit deserialises its own copy (`BuildCache.load` → `load_local`), and a miss builds afresh. Files: `src/aicad/cache.py`, `src/aicad/kernel/evaluate.py` (where a part's local body is loaded or built).
+
+- Within one build, a part key loaded or built once gives every later part with that key the same `LocalBody` shapes (shared `TShape`s), each placed by its own `TopLoc_Location`; the tag tables are rebuilt against each part's own graph (`graph_paths(part)`), as `load_local` does, without re-reading BRep. Never share across builds (the memory LRU holds bytes, not shapes) and never share a body a later step mutates in place (check that nothing does: `Cut` and meetings must make new shapes).
+- Tests: the fixture's 120-odd CapScrew instances share one `TShape`; cold and warm build results (checks, measures, the fab pack's BOM and STEP bytes, renders) equal to before; memory: deserialisations drop to one per key (count via a hook); a fuzz over random pattern assemblies with Cuts on some instances.
+
 ## Task 4: An instanced plain STEP (spec §4)
 
 Files: `src/aicad/kernel/export.py`, `src/aicad/kernel/xcaf.py`, the export action.

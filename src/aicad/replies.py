@@ -1094,8 +1094,10 @@ def export_text(out: dict) -> list[str]:
                  + ("  machined (cnc): its STEP, as modelled in its own axes" if f.get("process") == "cnc" else "")
                  for f in out["files"]]
         lines += [f"skipped: {s['part']} (process {s['process']}: {s['why']})" for s in out.get("skipped", [])]
-    else:
-        lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
+    else:  # a structured STEP (M6c) states its products and part instances; any other file its bytes
+        lines = [f"wrote {f['path']}: {_count(f['products'], 'product')}, {_count(f['instances'], 'instance')}, "
+                 f"{f['bytes'] / 1000:,.0f} KB" if "products" in f else f"wrote {f['path']}  {f['bytes']} bytes"
+                 for f in out["files"]]
     notes = []
     if "triangles" in out:
         notes.append(_count(out["triangles"], "triangle"))

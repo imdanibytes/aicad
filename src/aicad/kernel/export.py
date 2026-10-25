@@ -230,16 +230,20 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
     path = out_dir / f"{node.part.path}.{name}"
+    structure = {}
     if name == "step" and _structured(node):
         from aicad.kernel.xcaf import plain_step
 
-        data, triangles = plain_step(node, profile)[0], None
+        data, stats = plain_step(node, profile)
+        triangles = None
+        # what the reply states (M6c): every product the file holds, and the part instances of its tree
+        structure = {"products": stats.products + stats.assemblies, "instances": stats.placed}
     else:
         data, triangles = _write_format(name, bodies, profile, node.part.path)
     _write(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
-                                            "part": node.part.path}]}
+                                            "part": node.part.path, **structure}]}
     if triangles is not None:
         out["triangles"] = triangles
     return _tail(result, out)

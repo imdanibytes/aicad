@@ -235,6 +235,20 @@ def test_the_cli_writes_the_structured_step(tmp_path, capsys):
     c = count_file(out / "machine_scale.step")
     assert reply["files"][0]["bytes"] == (out / "machine_scale.step").stat().st_size
     assert len(c.parts) == CLASSES and len(c.part_instances) == 300
+    assert (reply["files"][0]["products"], reply["files"][0]["instances"]) == (len(c.products), 300) == (14, 300)
+    assert main(["export", "parts/machine_scale.py", "--root", str(FIXTURE), "--format", "step", "--out", str(out),
+                 "--no-checks"]) == 0
+    size = (out / "machine_scale.step").stat().st_size
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first == f"wrote {out / 'machine_scale.step'}: 14 products, 300 instances, {size / 1000:,.0f} KB"
+
+
+def test_a_parts_export_reply_is_as_before(tmp_path, capsys):
+    from aicad.cli import main
+
+    assert main(["export", "parts/knob.py", "--root", str(KNOB), "--format", "step", "--out", str(tmp_path)]) == 0
+    path = tmp_path / "knob.step"
+    assert capsys.readouterr().out.splitlines()[0] == f"wrote {path}  {path.stat().st_size} bytes"
 
 
 # --- the counter itself --------------------------------------------------------------------------------------------

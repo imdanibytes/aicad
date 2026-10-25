@@ -34,7 +34,7 @@ So the build itself instances well; the replies, the render, the plain STEP, the
 
 ## 1. The fixture: `examples/machine_scale`
 
-A desktop gantry frame, modelled as aicad users model: 300 leaf parts of 12 part classes, 250 of them pattern instances (`.at_each`, `grid`, patterns of sub-assemblies), the rest placed singly; a few sub-assembly classes (a carriage of a block and its screws, patterned). It has interference and fit checks across patterns, holes, fasteners and a `buy` declaration per bought class, so the fab pack runs on it. It is an example, not a test helper: the budgets, the after-probe and users all run it the same way. Its docstring records its counts, and a test asserts them (12 part classes, 300 leaves, 250 pattern instances).
+A desktop gantry frame, modelled as aicad users model: 300 leaf parts of 12 part classes, 250 of them pattern instances (`.at_each`, `grid`, patterns of sub-assemblies), the rest placed singly; a few sub-assembly classes (a carriage of a block and its screws, patterned). It has interference checks across patterns (a pattern against itself and against another, six in all), holes, fasteners and one `buy` declaration, so the fab pack runs on it, its bought rows too. It has no `fits` check (the final review's reading of this section): `fits(x, inside)` asks for `x` inside `inside`'s box, and the fixture's fasteners stand at schematic places, none inside the part it would fit in, so a `fits` would need new geometry; §5's narrowed `fits` key is tested on small models instead. It is an example, not a test helper: the budgets, the after-probe and users all run it the same way. Its docstring records its counts, and a test asserts them (12 part classes, 300 leaves, 250 pattern instances).
 
 ## 2. Tree paging
 

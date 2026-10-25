@@ -107,7 +107,8 @@ W3_HOLES = {
     # and H5 x_corner's and x_drop's (X's cable along the front edge to its driver), H6 to H9 the tray's (12mm to the
     # front, for the governor behind it), H28 the back middle foot's (x 0 to 160: the bay's mass); added: the bay's
     # taps and holes, the switch post's, the new clips' and the moved ones
-    "base": ({"H1", "H2", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 35),  # sheaths: the bridge's taps, zc's gone
+    # sheaths: H3 x_cable_c1's tap (an adhesive HT_MB3A now, 5mm further out); added: the bridge's two taps, less zc's
+    "base": ({"H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 35),
     "left": (set(), 3),        # X's switch block's two M4 taps, the zv clip's
     "x.plate": (set(), 2),     # X's dog's two M3 taps
     "y.plate": (set(), 2),     # Y's dog's two M3 taps
@@ -204,16 +205,16 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
     assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
     assert "unlisted-hole" not in (out / "GAPS.md").read_text()
     # W3 fix batch 14: 489 in 472 rows on 24 plates, the two switch plates' four each (two slots, a tap, a post's);
-    # sheaths: 476 on 25, Z's cable bridge (its two M4, and the base's two taps for them), Y's clip's tap in the
-    # supply's panel, less zc's tap in the base (on the bridge now)
-    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (476, 25), reply["counts"]
+    # sheaths: 475 on 25, Z's cable bridge (its two M4, and the base's two taps for them), Y's clip's tap in the
+    # supply's panel, less zc's tap in the base (on the bridge now) and x_cable_c1's (adhesive now)
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (475, 25), reply["counts"]
     per_instance = 0
     for r in _rows(pack):
         table = out / "holes" / f"{Path(r['file']).stem}.csv"
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
-    assert per_instance == 493  # sheaths: the four more (above)
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 476  # 25 tables (sheaths: the bridge's)
+    assert per_instance == 492  # sheaths: the three more (above)
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 475  # 25 tables (sheaths: the bridge's)
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 

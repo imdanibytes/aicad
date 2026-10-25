@@ -283,8 +283,8 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
     # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit;
-    # sheaths: 9.29kg, the bridge and Y's panel clip
-    assert feet.passed and not feet.warns and "9.29kg to 11.8kg per foot" in feet.message, feet.message
+    # sheaths: 11.9kg, the bridge and Y's panel clip
+    assert feet.passed and not feet.warns and "9.28kg to 11.9kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -451,11 +451,12 @@ def test_its_cut_list_exports(router, tmp_path):
     # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
     # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here length to suit (tapped blind)
     # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip);
-    # sheaths: six HT_MB3A, zc on Z's cable bridge (an MB4A on the base before), and Y's MB4A on the supply's panel
+    # sheaths: eleven and seven, zc on Z's cable bridge and x_cable_c1 on its tab adhesive HT_MB3A (screwed HT_MB4A
+    # before), and Y's HT_MB4A on the supply's panel
     screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("12", "6", "12", "6",
-                                                                                                "12"), buy
-    assert f"12 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("11", "7", "11", "7",
+                                                                                                "11"), buy
+    assert f"11 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
              for r in text.split("\n\n")[0].splitlines()[3:]}
     # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut

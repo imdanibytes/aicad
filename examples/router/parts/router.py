@@ -11,7 +11,7 @@ cut (eight HT_MB4A screwed into tapped M3, one adhesive HT_MB3A), the chain cabl
 no still span over its 250mm (two placed by span's proposals: the docstring's Layout). W3: switched on (the
 docstring's "The electrics"): the bay on the base (an LRS-350-48 for three DM556T drivers, an LRS-50-24 for the board
 and a PWM-to-0-10V converter, the spindle's KIT_GOVERNOR_500W), three limit switches, 20 cables held by eighteen
-catalogue clips (twelve HT_MB4A, six HT_MB3A), electrics_ok on all of it. Sheaths: a sheath at the bundle's D wherever
+catalogue clips (eleven HT_MB4A, seven HT_MB3A), electrics_ok on all of it. Sheaths: a sheath at the bundle's D wherever
 two cables share a clip or a span, and no two wires drawn into each other (Y's motor cable over the driver channel on
 a clip on the supply's panel, Z's over the small supply's feeds on a cable bridge, `CableBridge`).
 
@@ -89,14 +89,14 @@ footprint, for straight over it the span on to the chain can't turn its R49.5). 
 (below) lists every bought part from the tree, every screw and insert from its joint, and what the model draws no
 body for from the checks' buy(...): the igus chain's two mounting brackets (on the riser's shelf and the beam), Z's
 35N gas strut (W3: the drivers, supplies and governor are modelled, bought from the tree); W2's clips and their
-ties are its cut list's, with 12 M3
+ties are its cut list's, with 11 M3
 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
-the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
+the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2130mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
 (+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (300mm; 172.8,
 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow), and W3's thirteen more (the three
 feeds, three step cables, three limit cables, the board's and the converter's feeds, the PWM and speed cables); to buy
-1.57m of CF10_4G15C, 2.24m of CF10_4X05C and 2.05m of CF9_4X05, 6.01m of CF9_3X014, 6 JST_VH housings (a pair at each
+1.57m of CF10_4G15C, 2.23m of CF10_4X05C and 2.06m of CF9_4X05, 6.01m of CF9_3X014, 6 JST_VH housings (a pair at each
 junction), 4 JST_XH (the limit and PWM inputs on the board) and 44 FERRULE_05.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
@@ -347,8 +347,7 @@ TRAY_AT = (-235 * mm, -112 * mm)
 # its panel at the right edge; the governor, the LRS-50 and the converter on the left with the tray
 DRIVER_X = 205.5 * mm              # the drivers' terminal side, world x (each turned +90deg: its -y side to +x)
 DRIVER_W = 75.5 * mm
-DRIVERS = (("y", -186 * mm), ("z", -66.5 * mm), ("x", 48 * mm))   # each driver's middle along y (sheaths: Y and Z
-# 5mm north of W3's, so Y's step cable, laid at its lane out of the front run's bundle, has the room to turn into it)
+DRIVERS = (("y", -191 * mm), ("z", -71.5 * mm), ("x", 48 * mm))   # each driver's middle along y
 DRIVER_SPEC = "DM556T"
 PANEL_X = BASE_X1 - PSU_PANEL[0] / 2   # the LRS-350's panel's middle, its outer face flush with the base's edge
 PSU_Y = -72.5 * mm                 # the LRS-350's middle along y
@@ -375,6 +374,9 @@ CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the ba
 FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
 X_C1 = 46.2 * mm                   # W2 fix E2: X's run's middle clip, on a tab of the base ...
 TAB = (40 * mm, 12 * mm)           # ... 40 x 12mm out of its front edge (W2 fix E3: 3mm clear of Y's bed)
+C1_Y = BASE_Y0                     # ... on the edge (sheaths: 5mm out from W3's, an adhesive HT_MB3A now, whose 19mm
+#                                    fits the tab there, so Y's step cable, laid at its lane out of the front run's bundle,
+#                                    has the room to turn back into its driver)
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_VH housing on it)
 BASE_JOINS = {"y_join": ((130 * mm, BACK_RUN, CF9_R), "+x")}
@@ -799,8 +801,7 @@ class Router(Assembly):
         self.zc = Clip("HT_MB3A", on=self.z_bridge, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="y")
         self.zc2 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=Z_LANE, y=-80 * mm), along="y", fix="screw")
         self.x_left = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=-100 * mm, y=BASE_Y0 + 10 * mm), along="x")
-        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 5 * mm), along="x",
-                               fix="screw")
+        self.x_cable_c1 = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=X_C1, y=C1_Y), along="x")
         self.e1 = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=198 * mm, y=BASE_Y0 + 10 * mm), along="x")
         self.n1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=245 * mm, y=-160 * mm), along="y", fix="screw")
         self.n2 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=245 * mm, y=-40 * mm), along="y", fix="screw")

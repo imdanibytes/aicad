@@ -47,6 +47,10 @@ GROUPS = {
     "evals": "evals/tests/",
     "fuzz": "a test_fuzz_* file (Hypothesis fuzz tests)",
     "slow": f"took {SLOW_SECONDS:g}s or more, or its file {SLOW_FILE_SECONDS:g}s, when tests/deps.json.gz was last recorded",
+    # set by the tests themselves, not from the path: a measurement in tests/budgets/ (its comparison's own
+    # unit tests are not budgets)
+    "budget": "a timing or size budget measured in fresh subprocesses (tests/budgets/, tools/budgets.py); "
+              "AICAD_BUDGETS=router adds the router's",
 }
 
 

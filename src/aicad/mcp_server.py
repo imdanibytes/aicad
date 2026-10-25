@@ -720,7 +720,9 @@ class AicadTools:
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
         while any check fails (a failing `build_order` with its own message); `fab` also refuses `part`, `each` and
         `checks=false`. It runs the deferred `build_order` (minutes on a large model). `each`: per-piece print files,
-        and a machined part's STEP.
+        and a machined part's STEP. `step` of an assembly is structured (M6c): a product per part class and body,
+        named `<Class> <first instance path>`, an instance per placement named by its path, a product per
+        sub-assembly, so a pattern stores its body once; a single part's STEP is flat, a product per solid.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"

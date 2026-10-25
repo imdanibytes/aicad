@@ -144,7 +144,8 @@ def test_every_hole_is_called_out_once(drawn):
     assert texts == {
         ("turned.plate.cl", "+Z"): ("3× ⌀5.5 THRU", "A1", "top"),
         ("turned.plate.cb", "+Z"): ("⌀4.5 THRU, ⌴ ⌀8 ↧4.2", "B1", "top"),
-        ("turned.plate.under", "-Z"): ("2× M4×0.7 ↧8, tap drill ⌀3.3 ↧8", "C1", "top"),
+        # fix batch 5: `top` sees -Z's holes from the far side, and says so
+        ("turned.plate.under", "-Z"): ("2× M4×0.7 ↧8, tap drill ⌀3.3 ↧8, from -Z (far side)", "C1", "top"),
         ("turned.plate.side", "+X"): ("2× M3×0.5 ↧6, tap drill ⌀2.5 ↧6", "D1", "right"),
         ("turned.c mount", "+Z"): ("M3×0.5 ↧6, tap drill ⌀2.5 ↧6", "E1", "top"),
     }
@@ -159,28 +160,33 @@ def test_the_hole_ids_and_marks_are_drawn(drawn):
     assert {"3× ⌀5.5 THRU", "0", "160", "90"} <= top
 
 
-def test_a_pocket_has_its_depth_and_plan_sizes(drawn):
+def test_a_pocket_has_its_depth_and_its_corners_once(drawn):
     r, *_, sheet, _ = drawn
     pocket = [x for x in _of(sheet, "size") if x["sized"] == ("turned.plate.pocket",)]
     depth = [x for x in pocket if x["what"] == "depth"]
-    plan = [x for x in pocket if x["what"] == "size"]
-    assert len(depth) == 1 and depth[0]["view"] in ("front", "right") and depth[0]["axis"] == "z"
+    assert len(depth) == 1 == len(pocket) and depth[0]["view"] in ("front", "right") and depth[0]["axis"] == "z"
     assert depth[0]["value"] == pytest.approx(
         measure(r, "distance(turned.plate.pocket.end, turned.plate.body.top)")["value"]["value"], abs=1e-6)
+    # fix batch 5: dimensioned once, its plan by its floor's corners' ordinates (no plan sizes besides), which
+    # locate and size it
+    corners = [o for o in _of(sheet, "ordinate") if "turned.plate.pocket" in o["located"]]
+    assert all("turned.plate.pocket" in o["sized"] for o in corners) and {o["view"] for o in corners} == {"top"}
     box = measure(r, "bbox(turned.plate.pocket.end)")["value"]["size"]
-    assert sorted((x["axis"], x["view"]) for x in plan) == [("x", "top"), ("y", "top")]
-    for x in plan:
-        assert x["value"] == pytest.approx(box[AXES.index(x["world_axis"])]["value"], abs=1e-6)
-    assert sorted(x["value"] for x in plan) == pytest.approx([20, 30])
-    located = {f for o in _of(sheet, "ordinate") for f in o["located"]}
-    assert "turned.plate.pocket" in located
+    spans = []
+    for edge in ("bottom", "left"):
+        vals = sorted(o["value"] for o in corners if o["edge"] == edge)
+        assert len(vals) == 2
+        spans.append(vals[1] - vals[0])
+    assert sorted(spans) == pytest.approx(sorted(b["value"] for b in box if b["value"] > 1e-6)) == [20, 30]
 
 
 def test_fillets_and_chamfers_get_one_callout_each(drawn):
     *_, sheet, _ = drawn
-    edges = {x["feature"]: x["text"] for x in _of(sheet, "edge")}
-    assert edges["turned.plate.round"] == "R3"
-    assert edges["turned.plate.edge"].endswith("C1") and "×" in edges["turned.plate.edge"]
+    edges = {x["feature"]: (x["text"], x["view"]) for x in _of(sheet, "edge")}
+    # fix batch 5: in the view that sees the edge end on (the round's edge runs along z: `top`); a chamfer of a
+    # face's edges is one closed loop, `C1`, not a count of the faces it made
+    assert edges["turned.plate.round"] == ("R3", "top")
+    assert edges["turned.plate.edge"][0] == "C1" and edges["turned.plate.edge"][1] in ("front", "right")
 
 
 def test_every_record_names_what_it_covers(drawn):
@@ -276,7 +282,10 @@ def test_a_fit_outside_the_tables_is_a_gap_drawn_as_its_name():
     text, gaps = callouts.hole_text(HoleCall("bore", "bore", 600.0, None, fit="H7"))
     assert text == "⌀600 H7 THRU" and gaps == ["fit not in the table: H7 at ⌀600"]
     text, gaps = callouts.hole_text(HoleCall("bore", "bore", 8.0, 10.0, fit="press: give the interference"), 2)
-    assert text == "2× ⌀8 press: give the interference ↧10" and "no ISO 286 class" in gaps[0]
+    # fix batch 5: a press fit reads its name; the sentence is in the gap alone
+    assert text == "2× ⌀8 (press fit) ↧10" and gaps == ["press fit at ⌀8: give the interference"]
+    text, gaps = callouts.hole_text(HoleCall("bore", "bore", 8.0, 10.0, fit="tight"))
+    assert text == "⌀8 tight ↧10" and gaps == ["fit tight is no ISO 286 class (as H7): drawn as its name at ⌀8"]
 
 
 def test_edge_texts():

@@ -232,7 +232,8 @@ def _cells_of(call: HoleCall) -> tuple:
             seat.append(f"hex {_g(sd)} across flats x {_g(length)} deep")
         else:
             seat.append(f"Ø{_g(sd)} x {_g(length)} deep")
-    return call.kind, size, depth, "; ".join(seat), (f"{call.fit} fit" if call.fit else "")
+    fit = str(call.fit).partition(":")[0].strip() if call.fit else ""  # `press: give ...`: its name alone
+    return call.kind, size, depth, "; ".join(seat), (f"{fit} fit" if fit else "")
 
 
 def _measure_path(holes, a) -> str:
@@ -271,24 +272,26 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
 def _mount_row(node, frame, assembly, clip, screw_ids):
     """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
     from aicad.hole.checks import size_name
-    from aicad.kernel.clips import mount_hole, plan_of_mount
+    from aicad.kernel.clips import mount_hole, plan_of_mount, seat_of
 
     mount = mount_hole(assembly, clip)
     if mount is None:
         return None
     plan = plan_of_mount(assembly, clip)
+    # a hole as deep as the wall under the clip runs through it (M9b fix batch 5): THRU, as `mount_solid` cuts it
+    depth = None if mount.depth >= seat_of(assembly, clip).wall - 1e-9 else mount.depth
     n = tuple(-c + 0.0 for c in mount.axis)
     x, y, z = frame.apply(mount.point)
     name, feature = size_name(mount.screw), f"{clip.path} mount"
     insert = plan.extra.get("insert")
     if insert is not None:
-        call = HoleCall("insert", "insert", mount.drill, mount.depth, item=insert.name, feature=feature)
+        call = HoleCall("insert", "insert", mount.drill, depth, item=insert.name, feature=feature)
     elif plan.engagement is not None:
         pitch = mount.screw.pitch.value if getattr(mount.screw, "pitch", None) is not None else None
         thread = f"{name}x{_g(pitch)}" if pitch is not None else name
-        call = HoleCall("tapped", "tapped", mount.drill, mount.depth, thread, mount.depth, feature=feature)
+        call = HoleCall("tapped", "tapped", mount.drill, depth, thread, depth, feature=feature)
     else:
-        call = HoleCall("clearance", "clearance", mount.drill, mount.depth, item=name, feature=feature)
+        call = HoleCall("clearance", "clearance", mount.drill, depth, item=name, feature=feature)
     kind, size, deep, seat, _ = _cells_of(call)
     return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, n, mount.point), x, y, z,
                    kind, size, deep, seat, screw_ids.get((node.part.path, clip.path), ""), "", call), mount

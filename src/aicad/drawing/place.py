@@ -12,31 +12,42 @@ sheet) and returns a `Placement`. In order:
    jogged apart within their edge, locates its holes by a **hole table** instead (ISO 129-1's tabular
    dimensioning): the holes' ordinates are not drawn (the origin's `0` and a pocket's corners still are), and a
    table of `Hole | <x> | <y>` (the view's shop axes; a `Face` column when the holes come from more than one
-   face) is made, in blocks side by side, with a `Holes | Size` table of the view's hole callouts beside it
+   face, or any from the far side) is made, in blocks side by side, with a `Holes | Size` table of the view's hole callouts beside it
    (`Placement.table_prims`, its upper left at (0, 0); `drawing.sheet` puts it in the free space as a view of its
    own). The hole callouts' leaders are dropped: a dense view's leaders were what crossed and piled up, and the ids
    beside the holes tie each hole to its row, its letter to its size.
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
-   text, line or hole; in table mode more spots are tried. An id with no free spot is dropped (`not placed`).
+   text, line or hole and reads as its own hole's (`_own`: nearer it than any other callout's hole, by circle or by
+   centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot is
+   dropped (`not placed`).
 4. **Linear dimensions** outside the view's box, on the side nearer their points, in bands `BAND` apart from
    `FIRST` (past the ordinates' band on the bottom and left), the shortest spans first and so nearest; a text that
    meets another text, a line or the view, or a dimension line that runs over another on its band, moves out a
    band, at most `MOVES` times, then is listed `not placed: <expression>`. Angles move their arc out the same way.
-5. **Callouts** (hole callouts, edge callouts, declared diameters): a leader from the hole's circle, up and out at
-   45° to a ring round the view's box, then clockwise round the ring to the first spot where the text, on a
-   `SHOULDER` mm shoulder, meets nothing and the leader crosses no text or other leader; rings `BAND` apart, at most
-   `MOVES` further out. Callouts on one side stack as they walk the ring; two shoulders keep `KNEE` apart, so no
-   two leaders meet at one knee.
+5. **Callouts** (hole callouts, edge callouts, declared diameters), in the order of the side each is nearest: a
+   straight leader from the hole's circle, in any direction, to the cheapest spot on a ring round the view's box
+   (rings `BAND` apart, at most `MOVES` further out) where the text, on a `SHOULDER` mm shoulder, meets nothing and
+   the leader runs through no text. A spot costs its leader's length (so leaders stay short and take the nearest
+   free side), `RING_COST` a ring out, `OVER_COST` a mm the text runs past the view's ends and `CROSS_COST` for
+   each soft crossing (`_Space.crossings`: a hidden line, an ordinate's or a linear dimension's line, `ZONE` for an
+   ordinate band, so the free sides come first). A leader crossing anything hard (another leader or shoulder, a
+   hole circle not its own, a visible line inside the view, running on a line) is taken only when no clean spot is
+   within `REACH_MORE` mm, and counts in `Placement.crossed` (M9b fix batch 5), which `drawing.sheet` treats as a
+   mark not placed when it picks the scale. Callouts on one side stack along it; two shoulders keep `KNEE` apart,
+   so no two leaders meet at one knee.
 
 `Placement`: the primitives (sheet mm), the notes (`not placed: ...`), what each mark's record became (`outcomes`:
-`{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether the view went to table mode, and the box
-of it all (`extent`). `text_box(t)` is a text's box as the writers set it."""
+`{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether the view went to table mode, the box of it
+all (`extent`), the hole table, the callouts whose leaders cross something hard (`crossed`) and each leader's
+`(tip, knee, shoulder's end, centre)` (`leaders`). With `table_on_cross`, a view whose hole callouts' leaders cross
+locates its holes by a table instead. `text_box(t)` is a text's box as the writers set it."""
 import math
 import re
 from dataclasses import dataclass
 from itertools import pairwise
 
 from aicad.drawing import text as metrics
+from aicad.drawing.callouts import far_text
 from aicad.drawing.dimension import (
     GAP,
     LABEL,
@@ -66,6 +77,11 @@ RING = 6.0  # a callout's first ring from the view's box
 KNEE = 3.0  # mm two callouts' shoulders keep apart, so no two leaders read as one (M9b Task 10)
 STEP = 1.5  # mm between the spots tried round a ring
 RING_COST, OVER_COST = 20.0, 2.0  # a callout's spot costs its leader (mm), this a ring out, this a mm past the view
+REACH_MORE = 120.0  # mm a leader may run past the nearest spot's before one that crosses something is taken
+CROSS_COST, HARD_COST = 6.0, 400.0  # and this an ordinate's line it crosses, this anything else (`_Space.crossings`)
+ZONE = 10  # an ordinate band a leader runs through costs as many crossings: the free sides first
+DIM_LINE = 2  # and a linear dimension's line this many
+OWN = 1.0  # mm a hole id is nearer its own hole's circle than any other's
 DENSE = 12  # more holes than this to locate in one view: a hole table
 ROW, CELL, SMALL = 4.5, 1.2, 2.5  # a hole table's row pitch, cell padding and text height
 MIN_ROWS = 12  # a table block holds at least this many rows
@@ -122,13 +138,6 @@ def circle_hits(c, r, box, pad: float = 0.0) -> bool:
     return near <= r <= far
 
 
-def _cross(p1, p2, q1, q2) -> bool:
-    """Whether segments `p1`-`p2` and `q1`-`q2` cross."""
-    def o(a, b, c):
-        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    return o(p1, p2, q1) * o(p1, p2, q2) < 0 and o(q1, q2, p1) * o(q1, q2, p2) < 0
-
-
 def _seg_box(p, q) -> tuple:
     return (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1]))
 
@@ -146,16 +155,18 @@ def _segments(p) -> list:
 
 class _Space:
     """What a new text must keep off: texts' boxes, lines and circles, and the view's box (`view`), which only hole
-    ids may sit in; kept in a grid of `CELL_MM` squares so a test looks only at what lies near."""
+    ids may sit in; kept in a grid of `CELL_MM` squares so a test looks only at what lies near. Each line and circle
+    carries what it is (`tag`: `visible` or `hidden` for the view's own, `box` for the box's sides, `dim` for a linear dimension's,
+    `ord` for an ordinate's, `lead` for a callout's leader and shoulder, `keep` for a section's cut line), which a
+    leader's crossings are judged by (`crossings`)."""
 
     def __init__(self, view):
         self.view = view
         self.cell = max(CELL_MM, (view[2] - view[0]) / 32, (view[3] - view[1]) / 32)  # a huge view: coarser
-        self.grid: dict = {}  # (i, j) -> [entry]; an entry: ("r", box) | ("s", p, q, box) | ("c", c, r, box)
-        self.leaders = []
+        self.grid: dict = {}  # (i, j) -> [entry]; ("r", box) | ("z", box) | ("s", p, q, tag, box) | ("c", c, r, tag, box)
         x0, y0, x1, y1 = view
         for p, q in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
-            self.add_seg(p, q)
+            self.add_seg(p, q, "box")
 
     def _cells(self, box):
         k = self.cell
@@ -176,6 +187,32 @@ class _Space:
                     out.append(e)
         return out
 
+    def _near_seg(self, p, q, pad: float) -> list:
+        """`_near` for the segment `p`-`q`: only the cells it runs through (`pad` less than a cell), not its box."""
+        k = self.cell
+        n = max(1, math.ceil(math.dist(p, q) / (k / 2)))
+        h = k / 4 + pad  # samples k/2 apart, each a square this half-wide: under a cell, so its corners' cells
+        cells = set()
+        for i in range(n + 1):
+            x, y = p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n
+            for cx in (math.floor((x - h) / k), math.floor((x + h) / k)):
+                for cy in (math.floor((y - h) / k), math.floor((y + h) / k)):
+                    cells.add((cx, cy))
+        seen, out = set(), []
+        for c in sorted(cells):
+            for e in self.grid.get(c, ()):
+                if id(e) not in seen:
+                    seen.add(id(e))
+                    out.append(e)
+        return out
+
+    def copy(self) -> "_Space":
+        """A copy to place into without changing this one."""
+        out = _Space.__new__(_Space)
+        out.view, out.cell = self.view, self.cell
+        out.grid = {c: list(es) for c, es in self.grid.items()}
+        return out
+
     def add_text(self, box) -> None:
         self._put(("r", tuple(box)))
 
@@ -183,23 +220,23 @@ class _Space:
         """A box other texts keep out of, which lines may cross (an ordinate band)."""
         self._put(("z", tuple(box)))
 
-    def add_seg(self, p, q) -> None:
-        self._put(("s", p, q, _seg_box(p, q)))
+    def add_seg(self, p, q, tag: str = "visible") -> None:
+        self._put(("s", p, q, tag, _seg_box(p, q)))
 
-    def add_line(self, prim) -> None:
+    def add_line(self, prim, tag: str = "visible") -> None:
         if isinstance(prim, Arc) and prim.full:
             c, r = prim.c, prim.r
-            self._put(("c", c, r, (c[0] - r, c[1] - r, c[0] + r, c[1] + r)))
+            self._put(("c", c, r, tag, (c[0] - r, c[1] - r, c[0] + r, c[1] + r)))
             return
         for p, q in _segments(prim):
-            self.add_seg(p, q)
+            self.add_seg(p, q, tag)
 
-    def add(self, prims) -> None:
+    def add(self, prims, tag: str = "visible") -> None:
         for p in prims:
             if isinstance(p, Text):
                 self.add_text(text_box(p))
             else:
-                self.add_line(p)
+                self.add_line(p, tag)
 
     def free(self, box, inside: bool = False) -> bool:
         """Whether a text at `box` meets nothing; outside the view's box unless `inside`."""
@@ -213,13 +250,95 @@ class _Space:
                 return False
         return True
 
-    def line_free(self, p, q, leaders: bool = False, zones: bool = False) -> bool:
-        """Whether the segment `p`-`q` crosses no text (nor, `zones`, an ordinate band; nor, `leaders`, another
-        leader)."""
-        kinds = "rz" if zones else "r"
-        if any(e[0] in kinds and seg_hits(p, q, e[1], 0.2) for e in self._near(_seg_box(p, q), 0.2)):
-            return False
-        return not (leaders and any(_cross(p, q, a, b) for a, b in self.leaders))
+    def line_free(self, p, q) -> bool:
+        """Whether the segment `p`-`q` crosses no text."""
+        return not any(e[0] == "r" and seg_hits(p, q, e[1], 0.2) for e in self._near_seg(p, q, 0.2))
+
+    def crossings(self, p, q, own=None, stop: bool = False) -> tuple[int, int] | None:
+        """`(hard, soft)`: what the leader `p`-`q` crosses (M9b fix batch 5), None when it runs through a text. Hard: another leader or shoulder, a hole
+        circle other than its own (about `own`), a visible line of the view past the one it leaves the view by, and
+        a linear dimension's lines. Soft: a hidden line, an ordinate's line and a section's cut line, which a leader
+        may cross where nothing else is free, and an ordinate band (`ZONE` of them). Running on a line is hard;
+        touching one at an end is no crossing. `stop`: return at the first hard crossing."""
+        hard = soft = seen = 0
+        for e in self._near_seg(p, q, 0.2):
+            if e[0] in "rz":
+                if e[0] == "r" and seg_hits(p, q, e[1], 0.2):
+                    return None
+                if e[0] == "z" and seg_hits(p, q, e[1]):
+                    soft += ZONE
+                continue
+            if e[0] == "c":
+                if (own is None or math.dist(e[1], own) > 1e-6) and _seg_circle(p, q, e[1], e[2]):
+                    hard += 1
+                    if stop:
+                        break
+                continue
+            if e[0] != "s" or e[3] == "box":
+                continue
+            if _along(p, q, e[1], e[2]):  # running on a line reads as part of it
+                hard += 1
+                continue
+            if not _crosses(p, q, e[1], e[2]):
+                continue
+            if e[3] == "visible":
+                seen += 1
+            elif e[3] == "lead":
+                hard += 1
+            else:
+                soft += DIM_LINE if e[3] == "dim" else 1
+            if stop and hard + max(0, seen - 1):
+                break
+        return hard + max(0, seen - 1), soft
+
+
+def _crosses(p1, p2, q1, q2, end: float = 0.05) -> bool:
+    """Whether segments `p1`-`p2` and `q1`-`q2` cross, more than `end` mm from either's ends."""
+    d1 = (p2[0] - p1[0], p2[1] - p1[1])
+    d2 = (q2[0] - q1[0], q2[1] - q1[1])
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    l1, l2 = math.hypot(*d1), math.hypot(*d2)
+    if abs(den) < 1e-12 * max(l1 * l2, 1e-12) or l1 < 2 * end or l2 < 2 * end:
+        return False
+    w = (q1[0] - p1[0], q1[1] - p1[1])
+    t = (w[0] * d2[1] - w[1] * d2[0]) / den
+    u = (w[0] * d1[1] - w[1] * d1[0]) / den
+    return end / l1 < t < 1 - end / l1 and end / l2 < u < 1 - end / l2
+
+
+def _along(p, q, a, b, tol: float = 1.0, run: float = 3.0, sin_max: float = 0.17) -> bool:
+    """Whether the segment `p`-`q` runs on or beside `a`-`b`: within 10° of it (`sin_max`) and `tol` mm of it for
+    more than `run` mm, so it would read as part of that line."""
+    d = (q[0] - p[0], q[1] - p[1])
+    e = (b[0] - a[0], b[1] - a[1])
+    ld, le = math.hypot(*d), math.hypot(*e)
+    if ld < run or le < run or abs(d[0] * e[1] - d[1] * e[0]) > sin_max * ld * le:
+        return False
+    u = (e[0] / le, e[1] / le)
+
+    def off(x):  # signed distance from the line a-b, and position along it
+        return (x[0] - a[0]) * u[1] - (x[1] - a[1]) * u[0], (x[0] - a[0]) * u[0] + (x[1] - a[1]) * u[1]
+
+    (o0, t0), (o1, t1) = off(p), off(q)
+    if abs(t1 - t0) < 1e-12:
+        return False
+    # the stretch of p-q within `tol` of the line (its offset is linear in t), clipped to a-b's extent
+    lo, hi = sorted(((-tol - o0) / (o1 - o0), (tol - o0) / (o1 - o0))) if abs(o1 - o0) > 1e-12 else \
+        ((0.0, 1.0) if abs(o0) <= tol else (1.0, 0.0))
+    lo, hi = max(lo, 0.0), min(hi, 1.0)
+    if hi <= lo:
+        return False
+    ta, tb = sorted((t0 + (t1 - t0) * lo, t0 + (t1 - t0) * hi))
+    return min(tb, le) - max(ta, 0.0) > run * abs(t1 - t0) / ld
+
+
+def _seg_circle(p, q, c, r) -> bool:
+    """Whether the segment `p`-`q` crosses the circle about `c` of radius `r` (passes within it and out)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    n = dx * dx + dy * dy
+    t = 0.0 if n < 1e-18 else max(0.0, min(1.0, ((c[0] - p[0]) * dx + (c[1] - p[1]) * dy) / n))
+    near = math.hypot(p[0] + dx * t - c[0], p[1] + dy * t - c[1])
+    return near < r - 1e-6 and max(math.dist(p, c), math.dist(q, c)) > r + 1e-6
 
 
 @dataclass(frozen=True)
@@ -233,6 +352,8 @@ class Placement:
     table: bool
     extent: tuple
     table_prims: tuple = ()
+    crossed: int = 0
+    leaders: tuple = ()
 
 
 def _at(origin, s):
@@ -317,7 +438,7 @@ def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
             lo_q, hi_q = min(got) - 2.0, max(got) + 2.0
             zone = (lo_q, edge_at - deep, hi_q, edge_at) if i == 0 else (edge_at - deep, lo_q, edge_at, hi_q)
             space.add_zone(zone)
-    space.add(out)
+    space.add(out, "ord")
     return out, fitted
 
 
@@ -339,16 +460,30 @@ def _ids(labels, at, s, space) -> tuple[list, list]:
                       Text((C[0] - e, C[1] - cap / 2), m.text, LABEL, "end"),
                       Text((C[0], C[1] + e + desc), m.text, LABEL, "middle"),
                       Text((C[0], C[1] - e - asc), m.text, LABEL, "middle")]
+        letter = _natural(m.text)[0]
+        others = [(at(o.at), o.r * s) for o in labels if o is not m and math.dist(o.at, m.at) > 1e-9 and
+                  _natural(o.text)[0] != letter]  # one letter is one callout: its own ids may sit as they fall
         for t in spots:
             t = Text(t.at, t.text, t.height, t.anchor, 0.0, "dims")
             box = text_box(t)
-            if space.free(box, inside=True):
+            if space.free(box, inside=True) and _own(box, C, R, others):
                 space.add_text(box)
                 out.append(t)
                 break
         else:
             dropped.append(m.text)
     return out, dropped
+
+
+def _own(box, C, R, others) -> bool:
+    """Whether the id at `box` reads as its own hole's (about `C`, radius `R`): nearer it, by `OWN` mm, than any
+    other callout's hole's circle (`others`: `[(centre, radius)]`) or than its centre (a large bore's circle may pass
+    near), so `L1` never sits beside `K1`'s hole (fix batch 5)."""
+    def gap(c, r):
+        return math.hypot(max(box[0] - c[0], 0.0, c[0] - box[2]), max(box[1] - c[1], 0.0, c[1] - box[3])) - r
+    mid = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    mine, near = gap(C, R), math.dist(mid, C)
+    return all(gap(c, r) >= mine + OWN or math.dist(mid, c) >= near + OWN for c, r in others)
 
 
 def _natural(hole: str) -> tuple:
@@ -402,7 +537,7 @@ def _linears(marks, box, B, at, space, base: dict) -> tuple[list, list]:
                     continue
                 if lo_hi:
                     taken.setdefault((key, band), []).append(lo_hi)
-                space.add(prims)
+                space.add(prims, "dim")
                 out += prims
                 done = True
                 break
@@ -419,7 +554,7 @@ def _angles(marks, at, s, space) -> tuple[list, list]:
         for band in range(MOVES + 1):
             prims = _angle(m, at, s, BAND * band)
             if all(space.free(text_box(t), inside=True) for t in prims if isinstance(t, Text)):
-                space.add(prims)
+                space.add(prims, "dim")
                 out += prims
                 break
         else:
@@ -455,13 +590,6 @@ def _ring_param(R, p) -> float:
     return 2 * w + h + (p[1] - y0)
 
 
-def _exit(C, R, mid_x: float) -> tuple:
-    """Where the ray from `C` (inside `R`) up and out at 45° (away from the view's middle `mid_x`) leaves `R`."""
-    k = 1.0
-    t = min((R[2] - C[0]) if k > 0 else (C[0] - R[0]), R[3] - C[1])
-    return (C[0] + k * t, C[1] + t) if t >= 0 else (min(max(C[0], R[0]), R[2]), R[3])
-
-
 def _callout_at(C, R0, Q, right, text) -> tuple:
     """A callout's primitives with its shoulder starting at `Q` (a spot on a ring) toward the `right` or left, and
     its text."""
@@ -480,76 +608,127 @@ def _overhang(box, B) -> float:
     return max(0.0, box[2] - B[2]) + max(0.0, B[0] - box[0])
 
 
-def _callouts(marks, B, at, s, space) -> tuple[list, list]:
-    """`(prims, not_placed)`: each callout's leader and text (the module docstring, step 5)."""
-    out, missed = [], []
-    mid_x = (B[0] + B[2]) / 2
+def _nearest_side(C, B) -> float:
+    """Where on the ring round the box `B` the point `C` is nearest (`_ring_param`): the order callouts are placed in,
+    so those on one side stack in turn."""
+    R = (B[0] - RING, B[1] - RING, B[2] + RING, B[3] + RING)
+    gaps = ((C[0] - R[0], (R[0], min(max(C[1], R[1]), R[3]))), (R[2] - C[0], (R[2], min(max(C[1], R[1]), R[3]))),
+            (C[1] - R[1], (min(max(C[0], R[0]), R[2]), R[1])), (R[3] - C[1], (min(max(C[0], R[0]), R[2]), R[3])))
+    return _ring_param(R, min(gaps, key=lambda g: g[0])[1])
+
+
+def _callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
+    """`_placed_callouts` in each of `ORDERS`, on a copy of `space` each: the one with the fewest leaders crossing
+    something, then the fewest not placed, then the shortest leaders in all (a greedy placement's first callouts can
+    box in the later ones)."""
+    def centre(m):
+        return at(m.a if isinstance(m, DimMark) else m.at)
+
+    def edge_gap(m):
+        C = centre(m)
+        return min(C[0] - B[0], B[2] - C[0], C[1] - B[1], B[3] - C[1])
+
+    orders = (lambda m: (_nearest_side(centre(m), B), m.text),
+              lambda m: (round(edge_gap(m), 6), _nearest_side(centre(m), B), m.text),
+              lambda m: (-metrics.width(m.text, TEXT), _nearest_side(centre(m), B), m.text))
+    best = None
+    for key in orders if len(marks) > 1 else orders[:1]:
+        got = _placed_callouts(sorted(marks, key=key), B, at, s, space.copy())
+        score = (got[2], len(got[1]), round(sum(math.dist(P, Q) for P, Q, _, _ in got[3]), 6))
+        if best is None or score < best[0]:
+            best = (score, got)
+    return best[1]
+
+
+def _placed_callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
+    """`(prims, not_placed, crossed, leaders)`: each callout's leader and text (the module docstring, step 5);
+    `crossed` counts those whose leaders could only cross something hard (`_Space.crossings`); `leaders` are each
+    one's `(P, Q, S, C)`: its arrow's tip, knee and shoulder's end, and the centre it leads from."""
+    out, missed, crossed = [], [], 0
     shoulders = []  # the placed callouts' (Q, S): a leader's knee and its shoulder's end
+    leaders = []  # (P, Q, S, centre) each
 
     def apart(Q, S) -> bool:
         lo, hi = min(Q[0], S[0]), max(Q[0], S[0])
         return all(abs(Q[1] - q[1]) >= KNEE or lo - max(q[0], e[0]) >= KNEE or min(q[0], e[0]) - hi >= KNEE
                    for q, e in shoulders)
 
-    def start(m):
-        C = at(m.a if isinstance(m, DimMark) else m.at)
-        R = (B[0] - RING, B[1] - RING, B[2] + RING, B[3] + RING)
-        return _ring_param(R, _exit(C, R, mid_x))
+    def centre(m):
+        return at(m.a if isinstance(m, DimMark) else m.at)
 
-    for m in sorted(marks, key=lambda m: (start(m), m.text)):
-        C = at(m.a if isinstance(m, DimMark) else m.at)
+    for m in marks:
+        C = centre(m)
         R0 = m.r * s
         w = metrics.width(m.text, TEXT)
-        done = False
-        # the cheapest free spot round the rings, clockwise from the 45° exit: its leader's length, a ring out costing
-        # `RING_COST`, the text's run past the view's ends `OVER_COST` a mm; leaders cross only when nothing else is
-        # free
-        for strict in (True, False):
-            spots = []
-            for ring in range(MOVES + 1):
-                d = RING + BAND * ring
-                R = (B[0] - d, B[1] - d, B[2] + d, B[3] + d)
-                t0 = _ring_param(R, _exit(C, R, mid_x))
-                perim = 2 * (R[2] - R[0] + R[3] - R[1])
-                for k in range(int(perim / STEP)):
-                    Q = _ring_point(R, t0 + k * STEP)[0]
-                    spots.append((math.dist(Q, C) + RING_COST * ring, R, t0 + k * STEP))
-            spots.sort(key=lambda x: x[0])
-            best = None
-            for cost, R, t in spots:
-                if best is not None and cost >= best[0]:
-                    break
-                Q, side = _ring_point(R, t)
-                base = Q[1] - TEXT * CAP_HEIGHT / 2
-                # on the top and bottom the text may run either way; on a side, away from the view
-                for right in ((True, False) if side in ("top", "bottom") else (side == "right",)):
-                    x0 = Q[0] + SHOULDER + 1.0 if right else Q[0] - SHOULDER - 1.0 - w
-                    box = (x0, base - DESCENT * TEXT, x0 + w, base + ASCENT * TEXT)
-                    c = cost + OVER_COST * _overhang(box, B)
-                    if best is not None and c >= best[0]:
-                        continue
-                    m_ = CALLOUT_ROOM
-                    if not space.free((box[0] - m_, box[1] - m_, box[2] + m_, box[3] + m_)):
-                        continue
-                    n = math.dist(Q, C) or 1.0
-                    P = (C[0] + (Q[0] - C[0]) / n * R0, C[1] + (Q[1] - C[1]) / n * R0)
-                    S = (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])
-                    if not (apart(Q, S) and space.line_free(P, Q, leaders=strict, zones=strict)
-                            and space.line_free(Q, S)):
-                        continue
-                    best = (c, right, Q)
+        # every spot round the rings, cheapest first: its leader's length, a ring out `RING_COST`, the text's run past
+        # the view's ends `OVER_COST` a mm, a soft crossing `CROSS_COST`; a hard crossing only when nothing else is
+        # free (then `HARD_COST` each, and it counts as `crossed`)
+        spots = []
+        for ring in range(MOVES + 1):
+            d = RING + BAND * ring
+            R = (B[0] - d, B[1] - d, B[2] + d, B[3] + d)
+            perim = 2 * (R[2] - R[0] + R[3] - R[1])
+            for k in range(int(perim / STEP)):
+                Q = _ring_point(R, k * STEP)[0]
+                spots.append((math.dist(Q, C) + RING_COST * ring, k, R))
+        spots.sort(key=lambda x: (x[0], x[1], x[2]))
+        best = None
+        near = spots[0][0] if spots else 0.0
+        for clean, reach in ((True, near + REACH_MORE), (False, near + REACH_MORE), (False, math.inf)):
+            best = _spot(spots, C, R0, w, B, space, apart, clean, reach)
             if best is not None:
-                _, right, Q = best
-                prims, txt, P = _callout_at(C, R0, Q, right, m.text)
-                space.add(prims[:2] + [txt])
-                space.leaders.append((P, Q))
-                shoulders.append((Q, (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])))
-                out += prims + [txt]
-                done = True
                 break
-        if not done:
+        if best is None:
             missed.append(m)
-    return out, missed
+            continue
+        _, right, Q, hard = best
+        crossed += hard > 0
+        prims, txt, P = _callout_at(C, R0, Q, right, m.text)
+        space.add(prims[:2], "lead")
+        space.add_text(text_box(txt))
+        S = (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])
+        shoulders.append((Q, S))
+        leaders.append((P, Q, S, C))
+        out += prims + [txt]
+    return out, missed, crossed, leaders
+
+
+def _spot(spots, C, R0, w, B, space, apart, clean: bool, reach: float):
+    """The cheapest of `spots` (the callout's `(cost, k, ring)`, sorted) costing under `reach`, for a callout from the
+    circle of radius `R0` about `C`, its text `w` wide: `(cost, right, Q, hard)`, None when none is free; `clean`, none
+    whose leader crosses anything hard (`_Space.crossings`)."""
+    best = None
+    for cost, k, R in spots:
+        if (best is not None and cost >= best[0]) or cost > reach:
+            break
+        Q, side = _ring_point(R, k * STEP)
+        base = Q[1] - TEXT * CAP_HEIGHT / 2
+        n = math.dist(Q, C) or 1.0
+        P = (C[0] + (Q[0] - C[0]) / n * R0, C[1] + (Q[1] - C[1]) / n * R0)
+        # on the top and bottom the text may run either way; on a side, away from the view
+        for right in ((True, False) if side in ("top", "bottom") else (side == "right",)):
+            x0 = Q[0] + SHOULDER + 1.0 if right else Q[0] - SHOULDER - 1.0 - w
+            box = (x0, base - DESCENT * TEXT, x0 + w, base + ASCENT * TEXT)
+            c = cost + OVER_COST * _overhang(box, B)
+            if best is not None and c >= best[0]:
+                continue
+            m_ = CALLOUT_ROOM
+            if not space.free((box[0] - m_, box[1] - m_, box[2] + m_, box[3] + m_)):
+                continue
+            S = (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])
+            if not apart(Q, S) or seg_hits(P, Q, box, 0.2):  # its leader not through its own text either
+                continue
+            b = space.crossings(Q, S, stop=clean)
+            a = space.crossings(P, Q, C, stop=clean) if b is not None and not (clean and b[0]) else None
+            if a is None or b is None:  # through a text (or, `clean`, across something)
+                continue
+            hard, soft = a[0] + b[0], a[1] + b[1]
+            if clean and hard:
+                continue
+            c += CROSS_COST * soft + HARD_COST * hard
+            if best is None or c < best[0]:
+                best = (c, right, Q, hard)
+    return best
 
 
 def _grid(rows, x: float, top: float) -> tuple[list, float]:
@@ -594,7 +773,7 @@ def _table(labels, ords, calls, x, top, block_h) -> list:
         if m.axis:
             head[m.edge] = m.axis
     face = {h: c.face for c in calls for h in c.holes}
-    faces = len(set(face.values())) > 1
+    faces = len(set(face.values())) > 1 or any(c.far for c in calls)
     header = ["Hole", head["bottom"].upper(), head["left"].upper()] + (["Face"] if faces else [])
     rows = [[h, vals.get(h, {}).get("bottom", ""), vals.get(h, {}).get("left", "")] +
             ([face.get(h, "")] if faces else []) for h in ids]
@@ -604,18 +783,28 @@ def _table(labels, ords, calls, x, top, block_h) -> list:
         got, w = _grid([header] + rows[b:b + per], bx, top)
         out += got
         bx += w + 4.0
-    sizes = [["Holes", "Size"]] + [[_run(c.holes), c.text] for c in sorted(calls, key=lambda c: _natural(
-        min(c.holes, key=_natural)))]
+    # a far-side callout's `from -Z (far side)` is the Face column's there
+    sizes = [["Holes", "Size"]] + [[_run(c.holes), c.text.removesuffix(f", {far_text(c.face)}") if c.far else c.text]
+                                   for c in sorted(calls, key=lambda c: _natural(min(c.holes, key=_natural)))]
     if len(sizes) > 1:
         out += _grid(sizes, bx, top)[0]
     return out
 
 
-def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=()) -> Placement:
+def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=(), table_on_cross: bool = False) -> Placement:
     """`marks` (`drawing.dimension.MARKS`) of a view whose box is `box` (model mm), its (0, 0) at `origin` on the
     sheet at `s`, placed (the module docstring). `lines`: the view's own primitives on the sheet (those of
     `OBSTACLE_KINDS` are what hole ids keep off); `keep`: other marks' primitives already on it (a section's cut line
-    and letters), which every text keeps off; `name`: the view's, for the notes."""
+    and letters), which every text keeps off; `name`: the view's, for the notes. `table_on_cross`: a view whose hole
+    callouts' leaders could only cross something (`Placement.crossed`) locates its holes by a table instead."""
+    got = _place(box, marks, origin, s, lines, name, keep, False)
+    if table_on_cross and got.crossed and not got.table and any(isinstance(m, CalloutMark) and m.holes
+                                                                for m in marks):
+        return _place(box, marks, origin, s, lines, name, keep, True)
+    return got
+
+
+def _place(box, marks, origin, s, lines, name, keep, force_table) -> Placement:
     at = _at(origin, s)
     box = box or (0.0, 0.0, 0.0, 0.0)
     B = (*at((box[0], box[1])), *at((box[2], box[3])))
@@ -633,16 +822,18 @@ def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=()) -> Pla
         sp = _Space(B)
         for p in lines:
             if getattr(p, "kind", None) in OBSTACLE_KINDS:
-                sp.add_line(p)
+                sp.add_line(p, "visible" if p.kind in ("visible", "outline") else "hidden")
+        for m in (m for m in labels if m.r > 0):  # every hole's circle, whether or not the view's lines hold it
+            sp.add_line(Arc(at(m.at), m.r * s, 0.0, 360.0, "visible"), "visible")
         for p in keep:  # its letters are kept clear by texts; a dimension's lines may cross them
             if isinstance(p, Text):
                 sp.add_zone(text_box(p))
             else:
-                sp.add_line(p)
+                sp.add_line(p, "keep")
         return sp
 
     located = {h for m in ords for h in m.holes}
-    table = len(located) > DENSE
+    table = len(located) > DENSE or (force_table and bool(located))
     space = base_space()
     prims = []
     if not table:
@@ -677,7 +868,7 @@ def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=()) -> Pla
     prims += got
     got, missed_a = _angles(angles, at, s, space)
     prims += got
-    got, missed_c = _callouts(other_calls, B, at, s, space)
+    got, missed_c, crossed, leaders = _callouts(other_calls, B, at, s, space)
     prims += got
     for m in missed + missed_a + missed_c:
         notes.append(f"not placed: {m.expr if isinstance(m, DimMark) and m.expr else m.text}"
@@ -689,7 +880,7 @@ def place_marks(box, marks, origin, s, lines=(), name: str = "", keep=()) -> Pla
             outcomes[m.ref] = "drawn"
     rows = _table(labels, ords, hole_calls, 0.0, 0.0, max(B[3] - B[1], 120.0)) if table else []
     return Placement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
-                     len(missed_c), table, _extent(prims, B), tuple(rows))
+                     len(missed_c), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders))
 
 
 def _extent(prims, B) -> tuple:

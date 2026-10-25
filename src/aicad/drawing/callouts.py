@@ -8,11 +8,13 @@ back out of those cells. Pure.
   - insert `4× ⌀4.2 ↧6 for M3 heat-set`; pilot `⌀2.5 ↧10 pilot for M3`;
   - slot `2× slot 5.5 × 11.5 THRU` (its width and overall length), its seat a slot too;
   - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`); a fit outside the tables reads its
-    plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286 class;
+    plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286 class; a press
+    fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
   - anything else (a plain `Holes(d)`, a nut trap, a panel cut) `⌀8 THRU`, its seats after it.
   `(text, gaps)`.
 - `hole_callouts(rows)`: the `HoleRow`s grouped by feature (their letter) and face, in table order, one `Callout`
   each, led to its lowest-numbered hole.
+- `far_text(face)`: what a callout of holes its view sees from the far side adds, `from -Z (far side)`.
 - `edge_text(kind, size, n)`: a fillet's `4× R3`, a chamfer's `C1`."""
 from dataclasses import dataclass
 
@@ -51,7 +53,12 @@ def _seat(seat, free=None) -> str:
 
 
 def _fit(d: float, fit: str) -> tuple[str, list]:
-    """`⌀8 H7 (+0.015/0)` and no gap, or the plain `⌀8 H7` and its gap."""
+    """`⌀8 H7 (+0.015/0)` and no gap, or the plain `⌀8 H7` and its gap; a fit named with what to do about it
+    (`press: give the interference on the drawing`, `hole.spec.MACHINED_FITS`) reads `⌀8 (press fit)`, the sentence
+    in the gap alone."""
+    name, _, why = str(fit).partition(":")
+    if why:
+        return f"⌀{_n(d)} ({name.strip()} fit)", [f"{name.strip()} fit at ⌀{_n(d)}: {why.strip()}"]
     try:
         tolerance.limits(fit, d)
     except tolerance.ToleranceError as err:
@@ -119,6 +126,11 @@ def hole_callouts(rows) -> list[Callout]:
         text, gaps = hole_text(lead.call, len(got))
         out.append(Callout(lead.call.feature, face, tuple(r.hole for r in got), lead, text, tuple(gaps)))
     return out
+
+
+def far_text(face: str) -> str:
+    """What a callout of holes drawn from the far side adds: `from -Z (far side)`."""
+    return f"from {face} (far side)"
 
 
 def edge_text(kind: str, size: float, n: int = 1) -> str:

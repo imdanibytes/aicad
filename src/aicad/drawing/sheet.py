@@ -23,9 +23,11 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   mm, labelled with its scale when that differs (M9b Task 9: a full-size iso decided the sheet of every plate).
 - **The marks' placement** (spec §9, `drawing.place`): an item's dimensions, ordinates, callouts and hole ids are
   placed at each scale tried (`_placement`, cached), and their extents, texts as set, are the item's (`_rect`).
-  `compose` first asks for a sheet and scale at which every mark is placed (`laid_out_size(strict=True)`: a crowded
-  view gets a larger scale or sheet rather than gaps) and, when none is, takes the plain rule's and lists what is
-  not placed in the notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
+  `compose` first asks for a sheet and scale at which every mark is placed and no callout's leader crosses
+  anything (`choose(unplaced=)`: a crowded view gets a larger scale or sheet rather than gaps, never a smaller scale
+  over a dropped mark), then the same with a view whose hole leaders cross located by a hole table
+  (`Placements(table_on_cross=True)`), and else takes the fewest left out and lists what is not placed in the
+  notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
   with viewing arrows and the letter at each end) and a detail's thin circle and letter, drawn at sheet sizes on the
   parent; `Item.marks`, which also take a declared dimension (`drawing.dimension.DimMark`, M9b) and the automatic
@@ -36,7 +38,7 @@ import math
 from dataclasses import dataclass, replace
 
 from aicad.drawing import text as text_metrics
-from aicad.drawing.decl import BAD_ARGS_CODE, refused
+from aicad.drawing.decl import refused
 from aicad.drawing.dimension import MARKS, dim_prims
 from aicad.drawing.model import (
     Arc,
@@ -53,7 +55,6 @@ from aicad.drawing.model import (
     moved,
 )
 from aicad.drawing.place import OBSTACLE_KINDS, place_marks
-from aicad.errors import AicadError
 
 SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0)}  # ISO 5457, landscape
 ORDER = ("A4", "A3", "A2")
@@ -135,9 +136,10 @@ def _fit(size_at, name: str, s) -> bool | None:
     return None
 
 
-def choose(size_at, sheet: str | None = None, scale=None, largest: float | None = None) -> tuple:
+def choose(size_at, sheet: str | None = None, scale=None, largest: float | None = None, unplaced=None) -> tuple:
     """`(sheet, portrait, scale)` by the module docstring's rule; `size_at(value)` is the laid-out size (w, h) mm,
-    `largest` the part's largest size (mm; None: never enlarged)."""
+    `largest` the part's largest size (mm; None: never enlarged), `unplaced(value)` how many marks cannot be placed
+    cleanly at a scale (None: all can; `_strict`)."""
     if sheet is not None and sheet not in SHEETS:
         raise refused(f"sheet {sheet!r} is none of {', '.join(ORDER)}")
     names = (sheet,) if sheet else ORDER
@@ -155,6 +157,10 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
             where += f"; {names[-1]} holds {scale_text(best)}"
         raise refused(f"scale {scale_text(s)} does not fit {' or '.join(names)}: the views take {w:.0f} x {h:.0f}mm "
                       f"there; {where}")
+    if unplaced is not None:
+        got = _strict(size_at, names if sheet else None, largest, unplaced)
+        if got is not None:
+            return got
     for s, where in ladder(largest):
         for name in names if sheet else where:
             portrait = _fit(size_at, name, s)
@@ -166,6 +172,38 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
         return last, _fit(size_at, last, best), best
     w, h = size_at(scale_value(SCALES[-1]))
     raise refused(f"the views do not fit {last} even at {scale_text(SCALES[-1])}: they take {w:.0f} x {h:.0f}mm")
+
+
+def _strict(size_at, names, largest, unplaced) -> tuple | None:
+    """The ladder's first step where every mark is placed (`unplaced` 0) on one of its sheets (`names`: the given
+    sheet alone). Where a step's sheet holds the views but a mark is dropped there, the scale is never lowered over
+    it (M9b fix batch 5): that step and the ones before it are tried on every sheet up to A2, the fewest dropped
+    first, then the nearest step back (the same scale on a larger sheet: a plate too wide for A3 at 1:2 whose 1:5
+    drops an id takes 1:2 on A2; Hosted, whose 1:2 drops one, 1:1 on A2); none placing every mark, every step is
+    tried, the fewest dropped first, then in ladder order. None when no step's sheet holds the views."""
+    steps = ladder(largest)
+    every = names or ORDER
+
+    def best(upto, back):
+        cands = []
+        for j, (s, _) in enumerate(steps[:upto]):
+            for i, name in enumerate(every):
+                portrait = _fit(size_at, name, s)
+                if portrait is not None:
+                    cands.append(((unplaced(scale_value(s)), -j if back else j, i), (name, portrait, s)))
+        return min(cands, key=lambda c: c[0]) if cands else None
+
+    for k, (s, where) in enumerate(steps):
+        fits = [(name, p) for name in (names or where) if (p := _fit(size_at, name, s)) is not None]
+        if not fits:
+            continue
+        if not unplaced(scale_value(s)):
+            return fits[0][0], fits[0][1], s
+        got = best(k + 1, True)
+        if got[0][0]:
+            got = best(len(steps), False)
+        return got[1]
+    return None
 
 
 def ladder(largest: float | None = None) -> list:
@@ -319,9 +357,18 @@ def _label(item, s) -> str:
     return item.label
 
 
+class Placements(dict):
+    """`_placement`'s cache: the items' placements by key and scale, and how they are made: `table_on_cross`, a view
+    whose hole callouts' leaders could only cross something locates its holes by a table (`place_marks`)."""
+
+    def __init__(self, table_on_cross: bool = False):
+        super().__init__()
+        self.table_on_cross = table_on_cross
+
+
 def _placement(item, s, cache=None):
     """The item's dimension marks placed at sheet scale `s` (`drawing.place`, its (0, 0) at the sheet's), None when
-    it has none; `cache` (a dict) keeps them by key and scale."""
+    it has none; `cache` (a dict, or `Placements`) keeps them by key and scale."""
     k = _scale(item, s)
     dims = tuple(m for m in item.marks if isinstance(m, MARKS))
     if not dims:
@@ -331,7 +378,8 @@ def _placement(item, s, cache=None):
         return cache[key]
     lines = [moved(p, 0.0, 0.0, k) for p in item.view.prims if getattr(p, "kind", None) in OBSTACLE_KINDS]
     keep = [p for m in item.marks if not isinstance(m, MARKS) for p in mark_prims(m, item.view.box, (0.0, 0.0), k)]
-    got = place_marks(item.view.box, dims, (0.0, 0.0), k, lines, item.key, keep)
+    got = place_marks(item.view.box, dims, (0.0, 0.0), k, lines, item.key, keep,
+                      getattr(cache, "table_on_cross", False))
     if cache is not None:
         cache[key] = got
     return got
@@ -483,9 +531,11 @@ def tables(items, origins, s, cache=None) -> list:
     return out
 
 
-def unplaced(items, s, cache=None) -> int:
-    """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`."""
-    return sum(p.unplaced for p in (_placement(it, s, cache) for it in items) if p is not None)
+def unplaced(items, s, cache=None, crossed: bool = False) -> int:
+    """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`; with
+    `crossed`, the callouts whose leaders could only cross something too (`Placement.crossed`)."""
+    return sum(p.unplaced + (p.crossed if crossed else 0) for p in (_placement(it, s, cache) for it in items)
+               if p is not None)
 
 
 def laid_out_size(items, projection: str = "first", strict: bool = False, cache=None):
@@ -498,7 +548,7 @@ def laid_out_size(items, projection: str = "first", strict: bool = False, cache=
                    if (b := it.view.box) is not None), default=0.0)
         if big > max(SHEETS["A2"]):  # no sheet holds it: not worth placing its marks
             return (big, big)
-        if strict and unplaced(items, s, cache):
+        if strict and unplaced(items, s, cache, crossed=True):
             return (math.inf, math.inf)
         box = layout(items, projection, s, cache)[1]
         return (box[2] - box[0], box[3] - box[1])
@@ -615,13 +665,15 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     if largest is None:
         boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
         largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
-    cache: dict = {}
-    try:  # a scale where every mark is placed, else (nothing fits so) the plain rule, with the gaps noted
-        name, portrait, s = choose(laid_out_size(items, projection, True, cache), sheet, scale, largest)
-    except AicadError as err:
-        if err.code != BAD_ARGS_CODE:
-            raise
-        name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest)
+    # a scale where every mark is placed and no leader crosses anything (`_strict`); where none is, the same with a
+    # view whose hole leaders cross located by a hole table; else the fewest left out (and noted)
+    name = portrait = s = cache = None
+    for cache in (Placements(), Placements(table_on_cross=True)):
+        def count(v, cache=cache):
+            return unplaced(items, v, cache, crossed=True)
+        name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest, count)
+        if not count(scale_value(s)):
+            break
     k = scale_value(s)
     origins, box = layout(items, projection, k, cache)
     ax0, ay0, ax1, ay1 = drawing_area(name, portrait)

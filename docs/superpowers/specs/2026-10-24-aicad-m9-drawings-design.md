@@ -240,6 +240,31 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
   - The iso drops to the next ISO 5455 scale that keeps it within 120mm, labelled `Iso (1:2)`: a full-size iso
     decided the sheet of every plate. With it the kit plate is A4 1:1 again, the router's plates 1:2 (A3, or A2 for
     P04 and P07 with their tables).
+- **Fix batch 5 (the Tasks 8-9 review):**
+  - Leaders: straight from the hole's circle in any direction to the cheapest ring spot (its length, so short and
+    on the nearest free side; a ring out; the text past the view's ends; soft crossings: a hidden line, an
+    ordinate's or a linear dimension's line, an ordinate band counting as ten). A leader crossing another leader or
+    shoulder, a hole circle not its own or a visible line inside the view, or running on a line, is taken only when
+    no clean spot is within 120mm more, and counts as a mark not placed when the sheet is chosen; the 45° exit is
+    gone. The user's call on P18 (stack callouts along the free bands rather than crossing the view) is why a
+    linear dimension's line is a soft crossing, not a hard one: a plate boxed in by its overall sizes has no other
+    way out.
+  - The sheet choice never lowers the scale over a dropped mark: where a step's sheet holds the views but a mark is
+    not placed, that step and those before it are tried on every sheet up to A2, fewest unplaced first, then the
+    nearest step back (the same scale on a larger sheet first): the review's Hosted plate is A2 1:1, not A4 1:5;
+    the router's P05 (the spoil board), too tall for A3 at 1:2 and with two ids no longer by their own holes at
+    1:5, is A2 1:2. If none places all, every
+    step is tried, fewest unplaced, then ladder order. Then the same with a view whose hole leaders cross located
+    by its hole table; else the fewest left out, noted.
+  - Hole ids read as their own hole's (nearer it than another callout's hole, by circle or by centre).
+  - Holes a view sees from the far side (a `-Z` hole in `top`) say `, from -Z (far side)`; a hole table has a
+    `Face` column whenever any is (and its `Size` cells leave the words to it).
+  - A fillet's or chamfer's callout is in the view that sees one of its edges end on, its leader to that edge's
+    face; its count is its edges (an `edges_of` face's edges are one closed loop: `C1`). A pocket is dimensioned
+    once: its floor's corner ordinates (which then also size it), no plan sizes.
+  - A clip's mount hole as deep as the wall under it is `THRU` (`holes.md` too). A press fit reads `⌀8 (press
+    fit)`, its sentence in the gap alone. A span too short for its text has the text past the end it reads toward;
+    too short for two arrowheads, they go outside pointing in (ISO 129-1).
 
 ### 10. The `undimensioned-feature` lint (info)
 

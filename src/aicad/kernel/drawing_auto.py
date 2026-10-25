@@ -14,14 +14,16 @@ yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' 
   (holes in line share it); the origin is marked `0` on each edge that has any. `holes` lists each hole located:
   its table id, its `measure` path (`path`, "" where none names it alone), its `feature` and its `mouth`.
 - **Hole callouts** (`kind` `callout`): one per `Holes` feature (or mount) and face (`drawing.callouts`), its leader
-  to its lowest-numbered hole; a fit outside the tables is a gap, in the drawing's notes. Every hole's table id
-  (`A1`) is printed beside it.
+  to its lowest-numbered hole; a fit outside the tables is a gap, in the drawing's notes. Holes its view sees from
+  the far side (a `-Z` hole in `top`; `far` True) say so: `..., from -Z (far side)` (`drawing.callouts.far_text`).
+  Every hole's table id (`A1`) is printed beside it.
 - **Pockets** (`kind` `size`, a cutting `Extrude` or `Box` with a depth): the depth from the face it opens on (the
   sketch's plane: the floor's `.normal` reply in `basis`, the floor's point there, `depth` along it) in a view that
-  shows it true, and its floor's two plan sizes (`bbox(<pocket>.end)`) in the view that sees it end on, whose
-  ordinates also locate the floor's two corners.
-- **Fillets and chamfers** (`kind` `edge`): one callout each (`4× R3`, `C1`), its count the faces it made, its
-  leader to its faces' box centre in the first drawn view.
+  shows it true, and its floor's two corners (`bbox(<pocket>.end)`) by ordinates in the view that sees it end on,
+  which locate it and give its plan sizes: dimensioned once (fix batch 5), those ordinates' records size it too.
+- **Fillets and chamfers** (`kind` `edge`): one callout each (`4× R3`, `C1`), its count the edges it rounds (one
+  face each; the edges of an `edges_of` face are one closed loop, `C1`), in the first drawn view of `EDGE_VIEWS`
+  that sees one of its edges end on (where its arc or bevel is drawn), its leader to a point of that edge's face.
 
 Every record carries `located` and `sized`: the feature paths it locates and sizes (the part's own path for the
 overall sizes; `Holes` paths, `<clip> mount`, pockets, fillets, chamfers), which spec §10's lint reads."""
@@ -156,9 +158,10 @@ class _Auto:
             text = _num(slot["value"])
             holes = tuple(x for x in slot["items"] if "hole" in x)
             located = tuple(sorted({x["feature"] for x in slot["items"]}))
+            sized = tuple(sorted({x["feature"] for x in slot["items"] if x.get("sizes")}))
             self.records.append({"kind": "ordinate", "auto": True, "view": view, "edge": edge,
                                  "axis": AXES[slot["axis"]], "value": slot["value"], "text": text, "holes": holes,
-                                 "origin": key[2] == 0.0, "located": located, "sized": ()})
+                                 "origin": key[2] == 0.0, "located": located, "sized": sized})
             start = slot["start"]
             self.marks[view].append(OrdinateMark(edge, slot["at"], text, start[0] if start else None,
                                                  start[1] if start else 0.0, tuple(x["hole"] for x in holes),
@@ -203,12 +206,20 @@ def _holes(a: _Auto, rows) -> None:
         if view is None:
             continue
         lead = c.lead
+        far = _far(a.views[view], c.face)
+        text = f"{c.text}, {calls.far_text(c.face)}" if far else c.text
         a.records.append({"kind": "callout", "auto": True, "view": view, "feature": c.feature, "face": c.face,
-                          "holes": c.holes, "lead": lead.hole, "text": c.text, "gaps": c.gaps, "located": (),
-                          "sized": (c.feature,)})
+                          "holes": c.holes, "lead": lead.hole, "text": text, "gaps": c.gaps, "located": (),
+                          "sized": (c.feature,), "far": far})
         a.notes += [f"{c.feature}: {g}" for g in c.gaps]
-        a.marks[view].append(CalloutMark(a.views[view].flat((lead.x, lead.y, lead.z)), c.text, _radius(lead.call),
-                                         tuple(c.holes), c.face, ("auto", len(a.records) - 1)))
+        a.marks[view].append(CalloutMark(a.views[view].flat((lead.x, lead.y, lead.z)), text, _radius(lead.call),
+                                         tuple(c.holes), c.face, ("auto", len(a.records) - 1), far))
+
+
+def _far(view: _View, face: str) -> bool:
+    """Whether `view` sees holes from `face` (`+Z`) from the far side: the face looks away from the viewer."""
+    k = "XYZ".index(face[1])
+    return float(view.axes[2][k]) * (1.0 if face[0] == "+" else -1.0) < -1e-9
 
 
 def _face_of(u) -> str:
@@ -230,7 +241,7 @@ def _pockets(a: _Auto, node) -> None:
             continue
         n = a.shop.direction(floor["value"])
         k = int(np.argmax(np.abs(n)))
-        reply, lo, hi = got
+        _, lo, hi = got
         depth = float(getattr(f.depth, "value", f.depth))
         p = a.shop.point(floor["location"])
         mouth = p + depth * np.sign(n[k]) * np.eye(3)[k]
@@ -243,14 +254,38 @@ def _pockets(a: _Auto, node) -> None:
         if end_on is None:
             a.notes.append(f"not placed: the pocket {path}'s plan sizes: no drawn view sees it end on")
             continue
-        for j in range(3):
-            if j == k:
-                continue
-            b = lo.copy()
-            b[j] = hi[j]
-            a.linear(end_on, lo, b, j, float(hi[j] - lo[j]), reply["expr"], {reply["expr"]: reply}, sized=(path,))
+        # dimensioned once (fix batch 5): its floor's two corners' ordinates locate it and give its plan sizes
         for corner in (lo, hi):
-            a.ordinate(end_on, corner, {"feature": path, "corner": _pt(corner)})
+            a.ordinate(end_on, corner, {"feature": path, "corner": _pt(corner), "sizes": True})
+
+
+# the views a fillet's or chamfer's callout goes in, best first, among those that see its edges end on
+EDGE_VIEWS = ("front", "top", "right", "back", "bottom", "left")
+
+
+def _edge_faces(a: _Auto, node, f) -> list:
+    """`[(shop point, long axis)]`: each face `f` made, a point on it (its parameters' middle, which a view seeing
+    its edge end on draws on the arc or bevel) and the shop axis it runs along (its box's longest side)."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBndLib import BRepBndLib
+
+    out = []
+    for key, tags in node.local_body.table.faces.items():
+        if not any(t.feature is f for t in tags):
+            continue
+        face = getattr(key, "face", key)
+        srf = BRepAdaptor_Surface(face)
+        p = srf.Value((srf.FirstUParameter() + srf.LastUParameter()) / 2,
+                      (srf.FirstVParameter() + srf.LastVParameter()) / 2)
+        box = Bnd_Box()
+        BRepBndLib.Add_s(face, box)
+        lo, hi = box.CornerMin(), box.CornerMax()
+        corners = np.array([a.frame.apply((x, y, z)) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y())
+                            for z in (lo.Z(), hi.Z())])
+        size = corners.max(axis=0) - corners.min(axis=0)
+        out.append((np.array(a.frame.apply((p.X(), p.Y(), p.Z()))), int(np.argmax(size))))
+    return sorted(out, key=lambda q: tuple(np.round(q[0], 6)))
 
 
 def _edges(a: _Auto, node) -> None:
@@ -261,21 +296,27 @@ def _edges(a: _Auto, node) -> None:
             continue
         path = f.path
         got = a.box(f"bbox({path})")
-        view = next(iter(a.views), None)
-        if got is None or view is None:
+        faces = _edge_faces(a, node, f) if got is not None else []
+        # the view that sees an edge end on, where the arc or bevel is drawn (fix batch 5), its leader to that face
+        pick = next(((v, q) for v in EDGE_VIEWS if v in a.views for q, k in faces
+                     if abs(float(a.views[v].axes[2][k])) > 1 - 1e-9), None)
+        if pick is None and faces and a.views:
+            pick = (next(iter(a.views)), faces[0][0])
+        if got is None or pick is None:
             a.notes.append(f"not placed: the {type(f).__name__.lower()} {path}: "
                            f"{'measure finds none of its faces' if got is None else 'no orthographic view is drawn'}")
             continue
-        reply, lo, hi = got
-        count = sum(1 for tags in node.local_body.table.faces.values() if any(t.feature is f for t in tags))
+        view, point = pick
+        reply, _, _ = got
+        # its count the edges it rounds: one face each, but the edges of a face (`edges_of`) are one closed loop
+        count = 1 if f.edges_of is not None else len(faces)
         kind = "fillet" if isinstance(f, Fillet) else "chamfer"
         size = float(f.r if kind == "fillet" else f.d)
         text = calls.edge_text(kind, size, count)
-        centre = (lo + hi) / 2
         a.records.append({"kind": "edge", "auto": True, "view": view, "feature": path, "edge": kind, "value": size,
                           "count": count, "text": text, "expr": reply["expr"], "basis": {reply["expr"]: reply},
                           "located": (path,), "sized": (path,)})
-        a.marks[view].append(CalloutMark(a.views[view].flat(centre), text, ref=("auto", len(a.records) - 1)))
+        a.marks[view].append(CalloutMark(a.views[view].flat(point), text, ref=("auto", len(a.records) - 1)))
 
 
 def features(node, rows) -> list[tuple[str, tuple, str | None]]:

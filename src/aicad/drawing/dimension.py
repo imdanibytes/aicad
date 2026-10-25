@@ -32,6 +32,8 @@ LIFT = 1.0  # the text's baseline above its line
 LEADER, SHOULDER = 8.0, 3.0  # a diameter's leader past the circle, and its shoulder before the text
 ARC = 12.0  # an angle's arc radius at least
 REACH = 8.0  # an ordinate's line ends this far outside the view's edge
+ROOM = 1.0  # mm a dimension's text keeps from its extension lines; less room between them: the text goes outside
+OUTSIDE = 4.5  # mm from an extension line to an outside text's near end (an arrowhead and a gap)
 LABEL = 2.5  # a hole id's text height
 
 
@@ -76,8 +78,9 @@ class OrdinateMark:
 @dataclass(frozen=True)
 class CalloutMark:
     """A callout's leader from the circle of radius `r` about `at` (model mm; `r` 0: from the point) and its
-    `text`; a hole callout's table ids (`holes`) and `face`, which a hole table (`drawing.place`) prints it by, and its
-    record's `ref`."""
+    `text`; a hole callout's table ids (`holes`) and `face`, which a hole table (`drawing.place`) prints it by, its
+    record's `ref`, and `far` when its view sees those holes from the far side (the table then has a `Face`
+    column)."""
 
     at: tuple
     text: str
@@ -85,6 +88,7 @@ class CalloutMark:
     holes: tuple = ()
     face: str = ""
     ref: tuple = ()
+    far: bool = False
 
 
 @dataclass(frozen=True)
@@ -161,11 +165,25 @@ def _linear(mark, box, at, offset: float = OFFSET, far: bool = False) -> list:
         if abs(level - l) > GAP + 1e-9:
             out.append(Seg(_add(P, n, GAP * sign), _add(P2, n, PAST * sign), "dim"))
     u = _unit((B2[0] - A2[0], B2[1] - A2[1]))
-    if u is not None:
-        out.append(Seg(A2, B2, "dim"))
-        out += _head(A2, u) + _head(B2, (-u[0], -u[1]))
+    span = math.dist(A2, B2)
+    w = metrics.width(mark.text, TEXT)
     mid = ((A2[0] + B2[0]) / 2, (A2[1] + B2[1]) / 2)
     angle = _readable(d)
+    r = (math.cos(math.radians(angle)), math.sin(math.radians(angle)))  # the text's reading direction
+    if u is not None:
+        lo_t, hi_t = 0.0, span  # the dimension line along `u` from A2
+        if span < w + 2 * ROOM:  # no room between the extension lines: the text past the end it reads toward
+            end = B2 if _dot((B2[0] - A2[0], B2[1] - A2[1]), r) >= 0 else A2
+            mid = _add(end, r, OUTSIDE + w / 2)
+            t = _dot((mid[0] - A2[0], mid[1] - A2[1]), u)
+            lo_t, hi_t = min(lo_t, t - w / 2), max(hi_t, t + w / 2)
+        if span < 2 * HEAD + ROOM:  # too short for both arrows inside: outside, pointing in
+            lo_t, hi_t = min(lo_t, -(HEAD + ROOM)), max(hi_t, span + HEAD + ROOM)
+            heads = _head(A2, (-u[0], -u[1])) + _head(B2, u)
+        else:
+            heads = _head(A2, u) + _head(B2, (-u[0], -u[1]))
+        out.append(Seg(_add(A2, u, lo_t), _add(A2, u, hi_t), "dim"))
+        out += heads
     up = (-math.sin(math.radians(angle)), math.cos(math.radians(angle)))
     out.append(Text(_add(mid, up, LIFT), mark.text, TEXT, "middle", angle, "dims"))
     return out

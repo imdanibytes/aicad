@@ -95,8 +95,9 @@ def test_the_examples_are_exactly_these():
                     "plotter_axis",  # G2b Task 11: the plotter axis
                     "plotter",  # A1 Task 10: the plotter
                     "router",  # R1 Task 11: the router
-                    "htmcnc"}  # R3 Task 9: tip_ok's validation (built and checked by tests/test_r3_htmcnc.py)
-    for name in [*PROJECTS, "htmcnc"]:
+                    "htmcnc",  # R3 Task 9: tip_ok's validation (built and checked by tests/test_r3_htmcnc.py)
+                    "machine_scale"}  # M6c Task 1: the scale fixture (tests/test_m6c_fixture.py, tests/budgets)
+    for name in [*PROJECTS, "htmcnc", "machine_scale"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

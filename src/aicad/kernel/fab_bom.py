@@ -170,6 +170,7 @@ def _bought(root, leaves, result, profile):
     designation, a part with a `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the
     metre; `hosts[key]` the keys of the rows a row comes with; `at[path]` a part's row key; and the gaps."""
     from aicad.kernel.cables import is_cable
+    from aicad.parts.sheaths import is_sheath
     from aicad.process import machined, process_of
 
     bought: dict = {}
@@ -182,6 +183,8 @@ def _bought(root, leaves, result, profile):
     for node, parent in leaves:
         part = node.part
         if process_of(part, profile).value != "none" or machined(part, profile):
+            continue
+        if is_sheath(part):  # sheaths spec §1: its cables are listed, its ties are its clips' rows
             continue
         label = _label(root, node)
         if is_cable(part):

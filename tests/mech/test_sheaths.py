@@ -12,7 +12,8 @@ from aicad import Assembly, Box, Datum, Part, build, mm, xyz
 from aicad.kernel.faces import volume
 from aicad.kernel.mass import mass_and_centre
 from aicad.kernel.sheath_checks import splits
-from aicad.parts import FERRULE_05, FERRULE_15, Cable, Clip, Sheath, cables_ok, clip_rules as clr
+from aicad.parts import FERRULE_05, FERRULE_15, Cable, Clip, Sheath, cables_ok
+from aicad.parts import clip_rules as clr
 from tests.mech.test_w2_bundle import Base, Shared, Upright
 
 D = 16.0  # Glenair: 9.0 + 7.0
@@ -193,3 +194,19 @@ def test_splits_prefer_the_most_even_bundle_then_the_fewest_moved():
     assert max(ds) == pytest.approx(best)
     assert stay[0].name == "a"
     assert splits(cables, lambda d: d <= 8.0) == []  # the 9mm cable fits no clip of 8mm
+
+
+def test_a_sheath_is_in_the_step_and_the_render_but_no_bom_row(shared):
+    """Sheaths spec §1: no BOM row of its own (its cables are listed by the metre, its ties are its clips' rows), a
+    product in the STEP coloured as a cable, drawn in the render."""
+    from aicad.kernel.fab_bom import bom_rows
+    from aicad.kernel.render import render
+    from aicad.kernel.xcaf import xcaf_bytes
+
+    rows, _ = bom_rows(shared, shared.profile)
+    assert not [r for r in rows if "heath" in r.designation], [r.designation for r in rows]
+    assert [r for r in rows if "CF10_4G15C cable" in r.designation]
+    data, _ = xcaf_bytes(shared.built, None, shared.profile)
+    assert b"a_b_sheath" in data
+    [view] = render(shared, views=("iso",), size=(200, 150))
+    assert view.png[:8] == b"\x89PNG\r\n\x1a\n"

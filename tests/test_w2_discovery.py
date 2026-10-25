@@ -199,16 +199,17 @@ def test_the_mcp_serves_the_page():
 
 
 def test_the_pages_worked_run_builds_clean():
-    """Two cables sharing one screwed HT_MB4A: every cables_ok rule passes (fourteen each, six on the clip), no
-    warning; each span is within IET's 250mm."""
+    """Two cables sharing one screwed HT_MB4A: every cables_ok rule passes (fifteen each, six on the clip, two on its
+    sheath), no warning; each span is within IET's 250mm."""
     result = build(_run())
     names = [c.name for c in result.checks]
-    assert sum(n.startswith("cables_ok(") for n in names) == 34, names  # W2 fix E2: the clip's clear (was 33)
+    assert sum(n.startswith("cables_ok(") for n in names) == 38, names  # W2 fix E2: the clip's clear (was 33); the
+    # sheaths: each cable's apart, the clip's sheath's clear and members
     assert all(c.passed and c.warns is None for c in result.checks), \
         [(c.name, c.message) for c in result.checks if not c.passed or c.warns]
     assert not [d for d in result.diagnostics if d.level in ("error", "warning")]
     spans = {c.name: c.message for c in result.checks if c.name.endswith(": span")}
-    assert all("211.1mm of 250mm" in m for m in spans.values()), spans
+    assert all("211mm of 250mm" in m for m in spans.values()), spans  # 211.1mm on the axis; at its lane (sheaths)
 
 
 def test_the_pages_proposal_is_what_span_prints():

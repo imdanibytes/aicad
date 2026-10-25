@@ -225,7 +225,7 @@ def _default_orders(declared: list) -> None:
     for node, (found, _), labels in declared:
         if any(isinstance(d, BuildOrder) for d in found):
             continue
-        if node.part.kind == "assembly" and sum(not _is_cable(c.part) for c in node.children.values()) > 1:
+        if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
             decl = BuildOrder(default=True, function="build_order")
             found.append(decl)
             labels.append(decl.label)
@@ -2124,6 +2124,12 @@ def _is_cable(part) -> bool:
     from aicad.kernel.cables import is_cable
 
     return is_cable(part)
+
+
+def _is_wiring(part) -> bool:
+    from aicad.kernel.cables import is_wiring
+
+    return is_wiring(part)
 
 
 class _BandBroken(Exception):

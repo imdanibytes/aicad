@@ -65,14 +65,14 @@ def along_words(label: str) -> str:
 def _kind(part) -> str:
     """What a loop part is: "carriage", "rail", "drive" (a drive train's), "tool" (an end mill), "block" (a bought
     block: rigid), "skip" (never on the loop) or "member"."""
-    from aicad.kernel.cables import is_cable
+    from aicad.kernel.cables import is_wiring
     from aicad.kits.mech.belt import Belt
     from aicad.parts import (BallNut, BallScrew, Carriage, Coupler, EndMill, EndSupport, Foot, Nema, Rail,
                              Spindle)
     from aicad.parts.clips import is_clip
     from aicad.parts.frame import DragChain
 
-    if is_cable(part) or is_clip(part) or isinstance(part, (Belt, DragChain, Foot)):
+    if is_wiring(part) or is_clip(part) or isinstance(part, (Belt, DragChain, Foot)):
         return "skip"
     if isinstance(part, Carriage):
         return "carriage"

@@ -80,11 +80,17 @@ def test_glenairs_bundle():
 
 
 def test_each_cable_is_laid_on_the_bundles_axis(shared):
+    """On the axis where it runs on with the others (into a and out of b, the span they share); at its lane where it
+    breaks out (sheaths spec §1: side by side across the clip, (D - d)/2 off the axis, at the axis' height)."""
     root = shared.built.part
     for cable in (root.sp, root.z):
         solved = solve_cable(shared.built, cable)
-        for held in solved.held:
-            assert held.way_in.point[2] == pytest.approx(AXIS) and held.way_in.point[1] == pytest.approx(0)
+        lane = (D - cable.spec.od.value) / 2
+        a, b = solved.held
+        for way in (a.way_in, a.way_out, b.way_in, b.way_out):
+            assert way.point[2] == pytest.approx(AXIS)
+        assert a.way_out.point[1] == pytest.approx(0) and b.way_in.point[1] == pytest.approx(0)
+        assert abs(a.way_in.point[1]) == pytest.approx(lane) and abs(b.way_out.point[1]) == pytest.approx(lane)
 
 
 def test_the_span_they_share_is_laid_and_swept_as_their_bundle(shared):

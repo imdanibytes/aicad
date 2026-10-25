@@ -40,6 +40,14 @@ def is_cable(part) -> bool:
     return isinstance(part, Cable)
 
 
+def is_wiring(part) -> bool:
+    """A cable or a sheath (sheaths spec §1): a body its assembly solves after placing the rest, fitted last, carrying
+    no load and joining nothing."""
+    from aicad.parts.sheaths import is_sheath
+
+    return is_cable(part) or is_sheath(part)
+
+
 def _moved(point, direction, trsf):
     """A point and a direction moved by a step's `trsf` (None: as placed)."""
     if trsf is None:
@@ -132,23 +140,82 @@ def lanes(node: Built, clip) -> dict:
             wants.append(np.array([np.dot(want, y), np.dot(want, z)]))
             sides.append(broke)
         n = len(cables)
-        dirs = [np.array([math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)]) for k in range(n)]
+        ds = [c.spec.od.value for c in cables]
+
+        def placed(order):  # the members round the ring in `order`: each one's angle
+            angles = ring([ds[i] for i in order], D)[0]
+            out_ = [0.0] * n
+            for i, a in zip(order, angles):
+                out_[i] = a
+            return out_
+
+        def score(angles):
+            return round(sum(float(np.dot(wants[i], (math.cos(a), math.sin(a)))) for i, a in enumerate(angles)), 9)
+
         if n <= LANE_ORDERS:
-            order = max(itertools.permutations(range(n)),
-                        key=lambda o: round(sum(float(np.dot(wants[i], dirs[o[i]])) for i in range(n)), 9))
+            angles = max((placed(o) for o in itertools.permutations(range(n))), key=score)
         else:
-            ranked = sorted(range(n), key=lambda i: math.atan2(wants[i][1], wants[i][0]) % (2 * math.pi))
-            order = [0] * n
-            for k, i in enumerate(ranked):
-                order[i] = k
+            angles = placed(sorted(range(n), key=lambda i: math.atan2(wants[i][1], wants[i][0]) % (2 * math.pi)))
         for i, c in enumerate(cables):
-            rho = max(D - c.spec.od.value, 0.0) / 2
-            u, v = dirs[order[i]]
-            off = rho * (u * y + v * z)
+            rho = lane_radius(D, c.spec.od.value)
+            off = rho * (math.cos(angles[i]) * y + math.sin(angles[i]) * z)
             out[id(c)] = (tuple(float(x) for x in off), sides[i][0], sides[i][1])
     if store is not None:
         store[key] = out
     return out
+
+
+def ring(ods, D: float) -> tuple:
+    """`(angles, fits)`: members of `ods` (mm, in order round the ring) laid at the wall of a bundle of `D`, each at
+    (D - d)/2 off its axis, its angle in the section (rad, 0 across the clip, then out of its face): each touching the
+    one before (the angle their two diameters need at those radii), the slack left shared evenly between them (none past
+    π); `fits`
+    whether they go round in one turn (Glenair's D is a mean: some mixes need more, and then they are spread evenly,
+    some overlapping, inside the fan-out `apart` allows)."""
+    n = len(ods)
+    if n < 2:
+        return [0.0] * n, True
+    rhos = [lane_radius(D, d) for d in ods]
+
+    def gap(i, j):  # the angle between two neighbours touching (more than π: they can't, even opposite)
+        a, b, c = rhos[i], rhos[j], (ods[i] + ods[j]) / 2
+        if c > a + b + 1e-9:
+            return 2 * math.pi
+        if a <= 1e-9 or b <= 1e-9:
+            return math.pi
+        return math.acos(max(-1.0, min(1.0, (a * a + b * b - c * c) / (2 * a * b))))
+
+    gaps = [gap(i, (i + 1) % n) for i in range(n)]
+    if n == 2:
+        gaps = [max(gaps[0], math.pi)] * 2
+    total = sum(gaps)
+    fits = total <= 2 * math.pi + 1e-9 and all(g <= math.pi + 1e-9 for g in gaps)
+    if not fits:
+        return [2 * math.pi * k / n for k in range(n)], False
+    left = 2 * math.pi - total  # the slack, shared evenly by the gaps under π, none taken past π (a gap past π is
+    while left > 1e-12:          # the shorter way round the other side: two lanes nearer, not further apart)
+        open_ = [i for i, g in enumerate(gaps) if g < math.pi - 1e-12]
+        if not open_:
+            break
+        share = left / len(open_)
+        for i in open_:
+            add = min(share, math.pi - gaps[i])
+            gaps[i] += add
+            left -= add
+    angles, at = [], 0.0
+    for g in gaps:
+        angles.append(at)
+        at += g
+    centres = [(r * math.cos(a), r * math.sin(a)) for r, a in zip(rhos, angles)]
+    if any(math.dist(centres[i], centres[j]) < (ods[i] + ods[j]) / 2 - 1e-6  # two that are not neighbours
+           for i in range(n) for j in range(i + 1, n)):
+        return [2 * math.pi * k / n for k in range(n)], False
+    return angles, True
+
+
+def lane_radius(D: float, d: float) -> float:
+    """mm: how far a member of od `d` lies off the axis of a bundle of `D`, at its wall: (D - d)/2."""
+    return max(D - d, 0.0) / 2
 
 
 def _where(node: Built, item, near):

@@ -454,11 +454,11 @@ def _notes(node) -> dict:
 
 
 def _is_last(part) -> bool:
-    """A child fitted last, so off first, and left out of every sweep: a cable, a belt (Decision 23)."""
-    from aicad.kernel.measure import _is_cable
+    """A child fitted last, so off first, and left out of every sweep: a cable, a sheath, a belt (Decision 23)."""
+    from aicad.kernel.cables import is_wiring
     from aicad.kits.mech.belt import Belt
 
-    return _is_cable(part) or isinstance(part, Belt)
+    return is_wiring(part) or isinstance(part, Belt)
 
 
 def _volume(node, keys) -> float:

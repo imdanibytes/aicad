@@ -14,7 +14,15 @@ import numpy as np
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
-from aicad.kernel.cable_common import _motions, _pipes, _stop_motions, _store, _trimmed, seats, span_meets
+from aicad.kernel.cable_common import (
+    _motions,
+    _pipes,
+    _stop_motions,
+    _store,
+    _trimmed,
+    seats,
+    span_meets,
+)
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
@@ -149,18 +157,26 @@ def wiring(node: Built, cables) -> tuple:
 
 @dataclass(frozen=True)
 class Meet:
-    """Two drawn runs that reach into each other: `a`, `b` (`Seg`s), `at` (a point near it)."""
+    """Two drawn runs that reach into each other: `a`, `b` (`Seg`s), `at` (a point near it), `mates` (their owners
+    share a stop: bundle mates drawn through each other as they gather into it)."""
 
     a: Seg
     b: Seg
     at: tuple
+    mates: bool = False
 
 
 def _box(pieces, r: float) -> tuple:
-    from aicad.kernel.cable_checks import _piece_box
-
     boxes = [_piece_box(p, r) for p in pieces]
     return np.min([b[0] for b in boxes], axis=0), np.max([b[1] for b in boxes], axis=0)
+
+
+def _piece_box(piece, rho: float) -> tuple:
+    """`(lo, hi)`: a box holding `piece`'s pipe at `rho` (`kernel.cable_checks._piece_box`'s reading: its ends, middle,
+    an arc's sag)."""
+    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
+    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
+    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag
 
 
 def _apart_boxes(x, y) -> bool:
@@ -203,7 +219,7 @@ def meetings(node: Built, cables) -> tuple:
         value, points = pa.distance(pb)
         if value <= 1e-6:
             at = tuple(float(c) for c in points[0][0]) if points else tuple(float(c) for c in a.pieces[0].start)
-            meets.append(Meet(a, b, at))
+            meets.append(Meet(a, b, at, bool(shared)))
     store["meetings"] = (meets, pairs, fanned)
     return store["meetings"]
 
@@ -237,26 +253,25 @@ def _apart(node, decl, f):
     """`apart` (sheaths spec §3): `decl.cable`'s drawn runs, and every sheath it is in, against every other cable's and
     sheath's that holds none of the same cables."""
     from aicad.kernel.cable_checks import _cables_below
-    from aicad.kernel.measure import _EPS, _common, _volume
 
     cable = decl.cable
     cables = _cables_below(node, decl)
     meets, pairs, fanned = meetings(node, cables)
     mine = [m for m in meets if id(cable) in m.a.members or id(cable) in m.b.members]
-    segs, laid, found = wiring(node, cables)
+    _, laid, found = wiring(node, cables)
     sheathed = [item.sheath for item in laid if item.pieces is not None and any(m is cable for m in item.members)]
-    if mine:
-        m = mine[0]
-        full = [_pipes(s.owner, list(s.pieces), s.r) for s in (m.a, m.b)]
-        volume, centre = _common(full[0].shape, full[1].shape) if None not in full else (0.0, None)
-        into = f"{_volume(volume)} into each other" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into each other"
-        where = centre if centre is not None else m.at
-        at = ", ".join(f"{round(c, 1) + 0.0:g}" for c in where)
-        more = f" (and {len(mine) - 1} more such pair{'s' if len(mine) > 2 else ''})" if len(mine) > 1 else ""
-        return FAIL, (f"{_seg_name(node, m.a)} and {_seg_name(node, m.b)} reach {into} near ({at}){more}, deeper than "
-                      f"the {cr.CONTACT.value:g}mm two cables lying side by side may ({cr.AICAD_CONTACT.title}): pass "
-                      f"them through one clip there (Clip(...) in both via=: a sheath then holds them at their "
-                      f"bundle's D), or route one round the other with a clip of its own"), None, (), where
+    hard = [m for m in mine if not m.mates]
+    if hard:
+        status, text, where = FAIL, *_meet_text(node, hard)
+        return status, text + (": pass them through one clip there (Clip(...) in both via=: a sheath then holds them "
+                               "at their bundle's D), or route one round the other with a clip of its own"), None, (), \
+            where
+    warn = ""
+    if mine:  # bundle mates gathering into a stop they share: drawn through each other off its fan-out
+        text, where = _meet_text(node, mine)
+        warn = (f"; but {text}: they run together there before the stop they share (a clip or a socket), and are "
+                f"drawn through each other as they gather: tie them sooner, a clip where they meet in both via= (a "
+                f"sheath then holds them), or allow('cable-apart', reason=...)")
     held = f"; {', '.join(rel(node, s) for s in sheathed)} hold{'s' if len(sheathed) == 1 else ''} it where it runs " \
            f"with others" if sheathed else ""
     fan = ""
@@ -265,10 +280,27 @@ def _apart(node, decl, f):
         fan = (f"; each read less its fan-out at the {len(fanned)} stop{'s' if len(fanned) != 1 else ''} two of them "
                f"share (its first or last D there, {', '.join(_mm(d) for d in ds)}: a wire leaves its place in the "
                f"tie or block there, which its axis does not draw)")
-    return PASS, (f"its body is apart from every other cable's and sheath's below {type(node.part).__name__}: none reaches more "
+    if warn:
+        return PASS, (f"its body is apart from every cable it shares no stop with{held}{fan}{warn}"), "cable-apart", ()
+    return PASS, (f"its body is apart from every other cable's and sheath's: none reaches more "
                   f"than {cr.CONTACT.value:g}mm into another ({cr.AICAD_CONTACT.title}; {pairs} pair"
                   f"{'' if pairs == 1 else 's'} near enough to measure, the rest apart by their boxes){held}{fan}"), \
         None, ()
+
+
+def _meet_text(node: Built, meets) -> tuple:
+    """`(text, where)`: the first of `meets` in words, how deep, near where, and how many more."""
+    from aicad.kernel.measure import _EPS, _common, _volume
+
+    m = meets[0]
+    full = [_pipes(s.owner, list(s.pieces), s.r) for s in (m.a, m.b)]
+    volume, centre = _common(full[0].shape, full[1].shape) if None not in full else (0.0, None)
+    into = f"{_volume(volume)} into each other" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into each other"
+    where = centre if centre is not None else m.at
+    at = ", ".join(f"{round(c, 1) + 0.0:g}" for c in where)
+    more = f" (and {len(meets) - 1} more such pair{'s' if len(meets) > 2 else ''})" if len(meets) > 1 else ""
+    return (f"{_seg_name(node, m.a)} and {_seg_name(node, m.b)} reach {into} near ({at}){more}, deeper than the "
+            f"{cr.CONTACT.value:g}mm two cables lying side by side may ({cr.AICAD_CONTACT.title})"), where
 
 
 # --- a sheath's own rules ---------------------------------------------------------------------------------------------
@@ -348,7 +380,7 @@ def _clear(node, decl):
     met, pairs, poses = sheath_meets(node, decl, item.pieces, D / 2, units)
     what = f"its {_mm(D)} bundle ({names}mm, {clr.GLENAIR.title})"
     if met is not None:
-        u, at, pose, trsf, drawn = met
+        u, _, pose, trsf, drawn = met
         full = _pipes(sheath.members[0], list(drawn), D / 2)
         part = u.shape if trsf is None else u.shape.Moved(TopLoc_Location(trsf))
         volume, centre = _common(full.shape, part) if full is not None else (0.0, None)

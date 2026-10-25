@@ -67,11 +67,19 @@ class Sheath(Part):
         any other material."""
         if name != "sheath":
             return None
-        d = self.bundle
-        if d <= 0:
-            return Quantity(0.0, "density")
-        per_m = sum(c.spec.g_per_m.value for c in self.members if c.spec.g_per_m is not None)
-        return Quantity(per_m / (math.pi * (d / 2) ** 2), "density")
+        members = self.members
+        return Quantity(density([c.spec.od.value for c in members],
+                                [c.spec.g_per_m.value if c.spec.g_per_m is not None else 0.0 for c in members]),
+                        "density")
+
+
+def density(ods, g_per_m) -> float:
+    """g/cm³: cables of `ods` (mm) weighing `g_per_m` each (g/m), over their bundle's section (g/m over mm² is
+    g/cm³); 0 with none."""
+    from aicad.parts.clip_rules import bundle_d
+
+    d = bundle_d(ods)
+    return sum(g_per_m) / (math.pi * (d / 2) ** 2) if d > 0 else 0.0
 
 
 def _is_cable(part) -> bool:

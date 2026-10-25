@@ -194,7 +194,7 @@ def _contacts(result, records) -> tuple[list, list]:
 def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[Gap]]:
     """`(rows, findings, gaps)` for the build `result`: the bought-by-length rows grouped by BOM designation, the
     extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
-    from aicad.kernel.cables import is_cable
+    from aicad.kernel.cables import is_wiring
     from aicad.kernel.cable_export import _records
     from aicad.parts.ballscrews import BallScrew
     from aicad.parts.frame import DragChain, Extrusion
@@ -206,7 +206,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     groups: dict = {}
     for node, parent in _leaves(root):
         part = node.part
-        if process_of(part, profile).value != "none" or machined(part, profile) or is_cable(part):
+        if process_of(part, profile).value != "none" or machined(part, profile) or is_wiring(part):
             continue
         length = getattr(part, "length", None)
         belt = belt_length(node, parent)

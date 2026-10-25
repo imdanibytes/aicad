@@ -10,6 +10,7 @@ filled, the depth arrow's head) and `centre` (chain lines); `scaled(h, x, y)` ma
 - ⌴ counterbore, ⌵ countersink (90°) and ↧ depth: ISO 129-1's indication of holes, ASME Y14.5's shapes; the depth
   symbol is ASME's arrow down onto a bar (the Unicode glyph draws its bar on top).
 - □ square (ISO 129-1 §6.2).
+- `dot`: a leader's end on a part (ISO 128-22, the assembly drawing's balloons, spec §12), a filled disc.
 - The first- and third-angle projection symbols (ISO 5456-2 §5): a truncated cone's front view (a trapezoid, its
   large end H = 2h, its small end h, its length 2h) and its end view (circles of H and h), h apart, on one centre
   line. First angle: the end view on the right; third angle: on the left. The trapezoid's length and the gap are
@@ -83,6 +84,10 @@ SYMBOLS = {
     "square": Symbol("square", 1.0, 1.0, lines=(((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9), (0.1, 0.1)),)),
     "first-angle": _projection(True),
     "third-angle": _projection(False),
+    # a leader's end on a part (ISO 6433, ISO 128-22's dot): a filled disc one h across (a 16-gon in its circle)
+    "dot": Symbol("dot", 1.0, 1.0, circles=((0.5, 0.5, 0.5),), fills=(tuple((round(0.5 + 0.5 * math.cos(math.pi * k / 8), 9),
+                                                  round(0.5 + 0.5 * math.sin(math.pi * k / 8), 9))
+                                                 for k in range(17)),)),
 }
 # The characters a text may carry for a symbol; writers split texts on them and draw the paths
 SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "↧": "depth", "□": "square"}

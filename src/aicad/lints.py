@@ -286,11 +286,12 @@ register(LintInfo(
     "parts-overlap", "warning", None,
     "every pair of bodies in the tree, made or bought, as placed: those whose boxes overlap by more than 0.01mm on "
     "every axis (touching is fine), by boolean common, over 0.001mm³; a Tool, a cable (cables_ok's clear), a belt "
-    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes' and turns'), and a part "
-    "jointed at a port its part lists in seats_inside (a spindle's collet nut) are left out",
-    "move one part clear of the other (a placement measured from the wrong face?); or, where they meet by design (a "
-    "thread in its tapped hole, which threads_mate checks), allow('parts-overlap', on=self.x, reason=...) in the "
-    "assembly holding them"))
+    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes' and turns'), a part jointed "
+    "at a port its part lists in seats_inside (a spindle's collet nut), and a pair a declared no_interference or "
+    "threads_mate measures are left out",
+    "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, check "
+    "them: no_interference(a, b, allow=...) (a modelled press fit) or threads_mate, which take the pair over; or "
+    "allow('parts-overlap', on=self.x, reason=...) in the assembly holding them"))
 
 register(LintInfo(
     "rail-datum", "info", ("cnc",),

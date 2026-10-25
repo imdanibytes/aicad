@@ -114,6 +114,7 @@ hangs in front of the gantry.
   - The BK12 is at the top (z 360 to 385) and the BF12 at the bottom (z 100 to 120). Each stands in a 4.5mm pocket in the X plate's front, its base at y −58.5 on the pocket's floor (10.5 thick), tapped for its M6. Each pocket is 3mm larger than the support's base all round, with r 3 corners. The BK12's pocket opens through the plate's top edge.
   - The nut's flange sits under the Z plate's bottom edge, its flats (40) across Y, from y −63.5 to −103.5. Its body runs up a Ø28 bore in a 6061 boss on the Z plate's back (x ±26, y −64 to −91, 40 tall from the bottom edge). The bore cuts into the plate's back to y −97.5.
   - In the build the boss is a block bolted to the plate. The model makes it one piece with the plate, its bolts rigid.
+  - **Found later (parts-overlap, 2026-10-25), kept as fixed.** At y −83.5 the SFU1605's Ø16 shaft reaches y −91.5: 0.5mm into the Z plate's back face (y −91) for the length above the nut's bore, and 3mm through the boss's top over the 37mm bore (799mm³ at the parked pose). These assumptions were fixed before `tip_ok` first ran, so the model keeps them; the overlap stays an unallowed warning (`tests/test_r3_htmcnc.py` pins it). In the build the plate's back would be relieved, or the axis moved 0.5mm toward the X plate, which brings the nut's flats onto it.
   - Why −83.5: on the gap's middle (−77) the nut's Ø28 body would fill the whole 28mm gap, leaving no wall for a holder.
 
 ## 5. Router mount and router

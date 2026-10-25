@@ -450,8 +450,8 @@ class MixedRig(Part):
     def build(self):
         self.base = Box(10 * mm, 10 * mm, 10 * mm)
         self.printed = PrintedGantry()
-        self.milled = MilledGantry()
-        self.plain = Gantry()
+        self.milled = MilledGantry().at(0 * mm, 50 * mm)  # side by side: no parts-overlap among them
+        self.plain = Gantry().at(0 * mm, 100 * mm)
 
 
 def test_every_fdm_lint_fires_under_fdm():

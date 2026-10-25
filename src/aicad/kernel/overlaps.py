@@ -16,10 +16,14 @@ Left out, as their own checks read them:
   flanks touch by design, an overlap of microns, which those forgive);
 - a part jointed at a port its part lists in `seats_inside` (a spindle's collet nut: the cutter's shank sits in its
   nose).
+- a part with a body of its own and child parts (deprecated, an error from M3) against those children: its children
+  are read among themselves.
 
-`allow("parts-overlap", on=self.x, reason=...)` in an assembly accepts the overlaps of its child `x` (or of anything
-in it), an unscoped allow every overlap at or below that assembly. A threaded pair whose fit `threads_mate` checks is
-one such, an overlap by design."""
+A pair an author checks, with `no_interference` (an intended overlap is its `allow=`: a modelled press fit) or
+`threads_mate` (a thread drawn at one phase in its tapped hole), is that check's: the build drops the lint's finding
+for it once the checks are declared (`measured_by_checks`). `allow("parts-overlap", on=self.x, reason=...)` in an
+assembly accepts the overlaps of its child `x` (or of anything in it), an unscoped allow every overlap at or below
+that assembly."""
 import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -56,12 +60,33 @@ def lint(built) -> list[Diagnostic]:
             continue
         common = _common_path(a.part.path, b.part.path)
         message = (f"{a.part.path} and {b.part.path} overlap by {_volume(volume)}{where}: move one clear of the "
-                   f"other, or allow('{CODE}', on=<the child holding either>, reason=...) in {common} where they "
-                   f"meet by design")
+                   f"other; where they meet by design, check them with no_interference(..., allow=) or threads_mate, "
+                   f"or allow('{CODE}', on=<the child holding either>, reason=...) in {common}")
         out.append(Diagnostic(WARNING, CODE, common, message, source=_source(built, a.part, b.part),
                               measured=_volume(volume), expected="0mm³", location=point,
                               flags=frozenset({a.part, b.part})))
     return out
+
+
+def measured_by_checks(diagnostics: list, pairs: list) -> list:
+    """`diagnostics` less each `parts-overlap` whose two parts lie, one in each, under a pair of `pairs` (a declared
+    `no_interference`'s or `threads_mate`'s parts: a part, an assembly or a part pattern, holding what it names)."""
+    if not pairs:
+        return diagnostics
+
+    def under(part, top) -> bool:
+        tops = getattr(top, "instances", None) or (top,)  # a part pattern: each instance
+        while part is not None and not any(part is t for t in tops):
+            part = part._owner
+        return part is not None
+
+    def checked(d) -> bool:
+        if d.code != CODE or len(d.flags) != 2:
+            return False
+        x, y = d.flags
+        return any((under(x, a) and under(y, b)) or (under(x, b) and under(y, a)) for a, b in pairs)
+
+    return [d for d in diagnostics if not checked(d)]
 
 
 def _left_out(part) -> bool:
@@ -102,12 +127,20 @@ def _exempt(built, a, b, held) -> bool:
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.checks import _sits_on
 
-    if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)):
+    if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
         return True
     for band, other in ((a, b), (b, a)):
         if isinstance(band, Belt) and any(p is other for p in _sits_on(band, built.part)):
             return True
     return False
+
+
+def _holds(parent, part) -> bool:
+    """Whether `part` is below `parent` in the tree."""
+    owner = part._owner
+    while owner is not None and owner is not parent:
+        owner = owner._owner
+    return owner is parent
 
 
 def _toothed(part) -> bool:

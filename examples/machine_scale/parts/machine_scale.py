@@ -28,7 +28,7 @@ class BasePlate(Part):
 class Rail(Part):
     def build(self):
         self.bar = Box(900 * mm, 20 * mm, 15 * mm)
-        self.holes = Holes(4.5 * mm, at=[(x * mm, 0 * mm) for x in range(-405, 406, 90)]).through(self.bar.top)
+        self.holes = Holes(5.5 * mm, at=[(x * mm, 0 * mm) for x in range(-405, 406, 90)]).through(self.bar.top)
 
 
 class Beam(Part):
@@ -39,7 +39,7 @@ class Beam(Part):
 class Block(Part):
     def build(self):
         self.body = Box(60 * mm, 44 * mm, 24 * mm)
-        self.holes = Holes(4.2 * mm, at=grid(2, 2, 40 * mm, 30 * mm)).through(self.body.top)
+        self.holes = Holes(5.5 * mm, at=grid(2, 2, 40 * mm, 30 * mm)).through(self.body.top)
 
 
 class CapScrew(Part):
@@ -108,9 +108,6 @@ def _grid_points(nx, ny, pitch):
 class MachineScale(Assembly):
     def build(self):
         top = BASE_T
-        # the fixture places its parts for the tree's size, not to fit: its 67 parts-overlap findings stay listed, allowed
-        self.allow("parts-overlap", reason="a scale fixture: its parts are placed for the tree's size and shape, not "
-                   "to fit (its screws drawn solid through their holes, its panels and brackets in overlapping pairs)")
         self.base = BasePlate()
         self.feet = Foot().at_each([(x * mm, y * mm, -20 * mm) for x in (-470, 0, 470) for y in (-320, 320)])
         # the base's screw grid: a washer and a screw at each of its 40 holes
@@ -123,12 +120,12 @@ class MachineScale(Assembly):
         self.rail_screws = CapScrew().at_each([(x * mm, y * mm, (115 - SCREW_L) * mm)
                                                for y in (-180, 180) for x in range(-405, 406, 90)])
         # eight carriages, four on each rail
-        self.carriages = Carriage().at_each([(x * mm, y * mm, 115 * mm) for y in (-180, 180) for x in (-300, -100, 100, 300)])
+        self.carriages = Carriage().at_each([(x * mm, y * mm, 115 * mm) for y in (-180, 180) for x in (-270, -90, 90, 270)])
         # four beams on sixteen corner brackets, two screws and two T-nuts each
         beam_x = (-480, -160, 160, 480)
         for i, x in enumerate(beam_x):
             setattr(self, f"beam_{i}", Beam().at(x * mm, 0 * mm, 300 * mm))
-        corners = [(x, y) for x in beam_x for y in (-330, -310, 310, 330)]
+        corners = [(x, y) for x in beam_x for y in (-345, -295, 295, 345)]
         self.brackets = Bracket().at_each([(x * mm, y * mm, 400 * mm) for x, y in corners])
         self.bracket_screws = CapScrew().at_each([(x * mm + dx * mm, y * mm + 5 * mm, 500 * mm)
                                                   for x, y in corners for dx in (-10, 10)])
@@ -144,7 +141,7 @@ class MachineScale(Assembly):
                 setattr(self, f"motor_{i}_screw_{j}", CapScrew().at((x + dx) * mm, (-480 + dy) * mm, 800 * mm))
         # four side panels, four screws each
         for i in range(4):
-            x = -375 + 250 * i
+            x = -465 + 310 * i
             setattr(self, f"panel_{i}", Panel().at(x * mm, 420 * mm, 900 * mm))
             for j, dx in enumerate((-120, -40, 40, 120)):
                 setattr(self, f"panel_{i}_screw_{j}", CapScrew().at((x + dx) * mm, 460 * mm, 900 * mm))

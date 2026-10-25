@@ -210,3 +210,139 @@ def test_a_sheath_is_in_the_step_and_the_render_but_no_bom_row(shared):
     assert b"a_b_sheath" in data
     [view] = render(shared, views=("iso",), size=(200, 150))
     assert view.png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+class _Posts(Part):
+    """Two terminals far apart either side of `test_w2_spans.Pair`, for a cable of the root's through the pair's
+    clips."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 60 * mm, 40 * mm).at(0 * mm, 100 * mm, 0 * mm)
+        self.f1 = Datum.frame(at=(400 * mm, 20 * mm, 10 * mm), normal="-x")
+        self.port("e", self.f1, hardware=FERRULE_15)
+        self.f2 = Datum.frame(at=(-400 * mm, 20 * mm, 10 * mm), normal="+x")
+        self.port("t", self.f2, hardware=FERRULE_15)
+
+
+class Across(Assembly):
+    """The pair's own cable through its two clips, and the root's z through them too: one clip carries cables declared
+    in two assemblies."""
+
+    def build(self):
+        from tests.mech.test_w2_spans import Pair, Plate
+
+        self.plate = Plate()
+        self.posts = _Posts()
+        self.pair = Pair()
+        self.z = Cable("CF10_4G15C", ends=(self.posts.e, self.posts.t), via=[self.pair.a, self.pair.b])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_clip_carrying_cables_of_two_assemblies_lays_its_lanes():
+    """Review: the pair's lanes read where the root's cable's stops sit, which the pair can't reach: its lane faces no
+    way there, and the build goes on (the root's cable is no member of the pair's sheath: drawn whole, `apart` reads
+    it)."""
+    result = build(Across())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    rules = _checks(result)
+    assert "cables_ok(z): apart" in rules and "cables_ok(pair.sp): apart" in rules
+    assert "z" not in [m.name for m in result.built.part.pair.children["a_b_sheath"].members] \
+        if "a_b_sheath" in result.built.part.pair.children else True
+
+
+class _Quiet(Shared):
+    def checks(self):
+        return ()
+
+
+class Two(Assembly):
+    """Two of W2's rigs, each with a `cables_ok` of its own over the one node."""
+
+    def build(self):
+        self.x = _Quiet()
+        self.y = _Quiet().at(0 * mm, 400 * mm, 0 * mm)
+
+    def checks(self):
+        yield from cables_ok(self.x, by=[])
+        yield from cables_ok(self.y, by=[])
+
+
+def test_two_machines_on_one_node_read_their_own_wiring():
+    """Review: each `cables_ok` reads its own cables' wiring, not the first one's."""
+    rules = _checks(build(Two()))
+    for m in ("x", "y"):
+        for name in (f"cables_ok({m}.sp): apart", f"cables_ok({m}.a_b_sheath): clear"):
+            assert rules[name].passed, rules[name].message
+        assert f"{m}.a_b_sheath" in rules[f"cables_ok({m}.a_b_sheath): clear"].message
+
+
+class PortBase(Base):
+    def build(self):
+        super().build()
+        self.pf = Datum.frame(at=(150 * mm, 0 * mm, 20 * mm), normal="-x")
+        self.port("p", self.pf)
+
+
+class TightPort(Tight):
+    """`Tight` with z through a port of the base before the clip."""
+
+    def build(self):
+        self.base = PortBase()
+        self.upright = Upright()
+        self.a = Clip("HT_RB14", on=self.base, face="+z", at=xyz(x=60 * mm, y=0 * mm), along="x")
+        self.sp = Cable("CF10_4G15C", ends=(self.upright.j1, self.base.t1), via=[self.a])
+        self.z = Cable("CF10_4X05C", ends=(self.upright.j2, self.base.t2), via=[self.base.p, self.a])
+
+
+def test_a_split_names_a_port_in_via_by_its_path():
+    fits = _checks(build(TightPort()))["cables_ok(a): fits"]
+    assert not fits.passed
+    assert "self.z = Cable(..., via=[self.base.p, self.a_2])" in fits.message, fits.message
+
+
+class _Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.upright = Upright()
+        self.a = Clip("HT_RB14", on=self.base, face="+z", at=xyz(x=60 * mm, y=0 * mm), along="x")
+        self.port("a", self.a)
+        for n in ("j1", "j2"):
+            self.port(n, getattr(self.upright, n))
+        for n in ("t1", "t2"):
+            self.port(n, getattr(self.base, n))
+
+
+class TightAbove(Assembly):
+    """`Tight`'s clip in a sub-assembly, the cables the root's."""
+
+    def build(self):
+        self.sub = _Sub()
+        self.sp = Cable("CF10_4G15C", ends=(self.sub.j1, self.sub.t1), via=[self.sub.a])
+        self.z = Cable("CF10_4X05C", ends=(self.sub.j2, self.sub.t2), via=[self.sub.a])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_split_of_a_clip_below_says_where_its_second_goes():
+    """Review: the second clip goes in the clip's own assembly, exported, and the cable above names it through it."""
+    fits = _checks(build(TightAbove()))["cables_ok(sub.a): fits"]
+    assert not fits.passed
+    assert ("in _Sub's build(): self.a_2 = Clip(\"HT_RB14\", on=self.base" in fits.message
+            and 'self.port("a_2", self.a_2)' in fits.message), fits.message
+    assert "self.z = Cable(..., via=[self.sub.a_2])" in fits.message
+
+
+def test_a_sweep_leaves_sheaths_out(shared):
+    """The router's review: a motion's sweep reads a sheath's members, never the sheath (it would meet its own
+    members where they break out), as `kernel.units` does."""
+    from aicad.kits.mech.checks import _units
+
+    root = shared.built.part
+    assert [s for s in root.children.values() if isinstance(s, Sheath)]
+    assert not [u for u in _units(root) if isinstance(u, Sheath)]

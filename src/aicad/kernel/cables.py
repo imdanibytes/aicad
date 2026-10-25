@@ -17,6 +17,7 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 from aicad.core.part import Port, port_origin
+from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
@@ -131,8 +132,9 @@ def lanes(node: Built, clip) -> dict:
             broke = [not (_is_clip(n) and any(o is not c and passes(o, (n, clip)) for o in everyone)) for n in near]
             want = np.zeros(3)
             for n, b in zip(near, broke):
-                if b:
-                    v = np.asarray(_where(node, n, p)) - p
+                at = _where(node, n, p) if b else None
+                if at is not None:
+                    v = np.asarray(at) - p
                     v = v - np.dot(v, t) * t
                     norm = np.linalg.norm(v)
                     if norm > 1e-9:
@@ -218,10 +220,14 @@ def lane_radius(D: float, d: float) -> float:
 
 
 def _where(node: Built, item, near):
-    """Where a via item or an end sits as built: a port's origin, a clip's axis, a chain's bracket nearer `near`."""
-    if isinstance(item, Port) or _is_clip(item):
-        return tuple(port_frame(node, stop_port(item)).origin)
-    fixed, moving = (tuple(port_frame(node, b).origin) for b in (item.fixed, item.moving))
+    """Where a via item or an end sits as built: a port's origin, a clip's axis, a chain's bracket nearer `near`; None
+    when it is not below `node` (a cable declared above it shares the clip: its lane faces no way)."""
+    try:
+        if isinstance(item, Port) or _is_clip(item):
+            return tuple(port_frame(node, stop_port(item)).origin)
+        fixed, moving = (tuple(port_frame(node, b).origin) for b in (item.fixed, item.moving))
+    except AicadError:
+        return None
     return min((fixed, moving), key=lambda q: math.dist(q, tuple(near)))
 
 

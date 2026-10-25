@@ -107,9 +107,10 @@ def wiring(node: Built, cables) -> tuple:
     from aicad.parts.cables import model_cables
     from aicad.parts.sheaths import sheaths_of
 
-    store = _store(node)
-    if "wiring" in store:
-        return store["wiring"]
+    store = _store(node).setdefault("wiring", {})  # per machine's cables: two `cables_ok` on a node, their own
+    key = tuple(id(c) for c in cables)
+    if key in store:
+        return store[key]
     solved = {id(c): _solved(node, c) for c in cables}
     assemblies = {id(c.owner): c.owner for c in cables}.values()
     laid = [lay(s, solved, node) for a in assemblies for s in sheaths_of(a)]
@@ -154,8 +155,8 @@ def wiring(node: Built, cables) -> tuple:
         ends = (ks[0] if ks[0] in found else None, ks[-1] if ks[-1] in found else None)
         segs.append(Seg(sheath, "span" if sheath.span else "clip", item.pieces, sheath.bundle / 2, ends,
                         frozenset(id(m) for m in item.members)))
-    store["wiring"] = (segs, laid, found)
-    return store["wiring"]
+    store[key] = (segs, laid, found)
+    return store[key]
 
 
 # --- apart ------------------------------------------------------------------------------------------------------------
@@ -196,16 +197,17 @@ def _touch(cable_or_sheath, touching) -> set:
     return {k for k, cs in touching.items() if any(o is c for o in owners for c in cs)}
 
 
-def meetings(node: Built, cables) -> tuple:
+def cable_meets(node: Built, cables) -> tuple:
     """`(meets, pairs, fanned)`: every two drawn runs below `node` that hold no cable in common and reach more than
     `CONTACT` into each other, as built; how many pairs were near enough by their boxes to measure; the gathers read
     less their fan-out. Each run is read less its first or last D at a gather both runs' owners touch (the fan-out:
     a wire leaving its lane in the tie or block, which the axis does not draw). Once a run."""
     from aicad.parts.cables import model_cables
 
-    store = _store(node)
-    if "meetings" in store:
-        return store["meetings"]
+    store = _store(node).setdefault("cable_meets", {})  # per machine's cables: two `cables_ok` on a node, their own
+    key = tuple(id(c) for c in cables)
+    if key in store:
+        return store[key]
     segs, _, found = wiring(node, cables)
     touching = {k: v for k, v in _touching(model_cables(cables[0]) if cables else ()).items() if k in found}
     touched = {id(s.owner): _touch(s.owner, touching) for s in segs}
@@ -225,8 +227,8 @@ def meetings(node: Built, cables) -> tuple:
         if value <= 1e-6:
             at = tuple(float(c) for c in points[0][0]) if points else tuple(float(c) for c in a.pieces[0].start)
             meets.append(Meet(a, b, at, bool(shared)))
-    store["meetings"] = (meets, pairs, fanned)
-    return store["meetings"]
+    store[key] = (meets, pairs, fanned)
+    return store[key]
 
 
 def _fanned(seg: Seg, shared: set, found: dict, made: dict):
@@ -261,7 +263,7 @@ def _apart(node, decl, f):
 
     cable = decl.cable
     cables = _cables_below(node, decl)
-    meets, pairs, fanned = meetings(node, cables)
+    meets, pairs, fanned = cable_meets(node, cables)
     mine = [m for m in meets if id(cable) in m.a.members or id(cable) in m.b.members]
     _, laid, found = wiring(node, cables)
     sheathed = [item.sheath for item in laid if item.pieces is not None and any(m is cable for m in item.members)]
@@ -496,10 +498,15 @@ def split_text(node: Built, decl, passes, note: str = "each bundle passing alone
                 else "")
     stay, move = found[0]
     ds = [clr.bundle_d([c.spec.od.value for c in g]) for g in (stay, move)]
-    lines = [beside(clip) for clip in clips]
-    new = {id(clip): f"self.{clip.name}_2" for clip in clips}
+    lines = []
+    for clip in clips:  # in the clip's own assembly's build(), exported where a cable above names it through a port
+        line, owner = beside(clip), clip.owner
+        if any(c.owner is not owner for c in move):
+            line = f'in {type(owner).__name__}\'s build(): {line}; self.port("{clip.name}_2", self.{clip.name}_2)'
+        lines.append(line)
     vias = []
     for c in move:
+        new = {id(clip): f"{_via_name(c, clip)}_2" for clip in clips}
         items = [new.get(id(v), _via_name(c, v)) for v in c.via]
         vias.append(f"self.{c.name} = Cable(..., via=[{', '.join(items)}])")
     return (f"; or split the bundle in two: {', '.join(c.name for c in stay)} ({_mm(ds[0])}) stay, "
@@ -508,9 +515,12 @@ def split_text(node: Built, decl, passes, note: str = "each bundle passing alone
 
 
 def _via_name(cable, item) -> str:
-    owner = cable.owner
-    path = item.path[len(owner.path) + 1:] if item.path.startswith(owner.path + ".") else item.path
-    return f"self.{path}"
+    """`self.<path>`: a via item (a part, or a port by its owner's path and its name) as `cable`'s assembly names it."""
+    from aicad.core.part import Port
+
+    owner = cable.owner.path
+    path = str(item) if isinstance(item, Port) else item.path
+    return f"self.{path[len(owner) + 1:] if path.startswith(owner + '.') else path}"
 
 
 def beside(clip) -> str:

@@ -256,12 +256,16 @@ def _undrawn(part) -> bool:
 
 def _units(assembly) -> tuple:
     """What a sweep of `assembly` measures one by one (A1 spec §3): the leaf parts below it, a sub-assembly replaced
-    by its own parts, recursively; `Tool`s left out. A direct child part is its own unit, as before."""
+    by its own parts, recursively; `Tool`s left out, and sheaths (sheaths spec §1: its members stand for it, read at
+    its bundle's D/2 where they share a span, as `kernel.units` reads them). A direct child part is its own unit, as
+    before."""
+    from aicad.parts.sheaths import Sheath
+
     out = []
 
     def walk(a):
         for c in a.children.values():
-            if c.kind == "tool" or _undrawn(c):  # W2: a printed tie slot has no body
+            if c.kind == "tool" or _undrawn(c) or isinstance(c, Sheath):  # W2: a printed tie slot has no body
                 continue
             if c.kind == "assembly":
                 walk(c)

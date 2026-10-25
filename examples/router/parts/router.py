@@ -314,9 +314,10 @@ from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, Dra
                          LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, cutting_force,
                          electrics_ok)
 
-from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
+from lib.router_parts import (BORE_Z, BRIDGE_FEET, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
-                              ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
+                              CableBridge, ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel,
+                              PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
@@ -344,13 +345,16 @@ TRAY_AT = (-235 * mm, -112 * mm)
 # its panel at the right edge; the governor, the LRS-50 and the converter on the left with the tray
 DRIVER_X = 205.5 * mm              # the drivers' terminal side, world x (each turned +90deg: its -y side to +x)
 DRIVER_W = 75.5 * mm
-DRIVERS = (("y", -191 * mm), ("z", -71.5 * mm), ("x", 48 * mm))   # each driver's middle along y
+DRIVERS = (("y", -186 * mm), ("z", -66.5 * mm), ("x", 48 * mm))   # each driver's middle along y (sheaths: Y and Z
+# 5mm north of W3's, so Y's step cable, laid at its lane out of the front run's bundle, has the room to turn into it)
 DRIVER_SPEC = "DM556T"
 PANEL_X = BASE_X1 - PSU_PANEL[0] / 2   # the LRS-350's panel's middle, its outer face flush with the base's edge
 PSU_Y = -72.5 * mm                 # the LRS-350's middle along y
 GOV_AT = (-228 * mm, 25.5 * mm)    # the governor's middle, turned -90deg: its terminals to +y
 STRAPS_Y = (-25 * mm, 65 * mm)
 PSU24_AT = (-240.5 * mm, -223 * mm)  # the LRS-50-24's middle, turned 180deg: its terminals to +x
+BRIDGE_AT = (-157 * mm, -181 * mm)  # sheaths: Z's cable over the small supply's two feeds, where it crosses
+#                                     them (the step cables pass over its west end)
 CONV_AT = (-166 * mm, 125 * mm)   # the converter, turned 90deg: its input to -y, its output to +y
 Z_LANE = -140 * mm                 # the converter's inputs' clip, between the left bay and Y's bed, under the table
 LANE_X = 35 * mm                   # the west lane's clips on the governor's straps, from their middle (world x -193)
@@ -708,6 +712,8 @@ class Base(Part):
         for i, y in enumerate(STRAPS_Y):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
                                                                          for sx in (-1, 1)]).through(self.top))
+        self.bridge_taps = Holes(hole.tapped(M4), at=[xyz(x=BRIDGE_AT[0] + sx * BRIDGE_FEET, y=BRIDGE_AT[1])
+                                                      for sx in (-1, 1)]).through(self.top)
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
@@ -773,6 +779,7 @@ class Router(Assembly):
         self.y_sw_post = YSwitchPost(sw_z=Y_SW[2]).at(Y_SW[0], Y_SW[1], 0 * mm)
         self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT, 0 * mm, turn=180 * deg)
         self.converter = PwmConverter().at(*CONV_AT, 0 * mm, turn=90 * deg)
+        self.z_bridge = CableBridge().at(*BRIDGE_AT, 0 * mm)
         # the cables (W3 Task 11: first, each straight between its ends)
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
         self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
@@ -785,7 +792,9 @@ class Router(Assembly):
         self.zv = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=100 * mm), along="z", fix="screw")
         self.lane_b = Clip("HT_MB3A", on=self.strap_b, face="+z", at=xyz(x=LANE_X, y=0 * mm), along="y")
         self.lane_a = Clip("HT_MB3A", on=self.strap_a, face="+z", at=xyz(x=LANE_X, y=0 * mm), along="y")
-        self.zc = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-170 * mm, y=-125 * mm), along="y", fix="screw")
+        # sheaths (`apart`): Z's cable comes down between the small supply and its two feeds' ends (the board and the
+        # converter), so it crosses them on a bridge over both (`CableBridge`), the step cables over its west end
+        self.zc = Clip("HT_MB3A", on=self.z_bridge, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="y")
         self.zc2 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=Z_LANE, y=-80 * mm), along="y", fix="screw")
         self.x_left = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=-100 * mm, y=BASE_Y0 + 10 * mm), along="x")
         self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 5 * mm), along="x",
@@ -795,6 +804,10 @@ class Router(Assembly):
         self.n2 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=245 * mm, y=-40 * mm), along="y", fix="screw")
         self.y_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=215 * mm, y=122 * mm), along="y", fix="screw")
         self.y_c2 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=262 * mm, y=30 * mm), along="y", fix="screw")
+        # sheaths (`apart`): Y's motor cable lands south of where Z's cables leave the channel north, so it goes over
+        # them: down the supply's panel, under the supply, on a clip 45mm up its inner face
+        self.y_c3 = Clip("HT_MB4A", on=self.panel, face="-x", at=xyz(y=-90 * mm - PSU_Y, z=45 * mm), along="y",
+                         fix="screw")
         front = [self.x_left, self.x_cable_c1]
         self.z_cable = Cable("CF10_4X05C", ends=(self.x.riser.z_join, self.drv_z.motor),
                              via=[self.x.chain, self.x.beam_clip, self.drop, self.zv, self.lane_b, self.lane_a,
@@ -804,7 +817,7 @@ class Router(Assembly):
         self.x_lead = Cable("LEAD_23HS22", ends=(self.x.motor.lead, self.x.mplate.x_join))
         self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.drv_x.motor))
         self.y_lead = Cable("LEAD_23HS22", ends=(self.y.motor.lead, self.base.y_join))
-        self.y_cable = Cable("CF9_4X05", ends=(self.base.y_join, self.drv_y.motor), via=[self.y_c1, self.y_c2])
+        self.y_cable = Cable("CF9_4X05", ends=(self.base.y_join, self.drv_y.motor), via=[self.y_c1, self.y_c2, self.y_c3])
         for name, _ in DRIVERS:
             drv = getattr(self, f"drv_{name}")
             setattr(self, f"{name}_feed", Cable("CF9_4X05", ends=(self.psu.dc_out, drv.dc_in)))
@@ -920,6 +933,9 @@ class Router(Assembly):
         for i, strap in enumerate((self.strap_a, self.strap_b)):
             yield screw_fits(M4, 16 * mm, through=strap.screws, into=getattr(self.base, f"strap_taps_{i}"))
             yield reach(strap.screws, tool=ball_key(room=20 * mm))
+        yield screw_fits(M4, 16 * mm, through=self.z_bridge.screws, into=self.base.bridge_taps)
+        yield reach(self.z_bridge.screws, tool=ball_key(room=45 * mm), desk=False,
+                    without=[self.feet[0], self.psu24])  # on the bench, before the supply and its feet
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
@@ -931,7 +947,8 @@ class Router(Assembly):
         # W3 Task 11: the bay on the base before Y's table goes over it (a driver comes off +z past the table), Y's
         # switch before the left upright (which blocks the key for its screw), X's switch on its block last
         yield build_order(self, order=[self.base, self.drv_x, self.drv_y, self.drv_z, self.panel, self.psu,
-                                       self.psu24, self.governor, self.strap_a, self.strap_b, self.converter,
+                                       self.z_bridge, self.psu24, self.governor, self.strap_a, self.strap_b,
+                                       self.converter,
                                        self.y_sw_post, self.y_switch, self.y, self.x, self.brackets_r[0],
                                        self.brackets_r[1], self.left, self.brackets_l[0], self.brackets_l[1],
                                        self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch],

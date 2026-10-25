@@ -1326,7 +1326,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - `cnc` *(M10a, the cnc lints; except the edge-break lint, which M2f takes with FINDINGS' "Edge breaks", and setup reach, FINDINGS' "Setup reach for machined parts", which stays with M10a's setups)*: internal corner radius against the tool radius (a milled inside corner cannot be sharper than the cutter), and tool access (a face the cutter cannot reach from any allowed direction).
   - `sls` *(M3a, as the M2d carry-overs say)*: minimum wall, escape holes for the unsintered powder, and enclosed voids that would trap it.
   - further processes *(each with its slice: laser in M4a, sheet in M5a; woodworking Later)* the same way: one `PROCESSES` entry plus its lints.
-- **Disk cache garbage collection** *(M6c, whose row has cache GC)*: the disk cache has no GC, so orphaned `.aicb` entries pile up after every aicad source change (the key changes, the old entry never gets cleaned up). Add eviction (LRU, or an age/size cap).
+- **Disk cache garbage collection** *(done in M6c: `store_gc.py`, `aicad cache`)*: the disk cache had no GC, so orphaned `.aicb` entries pile up after every aicad source change (the key changes, the old entry never gets cleaned up). Add eviction (LRU, or an age/size cap).
 
 **Milestone 2: placement and vocabulary.** The design session of 2026-09-28 (§9) turned the friction log and the practice reports into §3.1–3.8: every one of the twelve modelled objects built, but 8 of 10 practice parts could not express their conventional design (no subtractive shapes but round holes, no sketches or operations, placement only by `.on(face)`, no joint offset, no way to place a `Part`). Milestone 2 runs before the evals (1e), so they measure the vocabulary an agent will actually use. M2a comes first and includes the sketches and the cut `Extrude`, because the missing generic subtract was the most common gap (8 of 10 practice parts); `taper=` waits for M2b, since it needs a different builder whose history had not been checked (as built: the prism plus one `DraftAngle`, and the cone primitive for a circle, §5.2). Each sub-milestone has its own plan, keeps every existing test passing (old spellings with `deprecated` warnings only), and adds the reference tests and fuzzing of §8.8 for each reference kind it introduces.
 
@@ -1857,6 +1857,17 @@ A fresh agent asked how the router goes together used `render --explode` from it
 - trails;
 - build-order realism: ball nuts on their screws, carriages on their rails, a gantry that stands unheld, the Z strut;
 - pose animation next (no checks per frame).
+
+**Milestone M6c: done** (2026-10-25, branch `claude/project-thread-s4d3u3`, PR #12; spec `docs/superpowers/specs/2026-10-24-aicad-m6c-scale-design.md`, its "Outcome"). Scale, on the 300-part `examples/machine_scale`:
+- **Replies:** a tree over `TREE_BUDGET` (9,000 bytes) collapses alike patterns, then limits its depth, counts each class and names how to page (`inspect PATH --depth N --kinds ...`); alike diagnostics and a failing check's pairs collapse. Small models read as before. The fixture's root inspect went from 128 KB to 4.9 KB.
+- **Instancing:** a part key built or loaded once gives every instance the same shapes; render meshes each distinct body once. Measuring booleans are non-destructive and an assembly `Cut` cuts copies, since shapes are shared (OCCT-080 to 082).
+- **A structured plain STEP** for an assembly: a product per distinct body and per alike sub-assembly, byte-stable (the fixture: 14 products, 300 instances, 413 KB). A part's STEP and the fab pack are unchanged.
+- **Narrower check keys, box culling, batched patterns on derived faces:** the fixture's warm one-leaf edit went from 4.3s to 1.3s.
+- **`aicad cache`** and cache GC at a cap; **budgets** (`tools/budgets.py`, theaiserver's baselines) that fail at 2x.
+
+A fresh agent on the fixture: 14 calls ($0.45, 107s) against 16 ($0.50, 159s). The router's cold build is unchanged (118.9s against 118.8s). The full suite at `c8e0b6d`: 14,473 passed, 12 skipped, 0 failed.
+
+**Milestone M6c carry-overs:** see the spec's "Outcome". In short: the STEP is unchecked in FreeCAD (not installed); render levels of detail; signed zeros in a part's flat STEP and the fab pack; distance ties in `no_interference`; the stricter `_same_body` can split a BOM row on a small cut; the router's check speed.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

@@ -43,7 +43,7 @@ from aicad.kernel.ops import (
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
-from aicad.kernel.serialize import prune_frames
+from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
 from aicad.errors import ADDRESSING, AicadError
 from aicad.profile import active_profile
@@ -1871,6 +1871,19 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = fro
     return {key: boxes if key in shared else tuple(ToolBox(box) for box in boxes) for key, boxes in tools.items()}
 
 
+# M6c Task 3b: within one build, the parts of one cache key share their local body's shapes (one `TShape`,
+# each placed by its own location); False gives each its own copy, as before (what the tests compare with). Every
+# mesher works on a copy, a cut makes a new shape, and a check's boolean only adds pcurves on other parts' faces to
+# the edges it reads (OCCT-082), so nothing a later step does changes what a shared shape reads.
+SHARE_INSTANCES = True
+
+
+def shared_bodies(memo: dict | None) -> dict | None:
+    """The build's shared local bodies (`serialize.share_local`), kept in
+    its `memo` under `("shared", key)` slots, or None when not sharing."""
+    return memo if SHARE_INSTANCES else None
+
+
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[LocalBody, str | None]:
     """`part`'s local body and datum frames from `cache` if its key hits,
     else evaluated and stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
@@ -1884,7 +1897,12 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
     not cached either; it is listed in `stats["uncacheable"]` as `(part,
     reason)`, the reason None for an in-place change. Returns the local
     body and the key it was looked up under (None: not cached), which a cut
-    of the part extends (`kernel.boolean.apply_cut`)."""
+    of the part extends (`kernel.boolean.apply_cut`).
+
+    The first part of a key in a build (a hit or a miss) is kept in `memo`
+    (`shared_bodies`); each later one is a hit that resolves its tags
+    against its own graph and shares that body's shapes, with no BRep read
+    (M6c Task 3b)."""
     recorded = part.__dict__.get("_profile")
     key = None
     if part.inputs_changed():
@@ -1899,8 +1917,12 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
+    shared = shared_bodies(memo) if key is not None else None
     with span("cache.load"):
-        hit, local = cache.load(part, key) if key is not None else (False, None)
+        local = shared_local(shared, ("shared", key), graph_paths(part)[1]) if shared is not None else None
+        hit = local is not None
+        if not hit:
+            hit, local = cache.load(part, key) if key is not None else (False, None)
     # Listed before its own body runs, so a part whose body fails is a miss.
     if stats is not None:
         stats["hits" if hit else "misses"].append(part.path)
@@ -1912,6 +1934,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if key is not None:
             with span("cache.store"):
                 cache.store(part, key, local)
+    if shared is not None and ("shared", key) not in shared:
+        share_local(shared, ("shared", key), local, graph_paths(part)[0])
     return local, key
 
 
@@ -1949,7 +1973,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             _meeting_step(built, what)
         elif kind == "cut":
             with span("feature.Cut(assembly)"):
-                _cut_step(built, what, cache, stats)
+                _cut_step(built, what, cache, stats, shared_bodies(_memo))
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
@@ -2010,13 +2034,13 @@ def _belt_steps(part: Part, built: Built) -> None:
             band_step(built, belt)
 
 
-def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:
+def _cut_step(built: Built, cut: Cut, cache, stats: dict | None, shared: dict | None = None) -> None:
     """Apply `cut` (`kernel.boolean.apply_cut`), reported to `on_feature`
     first, so a crash inside OpenCascade names it."""
     hook = on_feature.get()
     if hook is not None:
         hook(cut)
-    apply_cut(built, cut, cache, stats)
+    apply_cut(built, cut, cache, stats, shared)
 
 
 def _meeting_step(built: Built, meeting: Meeting) -> None:

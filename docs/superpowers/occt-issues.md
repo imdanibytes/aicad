@@ -796,6 +796,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (it is OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_064.py`: on Linux, `gp_Dir(0, 0, 0)` raises `Standard_ConstructionError`, which is not a `Standard_Failure`; nor are `Standard_DomainError`, `Standard_RangeError` or `StdFail_NotDone`.
 
+### OCCT-082: a boolean in its default (destructive) mode adds pcurves to its arguments' edges
+
+- **Operation / API:** `BRepAlgoAPI_Common` (and every `BRepAlgoAPI_BooleanOperation` and `BOPAlgo_PaveFiller`) with `SetNonDestructive(False)`, the default, as aicad calls them everywhere (`kernel/measure.py` `_common`, `_overlap`; `kernel/states.py` `_overlap`; `kernel/ops.py` `_cut`; the lints).
+- **Class:** misleading behaviour (a read changes what it reads); the geometry stays right.
+- **Symptom:** the boolean stores in each argument's edges the pcurves it computed of them on the other argument's faces (each at that face's location), so the arguments' BRep changes: an M5 cap screw whose head sits on a washer, after their `Common` (no overlap: they touch), has 14 2D curves for 13 and different bytes. Nothing else of the argument moves: its vertices, tolerances, 3D curves, surfaces and pcurves on its own faces read the same. With `SetNonDestructive(True)` the arguments are left as they were and the result is the same. On `examples/machine_scale` the build's `no_interference` and `fits` checks change the screws' and washers' shapes this way, whether or not they share one `TShape`.
+- **Trigger:** M6c Task 3b (instancing in the build): a part pattern's instances share one `TShape`, so whatever a boolean adds to one instance's edges every instance holds; a test that compared each shared shape's BRep before and after the checks found it.
+- **Cause:** documented OCCT behaviour (the Boolean Operations user guide's "safe input shapes" mode is off by default); the pcurves are those of the argument's edges on the faces it meets, keyed by surface and location, so each is the one a later boolean of the same pair at the same relative placement would compute.
+- **aicad's handling:** none needed for correctness: an added pcurve is on another part's face, at that face's relative location, which no read of the part's own faces finds. `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place` asserts what holds (each shared shape's own geometry is unchanged after the checks, renders, sections and exports, and none of its faces is meshed) and that only the screw and the washer gain such pcurves; the fixture's checks, STEP, STLs, fab pack and renders are byte-identical with sharing off (`test_the_fixture_reads_the_same_without_sharing`, `test_the_fab_pack_is_byte_identical_without_sharing`). A shared shape gathers the pcurves of every instance's contacts (the fixture's shared screw: 120 locations), so an edge's list of curve representations grows with the instances that touch something; at 300 parts the checks' time is unchanged. If that ever costs, run the measuring booleans with `SetNonDestructive(True)`.
+- **Status:** handled (benign at M6c's sizes).
+- **Found:** M6c Task 3b (2026-10-25).
+- **Upstream:** no (documented behaviour).
+- **Repro test:** `tests/occt/test_occt_082.py`: the screw and washer, moved 90mm along x: a default `Common` adds one 2D curve to the screw (13 to 14) and changes its bytes, overlap 0; a non-destructive one leaves its bytes as they were, overlap 0.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -1092,3 +1105,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
 | OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |
 | OCCT-080 | `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape` (other diagonals, sometimes other node counts, last-bit nodes) | nondeterminism | handled | `test_occt_080.py` (aicad's guard: `kernel/render.py` `_scene` meshes in the body's own frame; `tests/kernel/test_m6c_render_instancing.py`) |
+| OCCT-082 | A boolean in its default (destructive) mode adds pcurves (on the other argument's faces) to its arguments' edges: a check's `Common` changes the shapes it reads | misleading behaviour | handled (benign) | `test_occt_082.py` (aicad's guard: `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place`) |

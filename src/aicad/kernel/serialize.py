@@ -87,6 +87,7 @@ import json
 import struct
 import zlib
 from collections.abc import Callable, Hashable
+from dataclasses import dataclass
 
 from OCP.BinTools import BinTools, BinTools_FormatVersion
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
@@ -285,19 +286,19 @@ def _load_notes(rows, node_of) -> tuple:
     return tuple(out)
 
 
-def _tools_json(tools, path_of) -> tuple[list, list[bytes]]:
-    """The `tools` rows, sorted, and the BRep bytes of each tool solid a
-    row's fourth element indexes (a tool that is not its own box)."""
+def _tool_rows(tools, path_of) -> tuple[list, list]:
+    """The `tools` rows, sorted, and each tool solid a row's fourth element
+    indexes (a tool that is not its own box), in that order."""
     rows = sorted(([path_of(feature), index, [float(c) for c in box], getattr(box, "solid", None)]
                    for (feature, index), boxes in (tools or {}).items() for box in boxes),
                   key=lambda r: (r[0], -1 if r[1] is None else r[1], r[2]))
-    breps = []
+    solids = []
     for row in rows:
         solid = row.pop()
         if solid is not None:
-            row.append(len(breps))
-            breps.append(zlib.compress(_write_brep(solid), 6))  # a few kB of BRep, about 5x smaller
-    return rows, breps
+            row.append(len(solids))
+            solids.append(solid)
+    return rows, solids
 
 
 def _load_tools(rows, node_of, solids: list) -> dict:
@@ -320,29 +321,20 @@ def _load_tools(rows, node_of, solids: list) -> dict:
     return tools
 
 
-def dump_tagged(
-    ts: TaggedShape | None, path_of: Callable[[Hashable], str],
-    datums: dict[tuple[Hashable, int | None], Frame] | None = None,
-    roles: dict | None = None,
-    notes: tuple = (),
-    tools: dict | None = None,
-    drilled: dict | None = None,
-    points: dict | None = None,
-) -> bytes:
-    """`ts`, the part's `datums` frames, its selector `roles`, its `notes`
-    and its features' `tools` boxes, `drilled` frames and resolved `points` as bytes
-    (see the module docstring); `None` (a part with no body of its own) is
-    stored too.
-    Raises `cache-mismatch` if a tag's feature or a datum has no path, or
-    the tag table does not cover exactly the shape's faces."""
-    tool_rows, tool_breps = _tools_json(tools, path_of)
+def _header(
+    ts: TaggedShape | None, path_of: Callable[[Hashable], str], datums=None, roles=None, notes: tuple = (),
+    tools=None, drilled=None, points=None,
+) -> tuple[dict, list]:
+    """`(header, tool solids)` of an entry (see the module docstring), less
+    `"tool_breps"`, which only the bytes have: what `dump_tagged` writes and
+    `entry_of` keeps. Raises `cache-mismatch` as `dump_tagged` does."""
+    tool_rows, solids = _tool_rows(tools, path_of)
+    common = {"datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
+              "notes": _notes_json(notes, path_of), "tools": tool_rows,
+              "drilled": _drilled_json(drilled, path_of), "points": _points_json(points, path_of)}
     if ts is None:
-        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
-                      "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
-                      "notes": _notes_json(notes, path_of), "tools": tool_rows,
-                      "tool_breps": [len(b) for b in tool_breps], "drilled": _drilled_json(drilled, path_of),
-                      "points": _points_json(points, path_of)},
-                     b"".join(tool_breps))
+        return {"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                **common}, solids
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -361,22 +353,36 @@ def dump_tagged(
     ]
     last_change = [[_tag_json(tag, path_of), path_of(feature)] for tag, feature in ts.table.last_change.items()]
     history = [[_tag_json(tag, path_of), [path_of(f) for f in features]] for tag, features in ts.table.history.items()]
-    brep = _write_brep(ts.shape)
-    header = {
+    return {
         "format": FORMAT,
         "body": True,
         "faces": entries,
         "frames": sorted(frames, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "history": sorted(history, key=lambda e: json.dumps(e[0], sort_keys=True)),
-        "datums": _datums_json(datums, path_of),
-        "roles": _roles_json(roles, path_of),
-        "notes": _notes_json(notes, path_of),
-        "tools": tool_rows,
-        "tool_breps": [len(b) for b in tool_breps],
-        "drilled": _drilled_json(drilled, path_of),
-        "points": _points_json(points, path_of),
-    }
+        **common,
+    }, solids
+
+
+def dump_tagged(
+    ts: TaggedShape | None, path_of: Callable[[Hashable], str],
+    datums: dict[tuple[Hashable, int | None], Frame] | None = None,
+    roles: dict | None = None,
+    notes: tuple = (),
+    tools: dict | None = None,
+    drilled: dict | None = None,
+    points: dict | None = None,
+) -> bytes:
+    """`ts`, the part's `datums` frames, its selector `roles`, its `notes`
+    and its features' `tools` boxes, `drilled` frames and resolved `points` as bytes
+    (see the module docstring); `None` (a part with no body of its own) is
+    stored too.
+    Raises `cache-mismatch` if a tag's feature or a datum has no path, or
+    the tag table does not cover exactly the shape's faces."""
+    header, solids = _header(ts, path_of, datums, roles, notes, tools, drilled, points)
+    tool_breps = [zlib.compress(_write_brep(solid), 6) for solid in solids]  # a few kB of BRep, about 5x smaller
+    header["tool_breps"] = [len(b) for b in tool_breps]
+    brep = b"" if ts is None else _write_brep(ts.shape)
     return _pack(header, brep + b"".join(tool_breps))
 
 
@@ -479,11 +485,23 @@ def _load_datums(rows, node_of) -> dict:
     return datums
 
 
-def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
-    """The `LocalBody` `data` holds: the body (None when the part has none)
-    and its datum frames, tags and datums resolved through `node_of` (which
-    raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
-    bytes that are not a readable entry."""
+@dataclass(frozen=True)
+class Entry:
+    """A cache entry read once (`parse_entry`) or a local body's own
+    (`entry_of`): its header, its body's shape (None: the part has no body)
+    and its tool solids, no tag resolved yet. `resolve_entry` makes each
+    part's `LocalBody` from it, the tags against that part's own graph and
+    every shape shared: how a build gives a pattern's instances one
+    `TShape` (M6c Task 3b). Nothing may change these shapes in place."""
+
+    header: dict
+    shape: TopoDS_Shape | None
+    solids: tuple
+
+
+def parse_entry(data: bytes) -> Entry:
+    """`data`'s header and shapes, the BRep read (a load's costly step).
+    Raises `cache-corrupt` for bytes that are not a readable entry."""
     header, brep = _unpack(data)
     for name in ("datums", "roles", "notes", "tools", "tool_breps", "drilled", "points"):
         if name not in header:
@@ -499,6 +517,31 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         except zlib.error as err:
             raise SerializeError(f"unreadable tool BRep: {err}") from err
         rest = rest[n:]
+    body = header.get("body")
+    if body is False:
+        if brep or header.get("faces"):
+            raise SerializeError("an entry without a body has BRep bytes or faces")
+        return Entry(header, None, tuple(solids))
+    if body is not True or not brep:
+        raise SerializeError("an entry with a body lacks its BRep bytes")
+    return Entry(header, _read_brep(brep), tuple(solids))
+
+
+def entry_of(local: LocalBody, path_of: Callable[[Hashable], str]) -> Entry:
+    """`local` as an `Entry`, its shapes as they are (no BRep written):
+    what a build shares with its later parts of the same key. Raises
+    `cache-mismatch` as `dump_tagged` does."""
+    header, solids = _header(local.body, path_of, local.datums, local.roles, local.notes, local.tools,
+                             local.drilled, local.points)
+    return Entry(header, None if local.body is None else local.body.shape, tuple(solids))
+
+
+def resolve_entry(entry: Entry, node_of: Callable[[str], Hashable]) -> LocalBody:
+    """The `LocalBody` `entry` holds, its tags and datums resolved through
+    `node_of` (which raises `cache-mismatch` for an unknown path), its
+    shapes `entry`'s own (shared, not copied). Raises `cache-corrupt` for a
+    malformed header."""
+    header, solids = entry.header, list(entry.solids)
     datums = _load_datums(header["datums"], node_of)
     try:
         roles = _load_roles(header["roles"], node_of)
@@ -508,19 +551,14 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     tools = _load_tools(header["tools"], node_of, solids)
     drilled = _load_drilled(header["drilled"], node_of)
     points = _load_points(header["points"], node_of)
-    body = header.get("body")
-    if body is False:
-        if brep or header.get("faces"):
-            raise SerializeError("an entry without a body has BRep bytes or faces")
+    if entry.shape is None:
         return LocalBody(None, datums, roles, notes, tools, drilled, points)
-    if body is not True or not brep:
-        raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
         faces_json, frames_json, changes_json = header["faces"], header["frames"], header["last_change"]
         history_json = header["history"]
     except KeyError as err:
         raise SerializeError(f"header lacks {err}") from err
-    shape = _read_brep(brep)
+    shape = entry.shape
     face_map = _face_map(shape)
     if not isinstance(faces_json, list) or len(faces_json) != face_map.Extent():
         raise SerializeError("the header does not list every face of the shape")
@@ -547,6 +585,42 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
                      drilled, points)
 
 
+def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
+    """The `LocalBody` `data` holds: the body (None when the part has none)
+    and its datum frames, tags and datums resolved through `node_of` (which
+    raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
+    bytes that are not a readable entry."""
+    return resolve_entry(parse_entry(data), node_of)
+
+
 def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:
     """The body `data` holds (`load_local(data, node_of).body`)."""
     return load_local(data, node_of).body
+
+
+# --- instances within one build (M6c Task 3b) ----------------------------------------------------
+
+
+def shared_local(shared: dict | None, slot, node_of: Callable[[str], Hashable]) -> LocalBody | None:
+    """The local body `shared[slot]` holds (`share_local`), resolved for a
+    part through its own `node_of`, its shapes the same `TShape`s; None
+    when there is none, or its paths do not fit this part's graph."""
+    entry = None if shared is None else shared.get(slot)
+    if entry is None:
+        return None
+    try:
+        return resolve_entry(entry, node_of)
+    except SerializeError:
+        return None
+
+
+def share_local(shared: dict | None, slot, local: LocalBody, path_of: Callable[[Hashable], str]) -> None:
+    """Keep `local` (resolved through `path_of`) as `shared[slot]`, for the
+    later parts of one build with its key; one that cannot be serialized
+    is not kept, as the cache would not keep it."""
+    if shared is None or slot in shared:
+        return
+    try:
+        shared[slot] = entry_of(local, path_of)
+    except Exception:  # what `BuildCache.store` skips, this skips too
+        return

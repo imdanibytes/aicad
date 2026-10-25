@@ -39,7 +39,7 @@ from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, _done, _guard_volume, _kernel_errors, _noise, moved
-from aicad.kernel.serialize import prune_frames
+from aicad.kernel.serialize import prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
 
@@ -121,7 +121,7 @@ def _relative(inverse: gp_Trsf, placement: gp_Trsf | None) -> gp_Trsf:
     return inverse.Multiplied(placement if placement is not None else gp_Trsf())
 
 
-def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
+def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: dict | None = None) -> None:
     """Apply `cut` to its target in `built` (an `aicad.kernel.evaluate.Built`
     of the assembly that recorded it, its children placed): the target
     child's `local_body`, `body` and tag table are replaced by the cut ones,
@@ -137,7 +137,12 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
     meeting, in its `a`'s frame (`meeting_region`), and moved into the
     target's: its key holds the meeting's parts' own keys and their
     relative placement, and its faces are tagged with the region's key
-    (`fl_meeting.slabs`)."""
+    (`fl_meeting.slabs`).
+
+    With `shared` (the build's shared bodies, `evaluate.shared_bodies`), the
+    first cut of a key in the build is kept there and each later cut of the
+    key takes its result from it, the same shapes (M6c Task 3b)."""
+    from aicad.cache import cut_paths
     from aicad.parts.clips import is_clip
 
     target = built.children[cut.target.name]
@@ -190,7 +195,11 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
     if cache is not None:
         key = cut_key(target.key, tool_keys, [_matrix(r) for r in relative], cut.clearance, name=cut.name)
     load = getattr(cache, "load_cut", None)
-    hit, local = (False, None) if key is None or load is None else load(cut, key)
+    shared = shared if key is not None and load is not None else None
+    local = None if shared is None else shared_local(shared, ("shared", key), cut_paths(cut)[1])
+    hit = local is not None
+    if not hit:
+        hit, local = (False, None) if key is None or load is None else load(cut, key)
     if stats is not None:
         stats["hits" if hit else "misses"].append(cut.path)
     if not hit:
@@ -206,6 +215,8 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
         store = getattr(cache, "store_cut", None)
         if key is not None and store is not None:
             store(cut, key, local)
+    if shared is not None:
+        share_local(shared, ("shared", key), local, cut_paths(cut)[0])
     target.local_body = local.body
     target.body = local.body if target.placement is None else moved(local.body, target.placement)
     target.tools = {**target.tools, **local.tools}

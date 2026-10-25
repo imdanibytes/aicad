@@ -1435,9 +1435,23 @@ def _span_rule(node, decl, f):
     return _span(node, decl, f, lambda c: facts(node, c, decl.motions))
 
 
+def _cables_below(node: Built, decl) -> tuple:
+    """Every cable below the rule's machine (`parts.cable_checks.cables_below`), as `apart` reads them."""
+    from aicad.parts.cable_checks import cables_below
+
+    return cables_below(decl.machine)
+
+
+def _apart_rule(node, decl, f):
+    """`apart` (sheaths spec §3, `kernel.sheath_checks._apart`)."""
+    from aicad.kernel.sheath_checks import _apart
+
+    return _apart(node, decl, f)
+
+
 CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
                "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance,
-               "life": _life, "span": _span_rule, "lead_in": _lead_in}
+               "life": _life, "span": _span_rule, "lead_in": _lead_in, "apart": _apart_rule}
 
 
 def measure_cable_rule(node: Built, decl):

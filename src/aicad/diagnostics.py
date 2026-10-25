@@ -71,6 +71,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # span over 300mm, one ending at a bare port, a first clip too near its terminal, a bundle span over 305mm
              "clip-fit", "clip-face", "clip-adhesive", "clip-printed", "short-engagement", "cable-moving-span",
              "cable-unfixed", "cable-lead-in", "cable-bundle-ties",
+             # sheaths: two bundle mates drawn through each other as they gather into the stop they share
+             "cable-apart",
              # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
              # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
              "holds-vacuous",

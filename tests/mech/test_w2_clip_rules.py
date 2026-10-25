@@ -65,11 +65,13 @@ def _rules(**attrs) -> dict:
 
 def test_a_bundle_over_a_clips_window_fails_naming_the_row_that_fits():
     """W2 spec §13: the research's bundle, 9.0 + 7.0 + 7.0mm (16.9mm, Glenair), overflows HT_RB14 and HT_4D15 and
-    names HT_RB20."""
+    names HT_RB20; then (sheaths spec §4) the split that passes: the 9mm cable stays, the two 7mm (14mm) move to a
+    clip of their own."""
     for row, fix in (("HT_RB14", "adhesive"), ("HT_4D15", "screw")):
         fits = _rules(row=row, fix=fix, ods=("9", "7", "7"))["fits"]
         assert not fits.passed and "the 3 cables' 16.87mm bundle (9 + 7 + 7mm, Glenair" in fits.message and \
-            f"overflows {row}'s" in fits.message and fits.message.endswith(": HT_RB20 (20mm)"), fits.message
+            f"overflows {row}'s" in fits.message and ": HT_RB20 (20mm); or split the bundle in two: cable0 (9mm) " \
+            "stay, cable1, cable2 (14mm) move to a clip of their own beside c" in fits.message, fits.message
 
 
 def test_a_bundle_near_its_clips_limit_or_loose_in_a_p_clip_warns():

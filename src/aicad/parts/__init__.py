@@ -34,14 +34,15 @@ from aicad.parts.elec import (LimitSwitch, PowerSupply, SpeedController, Stepper
 from aicad.parts.cutting import cutting_force
 from aicad.parts.cables import Cable, CableError
 from aicad.parts.clips import Clip, ClipError, MountCut
-from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, cables_ok
+from aicad.parts.sheaths import Sheath
+from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
 from aicad.parts.electrics import ElectricsRule, electrics_ok
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
     "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
     "Bracket", "DragChain", "Extrusion", "SlotPort", "TNut", "frame_data", *frame_data.__all__,
-    "Cable", "CableError", "CableRule", "ChainRule", "ClipRule", "cables_ok", "cable_data", *cable_data.__all__,
+    "Cable", "CableError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
     "elec_data", *elec_data.__all__,
     "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
     "ElectricsRule", "electrics_ok",

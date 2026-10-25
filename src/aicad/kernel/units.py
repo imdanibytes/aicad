@@ -143,13 +143,18 @@ def frame_of(node: Built, motion) -> Built:
 def units(node: Built) -> dict:
     """The units below `node` a check measures one by one, by `rel`: the leaf parts, a sub-assembly replaced by its
     own units, recursively (A1 spec §3: a sweep's and reach's obstacles; a `Tool` is kept, for the caller to leave
-    out). A direct child part is its own unit, as before."""
+    out). A direct child part is its own unit, as before. A sheath is none (sheaths spec §1: its members stand for it,
+    read at its bundle's D/2 where they share a span; `cables_ok` reads it itself)."""
+    from aicad.parts.sheaths import is_sheath
+
     out = {}
 
     def walk(b: Built):
         for c in b.children.values():
             if c.part.kind == "assembly":
                 walk(c)
+            elif is_sheath(c.part):
+                continue
             else:
                 out[rel(node, c.part)] = c
 

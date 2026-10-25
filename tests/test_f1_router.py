@@ -30,7 +30,7 @@ W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and 
     "ISO 4762 M3x12": 5,    # each switch's one, Z's switch plate's two (W3 fix batch 14)
     "ISO 4762 M3x16": 2,    # X's switch plate's two through its slots into the block (W3 fix batch 14)
     "ISO 4762 M4x10": 4,    # the LRS-350-48's four through its panel (Mean Well's 3mm thread)
-    "ISO 4762 M4x16": 6,    # Y's switch post's two, the governor's straps' two each
+    "ISO 4762 M4x16": 8,    # Y's switch post's two, the governor's straps' two each, Z's cable bridge's two (sheaths)
     "ISO 4762 M4x40": 2,    # X's switch block into the left upright
     "ISO 4762 M5x20": 2,    # the LRS-350's panel from under the base
 }
@@ -91,7 +91,7 @@ def test_the_machined_parts_are_twenty_nine_with_their_files(pack):
     """F1's twenty, and W3 Task 11's seven: the LRS-350's panel, the governor's two straps, X's switch block, Y's
     switch post and the two dogs; and W3 fix batch 14's two, the X and Z switches' slotted plates."""
     made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
-    assert sum(r["qty"] for r in made) == 29
+    assert sum(r["qty"] for r in made) == 30  # sheaths: Z's cable bridge
     assert all((pack[0] / r["file"]).is_file() for r in made)
 
 
@@ -107,7 +107,8 @@ W3_HOLES = {
     # and H5 x_corner's and x_drop's (X's cable along the front edge to its driver), H6 to H9 the tray's (12mm to the
     # front, for the governor behind it), H28 the back middle foot's (x 0 to 160: the bay's mass); added: the bay's
     # taps and holes, the switch post's, the new clips' and the moved ones
-    "base": ({"H1", "H2", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 34),
+    # sheaths: H3 x_cable_c1's tap (an adhesive HT_MB3A now, 5mm further out); added: the bridge's two taps, less zc's
+    "base": ({"H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 35),
     "left": (set(), 3),        # X's switch block's two M4 taps, the zv clip's
     "x.plate": (set(), 2),     # X's dog's two M3 taps
     "y.plate": (set(), 2),     # Y's dog's two M3 taps
@@ -146,11 +147,13 @@ def test_the_assembly_step_reads_back_as_the_study_found(pack):
     text = (pack[0] / "router.step").read_text(encoding="latin-1")
     products = re.findall(r"[=,(]\s*PRODUCT\s*\(\s*'([^']*)'", text)
     # W3 fix batch 14: 80 products and 131 instances, 65 names: the two switch plates
-    assert len(products) == 80 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    # sheaths: 100, the 19 sheaths and Z's cable bridge
+    assert len(products) == 100 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
     assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
     tree = read_back(pack[0] / "router.step")
     nodes = list(tree.walk())
-    assert len(nodes) - 1 == 131 and len({n.product for n in nodes}) == 65
+    got = (len(nodes) - 1, len({n.product for n in nodes}))
+    assert got == (152, 85), got  # sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel clip)
     assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
 
 
@@ -201,15 +204,17 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
     assert reply["warnings"] == 0, reply["warnings"]  # an unlisted-hole would be a warning, and a GAPS line
     assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
     assert "unlisted-hole" not in (out / "GAPS.md").read_text()
-    # W3 fix batch 14: 489 in 472 rows on 24 plates, the two switch plates' four each (two slots, a tap, a post's)
-    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (472, 24), reply["counts"]
+    # W3 fix batch 14: 489 in 472 rows on 24 plates, the two switch plates' four each (two slots, a tap, a post's);
+    # sheaths: 475 on 25, Z's cable bridge (its two M4, and the base's two taps for them), Y's clip's tap in the
+    # supply's panel, less zc's tap in the base (on the bridge now) and x_cable_c1's (adhesive now)
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (475, 25), reply["counts"]
     per_instance = 0
     for r in _rows(pack):
         table = out / "holes" / f"{Path(r['file']).stem}.csv"
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
-    assert per_instance == 489
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 472  # 24 tables
+    assert per_instance == 492  # sheaths: the three more (above)
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 475  # 25 tables (sheaths: the bridge's)
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 

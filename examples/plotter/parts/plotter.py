@@ -342,6 +342,9 @@ class Plotter(Assembly):
         self.psu = PowerSupply("LRS-50-12").at(px, py, PSU_PLATE * mm, turn=90 * deg)
         self.psu_strap = SupplyStrap().at(px, py, (PSU_PLATE + PSU_H) * mm, turn=90 * deg)
         self.feed = Cable("CF9_4X05", ends=(self.psu.dc_out, self.board.dc_in))
+        # sheaths: the servo cable and the supply's feed converge on the board's two headers, drawn taut and straight
+        self.allow("cable-apart", reason="the servo cable and the feed converge on the board they both land on, "
+                   "drawn taut and straight where they lie side by side; the overlap is listed")
         self.allow("needs-fea", reason="the idler mounts, the gantry's posts, the deck and the carriage are blocks "
                                        "(L/d under 2): no beam to read in them, and the frame round them holds")
         self.allow("capacity-unknown", reason="the bed axis' front rod pressed in its left end block (the guide-rods "

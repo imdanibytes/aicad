@@ -81,10 +81,10 @@ def _refuse(result, part, each) -> None:
 def _owed(root) -> list:
     """The paths of the assemblies below `root` with more than one child that is not a cable: a build order is owed
     each (declared, or the default the pack's run adds: `kernel.measure._default_orders`)."""
-    from aicad.kernel.measure import _is_cable
+    from aicad.kernel.measure import _is_wiring
 
     return [n.part.path for n in _walk(root)
-            if n.part.kind == "assembly" and sum(not _is_cable(c.part) for c in n.children.values()) > 1]
+            if n.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in n.children.values()) > 1]
 
 
 def _needs_order(root) -> bool:

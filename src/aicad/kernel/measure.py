@@ -225,7 +225,7 @@ def _default_orders(declared: list) -> None:
     for node, (found, _), labels in declared:
         if any(isinstance(d, BuildOrder) for d in found):
             continue
-        if node.part.kind == "assembly" and sum(not _is_cable(c.part) for c in node.children.values()) > 1:
+        if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
             decl = BuildOrder(default=True, function="build_order")
             found.append(decl)
             labels.append(decl.label)
@@ -591,8 +591,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.feet import measure_feet
 
             return measure_feet(node, decl, profile)
-        from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule
+        from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule
 
+        if isinstance(decl, SheathRule):  # sheaths spec §2: cables_ok's sheath rules
+            from aicad.kernel.sheath_checks import measure_sheath_rule
+
+            return measure_sheath_rule(node, decl)
         if isinstance(decl, ClipRule):  # W2: cables_ok's clip rules
             from aicad.kernel.clip_checks import measure_clip_rule
 
@@ -2120,6 +2124,12 @@ def _is_cable(part) -> bool:
     from aicad.kernel.cables import is_cable
 
     return is_cable(part)
+
+
+def _is_wiring(part) -> bool:
+    from aicad.kernel.cables import is_wiring
+
+    return is_wiring(part)
 
 
 class _BandBroken(Exception):

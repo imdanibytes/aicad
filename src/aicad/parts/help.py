@@ -619,7 +619,15 @@ def _clips() -> tuple:
             "in line with it "
             "(Clip(..., at=self.x.chain.slot(\"z_cable\"))); it is never a waypoint.", indent=""),
         "",
-        "The checks (in cables_ok, per clip and per cable; each names its source and its fix):",
+        *_wrapped(
+            "Sheaths: where two or more of an assembly's cables pass one clip, or run straight from one clip to the "
+            "next, aicad draws one sheath there, a body at the bundle's D (<clip>_sheath, <clip a>_<clip b>_sheath, "
+            "registered as the cables are), and each member's own body leaves it out: a member breaks out of the "
+            "sheath at its lane, side by side across the clip, (D - d)/2 off the axis, so two members are never drawn "
+            "into one another as they leave. A sheath weighs its members' g/m, adds no BOM line, and is no unit of any "
+            "other check (its members stand for it, swept at D/2 where they share a span).", indent=""),
+        "",
+        "The checks (in cables_ok, per clip, per sheath and per cable; each names its source and its fix):",
         *_wrapped(
             "fits: the bundle within the clip's window, or its tie's (over it fails naming the row that fits; over "
             f"{100 * clr.FIT_NEAR.value:g}% warns clip-fit; under {100 * clr.SNUG.value:g}% of a P-clip's opening "
@@ -641,6 +649,15 @@ def _clips() -> tuple:
             f"{clr.SPAN_CAP.value:g}mm; Cable(..., span=400*mm) states another limit, never past "
             f"{clr.SPAN_CAP.value:g}mm. lead_in: a cable's first clip at least NASA's distance from its terminal "
             f"({lead}; nearer warns cable-lead-in).", more="    "),
+        *_wrapped(
+            "apart: each cable's body clear of every other cable's and of every sheath it is not in, by more than "
+            f"{cr.CONTACT.value:g}mm, each read less its first or last D at a stop they share (the fan-out); two "
+            "cables that share no stop and meet fail, two bundle mates drawn through each other as they gather "
+            "warn cable-apart (tie them sooner). A sheath's clear: its body at D/2 against every part that never moves "
+            "apart from it and its clips' parts, as built and at the sampled poses; its members: who it holds. A "
+            "bundle past its clip's window or its tie, or a sheath that runs into a part, also prints the two-way "
+            "split that passes, as lines to paste: a second clip beside the first, and each moved cable's via=.",
+            more="    "),
         "",
         *_wrapped(
             "Proposals: a span too long fails with the clips that fix it, each checked (its mount, the spans it makes "

@@ -17,6 +17,7 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 from aicad.core.part import Port, port_origin
+from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
@@ -38,6 +39,14 @@ def is_cable(part) -> bool:
     from aicad.parts.cables import Cable
 
     return isinstance(part, Cable)
+
+
+def is_wiring(part) -> bool:
+    """A cable or a sheath (sheaths spec §1): a body its assembly solves after placing the rest, fitted last, carrying
+    no load and joining nothing."""
+    from aicad.parts.sheaths import is_sheath
+
+    return is_cable(part) or is_sheath(part)
 
 
 def _moved(point, direction, trsf):
@@ -79,6 +88,169 @@ def clip_lift(node: Built, part):
         z = z.Transformed(built.placement)
     lift = 0.0 if part.spec.axis_fixed is not None else clip_bundle(part) / 2
     return lift, (z.X(), z.Y(), z.Z())
+
+
+# The lanes in a clip several cables share (sheaths spec §1): each member's place in the bundle's section, a ring at
+# (D - d)/2 off its axis, the first lane across the clip (its face's normal x the run), the rest round it evenly; each
+# member given the lane facing the way it breaks out (up to this many members by trying every order, then by angle)
+LANE_ORDERS = 6
+
+
+def lanes(node: Built, clip) -> dict:
+    """id(cable) -> `(offset, before, after)` for each cable through `clip` (W2: every cable in the model through it),
+    as built in `node`'s frame: its lane's offset from the bundle's axis (a 3-vector, mm) and whether it breaks out of
+    the bundle on the side of the stop before the clip in its `via` and on the side of the one after (the span there is
+    not one another cable runs straight along to that clip too: a sheath's). {} for a clip one cable or none passes.
+    Once per node (kept on it: every cable through the clip, at every pose, reads the same lanes)."""
+    import itertools
+
+    import numpy as np
+
+    from aicad.parts.cables import model_cables
+    from aicad.parts.clips import clip_bundle, clip_cables
+    from aicad.parts.sheaths import passes
+
+    store = node.__dict__.setdefault("_lanes", {})
+    key = id(clip)
+    if key in store:
+        return store[key][1]
+    cables = clip_cables(clip)
+    out = {}
+    if len(cables) >= 2:
+        D = clip_bundle(clip)
+        way = stop_way(node, stop_port(clip))
+        p, t = np.asarray(way.point), np.asarray(way.direction, dtype=float)
+        z = np.asarray(clip_lift(node, clip)[1], dtype=float)
+        y = np.cross(z, t)
+        y = y / (np.linalg.norm(y) or 1.0)
+        z = np.cross(t, y)
+        everyone = model_cables(clip)
+        wants, sides = [], []
+        for c in cables:
+            i = next(j for j, v in enumerate(c.via) if v is clip)
+            near = [c.via[i - 1] if i > 0 else c.ends[0], c.via[i + 1] if i + 1 < len(c.via) else c.ends[1]]
+            broke = [not (_is_clip(n) and any(o is not c and passes(o, (n, clip)) for o in everyone)) for n in near]
+            want = np.zeros(3)
+            for n, b in zip(near, broke):
+                at = _where(node, n, p) if b else None
+                if at is not None:
+                    v = np.asarray(at) - p
+                    v = v - np.dot(v, t) * t
+                    norm = np.linalg.norm(v)
+                    if norm > 1e-9:
+                        want += v / norm
+            wants.append(np.array([np.dot(want, y), np.dot(want, z)]))
+            sides.append(broke)
+        n = len(cables)
+        ds = [c.spec.od.value for c in cables]
+
+        def placed(order):  # the members round the ring in `order`: each one's angle
+            angles = ring([ds[i] for i in order], D)[0]
+            out_ = [0.0] * n
+            for i, a in zip(order, angles):
+                out_[i] = a
+            return out_
+
+        def score(angles):
+            return round(sum(float(np.dot(wants[i], (math.cos(a), math.sin(a)))) for i, a in enumerate(angles)), 9)
+
+        if n <= LANE_ORDERS:
+            angles = max((placed(o) for o in itertools.permutations(range(n))), key=score)
+        else:
+            angles = placed(sorted(range(n), key=lambda i: math.atan2(wants[i][1], wants[i][0]) % (2 * math.pi)))
+        for i, c in enumerate(cables):
+            rho = lane_radius(D, c.spec.od.value)
+            off = rho * (math.cos(angles[i]) * y + math.sin(angles[i]) * z)
+            out[id(c)] = (tuple(float(x) for x in off), sides[i][0], sides[i][1])
+    store[key] = (clip, out)  # the clip kept, so its id holds while the node does
+    return out
+
+
+def ring(ods, D: float) -> tuple:
+    """`(angles, fits)`: members of `ods` (mm, in order round the ring) laid at the wall of a bundle of `D`, each at
+    (D - d)/2 off its axis, its angle in the section (rad, 0 across the clip, then out of its face): each touching the
+    one before (the angle their two diameters need at those radii), the slack left shared evenly between them (none past
+    π); `fits`
+    whether they go round in one turn (Glenair's D is a mean: some mixes need more, and then they are spread evenly,
+    some overlapping, inside the fan-out `apart` allows)."""
+    n = len(ods)
+    if n < 2:
+        return [0.0] * n, True
+    rhos = [lane_radius(D, d) for d in ods]
+
+    def gap(i, j):  # the angle between two neighbours touching (more than π: they can't, even opposite)
+        a, b, c = rhos[i], rhos[j], (ods[i] + ods[j]) / 2
+        if c > a + b + 1e-9:
+            return 2 * math.pi
+        if a <= 1e-9 or b <= 1e-9:
+            return math.pi
+        return math.acos(max(-1.0, min(1.0, (a * a + b * b - c * c) / (2 * a * b))))
+
+    gaps = [gap(i, (i + 1) % n) for i in range(n)]
+    if n == 2:
+        gaps = [max(gaps[0], math.pi)] * 2
+    total = sum(gaps)
+    fits = total <= 2 * math.pi + 1e-9 and all(g <= math.pi + 1e-9 for g in gaps)
+    if not fits:
+        return [2 * math.pi * k / n for k in range(n)], False
+    left = 2 * math.pi - total  # the slack, shared evenly by the gaps under π, none taken past π (a gap past π is
+    while left > 1e-12:          # the shorter way round the other side: two lanes nearer, not further apart)
+        open_ = [i for i, g in enumerate(gaps) if g < math.pi - 1e-12]
+        if not open_:
+            break
+        share = left / len(open_)
+        for i in open_:
+            add = min(share, math.pi - gaps[i])
+            gaps[i] += add
+            left -= add
+    angles, at = [], 0.0
+    for g in gaps:
+        angles.append(at)
+        at += g
+    centres = [(r * math.cos(a), r * math.sin(a)) for r, a in zip(rhos, angles)]
+    if any(math.dist(centres[i], centres[j]) < (ods[i] + ods[j]) / 2 - 1e-6  # two that are not neighbours
+           for i in range(n) for j in range(i + 1, n)):
+        return [2 * math.pi * k / n for k in range(n)], False
+    return angles, True
+
+
+def lane_radius(D: float, d: float) -> float:
+    """mm: how far a member of od `d` lies off the axis of a bundle of `D`, at its wall: (D - d)/2."""
+    return max(D - d, 0.0) / 2
+
+
+def _where(node: Built, item, near):
+    """Where a via item or an end sits as built: a port's origin, a clip's axis, a chain's bracket nearer `near`; None
+    when it is not below `node` (a cable declared above it shares the clip: its lane faces no way)."""
+    try:
+        if isinstance(item, Port) or _is_clip(item):
+            return tuple(port_frame(node, stop_port(item)).origin)
+        fixed, moving = (tuple(port_frame(node, b).origin) for b in (item.fixed, item.moving))
+    except AicadError:
+        return None
+    return min((fixed, moving), key=lambda q: math.dist(q, tuple(near)))
+
+
+def laned(node: Built, clip, cable, entry: Way, leave: Way, moves=None) -> tuple:
+    """`(entry, leave)` of `cable`'s straight through `clip`, each moved off the bundle's axis to its lane (`lanes`) on
+    a side it breaks out of the bundle on (sheaths spec §1: it leaves its place in the tie, so two members are never
+    drawn into one another there); at `moves` the lane turns with the clip."""
+    found = lanes(node, clip).get(id(cable))
+    if found is None:
+        return entry, leave
+    off, before, after = found
+    trsf = None if moves is None else moves.get(rel(node, clip))
+    if trsf is not None:
+        from OCP.gp import gp_Vec
+
+        v = gp_Vec(*off).Transformed(trsf)
+        off = (v.X(), v.Y(), v.Z())
+    # `entry` faces the stop before the clip in its via (`route` keeps the via's order)
+    if before:
+        entry = Way(tuple(a + b for a, b in zip(entry.point, off)), entry.direction)
+    if after:
+        leave = Way(tuple(a + b for a, b in zip(leave.point, off)), leave.direction)
+    return entry, leave
 
 
 def label(node: Built, port) -> str:
@@ -291,6 +463,7 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
         if _is_clip(item):  # W2: a catalogue clip, straight across its width at its axis
             port = stop_port(item)
             entry, leave = held_ways(stop_way(node, port, moves), plan.signs[k], item.width)
+            entry, leave = laned(node, item, cable, entry, leave, moves)  # sheaths spec §1: a breakout at its lane
             stops.append(Held(item, label(node, port), port, (Line(entry.point, leave.point),), item.width, entry,
                               leave))
             k += 1
@@ -363,15 +536,17 @@ def _pipe(piece, r: float):
     return maker.Shape()
 
 
-def drawn(solved: Solved, free_only: bool = False) -> list:
-    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051)."""
-    return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
+def drawn(solved: Solved, free_only: bool = False, skip=frozenset()) -> list:
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051), less
+    those tagged in `skip` (a sheath holds them: `kernel.sheaths`)."""
+    return [(tag, piece) for tag, piece in solved.pieces(free_only)
+            if piece.length >= max(DRAW_TOL, PIECE_TOL) and tag not in skip]
 
 
 PIPE_MEMO = 4096  # pieces' pipes a sweep keeps (`cable_shape`'s memo), the last drawn
 
 
-def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None) -> tuple:
+def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None, skip=frozenset()) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
@@ -380,7 +555,8 @@ def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = Non
     section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
     short or long. `memo` (W3 speed pass: a sweep's, `kernel.measure._Bands`): `(piece, radius) -> its pipe`, checked,
     so a piece drawn again where it was (a span on the frame, or on a carriage at a position read before) is not
-    swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept."""
+    swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept. `skip`:
+    the tags of the pieces a sheath holds (sheaths spec §1: the cable breaks out of it), never drawn."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
@@ -389,7 +565,7 @@ def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = Non
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
-        for tag, piece in drawn(solved, free_only):
+        for tag, piece in drawn(solved, free_only, skip):
             rho = swept.get(tag, r)
             pipe = None if memo is None else memo.pop((piece, rho), None)
             if pipe is not None:

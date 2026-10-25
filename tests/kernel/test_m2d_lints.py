@@ -467,6 +467,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",
                                            "cable-bundle-ties",
+                                           # sheaths: apart's warning for bundle mates drawn through each other
+                                           "cable-apart",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
                                            "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",

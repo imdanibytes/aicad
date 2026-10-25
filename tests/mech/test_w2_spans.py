@@ -688,7 +688,10 @@ def _pasted_any_subset_is_clean(cls, **attrs) -> list:
             after = _all(build(type("Pasted", (cls,), {**attrs, "paste": " ".join(subset)})()))
             unfixed = {k for k, c in rules.items() if k.endswith(": span") and not c.passed and
                        not any(c.message.startswith(f) for f in subset)}
-            worse = {k: c.message for k, c in after.items() if not c.passed and k not in unfixed}
+            # sheaths: an apart that failed before the paste is the rig's own (two cables drawn into each other where
+            # they are placed), not the paste's: never worse for it
+            before = {k for k, c in rules.items() if k.endswith(": apart") and not c.passed}
+            worse = {k: c.message for k, c in after.items() if not c.passed and k not in unfixed and k not in before}
             assert not worse, (subset, worse)
     return fixes
 

@@ -416,7 +416,8 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functio
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
-BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (and the slowest-checks line of "
+BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (past 4 KB of rows, those alike "
+              "but for a pattern index share one row, as without --brief; and the slowest-checks line of "
               "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
               "unchanged")
 DEPTH_HELP = ("the levels of parts below the path to list (0: the node alone); a part cut off ends \"(+N parts below: "

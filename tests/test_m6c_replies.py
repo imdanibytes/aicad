@@ -91,7 +91,7 @@ def test_a_collapsed_node_is_reachable_by_its_path(capsys):
 def test_depth_and_kinds_are_obeyed(capsys):
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--depth", "0")
     assert out.splitlines() == [
-        "part machine_scale (MachineScale)  parts/machine_scale.py:108  (+300 parts below: inspect machine_scale)",
+        "part machine_scale (MachineScale)  parts/machine_scale.py:108  (+300 parts below: --depth 1)",
         "  kind assembly",
         "  process none (project default)  material aluminium_6061 2.7g/cm³ (project default)",
         "parts 300 (12 classes, 250 in patterns)  features 602  ports 0"]
@@ -99,14 +99,14 @@ def test_depth_and_kinds_are_obeyed(capsys):
                   "--kinds", "part")
     assert out.splitlines() == [
         "part machine_scale.carriages[5] (Carriage)  parts/machine_scale.py:96  "
-        "(+5 parts below: inspect machine_scale.carriages[5])",
+        "(+5 parts below: --depth 1)",
         "parts 5 (2 classes, 5 in patterns)  features 10  ports 0"]
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--depth", "1", "--kinds", "part,feature")
     lines = out.splitlines()
     assert _bytes(lines) > TREE_BUDGET  # an explicit depth and kinds are obeyed, over budget too (collapsed)
     assert not any(" kind " in line or "process " in line for line in lines)  # no param lines
     assert ("  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:96  "
-            "(+5 parts below: inspect machine_scale.carriages[0])") in lines
+            "(+40 parts below: inspect machine_scale.carriages[0], one of 8)") in lines
     assert "    feature machine_scale.base_screws[0-39].shank (Cylinder)  parts/machine_scale.py:49" in lines
     assert lines[-1].startswith("tree: 300 parts, patterns collapsed, kinds part,feature, depth 1 of 2 ")
 
@@ -262,9 +262,139 @@ def test_clash_text_groups_the_rest_when_they_differ():
     message = "; ".join(pieces) + " (51mm³ in all)"
     text = clash_text(message)
     assert text.startswith("; ".join(pieces[:3]) + "; and 7 more pairs (")
-    assert text.endswith("(3 alike: a.p[i] and a.q[i], 5mm³ each; 3 alike: a.p[i] and a.q[j], 2mm³ each; "
+    assert text.endswith("(3 alike: a.p[i] and a.q[i], 5mm³ each; 3 alike: a.p[i] and a.q[i+1], 2mm³ each; "
                          "1 other; 51mm³ in all)")
     assert clash_text("; ".join(pieces[:3]) + " (15mm³ in all)") == "; ".join(pieces[:3]) + " (15mm³ in all)"
     allowed = "; ".join(pieces[:5]) + " (25mm³ in all), over the allowed 1mm³"
     assert clash_text(allowed).endswith("; and 2 more pairs alike (a.p[i] and a.q[i], 5mm³ each; 25mm³ in all), "
                                         "over the allowed 1mm³")
+
+
+# --- fix batch 1: cuts, the inspected node, small models, clash format, hints ----------------------------------------
+
+CUT_PROBE = '''
+from aicad import Assembly, Box, Cylinder, Holes, Part, mm
+from aicad.core.boolean import Cut
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 5 * mm)
+        self.holes = Holes(3 * mm, at=[(-5 * mm, 0 * mm), (5 * mm, 0 * mm)]).through(self.body.top)
+
+
+class Drill(Part):
+    def build(self):
+        self.rod = Cylinder(2 * mm, 30 * mm)
+
+
+class CutProbe(Assembly):
+    def build(self):
+        self.plates = Plate().at_each([(i * 30 * mm, 0 * mm, 0 * mm) for i in range(120)])
+        self.drill = Drill().at(157 * mm, 7 * mm, -10 * mm)
+        self.bore = Cut(self.plates[5], by=self.drill)
+
+
+__main_part__ = CutProbe
+'''
+
+
+def _project(tmp_path, name, source) -> str:
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / f"{name}.py").write_text(source)
+    return str(tmp_path / "parts" / f"{name}.py")
+
+
+def test_an_instance_a_cut_changed_prints_on_its_own(tmp_path, capsys):
+    target = _project(tmp_path, "cut_probe", CUT_PROBE)
+    code, out = _run(capsys, "inspect", target, "--root", str(tmp_path))
+    assert code == 0
+    lines = out.splitlines()
+    assert "  part cut_probe.plates[0-4,6-119] (Plate x119)  parts/cut_probe.py:6" in lines
+    assert "  part cut_probe.plates[5] (Plate)  parts/cut_probe.py:6" in lines
+    _, out = _run(capsys, "inspect", target, "--root", str(tmp_path), "--json")
+    plates = json.loads(out)["node"]["children"]
+    assert "collapsed" not in plates[5] and plates[4]["collapsed"] == "cut_probe.plates[0-4,6-119]"
+
+
+def _leaf(path="m", features=200, params=None):
+    return {"path": path, "class": "Leaf", "source": "/p/x.py:3", "params": params or {}, "ports": [],
+            "features": [{"path": f"{path}.f{i}", "type": "Box", "source": "/p/x.py:4"} for i in range(features)],
+            "children": [], "kind": "part", "placement": None}
+
+
+def test_a_part_with_nothing_below_prints_whole_however_long():
+    from aicad.replies import _part_lines
+
+    leaf = _leaf(features=400, params={"width": {"value": 20, "unit": "mm"}})
+    lines = inspect_text({"kind": "part", "node": leaf}, "/p")
+    assert lines == _part_lines(leaf, "/p") and _bytes(lines) > TREE_BUDGET
+    assert not any(line.startswith("tree: ") for line in lines)
+
+
+def test_the_inspected_nodes_own_lines_stay_whole_and_collapsed_is_said_only_when_it_was():
+    from aicad.replies import _own_lines
+
+    root = {**_leaf("r", 3, {"w": {"value": 1, "unit": "mm"}}), "kind": "assembly",
+            "children": [_leaf(f"r.s{i}", 3, {"w": {"value": i, "unit": "mm"}}) for i in range(150)]}
+    lines = inspect_text({"kind": "part", "node": root}, "/p")
+    assert _bytes(lines) <= TREE_BUDGET
+    own = _own_lines(root, "/p", 0)
+    assert lines[:len(own)] == own and "  params  w=1mm" in own  # the root's params kept, its parts' shed
+    assert lines[-1].startswith("tree: 150 parts, ") and "patterns collapsed" not in lines[-1]  # none was
+
+
+def test_a_small_models_patterned_diagnostics_and_10_pair_failure_print_as_on_master(tmp_path, capsys):
+    import shutil
+
+    shutil.copytree(GOLDEN / "small", tmp_path / "small")
+    root = tmp_path / "small"
+    code, out = _run(capsys, "build", str(root / "parts" / "small.py"), "--root", str(root))
+    assert code == 1
+    assert out.split("\nskills: ")[0] + "\n" == (GOLDEN / "small.build.txt").read_text()
+
+
+def test_no_interference_writes_the_format_clash_text_reads(tmp_path):
+    from aicad import build_file
+
+    target = _project(tmp_path, "rack", RACK)
+    check = next(c for c in build_file(target, root=str(tmp_path)).checks if not c.passed)
+    body, _, total = check.message.rpartition(" (")
+    assert re.fullmatch(r"\S+mm³ in all\)", total)
+    pieces = re.split(r"; (?=rack\.pins\[)", body)
+    assert len(pieces) == 40
+    for piece in pieces:  # kernel.measure._no_interference: "A and B overlap by V in BOX (centre P), bounded by ..."
+        assert re.fullmatch(r"rack\.pins\[(\d+)\] and rack\.rings\[\1\] overlap by \S+mm³ in x \S+, y \S+, z \S+mm "
+                            r"\(centre \([^)]*\)mm\), bounded by pins\[\1\]: .+; rings\[\1\]: .+", piece), piece
+
+
+def test_clash_text_letters_by_position_and_is_only_for_a_long_no_interference():
+    from aicad.checks import CheckResult
+    from aicad.diagnostics import CLASH_BUDGET, _check_message
+
+    pad = "x" * 300
+    clash = "a.c[{0}].s[{1}] and a.d[{0}].s[{2}] overlap by 5mm³ in box, bounded by c: " + pad + "; d: y"
+    pieces = [clash.format(i, j, j) for i in range(4) for j in range(10)]
+    message = "; ".join(pieces) + " (200mm³ in all)"
+    assert len(message.encode()) > CLASH_BUDGET
+    assert clash_text(message).endswith("and 37 more pairs alike (a.c[i].s[j] and a.d[i].s[j], 5mm³ each; "
+                                        "200mm³ in all)")
+    failed = CheckResult("no_interference(c, d)", "a", "fail", message)
+    assert _check_message(failed) == clash_text(message)
+    assert _check_message(CheckResult("fits(c, d)", "a", "fail", message)) == message  # another check: as it is
+    short = "; ".join(pieces[:10]) + " (50mm³ in all)"
+    assert _check_message(CheckResult("no_interference(c, d)", "a", "fail", short)) == short  # under budget
+    offsets = [clash.format(0, j, j + k) for j in range(4) for k in (1, 2)]
+    text = clash_text("; ".join(offsets) + " (40mm³ in all)")
+    assert text.endswith("and 5 more pairs (3 alike: a.c[i].s[j] and a.d[i].s[j+2], 5mm³ each; 2 alike: "
+                         "a.c[i].s[j] and a.d[i].s[j+1], 5mm³ each; 40mm³ in all)")  # an offset of 1 is not of 2
+
+
+def test_the_hints_name_a_call_that_shows_what_is_hidden(capsys):
+    _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--kinds", "port", "--depth", "2")
+    assert out.splitlines()[0] == ("part machine_scale (MachineScale)  parts/machine_scale.py:108  "
+                                   "(+300 parts below: --kinds part,port)")
+    _, default = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE))
+    _, every = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--kinds", "param,port,feature,part")
+    assert every == default

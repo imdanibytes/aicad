@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.diagnostics import PAIRS_SHOWN, Diagnostic, alike_groups, alike_row, clash_text
-from aicad.replies import TREE_BUDGET, _part_lines, _short_own, inspect_text, short_tree, paged_tree
+from aicad.replies import TREE_BUDGET, _own_lines, _part_lines, _short_own, inspect_text, paged_tree, short_tree
 
 # --- random trees --------------------------------------------------------------------------------------------------
 
@@ -18,7 +18,8 @@ from aicad.replies import TREE_BUDGET, _part_lines, _short_own, inspect_text, sh
 @st.composite
 def specs(draw, level=0):
     """A part's shape: `(class, features, children)`, each child `("one", spec)` or `("pattern", count, spec,
-    odd)` (`odd`: an instance index given an extra feature, so it differs, or None)."""
+    odd, cut)` (`odd`: an instance index given an extra feature, so it differs, or None; `cut`: an instance a Cut
+    changed, which the text does not print but must tell apart, or None)."""
     features = draw(st.integers(0, 3))
     children = []
     if level < 3:
@@ -27,7 +28,8 @@ def specs(draw, level=0):
             if draw(st.booleans()):
                 count = draw(st.integers(2, 40 if level == 0 else 5))
                 odd = draw(st.none() | st.integers(0, count - 1))
-                children.append(("pattern", count, child, odd))
+                cut = draw(st.none() | st.integers(0, count - 1))
+                children.append(("pattern", count, child, odd, cut))
             else:
                 children.append(("one", child))
     return (f"C{draw(st.integers(0, 5))}", features, children)
@@ -45,9 +47,10 @@ def materialize(spec, path, extra=0, pattern=None, index=None) -> dict:
         if child[0] == "one":
             node["children"].append(materialize(child[1], f"{path}.s{j}"))
         else:
-            _, count, sub, odd = child
+            _, count, sub, odd, cut = child
             for i in range(count):
                 node["children"].append(materialize(sub, f"{path}.p{j}[{i}]", int(i == odd), f"{path}.p{j}", i))
+                node["children"][-1]["cut_by"] = [f"{path}.c{j}"] if i == cut else []
     return node
 
 
@@ -82,7 +85,7 @@ def expand(path: str) -> set[str]:
 
 _HEAD = re.compile(r"^ *part (\S+) ")
 _SHORT = re.compile(r"^ *(\S+)  ")
-_BELOW = re.compile(r"\(\+\d+ parts? below: inspect (\S+)(?: --kinds part)?\)")
+_BELOW = re.compile(r"\(\+\d+ parts? below: (?:inspect ([^\s,)]+))?[^)]*\)")
 
 
 def reachable(tree, lines, head) -> None:
@@ -92,7 +95,7 @@ def reachable(tree, lines, head) -> None:
         if m:
             named |= expand(m.group(1))
         for b in _BELOW.findall(line):
-            below |= expand(b)
+            below |= expand(b) if b else set()
             if m:  # a collapsed range's marker names its first instance: inspect any of them the same way
                 below |= expand(m.group(1))
     for node, ancestors in walk(tree):
@@ -109,6 +112,14 @@ def test_the_inspected_tree_fits_names_every_node_and_prints_in_full_when_it_fit
         assert lines == full
     assert len("\n".join(lines).encode()) <= TREE_BUDGET
     reachable(tree, lines, _HEAD)
+    own = _own_lines(tree, "/p", 0)  # the inspected node's own lines are whole, whatever is shed below it
+    assert [lines[0].split("  (+")[0], *lines[1:len(own)]] == own
+    cut = {n["path"] for n, _ in walk(tree) if n.get("cut_by")}
+    for line in lines:  # an instance a Cut changed never hides in a range
+        m = _HEAD.match(line)
+        if m and re.search(r"\[[0-9]+[-,][0-9,\-]*\]$", m.group(1)):  # its own bracket a range (an outer one may be)
+            assert not (expand(m.group(1)) & cut), line
+    assert lines == inspect_text({"kind": "part", "node": tree, "kinds": ["port", "param", "feature", "part"]}, "/p")
 
 
 @given(trees)
@@ -131,8 +142,6 @@ def test_an_explicit_depth_and_kinds_still_name_every_node(tree, depth, kinds):
 
 
 def _part_lines_own(node, level, kinds, n):
-    from aicad.replies import _own_lines
-
     return _own_lines(node, "/p", level, kinds, n)
 
 

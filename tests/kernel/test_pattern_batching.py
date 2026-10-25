@@ -75,7 +75,8 @@ class Through(Part):
 
 class DerivedFloor(Part):
     """A pattern on a derived face (a blind hole's bottom: no nominal frame,
-    anchored at its current centroid, which the first pocket moves)."""
+    anchored at its centroid, which the first pocket moves): every instance
+    reads the frame as it was before the feature (M6c spec §7)."""
 
     def build(self):
         self.base = Box(40 * mm, 40 * mm, 10 * mm)
@@ -189,10 +190,11 @@ def _spy(monkeypatch):
     return batches
 
 
-def test_a_pattern_on_a_derived_face_is_applied_one_instance_at_a_time(monkeypatch):
+def test_a_pattern_on_a_derived_face_is_batched(monkeypatch):
+    # M6c Task 7: was applied one instance at a time (each re-read the moved centroid); now batched
     batches = _spy(monkeypatch)
     evaluate(DerivedFloor())
-    assert batches == []
+    assert batches == ["extrude_cut"]
 
 
 def test_a_pattern_on_nominal_frames_is_batched(monkeypatch):

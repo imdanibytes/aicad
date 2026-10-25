@@ -830,42 +830,44 @@ def _end_turn(feature: Extrude) -> float:
 
 # Whether a pattern's instances are joined to the body in one boolean
 # (`_apply_extrude`); False applies them one at a time, the reference the
-# batching tests compare against.
+# batching tests compare against. Both routes place every instance on the
+# frames `_instance_frame` reads before the feature.
 BATCH_PATTERNS = True
 
 
-def _batchable(body: TaggedShape | None, placements: list, roles: dict) -> bool:
-    """Whether every instance's frame is independent of the instances
-    before it, so all can be resolved on the body as it is before the
-    feature and joined in one boolean: each is on the owner's origin, a
-    datum, or a face with a nominal frame (which no later edit moves, spec
-    §5.2). A face without one (a derived face, anchored at its current
-    centroid) could move as earlier instances change it, so such a
-    pattern is applied one instance at a time."""
-    for placement in placements:
-        ref = None if placement is None else placement.ref
-        if isinstance(ref, Ref) and (body is None or concrete_ref(body, ref, roles).tag not in body.frames):
-            return False
-    return True
+def _instance_frame(before: TaggedShape | None, datums: dict, placement: Placement | None, feature: Feature,
+                    roles: dict) -> Frame:
+    """The frame a pattern instance is placed in, read on `before`, the
+    body as it was before the feature, whatever its earlier instances did
+    to it (M6c spec §7). A nominal frame, a datum or an origin never moves,
+    but a derived face (no nominal frame) anchors at its current centroid,
+    which an earlier instance that cuts or joins that face would move (or
+    split the face so it has none): read once, every instance lands where
+    the pattern says, and the whole pattern can be one boolean. A
+    feature's placement never names a face of the feature itself, so no
+    instance's frame can depend on an earlier one's."""
+    return placement_frame(before, datums, placement, feature, roles)
 
 
 def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """An `Extrude` (a `Box`, a `Cylinder`), each pattern instance its own
     application in index order, its faces tagged with its `index` (spec
-    §3.5, §5.2). The instances are built one by one and, where their frames
-    do not depend on each other (`_batchable`), joined to the body in one
-    boolean: the same result as one fuse or cut per instance, in linear
-    rather than quadratic time. A batch that fails in any way is applied
-    again one instance at a time, so its diagnostic is the one-at-a-time
-    route's (an instance with no effect is not hidden by another's apart
-    solid, or by a later instance's tool that fails to build)."""
+    §3.5, §5.2), every instance's frame read on the body before the
+    feature (`_instance_frame`). The instances are built one by one and
+    joined to the body in one boolean: the same result as one fuse or cut
+    per instance, in linear rather than quadratic time. A batch that fails
+    in any way is applied again one instance at a time, so its diagnostic
+    is the one-at-a-time route's (an instance with no effect is not hidden
+    by another's apart solid, or by a later instance's tool that fails to
+    build)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
     placed = instances(feature.placement)
-    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+    before = body
+    if len(placed) > 1 and BATCH_PATTERNS:
         try:
             return _apply_batch(feature, body, datums, roles, placed)
         except KernelOpError:
@@ -875,7 +877,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
             # reference reports it (only on this failing route; M2b Task 2, fix round 1).
             pass
     for index, placement in placed:
-        frame = placement_frame(body, datums, placement, feature, roles)
+        frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
@@ -897,9 +899,9 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
 
 
 def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
-    """The instances `placed` of a `_batchable` pattern joined to `body` in
-    one boolean (`_apply_extrude`)."""
-    frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+    """The instances `placed` of a pattern joined to `body` in one boolean
+    (`_apply_extrude`)."""
+    frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
                            taper=feature.taper)
@@ -944,19 +946,20 @@ def _revolved(feature: Revolve, sf, index: int | None) -> TaggedShape:
 def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `Revolve` (spec §3.4), each pattern instance its own application
     in index order, turned about its own placement frame's axis line and
-    tagged with its `index`; batched as `_apply_extrude` batches (one
-    boolean where the instances' frames are independent, `_batchable`;
-    any batched failure applied again one at a time, so its diagnostic is
-    that route's)."""
+    tagged with its `index`; batched as `_apply_extrude` batches (every
+    instance's frame read on the body before the feature,
+    `_instance_frame`, and one boolean; any batched failure applied again
+    one at a time, so its diagnostic is that route's)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Revolve needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
     placed = instances(feature.placement)
-    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+    before = body
+    if len(placed) > 1 and BATCH_PATTERNS:
         try:
-            frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+            frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
             sections = [(_sketch_face(feature, f), i) for i, f in frames]
             if feature.cut:
                 return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
@@ -964,7 +967,7 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
         except KernelOpError:
             pass  # applied one at a time below, which reports the first fault in index order
     for index, placement in placed:
-        frame = placement_frame(body, datums, placement, feature, roles)
+        frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:

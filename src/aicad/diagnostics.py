@@ -234,6 +234,10 @@ STOPPING = frozenset({
     # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",
+    # M9 (aicad.drawing.tolerance, text): an ISO 286 class or size outside the tables (a drawing records it as a gap
+    # and draws the plain fit name), an ISO 2768 class that is none of f/m/c/v, an upper deviation below the lower,
+    # a character the PDF's Helvetica cannot show
+    "fit-not-in-table", "unknown-tolerance-class", "bad-tolerance", "not-winansi",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

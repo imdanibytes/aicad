@@ -120,7 +120,7 @@ def kit():
     ({"details": [Detail("B", (500, 40), 5, 2, "top")]}, "outside view top"),
     ({"details": [Detail("B", (30, 40), 5, 3, "top")]}, "ISO 5455"),
     ({"views": ["front", "side"]}, "no view side"),
-    ({"scale": "1:1", "sheet": "A4", "views": ["front", "top", "right", "back"]}, "does not fit A4"),
+    ({"scale": "1:1", "sheet": "A4", "views": ["front", "top", "right", "left", "back"]}, "does not fit A4"),
 ])
 def test_refusals(kit, kw, words):
     with pytest.raises(AicadError) as e:
@@ -150,3 +150,33 @@ def test_a_section_draws_only_the_holes_it_cuts(plate):
     centre = [p for p in got if p.kind == "centre"]
     assert len(centre) == 1 and centre[0].a[0] == pytest.approx(60) and centre[0].b[0] == pytest.approx(60)
     assert {p.kind for p in got} == {"centre", "thread", "visible"}  # thin major lines, a wide end line
+
+
+def _annotations(plate, plane, at, look):
+    from aicad.kernel.drawing_section import LOOK, section_annotations
+    from aicad.kernel.drawing_views import hole_sites, view_axes
+
+    r, _ = plate
+    node = r.built
+    sites = hole_sites(node, shop_frame(node, r.profile), r.profile)
+    d = LOOK[plane]
+    return section_annotations(sites, view_axes(d, look), plane, at, d)
+
+
+def test_a_section_across_holes_draws_their_crosses_and_open_threads(plate):
+    got = _annotations(plate, "z", 5.0, (0.0, 1.0, 0.0))  # mid-plate: all three holes cut across
+    assert sum(p.kind == "centre" for p in got) == 6
+    (thread,) = [p for p in got if isinstance(p, Arc)]
+    assert thread.kind == "thread" and thread.r == pytest.approx(2.5) and thread.c == pytest.approx((60, 20))
+    # past the tap's 8mm depth (from the top, z = 10) only the through holes are cut
+    got = _annotations(plate, "z", 1.0, (0.0, 1.0, 0.0))
+    assert sum(p.kind == "centre" for p in got) == 4 and not [p for p in got if isinstance(p, Arc)]
+
+
+def test_a_section_off_a_holes_axis_draws_the_thread_at_the_chord(plate):
+    got = _annotations(plate, "y", 21.5, (0.0, 0.0, 1.0))  # 1.5mm off the M5 tap's axis
+    assert not [p for p in got if p.kind == "centre"]
+    half = math.sqrt(2.5 ** 2 - 1.5 ** 2)
+    thin = [p for p in got if p.kind == "thread"]
+    assert len(thin) == 2 and sorted(p.a[0] for p in thin) == pytest.approx([60 - half, 60 + half])
+    assert _annotations(plate, "y", 23.0, (0.0, 0.0, 1.0)) == []  # past the major diameter: nothing

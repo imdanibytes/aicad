@@ -24,6 +24,17 @@ def test_a_square_at_45_degrees():
     assert len(offsets) == len(lines) == 15  # v in (-21.2, 21.2): k = -7..7
 
 
+def test_no_line_runs_along_an_edge_parallel_to_it():
+    # at 0 degrees, lines fall on y = 0 and y = 30, the square's own edges: neither is drawn
+    lines = hatch.lines(Hatch((SQUARE,), 0.0, 3.0))
+    assert sorted(round(s.a[1], 9) for s in lines) == [3.0 * k for k in range(1, 10)]
+    # a notch whose floor lies on a line keeps that line's run across the solid
+    notch = ((0.0, 0.0), (30.0, 0.0), (30.0, 30.0), (20.0, 30.0), (20.0, 15.0), (10.0, 15.0), (10.0, 30.0),
+             (0.0, 30.0), (0.0, 0.0))
+    at15 = [s for s in hatch.lines(Hatch((notch,), 0.0, 3.0)) if abs(s.a[1] - 15.0) < 1e-9]
+    assert all(max(s.a[0], s.b[0]) <= 10 + 1e-9 or min(s.a[0], s.b[0]) >= 20 - 1e-9 for s in at15)
+
+
 def test_a_hole_stays_clear_and_orientation_does_not_matter():
     hole = _circle((15.0, 15.0), 5.0)
     a = hatch.lines(Hatch((SQUARE, hole), 45.0, 1.0))

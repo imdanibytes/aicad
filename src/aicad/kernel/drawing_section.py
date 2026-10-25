@@ -9,11 +9,15 @@ outer and inner wires projected as the hatch's loops. Kernel.
   viewing direction on the parent. A plane the parent sees face on is refused (`bad-drawing-args`).
 - `section(shape, sec, ...)`: the `SectionView`: the view (`A–A`, its hatches at `angle`), the parent's `CutMark`
   and the side. A plane that misses the body is refused, naming the body's extent.
-- `section_annotations(sites, axes, plane, at, direction)`: the holes' centre lines in the section: a hole the plane
-  cuts draws its axis and its thread sectioned (ISO 6410-1: thin major lines, a wide end line); the others lie behind
-  the cut face or were taken away, and a section draws no hidden lines."""
+- `section_annotations(sites, axes, plane, at, direction)`: the holes' centre lines in the section. A hole the plane
+  runs along its axis (within 1e-6mm) draws its axis and its thread sectioned (ISO 6410-1: thin major lines, a wide
+  end line); one the plane runs along off its axis draws only its thread's lines, at the chord the plane cuts from
+  the major diameter (never full width inside the hatch), and nothing when the plane misses the thread. A hole the
+  plane cuts across (seen end on, the plane within its depth) draws its centre cross and, within the thread's
+  length, its thread circle, visible (the cut opens it). The others lie behind the cut face or were taken away, and
+  a section draws no hidden lines."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -175,6 +179,16 @@ def section_annotations(sites, axes, plane: str, at: float, direction) -> list:
     k = PLANES.index(plane)
     out = []
     for s in sites:
-        if abs(s.axis[k]) < 1e-6 and abs(s.mouth[k] - at) <= s.radius + 1e-6:
-            out += site_lines(s, axes, hidden=False, sectioned=True)
+        if abs(s.axis[k]) < 1e-6:  # side on: the plane runs along the hole
+            off = abs(s.mouth[k] - at)
+            if off < IN_PLANE:
+                out += site_lines(s, axes, hidden=False, sectioned=True)
+            elif s.thread is not None and off < s.thread[0]:  # off the axis: the thread at the cut's chord
+                chord = replace(s, thread=(math.sqrt(s.thread[0] ** 2 - off ** 2), s.thread[1]))
+                out += site_lines(chord, axes, hidden=False, sectioned=True, axis_line=False)
+        elif abs(abs(s.axis[k]) - 1) < 1e-6:  # end on: cut across where the plane is within its depth
+            depth = (at - s.mouth[k]) * s.axis[k]
+            if IN_PLANE < depth < s.length - IN_PLANE:
+                threaded = s.thread is not None and depth < s.thread[1] - IN_PLANE
+                out += site_lines(s if threaded else replace(s, thread=None), axes, hidden=False, sectioned=True)
     return list(canonical(out))

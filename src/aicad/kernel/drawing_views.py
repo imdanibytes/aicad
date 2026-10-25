@@ -558,13 +558,13 @@ def _sign_toward(axis, toward) -> float:
     return float(np.dot(axis, toward))
 
 
-def site_lines(site: HoleSite, axes, *, hidden: bool = True, sectioned: bool = False) -> list:
+def site_lines(site: HoleSite, axes, *, hidden: bool = True, sectioned: bool = False, axis_line: bool = True) -> list:
     """`site`'s centre lines and cosmetic thread in a view (`axes` from `view_axes`): end on (its axis square to the
     view), a centre cross `CENTRE_PAST` past its largest circle (a slot's ends) and a thread's 3/4 circle at the major
-    diameter (hidden when the hole opens away from the viewer and stops short of the near side); side on (its axis in
-    the view), the axis line `CENTRE_PAST` past its ends and a thread's two thin lines at the major diameter over its
-    length with its end line wide (drawn hidden unless `sectioned`, and left out when hidden lines are); an oblique
-    hole (iso) draws nothing."""
+    diameter (hidden when the hole opens away from the viewer and stops short of the near side, unless `sectioned`:
+    the cut opens it); side on (its axis in the view), the axis line `CENTRE_PAST` past its ends (unless not
+    `axis_line`) and a thread's two thin lines at the major diameter over its length with its end line wide (drawn
+    hidden unless `sectioned`, and left out when hidden lines are); an oblique hole (iso) draws nothing."""
     right, up, toward = axes
     axis = np.asarray(site.axis, float)
     mouth = np.asarray(site.mouth, float)
@@ -580,13 +580,14 @@ def site_lines(site: HoleSite, axes, *, hidden: bool = True, sectioned: bool = F
         out += [Seg((c[0] - ex, c[1]), (c[0] + ex, c[1]), "centre"),
                 Seg((c[0], c[1] - ey), (c[0], c[1] + ey), "centre")]
         if site.thread is not None:
-            opens = along < 0 or site.through  # the mouth looks at the viewer, or the hole is open at both faces
+            opens = along < 0 or site.through or sectioned  # the mouth looks at the viewer, or the hole is open
             if opens or hidden:
                 out.append(Arc(c, site.thread[0], *THREAD_GAP, "thread" if opens else "hidden"))
     elif abs(along) < 1e-6:
         a = to_view(mouth - CENTRE_PAST * axis, axes)
         b = to_view(mouth + (site.length + CENTRE_PAST) * axis, axes)
-        out.append(Seg(a, b, "centre"))
+        if axis_line:
+            out.append(Seg(a, b, "centre"))
         if site.thread is not None and (hidden or sectioned):
             r, tl = site.thread
             perp = np.cross(toward, axis)

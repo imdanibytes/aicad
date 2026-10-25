@@ -101,3 +101,27 @@ def test_title_block_and_frame():
     for v in sh.views:
         assert x0 - 1e-6 <= v.box[0] and v.box[2] <= x1 + 1e-6 and y0 - 1e-6 <= v.box[1] and v.box[3] <= y1 + 1e-6
     assert sheet.fit_text("a" * 200, 3.5, 50.0).endswith("…")
+
+
+def test_a_wide_label_widens_the_layout():
+    narrow = box_view("A", 10.0, 10.0)
+    plain = sheet.layout([Item("A", narrow, None, label="A")], "first", 1.0)[1]
+    long = "A–A (approximate: polygonal HLR)"
+    wide = sheet.layout([Item("A", narrow, None, label=long)], "first", 1.0)[1]
+    from aicad.drawing import text
+
+    assert plain[2] - plain[0] == pytest.approx(10.0)
+    origins, _ = sheet.layout([Item("A", narrow, None, label=long)], "first", 1.0)
+    assert wide[2] - wide[0] == pytest.approx(text.width(long, sheet.TEXT)) and origins["A"][0] > 0
+
+
+def test_a_slot_not_joined_to_front_goes_free():
+    s = sheet.slots("first")
+    assert sheet.in_projection({"front": s["front"], "back": s["back"]}) == {"front"}
+    assert sheet.in_projection({"front": s["front"], "left": s["left"], "back": s["back"]}) == {"front", "left", "back"}
+    assert sheet.in_projection({"top": s["top"], "back": s["back"]}) == {"top", "back"}  # no front: all kept
+    items = [Item("front", box_view("front", 120.0, 16.0), s["front"]),
+             Item("back", box_view("back", 120.0, 16.0), s["back"], label="Back")]
+    origins, _ = sheet.layout(items, "first", 1.0)
+    # free, not in the left view's place level with front: the free space puts it above or below, not beside
+    assert origins["back"][1] != origins["front"][1] or origins["back"][0] < origins["front"][0]

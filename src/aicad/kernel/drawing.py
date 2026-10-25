@@ -3,16 +3,20 @@
 sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
 
 - **Identity** comes only from `kernel.fab_bom.bom_build` (spec Principle 1): a path with no made row is refused
-  (`bad-drawing-args`) with the made parts listed; the title is the row's designation, the number `<root>-<id>`, and
-  the instances its `members`.
+  (`bad-drawing-args`) with the made parts listed; the title is the row's designation and the part's class in words
+  (`left (upright)`), the number `<root>-<id>`, and the part field the row's `used_on` (with the count of its
+  `members` when several).
 - **Views:** `front`, `top`, `right` and `iso` by default (spec §2); the iso has no hidden lines. A plate (Z under a fifth of X and of Y) drops
   `right` unless a hole is drilled along X, which `right` would show end on: the plate's edges are in `front` and
   `top`. There is no turned process yet, so the turned-part rule waits for one.
 - **Sections** sit in projection with their parent where that slot is free (`sheet.neighbour`), else in the free
-  space; their hatches alternate 45° and 135°. **Details** are drawn at their own scale, in the free space.
+  space; their hatches alternate 45° and 135°. **Details** are drawn at their own scale, in the free space; one
+  whose circle holds nothing, or whose scale is not larger than the sheet's, is refused. A `back` view with no side
+  view between it and `front` goes in the free space, labelled `Back`.
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
-  the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` with
-  `+dirty` for a dirty tree, and `aicad <version>`."""
+  the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
+  build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
+  so), and `aicad <version>`."""
 import subprocess
 
 from aicad.drawing import sheet as sheets
@@ -60,21 +64,28 @@ def find_made(result, path: str, bom):
 
 
 def mass_text(grams: float) -> str:
-    """Grams to 3 significant figures: `412 g`, `1.23 kg`."""
-    if grams < 1000:
-        return f"{float(f'{grams:.3g}'):g} g"
-    return f"{float(f'{grams / 1000:.3g}'):g} kg"
+    """Grams to 3 significant figures, the unit picked after rounding: `412 g`, `1.23 kg`, 999.7 g is `1 kg`."""
+    g = float(f"{grams:.3g}")
+    if g < 1000:
+        return f"{g:g} g"
+    return f"{float(f'{g / 1000:.3g}'):g} kg"
+
+
+NO_ROOT = "no project root"
 
 
 def revision(root) -> str:
-    """The git sha (`fab_export._git_sha`), `+dirty` when tracked files have changes."""
+    """The git sha of the project `root` (`fab_export._git_sha`), `+dirty` when tracked files under it have changes;
+    `NO_ROOT` for a build with no root (a model built in memory), never the working directory's."""
     from aicad.kernel.fab_export import _git_sha
 
+    if root is None:
+        return NO_ROOT
     sha = _git_sha(root)
     if sha == "not a git checkout":
         return sha
     try:
-        got = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+        got = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no", "--", "."],
                              capture_output=True, text=True, timeout=10, check=True)
         return sha + ("+dirty" if got.stdout.strip() else "")
     except (OSError, subprocess.SubprocessError):
@@ -97,16 +108,20 @@ def fields(result, node, row, bom, profile) -> dict:
 
     root = result.built.part.path
     members = bom.members.get(row.id, [node.part.path])
-    part = node.part.path if len(members) < 2 else f"{node.part.path} (x{len(members)}: {', '.join(members)})"
+    used = row.used_on or ", ".join(members)
+    part = used if len(members) < 2 else f"{used} (x{len(members)})"
+    kind = _words(type(node.part).__name__)
+    title = kind if not row.designation else row.designation if kind == row.designation.lower() else \
+        f"{row.designation} ({kind})"
     return {
-        "title": row.designation or _words(type(node.part).__name__),
+        "title": title,
         "number": f"{root}-{row.id}",
         "part": part,
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
         "tolerance": profile.cnc_tolerance if row.process == "cnc" else "",
-        "revision": revision(getattr(result, "root", None) or "."),
+        "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }
 
@@ -161,6 +176,11 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
     views2d = {n: v.with_prims(view_annotations(sites, n)) for n, v in drawn.items()}
     slot_of = sheets.slots(projection)
     slots = {n: slot_of[n] for n in names if n in slot_of}
+    joined = sheets.in_projection(slots)
+    unjoined = [n for n in slots if n not in joined]  # `back` with no side view: free, named
+    for n in unjoined:
+        del slots[n]
+        notes.append(f"{n} is out of projection (no view between it and front): it is labelled with its name")
     marks: dict = {n: [] for n in names}
     extra = []  # (key, View2D, slot or None, scale or None)
     for i, sec in enumerate(sections):
@@ -195,18 +215,27 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
             span = f"x {box[0]:g} to {box[2]:g}, y {box[1]:g} to {box[3]:g}mm" if box else "empty"
             raise refused(f"detail {d.label}'s centre ({c[0]:g}, {c[1]:g}) is outside view {d.view} ({span})", where)
         view = clip_detail(parent_view, c, r, d.label, sheets.scale_text(s))
+        if not view.prims:
+            raise refused(f"detail {d.label}: its circle of {r:g}mm about ({c[0]:g}, {c[1]:g}) on view {d.view} holds "
+                          f"no line of it", where)
         extra.append((d.label, view, None, sheets.scale_value(s)))
         marks[d.label] = []
         marks[d.view].append(DetailMark(d.label, c, r))
     items = []
     for n in names:
         v = views2d[n]
-        label = ISO_LABEL if n == "iso" else ""
+        label = ISO_LABEL if n == "iso" else n.capitalize() if n in unjoined else ""
         label = f"{label} {v.label}".strip() if v.approximate else label
         items.append(Item(n, v, slots.get(n), None, band, label, tuple(marks[n])))
     for key, v, slot, s in extra:
         items.append(Item(key, v, slot, s, band, v.label, tuple(marks[key])))
     sheet_out = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
                                scale=scale, notes=notes)
+    k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
+    small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
+    if small:
+        raise refused(f"detail {small[0].label}'s scale {sheets.scale_text(sheets.parse_scale(small[0].scale))} is "
+                      f"not larger than the sheet's {sheet_out.scale}: a detail enlarges (pass a larger scale, or a "
+                      f"smaller sheet scale=)", where)
     return sheet_out, list(notes)
 

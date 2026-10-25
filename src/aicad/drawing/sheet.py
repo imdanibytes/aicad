@@ -13,8 +13,9 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
 - `Item` and `layout(items, projection, scale)`: the projection grid (spec §2, ISO 5456-2). `front` at (0, 0); a
   view seen from the right, left, above or below a view sits on the far side of it in first angle and on the near
   side in third (`neighbour`). Views in one column share their x origin and views in one row their y, so they stay
-  aligned; columns and rows are spaced by their views' bands (`Item.band`, M9b's dimensions) plus `GAP`. Views with
-  no slot (the iso, details, sections out of projection) go in the free space, each where the laid-out box stays the
+  aligned; columns and rows are spaced by their views' bands (`Item.band`, M9b's dimensions) plus `GAP`. A slot not
+  joined to `front`'s through taken slots (`in_projection`) counts as none. Views with no slot (the iso, details,
+  sections out of projection, a `back` with no side view) go in the free space, each where the laid-out box stays the
   most sheet-shaped, upper right first; the iso always level with the top (spec §2: the upper-right free space).
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
   with viewing arrows and the letter at each end) and a detail's thin circle and letter, drawn at sheet sizes on the
@@ -279,9 +280,30 @@ def _rect(item, s) -> tuple:
             pad = TEXT + 1.5  # the letters beyond the arrows and the line's ends
             x0, y0, x1, y1 = min(x0, got[0] - pad), min(y0, got[1] - pad), max(x1, got[2] + pad), max(y1, got[3] + pad)
     x0, y0, x1, y1 = x0 - item.band, y0 - item.band, x1 + item.band, y1 + item.band
-    if item.label:
+    if item.label:  # centred over the view's box (`place`), as wide as Helvetica sets it
         y1 += LABEL_GAP + TEXT
+        cx, half = (box[0] + box[2]) / 2 * k, text_metrics.width(item.label, TEXT) / 2
+        x0, x1 = min(x0, cx - half), max(x1, cx + half)
     return (x0, y0, x1, y1)
+
+
+def in_projection(slot_of: dict) -> set:
+    """The keys of `slot_of` (`{key: slot}`) whose slots join `front`'s (0, 0) through taken slots side by side: a
+    view that is not (`back` with no left or right view between, say) would sit where another view belongs, so it
+    goes in the free space with its name for a label. Every key when (0, 0) is not taken."""
+    taken = {}
+    for key, slot in slot_of.items():
+        taken.setdefault(slot, key)
+    if (0, 0) not in taken:
+        return set(slot_of)
+    seen, todo = {(0, 0)}, [(0, 0)]
+    while todo:
+        c, r = todo.pop()
+        for q in ((c + 1, r), (c - 1, r), (c, r + 1), (c, r - 1)):
+            if q in taken and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return {key for key, slot in slot_of.items() if slot in seen}
 
 
 def _overlaps(a, b, gap) -> bool:
@@ -299,10 +321,11 @@ def layout(items, projection: str = "first", scale: float = 1.0) -> tuple:
     if projection not in PROJECTIONS:
         raise refused(f"projection {projection!r} is none of {', '.join(PROJECTIONS)}")
     rects = {it.key: _rect(it, scale) for it in items}
+    joined = in_projection({it.key: it.slot for it in items if it.slot is not None})
     grid = {}
     free = []
     for it in items:
-        if it.slot is None or it.slot in grid:
+        if it.slot is None or it.slot in grid or it.key not in joined:
             free.append(it)
         else:
             grid[it.slot] = it

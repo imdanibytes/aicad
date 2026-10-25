@@ -130,6 +130,7 @@ _AREAS = {
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
     "aicad.fab.declare": FAB_AREA,
+    "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
 }
 _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 

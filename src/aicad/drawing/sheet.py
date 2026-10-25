@@ -20,7 +20,7 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   most sheet-shaped, upper right first; the iso always level with the top (spec §2: the upper-right free space).
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
   with viewing arrows and the letter at each end) and a detail's thin circle and letter, drawn at sheet sizes on the
-  parent; `Item.marks`.
+  parent; `Item.marks`, which also take a declared dimension (`drawing.dimension.DimMark`, M9b).
 - `title_block(fields, ...)` (ISO 7200's fields, 180mm wide, bottom right, with the projection symbol), `frame`
   (the border and ISO 5457's centring marks) and `compose`, which puts it all on a `Sheet`."""
 import math
@@ -28,6 +28,7 @@ from dataclasses import dataclass, replace
 
 from aicad.drawing import text as text_metrics
 from aicad.drawing.decl import refused
+from aicad.drawing.dimension import DimMark, dim_prims
 from aicad.drawing.model import (
     Arc,
     Hatch,
@@ -59,6 +60,7 @@ LABEL_GAP = 3.0  # a label's baseline above its view
 ARROW, HEAD = 7.0, 2.5  # a viewing arrow's length and head
 CUT_PAST = 5.0  # a cut line runs this far past its view
 TITLE_W, ROW = 180.0, 9.0
+NOTE_PITCH = 4.5  # mm between the drawing's notes' baselines
 PROJECTIONS = ("first", "third")
 FREE_ASPECT = math.sqrt(2)  # the sheet shape a free view's place keeps the layout near
 
@@ -212,6 +214,9 @@ def _chord(box, point, along) -> tuple | None:
 def mark_prims(mark, box, origin, s) -> list:
     """`mark`'s primitives on the sheet, its parent's (0, 0) at `origin` and `s` its scale, `box` the parent's
     (model mm)."""
+    if isinstance(mark, DimMark):
+        return dim_prims(mark, box, origin, s)
+
     def at(q):
         return (origin[0] + q[0] * s, origin[1] + q[1] * s)
 
@@ -477,11 +482,27 @@ def frame(name: str, portrait: bool = False) -> list:
     return out
 
 
+def note_prims(texts, name: str, portrait: bool = False) -> tuple[list, list]:
+    """`(prims, left)`: the drawing's notes (`Note`, spec §7) numbered `1. ...` down the strip left of the title block
+    and below the drawing area, each cut to its room (`fit_text`); `left`, those the strip has no line for."""
+    fx0, fy0, fx1, _ = frame_box(name, portrait)
+    room = fx1 - TITLE_W - fx0 - 2 * PAD
+    lines = int((TITLE_H + PAD - 2) // NOTE_PITCH)
+    if room < 20 or not texts:
+        return [], list(texts)
+    out = []
+    for i, t in enumerate(texts[:lines]):
+        y = fy0 + TITLE_H + PAD - NOTE_PITCH * (i + 1)
+        out.append(Text((fx0 + PAD, y), fit_text(f"{i + 1}. {t}", SMALL, room), SMALL, "start"))
+    return out, list(texts[lines:])
+
+
 def compose(items, fields: dict, *, projection: str = "first", sheet: str | None = None, scale=None,
-            notes=(), largest: float | None = None) -> Sheet:
+            notes=(), largest: float | None = None, drawn_notes=(), dims=()) -> Sheet:
     """The `Sheet`: the sheet and scale `choose`n for `items`, the views laid out and centred in the drawing area, the
-    frame and the title block (`fields`, with the scale, size and sheet filled in). `largest`: the part's largest
-    size, mm (default the largest side of the orthographic views drawn at the sheet's scale)."""
+    frame and the title block (`fields`, with the scale, size and sheet filled in), and the drawing's own notes
+    (`drawn_notes`, `note_prims`). `largest`: the part's largest size, mm (default the largest side of the
+    orthographic views drawn at the sheet's scale). `dims`: the declared dimensions' records, kept on the sheet."""
     if largest is None:
         boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
         largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
@@ -496,5 +517,7 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     _, fy0, fx1, _ = frame_box(name, portrait)
     filled = {**fields, "scale": scale_text(s), "size": f"{name}{' portrait' if portrait else ''}",
               "sheet": "1/1", "units": "mm", "projection": projection}
-    prims = canonical(frame(name, portrait) + title_block(filled, fx1, fy0))
-    return Sheet(name, w, h, scale_text(s), views, prims, 1, 1, tuple(notes))
+    written, left = note_prims(list(drawn_notes), name, portrait)
+    notes = tuple(notes) + tuple(f"note not drawn (no room left of the title block): {t}" for t in left)
+    prims = canonical(frame(name, portrait) + title_block(filled, fx1, fy0) + written)
+    return Sheet(name, w, h, scale_text(s), views, prims, 1, 1, notes, tuple(dims))

@@ -106,7 +106,7 @@ class Shelf(Assembly):
 ```
 
 **What an `Assembly` may do** *(M2 decision, confirmed 2026-09-28: the list is closed, so "no body" is checkable)*:
-- declare params, `process` and `material` (defaults its children inherit; see below), and `checks()`;
+- declare params, `process` and `material` (defaults its children inherit; see below), `checks()` and, from M9b, `drawing()` (its drawing declarations: `Dim`, `Section`, `Detail`, `Note`, `Auto`; run only when a drawing is made);
 - assign child `Part`s and `Assembly`s, singly or as patterns (§3.5);
 - place a child with `.at()` or `.on()` (§3.3), or with `joint()` (§3.6); an unplaced child sits at the assembly's origin;
 - record datums (`Datum.offset`, `Datum.offsets`, `Datum.frame`), built from its own origin, its own datums, or a child's port;

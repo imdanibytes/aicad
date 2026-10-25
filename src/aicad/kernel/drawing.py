@@ -13,6 +13,9 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   space; their hatches alternate 45° and 135°. **Details** are drawn at their own scale, in the free space; one
   whose circle holds nothing, or whose scale is not larger than the sheet's, is refused. A `back` view with no side
   view between it and `front` goes in the free space, labelled `Back`.
+- **The part's `drawing()`** (M9b, spec §7; `kernel.drawing_dims`) runs first: its sections and details are drawn
+  before the given ones, its `Dim`s are measured and drawn on their views (`Sheet.dims` holds their records), and its
+  `Note`s are printed left of the title block.
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
   the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
@@ -21,8 +24,10 @@ import subprocess
 
 from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
-from aicad.drawing.decl import Detail, Section, mm, refused
+from aicad.drawing.decl import Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
+from aicad.kernel.drawing_dims import mark as dim_mark
+from aicad.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.kernel.drawing_section import section, section_annotations
 from aicad.kernel.drawing_views import (
     VIEWS,
@@ -149,6 +154,9 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
     bom = bom if bom is not None else bom_build(result, profile)
     node, parent, row = find_made(result, path, bom)
     where = node.part.path
+    decls = run_drawing(node)  # the part's own drawing() (spec §7): its sections and details join the given ones
+    sections = [x for x in decls if isinstance(x, Section)] + list(sections)
+    details = [x for x in decls if isinstance(x, Detail)] + list(details)
     frame = shop_frame(node, profile)
     shape = shop_body(node, profile, frame)
     sites = hole_sites(node, frame, profile, parent)
@@ -221,6 +229,9 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         extra.append((d.label, view, None, sheets.scale_value(s)))
         marks[d.label] = []
         marks[d.view].append(DetailMark(d.label, c, r))
+    dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names)
+    for rec in dims:
+        marks[rec["view"]].append(dim_mark(rec))
     items = []
     for n in names:
         v = views2d[n]
@@ -230,7 +241,8 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
     for key, v, slot, s in extra:
         items.append(Item(key, v, slot, s, band, v.label, tuple(marks[key])))
     sheet_out = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
-                               scale=scale, notes=notes, largest=max(frame.size))
+                               scale=scale, notes=notes, largest=max(frame.size),
+                               drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=dims)
     k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
     small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
     if small:

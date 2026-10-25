@@ -3,8 +3,8 @@ strokes, fills and text runs in sheet mm, so the SVG, PDF and PNG writers only p
 Pure.
 
 - **Layers** (`model.LAYERS`): `visible` (the `visible` and `outline` kinds), `hidden`, `centre` (and the `cut` kind, a
-  chain line too), `thread`, `thin`, `hatch` (a `Hatch` as its lines, `drawing.hatch`), `dims`, `text` (a `Text`'s
-  own layer) and `frame` (everything of `Sheet.frame`, whatever its kind).
+  chain line too), `thread`, `thin`, `hatch` (a `Hatch` as its lines, `drawing.hatch`), `dims` (the `dim` kind, and
+  a `Text` on that layer), `text` (a `Text`'s own layer) and `frame` (everything of `Sheet.frame`, whatever its kind).
 - **Line widths** (ISO 128-20, the 0.7 group): wide 0.5mm (`visible`, `outline`, `cut`), narrow 0.25mm.
 - **Dash patterns** (ISO 128-20 §4's line elements, in multiples of the line width d): `hidden` (type 02) dashes
   12d with gaps 3d; `centre` and `cut` (type 04) long dashes 24d, gaps 3d and dots 0.5d. `dash(points, pattern)`
@@ -37,7 +37,7 @@ from aicad.drawing.model import (
 )
 
 _LAYER_OF = {"visible": "visible", "outline": "visible", "hidden": "hidden", "centre": "centre", "cut": "centre",
-             "thread": "thread", "thin": "thin"}
+             "thread": "thread", "thin": "thin", "dim": "dims"}
 WIDTH_WIDE, WIDTH_NARROW = 0.5, 0.25  # mm, ISO 128-20's 0.7 group
 PATTERNS = {"hidden": (12.0, 3.0), "centre": (24.0, 3.0, 0.5, 3.0), "cut": (24.0, 3.0, 0.5, 3.0)}  # x line width
 CUT_END = 5.0  # mm of a cut line drawn wide at each end

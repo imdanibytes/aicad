@@ -3,7 +3,8 @@ SVG, PDF, PNG and DXF writers only print. Pure: no OCP, no kernel.
 
 - Line primitives: `Seg`, `Arc` (a full circle is 0..360), `Poly`, each of a line `kind` (`KINDS`, ISO 128-2's
   types: `visible`, `hidden`, `centre`, `thread`, `outline`, `cut`, and `thin`: continuous narrow, for what is no
-  edge of the part: a detail's circle, the viewing arrows, hatch lines, the title block's cells).
+  edge of the part: a detail's circle, the viewing arrows, hatch lines, the title block's cells; and `dim`: continuous
+  narrow on the writers' `dims` layer, a dimension's extension and dimension lines and arrowheads).
 - `Text`, `Hatch` (ISO 128-50: loops, angle, pitch) and `Symbol` (a drawing symbol drawn as paths, spec §5).
 - `canon` puts a primitive in its one canonical form (rounded, endpoints ordered, arcs counter-clockwise from
   [0, 360); None for an arc of no sweep), `sort_key` orders primitives so HLR's own order never reaches the bytes
@@ -16,7 +17,7 @@ SVG, PDF, PNG and DXF writers only print. Pure: no OCP, no kernel.
 import math
 from dataclasses import dataclass, fields, replace
 
-KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut", "thin")
+KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut", "thin", "dim")
 LAYERS = ("visible", "hidden", "centre", "thread", "thin", "hatch", "dims", "text", "frame")  # the writers' <g>s
 WIDE = ("visible", "outline", "cut")  # ISO 128-20: the wide lines; the rest are narrow
 ANCHORS = ("start", "middle", "end")  # a text's `at` is its baseline's start, middle or end
@@ -329,7 +330,8 @@ class Sheet:
     """One drawing sheet, in sheet mm with (0, 0) at its lower left: its `size` (`A3`), `width` and `height` (as
     turned: an A4 portrait is 210 wide), its `scale` (`1:2`), its `views` (`Placed`, in layout order), its `frame`
     (the border, centring marks and title block: the writers' `frame` layer), its `number` of `of` sheets, and its
-    `notes` (what a reader should know that the views do not show: a view left out, a mark not placed)."""
+    `notes` (what a reader should know that the views do not show: a view left out, a mark not placed), and its
+    declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order)."""
 
     size: str
     width: float
@@ -340,6 +342,7 @@ class Sheet:
     number: int = 1
     of: int = 1
     notes: tuple = ()
+    dims: tuple = ()
 
     @property
     def prims(self) -> tuple:

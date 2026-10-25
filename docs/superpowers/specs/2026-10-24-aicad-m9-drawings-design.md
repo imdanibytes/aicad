@@ -168,6 +168,8 @@ def drawing(self):
   - Between a plane and a hole's axis, it is the axis to the plane.
   - Between two hole axes, it is the axis to axis, along `along="x"|"y"|"z"` if given, else straight.
   - Otherwise it is the `distance` reply's two closest points.
+- **As built (Task 7):** each ref is also asked for its `.normal` (planar faces, a datum) and its `.axis` (a hole, cylinders), which say which case it is. Square across parallel planes, the value is the reply's nearest points' separation along the normal: the reply's own value when the faces overlap seen along the normal, and still the separation when they don't (two steps' tops, whose nearest points are not square across). To an axis, it is read from the `.axis` reply's point. The record keeps every reply it was read from (`basis`), so a test re-derives the value from `measure` alone. Python can't index one hole of a `Holes` (`self.cb[0]` raises), so a ref may be a path string from under the part (`"cb[0]"`).
+- **The view:** the given one, or the drawn view that shows the measuring line least foreshortened (a diameter: the one that sees its circle; an angle: the one looking along the line its planes meet on); never the iso.
 - **Refusals:**
   - a ref that doesn't resolve on this part (`unknown-path`, with close matches);
   - a dimension whose measuring line is square to the view it is put in (`bad-drawing-args`, naming a view that shows it);

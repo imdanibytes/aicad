@@ -6,6 +6,11 @@ add. Plain data; the kernel (`kernel.drawing`) checks them against the part and 
 - `Detail("B", around=(x, y), radius=8*mm, scale=5, view="top")`: a circle of the parent view (`around` in its 2D
   coordinates, model mm) drawn again at `scale` (ISO 5455's list), labelled `B (5:1)`.
 
+- `Dim.distance(a, b, view=, along=, tol=)`, `Dim.diameter(ref, view=, fit=, tol=)`, `Dim.angle(a, b, view=)`: a
+  declared dimension (spec §7), its refs (a face ref, feature, datum, hole or a path string, as `measure` takes them)
+  kept as given for `kernel.drawing_dims` to turn into a `measure` expression. `Note(text)`: a note on the sheet.
+  `Auto(on)`: whether the automatic dimensions (M9b, spec §8) are drawn (`Auto(False)`: only the declared ones).
+
 Lengths may be numbers (mm) or `Quantity`s. `parse_section` and `parse_detail` read the command line's
 `A:x=80[:front]` and `B:30,40:8:5[:top]` into the `drawing` action's objects, and `section_of` and `detail_of` turn
 those into the declarations. Pure."""
@@ -48,6 +53,91 @@ class Detail:
     radius: object = 8.0
     scale: object = 5
     view: str = "top"
+
+
+AXES = ("x", "y", "z")
+DIM_KINDS = ("distance", "diameter", "angle")
+
+
+@dataclass(frozen=True, eq=False)
+class Dim:
+    """A declared dimension (spec §7): its `kind` (`DIM_KINDS`), its refs `a` and `b` (`b` None for a diameter), the
+    `view` to put it in (None: the view that shows it true), `along` (`x`, `y` or `z` of the shop frame: two hole
+    axes' distance along it), `tol` (± mm, or `(upper, lower)`) and `fit` (an ISO 286 class, a diameter's). Made by
+    `Dim.distance`, `Dim.diameter` and `Dim.angle`."""
+
+    kind: str
+    a: object
+    b: object = None
+    view: str | None = None
+    along: str | None = None
+    tol: object = None
+    fit: str | None = None
+
+    @classmethod
+    def distance(cls, a, b, *, view: str | None = None, along: str | None = None, tol=None) -> "Dim":
+        """The distance from `a` to `b`: square across two parallel planes, a hole's axis to a plane, axis to axis
+        (along the shop frame's `along` axis where given), else between their nearest points (spec §7)."""
+        if along is not None and along not in AXES:
+            raise refused(f"Dim.distance(along=) is one of x, y or z (the shop frame's axes), got {along!r}")
+        return cls("distance", a, b, _view(view), along, _tol(tol))
+
+    @classmethod
+    def diameter(cls, ref, *, view: str | None = None, fit: str | None = None, tol=None) -> "Dim":
+        """The diameter of `ref` (a hole, a cylinder's faces, a disc), `measure`'s `<ref>.diameter`, with an ISO 286
+        `fit` (`"H7"`) or a `tol`."""
+        if fit is not None and not isinstance(fit, str):
+            raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", got {fit!r}")
+        return cls("diameter", ref, None, _view(view), None, _tol(tol), fit)
+
+    @classmethod
+    def angle(cls, a, b, *, view: str | None = None) -> "Dim":
+        """The angle between `a` and `b` (two planes, or two axes), `measure`'s `angle(a, b)`."""
+        return cls("angle", a, b, _view(view))
+
+
+def _view(view):
+    if view is not None and not isinstance(view, str):
+        raise refused(f"a dimension's view= is a view's name (front, top, right, ...), got {view!r}")
+    return view
+
+
+def _tol(tol):
+    """`tol` as ± mm, or `(upper, lower)` mm; None for none."""
+    if tol is None:
+        return None
+    if isinstance(tol, (tuple, list)) and len(tol) == 2:
+        return (mm(tol[0]), mm(tol[1]))
+    try:
+        return mm(tol)
+    except (TypeError, ValueError):
+        raise refused(f"a dimension's tol= is ± mm (0.05) or (upper, lower) mm, got {tol!r}") from None
+
+
+@dataclass(frozen=True)
+class Note:
+    """A note printed on the sheet (spec §7): `Note("Break sharp edges 0.2")`."""
+
+    text: str
+
+    def __post_init__(self):
+        if not isinstance(self.text, str) or not self.text.strip():
+            raise refused(f"Note(text) takes the note's text, got {self.text!r}")
+
+
+@dataclass(frozen=True)
+class Auto:
+    """Whether the drawing adds its automatic dimensions and callouts (spec §8); `Auto(False)` leaves only the
+    declared ones."""
+
+    on: bool = True
+
+    def __post_init__(self):
+        if not isinstance(self.on, bool):
+            raise refused(f"Auto(on) takes True or False, got {self.on!r}")
+
+
+DECLARATIONS = (Dim, Section, Detail, Note, Auto)
 
 
 # --- the command line's and the action's forms ---------------------------------------------------------------------

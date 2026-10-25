@@ -1,0 +1,369 @@
+"""A part's declared drawing (M9 spec §7, M9b Task 7): its `drawing()` run with the error isolation `checks()` has, and
+each `Dim` it yields resolved by `measure` on the build into a plain record in the part's shop frame. Kernel.
+
+- **`run_drawing(node)`**: the declarations (`Dim`, `Section`, `Detail`, `Note`, `Auto`) in order. An exception in the
+  user's `drawing()` is an `AicadError` (`user-code-error`, at the user's line, as a check's would be: `_build`'s
+  `_classify`); anything yielded that is no declaration is `bad-drawing-args`; an aicad bug propagates.
+- **References:** a ref, feature, datum, port or part is its path (`str(x)`, which `aicad.paths.resolve` reads
+  back); a string is a path as `measure` takes it (full, or from under the root's name), or one from under the
+  part's own path (`"cb[0]"`: one hole of a `Holes`, which Python cannot index). A path that names nothing, or
+  nothing of this part, is `unknown-path`, with close matches.
+- **The expression** (`expr`): `distance(a, b)`, `a.diameter` or `angle(a, b)`, run by `measure_expr.measure`; its
+  refusals pass through with their codes (`unknown-path`, `not-measurable`, `ambiguous-measure`). Each ref is also
+  asked for its `.normal` (planar faces, a datum) and its `.axis` (a hole, cylinders), which say which of spec §7's
+  cases it is; those replies are the record's `basis` with `expr`'s.
+- **Measuring direction** (spec §7), from the replies, in the shop frame:
+  - two parallel planes: square to them, between the reply's nearest points; the value is their separation along
+    the normal, which is the reply's value whenever the nearest points lie square across (faces that overlap seen
+    along the normal), and stays the separation when they don't (two steps' tops);
+  - a plane and a hole's axis parallel to it: the axis's point to the plane, square to it;
+  - two parallel hole axes: axis to axis, square to them, or along the shop frame's `along` axis (which must be
+    square to them);
+  - otherwise: the reply's two nearest points, its value.
+- **Locations** go world → the part's own axes (`Built.to_local`, the inverse of its world placement) → the shop
+  frame (`ShopFrame.apply`).
+- **The view:** the given one, refused (`bad-drawing-args`) when it sees the measuring line end on (an angle's plane
+  edge on; a diameter's axis neither end on nor side on), naming a view that shows it; else, of the drawn views, the
+  one that shows it least foreshortened (a diameter: the one that sees its circle). The iso is never one.
+- **The record** (`Sheet.dims`): `{"expr", "value", "kind", "a_pt", "b_pt", "direction", "view", "tol", "fit",
+  "text", "basis"}`, points and direction in the shop frame (an angle's `direction` is the axis its plane turns
+  about; a diameter's its axis, or None), `basis` the `measure` replies the value was read from, by expression.
+  `mark(record, axes)` turns it into the `DimMark` its view draws."""
+import numpy as np
+
+from aicad.drawing import tolerance
+from aicad.drawing.decl import AXES, DECLARATIONS, Dim, refused
+from aicad.drawing.dimension import DimMark
+from aicad.errors import AicadError
+from aicad.kernel.drawing_views import VIEWS, to_view, view_axes
+from aicad.kernel.measure_expr import measure
+from aicad.paths import UnknownPathError, resolve, resolve_from_root
+
+PARALLEL = 1e-6  # |sin| or |cos| under this: parallel, square
+ORTHO = tuple(v for v in VIEWS if v != "iso")
+
+
+# --- drawing() -----------------------------------------------------------------------------------------------------
+
+
+def run_drawing(node) -> list:
+    """The declarations `node`'s part's `drawing()` yields, in order (the module docstring)."""
+    from aicad._build import USER_CODE_ERROR, _classify, _exception_text, exit_text
+
+    part = node.part
+    try:
+        got = part.drawing()
+        if got is None:
+            return []
+        if isinstance(got, DECLARATIONS):
+            got = [got]  # `return Dim.distance(...)` instead of `yield`
+        if not hasattr(got, "__iter__"):
+            raise refused(f"drawing() must yield Dim, Section, Detail, Note or Auto declarations, got {got!r}",
+                          part.path)
+        out = []
+        for d in got:
+            if not isinstance(d, DECLARATIONS):
+                raise refused(f"drawing() must yield Dim, Section, Detail, Note or Auto declarations, got {d!r}",
+                              part.path)
+            out.append(d)
+        return out
+    except AicadError as err:
+        if err.path is None:
+            err.path = part.path
+        if err.source is None:
+            err.source = _classify(err)[1] or part._source
+        raise
+    except (Exception, SystemExit) as err:
+        is_user, source, _ = _classify(err) if isinstance(err, Exception) else (True, None, None)
+        if not is_user:
+            raise
+        text = exit_text(err, "drawing()") if isinstance(err, SystemExit) else _exception_text(err)
+        raise AicadError(f"{part.path}.drawing() failed: {text}", path=part.path, source=source or part._source,
+                         code=USER_CODE_ERROR) from err
+
+
+# --- references and measure ----------------------------------------------------------------------------------------
+
+
+def ref_path(root, node, ref) -> str:
+    """The full path of `ref` (the module docstring), refused (`unknown-path`) unless it names something of `node`."""
+    own = node.part.path
+    if isinstance(ref, str):
+        text, first = ref.strip(), None
+        for cand in (text, f"{own}.{text}"):
+            try:
+                full, _ = resolve_from_root(root.part, cand)
+                break
+            except UnknownPathError as err:
+                first = first or err
+        else:
+            raise first
+    else:
+        full = str(ref)
+        resolve(root.part, full)
+    if not (full == own or full.startswith((own + ".", own + "["))):
+        raise UnknownPathError(f"{full} is not of {own}: a drawing's dimension measures its own part (a path under "
+                               f"{own})", path=full)
+    return full
+
+
+def _measured(result, expr: str) -> dict:
+    """`measure`'s reply, its refusal raised with its code."""
+    got = measure(result, expr)
+    if "error" in got:
+        err = got["error"]
+        raise AicadError(err["message"], path=expr, code=err["code"])
+    return got
+
+
+def _try(result, expr: str) -> dict | None:
+    got = measure(result, expr)
+    return None if "error" in got else got
+
+
+def _vec(q) -> np.ndarray:
+    return np.array([float(v["value"]) if isinstance(v, dict) else float(v) for v in q])
+
+
+def _unit(v):
+    n = float(np.linalg.norm(v))
+    return None if n < 1e-12 else v / n
+
+
+class _Shop:
+    """World points and directions into `node`'s shop frame."""
+
+    def __init__(self, node, frame):
+        self.node, self.frame = node, frame
+        self.o = np.array(frame.apply(node.to_local((0.0, 0.0, 0.0))))
+
+    def point(self, p) -> np.ndarray:
+        return np.array(self.frame.apply(self.node.to_local(tuple(float(c) for c in p))))
+
+    def direction(self, d) -> np.ndarray:
+        return _unit(self.point(d) - self.o)
+
+
+def _kind_of(result, path: str, shop: _Shop, basis: dict):
+    """`("plane", point, normal)`, `("axis", point, direction)` or `(None, None, None)`, in the shop frame."""
+    got = _try(result, f"{path}.normal")
+    if got is not None and isinstance(got["value"], list) and len(got["value"]) == 3:
+        basis[got["expr"]] = got
+        return "plane", shop.point(got["location"]), shop.direction(got["value"])
+    got = _try(result, f"{path}.axis")
+    if got is not None and isinstance(got["value"], dict):
+        basis[got["expr"]] = got
+        return "axis", shop.point(_vec(got["value"]["point"])), shop.direction(got["value"]["direction"])
+    return None, None, None
+
+
+def _parallel(u, v) -> bool:
+    return float(np.linalg.norm(np.cross(u, v))) < PARALLEL
+
+
+def _square(u, v) -> bool:
+    return abs(float(np.dot(u, v))) < PARALLEL
+
+
+def _text_length(value: float, d: Dim) -> str:
+    return tolerance.tol_text(value, d.tol) if d.tol is not None else tolerance.num(value, 3)
+
+
+def _distance(result, node, d: Dim, a: str, b: str, shop: _Shop, basis: dict) -> dict:
+    expr = f"distance({a}, {b})"
+    got = _measured(result, expr)
+    basis[expr] = got
+    value = float(got["value"]["value"])
+    p, q = (shop.point(x) for x in got["location"])
+    ka, pa, ua = _kind_of(result, a, shop, basis)
+    kb, pb, ub = _kind_of(result, b, shop, basis)
+    case = "nearest"
+    if d.along is not None and not (ka == kb == "axis" and _parallel(ua, ub)):
+        raise refused(f"Dim.distance({a}, {b}, along={d.along!r}): along= is for two parallel hole axes; these are "
+                      f"{ka or 'neither a plane nor an axis'} and {kb or 'neither a plane nor an axis'}", node.part.path)
+    if ka == kb == "plane" and _parallel(ua, ub):
+        case, n = "planes", ua
+        s = float(np.dot(q - p, n))
+        if abs(s) < 1e-9:
+            raise refused(f"Dim.distance({a}, {b}): they lie in one plane, so there is no distance to dimension",
+                          node.part.path)
+        value, a_pt, b_pt = abs(s), p, q
+        direction = n if s >= 0 else -n
+    elif {ka, kb} == {"plane", "axis"} and _square(ua if ka == "axis" else ub, ub if ka == "axis" else ua):
+        case = "plane-axis"
+        n = ua if ka == "plane" else ub
+        on_plane = p if ka == "plane" else q
+        axis_pt = pb if ka == "plane" else pa
+        a_pt, b_pt = (on_plane, axis_pt) if ka == "plane" else (axis_pt, on_plane)
+        s = float(np.dot(b_pt - a_pt, n))
+        value, direction = abs(s), (n if s >= 0 else -n)
+    elif ka == kb == "axis" and _parallel(ua, ub):
+        case = "axes"
+        w = pb - pa
+        perp = w - float(np.dot(w, ua)) * ua
+        if d.along is not None:
+            k = np.eye(3)[AXES.index(d.along)]
+            if not _square(ua, k):
+                raise refused(f"Dim.distance({a}, {b}, along={d.along!r}): the axes run along {d.along} (shop "
+                              f"direction {_v(ua)}), so they have no distance along it", node.part.path)
+            s = float(np.dot(perp, k))
+            value, direction = abs(s), (k if s >= 0 else -k)
+            a_pt, b_pt = pa, pa + perp
+        else:
+            value = float(np.linalg.norm(perp))
+            if value < 1e-9:
+                raise refused(f"Dim.distance({a}, {b}): the two axes are one line, so there is no distance between "
+                              f"them", node.part.path)
+            direction, a_pt, b_pt = perp / value, pa, pa + perp
+    else:
+        if value < 1e-9:
+            raise refused(f"Dim.distance({a}, {b}): they touch (distance 0), so there is nothing to dimension",
+                          node.part.path)
+        a_pt, b_pt, direction = p, q, _unit(q - p)
+    return {"expr": expr, "value": value, "kind": "distance", "case": case, "a_pt": a_pt, "b_pt": b_pt,
+            "direction": direction, "text": _text_length(value, d)}
+
+
+def _diameter(result, node, d: Dim, a: str, shop: _Shop, basis: dict) -> dict:
+    expr = f"{a}.diameter"
+    got = _measured(result, expr)
+    basis[expr] = got
+    value = float(got["value"]["value"])
+    centre = shop.point(got["location"]) if "location" in got else None
+    kind, _, axis = _kind_of(result, a, shop, basis)  # a disc's normal is its axis
+    if centre is None:
+        raise refused(f"Dim.diameter({a}): measure gives no centre for it, so it cannot be drawn", node.part.path)
+    if d.fit is not None:
+        text = tolerance.fit_text(value, d.fit, strict=False)
+    else:
+        text = "⌀" + _text_length(value, d)
+    return {"expr": expr, "value": value, "kind": "diameter", "case": kind or "circle", "a_pt": centre,
+            "b_pt": None, "direction": axis, "text": text}
+
+
+def _angle(result, node, d: Dim, a: str, b: str, shop: _Shop, basis: dict) -> dict:
+    expr = f"angle({a}, {b})"
+    got = _measured(result, expr)
+    basis[expr] = got
+    value = float(got["value"]["value"])
+    ka, pa, ua = _kind_of(result, a, shop, basis)
+    kb, pb, ub = _kind_of(result, b, shop, basis)
+    if ka is None or kb is None:
+        raise refused(f"Dim.angle({a}, {b}): each must be planar faces or a datum, or one axis (a hole, cylinders)",
+                      node.part.path)
+    turn = _unit(np.cross(ua, ub))
+    if turn is None:
+        raise refused(f"Dim.angle({a}, {b}): they are parallel ({tolerance.num(value, 2)}°), so no view shows an "
+                      f"angle between them", node.part.path)
+    arms = [np.cross(turn, u) if k == "plane" else u for k, u in ((ka, ua), (kb, ub))]
+    return {"expr": expr, "value": value, "kind": "angle", "case": f"{ka}-{kb}", "a_pt": pa, "b_pt": pb,
+            "direction": turn, "arms": arms, "text": f"{tolerance.num(value, 2)}°"}
+
+
+def _v(u) -> str:
+    return "(" + ", ".join(tolerance.num(float(c), 3) for c in u) + ")"
+
+
+# --- the view ------------------------------------------------------------------------------------------------------
+
+
+def _looks(name) -> np.ndarray:
+    return np.array(VIEWS[name][0], float)
+
+
+def _view_of(rec: dict, d: Dim, drawn: list, path: str) -> str:
+    """The view `rec` is drawn in (the module docstring), refused when the given one cannot show it."""
+    kind, u = rec["kind"], rec["direction"]
+
+    def badness(name) -> float:  # 0 shows it true; 1 cannot show it
+        if u is None:
+            return 0.0
+        c = abs(float(np.dot(u, _looks(name))))
+        if kind == "distance":
+            return c
+        if kind == "angle":
+            return 1.0 - c
+        return 0.0 if c > 1 - PARALLEL else 0.5 if c < PARALLEL else 1.0  # a diameter: end on, side on, else no
+
+    def shows(names) -> list:
+        best = min((badness(n) for n in names), default=1.0)
+        return [n for n in names if badness(n) == best and best < 1 - PARALLEL]
+
+    where = f"the dimension {rec['expr']}"
+    if d.view is not None:
+        if d.view == "iso":
+            raise refused(f"{where} cannot go in the iso: a pictorial view foreshortens every line; give "
+                          f"view={(shows(drawn) or shows(ORTHO) or ['front'])[0]!r}", path)
+        if d.view not in VIEWS:
+            raise refused(f"{where}: no view {d.view!r}: the views are {', '.join(ORTHO)}", path)
+        if d.view not in drawn:
+            raise refused(f"{where}: view {d.view} is not drawn (drawn: {', '.join(drawn)})", path)
+        if badness(d.view) >= 1 - PARALLEL:
+            what = {"distance": "its measuring line end on", "angle": "its plane edge on",
+                    "diameter": "its axis at a slant"}[kind]
+            better = shows(ORTHO)
+            raise refused(f"{where}: view {d.view} sees {what}; put it in {' or '.join(better) or 'another view'}"
+                          f"{'' if set(better) & set(drawn) else ' (add it with views=)'}", path)
+        return d.view
+    got = shows(drawn)
+    if not got:
+        better = shows(ORTHO)
+        raise refused(f"{where}: no drawn view shows it ({', '.join(drawn) or 'none'}); "
+                      f"{' or '.join(better) or 'no standard view'} does: add it with views=", path)
+    return got[0]
+
+
+# --- the declared dimensions ---------------------------------------------------------------------------------------
+
+
+def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
+    """Each `Dim` of `dims` as its record (the module docstring), in order, its view one of `drawn`."""
+    root = result.built
+    shop = _Shop(node, frame)
+    drawn = [n for n in drawn if n in ORTHO]
+    out = []
+    for d in dims:
+        basis: dict = {}
+        a = ref_path(root, node, d.a)
+        if d.kind == "diameter":
+            rec = _diameter(result, node, d, a, shop, basis)
+        else:
+            b = ref_path(root, node, d.b)
+            rec = (_distance if d.kind == "distance" else _angle)(result, node, d, a, b, shop, basis)
+        rec["view"] = _view_of(rec, d, drawn, node.part.path)
+        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis)
+        for k in ("a_pt", "b_pt", "direction"):
+            rec[k] = None if rec[k] is None else tuple(round(float(c), 9) + 0.0 for c in rec[k])
+        if "arms" in rec:
+            rec["arms"] = tuple(tuple(round(float(c), 9) + 0.0 for c in arm) for arm in rec["arms"])
+        out.append(rec)
+    return out
+
+
+def declared(result, node, frame, drawn=ORTHO) -> list[dict]:
+    """`node`'s `drawing()` run (`run_drawing`) and its `Dim`s resolved (`resolve_dims`)."""
+    return resolve_dims(result, node, frame, [d for d in run_drawing(node) if isinstance(d, Dim)], drawn)
+
+
+def mark(rec: dict) -> DimMark:
+    """The `DimMark` `rec` is drawn as on its view."""
+    axes = view_axes(*VIEWS[rec["view"]])
+
+    def flat(p):
+        return to_view(p, axes)
+
+    def flat_dir(u):
+        return (float(np.dot(u, axes[0])), float(np.dot(u, axes[1])))
+
+    if rec["kind"] == "distance":
+        return DimMark("linear", rec["text"], flat(rec["a_pt"]), flat(rec["b_pt"]), flat_dir(rec["direction"]))
+    if rec["kind"] == "diameter":
+        u = rec["direction"]
+        if u is not None and abs(float(np.dot(u, axes[2]))) < PARALLEL:  # side on: across the two silhouettes
+            w = np.cross(u, axes[2])
+            c, r = np.array(rec["a_pt"]), rec["value"] / 2
+            return DimMark("linear", rec["text"], flat(c - r * w), flat(c + r * w), flat_dir(w))
+        return DimMark("diameter", rec["text"], flat(rec["a_pt"]), r=rec["value"] / 2)
+    return DimMark("angle", rec["text"], flat(rec["a_pt"]), flat(rec["b_pt"]), arm_a=flat_dir(rec["arms"][0]),
+                   arm_b=flat_dir(rec["arms"][1]), sweep=rec["value"])
+

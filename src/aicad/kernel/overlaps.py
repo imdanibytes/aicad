@@ -77,7 +77,7 @@ def measured_by_checks(diagnostics: list, pairs: list) -> list:
     def under(part, top) -> bool:
         tops = getattr(top, "instances", None) or (top,)  # a part pattern: each instance
         while part is not None and not any(part is t for t in tops):
-            part = part._owner
+            part = part.owner
         return part is not None
 
     def checked(d) -> bool:
@@ -137,9 +137,9 @@ def _exempt(built, a, b, held) -> bool:
 
 def _holds(parent, part) -> bool:
     """Whether `part` is below `parent` in the tree."""
-    owner = part._owner
+    owner = part.owner
     while owner is not None and owner is not parent:
-        owner = owner._owner
+        owner = owner.owner
     return owner is parent
 
 

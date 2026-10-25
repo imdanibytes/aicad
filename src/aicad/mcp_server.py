@@ -552,12 +552,13 @@ class AicadTools:
         placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
         A tree over 9 KB pages (M6c): alike pattern instances print once as a range (`screws[0-119] (CapScrew
         x120)`), then the tree is depth-limited (and sheds kinds down to a line per part), with a summary line
-        (`parts 300 (12 classes, 250 in patterns)  features 602  ports 0`) and a last line saying how
-        (`tree: 300 parts, patterns collapsed, ...`); every node stays reachable: `inspect` its path, or ask for
-        `depth` and `kinds`.
+        (`parts 300 (12 classes, 250 in patterns)  features 602  ports 0`), a count per class (`classes:
+        CapScrew x152, Washer x40, ...`) and a last line saying how (`tree: 300 parts, patterns collapsed,
+        ...`); every node stays reachable: `inspect` its path, or ask for `depth` and `kinds`.
         Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
         "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`; never cut: when the
-        text pages, its parts gain `"collapsed"` (the range they print as) and `"below"` (leaf parts below)."""
+        text pages, its parts gain `"collapsed"` (the range they print as) and `"below"` (leaf parts below), the
+        node `"classes"` (`{class: leaf parts}`)."""
         params = self._params(file, overrides, root, debug, path=path, checks=checks, depth=depth, kinds=kinds)
         return await self._building("inspect", file, root, params, inspect_text)
 

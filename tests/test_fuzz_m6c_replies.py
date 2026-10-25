@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.diagnostics import PAIRS_SHOWN, Diagnostic, alike_groups, alike_row, clash_text
-from aicad.replies import TREE_BUDGET, _own_lines, _part_lines, _short_own, inspect_text, paged_tree, short_tree
+from aicad.replies import TREE_BUDGET, _own_lines, class_counts, _part_lines, _short_own, inspect_text, paged_tree, short_tree
 
 # --- random trees --------------------------------------------------------------------------------------------------
 
@@ -88,6 +88,23 @@ _SHORT = re.compile(r"^ *(\S+)  ")
 _BELOW = re.compile(r"\(\+\d+ parts? below: (?:inspect ([^\s,)]+))?[^)]*\)")
 
 
+def counted(tree, lines) -> None:
+    """A paged tree's `classes:` line (just before its trailer) counts each class's leaves; a tree that fits has
+    none."""
+    if not lines or not lines[-1].startswith("tree: "):
+        assert not any(line.startswith("classes: ") for line in lines)
+        return
+    tally = {}
+    for node, _ in walk(tree):
+        if node is not tree and not node["children"]:
+            tally[node["class"]] = tally.get(node["class"], 0) + 1
+    assert lines[-2] == class_counts(tree)
+    cells = lines[-2].removeprefix("classes: ").split(", ")
+    shown = dict(c.split(" x") for c in cells if not c.endswith(" more"))
+    assert shown.items() <= {k: str(v) for k, v in tally.items()}.items()
+    assert len(shown) == len(tally) or cells[-1] == f"+{len(tally) - len(shown)} more"
+
+
 def reachable(tree, lines, head) -> None:
     named, below = set(), set()
     for line in lines:
@@ -112,6 +129,7 @@ def test_the_inspected_tree_fits_names_every_node_and_prints_in_full_when_it_fit
         assert lines == full
     assert len("\n".join(lines).encode()) <= TREE_BUDGET
     reachable(tree, lines, _HEAD)
+    counted(tree, lines)
     own = _own_lines(tree, "/p", 0)  # the inspected node's own lines are whole, whatever is shed below it
     assert [lines[0].split("  (+")[0], *lines[1:len(own)]] == own
     cut = {n["path"] for n, _ in walk(tree) if n.get("cut_by")}
@@ -132,6 +150,7 @@ def test_the_short_tree_fits_names_every_node_and_prints_in_full_when_it_fits(tr
         assert lines == full
     assert len("\n".join(lines).encode()) <= TREE_BUDGET
     reachable(tree, lines, _SHORT)
+    counted(tree, lines)
 
 
 @given(trees, st.integers(0, 3), st.sets(st.sampled_from(["part", "feature", "port", "param"]), min_size=1))

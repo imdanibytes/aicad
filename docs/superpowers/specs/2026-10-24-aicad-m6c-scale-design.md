@@ -52,7 +52,7 @@ When pass 2 or 3 was used, the reply's last line says so, with the calls that pa
 
 **Diagnostics and failures across a pattern.** Diagnostics that differ only by a pattern index (the same code, source line and message once the index is taken out) print once, with the range: `machine_scale.brackets[0-15]  info  cnc-stock  (16 alike)  machine_scale.brackets[i]: 40 x 40 x 40mm, ...`. A check over patterns that fails on many pairs names the first three pairs in full and then counts the rest, grouped when they are alike: `... and 37 more pairs alike (base_screws[i] and base_washers[i], 56.478mm³ each; 2259.12mm³ in all)`. The JSON keeps every diagnostic and every pair.
 
-**Counts.** `inspect` of an assembly gains one summary line: `parts 300 (12 classes, 250 in patterns)  features 41  ports 12`.
+**Counts.** `inspect` of an assembly gains one summary line: `parts 300 (12 classes, 250 in patterns)  features 41  ports 12`. A paged tree (`build`'s and `inspect`'s, a pass past the first) also counts each class's leaf parts on the line before its trailer, most first, cut at 600 bytes with `+N more`: `classes: CapScrew x152, Washer x40, Spacer x32, ...`; the JSON's node gains `"classes"` (`{class: count}`, uncut).
 
 ## 3. Instanced render meshes
 

@@ -233,10 +233,9 @@ def _children(node, own, *, state, depth, kinds, level, head, times=1) -> list[s
     return lines
 
 
-def tree_summary(node: dict) -> str:
-    """`parts 300 (12 classes, 250 in patterns)  features 41  ports 12` (M6c §2): an assembly's leaf parts, their
-    classes, those inside a part pattern (an instance's or an instance's descendants), and the features and ports
-    of every part in the tree, the root's own with them."""
+def _tree_counts(node: dict) -> tuple[list[tuple[str, bool]], int, int]:
+    """`(leaves, features, ports)` of `node`'s tree: each leaf part's `(class, in a pattern)`, and the features and
+    ports of every part in it, the root's own with them."""
     leaves, features, ports = [], 0, 0
 
     def walk(n: dict, patterned: bool) -> None:
@@ -253,9 +252,43 @@ def tree_summary(node: dict) -> str:
                 ports += len(c["ports"])
 
     walk(node, "pattern" in node)  # an inspected instance: all it holds is in its pattern
+    return leaves, features, ports
+
+
+def tree_summary(node: dict) -> str:
+    """`parts 300 (12 classes, 250 in patterns)  features 41  ports 12` (M6c §2): an assembly's leaf parts, their
+    classes, those inside a part pattern (an instance's or an instance's descendants), and the features and ports
+    of every part in the tree, the root's own with them."""
+    leaves, features, ports = _tree_counts(node)
     classes = len({cls for cls, _ in leaves})
     return (f"parts {len(leaves)} ({classes} {'class' if classes == 1 else 'classes'}, "
             f"{sum(p for _, p in leaves)} in patterns)  features {features}  ports {ports}")
+
+
+# the most bytes `class_counts` spends: a dozen classes fit, a tree of many more ends `+N more`
+CLASSES_BUDGET = 600
+
+
+def _class_tally(node: dict) -> dict[str, int]:
+    """`{class: leaf parts of it}` in `node`'s tree, in the order each class is first met."""
+    counts: dict[str, int] = {}
+    for cls, _ in _tree_counts(node)[0]:
+        counts[cls] = counts.get(cls, 0) + 1
+    return counts
+
+
+def class_counts(node: dict) -> str:
+    """`classes: CapScrew x152, Washer x40, ...` (M6c §2, a paged tree's line before its trailer): how many leaf
+    parts of each class the tree holds, most first (then by name), cut at `CLASSES_BUDGET` bytes with `+N more`
+    for the classes left out, so a reader of a collapsed tree still sees each class's count."""
+    counts = _class_tally(node)
+    cells = [f"{cls} x{n}" for cls, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+    line = "classes: " + ", ".join(cells)
+    shown = len(cells)
+    while len(line.encode()) > CLASSES_BUDGET and shown > 1:
+        shown -= 1
+        line = "classes: " + ", ".join(cells[:shown]) + f", +{len(cells) - shown} more"
+    return line
 
 
 def _trailer(node: dict, *, collapsed: bool, depth: int | None, height: int, kinds, short: bool) -> str:
@@ -279,8 +312,8 @@ def page_tree(node: dict, own, *, depth: int | None = None, kinds=None, short: b
     that fits, and at each depth (`inspect` only: the short tree has a line per part already) first with every
     kind, then shedding its descendants' kinds as `_SHED` does, down to their parts alone, a line each (the
     fixture's whole tree fits that way, where its depth 1 with every kind is 22 KB); else the node alone at depth
-    0. The inspected node's own lines are always whole. A paged tree's last line says how (`_trailer`);
-    `inspect`'s has the summary line (`tree_summary`) before it. An explicit `depth` or `kinds` (`inspect
+    0. The inspected node's own lines are always whole. A paged tree's last line says how (`_trailer`), the
+    class counts (`class_counts`) before it; `inspect`'s has the summary line (`tree_summary`) before those. An explicit `depth` or `kinds` (`inspect
     --depth`, `--kinds`) is obeyed, its patterns collapsed when over budget; `kinds` naming every kind is the
     default."""
     if kinds is not None and set(kinds) >= set(KINDS):
@@ -304,6 +337,7 @@ def page_tree(node: dict, own, *, depth: int | None = None, kinds=None, short: b
         if not short and (explicit or collapse):
             lines.append(tree_summary(node))
         if collapse:
+            lines.append(class_counts(node))
             lines.append(_trailer(node, collapsed=hit, depth=d, height=height, kinds=ks, short=short))
         return {"lines": lines, "paged": collapse, "collapsed": hit, "depth": d, "kinds": ks}
 
@@ -330,7 +364,8 @@ def paged_tree(node: dict, own, *, depth: int | None = None, kinds=None, short: 
 def annotate_tree(node: dict, root, *, depth: int | None = None, kinds=None) -> dict:
     """`node` as the JSON of an `inspect` whose text pages (M6c §2: the JSON is never cut): each part with
     children gains `"below"` (its leaf parts) and each instance of an alike group `"collapsed"` (the range it
-    prints as, `machine_scale.screws[0-119]`); a tree whose text does not page, `node` as it was."""
+    prints as, `machine_scale.screws[0-119]`), and the node itself `"classes"` (`{class: leaf parts}`, as the text's
+    `classes:` line counts them, uncut); a tree whose text does not page, `node` as it was."""
     page = page_tree(node, _inspect_own(root), depth=depth, kinds=kinds)
     if not page["paged"]:
         return node
@@ -349,7 +384,7 @@ def annotate_tree(node: dict, root, *, depth: int | None = None, kinds=None) -> 
         out["children"] = [walked[id(c)] for c in n["children"]]
         return out
 
-    return walk(node)
+    return {**walk(node), "classes": _class_tally(node)}
 
 
 def _port_line(port: dict, root) -> str:

@@ -11,7 +11,7 @@ import pytest
 
 from aicad.cli import main
 from aicad.diagnostics import Diagnostic, alike_groups, alike_row, clash_text, format_result
-from aicad.replies import KINDS, TREE_BUDGET, inspect_text, short_tree
+from aicad.replies import KINDS, TREE_BUDGET, class_counts, inspect_text, short_tree
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = REPO / "tests" / "fixtures" / "golden" / "m6c"
@@ -62,6 +62,7 @@ def test_the_fixtures_build_tree_fits_the_budget_and_names_the_paging_calls(caps
     assert _bytes(tree) <= TREE_BUDGET
     assert tree[-1] == ("tree: 300 parts, patterns collapsed (9 KB budget): inspect PATH, --depth N, "
                         "--kinds part,feature,port,param")
+    assert tree[-2].startswith("classes: CapScrew x152, Washer x40, ") and tree[-2].endswith(", BasePlate x1")
     assert "  machine_scale.screws" not in out
     assert "  machine_scale.base_screws[0-39]  0 ports  (x40)" in tree
     assert "    machine_scale.carriages[0-7].screws[0-3]  0 ports  (x4)" in tree
@@ -72,7 +73,9 @@ def test_the_fixtures_root_inspect_fits_the_budget_with_its_summary(capsys):
     assert code == 0
     lines = out.splitlines()
     assert _bytes(lines) <= TREE_BUDGET
-    assert lines[-2] == "parts 300 (12 classes, 250 in patterns)  features 602  ports 0"
+    assert lines[-3] == "parts 300 (12 classes, 250 in patterns)  features 602  ports 0"
+    assert lines[-2] == ("classes: CapScrew x152, Washer x40, Spacer x32, TNut x32, Bracket x16, Block x8, Foot x6, "
+                         "Beam x4, Panel x4, Motor x3, Rail x2, BasePlate x1")  # each class's count, most first
     assert lines[-1].startswith("tree: 300 parts, patterns collapsed, ")
     assert lines[-1].endswith("(9 KB budget): inspect PATH, --depth N, --kinds part,feature,port,param")
     assert "  part machine_scale.carriages[0-7] (Carriage x8)  parts/machine_scale.py:96" in lines
@@ -111,6 +114,21 @@ def test_depth_and_kinds_are_obeyed(capsys):
     assert lines[-1].startswith("tree: 300 parts, patterns collapsed, kinds part,feature, depth 1 of 2 ")
 
 
+def test_a_tree_that_fits_has_no_class_counts_and_a_long_class_list_is_cut():
+    from aicad.replies import CLASSES_BUDGET
+
+    def leaf(i, cls):
+        return {"path": f"m.p{i}", "class": cls, "children": [], "features": [], "ports": []}
+
+    tree = {"path": "m", "class": "M", "children": [leaf(i, f"VeryLongClassName{i % 90:02d}") for i in range(200)],
+            "features": [], "ports": []}
+    line = class_counts(tree)
+    assert len(line.encode()) <= CLASSES_BUDGET and line.endswith(" more")
+    shown = line.removeprefix("classes: ").split(", ")
+    assert int(shown[-1].split()[0].lstrip("+")) + len(shown) - 1 == 90  # the cut ones counted
+    assert shown[0] == "VeryLongClassName00 x3"  # most first: 200 = 90 x2 + 20 more, 00..19 have 3
+
+
 def test_bad_depth_and_kinds_are_refused(capsys):
     with pytest.raises(SystemExit):
         main(["inspect", SCALE_FILE, "--kinds", "parts"])
@@ -123,6 +141,7 @@ def test_the_json_is_never_cut_and_marks_the_ranges(capsys):
     _, out = _run(capsys, "inspect", SCALE_FILE, "--root", str(SCALE), "--json")
     node = json.loads(out)["node"]
     assert node["below"] == 300
+    assert node["classes"]["CapScrew"] == 152 and sum(node["classes"].values()) == 300 and len(node["classes"]) == 12
     carriages = [c for c in node["children"] if c["path"].startswith("machine_scale.carriages[")]
     assert len(carriages) == 8 and {c["collapsed"] for c in carriages} == {"machine_scale.carriages[0-7]"}
     assert carriages[3]["below"] == 5
@@ -167,6 +186,7 @@ def test_short_tree_and_inspect_text_of_the_built_fixture_agree_with_the_cli(sca
     tree = scale_build.to_dict()["tree"]
     lines = short_tree(tree)
     assert _bytes(lines) <= TREE_BUDGET and lines[-1].startswith("tree: 300 parts, patterns collapsed")
+    assert lines[-2] == class_counts(tree)
     text = inspect_text({"kind": "part", "node": tree}, str(SCALE))
     assert _bytes(text) <= TREE_BUDGET
 

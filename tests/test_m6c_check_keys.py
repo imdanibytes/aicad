@@ -109,7 +109,7 @@ def test_an_edit_inside_an_operands_subtree_remeasures_the_check_over_it(scale):
 # --- the property: a replayed narrowed result is a fresh measurement ------------------------------------------------
 
 MODEL = """\
-from aicad import Assembly, Box, Part, fits, gap, joint, mm, no_interference
+from aicad import Assembly, Box, Cut, Datum, Part, fits, gap, joint, mm, no_interference
 
 
 class Peg(Part):
@@ -121,7 +121,7 @@ class Peg(Part):
 
 class Tray(Part):
     def build(self):
-        self.body = Box({tray} * mm, 30 * mm, 4 * mm)
+        self.body = Box({tray} * mm, 30 * mm, {tray_h} * mm)
         self.port("top", self.body.top)
 
 
@@ -129,6 +129,16 @@ class Cap(Part):
     def build(self):
         self.body = Box(10 * mm, 10 * mm, {cap_h} * mm)
         self.port("bottom", self.body.bottom)
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, {block_h} * mm)
+
+
+class Pin(Part):
+    def build(self):
+        self.body = Box(8 * mm, 8 * mm, 30 * mm)
 
 
 class Row(Assembly):
@@ -146,6 +156,13 @@ class Bench(Assembly):
         self.row = Row().at(0 * mm, {row_y} * mm, 4 * mm)
         self.cap = Cap()
         joint(self.tray.top, self.cap.bottom, offset=({cap_u} * mm, 0 * mm, 0 * mm))
+        self.block = Block().at(-70 * mm, 40 * mm, 0 * mm)
+        self.pin = Pin().at({pin_x} * mm, 40 * mm, 0 * mm)
+        self.pocket = Cut(self.block, by=self.pin)
+        self.roof = Cap().at(-70 * mm, 40 * mm, 30 * mm)
+        self.port("tray_top", self.tray.top)  # the bench's own port, forwarding the tray's face
+        self.level = Datum.offset(self.tray.top, {level} * mm)  # the bench's own datum, off the tray's face
+        self.port("lvl", self.level)
 
     def checks(self):
         yield no_interference(self.pegs, self.pegs)
@@ -155,13 +172,17 @@ class Bench(Assembly):
         yield fits(self.cap, inside=self.tray)
         yield gap(self.lone.bottom, self.tray.top, at_least=0.5 * mm)
         yield gap(self.lone.top, self.cap.bottom, at_most=40 * mm)
+        yield gap(self.tray_top, self.lone.bottom, at_least=0.5 * mm)
+        yield gap(self.pocket.faces, self.roof.bottom, at_least=10 * mm)
+        yield gap(self.level, self.lone.bottom, at_least=0.5 * mm)
+        yield gap(self.lvl, self.cap.bottom, at_most=1 * mm)
 
 
 __main_part__ = Bench
 """
 
 START = {"peg": 6, "tray": 80, "cap_h": 5, "row_x": 0, "p0": -20, "p1": 0, "p2": 20, "lone_x": 30, "lone_y": 10,
-         "lone_z": 4, "row_y": 20, "cap_u": 0, "allow": 0}
+         "lone_z": 4, "row_y": 20, "cap_u": 0, "allow": 0, "block_h": 10, "pin_x": -70, "level": 1, "tray_h": 4}
 EDITS = st.one_of(
     st.tuples(st.just("peg"), st.sampled_from([4, 6, 9])),
     st.tuples(st.just("tray"), st.sampled_from([60, 80, 100])),
@@ -173,6 +194,10 @@ EDITS = st.one_of(
     st.tuples(st.just("row_y"), st.sampled_from([10, 20])),
     st.tuples(st.just("cap_u"), st.sampled_from([-40, 0, 25])),
     st.tuples(st.just("allow"), st.sampled_from([0, 50])),
+    st.tuples(st.just("block_h"), st.sampled_from([6, 10, 25])),
+    st.tuples(st.just("pin_x"), st.sampled_from([-74, -70, -62])),
+    st.tuples(st.just("level"), st.sampled_from([0, 1, 3])),
+    st.tuples(st.just("tray_h"), st.sampled_from([3, 4, 6])),
 )
 
 
@@ -188,8 +213,9 @@ def _bench(root: Path, cache=None):
 
 
 def test_the_bench_keys_every_check_narrowed():
-    """The bench's checks are all stored (none falls back to measured-every-build), and a lone peg's move
-    re-measures only the checks over it."""
+    """The bench's checks are all stored (none falls back to measured-every-build), and the exported peg's move
+    re-measures only the checks over it, and the two gaps from the bench's own datum (its frame is read off the
+    tray, so they keep the wide key: the review's case_datum and case_datumport)."""
     with tempfile.TemporaryDirectory() as tmp:
         root, cache = Path(tmp) / "bench", BuildCache(None)
         _write(root, START)
@@ -200,14 +226,15 @@ def test_the_bench_keys_every_check_narrowed():
         assert _results(cached) == _results(_bench(root))
         replayed, measured = _ran(cached)
         assert cached.check_cache["uncached"] == []
-        assert measured == {"bench: no_interference(row.peg, lone)"}
-        assert len(replayed) == 6
+        assert measured == {"bench: no_interference(row.peg, lone)", "bench: gap(level, lone.bottom)",
+                            "bench: gap(bench.lvl, cap.bottom)"}
+        assert len(replayed) == 8
 
 
 @given(edits=st.lists(st.lists(EDITS, min_size=1, max_size=3), min_size=1, max_size=3))
 def test_a_random_leaf_edit_never_replays_a_stale_result(edits):
     """Edits to the bench's leaves (a pattern instance's place, a class's size, the exported peg, the jointed cap's
-    offset, a check's allow), each build with one disk cache held to a build of the same files with no cache: the
+    offset, a check's allow, the cut block and its pin, the datum's offset), each build with one disk cache held to a build of the same files with no cache: the
     same results, field by field, whichever checks replayed."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "bench"
@@ -219,3 +246,89 @@ def test_a_random_leaf_edit_never_replays_a_stale_result(edits):
             _write(root, state)
             cached = _bench(root, BuildCache.for_root(root))
             assert _results(cached) == _results(_bench(root)), (step, str(cached)[:400])
+
+
+# --- gap ends of the checking part's own that resolve into a child (Task 5 review) -------------------------------
+
+ENDS = """\
+from aicad import Assembly, Box, Cut, Datum, Part, gap, mm
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, {h} * mm)
+        self.port("top", self.body.top)
+
+
+class Pin(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 30 * mm)
+
+
+class Lid(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 2 * mm)
+        self.port("bottom", self.body.bottom)
+
+
+class Spare(Part):
+    def build(self):
+        self.body = Box({spare} * mm, 5 * mm, 5 * mm)
+
+
+class Holder(Assembly):
+    def build(self):
+        self.plate = Plate()
+        self.pin = Pin().at({px} * mm, 0 * mm, 0 * mm)
+        self.lid = Lid().at(0 * mm, 0 * mm, 30 * mm)
+        self.spare = Spare().at(100 * mm, 0 * mm, 0 * mm)
+        self.pocket = Cut(self.plate, by=self.pin)
+        self.port("plate_top", self.plate.top)
+        self.level = Datum.offset(self.plate.top, 1 * mm)
+        self.port("lvl", self.level)
+
+    def checks(self):
+        yield {check}
+
+
+__main_part__ = Holder
+"""
+END_START = {"h": 5, "px": 0, "spare": 5}
+
+
+def _holder(root: Path, cache=None):
+    """Every build from this one line (`_scale`)."""
+    return build_file("parts/holder.py", root=root, cache=cache)
+
+
+@pytest.mark.parametrize("check, narrowed", [
+    ("gap(self.plate_top, self.lid.bottom, at_least=10 * mm)", True),  # a port forwarding the plate's face
+    ("gap(self.pocket.faces, self.lid.bottom, at_least=10 * mm)", True),  # its own Cut's faces, on the plate
+    ("gap(self.level, self.lid.bottom, at_least=10 * mm)", False),  # its own datum, off the plate's face
+    ("gap(self.lvl, self.lid.bottom, at_least=10 * mm)", False),  # the same datum, as its own datum port
+], ids=["forwarded-port", "cut-faces", "datum", "datum-port"])
+def test_a_gap_end_of_the_checking_parts_own_reads_the_child_it_resolves_into(check, narrowed):
+    """Each end is the holder's own yet measured on the plate: editing the plate (or the pin that cuts it)
+    re-measures the gap, and the result is a fresh measurement. A spare part's edit replays the face ends; the datum
+    ends, whose frame is evaluated from the holder's tree, keep the wide key and re-measure."""
+    label = "holder: " + check.split(", at_least")[0].replace("self.", "").replace("plate_top", "holder.plate_top") \
+        .replace("lvl", "holder.lvl") + ")"
+    with tempfile.TemporaryDirectory() as tmp:
+        root, cache = Path(tmp) / "holder", BuildCache(None)
+        state = dict(END_START)
+
+        def write(**changes):
+            state.update(changes)
+            (root / "parts").mkdir(parents=True, exist_ok=True)
+            (root / "parts" / "holder.py").write_text(ENDS.format(check=check, **state))
+            (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+
+        write()
+        first = _holder(root, cache)
+        assert first.check_cache is None or first.check_cache["uncached"] == []
+        for changes, remeasured in (({"h": 25}, True), ({"px": 5}, True), ({"spare": 7}, not narrowed)):
+            write(**changes)
+            cached = _holder(root, cache)
+            assert _results(cached) == _results(_holder(root)), changes
+            replayed, measured = _ran(cached)
+            assert (measured, replayed) == (({label}, set()) if remeasured else (set(), {label})), changes

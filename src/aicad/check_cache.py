@@ -39,7 +39,10 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 **Narrowed** (M6c, spec §5): a check whose reads are exactly its operands holds, in place of `N`'s subtree digest,
 `CheckStore._narrowed`'s reads, so an edit elsewhere in `N`'s tree replays it (on `examples/machine_scale`, a side
 panel's edit replays all six interference checks): `no_interference(a, b)` and `fits(x, inside)` their two parts,
-`gap(a, b)` its ends' owners (a port's part; a face ref or datum must be `N`'s own). The reads are `N`'s own identity
+`gap(a, b)` its ends' owners. A face end's owner is the part whose placed body holds its ref (`Built._find_owner`:
+`N`'s own port forwarding a child's face, or a face of `N`'s own `Cut`, is that child's: Task 5 review); a datum or
+frame end's is the part that owns it, and one of `N`'s own (`Datum.offset` from a child's face, as itself or as a
+datum port) keeps the wide key, its frame being evaluated from `N`'s tree. The reads are `N`'s own identity
 (its state, its own body, its ports and joints: `inside=self`, an end on `N`, the names it resolves through) and
 world placement (a result's `local_location` and the boxes and points its message names are in `N`'s frame), then
 for each operand, by name below `N` (`kernel.units.resolve`): the identity and placement record of each part it is
@@ -47,7 +50,8 @@ exported through (their ports are what `resolve` reads), and for each unit (a pa
 part) its placement record and subtree digest (its world placement, its body as cut, every node below it).
 `fits` also reads every joint in `N`'s tree with the ports it joins by content (`_jointed_faces` looks among them
 all for those joining `x` to `inside`). The declaration and its siblings are keyed as for any check
-(`no_interference`'s `threads_mate`s: its phase hint measures only a mate between its own two parts). The check
+(`no_interference`'s `threads_mate`s: its phase hint measures only a mate between its own two parts, whose screw
+and nut are features of those parts, never of `N`: `kernel.thread_checks._child`). The check
 keeps the wide key when an operand is not below `N` by name, a node on the way or in an operand names a part outside
 itself (a subtree's `reach`; a pattern instance's placement record names its pattern, held by its owner), or an
 operand holds a part solved with parts outside it (`_solved_elsewhere`: a cable or a belt, `solved_by_owner`, and a
@@ -695,8 +699,10 @@ def _belted(part) -> str | None:
 
 def _operands(node, decl: Declaration) -> list | None:
     """The parts (or part patterns) a narrowed check reads (the module docstring's **Narrowed**): `no_interference`'s
-    and `fits`' two, `gap`'s ends' owners (a port's part; a face ref's or datum's, which must be the checking part's
-    own); None for any other check, or an end this cannot tell (the wide key)."""
+    and `fits`' two; for `gap`, each face end's placed owner (`_face_owner`: a port forwarding a child's face, or a
+    face of the checking part's own `Cut`, is that child's) and each datum or frame end's owner (its frame is
+    evaluated from its owner's tree). None for any other check, for a datum or frame of the checking part itself
+    (offset from a child's face, perhaps: read off a part below it), or an end this cannot place (the wide key)."""
     if isinstance(decl, NoInterference):
         return [decl.a, decl.b]
     if isinstance(decl, Fits):
@@ -705,18 +711,38 @@ def _operands(node, decl: Declaration) -> list | None:
         return None
     out = []
     for end in (decl.a, decl.b):
-        if isinstance(end, Port):
+        plane = isinstance(end, (Datum, DatumRef)) or (isinstance(end, Port) and end.kind in ("datum", "frame"))
+        if isinstance(end, Port) and plane:
             owner = end.owner
-        elif isinstance(end, (Datum, DatumRef)):
+        elif plane:
             owner = (end.datum if isinstance(end, DatumRef) else end).__dict__.get("_owner")
-        elif isinstance(end, Ref) and isinstance(getattr(end, "node", None), Node):
-            owner = end.node.__dict__.get("_owner")
         else:
+            owner = _face_owner(node, end)
+        if not isinstance(owner, Part) or (plane and owner is node.part):
             return None
-        if not isinstance(owner, Part) or (not isinstance(end, Port) and owner is not node.part):
-            return None  # a face ref or datum not the checking part's own: `encapsulation`, under the wide key
         out.append(owner)
     return out
+
+
+def _face_owner(node, end) -> "Part | None":
+    """The part whose placed body holds a gap's face end (`kernel.measure._gap_faces` reads the faces of its ref,
+    found by `Built._find_owner`), or None when it cannot be told. A port's must be at or below the port's owner, so
+    the operand's path holds that port (and the ports it is exported through)."""
+    ref = end.ref if isinstance(end, Port) else end
+    if not isinstance(ref, Ref) or not isinstance(getattr(ref, "node", None), Node):
+        return None
+    try:
+        found = node._find_owner(ref)
+    except Exception:  # builtin-ok: an end this cannot place keeps the wide key
+        return None
+    if found is None:
+        return None
+    chain = _chain(found.part)
+    if not any(p is node.part for p in chain):
+        return None
+    if isinstance(end, Port) and not any(p is end.owner for p in chain):
+        return None
+    return found.part
 
 
 def _below(node, part) -> list | None:

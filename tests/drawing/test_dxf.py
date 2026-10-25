@@ -101,7 +101,7 @@ def test_the_frame_is_off_by_default_and_on_its_own_layer(plate, tmp_path):
     assert "FRAME" not in {e.dxf.layer for e in _read(tmp_path, write_dxf(plate)).modelspace()}
     doc = _read(tmp_path, write_dxf(plate, frame=True), "f.dxf")
     texts = {e.dxf.text for e in doc.modelspace().query("TEXT[layer=='FRAME']")}
-    assert {"plate", "kit-P01", "1:2", "6061"} <= texts
+    assert {"plate", "kit-P01", "1:1", "6061"} <= texts  # A3 at 1:1 (fix batch 3's scale ladder)
 
 
 def _sheet(scale="1:5", k=0.2):

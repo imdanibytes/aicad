@@ -1,0 +1,68 @@
+part enclosure (Enclosure)  parts/enclosure.py:160
+  kind assembly
+  process fdm (project default)  material petg 1.27g/cm³ (project default)
+  params  wall=2mm web=1.2mm usb_gap=0.5mm end_gap=3mm side_gap=8mm standoff=6mm headroom=15mm engage=7.5mm
+  usb  Cut(case, by=plug)  removes 55.357mm³
+  shaft_hole  Cut(lid, by=shaft_room)  removes 238.604mm³
+  part enclosure.pcb (Pcb)  parts/pcb.py:27
+    kind part  joint enclosure.case.board <- enclosure.pcb.mount turn 0deg
+    process none (own)  material fr4 1.85g/cm³ (own)
+    params  width=50mm depth=30mm thickness=1.6mm hole_dx=43mm hole_dy=23mm bolt=M3 overhang=1.3mm socket_w=8.94mm socket_h=3.26mm socket_l=7.4mm pot_x=12mm pot_h=7mm shaft_l=20mm
+    port enclosure.pcb.mount -> enclosure.pcb.mounting hardware M3  pattern, 4 holes  parts/pcb.py:57
+    port enclosure.pcb.underside -> enclosure.pcb.board.bottom  load +z (up)  parts/pcb.py:60
+    port enclosure.pcb.usb -> enclosure.pcb.mouth hardware USB_C  frame  parts/pcb.py:64
+    port enclosure.pcb.socket_face -> enclosure.pcb.socket.left  parts/pcb.py:65
+    port enclosure.pcb.shaft_tip -> enclosure.pcb.tip  frame  parts/pcb.py:67
+    feature enclosure.pcb.board (Box)  parts/pcb.py:45
+    feature enclosure.pcb.mounting (Holes)  parts/pcb.py:47
+    feature enclosure.pcb.socket (Box)  parts/pcb.py:50
+    feature enclosure.pcb.pot (Box)  parts/pcb.py:53
+    feature enclosure.pcb.shaft (Extrude)  parts/pcb.py:54
+    feature enclosure.pcb.mouth (Datum)  parts/pcb.py:62
+    feature enclosure.pcb.tip (Datum)  parts/pcb.py:66
+  part enclosure.case (Case)  parts/enclosure.py:63
+    kind part  unplaced (on the owner's origin)
+    process fdm (project default)  material petg 1.27g/cm³ (project default)
+    params  width=57.5mm depth=50mm height=24.6mm wall=2mm web=1.2mm standoff=6mm boss_d=8mm hole_dx=43mm hole_dy=23mm board_x=-1.25mm socket_at=11.23mm insert=M3_HEATSET
+    port enclosure.case.board -> enclosure.case.inserts hardware M3_HEATSET  pattern, 4 holes  parts/enclosure.py:95
+    port enclosure.case.rim -> enclosure.case.cavity.rim  parts/enclosure.py:96
+    port enclosure.case.outside -> enclosure.case.body.left  parts/enclosure.py:97
+    feature enclosure.case.body (Box)  parts/enclosure.py:80
+    feature enclosure.case.cavity (Shell)  parts/enclosure.py:81
+    feature enclosure.case.standoffs (Cylinder x4)  parts/enclosure.py:83
+    feature enclosure.case.inserts (Holes x4)  parts/enclosure.py:85
+    feature enclosure.case.bosses (Cylinder x4)  parts/enclosure.py:87
+    feature enclosure.case.lid_inserts (Holes x4)  parts/enclosure.py:89
+    feature enclosure.case.recess (Extrude)  parts/enclosure.py:93
+  part enclosure.lid (Lid)  parts/enclosure.py:103
+    kind part  joint enclosure.case.rim <- enclosure.lid.seat turn 0deg
+    process fdm (project default)  material petg 1.27g/cm³ (project default)
+    params  width=57.5mm depth=50mm thickness=3.2mm wall=2mm gap=0.3mm lip_height=3mm boss_d=8mm screw=M3_FLAT
+    port enclosure.lid.seat -> enclosure.lid.top_plane  datum  parts/enclosure.py:127
+    feature enclosure.lid.plate (Box)  parts/enclosure.py:120
+    feature enclosure.lid.lip (Box)  parts/enclosure.py:121
+    feature enclosure.lid.notches (Extrude x4)  parts/enclosure.py:122
+    feature enclosure.lid.screws (Holes)  parts/enclosure.py:124
+    feature enclosure.lid.top_plane (Datum)  parts/enclosure.py:126
+  part enclosure.plug (Plug)  parts/enclosure.py:188
+    kind tool  joint enclosure.pcb.usb <- enclosure.plug.tip turn 0deg
+    params  connector=USB_C clearance=0.3mm point=4.425mm counterbore=0mm
+    plug  tool  approach -z
+    port enclosure.plug.tip -> enclosure.plug.tip_box.end hardware USB_C  parts/enclosure.py:188
+    feature enclosure.plug.tip_base (Datum)  parts/enclosure.py:188
+    feature enclosure.plug.tip_box (Extrude)  parts/enclosure.py:188
+    feature enclosure.plug.overmold_base (Datum)  parts/enclosure.py:188
+    feature enclosure.plug.overmold (Extrude)  parts/enclosure.py:188
+  part enclosure.knob (Knob)  parts/enclosure.py:130
+    kind part  joint enclosure.pcb.shaft_tip <- enclosure.knob.mouth turn 0deg offset (0, 0, -7.5)mm
+    process fdm (project default)  material petg 1.27g/cm³ (project default)
+    params  radius=10mm height=15mm bore_depth=10mm
+    port enclosure.knob.mouth -> enclosure.knob.body.top  parts/enclosure.py:142
+    feature enclosure.knob.body (Cylinder)  parts/enclosure.py:140
+    feature enclosure.knob.bore (Holes)  parts/enclosure.py:141
+  part enclosure.shaft_room (ShaftRoom)  parts/enclosure.py:148
+    kind tool  joint enclosure.pcb.shaft_tip <- enclosure.shaft_room.base turn 0deg offset (0, 0, -20)mm
+    params  clear=0.5mm length=20mm
+    shaft_room  tool  approach none
+    port enclosure.shaft_room.base -> enclosure.shaft_room.body.bottom  parts/enclosure.py:157
+    feature enclosure.shaft_room.body (Cylinder)  parts/enclosure.py:156

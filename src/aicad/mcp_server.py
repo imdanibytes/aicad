@@ -532,7 +532,12 @@ class AicadTools:
     async def inspect(self, file: File, path: Annotated[str | None, Field(
             description="a dotted path, full or relative to the root part: lid, floor.top, enclosure.top")] = None,
             overrides: Overrides = None, root: Root = None, debug: Debug = False,
-            checks: RunChecks = None) -> CallToolResult:
+            checks: RunChecks = None, depth: Annotated[int | None, Field(ge=0, description=(
+                "the levels of parts below the path to list (0: the node alone); a part cut off ends "
+                "\"(+N parts below: inspect PATH)\""))] = None,
+            kinds: Annotated[list[Literal["part", "feature", "port", "param"]] | None, Field(
+                min_length=1, description="what each part lists (default all): part (its child parts), feature, "
+                "port, param (its params, kind and placement, process and material)")] = None) -> CallToolResult:
         """The part tree, or the part, feature, port or face at `path`. Use it to learn the names to measure,
         query, highlight or override. Works on a failed build (the tree as far as it was recorded). The model's
         checks do not run unless `checks`.
@@ -545,9 +550,15 @@ class AicadTools:
         use: `frame  origin (0, 120, 18)mm  n +z  u +x  v +y`. n is the outward normal; u is to your right as you
         face the face and v is up (world +Z; world +Y for a horizontal face). Role names follow the feature's
         placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
+        A tree over 9 KB pages (M6c): alike pattern instances print once as a range (`screws[0-119] (CapScrew
+        x120)`), then the tree is depth-limited (and sheds kinds down to a line per part), with a summary line
+        (`parts 300 (12 classes, 250 in patterns)  features 602  ports 0`) and a last line saying how
+        (`tree: 300 parts, patterns collapsed, ...`); every node stays reachable: `inspect` its path, or ask for
+        `depth` and `kinds`.
         Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
-        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
-        params = self._params(file, overrides, root, debug, path=path, checks=checks)
+        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`; never cut: when the
+        text pages, its parts gain `"collapsed"` (the range they print as) and `"below"` (leaf parts below)."""
+        params = self._params(file, overrides, root, debug, path=path, checks=checks, depth=depth, kinds=kinds)
         return await self._building("inspect", file, root, params, inspect_text)
 
     async def measure(self, file: File, expr: Annotated[str | list[str], Field(

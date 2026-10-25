@@ -22,7 +22,7 @@ flat)`:
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
 | `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build) | none: the reply is the build |
-| `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
+| `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
@@ -65,6 +65,7 @@ from typing import Callable, NamedTuple
 from aicad.client import WorkerError
 from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
+from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
 from aicad.timing import span
 
 # --- the parameter schema ---------------------------------------------------------------------------
@@ -234,14 +235,14 @@ def _inspect(result, params) -> dict:
                 out.append({"path": one, "error": {"code": err.code, "message": err.message}})
         return {"results": out}
     if path is None:
-        return {"path": root_path, "kind": "part", "node": tree}
+        return _paged({"path": root_path, "kind": "part", "node": tree}, params, result)
     index = _tree_index(tree)
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
             if result.built is not None and kind not in ("cut", "meeting", "kit"):  # their records hold it all
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
-            return {"path": candidate, "kind": kind, "node": node}
+            return _paged({"path": candidate, "kind": kind, "node": node}, params, result)
     if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
         part = result.built.part
         full = path if path == root_path or path.startswith(root_path + ".") else f"{root_path}.{path}"
@@ -250,7 +251,7 @@ def _inspect(result, params) -> dict:
             kind, node = index[str(found)]
             if kind not in ("cut", "meeting", "kit"):
                 node = {**node, **_geometry(result.built, found)}
-            return {"path": str(found), "kind": kind, "node": node}
+            return _paged({"path": str(found), "kind": kind, "node": node}, params, result)
         kind = "datum" if _is_datum(found) else "ref"
         return {"path": str(found), "kind": kind, "node": {"path": str(found), **_geometry(result.built, found)}}
     import difflib
@@ -258,6 +259,20 @@ def _inspect(result, params) -> dict:
     close = difflib.get_close_matches(path, list(index), n=3, cutoff=0.6)
     hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root_path}'"
     raise UnknownPathError(f"no part, feature, face or port under {root_path} at this path{hint}", path=path)
+
+
+def _paged(out: dict, params: dict, result) -> dict:
+    """M6c §2: a part's reply carries the `depth` and `kinds` asked for (its text obeys them), and, when its text
+    pages, its tree annotated (`replies.annotate_tree`: `collapsed` ranges, `below` counts; the JSON is never
+    cut). Any other reply, and a small part's, is `out` as it was."""
+    from aicad.replies import annotate_tree
+
+    if out["kind"] != "part":
+        return out
+    depth, kinds = params.get("depth"), params.get("kinds")
+    out = {**out, **({"depth": depth} if depth is not None else {}), **({"kinds": kinds} if kinds is not None else {})}
+    root = getattr(result, "root", None) or params.get("root")  # the text's root: its sources, so its bytes
+    return {**out, "node": annotate_tree(out["node"], root, depth=depth, kinds=kinds)}
 
 
 def _is_datum(found) -> bool:
@@ -914,7 +929,11 @@ ACTIONS: dict[str, Action] = {
                            "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": Param(
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
-        "must be a string, a non-empty list of strings or null"), "checks": CHECKS}, needs_build=True),
+        "must be a string, a non-empty list of strings or null"), "checks": CHECKS,
+        # M6c §2: the levels of parts below the path (0: the node alone), and what each part lists
+        "depth": Param(_optional(lambda v: _int(v) and v >= 0), "must be a whole number >= 0 or null"),
+        "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
+                       "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
         "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)

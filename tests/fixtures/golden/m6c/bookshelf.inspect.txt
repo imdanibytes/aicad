@@ -1,0 +1,84 @@
+part bookshelf (Bookshelf)  parts/bookshelf.py:64
+  kind assembly
+  process none (project default)  material default 1.24g/cm³ (project default)
+  params  width=780mm depth=300mm height=1600mm board=18mm back=6mm foot=150mm
+  feature bookshelf.levels (Datum x5)  parts/bookshelf.py:82
+  feature bookshelf.back_plane (Datum)  parts/bookshelf.py:89
+  dado_0l  wood.dado(left, bottom)  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_0l_meeting = meeting(self.left, self.bottom)
+    self.dado_0l_left = Cut(self.left, by=self.dado_0l_meeting)
+  dado_0r  wood.dado(right, bottom)  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_0r_meeting = meeting(self.right, self.bottom)
+    self.dado_0r_right = Cut(self.right, by=self.dado_0r_meeting)
+  dado_1l  wood.dado(left, shelves[0])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_1l_meeting = meeting(self.left, self.shelves[0])
+    self.dado_1l_left = Cut(self.left, by=self.dado_1l_meeting)
+  dado_1r  wood.dado(right, shelves[0])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_1r_meeting = meeting(self.right, self.shelves[0])
+    self.dado_1r_right = Cut(self.right, by=self.dado_1r_meeting)
+  dado_2l  wood.dado(left, shelves[1])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_2l_meeting = meeting(self.left, self.shelves[1])
+    self.dado_2l_left = Cut(self.left, by=self.dado_2l_meeting)
+  dado_2r  wood.dado(right, shelves[1])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_2r_meeting = meeting(self.right, self.shelves[1])
+    self.dado_2r_right = Cut(self.right, by=self.dado_2r_meeting)
+  dado_3l  wood.dado(left, shelves[2])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_3l_meeting = meeting(self.left, self.shelves[2])
+    self.dado_3l_left = Cut(self.left, by=self.dado_3l_meeting)
+  dado_3r  wood.dado(right, shelves[2])  reason: a fixed shelf is housed in a dado, so the side carries it and it braces the case  parts/bookshelf.py:96
+    self.dado_3r_meeting = meeting(self.right, self.shelves[2])
+    self.dado_3r_right = Cut(self.right, by=self.dado_3r_meeting)
+  top_l  wood.rebate(left, top)  reason: the top sits in a rebate across the side's end  parts/bookshelf.py:97
+    self.top_l_meeting = meeting(self.left, self.top)
+    self.top_l_left = Cut(self.left, by=self.top_l_meeting)
+  top_r  wood.rebate(right, top)  reason: the top sits in a rebate across the side's end  parts/bookshelf.py:98
+    self.top_r_meeting = meeting(self.right, self.top)
+    self.top_r_right = Cut(self.right, by=self.top_r_meeting)
+  back_l  wood.rebate(left, back_panel)  reason: the back sits in a rebate: it stops racking  parts/bookshelf.py:99
+    self.back_l_meeting = meeting(self.left, self.back_panel)
+    self.back_l_left = Cut(self.left, by=self.back_l_meeting)
+  back_r  wood.rebate(right, back_panel)  reason: the back sits in a rebate: it stops racking  parts/bookshelf.py:100
+    self.back_r_meeting = meeting(self.right, self.back_panel)
+    self.back_r_right = Cut(self.right, by=self.back_r_meeting)
+  part bookshelf.left (Side)  parts/bookshelf.py:26
+    kind part  placed at (-381, 0, 0)mm turn 0deg
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  board=18mm depth=300mm height=1600mm
+    feature bookshelf.left.panel (Box)  parts/bookshelf.py:35
+  part bookshelf.right (Side)  parts/bookshelf.py:26
+    kind part  placed at (381, 0, 0)mm turn 180deg
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  board=18mm depth=300mm height=1600mm
+    feature bookshelf.right.panel (Box)  parts/bookshelf.py:35
+  part bookshelf.bottom (Shelf)  parts/bookshelf.py:38
+    kind part  placed on bookshelf.levels[0] offset (0, -3)mm
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  width=756mm depth=294mm thickness=18mm cord_hole=35mm cord_inset=30mm
+    feature bookshelf.bottom.board (Box)  parts/bookshelf.py:47
+    feature bookshelf.bottom.cord (Extrude)  parts/bookshelf.py:50
+  part bookshelf.shelves[0] (Shelf)  parts/bookshelf.py:38
+    kind part  instance 0 of bookshelf.shelves  placed on bookshelf.levels[1] offset (0, -3)mm
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  width=756mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm
+    feature bookshelf.shelves[0].board (Box)  parts/bookshelf.py:47
+  part bookshelf.shelves[1] (Shelf)  parts/bookshelf.py:38
+    kind part  instance 1 of bookshelf.shelves  placed on bookshelf.levels[2] offset (0, -3)mm
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  width=756mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm
+    feature bookshelf.shelves[1].board (Box)  parts/bookshelf.py:47
+  part bookshelf.shelves[2] (Shelf)  parts/bookshelf.py:38
+    kind part  instance 2 of bookshelf.shelves  placed on bookshelf.levels[3] offset (0, -3)mm
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  width=756mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm
+    feature bookshelf.shelves[2].board (Box)  parts/bookshelf.py:47
+  part bookshelf.top (Shelf)  parts/bookshelf.py:38
+    kind part  placed on bookshelf.levels[4] offset (0, -3)mm
+    process none (project default)  material pine 0.55g/cm³ (own)
+    params  width=762mm depth=294mm thickness=18mm cord_hole=0mm cord_inset=30mm
+    feature bookshelf.top.board (Box)  parts/bookshelf.py:47
+  part bookshelf.back_panel (BackPanel)  parts/bookshelf.py:53
+    kind part  joint bookshelf.back_plane <- bookshelf.back_panel.face turn 0deg offset (0, 875, 0)mm
+    process none (project default)  material plywood 0.6g/cm³ (own)
+    params  width=762mm height=1450mm thickness=6mm
+    port bookshelf.back_panel.face -> bookshelf.back_panel.sheet.bottom  parts/bookshelf.py:61
+    feature bookshelf.back_panel.sheet (Box)  parts/bookshelf.py:60

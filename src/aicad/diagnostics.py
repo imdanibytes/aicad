@@ -5,6 +5,7 @@ A `Diagnostic` is data, not an exception: lints return lists of them, and
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import os
+import re
 from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, _plain, _text
@@ -380,11 +381,117 @@ def _error_count(codes: list[str]) -> str | None:
 
 def _check_message(check) -> str:
     """A failed check's message as its text-form row shows it: a `follows-rule` check's (M2e) leaves out the rule
-    sentence its name already ends with, `measured 129mm, expected <= 115mm (<source>)`."""
+    sentence its name already ends with, `measured 129mm, expected <= 115mm (<source>)`; a `no_interference` over
+    patterns that names more than `PAIRS_SHOWN` overlapping pairs, its first ones and a count of the rest
+    (`clash_text`, M6c §2)."""
     head, sep, rest = check.message.partition(": measured ")
     if check.code == "follows-rule" and sep and check.name.endswith(f": {head}"):
         return f"measured {rest}"
-    return check.message
+    return clash_text(check.message)
+
+
+# --- across a pattern (M6c spec §2) -------------------------------------------------------------------------------
+
+_INDEX = re.compile(r"\[(\d+)\]")
+_LETTERS = "ijklmnpq"  # a varying index in a collapsed row's message: brackets[i], carriages[i].screws[j]
+PAIRS_SHOWN = 3  # a failure over patterns names this many pairs in full, then counts the rest
+# one clash of `no_interference`'s message (`kernel.measure._no_interference`), at its start or after "; "
+_CLASH = re.compile(r"(?:^|(?<=; ))(\S+) and (\S+) overlap by (\S+)")
+_IN_ALL = re.compile(r"^(?P<clashes>.*) \((?P<total>[^()]+) in all\)(?P<tail>(?:, over the allowed .*)?)$", re.S)
+
+
+def range_text(indices) -> str:
+    """`0-5`, `0-4,6,9-11`: pattern indices as sorted runs."""
+    runs = []
+    for i in sorted(set(indices)):
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def alike_groups(entries: list) -> list[list]:
+    """`entries` (`(diagnostic, n)`: `format_result`'s identical-merged rows) grouped where they differ only by a
+    pattern index (M6c §2): the same level, code, source, allowance and count, and the same path and message once
+    the path's indices are taken out (the message naming the path itself). Each group is the exact product of an
+    index set per bracket of the path (`[(d, n), ...]`, first appearance first; the groups in the order of their
+    first entries), so a row's ranges expand back to exactly its entries; an entry alike to none is its own."""
+    groups = []
+    for d, n in entries:
+        found = [int(i) for i in _INDEX.findall(d.path)]
+        key = (d.level, d.code, d.source, d.suppressed_reason, n, _INDEX.sub("[#]", d.path),
+               d.message.replace(d.path, "\x00")) if found else None
+        groups.append({"key": key, "specs": [frozenset([i]) for i in found], "members": [(d, n)]})
+    for p in reversed(range(max((len(g["specs"]) for g in groups), default=0))):  # the last bracket first
+        merged, seen = [], {}
+        for g in groups:
+            if g["key"] is None or len(g["specs"]) <= p:
+                merged.append(g)
+                continue
+            k = (g["key"], tuple(s for j, s in enumerate(g["specs"]) if j != p))
+            if k in seen:  # its other brackets the same: the union at bracket p is still an exact product
+                seen[k]["specs"][p] |= g["specs"][p]
+                seen[k]["members"] += g["members"]
+            else:
+                seen[k] = {**g, "specs": list(g["specs"]), "members": list(g["members"])}
+                merged.append(seen[k])
+        groups = merged
+    return [g["members"] for g in groups]
+
+
+def _brackets(path: str, cells: list) -> str:
+    """`path` with its brackets' indices replaced by `cells`, in order."""
+    cells = iter(cells)
+    return _INDEX.sub(lambda m: f"[{next(cells)}]", path)
+
+
+def alike_row(members: list) -> tuple[str, str]:
+    """A group's `(path, message)` as its row shows them: `machine_scale.brackets[0-15]` and `(16 alike)
+    machine_scale.brackets[i]: 40 x 40 x 40mm, ...` (the first entry's message, its path's varying indices
+    lettered); one entry's own."""
+    d = members[0][0]
+    if len(members) == 1:
+        return d.path, d.message
+    columns = list(zip(*([int(i) for i in _INDEX.findall(m.path)] for m, _ in members)))
+    letters = iter(_LETTERS)
+    path = _brackets(d.path, [range_text(c) for c in columns])
+    generic = _brackets(d.path, [next(letters) if len(set(c)) > 1 else c[0] for c in columns])
+    return path, f"({len(members)} alike)  {d.message.replace(d.path, generic)}"
+
+
+def clash_text(message: str) -> str:
+    """A `no_interference` failure's message as its row shows it (M6c §2): over `PAIRS_SHOWN` overlapping pairs,
+    the first ones in full, then the rest counted, grouped where alike (the same paths once their indices are
+    taken out, the same volume): `...; and 37 more pairs alike (a.screws[i] and a.washers[i], 56.478mm³ each;
+    2259.12mm³ in all)`. Any other message as it is; the JSON keeps every pair."""
+    whole = _IN_ALL.match(message)
+    if whole is None:
+        return message
+    clashes = whole["clashes"]
+    starts = [m.start() for m in _CLASH.finditer(clashes)]
+    if len(starts) <= PAIRS_SHOWN or starts[0] != 0:
+        return message
+    pieces = [clashes[a:b - 2] for a, b in zip(starts, starts[1:])] + [clashes[starts[-1]:]]
+    rest = {}
+    for piece in pieces[PAIRS_SHOWN:]:
+        a, b, volume = _CLASH.match(piece).groups()
+        same = _INDEX.findall(a) == _INDEX.findall(b)
+        key = (_INDEX.sub("[i]", a), _INDEX.sub("[i]" if same else "[j]", b), volume)
+        rest[key] = rest.get(key, 0) + 1
+    n = len(pieces) - PAIRS_SHOWN
+    pairs = "pair" if n == 1 else "pairs"
+    alike = [(count, key) for key, count in rest.items() if count > 1]
+    if len(alike) == 1 and alike[0][0] == n:
+        count, (a, b, volume) = alike[0]
+        more = f"and {n} more {pairs} alike ({a} and {b}, {volume} each; {whole['total']} in all)"
+    else:
+        shown = alike[:PAIRS_SHOWN]
+        others = n - sum(count for count, _ in shown)
+        cells = [f"{count} alike: {a} and {b}, {volume} each" for count, (a, b, volume) in shown]
+        cells += [f"{others} other{'' if others == 1 else 's'}"] if others else []
+        more = f"and {n} more {pairs} ({'; '.join(cells)}; {whole['total']} in all)"
+    return "; ".join(pieces[:PAIRS_SHOWN]) + f"; {more}" + whole["tail"]
 
 
 def coord_text(value: float) -> str:
@@ -470,22 +577,26 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
         key = (d.level, d.code, d.path, d.source, d.message, d.suppressed_reason)
         merged.setdefault(key, [d, 0])[1] += 1
 
-    def diag_row(d: Diagnostic, n: int) -> tuple[str, ...]:
-        message = d.message
+    def diag_row(members: list) -> tuple[str, ...]:
+        d, n = members[0]
+        path, message = alike_row(members)
         if d.suppressed_reason is not None:
             message += f" [allowed: {d.suppressed_reason}]"
         if n > 1:
             message += f" (×{n})"
-        return (display_source(d.source, root), d.path, d.level, d.code, message)
+        return (display_source(d.source, root), path, d.level, d.code, message)
 
+    # M6c §2: rows alike but for a pattern index print once, with the range (`alike_groups`)
+    groups = alike_groups([(d, n) for d, n in merged.values()])
     # (row, detail) pairs: the detail is printed under its row, unaligned
-    rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
+    rows = [(diag_row(g), g[0][0].detail) for g in groups if g[0][0].level == ERROR]
     rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)),
               "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None) for c in failed]
     if passed:
         rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
                  for c in passing]
-    rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR and not (brief and d.level == INFO)]
+    rows += [(diag_row(g), g[0][0].detail) for g in groups
+             if g[0][0].level != ERROR and not (brief and g[0][0].level == INFO)]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 
     unsuppressed = [d for d in diags if d.suppressed_reason is None]

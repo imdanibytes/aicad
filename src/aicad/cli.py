@@ -3,7 +3,9 @@
 
     aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...]
                                               the build: a short part tree, then the text form
-    aicad inspect TARGET [PATH ...] [--checks] the part tree, or the node at each PATH (one build)
+    aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
+                                              the part tree, or the node at each PATH (one build); a
+                                              tree over 9 KB pages (patterns collapsed, then depth-limited)
     aicad measure TARGET EXPR [EXPR ...] [--checks]
                                               a value with units, a line each
     aicad query   TARGET SELECTOR [--render] [--checks]
@@ -229,6 +231,26 @@ def parse_prefixes(text: str) -> list[str]:
     return prefixes
 
 
+def parse_kinds(text: str) -> list[str]:
+    """`"part,port"` -> `["part", "port"]`: what `inspect --kinds` lists of each part (M6c §2); an unknown kind is
+    refused."""
+    from aicad.replies import KINDS
+
+    kinds = [k.strip() for k in text.split(",")]
+    bad = [k for k in kinds if k not in KINDS]
+    if bad:
+        raise argparse.ArgumentTypeError(f"expected kinds separated by commas, any of {','.join(KINDS)}; "
+                                         f"\"{text}\" has {', '.join(repr(k) for k in bad)}")
+    return kinds
+
+
+def parse_depth(text: str) -> int:
+    """`inspect --depth N`: a whole number >= 0 (M6c §2)."""
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"expected a whole number >= 0 (0: the node alone), got \"{text}\"")
+    return int(text)
+
+
 def _prefixes(groups: list[list[str]]) -> list[str] | None:
     """The prefixes of a repeated `--only` (or `--skip`), in order, or None."""
     return [p for group in groups for p in group] or None
@@ -397,6 +419,12 @@ NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the car
 BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (and the slowest-checks line of "
               "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
               "unchanged")
+DEPTH_HELP = ("the levels of parts below the path to list (0: the node alone); a part cut off ends \"(+N parts below: "
+              "inspect PATH)\". A tree over 9 KB pages by itself (M6c): patterns of alike parts collapse to a range "
+              "(screws[0-119]), then it is depth-limited, its last line saying so; the JSON is never cut")
+KINDS_HELP = ("what each part lists, comma-separated, any of part (its child parts), feature (and an assembly's cuts, "
+              "meetings and kit calls), port, param (its params, kind and placement, process and material); default "
+              "all")
 NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills block, so it changes nothing"
 
 
@@ -424,7 +452,8 @@ def cmd_build(args) -> int:
 def cmd_inspect(args) -> int:
     """One path, or several from one build (each path's lines in order; exit 1 when any of them is an error)."""
     path = None if not args.path else args.path[0] if len(args.path) == 1 else list(args.path)
-    built = _build(args, "inspect", path=path, checks=args.checks)
+    extra = {k: v for k, v in (("depth", args.depth), ("kinds", args.kinds)) if v is not None}
+    built = _build(args, "inspect", path=path, checks=args.checks, **extra)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -762,6 +791,8 @@ def parser() -> argparse.ArgumentParser:
               "inspect from one build, in order)", [builds, limit])
     cmd.add_argument("path", nargs="*", help="a dotted path, full or relative to the root part")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--depth", type=parse_depth, metavar="N", help=DEPTH_HELP)
+    cmd.add_argument("--kinds", type=parse_kinds, metavar="KIND,...", help=KINDS_HELP)
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
               "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "

@@ -196,6 +196,6 @@ M6c is done: a 300-part machine is cheap to read, render, export, edit and keep 
 - **Render levels of detail** (bought parts as envelopes): the fixture renders well inside budget without them.
 - **The flat STEP of a part, and the fab pack:** signed zeros can still differ with the cache's state. The plain assembly STEP makes them positive.
 - **`no_interference` distance ties:** with several equally near pairs, which pair is named can change.
-- **OCCT-080:** the slide's and the router's pictures differ by a few pixels from before M6c, because every body is now meshed in its local frame.
+- **OCCT-080:** the slide's pictures differ by a few pixels from before M6c, because every body is now meshed in its local frame.
 - **The stricter `_same_body`:** it can split a BOM row where a small cut differs. The drawings thread was told.
 - **Speed work on the router's checks** (`turns` 51s, `tip_ok` 34s, `reach` 14s): still deferred.

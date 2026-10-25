@@ -13,7 +13,7 @@ import pytest
 from OCP.BRep import BRep_Tool
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import Assembly, Box, Cut, Holes, Part, Tool, build, build_file, mm
+from aicad import Assembly, Box, Cut, Cylinder, Holes, Part, Tool, build, build_file, mm
 from aicad import _build as B
 from aicad.cache import BuildCache
 from aicad.kernel import evaluate as E
@@ -285,3 +285,40 @@ def test_a_cut_on_a_shared_instance_leaves_its_siblings_whole():
     whole = volume(plates[0].local_body.shape)
     assert volume(plates[2].local_body.shape) == pytest.approx(whole, rel=1e-12)
     assert volume(plates[1].local_body.shape) < whole - 100
+
+
+class Counterbore(Tool):
+    def build(self):
+        self.body = Cylinder(3 * mm, 4 * mm)
+
+
+class Bored(Assembly):
+    """Three plates of one key, sharing one `TShape`; plates[1] and plates[2] counterbored over a hole by two
+    instances of one Tool (sharing one `TShape` too), each flush with the plate's top: the hole's top edge lies on
+    the tool's top face, where a destructive boolean stores that edge's pcurve on the tool's face."""
+
+    def build(self):
+        self.plates = Plate().at_each([(x * 40 * mm, 0 * mm, 0 * mm) for x in range(3)])
+        self.bores = Counterbore().at_each([(x * 40 * mm - 8 * mm, 0 * mm, 2 * mm) for x in (1, 2)])  # flush
+        self.c1 = Cut(self.plates[1], by=self.bores[0])
+        self.c2 = Cut(self.plates[2], by=self.bores[1])
+
+
+def _bare_brep(node) -> str:
+    return S._write_brep(node.local_body.shape.Located(TopLoc_Location()))
+
+
+def test_a_cut_changes_no_shared_shape_in_place():
+    """M6c final review: an assembly Cut (`boolean.apply_cut`, `ops._cut`) ran destructive on its target and tools,
+    so a counterbore on plates[1] added pcurves to the `TShape` plates[0] shares (7,239 bytes of BRep to 7,406), and
+    to the tool's. It cuts copies now: the uncut instance and each tool read as a fresh build's, byte for byte."""
+    result = build(Bored(), cache=BuildCache(None))
+    assert result.ok, str(result)
+    plates = [result.built.children[f"plates[{i}]"] for i in range(3)]
+    bores = [result.built.children[f"bores[{i}]"] for i in range(2)]
+    assert bores[0].local_body.shape.IsPartner(bores[1].local_body.shape)  # the tools share one TShape
+    plate = _bare_brep(build(Plate(), cache=BuildCache(None)).built)
+    tool = _bare_brep(build(Counterbore(), cache=BuildCache(None)).built)
+    assert _bare_brep(plates[0]) == plate
+    assert all(_bare_brep(b) == tool for b in bores)
+    assert _bare_brep(plates[1]) == _bare_brep(plates[2]) != plate  # cut alike: one result

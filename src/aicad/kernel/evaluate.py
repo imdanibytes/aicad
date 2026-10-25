@@ -1878,8 +1878,9 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = fro
 
 # M6c Task 3b: within one build, the parts of one cache key share their local body's shapes (one `TShape`,
 # each placed by its own location); False gives each its own copy, as before (what the tests compare with). Every
-# mesher works on a copy, a cut makes a new shape, and every boolean that only reads a body runs non-destructive
-# (`kernel.nondestructive`, OCCT-082), so nothing a later step does changes a shared shape.
+# mesher works on a copy, every boolean that only reads a body runs non-destructive (`kernel.nondestructive`,
+# OCCT-082), and an assembly Cut, whose `ops._cut` runs destructive, cuts copies of its target and tools
+# (`boolean._owned`), so nothing a later step does changes a shared shape.
 SHARE_INSTANCES = True
 
 

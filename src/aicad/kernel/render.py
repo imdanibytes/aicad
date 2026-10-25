@@ -514,12 +514,12 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
 def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
     """Which bodies one mesh draws (M6c spec §3): `local` (a body's shape,
     unlocated) and every other body with the same `TShape`, or else with
-    the same effective cache key (`Built.key`: pattern instances do not
-    share a `TShape`, each cache hit reads its own copy and a miss builds
-    one, but one key is one body as modelled, as `export._same_body`
-    takes it) and the same box in that frame (from the geometry, never a
-    triangulation left on the shape, to 1e-6mm: a cheap guard, not the
-    test). A body its assembly solves (`solved_by_owner`: a cable, a belt)
+    the same effective cache key (`Built.key`: within a build the parts of
+    one key share a `TShape` (`evaluate.SHARE_INSTANCES`), but bodies of one
+    key need not, as with sharing off, or bodies from two builds; one key is
+    one body as modelled, as `export._same_body` takes it) and the same box
+    in that frame (from the geometry, never a triangulation left on the
+    shape, to 1e-6mm: a cheap guard, not the test). A body its assembly solves (`solved_by_owner`: a cable, a belt)
     keeps its declaration's key, so it is keyed by its shape alone. The
     orientation is part of either key."""
     if node.key is not None and not getattr(type(node.part), "solved_by_owner", False):

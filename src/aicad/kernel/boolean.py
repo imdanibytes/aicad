@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.Bnd import Bnd_Box
@@ -40,7 +40,8 @@ from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props,
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, _done, _guard_volume, _kernel_errors, _noise, moved
 from aicad.kernel.serialize import prune_frames, share_local, shared_local
-from aicad.kernel.tagged import KernelOpError, LocalBody
+from aicad.kernel.history import propagate
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
 
 __all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "meeting_records", "meeting_region",
@@ -204,7 +205,7 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
         stats["hits" if hit else "misses"].append(cut.path)
     if not hit:
         try:
-            body, region = _cut(target.local_body, shapes, tags)
+            body, region = _cut(*_owned(target.local_body, shapes, cut), tags)
         except KernelOpError as err:
             if hasattr(err, "tool_index"):
                 if err.code == "no-effect" and not err.overlap:
@@ -221,6 +222,18 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
     target.body = local.body if target.placement is None else moved(local.body, target.placement)
     target.tools = {**target.tools, **local.tools}
     target.key = key
+
+
+def _owned(body: TaggedShape, shapes: list, cut: Cut) -> tuple[TaggedShape, list]:
+    """Copies of a cut's target `body` (its tags carried over) and tool `shapes` for `ops._cut` to cut: its
+    booleans run destructive, storing in each argument's edges their pcurves on the other's faces (OCCT-082: a
+    tool face flush with the target's, a counterbore over a hole), and a target or tool may share its `TShape` with
+    every instance of its key (`evaluate.SHARE_INSTANCES`), so a cut on one instance changed the others in place.
+    The copies keep the geometry exactly, so the cut is the same."""
+    copier = BRepBuilderAPI_Copy(body.shape, True, False)
+    shape = copier.Shape()
+    owned = TaggedShape(shape, propagate(body.table, copier, shape, cut), dict(body.frames))
+    return owned, [BRepBuilderAPI_Copy(s, True, False).Shape() for s in shapes]
 
 
 def removed_region(built, cut: Cut):

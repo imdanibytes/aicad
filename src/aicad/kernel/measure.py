@@ -62,7 +62,6 @@ from dataclasses import dataclass, field
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
@@ -79,6 +78,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
                           MaxOverhang, MinWall, NoInterference, PartDistance, Reach, Refused, RigidSweep, Roll,
                           Rotate, ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
@@ -933,7 +933,7 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
 def _common(a, b) -> tuple[float, tuple | None]:
     """`(volume, centroid)` of the overlap of `a` and `b`; centroid None
     when there is no overlap."""
-    op = BRepAlgoAPI_Common(a, b)
+    op = nd_common(a, b)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
     props = volume_props(op.Shape())  # exact on a freeform overlap
@@ -984,7 +984,7 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
     its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4). An overlap in several
     pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the
     largest piece's centre: one box round them all would span clear space, its centre perhaps in none."""
-    op = BRepAlgoAPI_Common(sx, sy)
+    op = nd_common(sx, sy)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
     shape = op.Shape()
@@ -3353,7 +3353,7 @@ def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None
         bx, by = ux.box_at(tx), uy.box_at(ty)
         if any(not outer.IsOut(inner.CornerMin()) and not outer.IsOut(inner.CornerMax())
                for outer, inner in ((bx, by), (by, bx))):
-            common = BRepAlgoAPI_Common(sx, sy)
+            common = nd_common(sx, sy)
             if not common.IsDone():
                 return None
             if volume(common.Shape()) > _EPS:

@@ -12,13 +12,13 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.cable_common import _obstacles, _stop_motions, _store
 from aicad.kernel.units import rel
 
@@ -46,7 +46,7 @@ def _box(shape) -> Bnd_Box:
 def _volume(a, b) -> float:
     from aicad.kernel.measure import volume_props
 
-    op = BRepAlgoAPI_Common(a, b)
+    op = nd_common(a, b)
     if not op.IsDone():
         return 0.0
     return max(volume_props(op.Shape()).Mass(), 0.0)

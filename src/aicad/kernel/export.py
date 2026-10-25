@@ -65,7 +65,6 @@ from types import SimpleNamespace
 from xml.sax.saxutils import quoteattr
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
@@ -75,6 +74,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_Gravity
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
@@ -333,7 +333,7 @@ def _same_body(a, b) -> bool:
     try:
         allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
         for x, y in ((sa, sb), (sb, sa)):
-            op = BRepAlgoAPI_Cut(x, y)
+            op = nd_cut(x, y)
             if not op.IsDone() or volume_props(op.Shape()).Mass() > allowed:
                 return False
     except OCCT_ERRORS:

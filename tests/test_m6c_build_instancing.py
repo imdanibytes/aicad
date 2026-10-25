@@ -202,16 +202,18 @@ def _own_geometry(shape) -> list:
 
 
 def test_nothing_changes_a_shared_shape_in_place(tmp_path, monkeypatch):
-    """Each shared `TShape`'s own geometry (`_own_geometry`, tolerances included) right after evaluation equals what
-    it reads after the checks, a render, a section, the STEP and STL exports; and none of its faces was meshed
-    (each mesher works on a copy). The checks' booleans do add pcurves on other parts' faces to the edges of their
-    arguments (OCCT-082): the screws and washers, which touch, gain them, shared or not."""
+    """Each shared `TShape`'s BRep right after evaluation (every vertex, edge, face, tolerance and pcurve) is its BRep
+    after the checks, a render, a section, the STEP and STL exports, and none of its faces was meshed (each mesher
+    works on a copy, the STEP document holds copies). The booleans that measure run non-destructive
+    (`kernel.nondestructive`, OCCT-082), so none adds a pcurve. The one flag that moves is `Free` on a body that is
+    itself a compound (the screw: a check puts it in a compound, and `TopoDS_Builder::Add` marks what it adds as in
+    use), which says nothing of its geometry; it is put back before the comparison."""
     snapshots: list = []
     evaluate = B.evaluate
 
     def snapshot(*a, **k):
         built = evaluate(*a, **k)
-        snapshots[:] = [(shape, _own_geometry(shape), S._write_brep(shape)) for shape in _tshapes(built)]
+        snapshots[:] = [(shape, shape.Free(), _own_geometry(shape), S._write_brep(shape)) for shape in _tshapes(built)]
         return built
 
     monkeypatch.setattr(B, "evaluate", snapshot)
@@ -221,12 +223,11 @@ def test_nothing_changes_a_shared_shape_in_place(tmp_path, monkeypatch):
     R.render(result, size=(200, 150), views=("front",), section={"plane": "xz", "offset": 0.0})
     export(result, "step", out_dir=tmp_path)
     export(result, "stl", out_dir=tmp_path, each=True)
-    gained = 0
-    for shape, geometry, brep in snapshots:
+    for shape, free, geometry, brep in snapshots:
         assert _own_geometry(shape) == geometry
         assert all(BRep_Tool.Triangulation_s(f, TopLoc_Location()) is None for f in faces_of(shape))
-        gained += S._write_brep(shape) != brep
-    assert gained == 2  # the screw and the washer: OCCT-082's pcurves
+        shape.Free(free)
+        assert S._write_brep(shape) == brep
 
 
 # --- cuts and small trees --------------------------------------------------------------------------------------------

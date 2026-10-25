@@ -58,6 +58,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL, PASS, Input, RigidSweep, Swept, short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
@@ -538,7 +539,6 @@ def _overlap(node, sweep, a: str, b: str, bands, units: dict):
     """The sweep's pair at paths `a` and `b` as `u -> the volume (mm³) the two solids share` there, each moved as the
     sweep moves it (its `allow=` too); a boolean that does not finish reads infinite (a stop: never a pass on a reading
     that failed)."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
     from OCP.TopLoc import TopLoc_Location
@@ -554,7 +554,7 @@ def _overlap(node, sweep, a: str, b: str, bands, units: dict):
         moves = _step_moves(node, sweep, motions)
         tx, ty = _allowed(bands, x, y, moves.get(kx), moves.get(ky))
         sx, sy = (unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t)) for unit, t in ((ux, tx), (uy, ty)))
-        common = BRepAlgoAPI_Common(sx, sy)
+        common = nd_common(sx, sy)
         if not common.IsDone():
             return math.inf
         props = GProp_GProps()

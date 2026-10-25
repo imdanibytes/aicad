@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.gp import gp_Pnt, gp_Trsf
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.OCP.collections import (
@@ -167,7 +168,9 @@ def build_doc(root, names: dict[str, str] | None, profile):
             if alike and _same_body(d[0], b):
                 d[3] += 1
                 return d[2]
-        label = shapes.AddShape(b.local_body.shape, False, False)
+        # a copy: the STEP writer clears the faces' `Checked` flags of what it writes, and a part's body may be
+        # shared by every instance of its key (M6c Task 3b); the document holds its own
+        label = shapes.AddShape(BRepBuilderAPI_Copy(b.local_body.shape, True, False).Shape(), False, False)
         _name(label, name)
         rgb = _rgb(COLOURS.get(process, COLOURS["none"]))
         colours.SetColor(label, Quantity_Color(*rgb, Quantity_TOC_sRGB), XCAFDoc_ColorGen)

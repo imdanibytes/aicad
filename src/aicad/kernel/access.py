@@ -10,13 +10,13 @@ on feet stands on a desk: the plane under its lowest foot is solid (A1), unless 
 import math
 from dataclasses import dataclass
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
 from aicad.core.part import Port
@@ -262,7 +262,7 @@ def _cut(tool, box, body):
     moved = tool if trsf is None else tool.Moved(TopLoc_Location(trsf.Inverted()))
     if (box if trsf is None else _box(moved)).IsOut(ubox):
         return None
-    op = BRepAlgoAPI_Common(moved, shape)
+    op = nd_common(moved, shape)
     if not op.IsDone():
         return None
     return volume_props(op.Shape()), op

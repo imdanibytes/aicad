@@ -23,7 +23,6 @@ import math
 from dataclasses import dataclass, field
 
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -33,6 +32,7 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionInfo, RegionRef, slab_count
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
@@ -111,7 +111,7 @@ def _earlier_overlap(target, shape, cut: Cut) -> list[str]:
     paths = []
     for (other, _), boxes in target.tools.items():
         if isinstance(other, Cut) and other is not cut and boxes and boxes[0].solid is not None:
-            common = _done(BRepAlgoAPI_Common(boxes[0].solid, shape), cut, "cut")
+            common = _done(nd_common(boxes[0].solid, shape), cut, "cut")
             if volume_props(common).Mass() > _noise(_guard_volume(shape)):
                 paths.append(other.path)
     return paths
@@ -341,7 +341,7 @@ def _contact(a_shape, b_shape, feature) -> list:
             pb = surface_props(fb).CentreOfMass()
             if abs((pb.X() - pa.X()) * na[0] + (pb.Y() - pa.Y()) * na[1] + (pb.Z() - pa.Z()) * na[2]) > _ON:
                 continue
-            common = _done(BRepAlgoAPI_Common(fa, fb), feature, "meeting")
+            common = _done(nd_common(fa, fb), feature, "meeting")
             out += [f for f in faces_of(common) if surface_props(f).Mass() > 0]
     return out
 
@@ -360,7 +360,7 @@ def _touched(shape, lo, hi, feature) -> tuple[str, ...]:
         else:
             a[i], b[i] = lo[i] - thin, lo[i]
         face = math.prod(extents[k] for k in range(3) if k != i)
-        common = _done(BRepAlgoAPI_Common(shape, _make_box(a, b)), feature, "meeting")
+        common = _done(nd_common(shape, _make_box(a, b)), feature, "meeting")
         if volume_props(common).Mass() > 0.01 * face * thin:
             out.append(name)
     return tuple(out)
@@ -420,7 +420,7 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     b_shape = b_node.own.shape.Moved(TopLoc_Location(rel))
     names = (meeting.a.name, meeting.b.name)
     with _kernel_errors(meeting, "meeting failed"):
-        overlap = _done(BRepAlgoAPI_Common(a_shape, b_shape), meeting, "meeting")
+        overlap = _done(nd_common(a_shape, b_shape), meeting, "meeting")
         volume = volume_props(overlap).Mass() if faces_of(overlap) else 0.0
         if volume > OVERLAP_MIN:
             kind, region = "overlap", overlap
@@ -623,7 +623,7 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
             out.append(_make_box(*_grown(a, b, clearance)))
         else:
             with _kernel_errors(m, "meeting slab failed"):
-                out.append(_done(BRepAlgoAPI_Common(result.region, _make_box(a, b)), m, "meeting"))
+                out.append(_done(nd_common(result.region, _make_box(a, b)), m, "meeting"))
     return out
 
 

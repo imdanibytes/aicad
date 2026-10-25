@@ -1876,8 +1876,8 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = fro
 
 # M6c Task 3b: within one build, the parts of one cache key share their local body's shapes (one `TShape`,
 # each placed by its own location); False gives each its own copy, as before (what the tests compare with). Every
-# mesher works on a copy, a cut makes a new shape, and a check's boolean only adds pcurves on other parts' faces to
-# the edges it reads (OCCT-082), so nothing a later step does changes what a shared shape reads.
+# mesher works on a copy, a cut makes a new shape, and every boolean that only reads a body runs non-destructive
+# (`kernel.nondestructive`, OCCT-082), so nothing a later step does changes a shared shape.
 SHARE_INSTANCES = True
 
 

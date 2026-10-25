@@ -26,8 +26,8 @@ from OCP.GProp import GProp_GProps
 from OCP.TopLoc import TopLoc_Location
 
 ENTRY = "OCCT-082"
-GUARD = ("tests/test_m6c_build_instancing.py `test_nothing_changes_a_shared_shape_in_place` (a shared shape's own "
-         "geometry is unchanged; only these pcurves are added)")
+GUARD = ("kernel/nondestructive.py (every measuring boolean runs non-destructive; "
+         "tests/test_m6c_build_instancing.py `test_nothing_changes_a_shared_shape_in_place`)")
 
 
 def occt_version() -> str:

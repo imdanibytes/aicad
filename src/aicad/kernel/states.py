@@ -53,7 +53,6 @@ import math
 from dataclasses import dataclass, replace
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
@@ -61,6 +60,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrus
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
@@ -185,7 +185,7 @@ def _gap(front: list, back: list, d, t: float) -> float:
 
 
 def _overlap(a, b) -> float:
-    op = BRepAlgoAPI_Common(a, b)
+    op = nd_common(a, b)
     if not op.IsDone():
         return math.inf  # a cut that fails proves nothing clear
     return volume_props(op.Shape()).Mass()

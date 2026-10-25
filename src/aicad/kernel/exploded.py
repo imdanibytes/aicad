@@ -34,6 +34,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.explode import (
     FLEXIBLE,
     IDENTITY,
@@ -227,7 +228,6 @@ def _meeting(boxes: list) -> list[tuple[int, int]]:
 
 
 def _common(a, b) -> float | None:
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
 
@@ -235,7 +235,7 @@ def _common(a, b) -> float | None:
 
     try:
         props = GProp_GProps()
-        BRepGProp.VolumeProperties_s(BRepAlgoAPI_Common(a, b).Shape(), props)
+        BRepGProp.VolumeProperties_s(nd_common(a, b).Shape(), props)
         return props.Mass()
     except OCCT_ERRORS:  # a boolean OCCT cannot do says nothing either way: the pair is said not checked
         return None

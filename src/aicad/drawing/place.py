@@ -56,10 +56,12 @@ from itertools import pairwise
 from aicad.drawing import text as metrics
 from aicad.drawing.callouts import far_text
 from aicad.drawing.dimension import (
+    DEV,
     GAP,
     LABEL,
     LIFT,
     REACH,
+    STACK,
     TEXT,
     CalloutMark,
     DimMark,
@@ -582,16 +584,28 @@ def _close_holes(labels, s) -> list:
     return out
 
 
+def _stacked(p: Text, q: Text) -> bool:
+    """Whether `p` and `q` are one dimension's two limit deviations (`dimension.dim_texts`): `DEV` high, one angle,
+    left-aligned, one `STACK` above the other."""
+    if p.height != DEV or q.height != DEV or p.angle != q.angle or p.anchor != q.anchor:
+        return False
+    a = math.radians(p.angle)
+    dx, dy = q.at[0] - p.at[0], q.at[1] - p.at[1]
+    along, up = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+    return abs(along) < 1e-6 and abs(abs(up) - STACK) < 1e-6
+
+
 def _text_clashes(prims) -> list:
-    """The pairs of texts among `prims` whose boxes as set overlap (`text_box`): a sweep along x."""
-    boxes = sorted(((text_box(p), p.text) for p in prims if isinstance(p, Text)), key=lambda b: b[0][0])
+    """The pairs of texts among `prims` whose boxes as set overlap (`text_box`), a dimension's own stacked deviations
+    apart (`_stacked`): a sweep along x."""
+    boxes = sorted(((text_box(p), p) for p in prims if isinstance(p, Text)), key=lambda b: b[0][0])
     out = []
     for i, (a, ta) in enumerate(boxes):
         for b, tb in boxes[i + 1:]:
             if b[0] >= a[2]:
                 break
-            if b[1] < a[3] and a[1] < b[3]:
-                out.append((ta, tb))
+            if b[1] < a[3] and a[1] < b[3] and not _stacked(ta, tb):
+                out.append((ta.text, tb.text))
     return out
 
 

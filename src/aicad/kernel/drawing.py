@@ -214,18 +214,19 @@ def _same_span(x, y, tol: float = REPEAT_TOL) -> bool:
     return all(abs(p - q) <= tol for p, q in zip(x[0], y[0])) and abs(x[1] - y[1]) <= tol and abs(x[2] - y[2]) <= tol
 
 
-def without_repeats(auto: list, auto_marks: dict, dims: list) -> tuple[list, dict, dict]:
-    """`(auto, auto_marks, covers)`: `auto` and its marks less each automatic linear size a declared distance repeats
-    (fix batch 8): the same span along the same direction (shop frame, within `REPEAT_TOL` mm) and the same value; the
-    declared one is kept, the marks' refs follow the records left, and `covers` (`{index in dims: (...)}`) is what
-    the dropped records covered, which their declared ones then cover for the lint."""
-    declared = [(j, sp, r["value"]) for j, r in enumerate(dims) if r["kind"] == "distance" and
-                (sp := _span(r)) is not None]
+def without_repeats(auto: list, auto_marks: dict, dims: list, skip=()) -> tuple[list, dict, dict]:
+    """`(auto, auto_marks, covers)`: `auto` and its marks less each automatic linear size a declared distance on the
+    same view repeats (fix batch 8): the same span along the same direction (shop frame, within `REPEAT_TOL` mm) and
+    the same value; the declared one is kept, the marks' refs follow the records left, and `covers` (`{index in dims:
+    (...)}`: the declared ones that replace one) is what the dropped records covered, which their declared ones then
+    cover for the lint. `skip`: indices of `dims` that replace nothing (one not placed: `part_drawing` draws again)."""
+    declared = [(j, sp, r["value"], r.get("view")) for j, r in enumerate(dims) if r["kind"] == "distance" and
+                j not in skip and (sp := _span(r)) is not None]
     drop, covers = set(), {}
     for i, r in enumerate(auto):
         sp = _span(r) if r["kind"] == "size" else None
-        j = next((j for j, d, v in declared if sp is not None and abs(v - r["value"]) <= REPEAT_TOL and
-                  _same_span(sp, d)), None)
+        j = next((j for j, d, v, view in declared if sp is not None and view == r.get("view") and
+                  abs(v - r["value"]) <= REPEAT_TOL and _same_span(sp, d)), None)
         if j is not None:
             drop.add(i)
             covers[j] = covers.get(j, ()) + tuple(r.get("covers", ()))
@@ -340,37 +341,51 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             extra.append((d.label, view, None, sheets.scale_value(s)))
             marks[d.label] = []
             marks[d.view].append(DetailMark(d.label, c, r))
-    auto, auto_marks, inherited = [], {}, {}
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     cuts = cut_items(result, node, frame)
     mounts, guest_paths = guests(node, parent)
     with _cause("dims"):
         dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names, guest_paths)
+    full, full_marks = [], {}
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
-        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts)
-        auto, auto_marks, inherited = without_repeats(auto, auto_marks, dims)
-        for n, got in auto_marks.items():
-            marks[n].extend(got)
+        full, full_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts)
         notes += auto_notes
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
-    for j, rec in enumerate(dims):  # what each covers, for the lint (fix batch 6): what it names, its direction
-        rec["covers"] = declared_covers(rec, rows, cuts[0], mounts, others)
-        if j in inherited:
-            rec["covers"] = tuple(sorted(set(rec["covers"]) | set(inherited[j])))
-    for i, rec in enumerate(dims):
-        marks[rec["view"]].append(replace(dim_mark(rec), expr=rec["expr"], ref=("dims", i)))
-    items = []
-    for n in names:
-        v = views2d[n]
-        label = ISO_LABEL if n == "iso" else n.capitalize() if n in unjoined else ""
-        label = f"{label} {v.label}".strip() if v.approximate else label
-        items.append(Item(n, v, slots.get(n), None, band, label, tuple(marks[n])))
-    for key, v, slot, s in extra:
-        items.append(Item(key, v, slot, s, band, v.label, tuple(marks[key])))
-    sheet_out = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
-                               scale=scale, notes=notes, largest=max(frame.size),
-                               drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=dims, auto=auto)
+    covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's (fix batch 6)
+
+    def assemble(skip):
+        """The sheet with the automatic sizes a declared distance in `dims` (but those in `skip`) repeats left out."""
+        auto, auto_marks, inherited = without_repeats(full, full_marks, dims, skip)
+        mine = {n: list(ms) for n, ms in marks.items()}
+        for n, got in auto_marks.items():
+            mine[n].extend(got)
+        recs = []
+        for j, rec in enumerate(dims):
+            got = covers[j] if j not in inherited else tuple(sorted(set(covers[j]) | set(inherited[j])))
+            recs.append({**rec, "covers": got})
+        for i, rec in enumerate(recs):
+            mine[rec["view"]].append(replace(dim_mark(rec), expr=rec["expr"], ref=("dims", i)))
+        items = []
+        for n in names:
+            v = views2d[n]
+            label = ISO_LABEL if n == "iso" else n.capitalize() if n in unjoined else ""
+            label = f"{label} {v.label}".strip() if v.approximate else label
+            items.append(Item(n, v, slots.get(n), None, band, label, tuple(mine[n])))
+        for key, v, slot, s in extra:
+            items.append(Item(key, v, slot, s, band, v.label, tuple(mine[key])))
+        got = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
+                             scale=scale, notes=notes, largest=max(frame.size),
+                             drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=recs, auto=auto)
+        return got, set(inherited)
+
+    skip: set = set()
+    while True:  # a declared distance not placed replaces nothing: draw again with its automatic size kept
+        sheet_out, replacing = assemble(skip)
+        lost = {j for j in replacing if sheet_out.dims[j]["placed"] == "not placed"}
+        if not lost:
+            break
+        skip |= lost
     k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
     small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
     if small:  # a Detail's

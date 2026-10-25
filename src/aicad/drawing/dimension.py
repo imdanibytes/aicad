@@ -39,6 +39,9 @@ OUTSIDE = 4.5  # mm from an extension line to an outside text's near end (an arr
 LABEL = 2.5  # a hole id's text height
 DEV = 2.5  # stacked limit deviations' height (ISO 129-1 §8: the upper above the lower, after the nominal size)
 DEV_GAP = 0.6  # mm between the nominal and its deviations, and between the two deviations' lines
+# the upper deviation's baseline above the lower's: their cap heights `DEV_GAP` apart, and at least their Helvetica
+# boxes (ascent 0.75 em, descent 0.21 em, `place.text_box`) clear by 0.05mm (M9 fix batch 8 review)
+STACK = max(DEV * CAP_HEIGHT + DEV_GAP, DEV * (0.75 + 0.21) + 0.05)
 _LIMITS = re.compile(r"^(.*\S) (\()?([+\-]\d[\d.]*|0)/([+\-]\d[\d.]*|0)(\))?$")
 
 
@@ -78,7 +81,7 @@ def dim_texts(at, text: str, height: float, anchor: str, angle: float = 0.0, lay
 
     out = [put(x, 0.0, main + (" (" if paren else ""), height)]
     x += metrics.width(main + (" (" if paren else ""), height) + (0.0 if paren else DEV_GAP)
-    out += [put(x, DEV * CAP_HEIGHT + DEV_GAP, upper, DEV), put(x, 0.0, lower, DEV)]
+    out += [put(x, STACK, upper, DEV), put(x, 0.0, lower, DEV)]
     if paren:
         out.append(put(x + max(metrics.width(upper, DEV), metrics.width(lower, DEV)) + 0.2, 0.0, ")", height))
     return out

@@ -183,10 +183,14 @@ def _strict(size_at, names, largest, unplaced) -> tuple | None:
     are tried, smallest first, each on the smallest sheet up to A2 that holds it; the first placing every mark is
     taken (Hosted, whose 1:2 drops one, takes 1:1 on A2). None doing so, the first later step placing every mark is
     taken (a smaller scale, but no mark dropped); and none anywhere, the fewest dropped from the step's scale up, the
-    larger scale on a tie: a smaller scale dropping marks is never taken over a larger one that does too. None when
-    no step's sheet holds the views."""
+    larger scale on a tie: a smaller scale dropping marks is never taken over a larger one that does too. `unplaced`
+    may reply `(dropped, crowded)` (fix batch 8): the fewest dropped first, then the fewest crowded. None when no
+    step's sheet holds the views."""
     steps = ladder(largest)
     every = names or ORDER
+
+    def bad(t) -> bool:
+        return any(_rank(unplaced(scale_value(t))))
 
     def smallest_sheet(t):
         return next(((name, p) for name in every if (p := _fit(size_at, name, t)) is not None), None)
@@ -195,24 +199,30 @@ def _strict(size_at, names, largest, unplaced) -> tuple | None:
         fits = [(name, p) for name in (names or where) if (p := _fit(size_at, name, s)) is not None]
         if not fits:
             continue
-        if not unplaced(scale_value(s)):
+        if not bad(s):
             return fits[0][0], fits[0][1], s
-        dropped = []  # ((count, -scale), choice) of each scale from s up that some sheet holds
+        dropped = []  # (((dropped, crowded), -scale), choice) of each scale from s up that some sheet holds
         for t in sorted((t for t in SCALES if scale_value(s) - 1e-12 <= scale_value(t) <= scale_value(ENLARGE[0])
                          + 1e-12), key=scale_value):
             got = smallest_sheet(t)  # what is placed depends on the scale alone: the smallest sheet is enough
             if got is None:
                 continue
-            n = unplaced(scale_value(t))
-            if not n:
+            n = _rank(unplaced(scale_value(t)))
+            if not any(n):
                 return got[0], got[1], t
             dropped.append(((n, -scale_value(t)), (got[0], got[1], t)))
         for t, later in steps[k + 1:]:
             got = next(((name, p) for name in (names or later) if (p := _fit(size_at, name, t)) is not None), None)
-            if got is not None and not unplaced(scale_value(t)):
+            if got is not None and not bad(t):
                 return got[0], got[1], t
         return min(dropped, key=lambda c: c[0])[1]
     return None
+
+
+def _rank(n) -> tuple:
+    """`unplaced`'s reply as `(dropped, crowded)`: a count alone is all dropped (fix batch 8 review: a scale dropping
+    a mark never beats one drawing every mark, some crowded)."""
+    return tuple(n) if isinstance(n, tuple) else (n, 0)
 
 
 def ladder(largest: float | None = None) -> list:
@@ -554,6 +564,13 @@ def unplaced(items, s, cache=None, crossed: bool = False) -> int:
                for p in (_placement(it, s, cache) for it in items) if p is not None)
 
 
+def ranked(items, s, cache=None) -> tuple:
+    """`(dropped, crowded)` at scale `s` for `choose`: the marks not placed and the callouts whose leaders could only
+    cross something (`unplaced(crossed=True)` less the crowding), then the hole ids and texts placed only crowded."""
+    got = [p for p in (_placement(it, s, cache) for it in items) if p is not None]
+    return sum(p.unplaced + p.crossed for p in got), sum(p.crowded for p in got)
+
+
 def laid_out_size(items, projection: str = "first", strict: bool = False, cache=None):
     """`size_at` for `choose`: the laid-out box's (w, h) at a scale; `strict`, no size (infinite) at a scale where a
     mark cannot be placed (`unplaced`), so a crowded view gets a larger scale or sheet rather than gaps."""
@@ -687,9 +704,9 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     first = Placements()
     for cache in (first, Placements(table_on_cross=True, base=first)):
         def count(v, cache=cache):
-            return unplaced(items, v, cache, crossed=True)
+            return ranked(items, v, cache)
         name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest, count)
-        if not count(scale_value(s)):
+        if not any(count(scale_value(s))):
             break
     k = scale_value(s)
     origins, box = layout(items, projection, k, cache)

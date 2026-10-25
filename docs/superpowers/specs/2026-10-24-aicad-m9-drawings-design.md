@@ -275,8 +275,11 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
     what is still crowded at the last step stays in the notes. Every id keeps `READ` clear for the texts placed
     after it. An id is clean only beside a point of its circle within the view's drawn lines' box (P14's half bore:
     its id by the arc, not below the part where no arc is).
+    The search ranks a scale by (marks dropped, crowded), so a scale dropping a mark never beats one drawing every
+    mark crowded. A dimension's stacked limits are one text (their boxes clear, and they are never a clash).
   - **A declared distance replaces the automatic size it repeats** (fix batch 8): the same span along the same shop
-    direction, the same value (1e-6mm): the automatic record is left out, its coverage passed to the declared one.
+    direction, the same value (1e-6mm), on the same view: the automatic record is left out, its coverage passed to
+    the declared one; where the declared one is then not placed, the sheet is drawn again with the automatic one.
   - Hole ids read as their own hole's (nearer it than another callout's hole, by circle or by centre).
   - Holes a view sees from the far side (a `-Z` hole in `top`) say `, from -Z (far side)`; a hole table has a
     `Face` column whenever any is (and its `Size` cells leave the words to it).

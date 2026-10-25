@@ -202,3 +202,74 @@ def test_drawings_md_says_what_is_dimensioned_automatically_and_counts_the_body(
     assert "Only holes, pockets, fillets and chamfers and the overall size are dimensioned automatically" in md
     assert "| undimensioned | body | tolerance |" in md
     assert "| none (see GAPS.md) | 0 | 1 | 0 |" in md
+
+
+# --- the review of batch 8 -----------------------------------------------------------------------------------------
+
+
+class Fitted(Part):
+    """An 80 x 40 plate with a limits dimension and an H7 bore: neither is crowding."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(80 * mm, 40 * mm, 10 * mm)
+        self.bore = Holes(8 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    def drawing(self):
+        yield Dim.distance(self.body.left, self.body.right, tol=(0.1 * mm, 0 * mm))
+        yield Dim.diameter("bore", fit="H7")
+
+
+def test_a_toleranced_dimensions_stacked_limits_are_not_crowding():
+    from aicad.drawing.dimension import DimMark, dim_texts
+
+    upper, lower = dim_texts((0.0, 0.0), "40 +0.1/0", 3.5, "middle")[1:]
+    assert not meets(text_box(upper), text_box(lower))  # the stack's boxes clear
+    got = place_marks((0.0, 0.0, 80.0, 40.0), [DimMark("linear", "40 +0.1/0", (0.0, 40.0), (80.0, 40.0), (1.0, 0.0),
+                                                        ref=("dims", 0))], (0.0, 0.0), 1.0)
+    assert got.crowded == 0 and not [n for n in got.notes if n.startswith(("crowded", "texts overlap"))]
+    r = build(Fitted(), checks=False)
+    sheet, notes = part_drawing(r, "fitted", r.profile)
+    assert (sheet.size, sheet.scale) == ("A4", "1:1"), (sheet.size, sheet.scale, notes)
+    assert not [n for n in notes if n.startswith(("crowded", "texts overlap"))], notes
+
+
+class SlabRight(Slab):
+    def drawing(self):
+        yield Dim.distance(self.body.top, self.body.bottom, view="right")  # Z again, on another view
+
+
+def test_a_declared_distance_on_another_view_replaces_nothing():
+    r = build(SlabRight(), checks=False)
+    sheet, _ = part_drawing(r, "slab_right", r.profile)
+    assert sheet.dims[0]["view"] == "right" and sheet.dims[0]["placed"] == "drawn"
+    assert sorted(x["axis"] for x in sheet.auto if x["kind"] == "size") == ["x", "y", "z"]
+
+
+def test_a_declared_distance_not_placed_keeps_the_automatic_size(monkeypatch):
+    from aicad.drawing import place
+
+    linears = place._linears
+
+    def no_declared(marks, *a):
+        mine = [m for m in marks if m.ref and m.ref[0] == "dims"]
+        prims, missed = linears([m for m in marks if m not in mine], *a)
+        return prims, missed + mine
+
+    monkeypatch.setattr(place, "_linears", no_declared)
+    r = build(Slab(), checks=False)
+    sheet, notes = part_drawing(r, "slab", r.profile)
+    assert sheet.dims[0]["placed"] == "not placed"
+    (z,) = [x for x in sheet.auto if x["kind"] == "size" and x["axis"] == "z"]
+    assert z["placed"] == "drawn" and abs(z["value"] - 8.0) < 1e-9
+
+
+def test_a_scale_dropping_a_mark_never_beats_one_drawing_all_crowded():
+    def size_at(v):
+        return (60 * v, 40 * v)
+    # 1:1 drops one; 2:1 draws all with three crowded; 5:1 drops one: 2:1 (summing, 1:1 or 5:1 would win)
+    counts = {1.0: (1, 0), 2.0: (0, 3), 5.0: (1, 0)}
+    assert sheets.choose(size_at, largest=60, unplaced=lambda v: counts.get(v, (2, 0))) == ("A4", False, (2, 1))
+    assert sheets._rank(3) == (3, 0)

@@ -28,6 +28,7 @@ class RodBlock(Part):
             self.block.top)
         self.slit = Extrude(Sketch.rect(32 * mm, 1 * mm).on(self.block.top, offset=xyz(x=-24 * mm, y=0 * mm)), 16 * mm,
                             cut=True)
+        self.allow("hole-edge", on=self.fixed, reason="the clamp's slit opens the fixed rod's bore by design")
         self.clamp = Holes(hole.nut_trap(M3, slot="+v", inset=4 * mm), at=[xyz(x=-14 * mm, z=8 * mm)]).through(
             self.block.front)
 

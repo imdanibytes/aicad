@@ -32,7 +32,7 @@ def _input(check, name):
     return i
 
 
-ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement")
+ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "hole-edge")
 
 
 def test_it_builds_clean(router):
@@ -759,9 +759,11 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     counts = {code: sum(1 for d in allowed if d.code == code) for code in ALLOWED}
     # W3 Task 11: eleven, the LRS-350-48's M4 into its maker's 3mm thread the eighth short-engagement. W3 fix batch
     # 14: twelve, the LRS-50-24's M3 the ninth
-    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9}, counts
+    # the hole-edge lint: nine holes open through an edge by design (the clamp's half-bores in the cradle and its two
+    # caps; in each motor plate the coupler's key channel and the pilot it comes down into)
+    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 9}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its twelve warnings allowed" in guide and len(allowed) == 12
+    assert (f"Its {len(router.checks)} checks pass, its twenty-one warnings allowed" in guide and len(allowed) == 21
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 

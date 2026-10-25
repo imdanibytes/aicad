@@ -99,7 +99,7 @@ class Board(Part):
     `x_step`, `y_step`, `z_step`), its `Socket` as hardware and its `power=`: a header plugged from above on the
     components envelope's top, an edge connector on its edge (`aicad catalog mks_dlc32`). Its material is
     `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
-    listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
+    listed 25g, the others weigh by their volume at that density (the SKR Mini about 42g, the MKS DLC32 47g, the
     EiBotBoard 13g)."""
 
     process = "none"

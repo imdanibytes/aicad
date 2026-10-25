@@ -12,9 +12,11 @@ seat, or a clamp), and let its other end and the other rod slide (slide bores):
 
 To clamp the fixed rod, slit the block from its end through the rod's bore, past the clamp screw, and put an M3
 across the slit into a captive nut whose slot drops in from the top (the slot runs out through all the material
-above the nut). Tightened, the screw closes the slit on the rod; the slit's far end, past the screw, is the hinge:
+above the nut). Tightened, the screw closes the slit on the rod; the slit's far end, past the screw, is the hinge.
+The slit opens the bore through the block's end, as a clamp's must, so allow the `hole-edge` lint on it:
 
     self.slit = Extrude(Sketch.rect(32 * mm, 1 * mm).on(self.block.top, offset=xyz(x=-24 * mm, y=0 * mm)), 16 * mm, cut=True)
+    self.allow("hole-edge", on=self.fixed, reason="the clamp's slit opens the fixed rod's bore by design")
     self.clamp = Holes(hole.nut_trap(M3, slot="+v", inset=4 * mm), at=[xyz(x=-14 * mm, z=8 * mm)]).through(self.block.front)
 
 ## LM8UU retention

@@ -109,9 +109,10 @@ MATERIALS = {
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
-    # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (68.5cm3);
-    # the PCB (fr4, 1.85) is a tenth of that volume, the components envelope is mostly air
-    "pcb_assembly": 0.365,
+    # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
+    # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the
+    # components envelope is mostly air
+    "pcb_assembly": 0.354,
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,

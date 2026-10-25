@@ -363,12 +363,13 @@ def test_processes_are_a_closed_set():
 
     assert set(PROCESSES) == {"fdm", "sls", "cnc", "none"}
     assert PROCESSES["fdm"].settings == "fdm"
-    assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume")
-    assert PROCESSES["sls"].lints == PROCESSES["none"].lints == ()
+    # hole-edge: every process (a hole breaking out of its body's edge)
+    assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge")
+    assert PROCESSES["sls"].lints == PROCESSES["none"].lints == ("hole-edge",)
     # R2 Tasks 10 and 11: the CNC lints from features, then from the B-rep
     assert PROCESSES["cnc"].lints == ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
                                       "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
-                                      "cnc-setups", "cnc-stock", "cnc-acute-edge")
+                                      "cnc-setups", "cnc-stock", "cnc-acute-edge", "hole-edge")
 
 
 def test_default_profile_declares_no_process_and_no_material():

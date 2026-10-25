@@ -27,7 +27,9 @@ RECIPES = {  # the skill whose resource shows it, a line it shows, the part
 SECTIONS = [("building-mechanisms", None), ("fitting-parts", "## LM8UU retention"),
             ("fitting-parts", "## A shaft's axial stack"),  # designing-for-fdm's nut traps: inline forms only
             ("housing-electronics", "## A board above a part that fills the footprint: hang it from the lid")]
-ALLOWED = {recipes.BearingHousing}  # its lower lip's overhang, allowed on that feature (a warning kept, suppressed)
+# its lower lip's overhang, allowed on that feature (a warning kept, suppressed); the rod clamp's slit opening its bore
+# (hole-edge), allowed on the bore
+ALLOWED = {recipes.BearingHousing, recipes.RodBlock}
 
 
 @pytest.mark.parametrize("recipe", sorted(RECIPES))

@@ -91,6 +91,8 @@ class Slide(Assembly):
         joint(self.rack.back, self.carriage.mount, offset=(30*mm, 0*mm, 0*mm))  # under the rack's middle 60mm
         self.screw = ThumbScrew()
         joint(self.carriage.lock, self.screw.seat)  # screwed home: the knob on the carriage
+        self.allow("parts-overlap", on=self.screw, reason="its thread is modelled at one phase in the carriage's "
+                   "tapped hole: threads_mate finds the phases they clear at")
         train = self.train()
         # the rack's origin (its end) RACK_LENGTH/2 behind the pinion at travel 0: its middle meets the pinion
         poses = train.poses(train.input_at(self.rack, self.travel - RACK_LENGTH / 2))

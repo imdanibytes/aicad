@@ -1147,8 +1147,9 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     lint is about (its other flags, the features covering the port, are
     what it measured, not what it is about); or, for `port-obstructed`,
     `on` is the face ref the port is declared on (the port's own face); or,
-    for `load-unstated` (flagging both ends of a joint), `on` is a direct
-    child holding either end; or, for `internal-void` (flagging its cut),
+    for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
+    (flagging both parts), `on` is a direct child holding either; or, for
+    `internal-void` (flagging its cut),
     `on` is the part the cut cuts."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
@@ -1162,6 +1163,9 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend (final review B4)
         return any(allow_covers(on, f) for f in ports)
+    if code == "parts-overlap" and isinstance(on, Part):
+        # its flags are the two parts: a child holding either covers it, as load-unstated's ends
+        return any(allow_covers(on, f) for f in flags)
     if code == "port-obstructed" and isinstance(on, Ref):
         return any(isinstance(f.ref, Ref) and (same_target(on, f.ref) or on.tag.matches(f.ref.tag)) for f in ports)
     return False

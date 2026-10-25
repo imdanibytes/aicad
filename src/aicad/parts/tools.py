@@ -33,6 +33,7 @@ class Spindle(Part):
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
 
     process = "none"
+    seats_inside = ("nut",)  # a cutter jointed at its nut: its shank sits in the nose (no parts-overlap)
     spec: ToolSpec = DC52_500W
     nose: Length = 0 * mm  # 0: the spec's (a parameter where the spec has none)
     nose_d: Length = 0 * mm  # 0: the spec's

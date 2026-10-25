@@ -283,6 +283,16 @@ register(LintInfo(
     "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side)"))
 
 register(LintInfo(
+    "parts-overlap", "warning", None,
+    "every pair of bodies in the tree, made or bought, as placed: those whose boxes overlap by more than 0.01mm on "
+    "every axis (touching is fine), by boolean common, over 0.001mm³; a Tool, a cable (cables_ok's clear), a belt "
+    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes' and turns'), and a part "
+    "jointed at a port its part lists in seats_inside (a spindle's collet nut) are left out",
+    "move one part clear of the other (a placement measured from the wrong face?); or, where they meet by design (a "
+    "thread in its tapped hole, which threads_mate checks), allow('parts-overlap', on=self.x, reason=...) in the "
+    "assembly holding them"))
+
+register(LintInfo(
     "rail-datum", "info", ("cnc",),
     "a cnc part's face an aicad.parts Rail stands on: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF; halved for "
     "Z1 or two rails on one face)",

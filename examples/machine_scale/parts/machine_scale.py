@@ -108,6 +108,9 @@ def _grid_points(nx, ny, pitch):
 class MachineScale(Assembly):
     def build(self):
         top = BASE_T
+        # the fixture places its parts for the tree's size, not to fit: its 67 parts-overlap findings stay listed, allowed
+        self.allow("parts-overlap", reason="a scale fixture: its parts are placed for the tree's size and shape, not "
+                   "to fit (its screws drawn solid through their holes, its panels and brackets in overlapping pairs)")
         self.base = BasePlate()
         self.feet = Foot().at_each([(x * mm, y * mm, -20 * mm) for x in (-470, 0, 470) for y in (-320, 320)])
         # the base's screw grid: a washer and a screw at each of its 40 holes

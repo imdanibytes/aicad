@@ -1894,7 +1894,7 @@ A fresh agent on the fixture: 14 calls ($0.45, 107s) against 16 ($0.50, 159s). T
 
 On the router, 25 made rows draw with no undimensioned features, and 535+ dimensions match `measure` within 1e-6. `undimensioned-body` marks the 13 parts whose steps are not dimensioned. The cold build is unchanged (120.3s against 119.8–122.9s). The warm fab export grows by 6.6s, for 106 more files.
 
-A fresh agent asked for shop drawings got every machined plate and the assembly from aicad in 22 minutes ($3.43). The baseline drew them by hand with matplotlib ($2.65), with no view dimensions. OCCT-070 is recorded (IDs 071–079 unused). The full suite at b47c9e8: 14,897 passed, 0 failed.
+A fresh agent asked for shop drawings got every machined plate and the assembly from aicad in 22 minutes ($3.43). The baseline drew them by hand with matplotlib ($2.65), with no view dimensions. OCCT-070 is recorded (IDs 071–079 unused). The full suite at b47c9e8: 14,897 passed, 0 failed. At 8071286: 14,912 passed, plus one M6c timing test at 2.10s against its 2s limit under load, which passes alone.
 
 **Milestone M9 carry-overs:** see the spec's "Outcome". In short:
 - automatic step and wall dimensions;

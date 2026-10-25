@@ -515,7 +515,7 @@ The pack's README lists them. The reply's `counts` gains `drawings`.
   - the baseline agent had drawn every sheet by hand with matplotlib ($2.65), with no dimensions on the views and build steps for balloons;
   - both runs answered the tapped-hole question right.
 - **OCCT:** OCCT-070 (a cylinder's silhouette on its seam comes out as a sharp edge) is handled by avoiding it, and has a repro. IDs 071–079 are unused.
-- **Tests:** 41 files in `tests/drawing/`, with fuzz tests for the model, placement, the scale search, dimensions, tolerances and repeats. The full suite at b47c9e8 had 14,897 passed, 0 failed.
+- **Tests:** 41 files in `tests/drawing/`, with fuzz tests for the model, placement, the scale search, dimensions, tolerances and repeats. The full suite at b47c9e8 had 14,897 passed, 0 failed. At the final head 8071286 it had 14,912 passed and 1 failed, under a load of 28–38 from another project: M6c's 2s timing test of a derived-face grid took 2.10s, and it passed 3 of 3 when run alone (1.16–1.37s).
 
 **Carry-overs:**
 - Automatic step, wall and boss dimensions. `undimensioned-body` flags them; on the router: P01, P02, P04, P07, P09, P10, P12, P15, P16, P19, P20, P22 and P25. The base notch and P04's boss included.

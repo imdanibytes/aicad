@@ -112,7 +112,9 @@ def _short(root, path: str) -> str:
 
 
 def _name(label, text: str) -> None:
-    TDataStd_Name.Set_s(label, TCollection_ExtendedString(text))
+    """Name `label` `text`, read as UTF-8 (M6c review: without `True` each byte of a non-ASCII name became its own
+    character, and the file held `GerÃ¤t` for `Gerät`)."""
+    TDataStd_Name.Set_s(label, TCollection_ExtendedString(text, True))
 
 
 def _relative(parent, child) -> gp_Trsf:
@@ -134,47 +136,55 @@ def _process(part, profile) -> str:
 def build_doc(root, names: dict[str, str] | None, profile):
     """`(document, stats)`: `root`'s tree as an XCAF document. Reads the build; changes nothing in it.
 
-    `names` None (the plain STEP, M6c): parts of one class and congruent bodies share a product named by the first
-    one's class and path (`Screw machine.screws[0]`), and the root's own placement is kept on its components, so the
-    file is in the world frame the flat export writes."""
+    `names` None (the plain STEP, M6c): parts of one class, one effective process (so one colour) and congruent
+    bodies share a product named by the first one's class and path (`Screw machine.screws[0]`), assemblies are named
+    by class and full path, and the root's own placement is kept on its components, so the file is in the world frame
+    the flat export writes.
+
+    A part with children is an assembly whose own body is a component, its product named ` (own body)` after its
+    name, and placed at an identity `TopLoc_Location(gp_Trsf())`, never the empty `TopLoc_Location()` (OCCT-081: two
+    components of one product at the empty location, in two assemblies, are one shape to the writer, which names one
+    NAUO with the other's name and leaves the second unnamed)."""
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
     XCAFApp_Application.GetApplication_s().InitDocument(doc)
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     shapes.SetAutoNaming_s(False)  # the names are only those set here (study pitfall 9)
-    defs: list = []  # [built, product name, label, instances]: one product per part definition
+    defs: list = []  # [built, product name, label, instances, own body, process]: one product per part definition
     count = {"assemblies": 0, "instances": 0}
 
-    def product_of(b):
-        if names is None:
-            name = f"{type(b.part).__name__} {b.part.path}"
-        else:
-            name = names.get(b.part.path) or f"{type(b.part).__name__} {_short(root, b.part.path)}"
+    def product_of(b, own=False):
+        """The part product of `b`'s body (`own`: a part with children's own body)."""
+        process, given = _process(b.part, profile), None if names is None else names.get(b.part.path)
+        name = given or f"{type(b.part).__name__} {b.part.path if names is None else _short(root, b.part.path)}"
+        if own and not given:  # a default name is its assembly's too: tell them apart
+            name += " (own body)"
         for d in defs:
-            if (type(d[0].part) is type(b.part) and (names is None or d[1] == name)
-                    and _same_body(d[0], b)):
+            if type(d[0].part) is not type(b.part):
+                continue
+            # the fab pack groups by BOM name; the plain STEP by process (one colour) and own body or not
+            alike = d[1] == name if names is not None else (d[4], d[5]) == (own, process)
+            if alike and _same_body(d[0], b):
                 d[3] += 1
                 return d[2]
         label = shapes.AddShape(b.local_body.shape, False, False)
         _name(label, name)
-        rgb = _rgb(COLOURS.get(_process(b.part, profile), COLOURS["none"]))
+        rgb = _rgb(COLOURS.get(process, COLOURS["none"]))
         colours.SetColor(label, Quantity_Color(*rgb, Quantity_TOC_sRGB), XCAFDoc_ColorGen)
-        defs.append([b, name, label, 1])
+        defs.append([b, name, label, 1, own, process])
         return label
 
     def assembly_of(b, outer=None):
         """`b`'s assembly product; `outer` (the plain STEP's root) is put before each component's location."""
         label = shapes.NewShape()
-        _name(label, f"{type(b.part).__name__} {_short(root, b.part.path)}")
+        _name(label, f"{type(b.part).__name__} {b.part.path if names is None else _short(root, b.part.path)}")
         count["assemblies"] += 1
 
-        def at(trsf=None):
-            if outer is not None:
-                return TopLoc_Location(outer.Multiplied(trsf if trsf is not None else gp_Trsf()))
-            return TopLoc_Location() if trsf is None else TopLoc_Location(trsf)
+        def at(trsf):
+            return TopLoc_Location(trsf if outer is None else outer.Multiplied(trsf))
 
-        if b.local_body is not None:  # a part with children: its own body is a component at its origin
-            own = shapes.AddComponent(label, product_of(b), at())
+        if b.local_body is not None:  # a part with children: its own body is a component at its origin (OCCT-081)
+            own = shapes.AddComponent(label, product_of(b, own=True), at(gp_Trsf()))
             _name(own, f"{b.part.path} (own body)")
             count["instances"] += 1
         for child in b.children.values():

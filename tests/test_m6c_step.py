@@ -14,11 +14,25 @@ from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
 
-from aicad import Assembly, Box, Part, Pose, build, build_file, deg, mm
-from aicad.fab.step_count import count
-from aicad.kernel.export import _step, export
+from aicad import (
+    Assembly,
+    Box,
+    Cut,
+    Cylinder,
+    Holes,
+    Length,
+    Part,
+    Pose,
+    Tool,
+    build,
+    build_file,
+    deg,
+    mm,
+)
+from aicad.fab.step_count import count, count_bytes, count_file
+from aicad.kernel.export import _same_body, _step, export
 from aicad.kernel.faces import volume
-from aicad.kernel.xcaf import plain_step, read_back, trsf_err
+from aicad.kernel.xcaf import COLOURS, plain_step, read_back, trsf_err, write_xcaf
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / "examples" / "machine_scale"
@@ -80,19 +94,20 @@ def test_the_fixture_reads_back_through_occt_with_12_part_products_and_300_insta
     by = {n.name: n for n in tree.walk()}
     assert by["machine_scale.base_screws[7]"].product == "CapScrew machine_scale.base_screws[0]"
     assert by["machine_scale.carriages[3].screws[2]"].product == "CapScrew machine_scale.base_screws[0]"
-    assert by["machine_scale.carriages[3]"].product == "Carriage carriages[3]" and by["machine_scale.carriages[3]"].assembly
+    carriage = by["machine_scale.carriages[3]"]
+    assert carriage.product == "Carriage machine_scale.carriages[3]" and carriage.assembly  # by full path
     assert by["machine_scale.motor_2"].product == "Motor machine_scale.motor_0"
 
 
 def test_the_fixture_reads_back_through_the_pure_python_counter(written):
-    c = count(written.read_text(encoding="latin-1"))
+    c = count_file(written)
     assert len(c.parts) == CLASSES and len(set(c.parts)) == CLASSES
     assert len(c.part_instances) == 300
     assert c.entities["MANIFOLD_SOLID_BREP"] == CLASSES  # each class's solid written once
     assert c.entities["PRODUCT"] == CLASSES + 1 + 8  # the root and the eight carriages
     assert c.entities["NEXT_ASSEMBLY_USAGE_OCCURRENCE"] == 300 + 8
     assert c.instances_of["CapScrew machine_scale.base_screws[0]"] == 40 + 20 + 32 + 12 + 16 + 32
-    assert "Carriage carriages[0]" in c.assemblies
+    assert "Carriage machine_scale.carriages[0]" in c.assemblies
 
 
 def test_sampled_instances_are_where_the_build_put_them(fixture, written):
@@ -164,7 +179,7 @@ def test_a_parts_plain_step_is_unchanged(tmp_path):
 
 def test_one_part_of_an_assembly_is_written_flat(fixture, tmp_path):
     [f] = export(fixture, "step", part="machine_scale.base_screws[3]", out_dir=tmp_path)["files"]
-    c = count(Path(f["path"]).read_text(encoding="latin-1"))
+    c = count_file(f["path"])
     assert c.products == ("machine_scale.base_screws[3]",) and not c.instances  # the flat writer's naming
 
 
@@ -207,7 +222,7 @@ def test_the_cli_writes_the_structured_step(tmp_path, capsys):
     assert main(["export", "parts/machine_scale.py", "--root", str(FIXTURE), "--format", "step", "--out", str(out),
                  "--no-checks", "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
-    c = count((out / "machine_scale.step").read_text(encoding="latin-1"))
+    c = count_file(out / "machine_scale.step")
     assert reply["files"][0]["bytes"] == (out / "machine_scale.step").stat().st_size
     assert len(c.parts) == CLASSES and len(c.part_instances) == 300
 
@@ -251,7 +266,195 @@ def test_the_counter_reads_quotes_semicolons_and_wrapped_entities():
 
 def test_the_counter_reads_a_flat_file(fixture, tmp_path):
     leaves = list(_leaves(fixture.built))[:3]
-    c = count(_step([(b, b.local_body) for b in leaves], "three").decode("latin-1"))
+    c = count_bytes(_step([(b, b.local_body) for b in leaves], "three"))
     assert c.products == tuple(b.part.path for b in leaves) == c.parts and not c.instances
     assert count("not a step file").entities == {"PRODUCT": 0, "NEXT_ASSEMBLY_USAGE_OCCURRENCE": 0,
                                                  "MANIFOLD_SOLID_BREP": 0}
+
+
+# --- the review's cases (M6c Task 4 fix batch) ---------------------------------------------------------------------
+
+
+def _faces(shape) -> int:
+    from aicad.kernel.faces import faces_of
+
+    return len(faces_of(shape))
+
+
+def _read_faces(path) -> int:
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(str(path)) == IFSelect_RetDone
+    reader.TransferRoots()
+    explorer, n = TopExp_Explorer(reader.OneShape(), TopAbs_FACE), 0
+    while explorer.More():
+        n += 1
+        explorer.Next()
+    return n
+
+
+class Sheet(Part):
+    def build(self):
+        self.body = Box(300 * mm, 300 * mm, 10 * mm)
+
+
+class Pilot(Tool):
+    approach = "+z"
+
+    def build(self):
+        self.base = Cylinder(0.5 * mm, 5 * mm)
+
+
+class Sheets(Assembly):
+    def build(self):
+        self.sheets = Sheet().at_each([Pose(i * 400 * mm, 0 * mm, 0 * mm) for i in range(3)])
+        self.pilot = Pilot().at(400 * mm, 0 * mm, 9.5 * mm)
+        self.mark = Cut(self.sheets[1], by=self.pilot)
+
+
+def test_a_small_cut_on_one_instance_is_its_own_product(tmp_path):
+    """A 1mm pilot, 0.5mm deep, in one of three 300 x 300 x 10mm sheets: its volume is within 1e-6 of the others'
+    and a Common covers it, so `_same_body` called it alike and the STEP lost its two faces. The counts tell it now."""
+    r = build(Sheets(), checks=False)
+    assert r.ok, str(r)
+    a, b, c = (r.built.children[f"sheets[{i}]"] for i in range(3))
+    assert not _same_body(a, b) and not _same_body(b, a) and _same_body(a, c)
+    [f] = export(r, "step", out_dir=tmp_path)["files"]
+    assert count_file(f["path"]).parts == ("Sheet sheets.sheets[0]", "Sheet sheets.sheets[1]")
+    assert _read_faces(f["path"]) == sum(_faces(body.shape) for _, body in r.built.bodies()) == 6 + 8 + 6
+    assert _step_volume(f["path"]) == pytest.approx(sum(volume(s.shape) for s in r.built.solids()), rel=1e-9)
+
+
+class Slab(Part):
+    hole: Length = 0 * mm
+
+    def build(self):
+        self.body = Box(200 * mm, 200 * mm, 20 * mm)
+        if self.hole > 0 * mm:
+            self.h = Holes(self.hole, at=[(50 * mm, 50 * mm)]).through(self.body.top)
+
+
+class Slabs(Assembly):
+    def build(self):
+        self.a = Slab()
+        self.b = Slab(hole=0.2 * mm).at(300 * mm, 0 * mm, 0 * mm)
+
+
+def test_a_tiny_hole_makes_another_body():
+    r = build(Slabs(), checks=False)
+    a, b = r.built.children["a"], r.built.children["b"]
+    assert not _same_body(a, b)
+    assert count_bytes(plain_step(r.built, r.profile)[0]).parts == ("Slab slabs.a", "Slab slabs.b")
+
+
+class Notched(Assembly):
+    """Two instances cut alike by their own Cuts (other cache keys, congruent bodies) and one cut elsewhere."""
+
+    def build(self):
+        self.blocks = Sheet().at_each([Pose(i * 400 * mm, 0 * mm, 0 * mm) for i in range(3)])
+        self.p0 = Pilot().at(0 * mm, 0 * mm, 9.5 * mm)
+        self.p1 = Pilot().at(400 * mm, 0 * mm, 9.5 * mm)
+        self.p2 = Pilot().at(850 * mm, 50 * mm, 9.5 * mm)
+        self.c0 = Cut(self.blocks[0], by=self.p0)
+        self.c1 = Cut(self.blocks[1], by=self.p1)
+        self.c2 = Cut(self.blocks[2], by=self.p2)
+
+
+def test_instances_cut_alike_are_still_one_body():
+    r = build(Notched(), checks=False)
+    a, b, c = (r.built.children[f"blocks[{i}]"] for i in range(3))
+    assert _same_body(a, b) and not _same_body(a, c)  # the same faces, edges and vertices: the cut tells c apart
+
+
+class Lid(Part):
+    def build(self):
+        self.body = Box(10 * mm, 6 * mm, 4 * mm)
+
+
+class Housing(Part):
+    def build(self):
+        self.body = Box(100 * mm, 60 * mm, 10 * mm)
+        self.lid = Lid().at(0 * mm, 0 * mm, 20 * mm)
+
+
+class Rack(Assembly):
+    def build(self):
+        self.hs = Housing().at_each([Pose(0 * mm, i * 100 * mm, 0 * mm, i * 30 * deg) for i in range(2)])
+
+
+def test_a_pattern_of_parts_with_children_names_each_own_body(tmp_path):
+    """OCCT-081: each own body at the empty location was one shape to the writer: `rack.hs[1] (own body)` was
+    written under `rack.hs[0]` and the NAUO under `rack.hs[1]` was unnamed. In the fab pack's mode too."""
+    r = build(Rack(), checks=False)
+    for names in (None, {"rack.hs[0]": "P01 Housing", "rack.hs[1]": "P01 Housing", "rack.hs[0].lid": "P02 Lid",
+                         "rack.hs[1].lid": "P02 Lid"}):
+        path = tmp_path / f"rack-{names is None}.step"
+        write_xcaf(r.built, names, path, r.profile)
+        tree = read_back(path)
+        for i in range(2):
+            [h] = [n for n in tree.children if n.name == f"rack.hs[{i}]"]
+            assert [n.name for n in h.children] == [f"rack.hs[{i}] (own body)", f"rack.hs[{i}].lid"], names
+            assert trsf_err(h.children[0].world, r.built.children[f"hs[{i}]"].placement) < 1e-6
+        if names is None:
+            own = {n.product for n in tree.walk() if n.name.endswith("(own body)")}
+            assert own == {"Housing rack.hs[0] (own body)"}
+            assert {n.product for n in tree.walk() if n.assembly} == {"Rack rack", "Housing rack.hs[0]",
+                                                                       "Housing rack.hs[1]"}
+
+
+def test_a_root_part_with_children_names_its_own_body_apart():
+    r = build(Housing(), checks=False)
+    c = count_bytes(plain_step(r.built, r.profile)[0])
+    assert c.assemblies == ("Housing housing",)
+    assert c.parts == ("Housing housing (own body)", "Lid housing.lid")
+    assert c.instances == ("housing (own body)", "housing.lid")
+
+
+class Printed(Assembly):
+    process = "fdm"
+
+    def build(self):
+        self.lid = Lid()
+
+
+class Mixed(Assembly):
+    process = "cnc"
+
+    def build(self):
+        self.lid = Lid()
+        self.sub = Printed().at(50 * mm, 0 * mm, 0 * mm)
+
+
+def test_one_class_in_two_processes_is_two_products_in_two_colours(tmp_path):
+    r = build(Mixed(), checks=False)
+    path = tmp_path / "mixed.step"
+    path.write_bytes(plain_step(r.built, r.profile)[0])
+    by = {n.name: n for n in read_back(path).walk()}
+    assert by["mixed.lid"].product == "Lid mixed.lid" and by["mixed.lid"].colour == COLOURS["cnc"]
+    assert by["mixed.sub.lid"].product == "Lid mixed.sub.lid" and by["mixed.sub.lid"].colour == COLOURS["fdm"]
+
+
+class Schraubé(Part):
+    def build(self):
+        self.body = Cylinder(2 * mm, 10 * mm)
+
+
+class Gerät(Assembly):
+    def build(self):
+        self.schrauben_ä = Schraubé().at_each([Pose(i * 10 * mm, 0 * mm, 0 * mm) for i in range(2)])
+
+
+def test_non_ascii_names_are_written_as_utf_8_once(tmp_path):
+    """`TCollection_ExtendedString(text)` took each UTF-8 byte for a character, so the file held `GerÃ¤t`."""
+    r = build(Gerät(), checks=False)
+    data = plain_step(r.built, r.profile)[0]
+    assert "Gerät gerät".encode() in data and "Ã".encode() not in data
+    c = count_bytes(data)
+    assert c.parts == ("Schraubé gerät.schrauben_ä[0]",) and c.assemblies == ("Gerät gerät",)
+    path = tmp_path / "g.step"
+    path.write_bytes(data)
+    assert {n.name for n in read_back(path).walk()} == {"Gerät gerät", "gerät.schrauben_ä[0]", "gerät.schrauben_ä[1]"}
+    with pytest.raises(UnicodeDecodeError):
+        count_bytes("PRODUCT('Ger\xe4t')".encode("latin-1"))  # not UTF-8: strict, never read past

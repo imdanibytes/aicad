@@ -7,10 +7,14 @@ escapes, entities over several lines) and counts `PRODUCT`, `NEXT_ASSEMBLY_USAGE
 it tells a part product (one no NAUO relates as a parent) from an assembly, and counts the part instances. A complex
 (multi-type) entity is counted by its first type only; the writers aicad uses write products and NAUOs simple.
 
+Names are read as UTF-8, strictly (`count_file`, `count_bytes`): the writer writes a non-ASCII name's UTF-8 bytes,
+and a name encoded twice (`GerÃ¤t`) or bytes that are not UTF-8 must show, not be read past.
+
 Pure Python: no OCP import."""
 import re
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
 COUNTED = ("PRODUCT", "NEXT_ASSEMBLY_USAGE_OCCURRENCE", "MANIFOLD_SOLID_BREP")
 _HEAD = re.compile(r"\s*#(\d+)\s*=\s*([A-Z0-9_]*)\s*\(")
@@ -134,3 +138,13 @@ def count(text: str) -> StepCount:
         part_instances=tuple(name for name, p in placed if p is not None and p not in parents),
         instances_of=dict(instances_of),
     )
+
+
+def count_bytes(data: bytes) -> StepCount:
+    """`count` of a STEP file's bytes, decoded as strict UTF-8 (a byte that is not UTF-8 raises)."""
+    return count(data.decode("utf-8"))
+
+
+def count_file(path) -> StepCount:
+    """`count_bytes` of the file at `path`."""
+    return count_bytes(Path(path).read_bytes())

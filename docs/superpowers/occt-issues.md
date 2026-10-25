@@ -1009,6 +1009,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
 
+### OCCT-081: `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one
+
+- **Operation / API:** `STEPCAFControl_Writer::Transfer` / `Write` with `SetNameMode(True)` of an XCAF document where two assemblies each hold the same product as a component at `TopLoc_Location()` (the empty location), the components named apart; read back with `STEPCAFControl_Reader`.
+- **Class:** wrong result (silent): names.
+- **Symptom:** the writer keys component names on the located shape, and the two components are one located shape (one `TShape`, the empty location), so the second component's name is written on the first NAUO and the second NAUO's name is empty (the reader names it by its id): `own0`, `own1` read back as `own1` and `3`. The placements and shapes are right. An identity location made from a transformation, `TopLoc_Location(gp_Trsf())`, is a datum of its own each time, and both names come out right.
+- **Trigger:** M6c Task 4's review: a pattern of a Part with children (`Housing().at_each(...)`, each instance an assembly whose own body is a component of one shared product at its origin) wrote `rack.hs[1] (own body)` under `rack.hs[0]` and an unnamed NAUO under `rack.hs[1]`, in the plain STEP and the fab pack's alike.
+- **aicad's handling:** `kernel/xcaf.py` `build_doc` places a part with children's own body at `TopLoc_Location(gp_Trsf())`, in both modes (`tests/test_m6c_step.py::test_a_pattern_of_parts_with_children_names_each_own_body`). The fab pack's bytes change only for a model with a part with children.
+- **Status:** handled.
+- **Found:** M6c Task 4 review (2026-10-25).
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_081.py`: at the empty location the read-back names are `own1` under `S0` and not `own1` under `S1`; at `TopLoc_Location(gp_Trsf())` they are `own0` and `own1`.
+
 ## K. Meshing (BRepMesh)
 
 ### OCCT-080: `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape`
@@ -1105,4 +1117,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
 | OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |
 | OCCT-080 | `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape` (other diagonals, sometimes other node counts, last-bit nodes) | nondeterminism | handled | `test_occt_080.py` (aicad's guard: `kernel/render.py` `_scene` meshes in the body's own frame; `tests/kernel/test_m6c_render_instancing.py`) |
+| OCCT-081 | `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one (the second NAUO unnamed) | wrong result (silent) | handled | `test_occt_081.py` (aicad's guard: `kernel/xcaf.py` `build_doc`'s own-body `TopLoc_Location(gp_Trsf())`; `tests/test_m6c_step.py`) |
 | OCCT-082 | A boolean in its default (destructive) mode adds pcurves (on the other argument's faces) to its arguments' edges: a check's `Common` changes the shapes it reads | misleading behaviour | handled (benign) | `test_occt_082.py` (aicad's guard: `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place`) |

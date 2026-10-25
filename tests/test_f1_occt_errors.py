@@ -90,7 +90,7 @@ def test_same_body_reads_it_as_not_the_same(monkeypatch):  # export.py
     shape = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
     node = SimpleNamespace(key=None, local_body=SimpleNamespace(shape=shape))
     assert export._same_body(node, node) is True
-    monkeypatch.setattr(export, "BRepAlgoAPI_Common", _raiser)
+    monkeypatch.setattr(export, "BRepAlgoAPI_Cut", _raiser)  # M6c: the two-way cut replaced the Common
     assert export._same_body(node, node) is False
 
 

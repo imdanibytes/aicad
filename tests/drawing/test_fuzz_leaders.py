@@ -10,7 +10,14 @@ from hypothesis import strategies as st
 from aicad.drawing import sheet as sheets
 from aicad.drawing.dimension import LabelMark
 from aicad.drawing.model import Text
-from aicad.drawing.place import _crosses, _natural, _seg_circle, place_marks, seg_hits, text_box
+from aicad.drawing.place import (
+    _crosses,
+    _natural,
+    _seg_circle,
+    place_marks,
+    seg_hits,
+    text_box,
+)
 from tests.drawing.test_fuzz_place import _marks, views
 
 
@@ -63,7 +70,7 @@ def test_the_sheet_choice_never_lowers_the_scale_over_a_dropped_mark(w, h, drops
         return by_scale.get(v, 0)
 
     steps = sheets.ladder(largest)
-    name, portrait, s = sheets.choose(size_at, largest=largest, unplaced=unplaced)
+    _, _, s = sheets.choose(size_at, largest=largest, unplaced=unplaced)
     k = sheets.scale_value(s)
     fits = [(t, n) for t, where in steps for n in sheets.ORDER if sheets._fit(size_at, n, t) is not None]
     if not fits:

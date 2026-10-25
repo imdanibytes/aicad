@@ -870,11 +870,13 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     if len(placed) > 1 and BATCH_PATTERNS:
         try:
             return _apply_batch(feature, body, datums, roles, placed)
-        except KernelOpError:
+        except AicadError:
             # The batch meets every instance's faults at once: several solids, or a later
-            # instance's tool failing to build, can hide an instance that alone has no effect.
-            # Applied one at a time, the first fault in index order is reported, as the
-            # reference reports it (only on this failing route; M2b Task 2, fix round 1).
+            # instance's tool failing to build, can hide an instance that alone has no effect,
+            # and so can a later instance's frame failing to resolve (reference-cardinality,
+            # not-planar: the batch reads every frame first; M6c Task 7 review). Applied one at
+            # a time, the first fault in index order is reported, as the reference reports it
+            # (only on this failing route; M2b Task 2, fix round 1).
             pass
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)
@@ -964,7 +966,7 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
             if feature.cut:
                 return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
             return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
-        except KernelOpError:
+        except AicadError:  # a boolean's fault or a frame's (`_apply_extrude`)
             pass  # applied one at a time below, which reports the first fault in index order
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)

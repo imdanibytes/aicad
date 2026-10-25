@@ -3,7 +3,9 @@ pattern on a derived face (one with no nominal frame, anchored at its
 centroid frame: here a blind hole's bottom) reads that frame once, on the
 body as it is before the feature, for every instance, and is joined in one
 boolean. Instances no longer drift with the centroid of a face their own
-earlier instances cut; a 10 x 10 grid builds in under 2s."""
+earlier instances cut; a 10 x 10 grid builds about as fast as on a nominal
+face (within 3x, plus 0.5s: a load-proof bound), and in under 2s (the
+absolute claim, marked `slow`, for the quiet full-suite box)."""
 import math
 import time
 
@@ -26,19 +28,31 @@ class Pit(Part):
         self.pit = Holes(90 * mm, 6 * mm).through(self.base.top)
 
 
-def _grid(cut: bool):
+def _grid(cut: bool, nominal: bool = False):
     """A 10 x 10 grid of 3mm cut boxes 2mm deep, or of 3mm cylinders 2mm tall (as `test_pattern_batching`'s
-    grid: 100 boxes cost the kernel about 1.8s on any face, nominal or derived), on the pit's bottom."""
+    grid: 100 boxes cost the kernel about 1.8s on any face, nominal or derived), on the pit's bottom; with
+    `nominal`, on the top of the same block without the pit (a nominal frame: batched before M6c too)."""
 
     class GridOnPit(Pit):
         def build(self):
-            super().build()
-            if cut:
-                self.f = Extrude(Sketch.rect(3 * mm, 3 * mm).on(self.pit.bottom).at_each(GRID), 2 * mm, cut=True)
+            if nominal:
+                self.base = Box(120 * mm, 120 * mm, 12 * mm)
+                face = self.base.top
             else:
-                self.f = Cylinder(1.5 * mm, 2 * mm).on(self.pit.bottom).at_each(GRID)
+                super().build()
+                face = self.pit.bottom
+            if cut:
+                self.f = Extrude(Sketch.rect(3 * mm, 3 * mm).on(face).at_each(GRID), 2 * mm, cut=True)
+            else:
+                self.f = Cylinder(1.5 * mm, 2 * mm).on(face).at_each(GRID)
 
     return GridOnPit()
+
+
+def _timed(part) -> tuple:
+    start = time.perf_counter()
+    built = evaluate(part)
+    return built, time.perf_counter() - start
 
 
 def _spy(monkeypatch):
@@ -63,9 +77,8 @@ def test_a_10_by_10_grid_on_a_derived_face_is_fast_and_lands_on_the_frame_before
     assert before.part.pit.bottom.tag not in before.body.frames  # derived: anchored at its centroid
     p = _grid(cut)
     evaluate(Pit())  # imports and kernel warm-up are not the pattern's time
-    start = time.perf_counter()
-    built = evaluate(p)
-    elapsed = time.perf_counter() - start
+    _, nominal = _timed(_grid(cut, nominal=True))
+    built, elapsed = _timed(p)
     assert p.f.count == 100
     # every instance where the frame before the feature says: its far end 2mm along (an add) or against (a cut) n
     along = -2.0 if cut else 2.0
@@ -78,6 +91,16 @@ def test_a_10_by_10_grid_on_a_derived_face_is_fast_and_lands_on_the_frame_before
         assert len(built.faces(p.f[i].side)) == (4 if cut else 1)
     change = -100 * 3 * 3 * 2 if cut else 100 * math.pi * 1.5**2 * 2
     assert volume(built.body.shape) == pytest.approx(volume(before.body.shape) + change, rel=1e-9)
+    # one instance at a time, as before M6c, took 15-20x the nominal grid's time (cut 21.7s, add boxes 34.5s)
+    assert elapsed < 3 * nominal + 0.5, f"{elapsed:.2f}s on the derived face, {nominal:.2f}s on a nominal one"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
+def test_a_10_by_10_grid_on_a_derived_face_builds_in_under_2s(cut):
+    """The spec's absolute claim (§7, §13), for an unloaded box: the full suite's."""
+    evaluate(Pit())
+    _, elapsed = _timed(_grid(cut))
     assert elapsed < 2.0, f"{elapsed:.2f}s"
 
 

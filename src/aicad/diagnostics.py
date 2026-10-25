@@ -238,6 +238,8 @@ STOPPING = frozenset({
     # and draws the plain fit name), an ISO 2768 class that is none of f/m/c/v, an upper deviation below the lower,
     # a character the PDF's Helvetica cannot show
     "fit-not-in-table", "unknown-tolerance-class", "bad-tolerance", "not-winansi",
+    # M9 (aicad.drawing.decl, sheet; kernel.drawing): a section, detail, view, sheet or scale a drawing cannot draw
+    "bad-drawing-args",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

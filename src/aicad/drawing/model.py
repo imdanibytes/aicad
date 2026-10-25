@@ -2,18 +2,21 @@
 SVG, PDF, PNG and DXF writers only print. Pure: no OCP, no kernel.
 
 - Line primitives: `Seg`, `Arc` (a full circle is 0..360), `Poly`, each of a line `kind` (`KINDS`, ISO 128-2's
-  types: `visible`, `hidden`, `centre`, `thread`, `outline`, `cut`).
+  types: `visible`, `hidden`, `centre`, `thread`, `outline`, `cut`, and `thin`: continuous narrow, for what is no
+  edge of the part: a detail's circle, the viewing arrows, hatch lines, the title block's cells).
 - `Text`, `Hatch` (ISO 128-50: loops, angle, pitch) and `Symbol` (a drawing symbol drawn as paths, spec §5).
 - `canon` puts a primitive in its one canonical form (rounded, endpoints ordered, arcs counter-clockwise from
   [0, 360)), `sort_key` orders primitives so HLR's own order never reaches the bytes (Principle 3), `canonical`
   does both and drops duplicates.
 - `View2D`: one view's primitives, its box, label and whether its lines are approximate (polygonal HLR).
 - Geometry the views, sections and details share: `box_of`, `distance` (a point to a primitive), `samples`,
-  `moved`."""
+  `moved`.
+- `Placed` (a view on the sheet, in sheet mm) and `Sheet` (one drawing sheet: its views, its frame and title block,
+  its notes), which `aicad.drawing.sheet` lays out and the writers print."""
 import math
 from dataclasses import dataclass, replace
 
-KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut")
+KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut", "thin")
 LAYERS = ("visible", "hidden", "centre", "thread", "hatch", "dims", "text", "frame")
 WIDE = ("visible", "outline", "cut")  # ISO 128-20: the wide lines; the rest are narrow
 ANCHORS = ("start", "middle", "end")  # a text's `at` is its baseline's start, middle or end
@@ -295,3 +298,43 @@ class View2D:
 
     def of_kind(self, *kinds) -> list:
         return [p for p in self.prims if getattr(p, "kind", None) in kinds]
+
+
+@dataclass(frozen=True)
+class Placed:
+    """A view on the sheet: its `key` (a view name, a section's or a detail's label), its `label` as printed, the
+    sheet point its own (0, 0) went to (`origin`), its `scale` (sheet mm per model mm), and its primitives moved
+    there (`prims`, sheet mm, canonical, its marks and label included) and their `box`."""
+
+    key: str
+    label: str
+    origin: tuple
+    scale: float
+    prims: tuple
+    box: tuple | None
+
+
+@dataclass(frozen=True)
+class Sheet:
+    """One drawing sheet, in sheet mm with (0, 0) at its lower left: its `size` (`A3`), `width` and `height` (as
+    turned: an A4 portrait is 210 wide), its `scale` (`1:2`), its `views` (`Placed`, in layout order), its `frame`
+    (the border, centring marks and title block: the writers' `frame` layer), its `number` of `of` sheets, and its
+    `notes` (what a reader should know that the views do not show: a view left out, a mark not placed)."""
+
+    size: str
+    width: float
+    height: float
+    scale: str
+    views: tuple
+    frame: tuple
+    number: int = 1
+    of: int = 1
+    notes: tuple = ()
+
+    @property
+    def prims(self) -> tuple:
+        """Every primitive on the sheet: the views' then the frame's."""
+        return tuple(p for v in self.views for p in v.prims) + tuple(self.frame)
+
+    def view(self, key: str) -> Placed:
+        return next(v for v in self.views if v.key == key)

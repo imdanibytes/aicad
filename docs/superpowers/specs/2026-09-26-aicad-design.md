@@ -540,6 +540,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `unknown-tolerance-class` (error) *(M9)*: an ISO 2768-1 general tolerance class that is none of f, m, c or v (`"ISO 2768-m"` or `"m"`)
 - `bad-tolerance` (error) *(M9)*: a dimension's `tol=(upper, lower)` whose upper deviation is below its lower
 - `not-winansi` (error) *(M9)*: a drawing text character the PDF's base-14 Helvetica (WinAnsiEncoding) cannot show; the drawing symbols (⌀ ⌴ ⌵ ↧ □) are drawn as paths, never encoded
+- `bad-drawing-args` (error) *(M9)*: a drawing asked for what it cannot draw: a part that is not a made part (the made parts listed), a view name that is none of the standard ones, a section plane that misses the body (naming its extent) or that its parent view sees face on, a detail centre outside its view, a label used twice, a scale not in ISO 5455's list, a sheet that is not A4, A3 or A2, or a forced scale that does not fit (naming the sheet that would hold it)
 
 *Errors from loading a project* (`aicad.project`, §5.3–5.4):
 - `bad-target` (error): no such part file or class

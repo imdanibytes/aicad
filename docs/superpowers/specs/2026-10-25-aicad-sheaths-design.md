@@ -66,6 +66,14 @@ When a bundle fails a rule that a smaller one would pass (its clip's `fits` or `
 
 Built as specified on `claude/project-thread-x42omd` (PR #20). The full suite is green on theaiserver at 75cb698: 14,960 passed and 12 skipped, in 9m48s. No OpenCascade issues came up.
 
+The budgets were measured on the cloud box (4 CPUs) at Daniel's request, against master 40733cd back to back:
+
+- **Router cold build:** 286.5s, against 264.7s on master. That is 1.08x, or +22s. The cost is the `apart` pairs, the sheaths' clearance and the new parts.
+- **Fixture budgets:** all are at or under master.
+- **Router render:** 8.1s, against 9.8s on master.
+
+No budget fails. The host's baselines were not committed.
+
 What changed against the plan:
 
 - **Gathers.** A device's `Socket` ports and its electrical (`power=`) ports are now one gather. The plotter's servo and its feed land on one board.

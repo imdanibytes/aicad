@@ -36,8 +36,8 @@ The after run made more calls. The extra calls went to drawing every part, editi
 
 | Stuck point | Disposition |
 |---|---|
-| Body geometry (walls, ribs, bosses, steps, the base notch) not dimensioned, and `undimensioned-feature` silent about it | Fix batch 8 makes it visible on the sheet and in `drawings.md`. Automatic step and wall dimensions are a carry-over. |
-| Automatic A3 1:5 accepted overlapping hole labels on P01 and P02 | Fix batch 8: an overlap that can't be resolved now counts as a failed placement, so the scale search climbs. |
+| Body geometry (walls, ribs, bosses, steps, the base notch) not dimensioned, and `undimensioned-feature` silent about it | Fix batch 8: a new `undimensioned-body` info. It fires on a body joined from several solids unless a declared `Dim` names each one, and it shows on the sheet and in `drawings.md`. On the router it fires for 13 parts. Automatic step and wall dimensions are a carry-over. |
+| Automatic A3 1:5 accepted overlapping hole labels on P01 and P02 | Fix batch 8. The texts did not overlap; the ids ran together, 0.4–0.8mm apart. Crowding (an id under 1.5mm from another text, an id as near a neighbour's hole as its own, two hole marks touching) now counts as a failed placement, so the scale search climbs. P01 and P02 now come out at A2 1:2, and anything still crowded is listed in the drawing's notes. |
 | A declared `Dim.distance` repeated an automatic one ("53" twice on x.bed) | Fix batch 8: a declared dimension replaces the matching automatic one. |
 | P14's hole id "A1" floats below the view | Fix batch 8. |
 | `aicad inspect` doesn't show a hole's thread or list clip-mount holes | Carry-over: the drawing and the hole table answer it. |

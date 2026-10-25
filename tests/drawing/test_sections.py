@@ -101,7 +101,8 @@ def test_the_drawing_places_sections_and_alternates_the_hatch():
     assert any("B-B is out of projection" in n for n in notes)
     # the cut lines and the detail's circle are on top, with their letters
     assert len([p for p in top.prims if getattr(p, "kind", None) == "cut"]) == 2
-    assert sorted(p.text for p in top.prims if hasattr(p, "text")) == ["A", "A", "B", "B", "C"]
+    # the marks' letters (M9b's automatic dimensions, on the dims layer, are not marks)
+    assert sorted(p.text for p in top.prims if hasattr(p, "text") and p.layer != "dims") == ["A", "A", "B", "B", "C"]
     c = sh.view("C")
     assert c.label == "C (5:1)" and c.scale == 5.0
     assert sh.view("A").label == "A–A"

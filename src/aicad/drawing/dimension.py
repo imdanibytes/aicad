@@ -9,12 +9,18 @@ Sheet mm, the `dim` kind (continuous narrow, the writers' `dims` layer), its tex
   dimension line), its dimension line `OFFSET` outside the view's box on the side nearer its points, open arrowheads
   (ISO 129-1's 30° open arrow, `HEAD` long) and its text centred above the line, turned with it and read from the
   bottom or the right; a diameter's leader at 45° from the circle with a `SHOULDER`; an angle's arc of `ARC` mm or
-  more about the crossing, with its arms extended to it."""
+  more about the crossing, with its arms extended to it.
+- The automatic marks (spec §8, M9b Task 8; Task 9's placement moves them apart): an `OrdinateMark`, a hole's (or
+  the origin's) ordinate on the view's bottom or left edge, its extension line from the hole nearest that edge out
+  to `REACH` beyond the edge and its value at the end (turned 90° on the bottom edge); a `CalloutMark`, a callout's
+  leader at 45° from the hole's circle (or from a point) to a shoulder and its text; a `LabelMark`, a hole's table
+  id (`A1`) beside its circle, `LABEL` high. `MARKS` are the types `dim_prims` draws."""
 import math
 from dataclasses import dataclass
 
 from aicad.drawing import text as metrics
 from aicad.drawing.model import Arc, Seg, Text
+from aicad.drawing.text import CAP_HEIGHT
 
 OFFSET = 10.0  # mm from the view's box to the dimension line (spec §9's first band)
 GAP, PAST = 1.0, 2.0  # an extension line's gap from the part and its run past the dimension line
@@ -23,6 +29,8 @@ TEXT = 3.5  # ISO 129-1's dimension text, mm
 LIFT = 1.0  # the text's baseline above its line
 LEADER, SHOULDER = 8.0, 3.0  # a diameter's leader past the circle, and its shoulder before the text
 ARC = 12.0  # an angle's arc radius at least
+REACH = 8.0  # an ordinate's line ends this far outside the view's edge
+LABEL = 2.5  # a hole id's text height
 
 
 @dataclass(frozen=True)
@@ -40,6 +48,38 @@ class DimMark:
     arm_a: tuple | None = None
     arm_b: tuple | None = None
     sweep: float = 0.0
+
+
+@dataclass(frozen=True)
+class OrdinateMark:
+    """An ordinate on the view's `edge` (`bottom`: a value along the view's x; `left`: along its y) at `at` along it
+    (model mm, the view's 2D coordinates), its line from `start` (the hole nearest the edge, `clear` mm of the model
+    left round it; None: from the edge) and its `text`."""
+
+    edge: str
+    at: float
+    text: str
+    start: tuple | None = None
+    clear: float = 0.0
+
+
+@dataclass(frozen=True)
+class CalloutMark:
+    """A callout's leader from the circle of radius `r` about `at` (model mm; `r` 0: from the point) and its
+    `text`."""
+
+    at: tuple
+    text: str
+    r: float = 0.0
+
+
+@dataclass(frozen=True)
+class LabelMark:
+    """A hole's table id `text` beside its circle of radius `r` about `at` (model mm), to its lower right."""
+
+    at: tuple
+    text: str
+    r: float = 0.0
 
 
 def _unit(v) -> tuple | None:
@@ -102,6 +142,29 @@ def _linear(mark, box, at) -> list:
     return out
 
 
+def _ordinate(mark, box, at, s) -> list:
+    box = box or (0.0, 0.0, 0.0, 0.0)
+    lo = at((box[0], box[1]))
+    half = TEXT * CAP_HEIGHT / 2
+    if mark.edge == "bottom":
+        x, edge = at((mark.at, 0.0))[0], lo[1]
+        end = edge - REACH
+        top = at(mark.start)[1] - mark.clear * s - GAP if mark.start is not None else edge - GAP
+        top = top if top > end + GAP else edge - GAP
+        return [Seg((x, top), (x, end), "dim"), Text((x + half, end - LIFT), mark.text, TEXT, "end", 90.0, "dims")]
+    y, edge = at((0.0, mark.at))[1], lo[0]
+    end = edge - REACH
+    right = at(mark.start)[0] - mark.clear * s - GAP if mark.start is not None else edge - GAP
+    right = right if right > end + GAP else edge - GAP
+    return [Seg((right, y), (end, y), "dim"), Text((end - LIFT, y - half), mark.text, TEXT, "end", 0.0, "dims")]
+
+
+def _label(mark, at, s) -> list:
+    C, R = at(mark.at), mark.r * s
+    d = R / math.sqrt(2) + 0.6
+    return [Text((C[0] + d, C[1] - d - LABEL * CAP_HEIGHT), mark.text, LABEL, "start", 0.0, "dims")]
+
+
 def _diameter(mark, at, s) -> list:
     C, R = at(mark.a), mark.r * s
     u = (math.sqrt(0.5), math.sqrt(0.5))
@@ -154,12 +217,21 @@ def _angle(mark, at, s) -> list:
     return out
 
 
-def dim_prims(mark: DimMark, box, origin, s) -> list:
+MARKS = (DimMark, OrdinateMark, CalloutMark, LabelMark)
+
+
+def dim_prims(mark, box, origin, s) -> list:
     """`mark`'s primitives on the sheet (the module docstring), its view's (0, 0) at `origin`, `s` its scale and `box`
     its view's box (model mm)."""
     def at(q):
         return (origin[0] + q[0] * s, origin[1] + q[1] * s)
 
+    if isinstance(mark, OrdinateMark):
+        return _ordinate(mark, box, at, s)
+    if isinstance(mark, CalloutMark):
+        return _diameter(DimMark("diameter", mark.text, mark.at, r=mark.r), at, s)
+    if isinstance(mark, LabelMark):
+        return _label(mark, at, s)
     if mark.kind == "linear":
         return _linear(mark, box, at)
     if mark.kind == "diameter":

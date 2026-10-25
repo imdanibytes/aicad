@@ -331,7 +331,8 @@ class Sheet:
     turned: an A4 portrait is 210 wide), its `scale` (`1:2`), its `views` (`Placed`, in layout order), its `frame`
     (the border, centring marks and title block: the writers' `frame` layer), its `number` of `of` sheets, and its
     `notes` (what a reader should know that the views do not show: a view left out, a mark not placed), and its
-    declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order)."""
+    declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order) and its `auto` ones
+    (spec §8: `kernel.drawing_auto`'s records: overall sizes, ordinates, callouts, pockets, edges)."""
 
     size: str
     width: float
@@ -343,6 +344,7 @@ class Sheet:
     of: int = 1
     notes: tuple = ()
     dims: tuple = ()
+    auto: tuple = ()
 
     @property
     def prims(self) -> tuple:

@@ -50,4 +50,4 @@ def test_the_showcase_sheets_are_byte_stable(router, tmp_path, part, id_, holes)
     centre = [p for p in a.prims if getattr(p, "kind", None) == "centre"]
     assert len(centre) == holes, centre
     top = sheet.view("top")
-    assert [p.text for p in top.prims if hasattr(p, "text")] == ["A", "A"]
+    assert [p.text for p in top.prims if hasattr(p, "text") and p.layer != "dims"] == ["A", "A"]  # M9b's on dims

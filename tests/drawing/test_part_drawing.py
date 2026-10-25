@@ -34,7 +34,9 @@ def test_title_block_fields_of_the_kit_plate(kit):
     texts = {p.text for p in sh.frame if isinstance(p, Text)}
     assert {"plate", "kit-P01", "6061", "cnc", "414 g", "ISO 2768-m", sh.scale, sh.size, "1/1",
             "mm"} <= texts
-    assert (sh.size, sh.scale) == ("A3", "1:1")  # the 120mm plate full size (spec §4)
+    # spec §4's ladder: 1:1 first, but M9b's automatic dimensions (spec §8, counted in the layout as spec §9 says)
+    # widen the 120mm plate's views past A3's drawing area at 1:1 (391mm of 380), so 1:2, on A4
+    assert (sh.size, sh.scale) == ("A4", "1:2")
     assert [p.name for p in sh.frame if isinstance(p, Symbol)] == ["first-angle"]
     sh3, _ = part_drawing(kit, "kit.plate", kit.profile, projection="third")
     assert [p.name for p in sh3.frame if isinstance(p, Symbol)] == ["third-angle"]

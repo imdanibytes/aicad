@@ -194,6 +194,21 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
   - A golden test pins one callout string per M6a hole variant.
 - **Pockets and slots** (an `Extrude`/`Box` that cuts and is not a through cut): their depth from the face they open on, and their two plan sizes, as distance dimensions in the view that sees them end on.
 - **Chamfers and fillets:** one callout per feature: `4× R3` or `C1`.
+- **As built (Task 8):** `kernel/drawing_auto.py` makes the records (`Sheet.auto`) and their marks; each record names
+  the feature paths it `located` and `sized` for §10's lint.
+  - The overall sizes record `bbox(<part>)` and its reply, and the world axis each shop axis lies on, so the value is
+    that reply's size there. They go on the view's far sides (X above `top`, Y and Z to the right), clear of the
+    ordinates.
+  - The callouts print from a `HoleCall` (`fab.tables`), the structured values `kernel.fab_holes` now builds each
+    hole table row's cells from (the tables are byte-identical), never parsed back from the cells. Each row also
+    carries its hole's `measure` path. A tapped hole names both depths (`M5×0.8 THRU, tap drill ⌀4.2 THRU`), a
+    counterbore's seat follows a comma, an insert is `for` its catalog name.
+  - Pockets are cutting `Extrude`s (a `Box` cannot cut) with a depth. The depth is the feature's own, from the floor
+    (`<pocket>.end`) to the sketch's plane; the plan sizes are the floor's box (`bbox(<pocket>.end)`). Ordinates at
+    the floor's two corners locate it. A fillet's or chamfer's count is the faces it made.
+  - The marks are placed simply until §9: ordinate lines from the hole nearest the edge to 8mm past it, the value at
+    the end (turned 90° on the bottom edge); callout leaders at 45° from the lead hole's circle; hole ids 2.5mm high
+    to each hole's lower right.
 
 ### 9. Placement rule (pure: `aicad/drawing/place.py`)
 

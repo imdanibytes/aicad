@@ -8,7 +8,7 @@ B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount
   contiguously (a counterbore, a bore and a cone are one hole).
 - `screw_hole_ids`: the hole instances each screw uses, with the BOM id of its fastener row (the `for` column)."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -19,7 +19,7 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Pnt
 
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.fab.tables import HoleRow
+from aicad.fab.tables import HoleCall, HoleRow
 from aicad.kernel.faces import faces_of
 
 TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
@@ -165,61 +165,82 @@ def _setup_of(node, frame, n, point) -> str:
     return ""
 
 
-def _depth(holes, spec) -> str:
-    """`thru`, or the drill depth; a tap's thread and drill depths apart."""
-    drill = holes.depth
-    thread = None
-    if spec is not None and spec.purpose == "tapped":
-        tl = getattr(spec, "thread_length", None)
-        thread = tl.value if tl is not None else drill
-    if thread is not None:
-        return f"thread {_g(thread)}, drill {'thru' if drill is None else _g(drill)}"
-    return "thru" if drill is None else _g(drill)
-
-
-def _spec_cells(holes, resolved, spec) -> tuple:
-    """`(kind, size, seat, fit)` of a `Holes` feature's hole as the part's process builds it."""
+def _call_of(holes, resolved, spec) -> HoleCall:
+    """The `HoleCall` of a `Holes` feature's hole as the part's process builds it (`resolved`; `spec` None: a plain
+    `Holes(d)`): the one source of its table cells (`_cells_of`) and of its drawing callout (M9b)."""
     from aicad.hole.checks import size_name
 
+    drill = holes.depth
+    if spec is None:
+        return HoleCall("plain", "plain", 2 * holes.r, drill, feature=holes.path)
     wall = resolved.segments[-1]
-    d = _g(wall.d)
     kind = spec.seat if spec.purpose == "clearance" and spec.seat in ("counterbore", "countersink") else \
         KINDS.get(spec.purpose, spec.purpose)
+    thread = thread_depth = None
     if spec.purpose == "tapped":
-        size = f"{spec.thread}, tap drill Ø{d}"
-    elif spec.purpose == "clearance":
-        size = f"Ø{d}, {spec.fit} fit for {size_name(spec.item)}"
+        tl = getattr(spec, "thread_length", None)
+        thread, thread_depth = spec.thread, (tl.value if tl is not None else drill)
+    item = ""
+    if spec.purpose == "clearance":
+        item = size_name(spec.item)
     elif spec.purpose == "insert":
-        size = f"Ø{d} for {spec.item.name}"
+        item = spec.item.name
     elif spec.purpose == "pilot":
-        size = f"Ø{d} pilot for {size_name(spec.item) if hasattr(spec.item, 'd') else spec.item}"
+        item = size_name(spec.item) if hasattr(spec.item, "d") else str(spec.item)
+    seats = tuple((s.shape, s.d, s.length, s.angle) for s in resolved.segments[:-1])
+    fit = resolved.fit_class or (spec.fit if spec.purpose == "bore" else None)
+    return HoleCall(spec.purpose, kind, wall.d, drill, thread, thread_depth, seats, fit,
+                    str(spec.fit) if spec.purpose == "clearance" else None, item, feature=holes.path)
+
+
+def _slot_call(call: HoleCall, resolved, spec, axis: str) -> HoleCall:
+    """`call` as a slotted clearance hole (W3 fix batch 14): its slot's `(width, free length, axis)` along the shop
+    frame's `axis`, its kind `slot` (and its seat's)."""
+    kind = f"slot, {spec.seat}" if spec.seat else "slot"
+    return replace(call, kind=kind, fit=None, slot=(resolved.segments[-1].d, resolved.slot[0], axis))
+
+
+def _cells_of(call: HoleCall) -> tuple:
+    """`(kind, size, depth, seat, fit)`: the hole table's cells of `call`."""
+    d = _g(call.d)
+    if call.thread_depth is not None:  # a tap's thread and drill depths apart
+        depth = f"thread {_g(call.thread_depth)}, drill {'thru' if call.depth is None else _g(call.depth)}"
+    else:
+        depth = "thru" if call.depth is None else _g(call.depth)
+    if call.slot is not None:
+        w, free, axis = call.slot
+        size = (f"slot {_g(w)} wide x {_g(w + free)} long along {axis} ({_g(free)} free), {call.clear_fit} fit for "
+                f"{call.item}")
+        seat = "; ".join(f"slot {_g(sd)} wide x {_g(sd + free)} long x {_g(length)} deep"
+                         for _, sd, length, _ in call.seats)
+        return call.kind, size, depth, seat, ""
+    if call.purpose == "tapped":
+        size = f"{call.thread}, tap drill Ø{d}"
+    elif call.purpose == "clearance":
+        size = f"Ø{d}, {call.clear_fit} fit for {call.item}" if call.clear_fit is not None else f"Ø{d} for {call.item}"
+    elif call.purpose == "insert":
+        size = f"Ø{d} for {call.item}"
+    elif call.purpose == "pilot":
+        size = f"Ø{d} pilot for {call.item}"
     else:
         size = f"Ø{d}"
     seat = []
-    for s in resolved.segments[:-1]:
-        if s.shape == "cone":
-            seat.append(f"Ø{_g(s.d)} x {_g(s.angle)}°")
-        elif s.shape == "hex":
-            seat.append(f"hex {_g(s.d)} across flats x {_g(s.length)} deep")
+    for shape, sd, length, angle in call.seats:
+        if shape == "cone":
+            seat.append(f"Ø{_g(sd)} x {_g(angle)}°")
+        elif shape == "hex":
+            seat.append(f"hex {_g(sd)} across flats x {_g(length)} deep")
         else:
-            seat.append(f"Ø{_g(s.d)} x {_g(s.length)} deep")
-    fit = resolved.fit_class or (spec.fit if spec.purpose == "bore" else None)
-    return kind, size, "; ".join(seat), (f"{fit} fit" if fit else "")
+            seat.append(f"Ø{_g(sd)} x {_g(length)} deep")
+    return call.kind, size, depth, "; ".join(seat), (f"{call.fit} fit" if call.fit else "")
 
 
-def _slot_cells(holes, resolved, spec, axis: str) -> tuple:
-    """`(kind, size, seat, fit)` of a slotted clearance hole (W3 fix batch 14): each segment as a slot, its width
-    and overall length along the shop frame's `axis`, and its free length."""
-    from aicad.hole.checks import size_name
-
-    free = resolved.slot[0]
-    wall = resolved.segments[-1]
-    kind = f"slot, {spec.seat}" if spec.seat else "slot"
-    size = (f"slot {_g(wall.d)} wide x {_g(wall.d + free)} long along {axis} ({_g(free)} free), {spec.fit} fit for "
-            f"{size_name(spec.item)}")
-    seat = "; ".join(f"slot {_g(s.d)} wide x {_g(s.d + free)} long x {_g(s.length)} deep"
-                     for s in resolved.segments[:-1])
-    return kind, size, seat, ""
+def _measure_path(holes, a) -> str:
+    """The `measure` path of hole `a` of `holes` alone, "" where none names it (one of several offsets of a pattern
+    instance)."""
+    if a.index is None:
+        return holes.path if len(holes.at) == 1 else f"{holes.path}[{a.number}]"
+    return f"{holes.path}[{a.index}]" if len(holes.at) == 1 else ""
 
 
 def _rows_of(node, frame, profile, screw_ids, holes) -> list:
@@ -229,25 +250,21 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     from aicad.process import process_of
 
     spec = holes.spec
-    if spec is not None:
-        resolved = spec.resolve(process_of(node.part, profile).value, profile)
-        kind, size, seat, fit = _spec_cells(holes, resolved, spec)
-    else:
-        kind, size, seat, fit = "plain", f"Ø{_g(2 * holes.r)}", "", ""
-    depth = _depth(holes, spec)
+    resolved = spec.resolve(process_of(node.part, profile).value, profile) if spec is not None else None
+    base = _call_of(holes, resolved, spec)
     out = []
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)
         slot = slot_vector(a, spec) if spec is not None else None
-        if slot is not None:  # W3 fix batch 14: a slot, its length along the shop frame's axis
-            kind, size, seat, fit = _slot_cells(holes, resolved, spec, _face_name(frame, slot[0])[1])
+        call = base if slot is None else _slot_call(base, resolved, spec, _face_name(frame, slot[0])[1])
+        kind, size, depth, seat, fit = _cells_of(call)
         x, y, z = frame.apply(a.point)
         name = holes.name if a.index is None else f"{holes.name}[{a.index}]"
         feature = f"{name}[{a.number}]" if a.index is None else (
             name if len(holes.at) == 1 else f"{name} #{a.number}")
         screw = screw_ids.get((node.part.path, holes.path, a.index, a.number), "")
         out.append(HoleRow("", feature, _face_name(frame, n), _setup_of(node, frame, n, a.point), x, y, z, kind, size,
-                           depth, seat, screw or fit))
+                           depth, seat, screw or fit, _measure_path(holes, a), call))
     return out
 
 
@@ -262,18 +279,19 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     plan = plan_of_mount(assembly, clip)
     n = tuple(-c + 0.0 for c in mount.axis)
     x, y, z = frame.apply(mount.point)
-    d, depth, name = _g(mount.drill), _g(mount.depth), size_name(mount.screw)
+    name, feature = size_name(mount.screw), f"{clip.path} mount"
     insert = plan.extra.get("insert")
     if insert is not None:
-        kind, size, deep = "insert", f"Ø{d} for {insert.name}", depth
+        call = HoleCall("insert", "insert", mount.drill, mount.depth, item=insert.name, feature=feature)
     elif plan.engagement is not None:
         pitch = mount.screw.pitch.value if getattr(mount.screw, "pitch", None) is not None else None
         thread = f"{name}x{_g(pitch)}" if pitch is not None else name
-        kind, size, deep = "tapped", f"{thread}, tap drill Ø{d}", f"thread {depth}, drill {depth}"
+        call = HoleCall("tapped", "tapped", mount.drill, mount.depth, thread, mount.depth, feature=feature)
     else:
-        kind, size, deep = "clearance", f"Ø{d} for {name}", depth
+        call = HoleCall("clearance", "clearance", mount.drill, mount.depth, item=name, feature=feature)
+    kind, size, deep, seat, _ = _cells_of(call)
     return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, n, mount.point), x, y, z,
-                   kind, size, deep, "", screw_ids.get((node.part.path, clip.path), "")), mount
+                   kind, size, deep, seat, screw_ids.get((node.part.path, clip.path), ""), "", call), mount
 
 
 def _numbered(rows_by_feature) -> list:
@@ -287,7 +305,7 @@ def _numbered(rows_by_feature) -> list:
 
 
 def _rest(r) -> tuple:
-    return (r.feature, r.face, r.setup, r.x, r.y, r.z, r.kind, r.size, r.depth, r.seat, r.for_)
+    return (r.feature, r.face, r.setup, r.x, r.y, r.z, r.kind, r.size, r.depth, r.seat, r.for_, r.path, r.call)
 
 
 def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:

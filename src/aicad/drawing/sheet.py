@@ -20,7 +20,8 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   most sheet-shaped, upper right first; the iso always level with the top (spec §2: the upper-right free space).
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
   with viewing arrows and the letter at each end) and a detail's thin circle and letter, drawn at sheet sizes on the
-  parent; `Item.marks`, which also take a declared dimension (`drawing.dimension.DimMark`, M9b).
+  parent; `Item.marks`, which also take a declared dimension (`drawing.dimension.DimMark`, M9b) and the automatic
+  ordinates, callouts and hole ids (`drawing.dimension.MARKS`).
 - `title_block(fields, ...)` (ISO 7200's fields, 180mm wide, bottom right, with the projection symbol), `frame`
   (the border and ISO 5457's centring marks) and `compose`, which puts it all on a `Sheet`."""
 import math
@@ -28,7 +29,7 @@ from dataclasses import dataclass, replace
 
 from aicad.drawing import text as text_metrics
 from aicad.drawing.decl import refused
-from aicad.drawing.dimension import DimMark, dim_prims
+from aicad.drawing.dimension import MARKS, dim_prims
 from aicad.drawing.model import (
     Arc,
     Hatch,
@@ -214,7 +215,7 @@ def _chord(box, point, along) -> tuple | None:
 def mark_prims(mark, box, origin, s) -> list:
     """`mark`'s primitives on the sheet, its parent's (0, 0) at `origin` and `s` its scale, `box` the parent's
     (model mm)."""
-    if isinstance(mark, DimMark):
+    if isinstance(mark, MARKS):
         return dim_prims(mark, box, origin, s)
 
     def at(q):
@@ -498,11 +499,12 @@ def note_prims(texts, name: str, portrait: bool = False) -> tuple[list, list]:
 
 
 def compose(items, fields: dict, *, projection: str = "first", sheet: str | None = None, scale=None,
-            notes=(), largest: float | None = None, drawn_notes=(), dims=()) -> Sheet:
+            notes=(), largest: float | None = None, drawn_notes=(), dims=(), auto=()) -> Sheet:
     """The `Sheet`: the sheet and scale `choose`n for `items`, the views laid out and centred in the drawing area, the
     frame and the title block (`fields`, with the scale, size and sheet filled in), and the drawing's own notes
     (`drawn_notes`, `note_prims`). `largest`: the part's largest size, mm (default the largest side of the
-    orthographic views drawn at the sheet's scale). `dims`: the declared dimensions' records, kept on the sheet."""
+    orthographic views drawn at the sheet's scale). `dims`: the declared dimensions' records, kept on the sheet; `auto`
+    the automatic ones' (`kernel.drawing_auto`)."""
     if largest is None:
         boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
         largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
@@ -520,4 +522,4 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     written, left = note_prims(list(drawn_notes), name, portrait)
     notes = tuple(notes) + tuple(f"note not drawn (no room left of the title block): {t}" for t in left)
     prims = canonical(frame(name, portrait) + title_block(filled, fx1, fy0) + written)
-    return Sheet(name, w, h, scale_text(s), views, prims, 1, 1, notes, tuple(dims))
+    return Sheet(name, w, h, scale_text(s), views, prims, 1, 1, notes, tuple(dims), tuple(auto))

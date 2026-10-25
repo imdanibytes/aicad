@@ -16,6 +16,9 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
 - **The part's `drawing()`** (M9b, spec §7; `kernel.drawing_dims`) runs first: its sections and details are drawn
   before the given ones, its `Dim`s are measured and drawn on their views (`Sheet.dims` holds their records), and its
   `Note`s are printed left of the title block.
+- **The automatic dimensions** (M9b, spec §8; `kernel.drawing_auto`): overall sizes, the holes' ordinates, ids and
+  callouts, pockets, fillets and chamfers, drawn before the declared ones (`Sheet.auto` holds their records) unless
+  `drawing()` yields `Auto(False)`; what could not be placed, and a fit's gap, go in the notes.
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
   the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
@@ -24,8 +27,9 @@ import subprocess
 
 from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
-from aicad.drawing.decl import Detail, Dim, Note, Section, mm, refused
+from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
+from aicad.kernel.drawing_auto import auto_dims
 from aicad.kernel.drawing_dims import mark as dim_mark
 from aicad.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.kernel.drawing_section import section, section_annotations
@@ -229,6 +233,12 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         extra.append((d.label, view, None, sheets.scale_value(s)))
         marks[d.label] = []
         marks[d.view].append(DetailMark(d.label, c, r))
+    auto = []
+    if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
+        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names)
+        for n, got in auto_marks.items():
+            marks[n].extend(got)
+        notes += auto_notes
     dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names)
     for rec in dims:
         marks[rec["view"]].append(dim_mark(rec))
@@ -242,7 +252,7 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         items.append(Item(key, v, slot, s, band, v.label, tuple(marks[key])))
     sheet_out = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
                                scale=scale, notes=notes, largest=max(frame.size),
-                               drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=dims)
+                               drawn_notes=[x.text for x in decls if isinstance(x, Note)], dims=dims, auto=auto)
     k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
     small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
     if small:

@@ -25,6 +25,7 @@ mcp = [
 dev = [
     "aicad[mcp]",
     "hypothesis>=6",
+    "pypdf>=6.21.2",
     "pytest>=8",
     "pytest-xdist>=3.8.0",
 ]

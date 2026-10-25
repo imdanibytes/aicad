@@ -7,8 +7,9 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
 - `SCALES`: ISO 5455's list, largest first, as `(a, b)` for `a:b`; `parse_scale` reads `"1:2"`, `(1, 2)` or 0.5.
 - `choose(size_at, sheet=, scale=)`: the spec §4 rule. `size_at(scale)` gives the laid-out views' size at a scale
   (it is not linear: gaps, bands and labels are sheet mm). From A4 up, the largest scale that fits; the first sheet
-  that fits at 1:5 or larger wins, else A2 at what fits; a forced scale goes on the first sheet that holds it, and is
-  refused (`bad-drawing-args`) naming the sheet that would.
+  that fits at 1:2 or larger wins, else the first that fits at 1:5 or larger (`WIN_AT`), else A2 at what fits; a
+  forced scale goes on the first sheet that holds it, and is refused (`bad-drawing-args`) naming the sheet that
+  would.
 - `Item` and `layout(items, projection, scale)`: the projection grid (spec §2, ISO 5456-2). `front` at (0, 0); a
   view seen from the right, left, above or below a view sits on the far side of it in first angle and on the near
   side in third (`neighbour`). Views in one column share their x origin and views in one row their y, so they stay
@@ -47,7 +48,7 @@ MARGIN = 10.0
 CENTRING = 5.0  # a centring mark runs this far inside the frame
 PAD = 5.0  # mm kept clear inside the frame and above the title block
 SCALES = ((50, 1), (20, 1), (10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1, 50))  # ISO 5455
-WIN_AT = (1, 5)  # the first sheet that fits at this scale or larger wins
+WIN_AT = ((1, 2), (1, 5))  # the first sheet that fits at the first of these or larger wins, else at the second
 GAP = 10.0  # mm between views (spec §2), past their bands
 BAND = 0.0  # mm a view keeps clear round it for its dimensions (M9b sets it)
 TEXT, SMALL = 3.5, 2.5  # ISO 128-20's text heights, mm
@@ -135,10 +136,14 @@ def choose(size_at, sheet: str | None = None, scale=None) -> tuple:
             where += f"; {names[-1]} holds {scale_text(best)}"
         raise refused(f"scale {scale_text(s)} does not fit {' or '.join(names)}: the views take {w:.0f} x {h:.0f}mm "
                       f"there; {where}")
-    for name in names:
-        s = next((t for t in SCALES if _fit(size_at, name, t) is not None), None)
-        if s is not None and (scale_value(s) >= scale_value(WIN_AT) - 1e-12 or name == names[-1]):
-            return name, _fit(size_at, name, s), s
+    best = {name: next((t for t in SCALES if _fit(size_at, name, t) is not None), None) for name in names}
+    for floor in WIN_AT:
+        for name in names:
+            s = best[name]
+            if s is not None and scale_value(s) >= scale_value(floor) - 1e-12:
+                return name, _fit(size_at, name, s), s
+    if best[names[-1]] is not None:
+        return names[-1], _fit(size_at, names[-1], best[names[-1]]), best[names[-1]]
     w, h = size_at(scale_value(SCALES[-1]))
     raise refused(f"the views do not fit {names[-1]} even at {scale_text(SCALES[-1])}: they take {w:.0f} x {h:.0f}mm")
 

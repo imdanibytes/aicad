@@ -1,5 +1,6 @@
 """M9 fuzz (spec §16): the chosen scale is the largest of ISO 5455's list that fits the chosen sheet, no larger
-scale fits it, and the laid-out views fit its drawing area."""
+scale fits it, the laid-out views fit its drawing area, and no smaller sheet would have won (spec §4: 1:2 first,
+then 1:5)."""
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -31,7 +32,15 @@ def test_the_scale_is_the_largest_that_fits(x, y, z, projection, band):
     assert w <= ax1 - ax0 + 1e-6 and h <= ay1 - ay0 + 1e-6
     i = sheet.SCALES.index(sc)
     assert all(sheet._fit(size_at, name, t) is None for t in sheet.SCALES[:i])
-    if name != "A4":  # a smaller sheet held nothing at 1:5 or larger
-        smaller = sheet.ORDER[:sheet.ORDER.index(name)]
-        for n in smaller:
-            assert all(sheet._fit(size_at, n, t) is None for t in sheet.SCALES[:sheet.SCALES.index(sheet.WIN_AT) + 1])
+
+    def fits_at(n, floor):
+        return any(sheet._fit(size_at, n, t) is not None for t in sheet.SCALES[:sheet.SCALES.index(floor) + 1])
+
+    half, fifth = sheet.WIN_AT
+    smaller = sheet.ORDER[:sheet.ORDER.index(name)]
+    if fits_at(name, half):  # no smaller sheet held 1:2 or larger
+        assert not any(fits_at(n, half) for n in smaller)
+    else:  # no sheet held 1:2; no smaller one held 1:5 or larger, and this one does unless it is A2
+        assert not any(fits_at(n, half) for n in sheet.ORDER)
+        assert not any(fits_at(n, fifth) for n in smaller)
+        assert fits_at(name, fifth) or name == "A2"

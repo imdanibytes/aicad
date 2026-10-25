@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass, fields, replace
 
 KINDS = ("visible", "outline", "hidden", "centre", "thread", "cut", "thin")
-LAYERS = ("visible", "hidden", "centre", "thread", "hatch", "dims", "text", "frame")
+LAYERS = ("visible", "hidden", "centre", "thread", "thin", "hatch", "dims", "text", "frame")  # the writers' <g>s
 WIDE = ("visible", "outline", "cut")  # ISO 128-20: the wide lines; the rest are narrow
 ANCHORS = ("start", "middle", "end")  # a text's `at` is its baseline's start, middle or end
 PLACES = 6  # coordinates are kept to 1e-6mm

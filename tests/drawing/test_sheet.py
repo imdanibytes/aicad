@@ -33,7 +33,8 @@ def test_choose_cases():
         return lambda s: (w * s, h * s)
 
     assert sheet.choose(linear(100, 60)) == ("A4", False, (2, 1))  # 200 x 120 fits A4's 257 x 144
-    assert sheet.choose(linear(1000, 500)) == ("A4", False, (1, 5))
+    assert sheet.choose(linear(1000, 500)) == ("A2", False, (1, 2))  # A2 holds 1:2: it wins over A4 at 1:5
+    assert sheet.choose(linear(1200, 600)) == ("A4", False, (1, 5))  # no sheet holds 1:2: the first at 1:5 wins
     assert sheet.choose(linear(1500, 800)) == ("A3", False, (1, 5))  # A4 holds only 1:10
     assert sheet.choose(linear(5000, 3000)) == ("A2", False, (1, 10))
     assert sheet.choose(linear(100, 300)) == ("A4", True, (1, 2))  # tall: A4 portrait (170 x 222)

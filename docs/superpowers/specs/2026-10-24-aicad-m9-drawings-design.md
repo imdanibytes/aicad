@@ -474,3 +474,57 @@ The pack's README lists them. The reply's `counts` gains `drawings`.
 2. **Ordinate dimensions for hole positions, from the shop origin.** *Why:* the shop frame's least corner is the CNC work zero, and the hole tables already give positions from it. Ordinates stack without the collisions chain dimensions bring, and they match `holes.md` number for number.
 3. **Symbols are drawn as paths.** *Why:* ⌴, ⌵ and ↧ are in no base-14 PDF font, nor in Pillow's bundled one. Drawn, they look the same in every writer.
 4. **The assembly view uses polygonal HLR, labelled approximate.** *Why:* it is a picture for finding parts, not for measuring. The part drawings stay exact.
+5. **A dimension is drawn at the modelled size, to 0.001mm, and `Dim.diameter(nominal=)` names the intended size.** *Why:* the model is the truth (Principle 1); a fit's limits are read against the drawn nominal, and `drawing-tolerance` warns when the modelled size falls outside them.
+6. **Crowding is a placement failure.** *Why:* the after-probe found hole ids 0.4–0.8mm apart on P01/P02 at A3 1:5 that no overlap test caught. An id under 1.5mm from another text, an id as near a neighbour's hole as its own, or two hole marks touching now moves the scale search up a step; dropped marks still outrank crowding, and what stays crowded at the last step is noted on the sheet.
+
+## Outcome
+
+**Done 2026-10-25** (branch `claude/project-thread-q5tuzb`, PR #16, rebased onto M6c's master 2a641a3). M9a, M9b and M9c shipped as one track.
+
+- **Views (M9a):**
+  - exact HLR views, with a polygonal fallback past 600 faces that is labelled approximate;
+  - first- or third-angle projection;
+  - sections with ISO hatching, and details;
+  - centre lines and cosmetic threads;
+  - A4–A2 sheets on a scale ladder (enlargements, 1:1, 1:2, 1:5, A2), with an ISO 7200 title block;
+  - byte-stable hand-written SVG, PDF and PNG.
+- **Dimensions (M9b):**
+  - `Part.drawing()` with `Dim.distance`, `Dim.diameter`, `Dim.angle`, `Section`, `Detail`, `Note` and `Auto`;
+  - every value comes from `measure`, with its basis kept;
+  - automatic ordinate dimensions from the shop origin, overall sizes and pocket instances;
+  - hole callouts built from F1's `HoleCall` rows, switching to a hole table past 12 holes in a view;
+  - a declared dimension replaces the automatic one it repeats on the same view;
+  - the `undimensioned-feature` lint (per hole and direction) and the `undimensioned-body` lint (fix batch 8).
+- **Tolerances and formats (M9c):**
+  - ISO 2768-1 general tolerances and ISO 286 fits with their limits, and the `drawing-tolerance` warning;
+  - the assembly sheet: a polygonal iso, balloons from the render z-buffer, and the ISO 7573 BOM table from `bom_build` only, with continuation sheets;
+  - a DXF R12 writer;
+  - the `[drawing]` profile section, whose fields are out of the check and verdict keys;
+  - the fab pack's `drawings/`, `drawings.md` and gaps.
+- **Router results:**
+  - 25 made rows draw, with zero `undimensioned-feature` rows and 535+ dimensions within 1e-6 of `measure`;
+  - `Upright` declares one dimension and section A;
+  - P01 and P02 come out at A2 1:2 now that crowding counts;
+  - the assembly takes 2 A3 sheets at 1:5, with 9 rows not in view;
+  - `undimensioned-body` fires on 13 router parts, which is the honest state: step and wall sizes are not dimensioned yet.
+- **Cost, on theaiserver:**
+  - the router's cold build is unchanged: 120.3s against master's 119.8–122.9s, which is -0.9%;
+  - the warm fab export goes from 69s to 75.8s (+6.6s for 106 more files).
+- **The after-probe** (`docs/superpowers/practice/m9-probe-after/COMPARISON.md`):
+  - aicad drew all 24 machined plates (PDF, SVG, PNG, DXF) and the assembly with its BOM, in 22 minutes and $3.43 API-equivalent;
+  - the baseline agent had drawn every sheet by hand with matplotlib ($2.65), with no dimensions on the views and build steps for balloons;
+  - both runs answered the tapped-hole question right.
+- **OCCT:** OCCT-070 (a cylinder's silhouette on its seam comes out as a sharp edge) is handled by avoiding it, and has a repro. IDs 071–079 are unused.
+- **Tests:** 41 files in `tests/drawing/`, with fuzz tests for the model, placement, the scale search, dimensions, tolerances and repeats. The full suite at b47c9e8 had 14,897 passed, 0 failed.
+
+**Carry-overs:**
+- Automatic step, wall and boss dimensions. `undimensioned-body` flags them; on the router: P01, P02, P04, P07, P09, P10, P12, P15, P16, P19, P20, P22 and P25. The base notch and P04's boss included.
+- Hole tables that run over one sheet.
+- The clip-mount M3 taps drilled only as deep as their thread ("thread 6, drill 6") on P01, P16 and P18. This is a model issue that predates M9.
+- The assembly's top-row leaders are long.
+- `Profile(drawing_projection="Third")` is case-sensitive in Python. The TOML reader folds case.
+- Callouts say "from -Z (far side)" without naming the physical face.
+- `aicad inspect` shows neither a hole's thread nor the clip-mount holes.
+- A single combined PDF of the pack's drawings.
+- Crowded leftovers where 1:1 doesn't fit A2: P04's right view, and P01's E2/O2 pair.
+- GD&T, surface texture and the rest of §18.

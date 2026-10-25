@@ -1879,6 +1879,32 @@ A fresh agent on the fixture: 14 calls ($0.45, 107s) against 16 ($0.50, 159s). T
 
 **Milestone M6c carry-overs:** see the spec's "Outcome". In short: the STEP is unchecked in FreeCAD (not installed); render levels of detail; signed zeros in a part's flat STEP and the fab pack; distance ties in `no_interference`; the stricter `_same_body` can split a BOM row on a small cut; the router's check speed.
 
+**Milestones M9a–M9c: done** (2026-10-25, branch `claude/project-thread-q5tuzb`, PR #16; spec `docs/superpowers/specs/2026-10-24-aicad-m9-drawings-design.md`, its "Outcome"). Shop drawings, one track:
+- **Views (M9a):** `aicad drawing` (the action, the MCP tool, `aicad help drawing`). It draws exact HLR views (polygonal and labelled approximate past 600 faces), first- or third-angle, sections with ISO hatching, details, centre lines and cosmetic threads. Sheets run A4 to A2 on a scale ladder with an ISO 7200 title block. The SVG, PDF and PNG are hand-written and byte-stable.
+- **Dimensions (M9b):**
+  - `Part.drawing()` declares `Dim.distance`, `Dim.diameter`, `Dim.angle`, `Section`, `Detail`, `Note` and `Auto`. Every value comes from `measure`.
+  - Automatic ordinates run from the shop origin, plus overall sizes and pockets. Hole callouts come from F1's hole rows, and a crowded view switches to a hole table.
+  - A crowded id or mark moves the scale search up a step.
+  - Two lints: `undimensioned-feature` and `undimensioned-body`.
+- **Tolerances and formats (M9c):**
+  - ISO 2768-1 and ISO 286 limits, with the `drawing-tolerance` warning.
+  - The assembly sheet: balloons and an ISO 7573 BOM table, from `bom_build` only.
+  - DXF R12, and a `[drawing]` profile section kept out of the check keys.
+  - The fab pack's `drawings/` and `drawings.md`.
+
+On the router, 25 made rows draw with no undimensioned features, and 535+ dimensions match `measure` within 1e-6. `undimensioned-body` marks the 13 parts whose steps are not dimensioned. The cold build is unchanged (120.3s against 119.8–122.9s). The warm fab export grows by 6.6s, for 106 more files.
+
+A fresh agent asked for shop drawings got every machined plate and the assembly from aicad in 22 minutes ($3.43). The baseline drew them by hand with matplotlib ($2.65), with no view dimensions. OCCT-070 is recorded (IDs 071–079 unused). The full suite at b47c9e8: 14,897 passed, 0 failed.
+
+**Milestone M9 carry-overs:** see the spec's "Outcome". In short:
+- automatic step and wall dimensions;
+- multi-sheet hole tables;
+- the clip-mount M3 tap depth (a model issue);
+- long assembly leaders;
+- face names in callouts;
+- a combined PDF;
+- GD&T and surface texture.
+
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 
 **Later:** Candidate C of the placement research (per-part layouts of named levels and grids, members along paths with end treatments), process kits (`aicad.wood`, `aicad.sheet`) as a separate package, `Sweep`, text and engraving, `Split` of a body, moving joints (revolute, slider) and a general joint solver, a cut list / bill of materials from the parts of an assembly, chamfer variants, a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.

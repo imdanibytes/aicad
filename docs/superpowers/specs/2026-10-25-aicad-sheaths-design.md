@@ -38,9 +38,18 @@ Per sheath, a `SheathRule` (`SHEATH_RULES`):
 
 ## 3. `cables_ok`'s `apart` rule
 
-Per cable: its drawn pieces, swept at d/2 less `CONTACT`, against every other cable's drawn pieces and every sheath it is not a member of, as built. Two bodies that meet fail, naming both, where and the fix (share a clip so a sheath holds them, or a clip that routes one round).
+Per cable: its drawn pieces, swept at d/2 less `CONTACT`, against every other cable's drawn pieces and every sheath it is not a member of, as built.
 
-The **fan-out**: at a stop two cables share (a clip either passes, a `Socket` port both end at, a junction), each is read less its first or last `D` there, D the bundle of every cable meeting at that stop. Within that distance a wire leaves its lane in the tie or block, which the axis does not draw (W2 spec §5's lanes). The pass message says how much fan-out it read.
+The **gathers**: a stop two or more cables share. A catalogue clip either passes; a device both land on (any of its `Socket` ports: a block's terminals sit a few mm apart, and the wires landing there gather at it); a junction or a W1 frame-port clip.
+
+The **fan-out**: at a gather two cables share, each is read less its first or last `D` there, D the bundle of every cable meeting at it. Within that distance a wire leaves its place in the tie or block, which the axis does not draw.
+
+Two runs that still meet:
+
+- **fail** when their cables share no gather (two wires that have nothing to do with each other drawn through one another), naming both, where, how deep and the fix (share a clip so a sheath holds them, or a clip that routes one round);
+- **warn `cable-apart`** when they are bundle mates, sharing a gather somewhere along their routes: they run together before the stop they share and are drawn through each other as they gather (three terminals in a row converging on a clip's triangle of lanes cannot avoid it). The fix is to tie them sooner, a clip where they meet, or `allow`.
+
+**Lanes.** A member breaks out of a clip's bundle at its lane (sheaths spec §1, `kernel.cables.laned`): the members laid round the bundle's wall, each at (D - d)/2 off the axis and touching the one before, the slack shared evenly (no gap past π); each member given the lane that faces the way it breaks out (every order tried up to six members). When the members don't go round in one turn (Glenair's D is a mean), they are spread evenly and the fan-out covers the overlap. A member's solved path changes there by up to (D - d)/2, which W2's lane allowance in its cut already covered.
 
 ## 4. Splitting a bundle
 

@@ -125,7 +125,7 @@ def test_cable_shape_turns_it_into_cable_error(monkeypatch):  # cables.py
     cable = SimpleNamespace(path="c", source=None, spec=SimpleNamespace(od=SimpleNamespace(value=2.0)))
     solved = SimpleNamespace(cable=cable, free=[])
     piece = SimpleNamespace(length=10.0)
-    monkeypatch.setattr(cables, "drawn", lambda s, free_only=False: [("span0", piece)])
+    monkeypatch.setattr(cables, "drawn", lambda s, free_only=False, skip=(): [("span0", piece)])
     monkeypatch.setattr(cables, "_pipe", _raiser)
     with pytest.raises(CableError) as err:
         cables.cable_shape(solved)

@@ -100,7 +100,7 @@ def lanes(node: Built, clip) -> dict:
     as built in `node`'s frame: its lane's offset from the bundle's axis (a 3-vector, mm) and whether it breaks out of
     the bundle on the side of the stop before the clip in its `via` and on the side of the one after (the span there is
     not one another cable runs straight along to that clip too: a sheath's). {} for a clip one cable or none passes.
-    Once a run (`_PLANS`)."""
+    Once per node (kept on it: every cable through the clip, at every pose, reads the same lanes)."""
     import itertools
 
     import numpy as np
@@ -109,10 +109,10 @@ def lanes(node: Built, clip) -> dict:
     from aicad.parts.clips import clip_bundle, clip_cables
     from aicad.parts.sheaths import passes
 
-    store = _PLANS.get()
-    key = ("lanes", id(node), id(clip))
-    if store is not None and key in store:
-        return store[key]
+    store = node.__dict__.setdefault("_lanes", {})
+    key = id(clip)
+    if key in store:
+        return store[key][1]
     cables = clip_cables(clip)
     out = {}
     if len(cables) >= 2:
@@ -160,8 +160,7 @@ def lanes(node: Built, clip) -> dict:
             rho = lane_radius(D, c.spec.od.value)
             off = rho * (math.cos(angles[i]) * y + math.sin(angles[i]) * z)
             out[id(c)] = (tuple(float(x) for x in off), sides[i][0], sides[i][1])
-    if store is not None:
-        store[key] = out
+    store[key] = (clip, out)  # the clip kept, so its id holds while the node does
     return out
 
 

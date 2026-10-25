@@ -62,13 +62,18 @@ def _solved(node: Built, cable):
 
 
 def gather_key(port):
-    """A stop's gather (sheaths spec §3): ("clip", id) for a catalogue clip's `cable` port, else ("port", id) of the
-    port it forwards."""
+    """A stop's gather (sheaths spec §3): ("clip", id) for a catalogue clip's `cable` port; ("device", id) of the part
+    for a `Socket` port (a device's blocks and headers: the wires landing on it gather at it, a few mm apart); else
+    ("port", id) of the port it forwards."""
+    from aicad.parts.cables import is_socket
     from aicad.parts.clips import is_clip
 
     if is_clip(port.owner):
         return ("clip", id(port.owner))
-    return ("port", id(port_origin(port)))
+    origin = port_origin(port)
+    if is_socket(origin):
+        return ("device", id(origin.owner))
+    return ("port", id(origin))
 
 
 def _touching(cables) -> dict:

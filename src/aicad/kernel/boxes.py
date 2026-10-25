@@ -58,12 +58,12 @@ def overlapping_pairs(boxes_a, boxes_b=None, tol: float = 0.0, *, strict: bool =
     ga = np.zeros(len(a)) if gaps_a is None else np.asarray(gaps_a, dtype=float).reshape(-1)
     gb = (ga if same else np.zeros(len(b))) if gaps_b is None else np.asarray(gaps_b, dtype=float).reshape(-1)
     if len(ga) != len(a) or len(gb) != len(b):
-        raise ValueError("one gap per box")
+        raise ValueError("one gap per box")  # builtin-ok: a caller's bug, never a model's
     if not len(a) or not len(b):
         return []
     if not (np.isfinite(a).all() and np.isfinite(b).all() and np.isfinite(ga).all() and np.isfinite(gb).all()
             and np.isfinite(tol)):
-        raise ValueError("box bounds, gaps and tol must be finite")
+        raise ValueError("box bounds, gaps and tol must be finite")  # builtin-ok: a caller's bug
     reach = float(tol) + float(ga.max()) + float(gb.max())  # the widest any pair's allowance is
     ax = _sweep_axis(a if same else np.concatenate([a, b]))
     order_a, order_b = np.argsort(a[:, ax], kind="stable"), np.argsort(b[:, ax], kind="stable")

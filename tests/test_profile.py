@@ -168,7 +168,7 @@ def test_unknown_section_raises_bad_profile(tmp_path):
     assert exc.value.code == "bad-profile"
     assert str(exc.value) == (
         "project.toml: nozzle_settings: unknown section "
-        "(sections: project, fdm, printer, sls, cnc, fits, materials, material)"
+        "(sections: project, fdm, printer, sls, cnc, fits, materials, material, cache)"
     )
 
 

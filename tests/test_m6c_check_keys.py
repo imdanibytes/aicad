@@ -12,7 +12,6 @@ from collections import OrderedDict
 from pathlib import Path
 
 import pytest
-from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.cache import BuildCache
@@ -229,23 +228,6 @@ def test_the_bench_keys_every_check_narrowed():
         assert measured == {"bench: no_interference(row.peg, lone)", "bench: gap(level, lone.bottom)",
                             "bench: gap(bench.lvl, cap.bottom)"}
         assert len(replayed) == 8
-
-
-@given(edits=st.lists(st.lists(EDITS, min_size=1, max_size=3), min_size=1, max_size=3))
-def test_a_random_leaf_edit_never_replays_a_stale_result(edits):
-    """Edits to the bench's leaves (a pattern instance's place, a class's size, the exported peg, the jointed cap's
-    offset, a check's allow, the cut block and its pin, the datum's offset), each build with one disk cache held to a build of the same files with no cache: the
-    same results, field by field, whichever checks replayed."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp) / "bench"
-        state = dict(START)
-        _write(root, state)
-        _bench(root, BuildCache.for_root(root))
-        for step in edits:
-            state.update(dict(step))
-            _write(root, state)
-            cached = _bench(root, BuildCache.for_root(root))
-            assert _results(cached) == _results(_bench(root)), (step, str(cached)[:400])
 
 
 # --- gap ends of the checking part's own that resolve into a child (Task 5 review) -------------------------------

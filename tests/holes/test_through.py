@@ -180,6 +180,9 @@ def test_a_hole_whose_material_cannot_be_measured_goes_through_everything_and_sa
         raise RuntimeError("no common")
 
     monkeypatch.setattr(OCP.BRepAlgoAPI, "BRepAlgoAPI_Common", failing)
+    import aicad.kernel.nondestructive as nd  # M6c: the measuring Common is made there (OCCT-082)
+
+    monkeypatch.setattr(nd, "BRepAlgoAPI_Common", failing)
     result = build(Fork())
     [note] = notes(result, "hole-through-everything")
     assert note.level == "info" and "goes through everything on its axis" in note.message

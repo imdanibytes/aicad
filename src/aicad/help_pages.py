@@ -320,6 +320,12 @@ _PROJECT_LINES = (
     "",
     "[material]  the anonymous material, of a part with no material named anywhere",
     "  density = \"1.24g/cm3\"  its one key (PLA's): mass()",
+    "",
+    "[cache]  the project's build cache, <root>/.aicad/cache (M6c)",
+    "  max_size = \"2GB\"  its size cap (B, KB, MB, GB, TB or KiB ... TiB; $AICAD_CACHE_MAX wins when set): a hit",
+    "    marks an entry used, and a build that stores past the cap deletes the least recently used down to 80% of",
+    "    it; the cap never changes a result. aicad cache reports both stores, --gc collects now, --clear empties",
+    "    the project's (the solve store, shared by every project, takes $AICAD_CACHE_MAX or 2GB)",
 )
 
 
@@ -386,4 +392,5 @@ def help_index_text() -> str:
         "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",
         "  (the MCP tool find).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",
-        "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3)."])
+        "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3), aicad cache",
+        "  (the build cache and the solve store: size and cap; --gc collects, --clear empties; aicad help project)."])

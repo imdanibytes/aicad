@@ -697,10 +697,17 @@ def _test(params, cache) -> dict:
 def use_cache_of(cache, root: Path) -> None:
     """Point `cache`'s disk store at `root`'s project cache: only a project
     (a root holding project.toml) gets one, never an `.aicad/` next to
-    loose files (the worker does this for each request's root)."""
-    from aicad.profile import PROJECT_FILE
+    loose files (the worker does this for each request's root), capped at
+    its `[cache] max_size` (M6c). What was stored to the old store is
+    accounted to it first (`BuildCache.after_build`)."""
+    from aicad.profile import PROJECT_FILE, cache_max_size
 
-    cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
+    project = (root / PROJECT_FILE).is_file()
+    new = root / ".aicad" / "cache" if project else None
+    if new != cache.dir:
+        cache.after_build()
+    cache.dir = new
+    cache.max_size = cache_max_size(root) if project else None
 
 
 COMPARE_SIZE = (600, 450)  # px, each option's iso render on the comparison sheet

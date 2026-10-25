@@ -24,6 +24,10 @@ FDM printer's settings, the fit allowances and the materials.
   adds to the nut's across-flats on every process (default 0.3mm; D1).
 - `[materials.<name>]`: a named material, whose one key is `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
+- `[cache]` (M6c): `max_size = "2GB"`, the size cap of the project's build
+  cache, `<root>/.aicad/cache` (`aicad.store_gc.parse_size`; `$AICAD_CACHE_MAX`
+  wins when set). Not a `Profile` field: the cap decides what is kept, never
+  a result, so changing it misses no cache entry (`cache_max_size` reads it).
 - `[material]`: the anonymous default material, whose one key is
   `density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24),
   used by a part with no material named anywhere.
@@ -50,6 +54,7 @@ from pathlib import Path
 from aicad.core.units import Quantity, cm, deg, inch, mm
 from aicad.errors import AicadError
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
+from aicad.store_gc import SizeError, parse_size
 
 _UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
@@ -215,7 +220,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cnc_tolerance"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _PROJECT_KEYS = ("process", "material")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material", "cache")
+_CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
@@ -514,6 +520,14 @@ def load_profile(path: Path | None) -> Profile:
                 raise _bad(filename, "cnc.cutter", problem)
             kwargs["cnc_cutter"] = value
 
+    for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
+        if key not in _CACHE_KEYS:
+            raise _bad(filename, f"cache.{key}", f"unknown key (keys: {', '.join(_CACHE_KEYS)})")
+        try:
+            parse_size(raw)
+        except SizeError as err:
+            raise _bad(filename, "cache.max_size", str(err)) from None
+
     fits_raw = data.get("fits", {})
     if fits_raw:
         defaults = Profile().fits
@@ -608,6 +622,30 @@ def find_root(start: str | os.PathLike) -> Path:
         if (directory / PROJECT_FILE).is_file():
             return directory
     return first
+
+
+def cache_max_size(root: str | os.PathLike, strict: bool = False) -> int | None:
+    """`[cache] max_size` of `root`'s project.toml in bytes, or None when unset or there is no file. A file that
+    does not parse, or a bad value, is None too (the build reports a bad file itself, as `bad-profile`); with
+    `strict` (`aicad cache`) a bad value or bad TOML raises `ProfileError`."""
+    path = Path(root) / PROJECT_FILE
+    try:
+        section = _read_toml(path, PROJECT_FILE).get("cache", {})
+        if not isinstance(section, dict):
+            raise _bad(PROJECT_FILE, "cache", f"expected a table like [cache], got {section!r}")
+        raw = section.get("max_size")
+        if raw is None:
+            return None
+        try:
+            return parse_size(raw)
+        except SizeError as err:
+            raise _bad(PROJECT_FILE, "cache.max_size", str(err)) from None
+    except OSError:
+        return None
+    except ProfileError:
+        if strict:
+            raise
+        return None
 
 
 def find_profile(start: Path) -> Profile:

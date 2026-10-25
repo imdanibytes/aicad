@@ -29,6 +29,7 @@ propagate instead of becoming `user-code-error`.
 This is the orchestration layer, so unlike `aicad.core` it may import the
 kernel. It is `aicad._build` so that `aicad.build` is only the function."""
 import ast
+import contextlib
 import os
 import re
 import sysconfig
@@ -265,8 +266,21 @@ def build(
                                 deferred=deferred)
             finally:
                 _overrides.reset(token)
+    _collect_stores(cache)
     result.seconds = time.perf_counter() - started
     return result
+
+
+def _collect_stores(cache) -> None:
+    """M6c §8: after a build, collect the build cache's disk store and the solve store if what it stored took either
+    past its cap (`aicad.store_gc`). It only saves disk: it never fails the build."""
+    from aicad.kernel import solve_store
+
+    with contextlib.suppress(Exception):  # a collector's bug must not fail a build
+        if cache is not None:
+            cache.after_build()
+    with contextlib.suppress(Exception):
+        solve_store.after_build()
 
 
 def _fresh_copy(part: Part, overrides=None) -> Part:

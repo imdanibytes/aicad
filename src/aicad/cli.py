@@ -50,6 +50,9 @@
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
     aicad guide   [NAME]                      deprecated (removed in M3): the design guides
+    aicad cache   [--gc | --clear] [--root DIR]
+                                              the build cache and the solve store: entries, size and
+                                              cap; --gc collects them now, --clear empties the project's
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.
@@ -732,6 +735,80 @@ def cmd_skill(args) -> int:
     return 0
 
 
+def _store_line(name: str, entries: int, size: int, cap: int) -> str:
+    from aicad.store_gc import format_size
+
+    return f"{name}: {entries:,} entries, {format_size(size)}, cap {format_size(cap)}"
+
+
+def _store_json(dir, entries: int, size: int, cap: int, done=None) -> dict:
+    out = {"dir": str(dir), "entries": entries, "bytes": size, "cap": cap}
+    if done is not None:
+        out |= {"removed": done.removed, "removed_bytes": done.removed_bytes, "tmp_removed": done.tmp_removed}
+    return out
+
+
+def _done_text(name: str, done, verb: str) -> str:
+    from aicad.store_gc import format_size
+
+    if not done.removed:
+        return f"{name}: {verb} nothing"
+    return f"{name}: {verb} {done.removed:,} entries ({format_size(done.removed_bytes)})"
+
+
+def cmd_cache(args) -> int:
+    """`aicad cache` (M6c spec §8): the project's build cache (`<root>/.aicad/cache`) and the solve store, a line
+    each: entries, size and cap. `--gc` collects both now (the least recently used, down to 80% of the cap, when
+    over it); `--clear` empties the project's cache and keeps the solve store, which every project shares. A bad
+    `$AICAD_CACHE_MAX` or `[cache] max_size` is bad usage (2)."""
+    from aicad.cache import SUFFIX, BuildCache
+    from aicad.kernel import solve_store
+    from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
+    from aicad.store_gc import ENV, SizeError, env_cap, scan
+
+    root = Path(args.root).resolve() if args.root is not None else find_root(Path.cwd())
+    project = (root / PROJECT_FILE).is_file()
+    try:
+        env_cap()
+        cap = cache_max_size(root, strict=True) if project else None
+    except SizeError as err:
+        print(f"aicad cache: ${ENV}: {err}", file=sys.stderr)
+        return 2
+    except ProfileError as err:
+        print(f"aicad cache: {err.source}: {err.path}: {err}", file=sys.stderr)
+        return 2
+    cache = BuildCache(root / ".aicad" / "cache", max_size=cap) if project else None
+    store = solve_store.store_dir()
+    name = f"solve store ({store})"
+    lines, out = [], {"schema": 1, "root": str(root), "cache": None}
+    done = None
+    if cache is None:
+        lines.append(f"{root}: not a project (no {PROJECT_FILE}), so no build cache")
+    else:
+        if args.clear:
+            done = cache.clear()
+            lines.append(_done_text(".aicad/cache", done, "cleared"))
+        elif args.gc:
+            done = cache.collect()
+            lines.append(_done_text(".aicad/cache", done, "collected"))
+        found = scan([cache.dir], SUFFIX)
+        lines.append(_store_line(".aicad/cache", len(found.entries), found.bytes, cache.cap))
+        out["cache"] = _store_json(cache.dir, len(found.entries), found.bytes, cache.cap, done)
+    solved = None
+    if args.gc:
+        solved = solve_store.collect()
+        lines.append(_done_text(name, solved, "collected"))
+    found = solve_store.info()
+    lines.append(_store_line(name, len(found.entries), found.bytes, solve_store.cap())
+                 + ("; kept: every project shares it" if args.clear else ""))
+    out["solve_store"] = _store_json(store, len(found.entries), found.bytes, solve_store.cap(), solved)
+    if args.json:
+        _print_json(out)
+    else:
+        _print(lines)
+    return 0
+
+
 def cmd_mcp_serve(args) -> int:
     try:
         import mcp  # noqa: F401
@@ -934,6 +1011,17 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("guide", cmd_guide, "deprecated (removed in M3; use aicad skill): the design guides' index, or the "
               "guide NAME", [])
     cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
+
+    cmd = add("cache", cmd_cache, "the project's build cache (<root>/.aicad/cache) and the solve store: entries, "
+              "size and cap ([cache] max_size in project.toml, or $AICAD_CACHE_MAX, which wins when set; default 2GB); "
+              "builds collect the "
+              "least recently used entries once a store passes its cap", [output])
+    cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
+    action = cmd.add_mutually_exclusive_group()
+    action.add_argument("--gc", action="store_true", help="collect both stores now: the least recently used entries, "
+                        "down to 80%% of the cap, when over it")
+    action.add_argument("--clear", action="store_true", help="empty the project's build cache (the next build is "
+                        "cold); the solve store, shared by every project, is kept")
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

@@ -9,8 +9,10 @@
 The change is every path that differs from the merge base with `--base`
 (committed, staged, unstaged and untracked), or the `--files` given.
 
-The selection comes from `tests/deps.json.gz`, recorded by a test run with
-`--record-deps` (`tools/testing/plugin.py`): for each test file, which
+The selection comes from `tests/deps.jsonl`, recorded by a test run with
+`--record-deps` (`tools/testing/plugin.py`) and shared through the
+`test-map` branch (`tools/test_map.py`; fetched when the checkout has no
+map, and with none anywhere every test file is picked): for each test file, which
 repository files its tests ran (in the test process and in every subprocess
 they started, the build worker among them), read and listed. A test file is
 affected when:
@@ -28,7 +30,7 @@ depends on (a doc, a plan) is listed, so a surprise stands out.
 The map is a record of what ran, not a proof: a change can send a test down
 a path it never took when recorded. So it is for the loop while working; the
 full suite still runs before every merge, with `--record-deps`, which
-refreshes the map (CLAUDE.md).
+refreshes the map, and then `tools/test_map.py publish` (CLAUDE.md).
 """
 import argparse
 import ast
@@ -39,7 +41,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.testing.plugin import MAP, load_map, unpack  # noqa: E402
+from tools.testing.plugin import MAP, load_map  # noqa: E402
 
 SRC = ROOT / "src"
 TEST_ROOTS = ("tests/", "evals/tests/")
@@ -153,7 +155,7 @@ def conftests(test: str) -> list[str]:
 def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: list[str] | None = None):
     """(the affected test files, why each one was picked, the changed files
     no test depends on), among `tests` (default: every test file)."""
-    recorded = unpack(load_map()) if recorded is None else recorded
+    recorded = load_map() if recorded is None else recorded
     tests = test_files() if tests is None else tests
     changed_set = set(changed)
     if changed_set & set(EVERYTHING):
@@ -211,7 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     changed = sorted({Path(f).as_posix() for f in args.files}) if args.files else changed_files(args.base)
-    recorded = unpack(load_map())
+    if not MAP.exists():
+        from tools import test_map
+        fetched = test_map.fetch()
+        print(f"no {MAP.relative_to(ROOT) if MAP.is_relative_to(ROOT) else MAP}: "
+              + ("fetched origin's test-map branch" if fetched else "none on origin either, so every test file is picked"),
+              file=sys.stderr)
+    recorded = load_map()
     picked, why, unused = select(changed, recorded)
     # a share, not minutes: the recorded times are as slow as the box that recorded them was busy
     seconds = sum(recorded.get(t, {}).get("seconds", 0.0) for t in picked)

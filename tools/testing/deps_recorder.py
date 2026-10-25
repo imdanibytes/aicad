@@ -29,7 +29,7 @@ class Recorder:
     def __init__(self, out_path: str, tool_id: int = TOOL_ID):
         self._fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         self._prefix = ROOT + os.sep
-        self._skip = (os.path.join(ROOT, ".venv") + os.sep, os.path.join(ROOT, ".git") + os.sep)
+        self._skip = tuple(os.path.join(ROOT, d) + os.sep for d in (".venv", ".git", ".hypothesis"))  # not sources
         self.test: str | None = None
         self._seen: set[tuple[str, str]] = set()
         monitoring = sys.monitoring

@@ -10,3 +10,5 @@ evals/runs/*/sessions/*/gates/export/
 # the harness's atomic writes leave `<name>.<pid>.tmp` behind only after a crash; a retried session's STEP files
 evals/**/*.tmp
 evals/runs/*/sessions/*/attempts/*/gates/export/
+# the test map: local, shared through the test-map branch (tools/test_map.py)
+tests/deps.jsonl

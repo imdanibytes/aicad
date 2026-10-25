@@ -14,15 +14,18 @@ timed at `SLOW_SECONDS` or more, or any test of a file it timed at
 
 Recording. `--record-deps` writes, for each test file it runs, which
 repository files its tests (and the subprocesses they start) ran, read and
-listed, and how long it took, into `tests/deps.json.gz`
+listed, and how long it took, into `tests/deps.jsonl`
 (`tools/testing/deps_recorder.py`). Files the run did not touch keep their
 entries; a run narrowed by `-k`, `-m` or a test id adds to the entries of
 the files it ran instead of replacing them. Works with `-n` (pytest-xdist).
 
+The map is one JSON line per test file. It is not committed (every recording
+rewrites it, so committed it made parallel branches conflict): it is local,
+and shared through its own branch by `tools/test_map.py`.
+
 Under `-n`, the BLAS libraries run one thread per process (`BLAS_THREADS`,
 unless already set): each xdist worker is already one CPU's worth of work.
 """
-import gzip
 import json
 import os
 import shutil
@@ -33,11 +36,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-MAP = Path(os.environ.get("AICAD_TESTDEPS_MAP") or ROOT / "tests" / "deps.json.gz")  # the env var: for tests of this plugin
+MAP = Path(os.environ.get("AICAD_TESTDEPS_MAP") or ROOT / "tests" / "deps.jsonl")  # the env var: for tests of this plugin
 SITE = Path(__file__).resolve().parent / "site"
 SLOW_SECONDS = 10.0       # a test this slow is `slow`
 SLOW_FILE_SECONDS = 60.0  # and so is every test of a file this slow: deselecting only its slow test would move
                           # the module fixture's setup (a router build, say) onto the next test
+KINDS = ("run", "read", "list")
 BLAS_THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
 TEST_ROOTS = {"tests": "toplevel", "evals/tests": "evals"}
 AREAS = sorted(p.name for p in (ROOT / "tests").iterdir() if p.is_dir() and any(p.glob("test_*.py")))
@@ -46,7 +50,7 @@ GROUPS = {
     "toplevel": "test files directly in tests/",
     "evals": "evals/tests/",
     "fuzz": "a test_fuzz_* file (Hypothesis fuzz tests)",
-    "slow": f"took {SLOW_SECONDS:g}s or more, or its file {SLOW_FILE_SECONDS:g}s, when tests/deps.json.gz was last recorded",
+    "slow": f"took {SLOW_SECONDS:g}s or more, or its file {SLOW_FILE_SECONDS:g}s, when tests/deps.jsonl was last recorded",
     # set by the tests themselves, not from the path: a measurement in tests/budgets/ (its comparison's own
     # unit tests are not budgets)
     "budget": "a timing or size budget measured in fresh subprocesses (tests/budgets/, tools/budgets.py); "
@@ -54,34 +58,21 @@ GROUPS = {
 }
 
 
-def load_map(path: Path = MAP) -> dict:
+def load_map(path: Path = MAP) -> dict[str, dict]:
+    """{test file: {"run"/"read"/"list": [paths], "seconds": float, "slow": [node ids]}}; no map: {}."""
     try:
-        with gzip.open(path, "rt", encoding="utf-8") as f:
-            return json.load(f)
+        lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
-        return {"version": 1, "files": [], "tests": {}}
+        return {}
+    return {(entry := json.loads(line)).pop("test"): entry for line in lines if line.strip()}
 
 
-def save_map(data: dict, path: Path = MAP):
-    text = json.dumps(data, sort_keys=True, separators=(",", ":"))
-    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as f:
-        f.write(text.encode())
+def map_line(test: str, entry: dict) -> str:
+    return json.dumps({"test": test, **{k: entry[k] for k in sorted(entry)}}, separators=(",", ":"))
 
 
-def unpack(data: dict) -> dict[str, dict]:
-    """`data["tests"]` with each dependency's index replaced by its path."""
-    files = data.get("files", [])
-    return {test: {**entry, **{kind: [files[i] for i in entry.get(kind, ())] for kind in ("run", "read", "list")}}
-            for test, entry in data.get("tests", {}).items()}
-
-
-def pack(tests: dict[str, dict]) -> dict:
-    files = sorted({p for e in tests.values() for kind in ("run", "read", "list") for p in e.get(kind, ())})
-    index = {p: i for i, p in enumerate(files)}
-    return {"version": 1, "files": files, "tests": {
-        test: {**{k: v for k, v in e.items() if k not in ("run", "read", "list")},
-               **{kind: sorted(index[p] for p in e.get(kind, ())) for kind in ("run", "read", "list") if e.get(kind)}}
-        for test, e in sorted(tests.items())}}
+def save_map(tests: dict[str, dict], path: Path = MAP):
+    path.write_text("".join(map_line(t, tests[t]) + "\n" for t in sorted(tests)), encoding="utf-8")
 
 
 def _rel(path) -> str:
@@ -107,14 +98,14 @@ def _groups_of(rel: str) -> list[str]:
 def pytest_addoption(parser):
     parser.getgroup("aicad").addoption(
         "--record-deps", action="store_true",
-        help="record which repo files each test file runs and reads into tests/deps.json.gz "
+        help="record which repo files each test file runs and reads into tests/deps.jsonl "
              "(for tools/affected_tests.py)")
 
 
 def pytest_configure(config):
     for name, what in GROUPS.items():
         config.addinivalue_line("markers", f"{name}: {what}")
-    recorded = load_map().get("tests", {})
+    recorded = load_map()
     config._aicad_slow = {test for e in recorded.values() for test in e.get("slow", ())}
     config._aicad_slow_files = {f for f, e in recorded.items() if e.get("seconds", 0) >= SLOW_FILE_SECONDS}
     if not hasattr(config, "workerinput") and getattr(config.option, "numprocesses", None):
@@ -191,7 +182,7 @@ def pytest_sessionfinish(session):
     shutil.rmtree(directory, ignore_errors=True)
     narrowed = bool(config.option.keyword or config.option.markexpr
                     or any("::" in str(a) for a in config.args))
-    tests = unpack(load_map())
+    tests = load_map()
     file_times: dict[str, float] = defaultdict(float)
     slow: dict[str, list[str]] = defaultdict(list)
     for nodeid, seconds in _times.items():
@@ -203,13 +194,13 @@ def pytest_sessionfinish(session):
         if not (ROOT / test).is_file():
             continue
         old = tests.get(test, {}) if narrowed else {}
-        entry = {kind: sorted(set(old.get(kind, ())) | {p for p in kinds.get(kind, ()) if p != test}) for kind in ("run", "read", "list")}
+        entry = {kind: sorted(set(old.get(kind, ())) | {p for p in kinds.get(kind, ()) if p != test}) for kind in KINDS}
         entry["seconds"] = round(file_times.get(test, old.get("seconds", 0.0)), 2)
         entry["slow"] = sorted(set(old.get("slow", ())) | set(slow.get(test, ()))) if narrowed else sorted(slow.get(test, ()))
         tests[test] = {k: v for k, v in entry.items() if v or k == "seconds"}
-    exists = {p for e in tests.values() for kind in ("run", "read", "list") for p in e.get(kind, ())}
+    exists = {p for e in tests.values() for kind in KINDS for p in e.get(kind, ())}
     exists = {p for p in exists if (ROOT / p).exists()}
-    tests = {t: {k: [p for p in v if p in exists] if k in ("run", "read", "list") else v for k, v in e.items()}
+    tests = {t: {k: [p for p in v if p in exists] if k in KINDS else v for k, v in e.items()}
              for t, e in tests.items() if (ROOT / t).is_file()}
-    save_map(pack(tests))
+    save_map(tests)
     config.get_terminal_writer().line(f"recorded the dependencies of {len(seen)} test files in {_rel(MAP)}")

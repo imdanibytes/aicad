@@ -1,9 +1,8 @@
 """The test-selection tooling: the recorder behind `--record-deps`
 (`tools/testing/deps_recorder.py`), the plugin's groups and map, and
 `tools/affected_tests.py`'s selection from a recorded map."""
-import gzip
-import json
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -71,12 +70,11 @@ def test_the_recorder_attributes_what_runs_is_read_and_listed_to_the_current_tes
 @pytest.mark.parametrize("workers", [[], ["-n", "2"]])
 def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
     target = "tests/core/test_units.py"
-    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz"))
+    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.jsonl"))
     run = subprocess.run([sys.executable, "-m", "pytest", target, "-q", "--record-deps", *workers],
                          cwd=ROOT, env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
-    with gzip.open(tmp_path / "deps.json.gz", "rt") as f:
-        recorded = plugin.unpack(json.load(f))
+    recorded = plugin.load_map(tmp_path / "deps.jsonl")
     assert list(recorded) == [target]
     assert "src/aicad/core/units.py" in recorded[target]["run"]
     assert recorded[target]["seconds"] >= 0
@@ -98,10 +96,9 @@ def test_a_group_marker_selects_its_tests():
 
 
 def test_every_test_of_a_slow_file_is_slow(tmp_path):
-    plugin.save_map(plugin.pack({"tests/helix/test_twist.py": {"seconds": plugin.SLOW_FILE_SECONDS}}),
-                    tmp_path / "deps.json.gz")
+    plugin.save_map({"tests/helix/test_twist.py": {"seconds": plugin.SLOW_FILE_SECONDS}}, tmp_path / "deps.jsonl")
     run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "slow", "tests/helix"],
-                         cwd=ROOT, env=_clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.json.gz")),
+                         cwd=ROOT, env=_clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "deps.jsonl")),
                          capture_output=True, text=True)
     ids = [line for line in run.stdout.splitlines() if "::" in line]
     assert ids and {i.split("::")[0] for i in ids} == {"tests/helix/test_twist.py"}, run.stdout + run.stderr
@@ -144,11 +141,60 @@ ENTRY = st.fixed_dictionaries({}, optional={"run": st.lists(PATHS, unique=True),
                                             "seconds": st.floats(0, 1e4, allow_nan=False)})
 
 
+def _normal(tests: dict[str, dict]) -> dict[str, dict]:
+    return {t: {k: sorted(v) if isinstance(v, list) else v for k, v in e.items() if v != []} for t, e in tests.items()}
+
+
 @given(st.dictionaries(st.sampled_from(TESTS), ENTRY))
-def test_pack_round_trips(tests):
-    unpacked = plugin.unpack(plugin.pack(tests))
-    assert {t: {k: sorted(v) if isinstance(v, list) else v for k, v in e.items() if v != []} for t, e in tests.items()} == \
-        {t: {k: v for k, v in e.items() if v != []} for t, e in unpacked.items()}
+def test_the_map_round_trips(tests):
+    path = Path(os.environ.get("TMPDIR", "/tmp")) / f"aicad-map-{os.getpid()}.jsonl"
+    try:
+        plugin.save_map(_normal(tests), path)
+        assert plugin.load_map(path) == _normal(tests)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def _git(root: Path, *args: str) -> str:
+    run = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    return run.stdout
+
+
+def _clone(tmp_path: Path, origin: Path, name: str, tests: list[str]) -> Path:
+    root = tmp_path / name
+    _git(tmp_path, "clone", "-q", str(origin), name)
+    for test in TESTS:
+        (root / test).parent.mkdir(parents=True, exist_ok=True)
+        (root / test).write_text("") if test in tests else (root / test).unlink(missing_ok=True)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "tests", "--allow-empty")
+    return root
+
+
+def test_the_map_is_shared_through_its_own_branch_and_publishes_merge(tmp_path):
+    from tools import test_map
+
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    one = _clone(tmp_path, origin, "one", TESTS)
+    _git(one, "push", "-q", "origin", "HEAD:master")
+    two = _clone(tmp_path, origin, "two", TESTS[:2])  # a checkout without tests/kernel/test_three.py
+    assert not test_map.fetch(root=two, path=two / "map.jsonl")  # nothing published yet
+    plugin.save_map(RECORDED, one / "map.jsonl")
+    test_map.publish(root=one, path=one / "map.jsonl")
+    assert test_map.fetch(root=two, path=two / "map.jsonl")
+    assert plugin.load_map(two / "map.jsonl") == RECORDED
+    # a narrower recording elsewhere replaces only its own entries; a test file that checkout lacks is dropped
+    newer = {"tests/test_two.py": {"run": ["src/aicad/core/pattern.py"], "seconds": 3.0},
+             "tests/kernel/test_three.py": {"seconds": 1.0}}
+    plugin.save_map(newer, two / "map.jsonl")
+    test_map.publish(root=two, path=two / "map.jsonl")
+    assert test_map.fetch(root=one, path=one / "fetched.jsonl")
+    assert plugin.load_map(one / "fetched.jsonl") == {"tests/test_one.py": RECORDED["tests/test_one.py"],
+                                                      "tests/test_two.py": newer["tests/test_two.py"]}
+    assert len(_git(one, "log", "--oneline", f"{test_map.TRACKING}").splitlines()) == 2  # one commit per publish
+    assert "deps.jsonl" not in _git(one, "ls-tree", "-r", "--name-only", "HEAD")  # and never on the code branches
 
 
 @given(st.dictionaries(st.sampled_from(TESTS), ENTRY), st.lists(PATHS, unique=True), st.lists(PATHS, unique=True))

@@ -880,6 +880,16 @@ class BoardSpec(_BoughtIn):
                 raise PartError(f"BoardSpec {self.name}: port {p.name} at=({x:g}*mm, {y:g}*mm) is off the board "
                                 f"(0 to {self.length.value:g} along x, 0 to {self.width.value:g} along y, from its "
                                 f"lower-left corner): check at=", source=caller_source())
+        # a mounting hole lies wholly on the board, as its ports do (a replace() of length and width alone keeps the
+        # holes measured from the old board's corner: the hole-edge lint reads what this leaves)
+        r = self.hole_d.value / 2
+        for x, y in self.holes:
+            x, y = x.value, y.value
+            if not (r - 1e-9 <= x <= self.length.value - r + 1e-9 and r - 1e-9 <= y <= self.width.value - r + 1e-9):
+                raise PartError(f"BoardSpec {self.name}: its Ø{self.hole_d.value:g}mm hole at ({x:g}*mm, {y:g}*mm) "
+                                f"breaks out of the board (0 to {self.length.value:g} along x, 0 to "
+                                f"{self.width.value:g} along y, from its lower-left corner): check holes=",
+                                source=caller_source())
 
     @property
     def words(self) -> tuple[str, ...]:

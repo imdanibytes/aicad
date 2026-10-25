@@ -82,7 +82,9 @@ Per cable, in `RULES`:
 
 ## 5. Poses
 
-Crossings are found at each pose a cable is solved at, so a span on a carriage gets its hump where the crossing is at that pose. A sweep solves `b` at every pose it solves `a` (one batched solve, `solve_cables`).
+Crossings are found wherever a cable is drawn: in `solve_cables`, at each pose it solves. So a span on a carriage gets its hump where the crossing is at that pose. A sweep solves `b` at every pose it solves `a`, in one batched solve.
+
+W1's sampler measures the length of a span whose ends move apart (`cable_path.sample`, up to 100,000 poses). It solves bare spans and lays no humps. Such a span's sampled length adds the largest added length found at the poses its crossings were read at: as built, and the sampled poses `crossing` reads (as `clear` reads them, `_flexing`). The `crossing` rule says so. A crossing that appears only between those poses is a stated limit.
 
 ## 6. Tests
 

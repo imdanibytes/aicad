@@ -157,11 +157,14 @@ def runs_checks(name: str, params: dict) -> bool:
     """Whether the build behind action `name` runs the model's checks: every
     action's does but those in `READS`, which do when `checks` is true, and
     `render`'s with `highlight=["diagnostics"]` (it marks the failed checks)
-    unless `checks` is false; `export`'s unless `checks` is false (W1)."""
+    unless `checks` is false; `drawing`'s with `assembly` unless `checks` is false (M9c: its BOM's
+    row ids are the pack's); `export`'s unless `checks` is false (W1)."""
     if name not in READS:
         return name != "export" or params.get("checks") is not False
     if params.get("checks") is not None:
         return params["checks"]
+    if name == "drawing" and params.get("assembly") not in (None, False):
+        return True  # the BOM's cable rows need `cables_ok` (final review): the pack's row ids, not others
     return name == "render" and params.get("highlight") == ["diagnostics"]
 
 

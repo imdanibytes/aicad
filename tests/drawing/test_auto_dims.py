@@ -286,6 +286,9 @@ def test_a_fit_outside_the_tables_is_a_gap_drawn_as_its_name():
     assert text == "2× ⌀8 (press fit) ↧10" and gaps == ["press fit at ⌀8: give the interference"]
     text, gaps = callouts.hole_text(HoleCall("bore", "bore", 8.0, 10.0, fit="tight"))
     assert text == "⌀8 tight ↧10" and gaps == ["fit tight is no ISO 286 class (as H7): drawn as its name at ⌀8"]
+    # final review: a printed part's fit names its allowance, which the drilled size holds; no gap
+    text, gaps = callouts.hole_text(HoleCall("bore", "bore", 8.4, 10.0, fit="slide"))
+    assert text == "⌀8.4 (slide fit) ↧10" and gaps == []
 
 
 def test_edge_texts():

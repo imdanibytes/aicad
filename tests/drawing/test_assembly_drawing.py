@@ -219,3 +219,13 @@ def test_the_ring_is_continuous(seed, f):
     dx = max(0.0 - x, 0.0, x - (40.0 + 10 * seed))
     dy = max(0.0 - y, 0.0, y - 20.0)
     assert math.hypot(dx, dy) == pytest.approx(5.0)
+
+
+def test_the_assembly_drawing_runs_the_checks_unless_told_not_to():
+    """Final review: the BOM's cable rows need `cables_ok`'s records, so the
+    assembly sheet's row ids are the fab pack's (which runs the checks)."""
+    from aicad.actions import runs_checks
+
+    assert runs_checks("drawing", {"assembly": True}) and runs_checks("drawing", {"assembly": "router.gantry"})
+    assert not runs_checks("drawing", {"assembly": True, "checks": False})
+    assert not runs_checks("drawing", {}) and not runs_checks("drawing", {"assembly": False})

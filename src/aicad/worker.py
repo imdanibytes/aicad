@@ -231,7 +231,8 @@ class Worker:
             token = ACTION_CACHE.set(self.cache)  # X1: an exploded render's build orders replay from it
             try:
                 # X1: a render may run the deferred build orders: their `checks` progress lines, as a build's
-                with self._progress(request_id) if name == "render" else nullcontext():
+                # M9: a drawing names each part it draws (stage `drawing`), so a time limit says which
+                with self._progress(request_id) if name in ("render", "drawing") else nullcontext():
                     reply["action"] = run(action, result, params)
             finally:
                 ACTION_CACHE.reset(token)

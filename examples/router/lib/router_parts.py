@@ -288,6 +288,12 @@ class Upright(Part):
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 
+    def drawing(self):
+        """M9b: the bed screws' lower row from the foot, and a section along the upper row through their counterbores
+        (both in its own axes; the drawing's automatic ordinates locate every hole too)."""
+        yield Dim.distance(self.body.bottom, "bed_screws[0]", view="top")
+        yield Section("A", plane="z", at=self.axis_z + 46 * mm, view="top")
+
 
 class FootBracket(Part):
     """A foot bracket, 6061 angle 40 x 45 x 8, 50 wide: two M5 through the upright (horizontal), two down into the

@@ -480,6 +480,8 @@ def _activity(progress: dict | None, target: str) -> tuple[str, str]:
         return stage, f"running the card rules of {part}"
     if stage == "act":
         return stage, f"running {progress.get('action')} on {part}"
+    if stage == "drawing":  # M9: `kernel.drawing_export` names each part it draws
+        return stage, f"drawing {part}"
     return "evaluate", f"evaluating {_where(progress, target)}"
 
 

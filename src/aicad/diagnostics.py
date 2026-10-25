@@ -236,6 +236,12 @@ STOPPING = frozenset({
     # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",
+    # M9 (aicad.drawing.tolerance, text): an ISO 286 class or size outside the tables (a drawing records it as a gap
+    # and draws the plain fit name), a fit that is no ISO 286 class at all (a letter and a grade), an ISO 2768 class
+    # that is none of f/m/c/v, an upper deviation below the lower, a character the PDF's Helvetica cannot show
+    "fit-not-in-table", "bad-fit", "unknown-tolerance-class", "bad-tolerance", "not-winansi",
+    # M9 (aicad.drawing.decl, sheet; kernel.drawing): a section, detail, view, sheet or scale a drawing cannot draw
+    "bad-drawing-args",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
@@ -270,9 +276,15 @@ STOPPING = frozenset({
 # material could not be measured, so it went through everything, as a diameter hole does); `hole-flat-turned` (an
 # FDM D across a horizontal axis turned its flat to the print direction, not the drilled face's +v).
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned"})
+# M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
+# nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
+# (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the
+# limits it is drawn with (spec §11); reported with the drawing and in GAPS.md, never by a build, never allowed.
+# M9 fix batch 8: the info `undimensioned-body`, a body joined from several solids whose steps no `Dim` gives.
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
                       "bad-skill", "card-available", "gears-available", "holes-available",
-                      "threads-available"}) | INFO_NOTES
+                      "threads-available", "undimensioned-feature", "undimensioned-body",
+                      "drawing-tolerance"}) | INFO_NOTES
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

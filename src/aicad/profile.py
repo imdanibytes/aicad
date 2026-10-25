@@ -15,6 +15,12 @@ FDM printer's settings, the fit allowances and the materials.
   (`aicad.process.shop_of`); `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius
   to (1.25 x its radius, Hubs' worked example), else unset; `tolerance = "ISO 2768-m"` (F1), the general tolerance
   the fab pack's hole tables head states, passed through as written.
+- `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
+  every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
+  drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
+  dxf), the files `aicad drawing` and the fab pack's `drawings/` write unless `--format` names them (else svg, pdf
+  and png, and the pack adds dxf); each value in any case (`"Third"`, `"a3"`, `"SVG"`). Read by
+  `kernel.drawing_export`, never while a part records, and left out of the checks' cache keys (`cache.NOT_CHECKED`).
 - `[fits]`: the catalog's fit allowances, shared by every process, and
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
@@ -121,6 +127,11 @@ class Profile:
     cnc_cutter: Quantity | None = None
     # F1: `[cnc] tolerance`, the general tolerance the fab pack's hole tables state, passed through as written
     cnc_tolerance: str = "ISO 2768-m"
+    # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
+    # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
+    drawing_projection: str = "first"
+    drawing_sheet: str | None = None
+    drawing_formats: tuple | None = None
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
     materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
@@ -155,6 +166,11 @@ class Profile:
                              ("tolerance", _bad_tolerance(get("cnc_tolerance")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"cnc.{key}")
+        for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
+                             ("sheet", _bad_sheet(get("drawing_sheet"))),
+                             ("formats", _bad_formats(get("drawing_formats")))):
+            if problem is not None:
+                raise ProfileError(problem, path=f"drawing.{key}")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -217,10 +233,15 @@ _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
                                                             "thread_clearance", "nut_allowance", "density", "process",
                                                             "material", "materials", "cnc_shop", "cnc_cutter",
-                                                            "cnc_tolerance"}
+                                                            "cnc_tolerance", "drawing_projection", "drawing_sheet",
+                                                            "drawing_formats"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
+_DRAWING_KEYS = ("projection", "sheet", "formats")
+PROJECTIONS = ("first", "third")
+DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
+DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material", "cache")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "drawing", "fits", "materials", "material", "cache")
 _CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
@@ -326,6 +347,28 @@ def _bad_tolerance(tolerance: object) -> str | None:
     if isinstance(tolerance, str) and tolerance.strip():
         return None
     return "tolerance is the general tolerance the hole tables state, a string like \"ISO 2768-m\""
+
+
+def _bad_projection(projection: object) -> str | None:
+    if projection in PROJECTIONS:
+        return None
+    return f"projection is \"first\" (ISO 5456-2's first angle, the default) or \"third\", got {projection!r}"
+
+
+def _bad_sheet(sheet: object) -> str | None:
+    if sheet is None or sheet in DRAWING_SHEETS:
+        return None
+    return f"sheet is one of {', '.join(DRAWING_SHEETS)} (landscape, ISO 5457), got {sheet!r}"
+
+
+def _bad_formats(formats: object) -> str | None:
+    if formats is None:
+        return None
+    if (isinstance(formats, (list, tuple)) and formats and all(isinstance(f, str) for f in formats)
+            and all(f in DRAWING_FORMATS for f in formats) and len(set(formats)) == len(formats)):
+        return None
+    return (f"formats is a list of {', '.join(DRAWING_FORMATS)}, each once (as [\"svg\", \"pdf\"]), got "
+            f"{list(formats) if isinstance(formats, tuple) else formats!r}")
 
 
 def _bad_cutter(cutter: object) -> str | None:
@@ -527,6 +570,17 @@ def load_profile(path: Path | None) -> Profile:
             parse_size(raw)
         except SizeError as err:
             raise _bad(filename, "cache.max_size", str(err)) from None
+    for key, raw in data.get("drawing", {}).items():  # M9c
+        if key not in _DRAWING_KEYS:
+            raise _bad(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")
+        if key == "formats" and isinstance(raw, list):
+            raw = tuple(f.strip().lower() if isinstance(f, str) else f for f in raw)  # in any case (fix batch 7)
+        elif key in ("projection", "sheet") and isinstance(raw, str):
+            raw = raw.strip().lower() if key == "projection" else raw.strip().upper()
+        problem = {"projection": _bad_projection, "sheet": _bad_sheet, "formats": _bad_formats}[key](raw)
+        if problem is not None:
+            raise _bad(filename, f"drawing.{key}", problem)
+        kwargs[f"drawing_{key}"] = raw
 
     fits_raw = data.get("fits", {})
     if fits_raw:

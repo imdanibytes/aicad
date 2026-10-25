@@ -26,6 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
+| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -33,7 +34,7 @@ flat)`:
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
-`inspect`, `measure`, `query` and `render` (`READS`) build without the
+`inspect`, `measure`, `query`, `render` and `drawing` (`READS`) build without the
 model's checks unless `checks` is true (`runs_checks`): they read the tree
 and the geometry, the checks are `build`'s verdict and most of a cold
 build, and a pose given by override fails checks by design. `render` with
@@ -149,18 +150,21 @@ def validate(name: str, action: "Action", request: dict) -> dict:
 
 
 # the actions that read the tree or the geometry: their builds skip the checks unless asked (`runs_checks`)
-READS = ("inspect", "measure", "query", "render")
+READS = ("inspect", "measure", "query", "render", "drawing")
 
 
 def runs_checks(name: str, params: dict) -> bool:
     """Whether the build behind action `name` runs the model's checks: every
     action's does but those in `READS`, which do when `checks` is true, and
     `render`'s with `highlight=["diagnostics"]` (it marks the failed checks)
-    unless `checks` is false; `export`'s unless `checks` is false (W1)."""
+    unless `checks` is false; `drawing`'s with `assembly` unless `checks` is false (M9c: its BOM's
+    row ids are the pack's); `export`'s unless `checks` is false (W1)."""
     if name not in READS:
         return name != "export" or params.get("checks") is not False
     if params.get("checks") is not None:
         return params["checks"]
+    if name == "drawing" and params.get("assembly") not in (None, False):
+        return True  # the BOM's cable rows need `cables_ok` (final review): the pack's row ids, not others
     return name == "render" and params.get("highlight") == ["diagnostics"]
 
 
@@ -514,6 +518,44 @@ def _export(result, params) -> dict:
                 hint = _part_hint(result.built.part, params["part"], err.why)
                 error["message"] = f"{params['part']}: {err.message[:-len(err.hint)]}{hint}"
     return out
+
+
+def _drawing(result, params) -> dict:
+    """M9: each drawing written under `<out_dir>/drawings/` (`kernel.drawing_export.write_drawings`; the out dir as
+    `export` resolves it), a row each, the first's PNG base64 (the one an agent reads back). Like `render`, it draws a
+    build with errors (their rows follow); one with no geometry is refused with its first error's code (`bad-profile`:
+    fix batch 7), else `needs-body`."""
+    from aicad.drawing.decl import refused
+    from aicad.kernel.drawing_export import DIR, write_assembly, write_drawings
+    from aicad.kernel.export import out_root
+    from aicad.profile import Profile
+
+    if result.built is None:  # headed by what stopped it (a bad profile is `bad-profile`), else needs-body
+        first = next((d for d in result.diagnostics if d.level == "error" and d.suppressed_reason is None), None)
+        if first is not None:
+            raise AicadError(f"nothing to draw: the build stopped at {first.path}: {first.message}; fix it first",
+                             code=first.code)
+        raise AicadError("nothing to draw: the part file did not build; fix its errors first", code="needs-body")
+    profile = result.profile or Profile()
+    folder = out_root(result, params["out_dir"]) / DIR
+    assembly = params["assembly"]
+    if assembly not in (None, False):  # M9c: the assembly drawing (spec §12) instead of the part drawings
+        given = [k for k in ("part", "views", "sections", "details") if params[k]]
+        if given:
+            raise refused(f"an assembly drawing takes no {', '.join(given)}: it is the iso of the assembly with its "
+                          f"balloons and BOM table (draw a part without assembly)")
+        rows = [write_assembly(result, profile, folder, path=None if assembly in (True, "") else assembly,
+                               formats=params["formats"], sheet=params["sheet"], scale=params["scale"],
+                               width=params["width"])]
+    else:
+        rows = write_drawings(result, profile, folder, part=params["part"], formats=params["formats"],
+                              views=params["views"], sections=params["sections"], details=params["details"],
+                              sheet=params["sheet"], scale=params["scale"], width=params["width"])
+    out = []
+    for i, row in enumerate(rows):
+        png = row.pop("png")
+        out.append({**row, **({"png": _b64(png)} if i == 0 and png is not None else {})})
+    return {"drawings": out}
 
 
 def _part_paths(root) -> list[str]:
@@ -967,6 +1009,25 @@ ACTIONS: dict[str, Action] = {
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
         "each": BOOL, "checks": CHECKS,
+    }, needs_build=True),
+    "drawing": Action(_drawing, {
+        **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,
+        "scale": Param(_optional(lambda v: _string(v) or (isinstance(v, (int, float)) and not isinstance(v, bool))),
+                       "must be an ISO 5455 scale (\"1:2\", or a number: 0.5) or null"),
+        "views": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(isinstance(x, str) for x in v)),
+                       "must be a non-empty list of view names or null"),
+        "sections": Param(_optional(lambda v: isinstance(v, list) and all(isinstance(x, dict) for x in v)),
+                          "must be a list of {\"label\", \"plane\", \"at\", \"view\"?} or null", default=[]),
+        "details": Param(_optional(lambda v: isinstance(v, list) and all(isinstance(x, dict) for x in v)),
+                         "must be a list of {\"label\", \"around\", \"radius\", \"scale\", \"view\"?} or null",
+                         default=[]),
+        "formats": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(isinstance(x, str) for x in v)),
+                         "must be a non-empty list of svg, pdf, png, dxf or null"),
+        "out_dir": STRING_OR_NULL,
+        "width": Param(_optional(lambda v: _int(v) and 200 <= v <= 8000), "must be whole pixels, 200 to 8000, or null"),
+        "assembly": Param(_optional(lambda v: isinstance(v, bool) or _string(v)),
+                          "must be true (the root's assembly drawing), a node's path, false or null"),
+        "checks": CHECKS,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),
     "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),

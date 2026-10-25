@@ -168,7 +168,7 @@ def test_unknown_section_raises_bad_profile(tmp_path):
     assert exc.value.code == "bad-profile"
     assert str(exc.value) == (
         "project.toml: nozzle_settings: unknown section "
-        "(sections: project, fdm, printer, sls, cnc, fits, materials, material, cache)"
+        "(sections: project, fdm, printer, sls, cnc, drawing, fits, materials, material, cache)"
     )
 
 
@@ -538,3 +538,34 @@ def test_a_profile_refuses_a_gear_backlash_that_is_negative_or_not_a_length():
             Profile(gear_backlash=bad)
         assert exc.value.path == "fits.gear_backlash"
     assert Profile(gear_backlash=0 * mm).gear_backlash == 0 * mm
+
+
+def test_the_drawing_section(tmp_path):
+    """M9c: `[drawing]` projection, sheet and formats, read as written; absent, first angle and no defaults."""
+    p = _load(tmp_path, '[drawing]\nprojection = "third"\nsheet = "A2"\nformats = ["svg", "dxf"]\n')
+    assert (p.drawing_projection, p.drawing_sheet, p.drawing_formats) == ("third", "A2", ("svg", "dxf"))
+    p = _load(tmp_path, "[drawing]\n")
+    assert (p.drawing_projection, p.drawing_sheet, p.drawing_formats) == ("first", None, None)
+
+
+def test_the_drawing_values_read_in_any_case(tmp_path):
+    """M9 fix batch 7: `"Third"`, `"a3"` and `["SVG", "Dxf"]` read as `third`, `A3` and `("svg", "dxf")`."""
+    p = _load(tmp_path, '[drawing]\nprojection = "Third"\nsheet = "a3"\nformats = ["SVG", " Dxf"]\n')
+    assert (p.drawing_projection, p.drawing_sheet, p.drawing_formats) == ("third", "A3", ("svg", "dxf"))
+
+
+@pytest.mark.parametrize("line, key, says", [
+    ('projection = "second"', "projection", 'projection is "first"'),
+    ("projection = 3", "projection", 'or "third", got 3'),
+    ('sheet = "A0"', "sheet", "sheet is one of A4, A3, A2"),
+    ('formats = ["svg", "jpg"]', "formats", "formats is a list of svg, pdf, png, dxf"),
+    ("formats = []", "formats", "formats is a list"),
+    ('formats = "svg"', "formats", "formats is a list"),
+    ('formats = ["pdf", "pdf"]', "formats", "each once"),
+    ('scale = "1:2"', "scale", "unknown key (keys: projection, sheet, formats)"),
+])
+def test_a_bad_drawing_value_is_bad_profile(tmp_path, line, key, says):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f"[drawing]\n{line}\n")
+    assert (exc.value.code, exc.value.path) == ("bad-profile", f"drawing.{key}")
+    assert says in exc.value.message

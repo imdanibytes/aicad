@@ -130,6 +130,7 @@ _AREAS = {
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
     "aicad.fab.declare": FAB_AREA,
+    "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
 }
 _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 
@@ -302,6 +303,14 @@ _PROJECT_LINES = (
     "[sls]  no keys yet: the section may stand, empty; a key in it is refused",
     "[cnc]  no keys yet, as [sls]",
     "",
+    "[drawing]  the drawings (aicad drawing, the fab pack's drawings/; aicad help drawing)",
+    "  projection = \"first\"  ISO 5456-2's first angle (top below front, right to its left), or \"third\" (top",
+    "    above, right to the right); the title block's projection symbol follows it",
+    "  sheet = \"A3\"  an example (default: none, each drawing's sheet chosen): A4, A3 or A2, every part drawing's",
+    "    sheet unless --sheet names one",
+    "  formats = [\"svg\", \"pdf\", \"dxf\"]  an example (default: svg, pdf and png; the fab pack adds dxf): any of",
+    "    svg, pdf, png and dxf, what aicad drawing and the fab pack write unless --format names them",
+    "",
     "[fits]  allowances, on every process, read where a size is made (aicad catalog M3 prints the holes with yours)",
     "  clearance = \"0.3mm\"  added to clearance(M3)'s ISO 273 hole and to fit(d, \"clearance\"); a belt clamp's slot",
     "    (hole.belt_clamp) and a dovetail seam's socket (fdm.split)",
@@ -354,6 +363,8 @@ TOPICS = (
     ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),
+    ("drawing", "aicad.drawing.help:drawing_text",
+     "drawings of the made parts: views, sections, details, the sheet, the title block and what they leave out"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

@@ -65,12 +65,13 @@ class Process:
 
 PROCESSES = {
     "fdm": Process("fdm", "FDM 3D printing (fused filament)", "fdm",
-                   ("thin-wall", "potential-overhang", "exceeds-build-volume")),
-    "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls"),
+                   ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge")),
+    "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",)),
     "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc",
                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
-                    "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge")),
-    "none": Process("none", "no process: only the lints that are not about a process", None),
+                    "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
+                    "hole-edge")),
+    "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
 # Built-in materials: name -> density in g/cm³ (typical values).

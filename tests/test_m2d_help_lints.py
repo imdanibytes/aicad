@@ -15,7 +15,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
          # R2 Task 11: from the B-rep, and the rail datum
          "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-         "cnc-acute-edge", "rail-datum")
+         "cnc-acute-edge", "rail-datum",
+         # a hole's wall to its body's edge, on every process
+         "hole-edge")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

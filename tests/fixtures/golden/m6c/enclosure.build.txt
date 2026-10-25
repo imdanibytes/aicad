@@ -1,0 +1,8 @@
+enclosure  wall=2mm web=1.2mm usb_gap=0.5mm end_gap=3mm side_gap=8mm standoff=6mm headroom=15mm engage=7.5mm  0 ports
+  enclosure.pcb  width=50mm depth=30mm thickness=1.6mm hole_dx=43mm hole_dy=23mm bolt=M3 overhang=1.3mm socket_w=8.94mm socket_h=3.26mm socket_l=7.4mm pot_x=12mm pot_h=7mm shaft_l=20mm  5 ports
+  enclosure.case  width=57.5mm depth=50mm height=24.6mm wall=2mm web=1.2mm standoff=6mm boss_d=8mm hole_dx=43mm hole_dy=23mm board_x=-1.25mm socket_at=11.23mm insert=M3_HEATSET  3 ports
+  enclosure.lid  width=57.5mm depth=50mm thickness=3.2mm wall=2mm gap=0.3mm lip_height=3mm boss_d=8mm screw=M3_FLAT  1 port
+  enclosure.plug  connector=USB_C clearance=0.3mm point=4.425mm counterbore=0mm  1 port
+  enclosure.knob  radius=10mm height=15mm bore_depth=10mm  1 port
+  enclosure.shaft_room  clear=0.5mm length=20mm  1 port
+ok — 13 checks passed

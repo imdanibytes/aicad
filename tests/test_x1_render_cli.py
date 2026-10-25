@@ -132,6 +132,8 @@ def test_a_pair_occt_cannot_check_is_said_not_checked(kit, capsys, monkeypatch):
     import aicad.kernel.exploded as X
 
     monkeypatch.setattr(X, "_meet", lambda a, b: True)  # every pair's boxes meet: each is tested
+    monkeypatch.setattr(X, "_meeting", lambda boxes: [(i, j) for i in range(len(boxes))  # M6c: the sweep too
+                                                      for j in range(i + 1, len(boxes))])
     monkeypatch.setattr(X, "_common", lambda a, b: None)  # and OCCT's boolean fails on it
     code, out = _run(capsys, "render", "parts/kit.py", "--views", "iso", "--explode", "--json")
     reply = json.loads(out)

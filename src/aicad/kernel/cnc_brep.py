@@ -69,7 +69,6 @@ from dataclasses import dataclass, field
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -87,6 +86,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
 
@@ -702,7 +702,7 @@ def _section(body: Body, k: int, level: float, p):
     dd = np.array(AXES[k])
     plane = gp_Pln(gp_Pnt(*(level * dd)), gp_Dir(*dd))
     big = BRepBuilderAPI_MakeFace(plane, -BIG, BIG, -BIG, BIG).Face()
-    common = BRepAlgoAPI_Common(body.shape, big)
+    common = nd_common(body.shape, big)
     if not common.IsDone():
         return None
     material = common.Shape()
@@ -713,7 +713,7 @@ def _section(body: Body, k: int, level: float, p):
     us = [float(c @ u) for c in _box_corners(lo, hi)]
     vs = [float(c @ v) for c in _box_corners(lo, hi)]
     frame = BRepBuilderAPI_MakeFace(plane, min(us), max(us), min(vs), max(vs)).Face()
-    cut = BRepAlgoAPI_Cut(frame, material)
+    cut = nd_cut(frame, material)
     if not cut.IsDone():
         return None
     probe = np.asarray(p, float) - float(np.asarray(p, float) @ dd) * dd + level * dd

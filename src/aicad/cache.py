@@ -98,16 +98,28 @@ by the total bytes of its entries (`max_memory_bytes`, default 256 MB), so
 a long-lived process (the build worker) never grows without limit; an
 evicted entry is read back from disk when it is needed again. `BuildCache.for_root(root)` uses
 `<root>/.aicad/cache`. A corrupt or unreadable entry is deleted and is a
-miss; the cache never raises."""
+miss, and so is one another process deleted; the cache never raises.
+
+The disk store has a size cap (M6c spec §8, `aicad.store_gc`): `max_size`, the
+project's `[cache] max_size` (`for_root` and `aicad.actions.use_cache_of` read
+it), else `$AICAD_CACHE_MAX`'s, else 2 GB. A hit touches the entry's mtime
+(at most once a minute per entry), and `after_build()`, which `aicad.build()`
+calls, collects the least recently used entries down to 80% of the cap once
+the store's estimated size passes it, never the entry stored last. Every
+kind of entry shares the one directory and suffix (bodies, cut bodies, check
+entries, verdicts, the CNC lints' findings), so one collection covers them
+all; `aicad cache [--gc|--clear]` reports, collects or empties it."""
 import ast
 import dataclasses
 import enum
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import sys
 import tempfile
+import time
 from collections import OrderedDict
 from dataclasses import fields
 from decimal import Decimal
@@ -116,6 +128,7 @@ from functools import lru_cache
 from importlib import metadata
 from pathlib import Path, PurePath
 
+from aicad import store_gc
 from aicad.core.graph import Node
 from aicad.core.part import Part, class_state
 from aicad.core.stack import Stack
@@ -161,7 +174,7 @@ UNKEYED = ("skills/", "guides/", "_dirs.py",
            "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
            "fab/help.py", "render_help.py",
-           "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py")
+           "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
 
 
 def _keyed(rel: str) -> bool:
@@ -653,11 +666,20 @@ class BuildCache:
     most recently used entries up to `max_memory_bytes` in total; an entry
     larger than that is only kept on disk."""
 
-    def __init__(self, dir: str | os.PathLike | None = None, *, max_memory_bytes: int = MAX_MEMORY_BYTES):
+    def __init__(self, dir: str | os.PathLike | None = None, *, max_memory_bytes: int = MAX_MEMORY_BYTES,
+                 max_size: int | None = None):
         self.dir = Path(dir) if dir is not None else None
         self.max_memory_bytes = max_memory_bytes
+        self.max_size = max_size  # the project's cap in bytes; None: $AICAD_CACHE_MAX's, else 2 GB (`cap`)
         self._memory: OrderedDict[str, bytes] = OrderedDict()
         self._memory_bytes = 0
+        self._touched: dict[Path, float] = {}  # when this process last knew each disk entry's mtime fresh
+        self._stores = store_gc.Tracker()
+
+    @property
+    def cap(self) -> int:
+        """The disk store's size cap in bytes (`aicad.store_gc.cap_or_default`)."""
+        return store_gc.cap_or_default(self.max_size)
 
     @property
     def memory_bytes(self) -> int:
@@ -687,8 +709,10 @@ class BuildCache:
 
     @classmethod
     def for_root(cls, root: str | os.PathLike) -> "BuildCache":
-        """A cache on disk at `<root>/.aicad/cache`."""
-        return cls(Path(root) / ".aicad" / "cache")
+        """A cache on disk at `<root>/.aicad/cache`, capped at the project's `[cache] max_size`."""
+        from aicad.profile import cache_max_size
+
+        return cls(Path(root) / ".aicad" / "cache", max_size=cache_max_size(root))
 
     def key(self, part: Part, profile: Profile, memo: dict | None = None) -> str | None:
         return part_key(part, profile, memo)
@@ -719,18 +743,32 @@ class BuildCache:
         data = self._memory.get(key)
         if data is not None:
             self._memory.move_to_end(key)
+            if self.dir is not None:
+                self._touch(self._file(key))
             return data
         if self.dir is None:
             return None
+        path = self._file(key)
         try:
-            data = self._file(key).read_bytes()
-        except FileNotFoundError:
+            with open(path, "rb") as fh:
+                data = fh.read()
+                self._touch(path, fh.fileno())
+        except FileNotFoundError:  # never stored, or another process collected it
             return None
         except OSError:
             self.discard(key)
             return None
         self._remember(key, data)
         return data
+
+    def _touch(self, path: Path, fd: int | None = None) -> None:
+        """Mark a disk entry used, for the collector's LRU: at most one fstat and utime a minute per entry, and
+        no syscall at all for an entry this process saw fresh in the last minute."""
+        now = time.time()
+        if now - self._touched.get(path, -math.inf) <= store_gc.TOUCH_AFTER:
+            return
+        store_gc.touch(path, now=now, fd=fd)
+        self._touched[path] = now
 
     def put(self, key: str, data: bytes) -> None:
         """Keep `data` in memory and, with a `dir`, write it atomically (a
@@ -744,8 +782,11 @@ class BuildCache:
             fd, temp = tempfile.mkstemp(dir=self.dir, prefix=f".{key}.", suffix=".tmp")
             with os.fdopen(fd, "wb") as out:
                 out.write(data)
-            os.replace(temp, self._file(key))
+            path = self._file(key)
+            os.replace(temp, path)
             temp = None
+            self._touched[path] = time.time()
+            self._stores.stored(path, len(data))
         except OSError:
             pass
         finally:
@@ -754,6 +795,39 @@ class BuildCache:
                     os.unlink(temp)
                 except OSError:
                     pass
+
+    def after_build(self) -> "store_gc.Collected | None":
+        """Once a build is done: when it stored anything, collect the disk store if its estimated size is over the
+        cap (`aicad.store_gc.Tracker`), never the entry stored last. The collection, or None."""
+        if self.dir is None:
+            self._stores = store_gc.Tracker()
+            return None
+        return self._stores.after_stores(store_gc.sentinel_of(self.dir), [self.dir], SUFFIX, self.cap)
+
+    def collect(self, cap: int | None = None) -> "store_gc.Collected | None":
+        """Collect the disk store now: down to 80% of `cap` (default: `self.cap`) when over it, never the entry
+        stored last. None without a disk store."""
+        if self.dir is None:
+            return None
+        cap = self.cap if cap is None else cap
+        keep = [self._stores.last] if self._stores.last else []
+        done = store_gc.collect([self.dir], SUFFIX, cap, keep)
+        if self.dir.is_dir():
+            store_gc.write_sentinel(store_gc.sentinel_of(self.dir),
+                                    {"bytes": done.bytes, "entries": done.entries, "scanned": time.time()})
+        return done
+
+    def clear(self) -> "store_gc.Collected | None":
+        """Empty the disk store and the memory store. None without a disk store."""
+        self._memory.clear()
+        self._memory_bytes = 0
+        self._touched.clear()
+        self._stores = store_gc.Tracker()
+        if self.dir is None:
+            return None
+        done = store_gc.clear([self.dir], SUFFIX)
+        store_gc._unlink(store_gc.sentinel_of(self.dir))
+        return done
 
     def discard(self, key: str) -> None:
         """Forget the entry, in memory and on disk."""

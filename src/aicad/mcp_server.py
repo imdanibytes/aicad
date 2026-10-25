@@ -532,7 +532,12 @@ class AicadTools:
     async def inspect(self, file: File, path: Annotated[str | None, Field(
             description="a dotted path, full or relative to the root part: lid, floor.top, enclosure.top")] = None,
             overrides: Overrides = None, root: Root = None, debug: Debug = False,
-            checks: RunChecks = None) -> CallToolResult:
+            checks: RunChecks = None, depth: Annotated[int | None, Field(ge=0, description=(
+                "the levels of parts below the path to list (0: the node alone); a part cut off ends "
+                "\"(+N parts below: inspect PATH)\""))] = None,
+            kinds: Annotated[list[Literal["part", "feature", "port", "param"]] | None, Field(
+                min_length=1, description="what each part lists (default all): part (its child parts), feature, "
+                "port, param (its params, kind and placement, process and material)")] = None) -> CallToolResult:
         """The part tree, or the part, feature, port or face at `path`. Use it to learn the names to measure,
         query, highlight or override. Works on a failed build (the tree as far as it was recorded). The model's
         checks do not run unless `checks`.
@@ -545,9 +550,16 @@ class AicadTools:
         use: `frame  origin (0, 120, 18)mm  n +z  u +x  v +y`. n is the outward normal; u is to your right as you
         face the face and v is up (world +Z; world +Y for a horizontal face). Role names follow the feature's
         placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
+        A tree over 9 KB pages (M6c): alike pattern instances print once as a range (`screws[0-119] (CapScrew
+        x120)`), then the tree is depth-limited (and sheds kinds down to a line per part), with a summary line
+        (`parts 300 (12 classes, 250 in patterns)  features 602  ports 0`), a count per class (`classes:
+        CapScrew x152, Washer x40, ...`) and a last line saying how (`tree: 300 parts, patterns collapsed,
+        ...`); every node stays reachable: `inspect` its path, or ask for `depth` and `kinds`.
         Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
-        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
-        params = self._params(file, overrides, root, debug, path=path, checks=checks)
+        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`; never cut: when the
+        text pages, its parts gain `"collapsed"` (the range they print as) and `"below"` (leaf parts below), the
+        node `"classes"` (`{class: leaf parts}`)."""
+        params = self._params(file, overrides, root, debug, path=path, checks=checks, depth=depth, kinds=kinds)
         return await self._building("inspect", file, root, params, inspect_text)
 
     async def measure(self, file: File, expr: Annotated[str | list[str], Field(
@@ -709,11 +721,14 @@ class AicadTools:
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
         while any check fails (a failing `build_order` with its own message); `fab` also refuses `part`, `each` and
         `checks=false`. It runs the deferred `build_order` (minutes on a large model). `each`: per-piece print files,
-        and a machined part's STEP.
+        and a machined part's STEP. `step` of an assembly is structured (M6c): a product per part class and body,
+        named `<Class> <first instance path>`, an instance per placement named by its path, a product per
+        alike sub-assembly, so a pattern stores its body once; a single part's STEP is flat, a product per solid.
 
-        Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
-        `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
-        (absolute), "bytes", "format", "part"}], ...}`, and with `each` `"each": true`, each file's `count`
+        Returns `wrote /abs/out/enclosure.stl  27484 bytes` (a structured STEP: `wrote /abs/out/m.step: 14
+        products, 300 instances, 413 KB`), then triangles, warnings and failed checks; with `each`, a line per
+        file naming its part, count and triangles. Structured: `{"format", "files": [{"path" (absolute),
+        "bytes", "format", "part", "products"?, "instances"?}], ...}`, and with `each` `"each": true`, each file's `count`
         and `triangles` (a machined file's `"process": "cnc"`), and `"skipped": [{"part", "process", "why"}]`:
         a bought-in part (process none) beside parts that are made is not written."""
         project = project_root(root, file)

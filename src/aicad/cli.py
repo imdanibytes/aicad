@@ -3,7 +3,9 @@
 
     aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...]
                                               the build: a short part tree, then the text form
-    aicad inspect TARGET [PATH ...] [--checks] the part tree, or the node at each PATH (one build)
+    aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
+                                              the part tree, or the node at each PATH (one build); a
+                                              tree over 9 KB pages (patterns collapsed, then depth-limited)
     aicad measure TARGET EXPR [EXPR ...] [--checks]
                                               a value with units, a line each
     aicad query   TARGET SELECTOR [--render] [--checks]
@@ -48,6 +50,9 @@
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
     aicad guide   [NAME]                      deprecated (removed in M3): the design guides
+    aicad cache   [--gc | --clear] [--root DIR]
+                                              the build cache and the solve store: entries, size and
+                                              cap; --gc collects them now, --clear empties the project's
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.
@@ -229,6 +234,26 @@ def parse_prefixes(text: str) -> list[str]:
     return prefixes
 
 
+def parse_kinds(text: str) -> list[str]:
+    """`"part,port"` -> `["part", "port"]`: what `inspect --kinds` lists of each part (M6c §2); an unknown kind is
+    refused."""
+    from aicad.replies import KINDS
+
+    kinds = [k.strip() for k in text.split(",")]
+    bad = [k for k in kinds if k not in KINDS]
+    if bad:
+        raise argparse.ArgumentTypeError(f"expected kinds separated by commas, any of {','.join(KINDS)}; "
+                                         f"\"{text}\" has {', '.join(repr(k) for k in bad)}")
+    return kinds
+
+
+def parse_depth(text: str) -> int:
+    """`inspect --depth N`: a whole number >= 0 (M6c §2)."""
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"expected a whole number >= 0 (0: the node alone), got \"{text}\"")
+    return int(text)
+
+
 def _prefixes(groups: list[list[str]]) -> list[str] | None:
     """The prefixes of a repeated `--only` (or `--skip`), in order, or None."""
     return [p for group in groups for p in group] or None
@@ -394,9 +419,16 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functio
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
-BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (and the slowest-checks line of "
+BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (past 4 KB of rows, those alike "
+              "but for a pattern index share one row, as without --brief; and the slowest-checks line of "
               "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
               "unchanged")
+DEPTH_HELP = ("the levels of parts below the path to list (0: the node alone); a part cut off ends \"(+N parts below: "
+              "inspect PATH)\". A tree over 9 KB pages by itself (M6c): patterns of alike parts collapse to a range "
+              "(screws[0-119]), then it is depth-limited, its last line saying so; the JSON is never cut")
+KINDS_HELP = ("what each part lists, comma-separated, any of part (its child parts), feature (and an assembly's cuts, "
+              "meetings and kit calls), port, param (its params, kind and placement, process and material); default "
+              "all")
 NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills block, so it changes nothing"
 
 
@@ -424,7 +456,8 @@ def cmd_build(args) -> int:
 def cmd_inspect(args) -> int:
     """One path, or several from one build (each path's lines in order; exit 1 when any of them is an error)."""
     path = None if not args.path else args.path[0] if len(args.path) == 1 else list(args.path)
-    built = _build(args, "inspect", path=path, checks=args.checks)
+    extra = {k: v for k, v in (("depth", args.depth), ("kinds", args.kinds)) if v is not None}
+    built = _build(args, "inspect", path=path, checks=args.checks, **extra)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -702,6 +735,80 @@ def cmd_skill(args) -> int:
     return 0
 
 
+def _store_line(name: str, entries: int, size: int, cap: int) -> str:
+    from aicad.store_gc import format_size
+
+    return f"{name}: {entries:,} entries, {format_size(size)}, cap {format_size(cap)}"
+
+
+def _store_json(dir, entries: int, size: int, cap: int, done=None) -> dict:
+    out = {"dir": str(dir), "entries": entries, "bytes": size, "cap": cap}
+    if done is not None:
+        out |= {"removed": done.removed, "removed_bytes": done.removed_bytes, "tmp_removed": done.tmp_removed}
+    return out
+
+
+def _done_text(name: str, done, verb: str) -> str:
+    from aicad.store_gc import format_size
+
+    if not done.removed:
+        return f"{name}: {verb} nothing"
+    return f"{name}: {verb} {done.removed:,} entries ({format_size(done.removed_bytes)})"
+
+
+def cmd_cache(args) -> int:
+    """`aicad cache` (M6c spec §8): the project's build cache (`<root>/.aicad/cache`) and the solve store, a line
+    each: entries, size and cap. `--gc` collects both now (the least recently used, down to 80% of the cap, when
+    over it); `--clear` empties the project's cache and keeps the solve store, which every project shares. A bad
+    `$AICAD_CACHE_MAX` or `[cache] max_size` is bad usage (2)."""
+    from aicad.cache import SUFFIX, BuildCache
+    from aicad.kernel import solve_store
+    from aicad.profile import PROJECT_FILE, ProfileError, cache_max_size, find_root
+    from aicad.store_gc import ENV, SizeError, env_cap, scan
+
+    root = Path(args.root).resolve() if args.root is not None else find_root(Path.cwd())
+    project = (root / PROJECT_FILE).is_file()
+    try:
+        env_cap()
+        cap = cache_max_size(root, strict=True) if project else None
+    except SizeError as err:
+        print(f"aicad cache: ${ENV}: {err}", file=sys.stderr)
+        return 2
+    except ProfileError as err:
+        print(f"aicad cache: {err.source}: {err.path}: {err}", file=sys.stderr)
+        return 2
+    cache = BuildCache(root / ".aicad" / "cache", max_size=cap) if project else None
+    store = solve_store.store_dir()
+    name = f"solve store ({store})"
+    lines, out = [], {"schema": 1, "root": str(root), "cache": None}
+    done = None
+    if cache is None:
+        lines.append(f"{root}: not a project (no {PROJECT_FILE}), so no build cache")
+    else:
+        if args.clear:
+            done = cache.clear()
+            lines.append(_done_text(".aicad/cache", done, "cleared"))
+        elif args.gc:
+            done = cache.collect()
+            lines.append(_done_text(".aicad/cache", done, "collected"))
+        found = scan([cache.dir], SUFFIX)
+        lines.append(_store_line(".aicad/cache", len(found.entries), found.bytes, cache.cap))
+        out["cache"] = _store_json(cache.dir, len(found.entries), found.bytes, cache.cap, done)
+    solved = None
+    if args.gc:
+        solved = solve_store.collect()
+        lines.append(_done_text(name, solved, "collected"))
+    found = solve_store.info()
+    lines.append(_store_line(name, len(found.entries), found.bytes, solve_store.cap())
+                 + ("; kept: every project shares it" if args.clear else ""))
+    out["solve_store"] = _store_json(store, len(found.entries), found.bytes, solve_store.cap(), solved)
+    if args.json:
+        _print_json(out)
+    else:
+        _print(lines)
+    return 0
+
+
 def cmd_mcp_serve(args) -> int:
     try:
         import mcp  # noqa: F401
@@ -762,6 +869,8 @@ def parser() -> argparse.ArgumentParser:
               "inspect from one build, in order)", [builds, limit])
     cmd.add_argument("path", nargs="*", help="a dotted path, full or relative to the root part")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+    cmd.add_argument("--depth", type=parse_depth, metavar="N", help=DEPTH_HELP)
+    cmd.add_argument("--kinds", type=parse_kinds, metavar="KIND,...", help=KINDS_HELP)
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
               "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "
@@ -825,7 +934,8 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
               "fab pack", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab"),
-                     help="cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
+                     help="step: an assembly's is structured, a product per part class and an instance per "
+                     "placement (a part's is flat). cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
                      "<root>.power.tsv where the model has a supply, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
                      "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "
                      "verified build order, with README.md and GAPS.md (aicad help fab)")
@@ -902,6 +1012,17 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("guide", cmd_guide, "deprecated (removed in M3; use aicad skill): the design guides' index, or the "
               "guide NAME", [])
     cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
+
+    cmd = add("cache", cmd_cache, "the project's build cache (<root>/.aicad/cache) and the solve store: entries, "
+              "size and cap ([cache] max_size in project.toml, or $AICAD_CACHE_MAX, which wins when set; default 2GB); "
+              "builds collect the "
+              "least recently used entries once a store passes its cap", [output])
+    cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
+    action = cmd.add_mutually_exclusive_group()
+    action.add_argument("--gc", action="store_true", help="collect both stores now: the least recently used entries, "
+                        "down to 80%% of the cap, when over it")
+    action.add_argument("--clear", action="store_true", help="empty the project's build cache (the next build is "
+                        "cold); the solve store, shared by every project, is kept")
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

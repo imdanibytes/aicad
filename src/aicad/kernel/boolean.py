@@ -23,9 +23,8 @@ import math
 from dataclasses import dataclass, field
 
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.Bnd import Bnd_Box
@@ -33,14 +32,16 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionInfo, RegionRef, slab_count
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, _done, _guard_volume, _kernel_errors, _noise, moved
-from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody
+from aicad.kernel.serialize import prune_frames, share_local, shared_local
+from aicad.kernel.history import propagate
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
 
 __all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "meeting_records", "meeting_region",
@@ -111,7 +112,7 @@ def _earlier_overlap(target, shape, cut: Cut) -> list[str]:
     paths = []
     for (other, _), boxes in target.tools.items():
         if isinstance(other, Cut) and other is not cut and boxes and boxes[0].solid is not None:
-            common = _done(BRepAlgoAPI_Common(boxes[0].solid, shape), cut, "cut")
+            common = _done(nd_common(boxes[0].solid, shape), cut, "cut")
             if volume_props(common).Mass() > _noise(_guard_volume(shape)):
                 paths.append(other.path)
     return paths
@@ -121,7 +122,7 @@ def _relative(inverse: gp_Trsf, placement: gp_Trsf | None) -> gp_Trsf:
     return inverse.Multiplied(placement if placement is not None else gp_Trsf())
 
 
-def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
+def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: dict | None = None) -> None:
     """Apply `cut` to its target in `built` (an `aicad.kernel.evaluate.Built`
     of the assembly that recorded it, its children placed): the target
     child's `local_body`, `body` and tag table are replaced by the cut ones,
@@ -137,7 +138,12 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
     meeting, in its `a`'s frame (`meeting_region`), and moved into the
     target's: its key holds the meeting's parts' own keys and their
     relative placement, and its faces are tagged with the region's key
-    (`fl_meeting.slabs`)."""
+    (`fl_meeting.slabs`).
+
+    With `shared` (the build's shared bodies, `evaluate.shared_bodies`), the
+    first cut of a key in the build is kept there and each later cut of the
+    key takes its result from it, the same shapes (M6c Task 3b)."""
+    from aicad.cache import cut_paths
     from aicad.parts.clips import is_clip
 
     target = built.children[cut.target.name]
@@ -190,12 +196,16 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
     if cache is not None:
         key = cut_key(target.key, tool_keys, [_matrix(r) for r in relative], cut.clearance, name=cut.name)
     load = getattr(cache, "load_cut", None)
-    hit, local = (False, None) if key is None or load is None else load(cut, key)
+    shared = shared if key is not None and load is not None else None
+    local = None if shared is None else shared_local(shared, ("shared", key), cut_paths(cut)[1])
+    hit = local is not None
+    if not hit:
+        hit, local = (False, None) if key is None or load is None else load(cut, key)
     if stats is not None:
         stats["hits" if hit else "misses"].append(cut.path)
     if not hit:
         try:
-            body, region = _cut(target.local_body, shapes, tags)
+            body, region = _cut(*_owned(target.local_body, shapes, cut), tags)
         except KernelOpError as err:
             if hasattr(err, "tool_index"):
                 if err.code == "no-effect" and not err.overlap:
@@ -206,10 +216,24 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
         store = getattr(cache, "store_cut", None)
         if key is not None and store is not None:
             store(cut, key, local)
+    if shared is not None:
+        share_local(shared, ("shared", key), local, cut_paths(cut)[0])
     target.local_body = local.body
     target.body = local.body if target.placement is None else moved(local.body, target.placement)
     target.tools = {**target.tools, **local.tools}
     target.key = key
+
+
+def _owned(body: TaggedShape, shapes: list, cut: Cut) -> tuple[TaggedShape, list]:
+    """Copies of a cut's target `body` (its tags carried over) and tool `shapes` for `ops._cut` to cut: its
+    booleans run destructive, storing in each argument's edges their pcurves on the other's faces (OCCT-082: a
+    tool face flush with the target's, a counterbore over a hole), and a target or tool may share its `TShape` with
+    every instance of its key (`evaluate.SHARE_INSTANCES`), so a cut on one instance changed the others in place.
+    The copies keep the geometry exactly, so the cut is the same."""
+    copier = BRepBuilderAPI_Copy(body.shape, True, False)
+    shape = copier.Shape()
+    owned = TaggedShape(shape, propagate(body.table, copier, shape, cut), dict(body.frames))
+    return owned, [BRepBuilderAPI_Copy(s, True, False).Shape() for s in shapes]
 
 
 def removed_region(built, cut: Cut):
@@ -330,7 +354,7 @@ def _contact(a_shape, b_shape, feature) -> list:
             pb = surface_props(fb).CentreOfMass()
             if abs((pb.X() - pa.X()) * na[0] + (pb.Y() - pa.Y()) * na[1] + (pb.Z() - pa.Z()) * na[2]) > _ON:
                 continue
-            common = _done(BRepAlgoAPI_Common(fa, fb), feature, "meeting")
+            common = _done(nd_common(fa, fb), feature, "meeting")
             out += [f for f in faces_of(common) if surface_props(f).Mass() > 0]
     return out
 
@@ -349,7 +373,7 @@ def _touched(shape, lo, hi, feature) -> tuple[str, ...]:
         else:
             a[i], b[i] = lo[i] - thin, lo[i]
         face = math.prod(extents[k] for k in range(3) if k != i)
-        common = _done(BRepAlgoAPI_Common(shape, _make_box(a, b)), feature, "meeting")
+        common = _done(nd_common(shape, _make_box(a, b)), feature, "meeting")
         if volume_props(common).Mass() > 0.01 * face * thin:
             out.append(name)
     return tuple(out)
@@ -409,7 +433,7 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     b_shape = b_node.own.shape.Moved(TopLoc_Location(rel))
     names = (meeting.a.name, meeting.b.name)
     with _kernel_errors(meeting, "meeting failed"):
-        overlap = _done(BRepAlgoAPI_Common(a_shape, b_shape), meeting, "meeting")
+        overlap = _done(nd_common(a_shape, b_shape), meeting, "meeting")
         volume = volume_props(overlap).Mass() if faces_of(overlap) else 0.0
         if volume > OVERLAP_MIN:
             kind, region = "overlap", overlap
@@ -612,7 +636,7 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
             out.append(_make_box(*_grown(a, b, clearance)))
         else:
             with _kernel_errors(m, "meeting slab failed"):
-                out.append(_done(BRepAlgoAPI_Common(result.region, _make_box(a, b)), m, "meeting"))
+                out.append(_done(nd_common(result.region, _make_box(a, b)), m, "meeting"))
     return out
 
 

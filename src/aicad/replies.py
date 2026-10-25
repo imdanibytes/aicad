@@ -24,12 +24,13 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 
 Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
 import base64
+import json
 import os
 import re
 import textwrap
 from pathlib import Path
 
-from aicad.diagnostics import ERROR, WARNING, display_source, partial_text
+from aicad.diagnostics import ERROR, WARNING, display_source, partial_text, range_text
 from aicad.profile import find_root
 
 _SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³", "N*m": "N·m", "mm/s2": "mm/s²", "g*cm2": "g·cm²"}
@@ -69,19 +70,321 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def short_tree(node: dict, depth: int = 0) -> list[str]:
-    """The short part tree `build` starts with: a line per part, its path,
-    params and port count, `[incomplete]` where its `build()` stopped."""
+def _short_own(node: dict, level: int, kinds, n: int | None) -> list[str]:
+    """A part's line in the short tree: its path, params and port count, `[incomplete]` where its `build()` stopped;
+    a collapsed pattern's prototype (`n` alike, M6c §2) ends `(xN)`."""
     cells = [node["path"]]
     if node["params"]:
         cells.append(_params(node["params"]))
     cells.append(_count(len(node["ports"]), "port"))
+    if n:
+        cells.append(f"(x{n})")
     if node.get("incomplete"):
         cells.append("[incomplete]")
-    lines = ["  " * depth + "  ".join(cells)]
-    for child in node["children"]:
-        lines += short_tree(child, depth + 1)
+    return ["  " * level + "  ".join(cells)]
+
+
+def short_tree(node: dict) -> list[str]:
+    """The short part tree `build` starts with: a line per part, its path,
+    params and port count, `[incomplete]` where its `build()` stopped. Over
+    `TREE_BUDGET` it pages as `inspect`'s tree does (M6c §2, `paged_tree`):
+    patterns collapsed, then depth-limited, its last line saying so."""
+    return paged_tree(node, _short_own, short=True)
+
+
+# --- tree paging (M6c spec §2) ----------------------------------------------------------------------
+
+# a reply's tree fits this many bytes (UTF-8), about 3,000 tokens at a conservative 3 bytes a token (no tokenizer
+# is a dependency: spec Decision 1); a tree that fits prints in full, byte for byte as before M6c
+TREE_BUDGET = 9000
+# what an inspected part lists (`inspect --kinds`): its child parts, its features (an assembly's cuts, meetings
+# and kit calls with them), its ports, and its params (with its kind and placement, process and material lines)
+KINDS = ("part", "feature", "port", "param")
+# the kinds a depth-limited tree keeps, most first: the params block (kind, placement, process, material) is the
+# bulk of a leaf's lines, its features next; ports are its interfaces, kept longest
+_SHED = (KINDS, ("part", "feature", "port"), ("part", "port"), ("part",))
+_MARK = "\x03"  # brackets an inspectable path in a marker, so a collapsed range's substitution leaves it whole
+
+
+def _fits(lines: list[str]) -> bool:
+    return len("\n".join(lines).encode()) <= TREE_BUDGET
+
+
+def leaf_count(node: dict) -> int:
+    """The leaf parts below `node` (not `node` itself): what `(+N parts below)` and `tree: N parts` count, as the
+    fixture's `parts 300` does (an assembly is counted by its leaves)."""
+    return sum(leaf_count(c) if c["children"] else 1 for c in node["children"])
+
+
+def _height(node: dict) -> int:
+    """The levels of parts below `node` (0 for a leaf)."""
+    return 1 + max(map(_height, node["children"])) if node["children"] else 0
+
+
+def _instance_of(child: dict) -> tuple[str, int] | None:
+    """`(pattern, index)` of a part-pattern instance whose path is `pattern[index]`, else None (a single part, or an
+    instance exported under another name)."""
+    pattern, index = child.get("pattern"), child.get("index")
+    if pattern is None or not isinstance(index, int) or child["path"] != f"{pattern}[{index}]":
+        return None
+    return pattern, index
+
+
+def _signature(child: dict, pattern: str, index: int) -> str:
+    """What an instance must share with another to collapse with it (M6c §2: compare the text, not the model, so
+    "differs only by placement" is exact): its whole `inspect` block, every level and kind, without its own kind
+    line (which holds its index and placement), its index written `#`; and, for every part in it, what the text
+    does not print but tells it apart (the Cuts that changed it, `cut_by`, and the specs it follows), so an
+    instance a Cut changed prints on its own."""
+    lines = _part_lines(child, None, own_kind=False)
+
+    def unprinted(n: dict) -> list[str]:
+        here = {k: n[k] for k in ("cut_by", "follows") if n.get(k)}
+        return ([json.dumps(here, sort_keys=True, default=str)] if here else []) + [
+            line for c in n["children"] for line in unprinted(c)]
+
+    own, ours = f"{pattern}[{index}]", f"{pattern}[#]"
+    return "\n".join(line.replace(own, ours) for line in lines + unprinted(child))
+
+
+def alike_groups(children: list[dict]) -> list[list[dict]]:
+    """`children` as groups in the order of each group's first member (a collapsed group prints at its first
+    member's place, so the children keep their order but for the members it gathers): the instances of one part
+    pattern whose `_signature`s are equal form one group (collapsed when it has two or more), every other child
+    its own."""
+    groups, by_key = [], {}
+    for child in children:
+        found = _instance_of(child)
+        if found is None:
+            groups.append([child])
+            continue
+        key = (found[0], _signature(child, *found))
+        if key in by_key:
+            by_key[key].append(child)
+        else:
+            by_key[key] = [child]
+            groups.append(by_key[key])
+    return groups
+
+
+def _grouped(children: list[dict], state: dict) -> list[list[dict]]:
+    """`alike_groups(children)`, once per list for a `page_tree` call (its passes lay the same tree out again)."""
+    memo = state["memo"]
+    if id(children) not in memo:
+        memo[id(children)] = (children, alike_groups(children))  # the list held, so its id stays its own
+    return memo[id(children)][1]
+
+
+def _substitute(line: str, old: str, new: str) -> str:
+    """`old` replaced by `new` in `line`, except within `_MARK`-bracketed paths (a marker's `inspect PATH` keeps the
+    first instance's real path)."""
+    cells = line.split(_MARK)
+    return _MARK.join(cell.replace(old, new) if i % 2 == 0 else cell for i, cell in enumerate(cells))
+
+
+def _layout(node: dict, own, *, state: dict | None, depth: int | None, kinds, level: int = 0, top=None,
+            times: int = 1) -> list[str]:
+    """`node`'s tree as `own(node, level, kinds, n)` writes each part (its lines, head first; `n` alike for a
+    collapsed prototype), children below at `level + 1`; the node itself lists `top` (default `kinds`: the paging
+    passes shed kinds from its descendants only). `state` (None: no collapsing; else `{"memo", "hit"}`, `hit` set
+    when a group collapsed): a group of alike pattern instances (`alike_groups`) prints once, at its first
+    member's place, its first member's block with its path written as the range (`screws[0-119]`). A part at
+    `depth` (or every part, without `part` in `kinds`) keeps its children hidden and its head ends `(+N parts
+    below: inspect PATH)` (`_marker`); `times` is how many parts a collapsed line stands for."""
+    lines = own(node, level, top if top is not None else kinds, None)
+    return lines + _children(node, own, state=state, depth=depth, kinds=kinds, level=level, head=lines, times=times)
+
+
+def _marker(node: dict, kinds, level: int, times: int) -> str:
+    """`  (+N parts below: inspect PATH)`: what a cut-off part hides (every instance's, on a collapsed range's
+    line, `inspect` naming its first: `(+40 parts below: inspect m.carriages[0], one of 8)`) and the call that
+    shows it: the inspected node's own is `--depth 1`; a part cut by `kinds` without `part`, those kinds and
+    `part` (`--kinds part,port`)."""
+    below = _count(leaf_count(node) * times, "part")
+    calls = [] if level == 0 else [f"inspect {_MARK}{node['path']}{_MARK}"]
+    if "part" not in kinds:
+        calls.append("--kinds " + ",".join(k for k in KINDS if k == "part" or k in kinds))
+    elif level == 0:
+        calls.append("--depth 1")
+    one_of = f", one of {times}" if times > 1 and level > 0 else ""
+    return f"  (+{below} below: {' '.join(calls)}{one_of})"
+
+
+def _children(node, own, *, state, depth, kinds, level, head, times=1) -> list[str]:
+    children = node["children"]
+    if not children:
+        return []
+    if "part" not in kinds or (depth is not None and level >= depth):
+        head[0] += _marker(node, kinds, level, times)
+        return []
+    lines = []
+    for group in (_grouped(children, state) if state is not None else [[c] for c in children]):
+        first = group[0]
+        if len(group) == 1:
+            lines += _layout(first, own, state=state, depth=depth, kinds=kinds, level=level + 1, times=times)
+            continue
+        state["hit"] = True
+        pattern, index = _instance_of(first)
+        block = own(first, level + 1, kinds, len(group))
+        block += _children(first, own, state=state, depth=depth, kinds=kinds, level=level + 1, head=block,
+                           times=times * len(group))
+        shown = f"{pattern}[{range_text(c['index'] for c in group)}]"
+        lines += [_substitute(line, f"{pattern}[{index}]", shown) for line in block]
     return lines
+
+
+def _tree_counts(node: dict) -> tuple[list[tuple[str, bool]], int, int]:
+    """`(leaves, features, ports)` of `node`'s tree: each leaf part's `(class, in a pattern)`, and the features and
+    ports of every part in it, the root's own with them."""
+    leaves, features, ports = [], 0, 0
+
+    def walk(n: dict, patterned: bool) -> None:
+        nonlocal features, ports
+        features += len(n["features"])
+        ports += len(n["ports"])
+        for c in n["children"]:
+            inside = patterned or "pattern" in c
+            if c["children"]:
+                walk(c, inside)
+            else:
+                leaves.append((c["class"], inside))
+                features += len(c["features"])
+                ports += len(c["ports"])
+
+    walk(node, "pattern" in node)  # an inspected instance: all it holds is in its pattern
+    return leaves, features, ports
+
+
+def tree_summary(node: dict) -> str:
+    """`parts 300 (12 classes, 250 in patterns)  features 41  ports 12` (M6c §2): an assembly's leaf parts, their
+    classes, those inside a part pattern (an instance's or an instance's descendants), and the features and ports
+    of every part in the tree, the root's own with them."""
+    leaves, features, ports = _tree_counts(node)
+    classes = len({cls for cls, _ in leaves})
+    return (f"parts {len(leaves)} ({classes} {'class' if classes == 1 else 'classes'}, "
+            f"{sum(p for _, p in leaves)} in patterns)  features {features}  ports {ports}")
+
+
+# the most bytes `class_counts` spends: a dozen classes fit, a tree of many more ends `+N more`
+CLASSES_BUDGET = 600
+
+
+def _class_tally(node: dict) -> dict[str, int]:
+    """`{class: leaf parts of it}` in `node`'s tree, in the order each class is first met."""
+    counts: dict[str, int] = {}
+    for cls, _ in _tree_counts(node)[0]:
+        counts[cls] = counts.get(cls, 0) + 1
+    return counts
+
+
+def class_counts(node: dict) -> str:
+    """`classes: CapScrew x152, Washer x40, ...` (M6c §2, a paged tree's line before its trailer): how many leaf
+    parts of each class the tree holds, most first (then by name), cut at `CLASSES_BUDGET` bytes with `+N more`
+    for the classes left out, so a reader of a collapsed tree still sees each class's count."""
+    counts = _class_tally(node)
+    cells = [f"{cls} x{n}" for cls, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+    line = "classes: " + ", ".join(cells)
+    shown = len(cells)
+    while len(line.encode()) > CLASSES_BUDGET and shown > 1:
+        shown -= 1
+        line = "classes: " + ", ".join(cells[:shown]) + f", +{len(cells) - shown} more"
+    return line
+
+
+def _trailer(node: dict, *, collapsed: bool, depth: int | None, height: int, kinds, short: bool) -> str:
+    """The paged tree's last line (M6c §2): how it was cut (`patterns collapsed` only when a group collapsed) and
+    the calls that page."""
+    cells = [f"tree: {_count(leaf_count(node), 'part')}"]
+    if collapsed:
+        cells.append("patterns collapsed")
+    if not short and tuple(kinds) != KINDS:
+        cells.append("parts only" if tuple(kinds) == ("part",) else f"kinds {','.join(kinds)}")
+    if depth is not None and depth < height:
+        cells.append(f"depth {depth} of {height}")
+    return (", ".join(cells) + f" ({TREE_BUDGET // 1000} KB budget): inspect PATH, --depth N, "
+            f"--kinds {','.join(KINDS)}")
+
+
+def page_tree(node: dict, own, *, depth: int | None = None, kinds=None, short: bool = False) -> dict:
+    """The layout of `node`'s tree a reply prints (M6c §2), as `{"lines", "paged", "collapsed", "depth",
+    "kinds"}`. A node with no parts below prints whole (as `kinds` asks): nothing to page. Otherwise the first that
+    fits `TREE_BUDGET` of: (1) full, as before M6c; (2) patterns collapsed; (3) depth-limited, the deepest depth
+    that fits, and at each depth (`inspect` only: the short tree has a line per part already) first with every
+    kind, then shedding its descendants' kinds as `_SHED` does, down to their parts alone, a line each (the
+    fixture's whole tree fits that way, where its depth 1 with every kind is 22 KB); else the node alone at depth
+    0. The inspected node's own lines are always whole. A paged tree's last line says how (`_trailer`), the
+    class counts (`class_counts`) before it; `inspect`'s has the summary line (`tree_summary`) before those. An explicit `depth` or `kinds` (`inspect
+    --depth`, `--kinds`) is obeyed, its patterns collapsed when over budget; `kinds` naming every kind is the
+    default."""
+    if kinds is not None and set(kinds) >= set(KINDS):
+        kinds = None
+    every = tuple(k for k in KINDS if kinds is None or k in kinds)
+
+    def layout(state, d, ks, top):
+        lines = _layout(node, own, state=state, depth=d, kinds=ks, top=top)
+        return [line.replace(_MARK, "") for line in lines]
+
+    if not node["children"]:
+        return {"lines": layout(None, None, every, None), "paged": False, "collapsed": False, "depth": None,
+                "kinds": every}
+    height = _height(node)
+    memo = {}  # each children list's groups, once for every pass
+
+    def paged(collapse, d, ks, top, explicit=False):
+        state = {"memo": memo, "hit": False} if collapse else None
+        lines = layout(state, d, ks, top)
+        hit = bool(state and state["hit"])
+        if not short and (explicit or collapse):
+            lines.append(tree_summary(node))
+        if collapse:
+            lines.append(class_counts(node))
+            lines.append(_trailer(node, collapsed=hit, depth=d, height=height, kinds=ks, short=short))
+        return {"lines": lines, "paged": collapse, "collapsed": hit, "depth": d, "kinds": ks}
+
+    if depth is not None or kinds is not None:
+        out = paged(False, depth, every, None, explicit=True)
+        return out if _fits(out["lines"]) else paged(True, depth, every, None, explicit=True)
+    full = layout(None, None, KINDS, None)
+    if _fits(full):
+        return {"lines": full, "paged": False, "collapsed": False, "depth": None, "kinds": KINDS}
+    sheds = (KINDS,) if short else _SHED
+    for d in range(height, -1, -1):  # pass 2 is the first of these: every depth, every kind
+        for ks in sheds:
+            out = paged(True, None if d == height else d, ks, KINDS)
+            if _fits(out["lines"]):
+                return out
+    return out  # nothing fits: the node alone, whole, its parts below counted
+
+
+def paged_tree(node: dict, own, *, depth: int | None = None, kinds=None, short: bool = False) -> list[str]:
+    """`page_tree`'s lines."""
+    return page_tree(node, own, depth=depth, kinds=kinds, short=short)["lines"]
+
+
+def annotate_tree(node: dict, root, *, depth: int | None = None, kinds=None) -> dict:
+    """`node` as the JSON of an `inspect` whose text pages (M6c §2: the JSON is never cut): each part with
+    children gains `"below"` (its leaf parts) and each instance of an alike group `"collapsed"` (the range it
+    prints as, `machine_scale.screws[0-119]`), and the node itself `"classes"` (`{class: leaf parts}`, as the text's
+    `classes:` line counts them, uncut); a tree whose text does not page, `node` as it was."""
+    page = page_tree(node, _inspect_own(root), depth=depth, kinds=kinds)
+    if not page["paged"]:
+        return node
+
+    def walk(n: dict) -> dict:
+        out = {**n, "below": leaf_count(n)} if n["children"] else dict(n)
+        children = []
+        for group in alike_groups(n["children"]):
+            if len(group) > 1:
+                pattern = _instance_of(group[0])[0]
+                shown = f"{pattern}[{range_text(c['index'] for c in group)}]"
+                children += [(c, shown) for c in group]
+            else:
+                children.append((group[0], None))
+        walked = {id(c): ({**walk(c), "collapsed": shown} if shown else walk(c)) for c, shown in children}
+        out["children"] = [walked[id(c)] for c in n["children"]]
+        return out
+
+    return {**walk(node), "classes": _class_tally(node)}
 
 
 def _port_line(port: dict, root) -> str:
@@ -248,27 +551,48 @@ def _kit_lines(call: dict, root, pad: str) -> list[str]:
     return [head, *(f"{pad}    {line}" for line in call.get("code", ()))]
 
 
-def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
-    pad = "  " * depth
-    head = f"{pad}part {node['path']} ({node['class']})  {display_source(node['source'], root)}"
+def _own_lines(node: dict, root, level: int, kinds=KINDS, n: int | None = None, own_kind: bool = True) -> list[str]:
+    """A part's own lines in `inspect` (not its children's): its head, then by `kinds` (`KINDS`) its kind and
+    placement, process and material, params and tool lines (`param`), ports (`port`), and features, meetings,
+    cuts and kit calls (`feature`). A collapsed pattern's prototype (`n` alike, M6c §2) reads `(Class xN)` and
+    its kind line `N instances of PATTERN` (their placements differ: inspect one); `own_kind` False leaves the
+    kind line out (`_signature`)."""
+    pad = "  " * level
+    cls = node["class"] + (f" x{n}" if n else "")
+    head = f"{pad}part {node['path']} ({cls})  {display_source(node['source'], root)}"
     lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
-    kind = _kind_line(node)
-    if kind is not None:
-        lines.append(f"{pad}  {kind}")
-    made = _made_line(node)
-    if made is not None:
-        lines.append(f"{pad}  {made}")
-    if node["params"]:
-        lines.append(f"{pad}  params  {_params(node['params'])}")
-    if node.get("kind") == "tool":
-        lines.append(f"{pad}  {node['path'].rpartition('.')[2]}  tool  approach "
-                     f"{direction_text(node['approach']) if node.get('approach') else 'none'}")
-    lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
-    lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
-    lines += [f"{pad}  {meeting_text(m)}" for m in node.get("meetings", ()) if m.get("kit") is None]
-    lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ()) if c.get("kit") is None]
-    for call in node.get("kit_calls", ()):
-        lines += _kit_lines(call, root, pad)
+    if "param" in kinds:
+        kind = (f"kind {node['kind']}  {n} instances of {node['pattern']} (inspect one for its placement)" if n
+                else _kind_line(node) if own_kind else None)
+        if kind is not None:
+            lines.append(f"{pad}  {kind}")
+        made = _made_line(node)
+        if made is not None:
+            lines.append(f"{pad}  {made}")
+        if node["params"]:
+            lines.append(f"{pad}  params  {_params(node['params'])}")
+        if node.get("kind") == "tool":
+            lines.append(f"{pad}  {node['path'].rpartition('.')[2]}  tool  approach "
+                         f"{direction_text(node['approach']) if node.get('approach') else 'none'}")
+    if "port" in kinds:
+        lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
+    if "feature" in kinds:
+        lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
+        lines += [f"{pad}  {meeting_text(m)}" for m in node.get("meetings", ()) if m.get("kit") is None]
+        lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ()) if c.get("kit") is None]
+        for call in node.get("kit_calls", ()):
+            lines += _kit_lines(call, root, pad)
+    return lines
+
+
+def _inspect_own(root):
+    """`_layout`'s `own` for `inspect`: `_own_lines` with sources relative to `root`."""
+    return lambda node, level, kinds, n: _own_lines(node, root, level, kinds, n)
+
+
+def _part_lines(node: dict, root, depth: int = 0, own_kind: bool = True) -> list[str]:
+    """A part's `inspect` block in full: its own lines, then each child's block, indented (no paging)."""
+    lines = _own_lines(node, root, depth, own_kind=own_kind)
     for child in node["children"]:
         lines += _part_lines(child, root, depth + 1)
     return lines
@@ -348,8 +672,8 @@ def inspect_text(out: dict, root) -> list[str]:
                 lines += inspect_text(item, root)
         return lines
     kind, node = out["kind"], out["node"]
-    if kind == "part":
-        return _part_lines(node, root)
+    if kind == "part":  # M6c §2: paged over TREE_BUDGET, or as `depth`/`kinds` ask
+        return paged_tree(node, _inspect_own(root), depth=out.get("depth"), kinds=out.get("kinds"))
     if kind == "pattern":
         first, last = node["instances"][0], node["instances"][-1]
         return [f"pattern {node['path']} ({node['class']} x{node['count']})  {display_source(node['source'], root)}",
@@ -770,8 +1094,10 @@ def export_text(out: dict) -> list[str]:
                  + ("  machined (cnc): its STEP, as modelled in its own axes" if f.get("process") == "cnc" else "")
                  for f in out["files"]]
         lines += [f"skipped: {s['part']} (process {s['process']}: {s['why']})" for s in out.get("skipped", [])]
-    else:
-        lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
+    else:  # a structured STEP (M6c) states its products and part instances; any other file its bytes
+        lines = [f"wrote {f['path']}: {_count(f['products'], 'product')}, {_count(f['instances'], 'instance')}, "
+                 f"{f['bytes'] / 1000:,.0f} KB" if "products" in f else f"wrote {f['path']}  {f['bytes']} bytes"
+                 for f in out["files"]]
     notes = []
     if "triangles" in out:
         notes.append(_count(out["triangles"], "triangle"))

@@ -75,7 +75,8 @@ class Through(Part):
 
 class DerivedFloor(Part):
     """A pattern on a derived face (a blind hole's bottom: no nominal frame,
-    anchored at its current centroid, which the first pocket moves)."""
+    anchored at its centroid, which the first pocket moves): every instance
+    reads the frame as it was before the feature (M6c spec §7)."""
 
     def build(self):
         self.base = Box(40 * mm, 40 * mm, 10 * mm)
@@ -174,6 +175,50 @@ def test_an_instance_with_no_effect_is_not_hidden_by_the_batchs_several_solids(c
     assert where in err.message
 
 
+class MissesAndSplitTarget(Part):
+    """Instance 0 is lifted clear of the block (no-effect alone); instance
+    1's target, a small blind hole's bottom, is split in two by a slot, so
+    its frame does not resolve (reference-cardinality alone). The batch
+    reads every frame first: it falls back so that, as one at a time, the
+    first fault in index order is reported (M6c Task 7 review)."""
+
+    def build(self):
+        self.base = Box(80 * mm, 80 * mm, 20 * mm)
+        self.pit = Holes(50 * mm, 6 * mm).through(self.base.top)
+        self.pit2 = Holes(10 * mm, 3 * mm).through(self.base.bottom)
+        self.slot = Extrude(Sketch.rect(20 * mm, 2 * mm).on(self.base.bottom), 4 * mm, cut=True)
+        self.pockets = Extrude(Sketch.circle(1 * mm).on([self.pit.bottom, self.pit2.bottom], lift=20 * mm), 1 * mm,
+                               cut=True)
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+def test_an_instance_with_no_effect_is_not_hidden_by_a_later_instances_frame(batch, monkeypatch):
+    from aicad.errors import AicadError
+
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = MissesAndSplitTarget()
+    with pytest.raises(AicadError) as info:
+        evaluate(p)
+    err = info.value
+    assert err.code == "no-effect", err.message
+    assert err.path == f"{p.pockets.path}[0]"
+    assert "does not reach the body" in err.message
+    with pytest.raises(AicadError) as alone:  # instance 1 alone: its frame's fault
+        evaluate(SecondAlone())
+    assert alone.value.code == "reference-cardinality", alone.value.message
+
+
+class SecondAlone(MissesAndSplitTarget):
+    """`MissesAndSplitTarget`'s instance 1 as a single feature."""
+
+    def build(self):
+        self.base = Box(80 * mm, 80 * mm, 20 * mm)
+        self.pit = Holes(50 * mm, 6 * mm).through(self.base.top)
+        self.pit2 = Holes(10 * mm, 3 * mm).through(self.base.bottom)
+        self.slot = Extrude(Sketch.rect(20 * mm, 2 * mm).on(self.base.bottom), 4 * mm, cut=True)
+        self.pockets = Extrude(Sketch.circle(1 * mm).on(self.pit2.bottom, lift=20 * mm), 1 * mm, cut=True)
+
+
 def _spy(monkeypatch):
     """Record whether `fuse` or `extrude_cut` was given a list (a batch)."""
     batches = []
@@ -189,10 +234,11 @@ def _spy(monkeypatch):
     return batches
 
 
-def test_a_pattern_on_a_derived_face_is_applied_one_instance_at_a_time(monkeypatch):
+def test_a_pattern_on_a_derived_face_is_batched(monkeypatch):
+    # M6c Task 7: was applied one instance at a time (each re-read the moved centroid); now batched
     batches = _spy(monkeypatch)
     evaluate(DerivedFloor())
-    assert batches == []
+    assert batches == ["extrude_cut"]
 
 
 def test_a_pattern_on_nominal_frames_is_batched(monkeypatch):

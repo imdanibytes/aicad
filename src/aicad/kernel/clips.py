@@ -7,13 +7,13 @@ All lengths mm. A frame is in the clip's assembly's frame; a host's local geomet
 import math
 from dataclasses import dataclass
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.TopAbs import TopAbs_OUT
 from OCP.gp import gp_Ax2, gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.kernel.nondestructive import nd_fuse
 from aicad.core.part import Port
 from aicad.core.xyz import PartPoint
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
@@ -262,7 +262,7 @@ def mount_solid(built, clip):
         return None
     shape = solids[0]
     for other in solids[1:]:
-        fuse = BRepAlgoAPI_Fuse(shape, other)
+        fuse = nd_fuse(shape, other)
         fuse.Build()
         shape = fuse.Shape()
     return shape

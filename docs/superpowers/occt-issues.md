@@ -796,6 +796,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (it is OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_064.py`: on Linux, `gp_Dir(0, 0, 0)` raises `Standard_ConstructionError`, which is not a `Standard_Failure`; nor are `Standard_DomainError`, `Standard_RangeError` or `StdFail_NotDone`.
 
+### OCCT-082: a boolean in its default (destructive) mode adds pcurves to its arguments' edges
+
+- **Operation / API:** `BRepAlgoAPI_Common` (and every `BRepAlgoAPI_BooleanOperation` and `BOPAlgo_PaveFiller`) with `SetNonDestructive(False)`, the default, as aicad called them everywhere before M6c Task 3b (`kernel/measure.py` `_common`, `_overlap`; `kernel/states.py` `_overlap`; `kernel/ops.py` `_cut`; the lints).
+- **Class:** misleading behaviour (a read changes what it reads); the geometry stays right.
+- **Symptom:** the boolean stores in each argument's edges the pcurves it computed of them on the other argument's faces (each at that face's location), so the arguments' BRep changes: an M5 cap screw whose head sits on a washer, after their `Common` (no overlap: they touch), has 14 2D curves for 13 and different bytes. Nothing else of the argument moves: its vertices, tolerances, 3D curves, surfaces and pcurves on its own faces read the same. With `SetNonDestructive(True)` the arguments are left as they were and the result is the same. On `examples/machine_scale` the build's `no_interference` and `fits` checks change the screws' and washers' shapes this way, whether or not they share one `TShape`.
+- **Trigger:** M6c Task 3b (instancing in the build): a part pattern's instances share one `TShape`, so whatever a boolean adds to one instance's edges every instance holds; a test that compared each shared shape's BRep before and after the checks found it.
+- **Cause:** documented OCCT behaviour (the Boolean Operations user guide's "safe input shapes" mode is off by default); the pcurves are those of the argument's edges on the faces it meets, keyed by surface and location, so each is the one a later boolean of the same pair at the same relative placement would compute.
+- **aicad's handling:** every boolean that only reads built bodies runs non-destructive: `kernel/nondestructive.py` (`nd_common`, `nd_cut`, `nd_fuse`, `SetNonDestructive(True)`) at each check, measure, lint, meeting, section, export-overlap and exploded-view site (`kernel/measure.py`, `states.py`, `access.py`, `lint.py`, `boolean.py`'s meetings and cut guard, `sections.py`, `export.py`, `exploded.py`, `cnc_brep.py`, `measure_expr.py`, `clip_clear.py`, `clips.py`, `holes.py`, `trips.py`, `connections.py`). Feature application (`kernel/ops.py`, `helix.py`, `sweeps.py`, `threads.py`) keeps OCCT's default, building from shapes it owns; an assembly `Cut` (`ops._cut` from `boolean.apply_cut`) runs destructive too, on copies of its target and tools (`boolean._owned`, M6c final review: a counterbore flush with a plate's top, over its hole, added the hole edge's pcurve on the tool's face to the `TShape` every plate of the pattern shared; `tests/test_m6c_build_instancing.py::test_a_cut_changes_no_shared_shape_in_place`). Before this, a shared shape gathered the pcurves of every instance's contacts (the fixture's shared screw: 120 locations in its BRep). The fixture's and the F1 kit's build text, checks, STEP, STLs, renders and fab pack are byte-identical with the old destructive booleans; `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place` asserts that each shared shape's BRep is unchanged after the checks, renders, a section and the exports.
+- **Status:** handled.
+- **Found:** M6c Task 3b (2026-10-25).
+- **Upstream:** no (documented behaviour).
+- **Repro test:** `tests/occt/test_occt_082.py`: the screw and washer, moved 90mm along x: a default `Common` adds one 2D curve to the screw (13 to 14) and changes its bytes, overlap 0; a non-destructive one leaves its bytes as they were, overlap 0.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -996,6 +1009,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
 
+### OCCT-081: `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one
+
+- **Operation / API:** `STEPCAFControl_Writer::Transfer` / `Write` with `SetNameMode(True)` of an XCAF document where two assemblies each hold the same product as a component at `TopLoc_Location()` (the empty location), the components named apart; read back with `STEPCAFControl_Reader`.
+- **Class:** wrong result (silent): names.
+- **Symptom:** the writer keys component names on the located shape, and the two components are one located shape (one `TShape`, the empty location), so the second component's name is written on the first NAUO and the second NAUO's name is empty (the reader names it by its id): `own0`, `own1` read back as `own1` and `3`. The placements and shapes are right. An identity location made from a transformation, `TopLoc_Location(gp_Trsf())`, is a datum of its own each time, and both names come out right.
+- **Trigger:** M6c Task 4's review: a pattern of a Part with children (`Housing().at_each(...)`, each instance an assembly whose own body is a component of one shared product at its origin) wrote `rack.hs[1] (own body)` under `rack.hs[0]` and an unnamed NAUO under `rack.hs[1]`, in the plain STEP and the fab pack's alike.
+- **aicad's handling:** `kernel/xcaf.py` `build_doc` places a part with children's own body at `TopLoc_Location(gp_Trsf())`, in both modes (`tests/test_m6c_step.py::test_a_pattern_of_parts_with_children_names_each_own_body`). The fab pack's bytes change only for a model with a part with children.
+- **Status:** handled.
+- **Found:** M6c Task 4 review (2026-10-25).
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_081.py`: at the empty location the read-back names are `own1` under `S0` and not `own1` under `S1`; at `TopLoc_Location(gp_Trsf())` they are `own0` and `own1`.
+
+## K. Meshing (BRepMesh)
+
+### OCCT-080: `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape`
+
+- **Operation / API:** `BRepMesh_IncrementalMesh(shape, deflection, False, 0.35, False)` (an absolute deflection) on a shape with a `TopLoc_Location` (`shape.Moved(loc)`), against the same on `shape` unlocated; the triangulations read with `BRep_Tool.Triangulation_s`.
+- **Class:** nondeterminism (placement-dependent: the same body meshes differently where it stands).
+- **Symptom:** the mesher triangulates the located geometry and stores the nodes back in the face's own frame, so the mesh depends on where the shape stands, though the deflection is absolute and a rigid motion keeps every distance: the stored nodes differ in their last bits, the triangles of a curved face join the nodes differently (other diagonals), and on some faces even the node and triangle counts differ. A 40 x 30 x 20 box with a through hole and a spherical pocket at deflection 0.02: under 60 turned and shifted placements, 279 of the faces' triangle lists differed from the unlocated mesh, none in count; a pure translation was enough (40 faces under 30 shifts). The slide example's wheel (its gear, deflection 0.31): 9 tooth-flank faces meshed where the wheel stands against unlocated have other counts, both ways (7 nodes and 8 triangles against 6 and 6; 6 and 6 against 7 and 8; 28 and 44 against 27 and 42). So a pattern's instances, each meshed where it stands, are slightly different meshes of one body, and a mesh made once and moved is not the one OCCT would have made for the placed copy.
+- **Trigger:** M6c Task 3 (instanced render meshes): sharing a mesh between instances must not change a PNG byte.
+- **aicad's handling:** `kernel/render.py` `_scene` meshes every body in its own frame (`shape.Located(TopLoc_Location())`, `_mesh`) and places the mesh with `_placed` (numpy, the sums `gp_Pnt.Transformed` does), whether the mesh is shared or the body's own (`SHARE_MESHES = False`), so both draw the same bytes (`tests/kernel/test_m6c_render_instancing.py`). A section cut still cuts and meshes each body where it stands. Against the meshes made placed before M6c, the default views of the bookshelf, enclosure, knob, plotter_axis, stage and machine_scale came out byte-identical; the slide's differ in 141, 339 and 1 of 480,000 pixels (its curved faces' other diagonals; Task 3's measurements).
+- **Status:** handled.
+- **Found:** M6c Task 3 (2026-10-25).
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_080.py`: the holed box meshed unlocated and under 10 placements (5 shifts, 5 turns and shifts): some faces' triangulations differ (other triangles or other counts; where the counts agree the nodes are within 1e-9mm). It does not require equal counts: the wheel's faces show they can differ.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1077,3 +1116,6 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
 | OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |
+| OCCT-080 | `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape` (other diagonals, sometimes other node counts, last-bit nodes) | nondeterminism | handled | `test_occt_080.py` (aicad's guard: `kernel/render.py` `_scene` meshes in the body's own frame; `tests/kernel/test_m6c_render_instancing.py`) |
+| OCCT-081 | `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one (the second NAUO unnamed) | wrong result (silent) | handled | `test_occt_081.py` (aicad's guard: `kernel/xcaf.py` `build_doc`'s own-body `TopLoc_Location(gp_Trsf())`; `tests/test_m6c_step.py`) |
+| OCCT-082 | A boolean in its default (destructive) mode adds pcurves (on the other argument's faces) to its arguments' edges: a check's `Common` changes the shapes it reads | misleading behaviour | handled | `test_occt_082.py` (aicad's guard: `kernel/nondestructive.py` at every measuring boolean; `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place`) |

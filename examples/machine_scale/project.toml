@@ -1,0 +1,5 @@
+# M6c's scale fixture: a machine-sized tree of simple parts. The machined
+# parts say process = "cnc" themselves; the rest are bought.
+[project]
+process = "none"
+material = "aluminium_6061"

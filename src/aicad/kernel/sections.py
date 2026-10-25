@@ -23,7 +23,7 @@ from dataclasses import replace
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert, BRepBuilderAPI_Transform)
@@ -43,6 +43,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
 from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull, hull_area, make, principal,
@@ -408,7 +409,7 @@ def _cut(pieces: list, cutters: list) -> list:
     left = []
     for piece in pieces:
         for cutter in cutters:
-            piece = BRepAlgoAPI_Cut(piece, cutter).Shape()
+            piece = nd_cut(piece, cutter).Shape()
         left += faces_of(piece)
     return left
 
@@ -568,6 +569,7 @@ def _erode(face, t: float, joins: bool) -> list | None:
                 op.SetTools(_shapes(cutters))
                 if fuzzy:
                     op.SetFuzzyValue(fuzzy)
+                op.SetNonDestructive(True)  # OCCT-082: a section never changes the body
                 op.Build()
                 if not op.IsDone():
                     continue
@@ -897,5 +899,5 @@ def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0,
     part's and `source` its line, for a refusal)."""
     a = np.asarray(axis, float)
     plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*(s * a)), gp_Dir(*a)), -BIG, BIG, -BIG, BIG).Face()
-    common = BRepAlgoAPI_Common(shape, plane)
+    common = nd_common(shape, plane)
     return [region(f, a, walls_t, phi, name, source) for f in faces_of(common.Shape())]

@@ -209,8 +209,10 @@ class TagTable:
     ones), so its lookups go through an index built on first use: the faces
     of each (feature, role), and of each key within it, in table order. A
     tag can only name a face carrying a tag of its own feature and role (and
-    its key, when it gives one), so a lookup reads that bucket alone, not
-    every face (`advance` on a 311-face ring gear's cut: 133ms to 1ms)."""
+    its key and its instance, when it gives them), so a lookup reads that
+    bucket alone, not every face (`advance` on a 311-face ring gear's cut:
+    133ms to 1ms; on a 100-instance pattern's, each instance's `end` reads
+    its own instance's faces, not all 100: M6c Task 7)."""
 
     faces: Mapping[Hashable, frozenset[Tag]] = field(default_factory=dict)
     last_change: Mapping[Tag, Hashable] = field(default_factory=dict)
@@ -218,15 +220,20 @@ class TagTable:
 
     @cached_property
     def _index(self) -> dict:
-        """`(feature, role) -> (faces, {key: faces})`, each list of
-        `(face, tags)` in table order."""
+        """`(feature, role) -> (faces, {narrowing: faces})`, each list of
+        `(face, tags)` in table order, a narrowing being `(key, None)`,
+        `(None, index)` or `(key, index)` of a tag the face carries."""
         out: dict = {}
         for face, tags in self.faces.items():
-            for feature, role, key in {(t.feature, t.role, t.key) for t in tags}:
-                every, keyed = out.setdefault((feature, role), ([], {}))
+            for feature, role, key, index in {(t.feature, t.role, t.key, t.index) for t in tags}:
+                every, narrowed = out.setdefault((feature, role), ([], {}))
                 if not every or every[-1][0] is not face:
                     every.append((face, tags))
-                keyed.setdefault(key, []).append((face, tags))
+                for k in {(key, None), (None, index), (key, index)}:
+                    if k != (None, None):
+                        bucket = narrowed.setdefault(k, [])
+                        if not bucket or bucket[-1][0] is not face:
+                            bucket.append((face, tags))
         return out
 
     @cached_property
@@ -238,8 +245,8 @@ class TagTable:
         return out
 
     def _candidates(self, tag: Tag) -> list:
-        every, keyed = self._index.get((tag.feature, tag.role), ((), {}))
-        return every if tag.key is None else keyed.get(tag.key, ())
+        every, narrowed = self._index.get((tag.feature, tag.role), ((), {}))
+        return every if tag.key is None and tag.index is None else narrowed.get((tag.key, tag.index), ())
 
     def faces_with(self, tag: Tag) -> list[Hashable]:
         """Faces carrying a tag `tag` matches (`Tag.matches`): the faces of

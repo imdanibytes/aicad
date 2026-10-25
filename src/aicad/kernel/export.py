@@ -6,8 +6,12 @@ file a printer or another CAD tool reads.
   `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`, holding one
   `<object type="model">` per solid (named by its part's path; vertices
   deduplicated per object) and one build `<item>` per object.
-- `step`: STEP AP214 (`STEPControl_Writer`), units in mm, one product per
-  solid named by its part's path.
+- `step`: STEP AP214, units in mm. A part (no children but Tools) is flat
+  (`STEPControl_Writer`): one product per solid named by its part's path. An
+  assembly is structured (M6c spec §4, `kernel.xcaf.plain_step`): a product
+  per part class and congruent body, named `<Class> <first instance path>`,
+  an instance per placement named by its path, an assembly product per
+  sub-assembly, so a pattern of 40 screws writes one screw's solid.
 
 The file is `<out_dir>/<part path>.<ext>`: `out_dir` defaults to `out/`
 under the project root (`BuildResult.root`, else the one `find_root` finds
@@ -61,7 +65,6 @@ from types import SimpleNamespace
 from xml.sax.saxutils import quoteattr
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
@@ -71,6 +74,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_Gravity
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
@@ -82,7 +86,7 @@ from OCP.TopoDS import TopoDS_Compound
 from aicad.core.units import value_text
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.faces import faces_of, solids_of, volume_props
+from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, volume_props
 from aicad.kernel.query import part_node
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
@@ -226,14 +230,28 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
     path = out_dir / f"{node.part.path}.{name}"
-    data, triangles = _write_format(name, bodies, profile, node.part.path)
+    structure = {}
+    if name == "step" and _structured(node):
+        from aicad.kernel.xcaf import plain_step
+
+        data, stats = plain_step(node, profile)
+        triangles = None
+        # what the reply states (M6c): every product the file holds, and the part instances of its tree
+        structure = {"products": stats.products + stats.assemblies, "instances": stats.placed}
+    else:
+        data, triangles = _write_format(name, bodies, profile, node.part.path)
     _write(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
-                                            "part": node.part.path}]}
+                                            "part": node.part.path, **structure}]}
     if triangles is not None:
         out["triangles"] = triangles
     return _tail(result, out)
+
+
+def _structured(node) -> bool:
+    """Whether `node`'s plain STEP is an assembly's (M6c spec §4): it has a child that is not a Tool."""
+    return any(child.part.kind != "tool" for child in node.children.values())
 
 
 # --- per-piece print files (M6a) ----------------------------------------------------------------------
@@ -282,36 +300,49 @@ def _with_bodies(node):
         yield from _with_bodies(child)
 
 
-SAME_BODY_TOLERANCE = 1e-6  # relative, on volume: `_same_body`
+SAME_BODY_TOLERANCE = 1e-6  # relative, on volume: `_same_body`'s cheap first test
+SAME_BODY_GAP = 1e-7  # mm (Precision::Confusion): how thick, over a body's surface, its two-way cut may be
+SAME_BODY_MIN = 1e-6  # mm³: the least two-way cut ever allowed
+
+
+def _topology(shape) -> tuple[int, int, int]:
+    return len(faces_of(shape)), len(edges_of(shape)), len(vertices_of(shape))
 
 
 def _same_body(a, b) -> bool:
     """Whether two pattern instances' bodies are congruent in their own
     frames, so one file prints both: the same effective cache key (an
-    instance no Cut changed keeps its prototype's), else equal volumes whose
-    overlap, as modelled, is the whole of either (instances cut alike by
-    their own Cuts). In doubt (the overlap fails), not alike: the instance
-    gets its own file. Volume and box alone are not enough: a notch on +x
-    and one on -x match both. A part whose body its assembly solves after
-    placing it (a cable, a belt: `solved_by_owner`) is compared by its body
-    alone: its cache key is its declaration's, the same for two cables of
-    one spec on different routes (F1 Task 11: the pack's assembly STEP drew
-    Y's cable with X's body)."""
+    instance no Cut changed keeps its prototype's), else the same face, edge
+    and vertex counts and volume, and a two-way cut (a - b, b - a) that
+    leaves no volume beyond `SAME_BODY_MIN` mm³, or `SAME_BODY_GAP` mm over
+    the body's surface (instances cut alike by their own Cuts). The counts
+    come first and are cheap. In doubt (a cut fails), not alike: the
+    instance gets its own file. Volume and box alone are not enough: a notch
+    on +x and one on -x match both; nor is a volume within a relative
+    tolerance and a Common covering it (M6c review: a 1mm pilot hole in one
+    of three 300 x 300 x 10mm plates passed both, and the STEP lost its
+    faces). A part whose body its assembly solves after placing it (a cable,
+    a belt: `solved_by_owner`) is compared by its body alone: its cache key
+    is its declaration's, the same for two cables of one spec on different
+    routes (F1 Task 11: the pack's assembly STEP drew Y's cable with X's
+    body)."""
     if a.key is not None and a.key == b.key and not getattr(type(a.part), "solved_by_owner", False):
         return True
     sa, sb = a.local_body.shape, b.local_body.shape
+    if _topology(sa) != _topology(sb):
+        return False
     va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
-    tolerance = SAME_BODY_TOLERANCE * max(1.0, abs(va))
-    if abs(va - vb) > tolerance:
+    if abs(va - vb) > SAME_BODY_TOLERANCE * max(1.0, abs(va)):
         return False
     try:
-        op = BRepAlgoAPI_Common(sa, sb)
-        if not op.IsDone():
-            return False
-        shared = volume_props(op.Shape()).Mass()
+        allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
+        for x, y in ((sa, sb), (sb, sa)):
+            op = nd_cut(x, y)
+            if not op.IsDone() or volume_props(op.Shape()).Mass() > allowed:
+                return False
     except OCCT_ERRORS:
         return False
-    return abs(shared - va) <= tolerance
+    return True
 
 
 def pieces(node) -> list[tuple[str, int, object]]:

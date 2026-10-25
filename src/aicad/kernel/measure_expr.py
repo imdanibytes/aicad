@@ -110,11 +110,11 @@ from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
+from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
@@ -222,7 +222,7 @@ def _tools_overlap(a, b) -> bool:
         return False
     if a.solid is None or b.solid is None:
         return True
-    op = BRepAlgoAPI_Common(a.solid, b.solid)
+    op = nd_common(a.solid, b.solid)
     return op.IsDone() and volume_props(op.Shape()).Mass() > 1e-9
 
 
@@ -547,7 +547,7 @@ class _Evaluator:
         pieces = [face for face, _, _ in own]
         for face, _, _ in shared:
             for tool in solids:  # each tool (a Holes has one per hole); tools that overlap repeat the shared region
-                op = BRepAlgoAPI_Common(face, tool)
+                op = nd_common(face, tool)
                 if not op.IsDone():
                     raise _KernelFailure(f"clipping a face of {name} to its tool failed")
                 pieces += faces_of(op.Shape())

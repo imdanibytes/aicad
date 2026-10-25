@@ -34,6 +34,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.explode import (
     FLEXIBLE,
     IDENTITY,
@@ -214,8 +215,19 @@ def _meet(a, b) -> bool:
                                                    for i in range(3))
 
 
+def _meeting(boxes: list) -> list[tuple[int, int]]:
+    """M6c §6: the pairs `(i, j)`, `i < j`, of `boxes` (`_bounds`') that `_meet`, in the double loop's order, by
+    `kernel.boxes`' sweep. `_meet` is every axis's `min(hi) - max(lo)` over `_SLACK`: a box at most `_SLACK` thick
+    along an axis (or void) meets nothing, and for the rest it is each box's low end under the other's high end by
+    over `_SLACK`, the sweep's strict test at `tol=-_SLACK` (a float difference and its negation round alike)."""
+    from aicad.kernel.boxes import overlapping_pairs
+
+    keep = [i for i, b in enumerate(boxes) if b is not None and all(b[1][k] - b[0][k] > _SLACK for k in range(3))]
+    rows = [(*boxes[i][0], *boxes[i][1]) for i in keep]
+    return [(keep[i], keep[j]) for i, j in overlapping_pairs(rows, None, -_SLACK, strict=True)] if rows else []
+
+
 def _common(a, b) -> float | None:
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
 
@@ -223,7 +235,7 @@ def _common(a, b) -> float | None:
 
     try:
         props = GProp_GProps()
-        BRepGProp.VolumeProperties_s(BRepAlgoAPI_Common(a, b).Shape(), props)
+        BRepGProp.VolumeProperties_s(nd_common(a, b).Shape(), props)
         return props.Mass()
     except OCCT_ERRORS:  # a boolean OCCT cannot do says nothing either way: the pair is said not checked
         return None
@@ -237,23 +249,22 @@ def new_overlaps(drawn, unchecked: list | None = None) -> tuple:
     common volume OCCT cannot compute is added to `unchecked` (when given), never taken as no overlap."""
     boxes = [_bounds(after.shape) for _, _, after, _ in drawn]
     found = set()
-    for i, (p, was, now, v) in enumerate(drawn):
-        for j in range(i + 1, len(drawn)):
-            q, was2, now2, w = drawn[j]
-            if p == q or v == w or not _meet(boxes[i], boxes[j]):
-                continue
-            pair = tuple(sorted((p, q)))
-            common = _common(now.shape, now2.shape)
-            if common is not None and common <= OVERLAP:
-                continue
-            before = _common(was.shape, was2.shape) if _meet(_bounds(was.shape), _bounds(was2.shape)) else 0.0
-            if common is None or before is None:
-                if unchecked is not None:
-                    unchecked.append(pair)
-                continue
-            if before > OVERLAP:
-                continue  # overlapped as built: the plain view shows it already
-            found.add(pair)
+    for i, j in _meeting(boxes):
+        (p, was, now, v), (q, was2, now2, w) = drawn[i], drawn[j]
+        if p == q or v == w or not _meet(boxes[i], boxes[j]):
+            continue
+        pair = tuple(sorted((p, q)))
+        common = _common(now.shape, now2.shape)
+        if common is not None and common <= OVERLAP:
+            continue
+        before = _common(was.shape, was2.shape) if _meet(_bounds(was.shape), _bounds(was2.shape)) else 0.0
+        if common is None or before is None:
+            if unchecked is not None:
+                unchecked.append(pair)
+            continue
+        if before > OVERLAP:
+            continue  # overlapped as built: the plain view shows it already
+        found.add(pair)
     return tuple(sorted(found))
 
 

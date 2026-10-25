@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -24,6 +23,7 @@ from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_OUT
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.errors import AicadError
 
 from aicad.kernel.evaluate import Built
@@ -417,7 +417,7 @@ def contacts(a: Built, b: Built) -> list[Contact]:
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*(-gap * na)))
                 fb = BRepBuilderAPI_Transform(fb, shift, True).Shape()
-            common = faces_of(BRepAlgoAPI_Common(fa, fb).Shape())
+            common = faces_of(nd_common(fa, fb).Shape())
             if not common:
                 continue
             parts = [props(c) for c in common]

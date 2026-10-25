@@ -43,7 +43,7 @@ from aicad.kernel.ops import (
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
-from aicad.kernel.serialize import prune_frames
+from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
 from aicad.errors import ADDRESSING, AicadError
 from aicad.profile import active_profile
@@ -830,52 +830,56 @@ def _end_turn(feature: Extrude) -> float:
 
 # Whether a pattern's instances are joined to the body in one boolean
 # (`_apply_extrude`); False applies them one at a time, the reference the
-# batching tests compare against.
+# batching tests compare against. Both routes place every instance on the
+# frames `_instance_frame` reads before the feature.
 BATCH_PATTERNS = True
 
 
-def _batchable(body: TaggedShape | None, placements: list, roles: dict) -> bool:
-    """Whether every instance's frame is independent of the instances
-    before it, so all can be resolved on the body as it is before the
-    feature and joined in one boolean: each is on the owner's origin, a
-    datum, or a face with a nominal frame (which no later edit moves, spec
-    §5.2). A face without one (a derived face, anchored at its current
-    centroid) could move as earlier instances change it, so such a
-    pattern is applied one instance at a time."""
-    for placement in placements:
-        ref = None if placement is None else placement.ref
-        if isinstance(ref, Ref) and (body is None or concrete_ref(body, ref, roles).tag not in body.frames):
-            return False
-    return True
+def _instance_frame(before: TaggedShape | None, datums: dict, placement: Placement | None, feature: Feature,
+                    roles: dict) -> Frame:
+    """The frame a pattern instance is placed in, read on `before`, the
+    body as it was before the feature, whatever its earlier instances did
+    to it (M6c spec §7). A nominal frame, a datum or an origin never moves,
+    but a derived face (no nominal frame) anchors at its current centroid,
+    which an earlier instance that cuts or joins that face would move (or
+    split the face so it has none): read once, every instance lands where
+    the pattern says, and the whole pattern can be one boolean. A
+    feature's placement never names a face of the feature itself, so no
+    instance's frame can depend on an earlier one's."""
+    return placement_frame(before, datums, placement, feature, roles)
 
 
 def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """An `Extrude` (a `Box`, a `Cylinder`), each pattern instance its own
     application in index order, its faces tagged with its `index` (spec
-    §3.5, §5.2). The instances are built one by one and, where their frames
-    do not depend on each other (`_batchable`), joined to the body in one
-    boolean: the same result as one fuse or cut per instance, in linear
-    rather than quadratic time. A batch that fails in any way is applied
-    again one instance at a time, so its diagnostic is the one-at-a-time
-    route's (an instance with no effect is not hidden by another's apart
-    solid, or by a later instance's tool that fails to build)."""
+    §3.5, §5.2), every instance's frame read on the body before the
+    feature (`_instance_frame`). The instances are built one by one and
+    joined to the body in one boolean: the same result as one fuse or cut
+    per instance, in linear rather than quadratic time. A batch that fails
+    in any way is applied again one instance at a time, so its diagnostic
+    is the one-at-a-time route's (an instance with no effect is not hidden
+    by another's apart solid, or by a later instance's tool that fails to
+    build)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
     placed = instances(feature.placement)
-    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+    before = body
+    if len(placed) > 1 and BATCH_PATTERNS:
         try:
             return _apply_batch(feature, body, datums, roles, placed)
-        except KernelOpError:
+        except AicadError:
             # The batch meets every instance's faults at once: several solids, or a later
-            # instance's tool failing to build, can hide an instance that alone has no effect.
-            # Applied one at a time, the first fault in index order is reported, as the
-            # reference reports it (only on this failing route; M2b Task 2, fix round 1).
+            # instance's tool failing to build, can hide an instance that alone has no effect,
+            # and so can a later instance's frame failing to resolve (reference-cardinality,
+            # not-planar: the batch reads every frame first; M6c Task 7 review). Applied one at
+            # a time, the first fault in index order is reported, as the reference reports it
+            # (only on this failing route; M2b Task 2, fix round 1).
             pass
     for index, placement in placed:
-        frame = placement_frame(body, datums, placement, feature, roles)
+        frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
@@ -897,9 +901,9 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
 
 
 def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
-    """The instances `placed` of a `_batchable` pattern joined to `body` in
-    one boolean (`_apply_extrude`)."""
-    frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+    """The instances `placed` of a pattern joined to `body` in one boolean
+    (`_apply_extrude`)."""
+    frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
                            taper=feature.taper)
@@ -944,27 +948,28 @@ def _revolved(feature: Revolve, sf, index: int | None) -> TaggedShape:
 def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `Revolve` (spec §3.4), each pattern instance its own application
     in index order, turned about its own placement frame's axis line and
-    tagged with its `index`; batched as `_apply_extrude` batches (one
-    boolean where the instances' frames are independent, `_batchable`;
-    any batched failure applied again one at a time, so its diagnostic is
-    that route's)."""
+    tagged with its `index`; batched as `_apply_extrude` batches (every
+    instance's frame read on the body before the feature,
+    `_instance_frame`, and one boolean; any batched failure applied again
+    one at a time, so its diagnostic is that route's)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Revolve needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
     placed = instances(feature.placement)
-    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+    before = body
+    if len(placed) > 1 and BATCH_PATTERNS:
         try:
-            frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+            frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
             sections = [(_sketch_face(feature, f), i) for i, f in frames]
             if feature.cut:
                 return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
             return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
-        except KernelOpError:
+        except AicadError:  # a boolean's fault or a frame's (`_apply_extrude`)
             pass  # applied one at a time below, which reports the first fault in index order
     for index, placement in placed:
-        frame = placement_frame(body, datums, placement, feature, roles)
+        frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
@@ -1871,6 +1876,20 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = fro
     return {key: boxes if key in shared else tuple(ToolBox(box) for box in boxes) for key, boxes in tools.items()}
 
 
+# M6c Task 3b: within one build, the parts of one cache key share their local body's shapes (one `TShape`,
+# each placed by its own location); False gives each its own copy, as before (what the tests compare with). Every
+# mesher works on a copy, every boolean that only reads a body runs non-destructive (`kernel.nondestructive`,
+# OCCT-082), and an assembly Cut, whose `ops._cut` runs destructive, cuts copies of its target and tools
+# (`boolean._owned`), so nothing a later step does changes a shared shape.
+SHARE_INSTANCES = True
+
+
+def shared_bodies(memo: dict | None) -> dict | None:
+    """The build's shared local bodies (`serialize.share_local`), kept in
+    its `memo` under `("shared", key)` slots, or None when not sharing."""
+    return memo if SHARE_INSTANCES else None
+
+
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[LocalBody, str | None]:
     """`part`'s local body and datum frames from `cache` if its key hits,
     else evaluated and stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
@@ -1884,7 +1903,12 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
     not cached either; it is listed in `stats["uncacheable"]` as `(part,
     reason)`, the reason None for an in-place change. Returns the local
     body and the key it was looked up under (None: not cached), which a cut
-    of the part extends (`kernel.boolean.apply_cut`)."""
+    of the part extends (`kernel.boolean.apply_cut`).
+
+    The first part of a key in a build (a hit or a miss) is kept in `memo`
+    (`shared_bodies`); each later one is a hit that resolves its tags
+    against its own graph and shares that body's shapes, with no BRep read
+    (M6c Task 3b)."""
     recorded = part.__dict__.get("_profile")
     key = None
     if part.inputs_changed():
@@ -1899,8 +1923,12 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
+    shared = shared_bodies(memo) if key is not None else None
     with span("cache.load"):
-        hit, local = cache.load(part, key) if key is not None else (False, None)
+        local = shared_local(shared, ("shared", key), graph_paths(part)[1]) if shared is not None else None
+        hit = local is not None
+        if not hit:
+            hit, local = cache.load(part, key) if key is not None else (False, None)
     # Listed before its own body runs, so a part whose body fails is a miss.
     if stats is not None:
         stats["hits" if hit else "misses"].append(part.path)
@@ -1912,6 +1940,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if key is not None:
             with span("cache.store"):
                 cache.store(part, key, local)
+    if shared is not None and ("shared", key) not in shared:
+        share_local(shared, ("shared", key), local, graph_paths(part)[0])
     return local, key
 
 
@@ -1949,7 +1979,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             _meeting_step(built, what)
         elif kind == "cut":
             with span("feature.Cut(assembly)"):
-                _cut_step(built, what, cache, stats)
+                _cut_step(built, what, cache, stats, shared_bodies(_memo))
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
@@ -2010,13 +2040,13 @@ def _belt_steps(part: Part, built: Built) -> None:
             band_step(built, belt)
 
 
-def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:
+def _cut_step(built: Built, cut: Cut, cache, stats: dict | None, shared: dict | None = None) -> None:
     """Apply `cut` (`kernel.boolean.apply_cut`), reported to `on_feature`
     first, so a crash inside OpenCascade names it."""
     hook = on_feature.get()
     if hook is not None:
         hook(cut)
-    apply_cut(built, cut, cache, stats)
+    apply_cut(built, cut, cache, stats, shared)
 
 
 def _meeting_step(built: Built, meeting: Meeting) -> None:

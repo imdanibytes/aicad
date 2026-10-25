@@ -39,7 +39,7 @@ from typing import NamedTuple
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Fuse
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
@@ -58,6 +58,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
+from aicad.kernel.nondestructive import nd_common, nd_fuse
 from aicad.core.boolean import approach_of, cuts_of
 from aicad.core.datums import Datum
 from aicad.core.directions import direction_name
@@ -1920,12 +1921,12 @@ def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, so
             clip = None
             for box in within:
                 solid = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Shape()
-                clip = solid if clip is None else _done(BRepAlgoAPI_Fuse(clip, solid), feature, "overlap")
-            slab = _done(BRepAlgoAPI_Common(slab, clip), feature, "overlap")
+                clip = solid if clip is None else _done(nd_fuse(clip, solid), feature, "overlap")
+            slab = _done(nd_common(slab, clip), feature, "overlap")
         if not solids:
             return _overlap(shape, slab, feature) / _SLAB
         with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
-            common = _done(BRepAlgoAPI_Common(shape, slab), feature, "overlap")
+            common = _done(nd_common(shape, slab), feature, "overlap")
         if not faces_of(common):
             return 0.0
         up = gp_Trsf()
@@ -1941,7 +1942,7 @@ def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, so
 def _overlap(a, b, feature) -> float:
     """vol(a ∩ b) of two placed bodies."""
     with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
-        common = _done(BRepAlgoAPI_Common(a, b), feature, "overlap")
+        common = _done(nd_common(a, b), feature, "overlap")
         return volume_props(common).Mass() if faces_of(common) else 0.0
 
 
@@ -2391,14 +2392,14 @@ def _between(faces: list, qfaces: list, n: Vec, gap: float, feature):
         for qface in qfaces:
             fall = BRepPrimAPI_MakePrism(qface, down).Shape()
             with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
-                common = _done(BRepAlgoAPI_Common(rise, fall), feature, "overlap")
+                common = _done(nd_common(rise, fall), feature, "overlap")
             if not faces_of(common):
                 continue
             if out is None:
                 out = common
             else:
                 with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
-                    out = _done(BRepAlgoAPI_Fuse(out, common), feature, "overlap")
+                    out = _done(nd_fuse(out, common), feature, "overlap")
     return out
 
 
@@ -2586,7 +2587,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     with _kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
         swept = _swept(shape, tuple(c * reach for c in a), part)
         for node in others:
-            common = _done(BRepAlgoAPI_Common(swept, node.body.shape), part, "opening")
+            common = _done(nd_common(swept, node.body.shape), part, "opening")
             if not faces_of(common) or volume_props(common).Mass() <= floor:
                 continue
             b = _tight_bounds(common, loc)
@@ -2627,7 +2628,7 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         shape = target.own.shape
         if target.placement is not None:
             shape = shape.Moved(TopLoc_Location(target.placement))
-        common = _done(BRepAlgoAPI_Common(tool.body.shape, shape), tool.part, "opening")
+        common = _done(nd_common(tool.body.shape, shape), tool.part, "opening")
         if not faces_of(common) or volume_props(common).Mass() <= _OPENING_MIN:
             continue
         outer = _tight_bounds(common, loc)[5] - seat_w
@@ -2703,6 +2704,7 @@ def _swept(shape, vec: Vec, feature):
     fuse = BRepAlgoAPI_Fuse()
     fuse.SetArguments(args)
     fuse.SetTools(tools)
+    fuse.SetNonDestructive(True)  # OCCT-082
     fuse.Build()
     return _done(fuse, feature, "sweep")
 

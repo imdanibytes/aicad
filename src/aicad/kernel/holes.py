@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.gp import gp_Pln
 
+from aicad.kernel.nondestructive import nd_common
 from aicad.errors import ADDRESSING
 from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedSegment
 from aicad.kernel.faces import bounds
@@ -303,7 +304,6 @@ def _ray_starts(f: Frame, centre: Vec, axis: Vec, r: float) -> list[Vec]:
 def _axis_pieces(shape, centre: Vec, axis: Vec, radius: float, length: float) -> list[tuple[float, float]]:
     """`(lo, hi)` along `axis` from `centre` of each solid piece a cylinder of `radius`, `length` long down the
     axis, has in common with `shape`; none when OCCT cannot do the boolean."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.TopAbs import TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
@@ -314,7 +314,7 @@ def _axis_pieces(shape, centre: Vec, axis: Vec, radius: float, length: float) ->
     pieces = []
     try:
         probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), radius, length).Shape()
-        common = BRepAlgoAPI_Common(shape, probe)
+        common = nd_common(shape, probe)
         if common.IsDone():
             explorer = TopExp_Explorer(common.Shape(), TopAbs_SOLID)
             while explorer.More():

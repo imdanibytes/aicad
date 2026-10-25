@@ -147,3 +147,53 @@ def canonical_tail(text: str) -> str:
     for num in order:
         lines.append("#{} ={};".format(new[num], "".join(ref(p) if isinstance(p, int) else p for p in pieces[num])))
     return text[:a] + "\n" + "\n".join(lines) + "\n" + text[b:]
+
+
+# M6c spec §4: the plain STEP of an assembly is held to 1.3x a STEP per part class; the writer gives every placement
+# its own point and directions and every pcurve its own 2D context, which outweigh the instances themselves.
+SHARED = ("CARTESIAN_POINT", "DIRECTION", "VECTOR")
+_CONTEXT_2D = "(GEOMETRIC_REPRESENTATION_CONTEXT(2)PARAMETRIC_REPRESENTATION_CONTEXT()REPRESENTATION_CONTEXT("
+_NEGATIVE_ZERO = re.compile(r"(?<![\w.])-(0\.0*(?:E[+-]?0+)?)(?![\w.])")
+
+
+def positive_zeros(text: str) -> str:
+    """`text` (an entity's) with each negative zero real (`-0.`) written `0.`, quoted strings untouched. A built
+    body's coordinates come out `-0.` or `0.` by the path it took (computed, or read back from the build cache), and
+    the two are the same number."""
+    parts = text.split("'")  # even pieces are outside strings ('' inside one splits into an empty odd piece)
+    return "'".join(_NEGATIVE_ZERO.sub(r"\1", t) if k % 2 == 0 else t for k, t in enumerate(parts))
+
+
+def share_values(text: str) -> str:
+    """`text` (a STEP file) with its negative zeros written positive (`positive_zeros`) and each repeated value
+    entity written once: a `CARTESIAN_POINT`, `DIRECTION` or `VECTOR`, or a 2D parametric context, whose text (its
+    references made shared first) equals an earlier one's is dropped and every reference to it points at the earlier
+    one. These are values, not topology: sharing one changes no shape, only the file's size. Entity numbers are left
+    as written (a gap is legal), every entity unwrapped, one per line. Idempotent."""
+    a = text.index("DATA;") + len("DATA;")
+    b = text.index("ENDSEC;", a)
+    ents = [(num, positive_zeros(t)) for num, t in _entities(text[a:b])]
+    pieces = {num: _split(t) for num, t in ents}
+    values = [num for num, t in ents if _kind(t) in SHARED or t.startswith(_CONTEXT_2D)]
+    alias: dict[int, int] = {}
+
+    def to(p: int) -> int:
+        while p in alias:
+            p = alias[p]
+        return p
+
+    def body(num) -> str:
+        return "".join(f"#{to(p)}" if isinstance(p, int) else p for p in pieces[num])
+
+    changed = True
+    while changed:  # a VECTOR is written before its DIRECTION: pass again until nothing more is shared
+        changed, seen = False, {}
+        for num in values:
+            if num in alias:
+                continue
+            first = seen.setdefault(body(num), num)
+            if first != num:
+                alias[num] = first
+                changed = True
+    lines = [f"#{num} ={body(num)};" for num, _ in ents if num not in alias]
+    return text[:a] + "\n" + "\n".join(lines) + "\n" + text[b:]

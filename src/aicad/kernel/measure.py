@@ -1170,12 +1170,37 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}
     boxes = {key: _loose_box(shape) for key, shape in shapes.items()}
+    meets, lower = _pair_boxes(a.part is b.part, [boxes[id(u)] for u in ua], [boxes[id(u)] for u in ub])
     total, clashes, where, closest, first_marks = 0.0, [], None, None, ()
-    for x, y in pairs:
+    # M6c §6: the pairs visited are those the old loop over every pair did work on, in its order: each pair whose
+    # boxes meet (`meets`: the sweep's, exactly `not IsOut`) gets its boolean; until a clash, each pair whose box
+    # distance may be under the closest gap yet gets that test (`lower`, the numpy box distance, picks them with a
+    # slack over its float error from `Bnd_Box.Distance`, which still decides). A pair passed over did nothing.
+    nxt_meet, meet_at, queue, queued_for, k = (meets[0] if meets else len(pairs)), 0, None, None, 0
+    while True:
+        nxt = nxt_meet
+        if not clashes:
+            bound = math.inf if closest is None else closest[0]
+            if bound != queued_for:
+                queue, queued_for = (np.flatnonzero(lower[k:] < bound + _BOX_SLACK) + k).tolist(), bound
+                at = 0
+            while at < len(queue) and queue[at] < k:
+                at += 1
+            if at < len(queue):
+                nxt = min(nxt, queue[at])
+        if nxt >= len(pairs):
+            break
+        k = nxt + 1
+        x, y = pairs[nxt]
         sx, sy = shapes[id(x)], shapes[id(y)]
         bx, by = boxes[id(x)], boxes[id(y)]
         # boxes that hold the shapes and do not meet: no overlap, no boolean (the slat bed's 173 checks)
-        overlap, centre, box, marks = (0.0, None, "", ()) if bx.IsOut(by) else _overlap(node, x, y, sx, sy)
+        if nxt == nxt_meet:
+            overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
+            meet_at += 1
+            nxt_meet = meets[meet_at] if meet_at < len(meets) else len(pairs)
+        else:
+            overlap, centre, box, marks = 0.0, None, "", ()
         if overlap > _EPS:
             total += overlap
             clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
@@ -1203,6 +1228,43 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         return _result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
     return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
                    location=closest[1] if closest is not None else None)
+
+
+_BOX_SLACK = 1e-6  # mm: the numpy box distance's margin over `Bnd_Box.Distance`'s float error (far more than it)
+
+
+def _pair_boxes(same: bool, xs: list, ys: list) -> tuple[list[int], np.ndarray]:
+    """For `_pairs`' list over units with boxes `xs` and `ys` (`same`: one pattern against itself, `i < j`): the
+    indices into it of the pairs whose boxes meet (`not IsOut`, by `kernel.boxes`' sweep), ascending, and each
+    pair's box distance as `Bnd_Box.Distance` reads it (the boxes with their gaps), by numpy."""
+    from aicad.kernel.boxes import bnd_meeting
+
+    n, m = len(xs), len(ys)
+    if same:
+        meeting = bnd_meeting(xs)
+        meets = [i * (2 * n - i - 1) // 2 + (j - i - 1) for i, j in meeting]
+        ii, jj = np.triu_indices(n, 1)
+    else:
+        meeting = bnd_meeting(xs, ys)
+        meets = [i * m + j for i, j in meeting]
+        ii, jj = np.repeat(np.arange(n), m), np.tile(np.arange(m), n)
+
+    def corners(boxes):
+        out = np.empty((len(boxes), 6))
+        for r, box in enumerate(boxes):
+            if box.IsVoid():
+                out[r] = np.nan
+                continue
+            lo, hi = box.CornerMin(), box.CornerMax()
+            out[r] = (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+        return out
+
+    cx = corners(xs)
+    cy = cx if same else corners(ys)
+    a, b = cx[ii], cy[jj]
+    apart = np.maximum(np.maximum(a[:, :3] - b[:, 3:], b[:, :3] - a[:, 3:]), 0.0)
+    lower = np.sqrt((apart * apart).sum(axis=1))
+    return meets, np.where(np.isnan(lower), -np.inf, lower)  # a box OCCT cannot place: always tested, as before
 
 
 def _loose_box(shape) -> Bnd_Box:

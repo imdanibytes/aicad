@@ -66,6 +66,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
+from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _leaf_keys, _result
@@ -352,24 +353,25 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     its BallScrew (jointed, or the screw in its bore), each either way round (a rail drawn out of a carriage that
     stays slides along it too), their lines parallel; a `Link.slides` pair (the slide's own axis)."""
     out = []
-    for m in sorted(k for k in movers if k in g.kids):
-        for r in sorted(g.kids):
-            if r in movers or r in left or g.boxes[m].IsOut(g.boxes[r]):
+    ms, rs = sorted(k for k in movers if k in g.kids), sorted(g.kids)
+    for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):  # M6c: the pairs not IsOut
+        m, r = ms[mi], rs[ri]
+        if r in movers or r in left:
+            continue
+        a, b = g.kids[m], g.kids[r]
+        kind = _guide_kind(a.part, b.part)
+        if kind is not None:
+            link = g.link(m, r)
+            if not (g.joined(m, r) or link.contacts or link.touch is not None or link.slides):
                 continue
-            a, b = g.kids[m], g.kids[r]
-            kind = _guide_kind(a.part, b.part)
-            if kind is not None:
-                link = g.link(m, r)
-                if not (g.joined(m, r) or link.contacts or link.touch is not None or link.slides):
-                    continue
-                axis = _line(b, kind)
-                if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
-                    continue
-                out.append(Guide(m, r, axis, kind))
+            axis = _line(b, kind)
+            if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
                 continue
-            for slid in g.link(m, r).slides:
-                out.append(Guide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
-                break
+            out.append(Guide(m, r, axis, kind))
+            continue
+        for slid in g.link(m, r).slides:
+            out.append(Guide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
+            break
     return out
 
 
@@ -389,16 +391,14 @@ def supports(node, g, keys: frozenset) -> frozenset:
     back = None if place is None else place.Inverted()
     found = set()
     ks = sorted(k for k in keys if k in g.kids)
-    for i, a in enumerate(ks):
-        for b in ks[i + 1:]:
-            if g.boxes[a].IsOut(g.boxes[b]):
-                continue
-            for c in g.link(a, b).contacts:
-                z = _turn(c.normal, back)[2]  # out of c.a into c.b
-                if z > UP:
-                    found.add(c.a)
-                elif z < -UP:
-                    found.add(c.b)
+    for i, j in bnd_meeting([g.boxes[k] for k in ks]):  # M6c: the pairs not IsOut, in the double loop's order
+        a, b = ks[i], ks[j]
+        for c in g.link(a, b).contacts:
+            z = _turn(c.normal, back)[2]  # out of c.a into c.b
+            if z > UP:
+                found.add(c.a)
+            elif z < -UP:
+                found.add(c.b)
     return frozenset(found)
 
 
@@ -535,12 +535,11 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
 
     for s in screws:
         add(tuple(-c for c in s.axis) if s.a in movers else s.axis)
-    for m in sorted(movers):
-        if m not in g.kids:
-            continue
-        for r in remaining:
-            if g.boxes[m].IsOut(g.boxes[r]):
-                continue
+    ms = [m for m in sorted(movers) if m in g.kids]
+    if ms:  # M6c: the pairs not IsOut, in the double loop's order
+        rs = list(remaining)
+        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
+            m, r = ms[mi], rs[ri]
             for c in g.link(m, r).contacts:
                 add(tuple(-x for x in c.normal) if c.a == m else c.normal)
     place = node.placement

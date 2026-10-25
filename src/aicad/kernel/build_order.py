@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from aicad.checks import FAIL, PASS, CheckResult, Reach
 from aicad.kernel import states as S
 from aicad.kernel.access import _cables, _name as _unit_name, _reach
+from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
 from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
@@ -482,16 +483,16 @@ def _stands_on(node, g, keys: dict) -> set:
     owner = {u: k for k, us in keys.items() for u in us if u in g.kids}
     units = sorted(owner)
     out = set()
-    for i, a in enumerate(units):
-        for b in units[i + 1:]:
-            if owner[a] == owner[b] or g.boxes[a].IsOut(g.boxes[b]):
-                continue
-            for c in g.link(a, b).contacts:
-                z = S._turn(c.normal, back)[2]  # out of c.a into c.b
-                if z > S.UP:
-                    out.add((owner[c.b], owner[c.a]))
-                elif z < -S.UP:
-                    out.add((owner[c.a], owner[c.b]))
+    for i, j in bnd_meeting([g.boxes[u] for u in units]):  # M6c: the pairs not IsOut, in the double loop's order
+        a, b = units[i], units[j]
+        if owner[a] == owner[b]:
+            continue
+        for c in g.link(a, b).contacts:
+            z = S._turn(c.normal, back)[2]  # out of c.a into c.b
+            if z > S.UP:
+                out.add((owner[c.b], owner[c.a]))
+            elif z < -S.UP:
+                out.add((owner[c.a], owner[c.b]))
     return out
 
 

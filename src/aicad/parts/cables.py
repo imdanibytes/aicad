@@ -144,7 +144,9 @@ class Cable(Part):
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
     `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20); `span` a support
-    spacing of your own (W2: up to 610mm; else the IET table's for its diameter). `terminals` (W3, Decision 10) what
+    spacing of your own (W2: up to 610mm; else the IET table's for its diameter). `over` (crossings spec §1) the
+    cables it lies over where it crosses them, each a `Cable` or `(cable, side)`, side one of "+x" .. "-z" (the way it
+    is lifted where the two axes meet): its straight is drawn humped over each there. `terminals` (W3, Decision 10) what
     each end is crimped with where its port is a `Socket` (a device's block or header): a `Terminal`, its catalogue name,
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
     hardware is a `Terminal` (W1's form) only None or that terminal. A child part (`process = "none"`); its body is the
@@ -158,13 +160,14 @@ class Cable(Part):
         (`parts.cable_checks.alongside`): through a catalogue clip it passes (the bundle), riding a chain it rides (the
         layout) and joined to it at a junction (`end_sense`: how it arrives; the currents). Its body keeps the empty
         part's cache key (`kernel.cables.cable_step`), so the check cache names these in its identity, by path
-        (`aicad.check_cache`)."""
+        (`aicad.check_cache`). Crossings spec §2: also the cables it lies over (`over=`, its span-sheath mates' too),
+        in turn, with theirs."""
         from aicad.parts.cable_checks import alongside
 
         return alongside(self)
 
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
-                 terminals=(None, None)):
+                 terminals=(None, None), over=()):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -226,9 +229,10 @@ class Cable(Part):
                                  f"{SPAN_CAP.value:g}mm ({SPAN_CAP.source.title}, 11-146), got {span}", source=source)
             span = span.value
         terminals = _terminals(terminals, ends, source)
+        over = _over(over, source)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
-                            ("_span", span), ("_terminals", terminals)):
+                            ("_span", span), ("_terminals", terminals), ("_over", over)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -236,9 +240,12 @@ class Cable(Part):
 
     def _after_assign(self, assembly, name: str) -> None:
         """Register the sheaths it makes with the assembly's other cables (sheaths spec §1: a clip they share, a span
-        they run straight along between two clips)."""
+        they run straight along between two clips). Crossings spec §1: refuse itself in `over=`."""
         from aicad.parts.sheaths import register
 
+        if any(c is self for c, _ in self.over):
+            raise CableError(f"{name} is in its own over=: a cable lies over another cable, never itself",
+                             source=self.source)
         register(assembly, self)
 
     @property
@@ -290,6 +297,11 @@ class Cable(Part):
     def span(self) -> float | None:
         """mm: the support spacing stated with `span=` (W2), else None (the IET table's)."""
         return self.__dict__.get("_span")
+
+    @property
+    def over(self) -> tuple:
+        """Crossings spec §1: `over=` as `((cable, side or None), ...)`."""
+        return self.__dict__.get("_over", ())
 
     @property
     def terminals(self) -> tuple:
@@ -458,6 +470,31 @@ def _terminals(terminals, ends, source) -> tuple:
                                  f"terminals= names what an end is crimped with at a Socket port; give None there, "
                                  f"and the port hardware={entry.name} for a terminal of its own", source=source)
         out.append(entry)
+    return tuple(out)
+
+
+def _over(over, source) -> tuple:
+    """`over=` checked (crossings spec §1): each item a `Cable` or `(cable, side)`, side one of
+    `crossing_path.SIDES`, no cable twice; as `((cable, side or None), ...)`."""
+    from aicad.parts.crossing_path import SIDES
+
+    items = over if isinstance(over, (list, tuple)) else (over,)
+    out = []
+    for item in items:
+        cable, side = item, None
+        if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], Cable):
+            cable, side = item
+            if not isinstance(side, str) or side not in SIDES:
+                raise CableError(f"over=: {_below_root(cable.path) if cable.owner else 'a cable'}'s side is one of "
+                                 f"{', '.join(SIDES)} (the way it is lifted where the two axes meet), got "
+                                 f"{value_text(side)}", source=source)
+        if not isinstance(cable, Cable):
+            raise CableError(f"over= lists the cables it lies over where it crosses them: a Cable, or (cable, side) "
+                             f"with side one of {', '.join(SIDES)}; got {_got(item)}", source=source)
+        if any(c is cable for c, _ in out):
+            raise CableError(f"over=: {_below_root(cable.path) if cable.owner else 'a cable'} is in it twice: list "
+                             f"it once", source=source)
+        out.append((cable, side))
     return tuple(out)
 
 

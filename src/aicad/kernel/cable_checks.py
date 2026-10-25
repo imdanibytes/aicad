@@ -5,7 +5,7 @@ the fix.
 
 All lengths mm."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -108,7 +108,8 @@ def stop_moves(node: Built, stop, motions) -> dict:
 
 
 def facts(node: Built, cable, motions) -> Facts:
-    """`cable` solved as built and each of its free spans sampled over `motions` (W1 spec §4), once per run."""
+    """`cable` solved as built and each of its free spans sampled over `motions` (W1 spec §4), once per run. The
+    sampler solves bare spans: a sampled span's lengths add the length its humps add as built (crossings spec §5)."""
     from aicad.kits.mech.swing import Swing
 
     store = _FACTS.get()
@@ -126,6 +127,8 @@ def facts(node: Built, cable, motions) -> Facts:
             free += f.length if f.span is not None else math.nan  # a span that can't turn has none: never its chord
             continue
         s = sample(f.way_a, f.way_b, f.radius, moves_a, moves_b, ranges)
+        if f.extra > 0 and not math.isnan(s.worst):  # crossings spec §5: its humps' length, as built, at every pose
+            s = replace(s, worst=s.worst + f.extra, shortest=s.shortest + f.extra)
         sampled.append(s)
         free += s.worst if f.span is not None and s.broken is None else math.nan
         bound += s.bound

@@ -67,7 +67,7 @@ Hole data comes from `hole_axes` and the `Holes` spec, turned into the shop fram
 Both are declared in a part's new `drawing()` method, as the next sections describe, or given on the command line.
 
 - **`Section("A", plane="x", at=80*mm, view="front")`:**
-  - The plane is a shop-frame axis plane at an offset, or a datum or face ref of the part. It must be parallel to a view plane.
+  - The plane is an axis plane of the part's own axes at an offset in the part's own coordinates (as the model reads them: `at=30*mm` is the part's x = 30mm), or a datum or face ref of the part. It is turned into the shop frame for drawing, so it is always parallel to a view plane; a refusal names both (`part x = 30mm (shop y = 70mm)`). The command line's `--section A:x=30` reads the same way. (Fix batch 4: it was the shop frame's, which a model's author cannot see.)
   - The body is cut by a half-space, as `render`'s section does, keeping the side away from the viewer.
   - The remainder is projected with no hidden lines.
   - The cut faces (the faces of the common of the body with the plane) are hatched at 45° and 3mm pitch (ISO 128-50), with holes left clear. A second section of the same part alternates the angle.
@@ -166,13 +166,15 @@ def drawing(self):
 - **Measuring direction:**
   - `Dim.distance` between parallel planes is measured square to them.
   - Between a plane and a hole's axis, it is the axis to the plane.
-  - Between two hole axes, it is the axis to axis, along `along="x"|"y"|"z"` if given, else straight.
+  - Between two hole axes, it is the axis to axis, along `along="x"|"y"|"z"` if given, else straight. `along` is an axis of the part's own axes, turned into the shop frame; a refusal names both (`along part x (shop y)`), and axes 0 apart along it are refused.
   - Otherwise it is the `distance` reply's two closest points.
 - **As built (Task 7):** each ref is also asked for its `.normal` (planar faces, a datum) and its `.axis` (a hole, cylinders), which say which case it is. Square across parallel planes, the value is the reply's nearest points' separation along the normal: the reply's own value when the faces overlap seen along the normal, and still the separation when they don't (two steps' tops, whose nearest points are not square across). To an axis, it is read from the `.axis` reply's point. The record keeps every reply it was read from (`basis`), so a test re-derives the value from `measure` alone. Python can't index one hole of a `Holes` (`self.cb[0]` raises), so a ref may be a path string from under the part (`"cb[0]"`).
-- **The view:** the given one, or the drawn view that shows the measuring line least foreshortened (a diameter: the one that sees its circle; an angle: the one looking along the line its planes meet on); never the iso.
+- **The view:** the given one, or the first drawn view that shows it true (a diameter: the one that sees its circle; an angle: the one looking along the line its planes meet on); never the iso. A dimension is drawn true or not at all: a given view that foreshortens it is refused, naming the views that show it true, and a line or angle no standard view shows true (at a slant to all three axes) is refused.
 - **Refusals:**
   - a ref that doesn't resolve on this part (`unknown-path`, with close matches);
-  - a dimension whose measuring line is square to the view it is put in (`bad-drawing-args`, naming a view that shows it);
+  - a dimension the view it is put in shows foreshortened or end on (`bad-drawing-args`, naming the views that show it true);
+  - the refusals carry the `Dim`'s own line.
+- **In the fab pack**, a part whose `drawing()` fails or whose declaration is refused does not stop the pack: its sheet is drawn without its declared dimensions (then without its sections and details too), the automatic ones kept, a note on the sheet, the reply's `drawing_notes` and the README say so, and `GAPS.md` has a line for it. `aicad drawing` still refuses it.
   - `measure`'s own refusals, passed through (`not-measurable`, `ambiguous-measure`).
 - **Placement:** `drawing()` runs after the build, like `checks()`, and only when a drawing is asked for. A plain `aicad build` pays nothing. It is not cached in M9b: a drawing re-runs it.
 

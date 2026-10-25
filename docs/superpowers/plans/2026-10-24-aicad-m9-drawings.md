@@ -108,7 +108,7 @@
 
 ### Task 6: `aicad drawing`, MCP, help and the fab pack
 
-- **The `drawing` action** in `aicad.actions`: params `part`, `sheet`, `scale`, `views`, `sections`, `formats`, `out_dir`, `size` and `assembly` (M9c). It returns `{"drawings": [{"id", "part", "sheet", "scale", "files", "notes", "png"(b64, first) }], "diagnostics"}`.
+- **The `drawing` action** in `aicad.actions`: params `part`, `sheet`, `scale`, `views`, `sections`, `details`, `formats`, `out_dir`, `width` (the PNG's px; not `size`) and `assembly` (M9c). It returns `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "png"(b64, first) }]}`, with no `diagnostics` key: the build block carries them.
 - **`cli.cmd_drawing`** writes the files under `<out>/drawings/` (the out dir as `export` resolves it) and prints the paths and notes.
 - **The MCP `drawing` tool** works like `render`'s.
 - **The help page:** `src/aicad/...` help, as `render_help.py`/`fab/help.py` do, with the reference resource registered. Check the guide's resource list test (X1 had to fix one).

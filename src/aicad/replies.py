@@ -1083,6 +1083,10 @@ def _fab_text(out: dict) -> list[str]:
     lines += [f"  gap: {g['where']}: {g['what']}" for g in out["gaps"][:10]]
     if len(out["gaps"]) > 10:
         lines.append(f"  (+{len(out['gaps']) - 10} more in GAPS.md)")
+    notes = [f"  drawing {d['id']}: {n}" for d in out.get("drawing_notes", ()) for n in d["notes"]]  # M9
+    lines += notes[:10]
+    if len(notes) > 10:
+        lines.append(f"  (+{len(notes) - 10} more drawing notes in README.md)")
     return lines
 
 

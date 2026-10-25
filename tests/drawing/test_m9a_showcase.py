@@ -15,7 +15,9 @@ pytestmark = pytest.mark.slow
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
-SHOWCASE = {"left": Section("A", "x", 226.5, "top"), "tray": Section("A", "x", 19, "top")}
+# in each part's own axes and coordinates (fix batch 4): the left upright's z = 226.5 is its shop x = 226.5, the
+# tray's x = -41 its shop x = 19
+SHOWCASE = {"left": Section("A", "z", 226.5, "top"), "tray": Section("A", "x", -41, "top")}
 
 
 @pytest.fixture(scope="module")
@@ -30,8 +32,10 @@ def router(tmp_path_factory):
 
 @pytest.mark.parametrize("part, id_, holes", [("left", "P18", 2), ("tray", "P20", 2)])
 def test_the_showcase_sheets_are_byte_stable(router, tmp_path, part, id_, holes):
-    from aicad.kernel.drawing import part_drawing
+    from aicad.kernel.drawing import find_made, part_drawing
     from aicad.kernel.drawing_export import write_drawings
+    from aicad.kernel.drawing_section import to_shop
+    from aicad.kernel.shop_frame import shop_frame
 
     result, bom = router
     runs = []
@@ -41,7 +45,10 @@ def test_the_showcase_sheets_are_byte_stable(router, tmp_path, part, id_, holes)
         assert d["id"] == id_ and [Path(f).suffix for f in d["files"]] == [".svg", ".pdf", ".png"]
         runs.append([Path(f).read_bytes() for f in d["files"]])
     assert runs[0] == runs[1]
-    sheet, _ = part_drawing(result, part, result.profile, sections=[SHOWCASE[part]], bom=bom)
+    node = find_made(result, part, bom)[0]
+    shop = to_shop(SHOWCASE[part], shop_frame(node, result.profile))  # part_drawing takes shop-frame sections
+    assert (shop.plane, shop.at) == ("x", {"left": 226.5, "tray": 19}[part])
+    sheet, _ = part_drawing(result, part, result.profile, sections=[shop], bom=bom)
     a = sheet.view("A")
     assert a.label == "A–A"
     hatches = [p for p in a.prims if isinstance(p, Hatch)]

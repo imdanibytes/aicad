@@ -3,6 +3,10 @@ the viewer taken away (a half-space box, as `render`'s section cuts: `render._ha
 no hidden lines, and the cut faces (the result's planar faces lying in the plane, within 1e-6mm) hatched, their
 outer and inner wires projected as the hatch's loops. Kernel.
 
+- `to_shop(sec, frame)`: a `Section` as given (its plane and offset in the part's own axes and coordinates, as the
+  model reads them: `drawing()`'s and `--section`'s) turned into the shop frame, its view name lower-cased; the given
+  plane kept in `own` so that refusals name both (`part x = 30mm (shop y = 70mm)`). One already turned is returned as
+  it is.
 - `section_axes(plane, parent)`: how a section on `plane` (`x`, `y`, `z`) is seen from its parent view: looking -X,
   +Y or -Z (the `right`, `front` and `top` views' directions), turned as ISO 5456-2 turns a view about its parent's
   edge (so it can sit in projection with it), the side of the parent it is seen from, and the cut line's 2D trace and
@@ -32,6 +36,7 @@ from OCP.TopoDS import TopoDS
 from aicad.drawing.decl import PLANES, Section, mm, refused
 from aicad.drawing.model import Hatch, View2D, canonical
 from aicad.drawing.sheet import CutMark
+from aicad.errors import AicadError
 from aicad.kernel.drawing_views import (
     DEFLECTION,
     VIEWS,
@@ -150,21 +155,65 @@ def hatches(faces, axes, angle: float, pitch: float = PITCH) -> list:
     return out
 
 
+def to_shop(sec: Section, frame) -> Section:
+    """`sec` in `frame`, the shop frame (the module docstring); refused (`bad-drawing-args`) for a plane that is no
+    axis or an offset that is no finite length."""
+    if not isinstance(sec, Section) or sec.own is not None:
+        return sec
+    if sec.plane not in PLANES:
+        raise refused(f"section {sec.label}: its plane is one of {', '.join(PLANES)} (the part's own axes), got "
+                      f"{sec.plane!r}")
+    try:
+        at = mm(sec.at)
+    except (TypeError, ValueError):
+        at = math.nan
+    if not math.isfinite(at):
+        raise refused(f"section {sec.label}: its at= is a length (mm, in the part's own coordinates), got {sec.at!r}")
+    j = PLANES.index(sec.plane)
+    rot = np.array(frame.rotation, float)
+    i = int(np.argmax(np.abs(rot[:, j])))
+    sign = 1.0 if rot[i, j] > 0 else -1.0
+    shift = float(frame.shift[i])
+    view = sec.view.strip().lower() if isinstance(sec.view, str) else sec.view
+    return replace(sec, plane=PLANES[i], at=sign * at + shift + 0.0, view=view, own=(sec.plane, at, sign, shift))
+
+
+def own_text(sec: Section, at: float | None = None) -> str:
+    """`sec`'s plane as the user gave it and in the shop frame (`part x = 30mm (shop y = 70mm)`), or the shop frame's
+    alone for a section given in it; `at` another shop offset on that axis to name the same way."""
+    shop_at = mm(sec.at) if at is None else at
+    if sec.own is None:
+        return f"{sec.plane} = {shop_at:g}mm"
+    plane, _, sign, shift = sec.own
+    return f"part {plane} = {(shop_at - shift) * sign + 0.0:g}mm (shop {sec.plane} = {shop_at:g}mm)"
+
+
 def section(shape, sec: Section, *, angle: float = 45.0, path: str | None = None) -> SectionView:
-    """`sec` of `shape` (in its shop frame): the module docstring's `SectionView`."""
+    """`sec` of `shape` (in its shop frame; `sec` turned into it by `to_shop`, or given in it): the module
+    docstring's `SectionView`."""
     from aicad.kernel.render import _half_space
 
-    direction, up, seen, along, look, normal = section_axes(sec.plane, sec.view)
+    try:
+        direction, up, seen, along, look, normal = section_axes(sec.plane, sec.view)
+    except AicadError as err:
+        if sec.own is None:
+            raise
+        raise refused(f"section {sec.label} on plane {own_text(sec)}: {err.message}", path) from None
     k = PLANES.index(sec.plane)
     at = mm(sec.at)
     box = _bounds(shape)
     if not box[k] + IN_PLANE < at < box[k + 3] - IN_PLANE:
-        raise refused(f"section {sec.label}: plane {sec.plane} = {at:g}mm misses the body, which spans {sec.plane} "
-                      f"{box[k]:g} to {box[k + 3]:g}mm (shop frame)", path)
+        if sec.own is None:
+            span = f"{sec.plane} {box[k]:g} to {box[k + 3]:g}mm (shop frame)"
+        else:
+            plane, _, sign, shift = sec.own
+            lo, hi = sorted(((box[k] - shift) * sign + 0.0, (box[k + 3] - shift) * sign + 0.0))
+            span = f"part {plane} {lo:g} to {hi:g}mm (shop {sec.plane} {box[k]:g} to {box[k + 3]:g}mm)"
+        raise refused(f"section {sec.label}: plane {own_text(sec)} misses the body, which spans {span}", path)
     half = _half_space(k, at, direction[k] > 0, box)
     op = BRepAlgoAPI_Cut(shape, half)
     if not op.IsDone():
-        raise refused(f"section {sec.label}: OpenCascade could not cut the body at {sec.plane} = {at:g}mm", path)
+        raise refused(f"section {sec.label}: OpenCascade could not cut the body at {own_text(sec)}", path)
     cut = op.Shape()
     label = f"{sec.label}–{sec.label}"
     view = project(cut, direction, up, hidden=False, name=sec.label, label=label)

@@ -1002,13 +1002,14 @@ def parser() -> argparse.ArgumentParser:
                      "bought part, an assembly or a tool is refused, the made parts listed)")
     cmd.add_argument("--sheet", choices=("A4", "A3", "A2"), help="the sheet (default: the smallest that holds the "
                      "views at 1:2 or larger, else at 1:5 or larger, else A2)")
-    cmd.add_argument("--scale", help="an ISO 5455 scale, e.g. 1:2 or 2:1 (default: the largest that fits)")
+    cmd.add_argument("--scale", help="an ISO 5455 scale, e.g. 1:2, 2:1 or 0.5 (default: the largest that fits)")
     cmd.add_argument("--views", type=_views, metavar="V1,V2", help="front, top, right, left, back, bottom, iso "
                      "(default: front, top, right and iso; a plate leaves right out when it shows nothing new)")
     cmd.add_argument("--section", action="append", type=_drawing_section, metavar="A:x=80[:VIEW]",
-                     help="a section A-A on the shop-frame plane x, y or z at that offset (mm), its cut line on VIEW "
-                     "(default front, which must see the plane edge on); repeatable; needs --part when the model "
-                     "has several made parts")
+                     help="a section A-A on the plane x, y or z of the part's own axes at that offset (mm, in the "
+                     "part's own coordinates, as its model reads), turned into its shop frame; its cut line on VIEW "
+                     "(a shop-frame view, default front, which must see the plane edge on); repeatable; needs --part "
+                     "when the model has several made parts")
     cmd.add_argument("--detail", action="append", type=_drawing_detail, metavar="B:X,Y:R:SCALE[:VIEW]",
                      help="a detail B of VIEW (default top) about (X, Y) in that view (mm) of radius R, drawn at "
                      "SCALE (ISO 5455, larger than the sheet's: 5 for 5:1); repeatable")

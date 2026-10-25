@@ -750,14 +750,15 @@ class AicadTools:
             sheet: Annotated[Literal["A4", "A3", "A2"] | None, Field(
                 description="the sheet (default: the smallest that holds the views at 1:2 or larger, else 1:5 or "
                             "larger, else A2)")] = None,
-            scale: Annotated[str | None, Field(description="an ISO 5455 scale, e.g. \"1:2\" or \"2:1\" (default: "
-                                                           "the largest that fits)")] = None,
+            scale: Annotated[str | None, Field(description="an ISO 5455 scale, e.g. \"1:2\", \"2:1\" or \"0.5\" "
+                                                           "(default: the largest that fits)")] = None,
             views: Annotated[list[Literal["front", "top", "right", "left", "back", "bottom", "iso"]] | None, Field(
                 description="the views in the part's shop frame (default front, top, right and iso; a plate "
                             "leaves right out when it shows nothing new)")] = None,
             sections: Annotated[list[str] | None, Field(
-                description="sections, each LABEL:PLANE=AT[:VIEW]: A:x=80 cuts on the shop-frame plane x = 80mm, "
-                            "its cut line on VIEW (default front, which must see the plane edge on), the view "
+                description="sections, each LABEL:PLANE=AT[:VIEW]: A:x=80 cuts on the plane x = 80mm of the part's "
+                            "own axes and coordinates (as its model reads), turned into its shop frame; its cut line "
+                            "on VIEW (a shop-frame view, default front, which must see the plane edge on), the view "
                             "labelled A-A; needs part when the model has several made parts")] = None,
             details: Annotated[list[str] | None, Field(
                 description="details, each LABEL:X,Y:RADIUS:SCALE[:VIEW]: B:30,40:8:5 circles (30, 40) of VIEW "
@@ -774,7 +775,7 @@ class AicadTools:
         file is in), centre lines and cosmetic threads from its hole features, sections and details, and a title
         block (BOM id, designation, material, mass, scale, git revision). Writes <root>/out/drawings/<id>-<part>.svg,
         .pdf and .png, named by BOM id as the fab pack names part files (aicad://reference/drawing). Use it to read
-        a part back as a machinist would; there are no dimensions yet (M9b).
+        a part back as a machinist would, with its automatic and declared dimensions (M9b).
 
         Returns the first drawing's PNG as an image and a line per drawing (`P18 left  A3 1:2  /abs/out/drawings/
         P18-left.svg`), its other files and its notes (what it left out and why) under it. Structured:

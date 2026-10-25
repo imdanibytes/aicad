@@ -25,9 +25,9 @@ RECORD_KEYS = ("trace", "time", "surface", "command", "target", "root", "overrid
 PARTIAL_EXIT = 3  # `aicad.cli`'s: a partial build or test (--only, --skip) that passed what ran
 # what is traced: the commands (and MCP tools) that build, catalog lookups, skill reads and card reads (M2e: the
 # target is the card's name, `""` for the index)
-TRACED = frozenset({"build", "inspect", "measure", "query", "render", "export", "compare", "catalog", "test",
-                    "skill", "card"})
-BUILDING = frozenset({"build", "inspect", "measure", "query", "render", "export"})
+TRACED = frozenset({"build", "inspect", "measure", "query", "render", "export", "drawing", "compare", "catalog",
+                    "test", "skill", "card"})
+BUILDING = frozenset({"build", "inspect", "measure", "query", "render", "export", "drawing"})
 
 
 def enabled() -> bool:

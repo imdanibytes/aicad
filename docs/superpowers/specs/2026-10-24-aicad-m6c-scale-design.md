@@ -14,6 +14,8 @@ A probe on the cloud box (4 CPUs) with a 257-part machine (12 classes, 252 patte
 | warm build after a one-leaf edit (the cover) | 5.9s | every check of the root re-measures (3.3s): the check cache keys a check on its checking part's whole subtree |
 | `aicad inspect` (root) | 1,302 lines, 103 KB (about 30,000 tokens) | a block per instance, every feature of every instance |
 | `aicad build`'s part tree | 257 lines | a line per instance |
+| a lint on a patterned part | 16 identical `cnc-stock` lines for 16 brackets | a diagnostic per instance |
+| a failing `no_interference` of two 40-part patterns | one 10 KB message | every overlapping pair spelled out |
 | `render` (3 views) | 2.4s, 1,512 face meshes | each instance is copied and meshed again |
 | `export --format step` | 8.0s, 4.2 MB | flat: each instance's solid copied and written whole |
 | fab pack's assembly STEP | 0.8 MB | already instanced (F1) |
@@ -47,6 +49,8 @@ When pass 2 or 3 was used, the reply's last line says so, with the calls that pa
 **`inspect`** gains `depth=` (the levels of parts below the path, `0` the node alone) and `kinds=` (any of `part`, `feature`, `port`, `param`: what each node lists; default all). An explicit `depth` or `kinds` is obeyed, with patterns still collapsed when over budget. The JSON (`--json`, the MCP structured reply) is never cut: it is for programs; it gains `"collapsed"` for a pattern range and `"below"` counts.
 
 **`build`'s short tree** follows the same rule with the same budget.
+
+**Diagnostics and failures across a pattern.** Diagnostics that differ only by a pattern index (the same code, source line and message once the index is taken out) print once, with the range: `machine_scale.brackets[0-15]  info  cnc-stock  (16 alike)  machine_scale.brackets[i]: 40 x 40 x 40mm, ...`. A check over patterns that fails on many pairs names the first three pairs in full and then counts the rest, grouped when they are alike: `... and 37 more pairs alike (base_screws[i] and base_washers[i], 56.478mm³ each; 2259.12mm³ in all)`. The JSON keeps every diagnostic and every pair.
 
 **Counts.** `inspect` of an assembly gains one summary line: `parts 300 (12 classes, 250 in patterns)  features 41  ports 12`.
 
@@ -111,6 +115,7 @@ An add or cut pattern on a derived face (a face with no nominal frame, anchored 
 
 ## 11. Fuzz tests (`ci` and `fuzz` profiles)
 
+- Collapsing: a collapsed diagnostic list expands back to exactly the original list; a failure's text names its first pairs and counts all of them.
 - Tree paging: for random trees, the printed tree fits the budget, every node is reachable by a path it names, and a tree that fits is printed in full.
 - Render instancing: random poses and patterns render byte-identical with and without shared meshes.
 - STEP: random pattern assemblies read back to the same placements and solids; written twice, the same bytes (or fingerprint).

@@ -354,6 +354,8 @@ TOPICS = (
     ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),
+    ("drawing", "aicad.drawing.help:drawing_text",
+     "drawings of the made parts: views, sections, details, the sheet, the title block and what they leave out"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

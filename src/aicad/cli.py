@@ -15,6 +15,10 @@
                                               PNGs written to <root>/out/; --explode an exploded view
                                               (<part>-explode-<view>.png) from the build orders
     aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
+    aicad drawing TARGET [--part P] [--sheet A3] [--scale 1:2] [--views front,top,iso] [--section A:x=80[:front]]
+                  [--detail B:30,40:8:5[:top]] [--format svg,pdf,png]
+                                              ISO drawings of the made parts (M9), written to
+                                              <out>/drawings/<id>-<part>.svg, .pdf and .png
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -187,7 +191,7 @@ from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred
 from aicad.client import WorkerError
 from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
-                           error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
+                           drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import not_exploded_text, section_error
@@ -545,6 +549,47 @@ def cmd_export(args) -> int:
     result, out, root, _ = built
     lines = error_text(out["error"]) if "error" in out else export_text(out)
     return _finish(args, result, out, root, lines)
+
+
+def cmd_drawing(args) -> int:
+    """M9: the drawings written under `<out>/drawings/`, a line each with its other files and notes."""
+    extra = {"part": args.part, "sheet": args.sheet, "scale": args.scale, "views": args.views,
+             "sections": args.section or None, "details": args.detail or None, "formats": args.format,
+             "out_dir": str(Path(args.out).resolve()) if args.out else None, "width": args.width,
+             "checks": args.checks}
+    built = _build(args, "drawing", **{k: v for k, v in extra.items() if v is not None})
+    if isinstance(built, int):
+        return built
+    result, out, root, _ = built
+    for d in out.get("drawings", ()):
+        d.pop("png", None)  # written already; the JSON carries the paths
+    lines = error_text(out["error"]) if "error" in out else drawing_text(out)
+    return _finish(args, result, out, root, lines)
+
+
+def _drawing_section(text: str) -> dict:
+    from aicad.drawing.decl import SECTION_FORM, parse_section
+
+    got = parse_section(text)
+    if got is None:
+        raise argparse.ArgumentTypeError(f"expected {SECTION_FORM}, got {text!r}")
+    return got
+
+
+def _drawing_detail(text: str) -> dict:
+    from aicad.drawing.decl import DETAIL_FORM, parse_detail
+
+    got = parse_detail(text)
+    if got is None:
+        raise argparse.ArgumentTypeError(f"expected {DETAIL_FORM}, got {text!r}")
+    return got
+
+
+def _formats(text: str) -> list[str]:
+    formats = [f.strip().lower() for f in text.split(",") if f.strip()]
+    if not formats or any(f not in ("svg", "pdf", "png") for f in formats):
+        raise argparse.ArgumentTypeError(f"expected svg, pdf and png, comma-separated, got {text!r}")
+    return formats
 
 
 def cmd_catalog(args) -> int:
@@ -949,6 +994,29 @@ def parser() -> argparse.ArgumentParser:
                      "format; alike pattern instances are one file; a bought-in part (process none) beside parts "
                      "that are made is skipped")
 
+    cmd = add("drawing", cmd_drawing, "drawings of the made parts (M9): ISO views in each part's shop frame, "
+              "sections and details, a title block, written as <out>/drawings/<id>-<part>.svg, .pdf and .png (named "
+              "by BOM id, as the fab pack names part files); without --part, one per made part (aicad help drawing)",
+              [builds, limit, writes])
+    cmd.add_argument("--part", help="draw this made part only: its path, full or relative to the root part (a "
+                     "bought part, an assembly or a tool is refused, the made parts listed)")
+    cmd.add_argument("--sheet", choices=("A4", "A3", "A2"), help="the sheet (default: the smallest that holds the "
+                     "views at 1:2 or larger, else at 1:5 or larger, else A2)")
+    cmd.add_argument("--scale", help="an ISO 5455 scale, e.g. 1:2 or 2:1 (default: the largest that fits)")
+    cmd.add_argument("--views", type=_views, metavar="V1,V2", help="front, top, right, left, back, bottom, iso "
+                     "(default: front, top, right and iso; a plate leaves right out when it shows nothing new)")
+    cmd.add_argument("--section", action="append", type=_drawing_section, metavar="A:x=80[:VIEW]",
+                     help="a section A-A on the shop-frame plane x, y or z at that offset (mm), its cut line on VIEW "
+                     "(default front, which must see the plane edge on); repeatable; needs --part when the model "
+                     "has several made parts")
+    cmd.add_argument("--detail", action="append", type=_drawing_detail, metavar="B:X,Y:R:SCALE[:VIEW]",
+                     help="a detail B of VIEW (default top) about (X, Y) in that view (mm) of radius R, drawn at "
+                     "SCALE (ISO 5455, larger than the sheet's: 5 for 5:1); repeatable")
+    cmd.add_argument("--format", type=_formats, metavar="svg,pdf,png", help="the files to write (default all three)")
+    cmd.add_argument("--width", type=int, metavar="PX", help="the PNG's width in pixels (default: 1600 for A3, "
+                     "scaled for the others)")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
               "checks and lints, and what differs; an option that runs out of --timeout ends the whole comparison",
@@ -1039,7 +1107,8 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare}
+BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_drawing, cmd_test,
+            cmd_compare}
 
 
 def _compare_override_hint(argv: list[str]) -> str | None:

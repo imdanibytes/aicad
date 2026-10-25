@@ -2,7 +2,8 @@
 and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
 (`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the verified
 build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
-the pack read), and `GAPS.md` for what no writer could fill.
+the pack read), a drawing of each made part (`drawings/`, M9: `kernel.drawing_export`, from the pack's own BOM), and
+`GAPS.md` for what no writer could fill.
 
 The BOM's path -> row map (`fab_bom.Bom.row_of`) is built once and given to every writer, so a file name, a STEP
 product, a hole table, a cut row and a build step all name a part by one id. Alike parts (the four foot brackets) are
@@ -351,7 +352,10 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                if has_power else []),
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
-                            "named by its BOM id, the legend beside it giving each one's way off and travel")]
+                            "named by its BOM id, the legend beside it giving each one's way off and travel"),
+             ("drawings/", "one drawing per made part, named like its file, as SVG, PDF and PNG: its views in its "
+                           "shop frame (hidden lines, centre lines, cosmetic threads) and the title block; no "
+                           "dimensions yet: the hole tables hold the sizes (`aicad help drawing`)")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
              f"{head['allowed']} allowed (`GAPS.md`). Every fact in these files is read from the checked model; a "
@@ -375,6 +379,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     (`failed_checks`, `note`)."""
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.fab_cuts import cables_tsv, cut_rows
+    from aicad.kernel.drawing_export import DIR as DRAWINGS_DIR
+    from aicad.kernel.drawing_export import write_drawings
     from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
     from aicad.kernel.shop_frame import write_parts
     from aicad.kernel.xcaf import write_xcaf
@@ -433,6 +439,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             _write(tmp / "power.tsv", power.encode())
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
+        drawings = write_drawings(result, profile, tmp / DRAWINGS_DIR, bom=bom)  # M9: a sheet per made row
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
@@ -467,7 +474,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     out = {"format": "fab", "dir": str(final), "files": files,
            "gaps": [{"where": g.where, "what": g.what, "fill": g.fill} for g in gaps],
            "counts": {**kinds, "holes": hole_count, "plates": len(sections),
-                      "steps": sum(len(p.steps) for p in plans)},
+                      "steps": sum(len(p.steps) for p in plans), "drawings": len(drawings)},
            "seconds": round(time.perf_counter() - started, 1)}
     out = _tail(result, out)
     # a warning the pack raised and nothing allowed counts with the build's own

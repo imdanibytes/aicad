@@ -16,6 +16,7 @@ from aicad.project import build_file
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a project: project.toml, parts/kit.py (a small machine)
 FILES = ["README.md", "GAPS.md", "bom.csv", "bom.md", "bom.json", "kit.step", "holes.md", "cuts.tsv", "cuts.md",
          "build-order.md", "explode-iso.png"]
+DRAWINGS = [f"drawings/{stem}.{ext}" for stem in ("P01-plate", "P02-bracket", "P03-cap") for ext in ("svg", "pdf", "png")]
 
 
 def _kit(tmp, toml: str = ""):
@@ -40,12 +41,15 @@ def test_every_file_is_written_and_indexed(pack):
     for name in FILES:
         assert (out / name).is_file(), name
     readme = (out / "README.md").read_text()
-    for name in FILES[1:] + ["parts/", "holes/"]:
+    for name in FILES[1:] + ["parts/", "holes/", "drawings/"]:
         assert f"`{name}`" in readme, name
+    for name in DRAWINGS:  # M9: a drawing per made row, the printed bracket's too
+        assert (out / name).is_file(), name
+    assert reply["counts"]["drawings"] == 3
     assert "no cables in this model: no cable block in cuts" in readme
     assert "checks passed" in readme and "aicad " in readme
     assert reply["format"] == "fab" and reply["dir"] == str(out)
-    assert {Path(f["path"]).relative_to(out).as_posix() for f in reply["files"]} >= {*FILES, "parts/P01-plate.step"}
+    assert {Path(f["path"]).relative_to(out).as_posix() for f in reply["files"]} >= {*FILES, *DRAWINGS, "parts/P01-plate.step"}
 
 
 def test_the_bom_has_every_kind_and_every_row_a_source(pack):

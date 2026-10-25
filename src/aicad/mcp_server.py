@@ -1,7 +1,7 @@
 """The aicad MCP server (spec §6): `aicad mcp serve --stdio`.
 
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
-`query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
+`query`, `render`, `export`, `drawing` (M9), `catalog` and `compare` (M2d Task 7: `options`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
 and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
 the search over every reference page, exported name, skill, guide and
@@ -36,7 +36,9 @@ Every reply is a `CallToolResult`:
   as the CLI does. `compare` returns the CLI's text (the table, errors,
   failed checks, differences and the files written) and the sheet, the
   renders side by side, as one PNG; a failed option is a row, not an
-  error, and fewer than two options is `bad-request`.
+  error, and fewer than two options is `bad-request`. `drawing` (M9)
+  returns its first drawing's PNG, its files written under
+  `<root>/out/drawings/` as the CLI writes them.
 
 `isError` is set for an invalid request or an aicad-internal failure, and
 only then (`REQUEST_ERRORS`, `_request_error`): a malformed param
@@ -74,6 +76,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.parts.elec_help`, W3),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
 `aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
+`aicad://reference/drawing` that of `aicad help drawing` (`aicad.drawing.help`, M9),
 `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
@@ -148,11 +151,12 @@ from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.elec_help import electrics_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.fab.help import fab_text
+from aicad.drawing.help import drawing_text as drawing_help_text
 from aicad.render_help import render_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
-                           compare_files, error_text, export_text, inspect_text, legend_text, measure_text,
+                           compare_files, drawing_text, error_text, export_text, inspect_text, legend_text, measure_text,
                            not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
                            short_tree, skills_lines, test_dir, test_text, write_png)
 
@@ -164,7 +168,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 # The codes that mean the request itself was wrong (`isError`). Everything else (a failed build or failed
 # checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
-                            "bad-target", BAD_REQUEST_CODE})
+                            "bad-drawing-args", "bad-target", BAD_REQUEST_CODE})
 UNKNOWN_CHECK = "unknown-check"  # a build's `only` or `skip` prefix that starts no check's name: the request's
 # Build errors that are the request's when they name one of its `overrides`.
 OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
@@ -196,7 +200,8 @@ For a supply, stepper drivers, a spindle controller, limit switches and the curr
 aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips.
 For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
 assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
-step_note(...), build_order(self), aicad export --format fab.
+step_note(...), build_order(self), aicad export --format fab. To read a made part back as a machinist would (its
+views, sections and title block as SVG, PDF and PNG), `drawing` (aicad://reference/drawing).
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -738,6 +743,70 @@ class AicadTools:
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
+    async def drawing(self, file: File, part: Annotated[str | None, Field(
+            description="the made part to draw: its dotted path, full or relative to the root part, e.g. left; "
+                        "default every made part, one drawing each (a bought part, an assembly or a tool is "
+                        "refused, the made parts listed)")] = None,
+            sheet: Annotated[Literal["A4", "A3", "A2"] | None, Field(
+                description="the sheet (default: the smallest that holds the views at 1:2 or larger, else 1:5 or "
+                            "larger, else A2)")] = None,
+            scale: Annotated[str | None, Field(description="an ISO 5455 scale, e.g. \"1:2\" or \"2:1\" (default: "
+                                                           "the largest that fits)")] = None,
+            views: Annotated[list[Literal["front", "top", "right", "left", "back", "bottom", "iso"]] | None, Field(
+                description="the views in the part's shop frame (default front, top, right and iso; a plate "
+                            "leaves right out when it shows nothing new)")] = None,
+            sections: Annotated[list[str] | None, Field(
+                description="sections, each LABEL:PLANE=AT[:VIEW]: A:x=80 cuts on the shop-frame plane x = 80mm, "
+                            "its cut line on VIEW (default front, which must see the plane edge on), the view "
+                            "labelled A-A; needs part when the model has several made parts")] = None,
+            details: Annotated[list[str] | None, Field(
+                description="details, each LABEL:X,Y:RADIUS:SCALE[:VIEW]: B:30,40:8:5 circles (30, 40) of VIEW "
+                            "(default top, mm in that view) with radius 8 and draws it at 5:1 (larger than the "
+                            "sheet's scale)")] = None,
+            formats: Annotated[list[Literal["svg", "pdf", "png"]] | None, Field(
+                description="the files to write (default svg, pdf and png)")] = None,
+            width: Annotated[int | None, Field(ge=200, le=8000, description="the PNG's width in pixels (default "
+                                                                           "1600 for A3, scaled for the others)")]
+            = None,
+            out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
+        """Draw a made part as an ISO drawing (M9): exact hidden-line views in its shop frame (the frame its fab-pack
+        file is in), centre lines and cosmetic threads from its hole features, sections and details, and a title
+        block (BOM id, designation, material, mass, scale, git revision). Writes <root>/out/drawings/<id>-<part>.svg,
+        .pdf and .png, named by BOM id as the fab pack names part files (aicad://reference/drawing). Use it to read
+        a part back as a machinist would; there are no dimensions yet (M9b).
+
+        Returns the first drawing's PNG as an image and a line per drawing (`P18 left  A3 1:2  /abs/out/drawings/
+        P18-left.svg`), its other files and its notes (what it left out and why) under it. Structured:
+        `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes"}]}`. Refused
+        (bad-drawing-args): a part that is not made, a section plane that misses the body or that the view sees
+        face on, a detail that holds nothing or does not enlarge, a reused label, a scale not in ISO 5455."""
+        from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM, parse_detail, parse_section
+
+        cuts, circles = [], []
+        for text in sections or ():
+            got = parse_section(text)
+            if got is None:
+                return self._refused(f"section: expected {SECTION_FORM}, got {text!r}")
+            cuts.append(got)
+        for text in details or ():
+            got = parse_detail(text)
+            if got is None:
+                return self._refused(f"detail: expected {DETAIL_FORM}, got {text!r}")
+            circles.append(got)
+        project = project_root(root, file)
+        out_dir = str(self._out_dir(out, root, project)) if out else None
+        params = self._params(file, overrides, root, debug, part=part, sheet=sheet, scale=scale, views=views,
+                              sections=cuts or None, details=circles or None, formats=formats, out_dir=out_dir,
+                              width=width, checks=checks)
+
+        def images(output, tree, project):
+            pngs = [d.pop("png") for d in output["drawings"] if "png" in d]
+            return pngs[:1], None
+
+        return await self._building("drawing", file, root, params, lambda output, _: drawing_text(output),
+                                    images=images, out_arg=out)
+
     async def catalog(self, query: Annotated[str | None, Field(
             description="a size, a name or a kind, e.g. M3, 608, heatset, drag chain; null for the kinds, each with "
                         "its count and a query to try")] = None,
@@ -901,7 +970,8 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare", "find")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog", "compare",
+         "find")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -920,6 +990,7 @@ CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
 RENDER_URI = "aicad://reference/render"  # aicad help render (X1)
+DRAWING_URI = "aicad://reference/drawing"  # aicad help drawing (M9)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
@@ -933,7 +1004,7 @@ SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad ski
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
 CARDS_URI = "aicad://cards"  # `aicad card`: the index (M2e)
 CARD_TEMPLATE = "aicad://cards/{name}"  # `aicad card NAME`
-WRITING_TOOLS = frozenset({"render", "export", "compare"})
+WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare"})
 
 
 class GuideResourceError(GuideError, ResourceError):
@@ -1089,6 +1160,10 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(RENDER_URI, name="render", mime_type="text/plain",
                     description="render: views, highlight, labels, sections, the print pose and exploded views "
                                 "(what they read and move; the text of aicad help render)")(render_text)
+    server.resource(DRAWING_URI, name="drawing", mime_type="text/plain",
+                    description="drawings of the made parts: the views, sections, details, the sheet and scale, the "
+                                "title block, the files, and what a drawing reads and leaves out (the text of aicad "
+                                "help drawing)")(drawing_help_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)

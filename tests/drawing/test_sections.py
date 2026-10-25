@@ -89,7 +89,7 @@ def test_section_axes_turn_with_the_parent():
 def test_the_drawing_places_sections_and_alternates_the_hatch():
     r = build(TwoHoles(), checks=False)
     sh, notes = part_drawing(r, r.built.part.path, r.profile,
-                             sections=[Section("A", "x", 30, "top"), Section("B", "x", 90, "top")],
+                             sections=[Section("A", "x", -30, "top"), Section("B", "x", 30, "top")],  # own axes
                              details=[Detail("C", (60, 20), 8, 5, "top")])
     a, b = sh.view("A"), sh.view("B")
     assert [h.angle for h in a.prims if isinstance(h, Hatch)] == [45.0, 45.0]  # the hole at x = 30 splits it
@@ -114,7 +114,8 @@ def kit():
 
 
 @pytest.mark.parametrize("kw, words", [
-    ({"sections": [Section("A", "x", 500, "front")]}, "misses the body, which spans x 0 to 120mm"),
+    ({"sections": [Section("A", "x", 500, "front")]},
+     "misses the body, which spans part x -60 to 60mm (shop x 0 to 120mm)"),
     ({"sections": [Section("A", "x", 30, "right")]}, "face on"),
     ({"sections": [Section("A", "x", 30, "bottom")]}, "not drawn"),
     ({"sections": [Section("A", "x", 30, "front")], "details": [Detail("A", (30, 40), 5, 2, "top")]}, "used twice"),

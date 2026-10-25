@@ -15,9 +15,10 @@ pytestmark = pytest.mark.slow
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
-# in each part's own axes and coordinates (fix batch 4): the left upright's z = 226.5 is its shop x = 226.5, the
-# tray's x = -41 its shop x = 19
-SHOWCASE = {"left": Section("A", "z", 226.5, "top"), "tray": Section("A", "x", -41, "top")}
+# in each part's own axes and coordinates (fix batch 4): the tray's x = -41 is its shop x = 19; the left upright
+# declares its own (M9b Task 10: Upright.drawing(), along its upper bed screws, its z = 318.5 its shop x = 318.5)
+SHOWCASE = {"left": Section("A", "z", 318.5, "top"), "tray": Section("A", "x", -41, "top")}
+GIVEN = {"left": [], "tray": [SHOWCASE["tray"]]}
 
 
 @pytest.fixture(scope="module")
@@ -40,15 +41,19 @@ def test_the_showcase_sheets_are_byte_stable(router, tmp_path, part, id_, holes)
     result, bom = router
     runs = []
     for k in range(2):
-        (d,) = write_drawings(result, result.profile, tmp_path / str(k), part=part, sections=[SHOWCASE[part]],
+        (d,) = write_drawings(result, result.profile, tmp_path / str(k), part=part, sections=GIVEN[part],
                               bom=bom)
         assert d["id"] == id_ and [Path(f).suffix for f in d["files"]] == [".svg", ".pdf", ".png"]
         runs.append([Path(f).read_bytes() for f in d["files"]])
     assert runs[0] == runs[1]
     node = find_made(result, part, bom)[0]
-    shop = to_shop(SHOWCASE[part], shop_frame(node, result.profile))  # part_drawing takes shop-frame sections
-    assert (shop.plane, shop.at) == ("x", {"left": 226.5, "tray": 19}[part])
-    sheet, _ = part_drawing(result, part, result.profile, sections=[shop], bom=bom)
+    shop = to_shop(SHOWCASE[part], shop_frame(node, result.profile))
+    assert (shop.plane, shop.at) == ("x", {"left": 318.5, "tray": 19}[part])
+    sheet, _ = part_drawing(result, part, result.profile, sections=GIVEN[part], bom=bom)
+    if part == "tray":  # part_drawing turns a given section into the shop frame as write_drawings does (Task 10 fix
+        # 2a), and keeps one already turned
+        turned, _ = part_drawing(result, part, result.profile, sections=[shop], bom=bom)
+        assert turned.view("A").prims == sheet.view("A").prims
     a = sheet.view("A")
     assert a.label == "A–A"
     hatches = [p for p in a.prims if isinstance(p, Hatch)]

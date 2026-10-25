@@ -25,7 +25,8 @@ sheet) and returns a `Placement`. In order:
 5. **Callouts** (hole callouts, edge callouts, declared diameters): a leader from the hole's circle, up and out at
    45° to a ring round the view's box, then clockwise round the ring to the first spot where the text, on a
    `SHOULDER` mm shoulder, meets nothing and the leader crosses no text or other leader; rings `BAND` apart, at most
-   `MOVES` further out. Callouts on one side stack as they walk the ring.
+   `MOVES` further out. Callouts on one side stack as they walk the ring; two shoulders keep `KNEE` apart, so no
+   two leaders meet at one knee.
 
 `Placement`: the primitives (sheet mm), the notes (`not placed: ...`), what each mark's record became (`outcomes`:
 `{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether the view went to table mode, and the box
@@ -62,6 +63,7 @@ SPREAD = 5.0  # an ordinate's value may jog this far past the view's ends
 SHOULDER = 5.0  # a callout's shoulder (spec §9)
 CALLOUT_ROOM = 1.5  # mm a callout's text keeps clear of everything, so it never reads as part of another
 RING = 6.0  # a callout's first ring from the view's box
+KNEE = 3.0  # mm two callouts' shoulders keep apart, so no two leaders read as one (M9b Task 10)
 STEP = 1.5  # mm between the spots tried round a ring
 RING_COST, OVER_COST = 20.0, 2.0  # a callout's spot costs its leader (mm), this a ring out, this a mm past the view
 DENSE = 12  # more holes than this to locate in one view: a hole table
@@ -482,6 +484,12 @@ def _callouts(marks, B, at, s, space) -> tuple[list, list]:
     """`(prims, not_placed)`: each callout's leader and text (the module docstring, step 5)."""
     out, missed = [], []
     mid_x = (B[0] + B[2]) / 2
+    shoulders = []  # the placed callouts' (Q, S): a leader's knee and its shoulder's end
+
+    def apart(Q, S) -> bool:
+        lo, hi = min(Q[0], S[0]), max(Q[0], S[0])
+        return all(abs(Q[1] - q[1]) >= KNEE or lo - max(q[0], e[0]) >= KNEE or min(q[0], e[0]) - hi >= KNEE
+                   for q, e in shoulders)
 
     def start(m):
         C = at(m.a if isinstance(m, DimMark) else m.at)
@@ -526,7 +534,8 @@ def _callouts(marks, B, at, s, space) -> tuple[list, list]:
                     n = math.dist(Q, C) or 1.0
                     P = (C[0] + (Q[0] - C[0]) / n * R0, C[1] + (Q[1] - C[1]) / n * R0)
                     S = (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])
-                    if not (space.line_free(P, Q, leaders=strict, zones=strict) and space.line_free(Q, S)):
+                    if not (apart(Q, S) and space.line_free(P, Q, leaders=strict, zones=strict)
+                            and space.line_free(Q, S)):
                         continue
                     best = (c, right, Q)
             if best is not None:
@@ -534,6 +543,7 @@ def _callouts(marks, B, at, s, space) -> tuple[list, list]:
                 prims, txt, P = _callout_at(C, R0, Q, right, m.text)
                 space.add(prims[:2] + [txt])
                 space.leaders.append((P, Q))
+                shoulders.append((Q, (Q[0] + (SHOULDER if right else -SHOULDER), Q[1])))
                 out += prims + [txt]
                 done = True
                 break

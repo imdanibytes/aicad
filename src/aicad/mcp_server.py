@@ -779,7 +779,8 @@ class AicadTools:
 
         Returns the first drawing's PNG as an image and a line per drawing (`P18 left  A3 1:2  /abs/out/drawings/
         P18-left.svg`), its other files and its notes (what it left out and why) under it. Structured:
-        `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes"}]}`. Refused
+        `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "diagnostics"}]}`,
+        `diagnostics` each feature the drawing neither locates nor sizes (info `undimensioned-feature`). Refused
         (bad-drawing-args): a part that is not made, a section plane that misses the body or that the view sees
         face on, a detail that holds nothing or does not enlarge, a reused label, a scale not in ISO 5455."""
         from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM, parse_detail, parse_section

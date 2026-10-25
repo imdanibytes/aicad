@@ -136,7 +136,8 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
                    sheet=None, scale=None, width=None, bom=None, keep_going: bool = False) -> list[dict]:
     """Write the drawings into `folder` (the module docstring) and return a row per sheet: `{"id", "part",
     "designation", "number", "sheet", "scale", "files" (absolute paths, in `FORMATS`' order), "notes", "png" (the
-    PNG's bytes, None when not written)}`, and `"gap"` with `keep_going` for a part drawn short. `sections` and
+    PNG's bytes, None when not written), "diagnostics" (the sheet's `undimensioned-feature` infos, spec §10, as
+    `Diagnostic.to_dict()`)}`, and `"gap"` with `keep_going` for a part drawn short. `sections` and
     `details` are `Section`s and `Detail`s or the action's objects (`decl.section_of`, `detail_of`); `bom` is
     `bom_build(result, profile)` where the caller has it."""
     from aicad.core.part import _stage
@@ -195,7 +196,8 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
         _remove_stale(folder, stem, formats if drawn is not None else ())
         got = {"id": row.id, "part": node.part.path, "designation": row.designation, "number": given["number"],
                "sheet": drawn.size if drawn is not None else None, "scale": drawn.scale if drawn is not None else None,
-               "files": files, "notes": list(notes), "png": png}
+               "files": files, "notes": list(notes), "png": png,
+               "diagnostics": [d.to_dict() for d in drawn.findings] if drawn is not None else []}
         if gap is not None:
             got["gap"] = gap
         out.append(got)

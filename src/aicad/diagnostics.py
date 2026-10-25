@@ -274,9 +274,11 @@ STOPPING = frozenset({
 # material could not be measured, so it went through everything, as a diameter hole does); `hole-flat-turned` (an
 # FDM D across a horizontal axis turned its flat to the print direction, not the drilled face's +v).
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned"})
+# M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
+# nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build.
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
                       "bad-skill", "card-available", "gears-available", "holes-available",
-                      "threads-available"}) | INFO_NOTES
+                      "threads-available", "undimensioned-feature"}) | INFO_NOTES
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

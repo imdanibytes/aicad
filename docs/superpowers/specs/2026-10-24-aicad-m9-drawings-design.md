@@ -245,6 +245,24 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
 
 Each manufacturing feature of a made part must be located and sized on its drawing. It can be dimensioned automatically, by a declared `Dim`, or by a callout that covers it. The features are each `Holes` instance, each cutting `Extrude` or `Box`, each chamfer and fillet, and each clip mount hole the hole table lists. A feature that isn't covered gets one info finding, `undimensioned-feature: <feature path>: neither located nor sized on its drawing`, with the missing half named. It is reported with the drawing's reply and in the fab pack's `GAPS.md`. It is never a build lint, since only a drawing knows. It is a check of completeness, not of correctness.
 
+- **As built (Task 10):** `drawing/lint.py` (pure) over `Sheet.auto` and `Sheet.dims`; `kernel.drawing_auto.features`
+  lists the features (each `Holes` with its table ids, each clip mount, each cutting `Extrude`/`Box`, each fillet and
+  chamfer) and `part_drawing` puts the findings on `Sheet.findings`, at the feature's line.
+  - Only records `placed` `drawn` or `table` count. A feature is located by a declared distance or angle naming it
+    (or one of its holes: `cb[0]` is of `cb`), else by its automatic records, all placed, each of its holes with
+    ordinates on both edges; sized by a declared diameter of it, else by its automatic records, all placed, each of
+    its holes in a placed callout.
+  - The reply's rows carry `diagnostics` (`Diagnostic.to_dict()`), the CLI prints `info: undimensioned-feature: ...`
+    under the drawing, and the fab pack writes a `GAPS.md` line for each. The code is `ADVISORY` (never allowed,
+    never a build's).
+  - The router: all 25 made rows have none with no change to the automatic dimensioning; `Upright.drawing()`
+    declares the lower bed screws' height and a section along the upper row. 535 dimension records re-derive from
+    `measure` within 1e-6 (a slot's position from its faces' `bbox` centre, `.axis` being ambiguous on two ends);
+    22, the clips' mount ordinates, have no `measure` path. A sweep of `Upright.height` keeps every record.
+  - Callout shoulders keep 3mm apart (`place.KNEE`): on the upright two leaders met at one knee.
+  - A hole table that does not fit its sheet does not yet continue onto a second sheet (the writers draw one); no
+    router table needs one.
+
 **Exit for M9b:** the router's left upright and the Y carriage plate, with zero `undimensioned-feature` rows, whose dimensions stay attached over a sweep of `Upright.height` and of the X switch block's position. A test re-runs `measure` on every dimension of every router plate's drawing.
 
 ---

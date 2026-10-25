@@ -37,8 +37,10 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   The iso is never one.
 - **Refusals** carry the `Dim`'s own line (`Dim.source`) when they have no other.
 - **The record** (`Sheet.dims`): `{"expr", "value", "kind", "a_pt", "b_pt", "direction", "view", "tol", "fit",
-  "text", "basis"}`, points and direction in the shop frame (an angle's `direction` is the axis its plane turns
-  about; a diameter's its axis, or None), `basis` the `measure` replies the value was read from, by expression.
+  "text", "basis", "located", "sized"}`, points and direction in the shop frame (an angle's `direction` is the axis
+  its plane turns about; a diameter's its axis, or None), `basis` the `measure` replies the value was read from, by
+  expression; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
+  the one a diameter names, which spec §10's lint (`drawing.lint`) reads.
   `mark(record, axes)` turns it into the `DimMark` its view draws."""
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -379,6 +381,17 @@ def _view_of(rec: dict, d: Dim, drawn: list, path: str) -> str:
 # --- the declared dimensions ---------------------------------------------------------------------------------------
 
 
+def _feature_of(node, path: str | None) -> str | None:
+    """The path of `node`'s feature that `path` names or lies under (`cb[0]`, `cb.top` are of `cb`), None for none."""
+    if path is None:
+        return None
+    for f in node.part.features:
+        fp = getattr(f, "path", None)
+        if fp and (path == fp or path.startswith((fp + ".", fp + "["))):
+            return fp
+    return None
+
+
 def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
     """Each `Dim` of `dims` as its record (the module docstring), in order, its view one of `drawn`."""
     root = result.built
@@ -387,6 +400,7 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
     out = []
     for d in dims:
         basis: dict = {}
+        b = None
         try:
             a = ref_path(root, node, d.a)
             if d.kind == "diameter":
@@ -400,6 +414,8 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
                 err.source = d.source
             raise
         rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis)
+        named = tuple(dict.fromkeys(f for f in (_feature_of(node, a), _feature_of(node, b)) if f is not None))
+        rec["located"], rec["sized"] = ((), named) if d.kind == "diameter" else (named, ())
         for k in ("a_pt", "b_pt", "direction"):
             rec[k] = None if rec[k] is None else tuple(round(float(c), 9) + 0.0 for c in rec[k])
         if "arms" in rec:

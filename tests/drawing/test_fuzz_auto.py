@@ -1,14 +1,16 @@
 """M9b Task 8 fuzz (spec §8, §16): a plate with random hole layouts (one to three `Holes` features of random kinds,
 from its top or its bottom, at distinct cells of a 10mm grid, the plate placed at a random quarter turn): every hole
 of the hole table is located once on each edge of its view, at its mouth within 1e-6, and called out exactly once;
-every ordinate value is distinct per edge; the overall sizes are the shop blank's."""
+every ordinate value is distinct per edge; the overall sizes are the shop blank's. Task 10 (spec §10): with every
+record placed, no feature is undimensioned; with one callout not placed, its feature alone is "not sized"."""
 import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import M3, M4, Assembly, Box, Holes, Part, build, deg, hole, mm, xyz
-from aicad.kernel.drawing_auto import auto_dims
+from aicad.drawing.lint import undimensioned
+from aicad.kernel.drawing_auto import auto_dims, features
 from aicad.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
 
@@ -27,11 +29,11 @@ def _spec(kind):
     return (4 * mm,)
 
 
-@given(st.lists(feature, min_size=1, max_size=3), st.integers(0, 3))
-def test_every_hole_is_located_once_and_called_out_once(features, quarter):
+@given(st.lists(feature, min_size=1, max_size=3), st.integers(0, 3), st.integers(0, 99))
+def test_every_hole_is_located_once_and_called_out_once(feats, quarter, drop):
     used = set()
     layout = []
-    for kind, bottom, got in features:  # the features' cells kept apart, so no two holes merge
+    for kind, bottom, got in feats:  # the features' cells kept apart, so no two holes merge
         mine = [c for c in got if c not in used]
         used |= set(mine)
         if mine:
@@ -77,3 +79,11 @@ def test_every_hole_is_located_once_and_called_out_once(features, quarter):
     assert sizes == pytest.approx(sorted(frame.size), abs=1e-9)
     assert np.allclose(sorted(frame.size), [10, 80, 150])
     assert sum(len(v) for v in marks.values()) >= len(ordinates) + len(rows)
+    placed = [{**x, "placed": "drawn"} for x in records]
+    found = features(node, rows)
+    assert undimensioned(node.part.path, found, placed, []) == []
+    calls = [j for j, x in enumerate(placed) if x["kind"] == "callout"]
+    i = calls[drop % len(calls)]
+    placed[i] = {**placed[i], "placed": "not placed"}
+    got = undimensioned(node.part.path, found, placed, [])
+    assert [d.message for d in got] == [f"{placed[i]['feature']}: not sized"]

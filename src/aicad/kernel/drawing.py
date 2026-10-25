@@ -19,6 +19,8 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
 - **The automatic dimensions** (M9b, spec §8; `kernel.drawing_auto`): overall sizes, the holes' ordinates, ids and
   callouts, pockets, fillets and chamfers, drawn before the declared ones (`Sheet.auto` holds their records) unless
   `drawing()` yields `Auto(False)`; what could not be placed, and a fit's gap, go in the notes.
+- **The `undimensioned-feature` lint** (M9b, spec §10; `drawing.lint`): each manufacturing feature not located or not
+  sized by the placed records is an info on `Sheet.findings`.
 - **Fields:** mass from `kernel.mass.mass_and_centre` to 3 significant figures, material and process from the row,
   the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
@@ -30,10 +32,11 @@ from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
 from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
-from aicad.kernel.drawing_auto import auto_dims
+from aicad.drawing.lint import undimensioned
+from aicad.kernel.drawing_auto import auto_dims, features
 from aicad.kernel.drawing_dims import mark as dim_mark
 from aicad.kernel.drawing_dims import resolve_dims, run_drawing
-from aicad.kernel.drawing_section import section, section_annotations
+from aicad.kernel.drawing_section import section, section_annotations, to_shop
 from aicad.kernel.drawing_views import (
     VIEWS,
     hole_sites,
@@ -149,20 +152,22 @@ def default_views(frame, sites) -> tuple[list, list]:
 def part_drawing(result, path: str, profile, *, views=None, sections=(), details=(), sheet=None, scale=None,
                  projection: str = "first", band: float = BAND, bom=None):
     """`(Sheet, notes)`: the drawing of the made part at `path` (the module docstring), with `views` (names of
-    `VIEWS`, default the spec's set), `sections` (`Section`s) and `details` (`Detail`s) on `sheet` (A4, A3, A2; else
-    chosen) at `scale` (ISO 5455; else chosen), in first or third angle `projection`, each view keeping `band` mm
+    `VIEWS`, default the spec's set), `sections` (`Section`s in the part's own axes and coordinates, turned into its
+    shop frame by `drawing_section.to_shop` as `drawing()`'s are; one already turned is kept) and `details`
+    (`Detail`s) on `sheet` (A4, A3, A2; else chosen) at `scale` (ISO 5455; else chosen), in first or third angle `projection`, each view keeping `band` mm
     clear round it (M9b's dimensions). `bom`: `bom_build(result, profile)` where the caller has it (it reads the
     model's checks, the slow part on a machine: a pack drawing every made part builds it once)."""
     from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
 
     bom = bom if bom is not None else bom_build(result, profile)
     node, parent, row = find_made(result, path, bom)
     where = node.part.path
-    decls = run_drawing(node)  # the part's own drawing() (spec §7): its sections and details join the given ones
-    sections = [x for x in decls if isinstance(x, Section)] + list(sections)
-    details = [x for x in decls if isinstance(x, Detail)] + list(details)
     frame = shop_frame(node, profile)
+    decls = run_drawing(node, frame)  # the part's own drawing() (spec §7): its sections and details join the given
+    sections = [x for x in decls if isinstance(x, Section)] + [to_shop(x, frame) for x in sections]
+    details = [x for x in decls if isinstance(x, Detail)] + list(details)
     shape = shop_body(node, profile, frame)
     sites = hole_sites(node, frame, profile, parent)
     if views:
@@ -235,8 +240,9 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         marks[d.label] = []
         marks[d.view].append(DetailMark(d.label, c, r))
     auto = []
+    rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
-        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names)
+        auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows)
         for n, got in auto_marks.items():
             marks[n].extend(got)
         notes += auto_notes
@@ -260,5 +266,6 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         raise refused(f"detail {small[0].label}'s scale {sheets.scale_text(sheets.parse_scale(small[0].scale))} is "
                       f"not larger than the sheet's {sheet_out.scale}: a detail enlarges (pass a larger scale, or a "
                       f"smaller sheet scale=)", where)
-    return sheet_out, list(sheet_out.notes)
+    lint = undimensioned(where, features(node, rows), sheet_out.auto, sheet_out.dims)
+    return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

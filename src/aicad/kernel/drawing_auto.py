@@ -278,15 +278,35 @@ def _edges(a: _Auto, node) -> None:
         a.marks[view].append(CalloutMark(a.views[view].flat(centre), text, ref=("auto", len(a.records) - 1)))
 
 
-def auto_dims(result, node, parent, frame, profile, drawn) -> tuple[list, dict, list]:
+def features(node, rows) -> list[tuple[str, tuple, str | None]]:
+    """The manufacturing features spec §10's lint (`drawing.lint`) asks of: `(path, holes, source)` for each `Holes`
+    feature and each clip mount of `rows` (the part's hole table, its holes' ids), each cutting `Extrude` or `Box`,
+    each fillet and chamfer, in feature order, the mounts last (at the part's line)."""
+    from aicad.core.features import Box, Chamfer, Extrude, Fillet, Holes
+
+    ids: dict = {}
+    for r in rows:
+        ids.setdefault(r.call.feature, []).append(r.hole)
+    out = []
+    for f in node.part.features:
+        if isinstance(f, Holes):
+            out.append((f.path, tuple(ids.pop(f.path, ())), f._source))
+        elif isinstance(f, (Extrude, Box)) and getattr(f, "cut", False) or isinstance(f, (Fillet, Chamfer)):
+            out.append((f.path, (), f._source))
+    return out + [(k, tuple(v), node.part._source) for k, v in ids.items()]
+
+
+def auto_dims(result, node, parent, frame, profile, drawn, rows=None) -> tuple[list, dict, list]:
     """`(records, marks, notes)`: the automatic dimensions of the made part `node` (its `parent` the `Built` holding
     its clips) in its shop `frame`, on the `drawn` views (the module docstring); `marks` maps a view to its marks,
-    `notes` says what was not placed and the callouts' gaps."""
+    `notes` says what was not placed and the callouts' gaps. `rows`: its hole table (`hole_rows`) where the caller
+    has it."""
     from aicad.kernel.fab_holes import hole_rows
 
     a = _Auto(result, node, frame, drawn)
     _sizes(a, node.part.path, frame)
-    rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
+    if rows is None:
+        rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     _holes(a, rows)
     _pockets(a, node)
     _edges(a, node)

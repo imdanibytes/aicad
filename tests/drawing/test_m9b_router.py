@@ -1,0 +1,206 @@
+"""M9b's exit (spec §10, §17; Task 10) on the router: every made row's drawing has no `undimensioned-feature`; every
+dimension record, automatic and declared, re-derived from `measure` alone (its expression and basis) equals its value
+within 1e-6mm, the few with no `measure` path (a clip's mount) counted; and a sweep of
+`Upright.height` (two overrides) keeps every dimension attached (the same records, by what they measure), their
+values following the model. One router build per height per module (minutes cold), so `slow`. The M9b exit PNGs
+are written by a script, not here."""
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from aicad.project import build_file
+
+pytestmark = pytest.mark.slow
+
+ROUTER = Path(__file__).parents[2] / "examples" / "router"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+TOL = 1e-6
+HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
+MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
+UNMEASURED = 24  # ordinates with no measure path to re-derive them by (the clips' mounts: 22), at most
+
+
+def _vec(q) -> np.ndarray:
+    return np.array([float(v["value"]) if isinstance(v, dict) else float(v) for v in q])
+
+
+def _measure(result, expr: str) -> dict:
+    from aicad.kernel.measure_expr import measure
+
+    got = measure(result, expr)
+    assert "error" not in got, (expr, got)
+    return got
+
+
+def _shop_box(result, shop, expr: str):
+    got = _measure(result, expr)
+    lo, hi = _vec(got["value"]["min"]), _vec(got["value"]["max"])
+    corners = np.array([shop.point((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    return corners.min(axis=0), corners.max(axis=0)
+
+
+def _centre(result, path: str) -> np.ndarray:
+    """A point on the hole's axis (world): `.axis`'s, or for a slot, whose round ends are on two axes (`.axis` is
+    ambiguous), the centre of its faces' `bbox`, which lies on its middle axis."""
+    from aicad.kernel.measure_expr import measure
+
+    got = measure(result, f"{path}.axis")
+    if "error" not in got:
+        return _vec(got["value"]["point"])
+    assert got["error"]["code"] == "ambiguous-measure", got
+    return _vec(_measure(result, f"bbox({path})")["location"])
+
+
+def _declared(result, rec: dict) -> float:
+    """A declared record's value from `measure` alone: its expression's reply, and for spec §7's square cases, the
+    `.normal` and `.axis` replies of its basis (rigid motions keep the projections, so in world coordinates)."""
+    got = _measure(result, rec["expr"])
+    value = float(got["value"]["value"])
+    if rec["kind"] != "distance" or rec["case"] == "nearest":
+        return value
+    replies = {e: _measure(result, e) for e in rec["basis"] if e != rec["expr"]}
+    normals = [_vec(r["value"]) for e, r in replies.items() if e.endswith(".normal")]
+    axes = [(_vec(r["value"]["point"]), _vec(r["value"]["direction"])) for e, r in replies.items()
+            if e.endswith(".axis")]
+    p, q = (_vec(x) for x in got["location"])
+    if rec["case"] == "planes":
+        return abs(float(np.dot(q - p, normals[0])))
+    if rec["case"] == "plane-axis":
+        plane_pt = _vec(replies[next(e for e in replies if e.endswith(".normal"))]["location"])
+        on = min((p, q), key=lambda x: abs(float(np.dot(x - plane_pt, normals[0]))))
+        return abs(float(np.dot(axes[0][0] - on, normals[0])))
+    (pa, ua), (pb, _) = axes
+    w = pb - pa
+    perp = w - float(np.dot(w, ua)) * ua
+    assert rec["along"] is None, rec  # the router declares none along=
+    return float(np.linalg.norm(perp))
+
+
+def rederive(result, node, frame, rec: dict) -> float | None:
+    """The value of the drawing record `rec` (a dimension, not a callout: `MEASURED`) from `measure` alone; None when no
+    `measure` path names what it measures (a clip's mount)."""
+    from aicad.kernel.drawing_dims import _Shop
+
+    shop = _Shop(node, frame)
+    if not rec.get("auto"):
+        return _declared(result, rec)
+    k = "xyz".index(rec["axis"]) if rec.get("axis") else None
+    if rec["kind"] == "size" and rec["what"] == "depth":
+        lo, hi = _shop_box(result, shop, f"bbox({rec['expr'][:-len('.end.normal')]})")  # the pocket's own faces
+        return float(hi[k] - lo[k])
+    if rec["kind"] == "size":
+        lo, hi = _shop_box(result, shop, rec["expr"])
+        return float(hi[k] - lo[k])
+    if rec["kind"] == "ordinate":
+        if rec["origin"]:
+            return 0.0
+        measured = [h for h in rec["holes"] if h["path"]]
+        if measured:
+            values = {round(float(shop.point(_centre(result, h["path"]))[k]), 6) for h in measured}
+            assert len(values) == 1, rec  # holes in line share one ordinate
+            return values.pop()
+        pockets = [f for f in rec["located"] if not any(h["feature"] == f for h in rec["holes"])]
+        if not pockets:
+            return None
+        lo, hi = _shop_box(result, shop, f"bbox({pockets[0]}.end)")
+        return min((float(lo[k]), float(hi[k])), key=lambda v: abs(v - rec["value"]))
+    return None
+
+
+def _drawings(result):
+    from aicad.kernel.drawing import find_made, part_drawing
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.shop_frame import shop_frame
+
+    bom = bom_build(result, result.profile)
+    out = {}
+    for row in bom.rows:
+        if row.kind != "made":
+            continue
+        path = bom.members[row.id][0]
+        node = find_made(result, path, bom)[0]
+        sheet, _ = part_drawing(result, path, result.profile, bom=bom)
+        out[row.id] = (path, node, shop_frame(node, result.profile), sheet)
+    return out
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    return Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
+
+
+@pytest.fixture(scope="module")
+def drawn(root):
+    result = build_file("parts/router.py", root=root, deferred=True, checks=False)
+    assert result.built is not None, result.diagnostics
+    return result, _drawings(result)
+
+
+@pytest.fixture(scope="module")
+def swept(root):
+    out = {}
+    for h in HEIGHTS:
+        result = build_file("parts/router.py", root=root, deferred=True, checks=False,
+                            overrides={"router.left.height": h})
+        assert result.built is not None, result.diagnostics
+        out[h] = (result, _drawings(result))
+    return out
+
+
+def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
+    _, sheets = drawn
+    assert len(sheets) == 25
+    found = {i: [d.message for d in s.findings] for i, (_, _, _, s) in sheets.items() if s.findings}
+    assert found == {}
+
+
+def test_every_dimension_equals_measure(drawn):
+    result, sheets = drawn
+    checked, unmeasured = 0, []
+    for i, (path, node, frame, sheet) in sheets.items():
+        for rec in (*sheet.auto, *sheet.dims):
+            if rec["kind"] not in MEASURED:
+                continue
+            got = rederive(result, node, frame, rec)
+            if got is None:
+                unmeasured.append((i, rec["kind"], rec.get("located")))
+                continue
+            assert got == pytest.approx(rec["value"], abs=TOL), (i, rec)
+            checked += 1
+    # only a clip's mount has no measure path (fab_holes: "" where no path names it alone)
+    assert all(f.endswith(" mount") for _, _, located in unmeasured for f in located), unmeasured
+    assert checked > 500 and len(unmeasured) <= UNMEASURED, (checked, unmeasured)
+    # the upright's declared dimension and section (examples/router: Upright.drawing())
+    left = sheets["P18"][3]
+    (dim,) = left.dims
+    assert dim["expr"] == "distance(router.left.body.bottom, router.left.bed_screws[0])" and dim["placed"] == "drawn"
+    assert dim["value"] == pytest.approx(226.5, abs=TOL)
+    assert left.view("A").label == "A–A"
+
+
+def _key(rec: dict) -> tuple:
+    """What a record measures, apart from its value: its kind, expression, view and edge, the features and holes."""
+    return (rec["kind"], rec.get("expr"), rec["view"], rec.get("edge"), rec.get("what"), tuple(rec.get("located", ())),
+            tuple(rec.get("sized", ())), tuple(h["hole"] if isinstance(h, dict) else h for h in rec.get("holes", ())))
+
+
+def test_a_sweep_of_the_upright_height_keeps_every_dimension_attached(drawn, swept):
+    result0, sheets0 = drawn
+    heights = {}
+    for h, (result, sheets) in swept.items():
+        assert set(sheets) == set(sheets0)
+        for i, (path, node, frame, sheet) in sheets.items():
+            base = sheets0[i][3]
+            assert sorted(map(_key, (*sheet.auto, *sheet.dims))) == sorted(map(_key, (*base.auto, *base.dims))), i
+            assert not sheet.findings, (h, i, [d.message for d in sheet.findings])
+            for rec in (*sheet.auto, *sheet.dims):
+                if rec["kind"] not in MEASURED:
+                    continue
+                got = rederive(result, node, frame, rec)
+                if got is not None:
+                    assert got == pytest.approx(rec["value"], abs=TOL), (h, i, rec)
+        left = sheets["P18"][3]
+        heights[h] = max(r["value"] for r in left.auto if r["kind"] == "size" and r["what"] == "size")
+    assert heights == pytest.approx({h: float(h[:-2]) for h in HEIGHTS}, abs=TOL)  # the length follows the height

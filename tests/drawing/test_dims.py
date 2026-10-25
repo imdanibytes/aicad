@@ -189,7 +189,7 @@ def test_sections_and_notes_from_drawing_join_the_given_ones(rig, drawn):
     sh, _ = drawn
     assert "A" in {v.key for v in sh.views}
     assert "1. Break sharp edges 0.2" in {p.text for p in sh.frame if isinstance(p, Text)}
-    both, _ = part_drawing(r, "sub.p", r.profile, sections=[Section("B", "y", 30, "top")],
+    both, _ = part_drawing(r, "sub.p", r.profile, sections=[Section("B", "y", 0, "top")],  # part y 0: shop y 30
                            details=[Detail("C", (20, 20), 6, 5, "top")])
     assert {"A", "B", "C"} <= {v.key for v in both.views}
     with pytest.raises(AicadError) as e:

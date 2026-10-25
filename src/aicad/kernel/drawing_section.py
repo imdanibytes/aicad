@@ -12,7 +12,8 @@ outer and inner wires projected as the hatch's loops. Kernel.
   edge (so it can sit in projection with it), the side of the parent it is seen from, and the cut line's 2D trace and
   viewing direction on the parent. A plane the parent sees face on is refused (`bad-drawing-args`).
 - `section(shape, sec, ...)`: the `SectionView`: the view (`A–A`, its hatches at `angle`), the parent's `CutMark`
-  and the side. A plane that misses the body is refused, naming the body's extent.
+  and the side. A plane that misses the body is refused, naming the body's extent. The cut is of a copy
+  (`BRepBuilderAPI_Copy`): the body is never cut in place, nor its sub-shapes, which a pattern's instances share.
 - `section_annotations(sites, axes, plane, at, direction)`: the holes' centre lines in the section. A hole the plane
   runs along its axis (within 1e-6mm) draws its axis and its thread sectioned (ISO 6410-1: thin major lines, a wide
   end line); one the plane runs along off its axis draws only its thread's lines, at the chord the plane cuts from
@@ -26,6 +27,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Plane
@@ -211,7 +213,8 @@ def section(shape, sec: Section, *, angle: float = 45.0, path: str | None = None
             span = f"part {plane} {lo:g} to {hi:g}mm (shop {sec.plane} {box[k]:g} to {box[k + 3]:g}mm)"
         raise refused(f"section {sec.label}: plane {own_text(sec)} misses the body, which spans {span}", path)
     half = _half_space(k, at, direction[k] > 0, box)
-    op = BRepAlgoAPI_Cut(shape, half)
+    # a copy first: a boolean may touch its arguments' sub-shapes (their tolerances), and pattern instances share them
+    op = BRepAlgoAPI_Cut(BRepBuilderAPI_Copy(shape, True, False).Shape(), half)
     if not op.IsDone():
         raise refused(f"section {sec.label}: OpenCascade could not cut the body at {own_text(sec)}", path)
     cut = op.Shape()

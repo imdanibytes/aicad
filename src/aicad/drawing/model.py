@@ -334,7 +334,8 @@ class Sheet:
     declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order) and its `auto` ones
     (spec §8: `kernel.drawing_auto`'s records: overall sizes, ordinates, callouts, pockets, edges), each with its
     `placed` (spec §9, `drawing.place`): `drawn`, `table` (a hole located by, or a callout printed in, a hole table:
-    a view of its own keyed `<view> holes`) or `not placed` (listed in the notes)."""
+    a view of its own keyed `<view> holes`) or `not placed` (listed in the notes); and its `findings` (spec §10's
+    `undimensioned-feature` infos, `drawing.lint`: `Diagnostic`s, which no writer draws)."""
 
     size: str
     width: float
@@ -347,6 +348,7 @@ class Sheet:
     notes: tuple = ()
     dims: tuple = ()
     auto: tuple = ()
+    findings: tuple = ()
 
     @property
     def prims(self) -> tuple:

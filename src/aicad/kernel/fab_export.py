@@ -4,7 +4,7 @@ and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per
 build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
 the pack read), a drawing of each made part (`drawings/`, M9: `kernel.drawing_export`, from the pack's own BOM; a part whose
 drawing is refused is drawn without what failed and is a gap, its notes in the reply's `drawing_notes` and the
-README), and `GAPS.md` for what no writer could fill.
+README; each `undimensioned-feature` a drawing finds, M9b, is a gap too), and `GAPS.md` for what no writer could fill.
 
 The BOM's path -> row map (`fab_bom.Bom.row_of`) is built once and given to every writer, so a file name, a STEP
 product, a hole table, a cut row and a build step all name a part by one id. Alike parts (the four foot brackets) are
@@ -446,9 +446,15 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
         drawings = write_drawings(result, profile, tmp / DRAWINGS_DIR, bom=bom, keep_going=True)
-        drawing_gaps = [Gap(d["part"][len(root_path) + 1:] if d["part"].startswith(root_path + ".") else d["part"],
-                            f"{d['id']} drawing: {d['gap']['what']}", d["gap"]["fill"])
+        def short(d):
+            return d["part"][len(root_path) + 1:] if d["part"].startswith(root_path + ".") else d["part"]
+
+        drawing_gaps = [Gap(short(d), f"{d['id']} drawing: {d['gap']['what']}", d["gap"]["fill"])
                         for d in drawings if "gap" in d]
+        # M9b: each manufacturing feature a sheet neither locates nor sizes (spec §10), a gap the builder asks about
+        drawing_gaps += [Gap(short(d), f"{d['id']} drawing: {f['code']}: {f['message']}",
+                             "dimension it in the part's drawing() (a Dim naming it; `aicad help drawing`)")
+                         for d in drawings for f in d.get("diagnostics", ())]
         drawing_notes = [{"id": d["id"], "part": d["part"], "notes": d["notes"]} for d in drawings if d["notes"]]
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,

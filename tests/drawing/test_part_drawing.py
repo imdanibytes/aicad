@@ -34,9 +34,9 @@ def test_title_block_fields_of_the_kit_plate(kit):
     texts = {p.text for p in sh.frame if isinstance(p, Text)}
     assert {"plate", "kit-P01", "6061", "cnc", "414 g", "ISO 2768-m", sh.scale, sh.size, "1/1",
             "mm"} <= texts
-    # spec §4's ladder: 1:1 first, but M9b's automatic dimensions (spec §8, counted in the layout as spec §9 says)
-    # widen the 120mm plate's views past A3's drawing area at 1:1 (391mm of 380), so 1:2, on A4
-    assert (sh.size, sh.scale) == ("A4", "1:2")
+    # spec §4's ladder: 1:1 first; with M9b's dimensions placed (spec §9: callouts kept over the view, the iso
+    # drawn at 1:2 so it fits beside them) the 120mm plate's views fit A4 at full size
+    assert (sh.size, sh.scale) == ("A4", "1:1")
     assert [p.name for p in sh.frame if isinstance(p, Symbol)] == ["first-angle"]
     sh3, _ = part_drawing(kit, "kit.plate", kit.profile, projection="third")
     assert [p.name for p in sh3.frame if isinstance(p, Symbol)] == ["third-angle"]
@@ -47,7 +47,7 @@ def test_title_block_fields_of_the_kit_plate(kit):
 def test_the_default_views_and_their_annotations(kit):
     sh, notes = part_drawing(kit, "kit.plate", kit.profile)
     assert [v.key for v in sh.views] == ["front", "top", "right", "iso"]  # 16mm on 120 x 80 is no plate
-    assert sh.view("iso").label == "Iso" and not [p for p in sh.view("iso").prims if getattr(p, "kind", 0) == "hidden"]
+    assert sh.view("iso").label == "Iso (1:2)" and not [p for p in sh.view("iso").prims if getattr(p, "kind", 0) == "hidden"]
     top = sh.view("top")
     assert any(isinstance(p, Arc) and p.kind == "thread" for p in top.prims)  # the taps' 3/4 circles
     assert sum(getattr(p, "kind", None) == "centre" for p in top.prims) == 6  # three crosses

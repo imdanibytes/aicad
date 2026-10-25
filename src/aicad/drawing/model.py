@@ -332,7 +332,9 @@ class Sheet:
     (the border, centring marks and title block: the writers' `frame` layer), its `number` of `of` sheets, and its
     `notes` (what a reader should know that the views do not show: a view left out, a mark not placed), and its
     declared `dims` (M9b: `kernel.drawing_dims`' records, plain dicts, in declaration order) and its `auto` ones
-    (spec §8: `kernel.drawing_auto`'s records: overall sizes, ordinates, callouts, pockets, edges)."""
+    (spec §8: `kernel.drawing_auto`'s records: overall sizes, ordinates, callouts, pockets, edges), each with its
+    `placed` (spec §9, `drawing.place`): `drawn`, `table` (a hole located by, or a callout printed in, a hole table:
+    a view of its own keyed `<view> holes`) or `not placed` (listed in the notes)."""
 
     size: str
     width: float

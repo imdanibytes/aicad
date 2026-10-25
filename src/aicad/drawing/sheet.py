@@ -16,19 +16,27 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   side in third (`neighbour`). Views in one column share their x origin and views in one row their y, so they stay
   aligned; columns and rows are spaced by their views' bands (`Item.band`, M9b's dimensions) plus `GAP`. A slot not
   joined to `front`'s through taken slots (`in_projection`) counts as none. Views with no slot (the iso, details,
-  sections out of projection, a `back` with no side view) go in the free space, each where the laid-out box stays the
-  most sheet-shaped, upper right first; the iso always level with the top (spec §2: the upper-right free space).
+  sections out of projection, a `back` with no side view, a dense view's hole table) go in the free space, each where
+  the laid-out box stays the most sheet-shaped (`FREE_ASPECT`), upper right first; the iso level with the top (spec
+  §2: the upper-right free space) unless elsewhere packs much tighter (`ISO_SLACK`). The iso, a pictorial never
+  measured from, is drawn at the sheet's scale or the next of ISO 5455's list down that keeps it within `ISO_MAX`
+  mm, labelled with its scale when that differs (M9b Task 9: a full-size iso decided the sheet of every plate).
+- **The marks' placement** (spec §9, `drawing.place`): an item's dimensions, ordinates, callouts and hole ids are
+  placed at each scale tried (`_placement`, cached), and their extents, texts as set, are the item's (`_rect`).
+  `compose` first asks for a sheet and scale at which every mark is placed (`laid_out_size(strict=True)`: a crowded
+  view gets a larger scale or sheet rather than gaps) and, when none is, takes the plain rule's and lists what is
+  not placed in the notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
   with viewing arrows and the letter at each end) and a detail's thin circle and letter, drawn at sheet sizes on the
   parent; `Item.marks`, which also take a declared dimension (`drawing.dimension.DimMark`, M9b) and the automatic
-  ordinates, callouts and hole ids (`drawing.dimension.MARKS`).
+  ordinates, callouts and hole ids (`drawing.dimension.MARKS`), which `drawing.place` places.
 - `title_block(fields, ...)` (ISO 7200's fields, 180mm wide, bottom right, with the projection symbol), `frame`
   (the border and ISO 5457's centring marks) and `compose`, which puts it all on a `Sheet`."""
 import math
 from dataclasses import dataclass, replace
 
 from aicad.drawing import text as text_metrics
-from aicad.drawing.decl import refused
+from aicad.drawing.decl import BAD_ARGS_CODE, refused
 from aicad.drawing.dimension import MARKS, dim_prims
 from aicad.drawing.model import (
     Arc,
@@ -44,6 +52,8 @@ from aicad.drawing.model import (
     canonical,
     moved,
 )
+from aicad.drawing.place import OBSTACLE_KINDS, place_marks
+from aicad.errors import AicadError
 
 SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0)}  # ISO 5457, landscape
 ORDER = ("A4", "A3", "A2")
@@ -63,7 +73,9 @@ CUT_PAST = 5.0  # a cut line runs this far past its view
 TITLE_W, ROW = 180.0, 9.0
 NOTE_PITCH = 4.5  # mm between the drawing's notes' baselines
 PROJECTIONS = ("first", "third")
-FREE_ASPECT = math.sqrt(2)  # the sheet shape a free view's place keeps the layout near
+FREE_ASPECT = 1.6
+ISO_MAX = 120.0  # mm: the iso's larger side at most (`_scale`)
+ISO_SLACK = 1.15  # the iso leaves the layout's top level only for a layout this much tighter  # the sheet shape a free view's place keeps the layout near
 
 
 # --- sizes and scales ----------------------------------------------------------------------------------------------
@@ -284,23 +296,68 @@ def slots(projection: str = "first") -> dict:
 
 
 def _scale(item, s) -> float:
-    return item.scale if item.scale is not None else s
+    """The item's own scale, else the sheet's `s`; the iso (a pictorial, never measured from) drops down ISO 5455's
+    list until its larger side is at most `ISO_MAX` mm, so it does not decide the sheet."""
+    if item.scale is not None:
+        return item.scale
+    if item.key == "iso" and item.view.box is not None:
+        b = item.view.box
+        side = max(b[2] - b[0], b[3] - b[1])
+        for t in SCALES:
+            k = scale_value(t)
+            if k <= s + 1e-12 and side * k <= ISO_MAX + 1e-9:
+                return k
+    return s
 
 
-def _rect(item, s) -> tuple:
-    """The item's extent relative to its own (0, 0) at scale `s`: its box, its marks, its band and its label."""
+def _label(item, s) -> str:
+    """The item's label, the iso's with its own scale where it is not the sheet's (`_scale`)."""
+    k = _scale(item, s)
+    if item.key == "iso" and item.scale is None and abs(k - s) > 1e-12 and item.label:
+        t = next(t for t in SCALES if abs(scale_value(t) - k) < 1e-12)
+        return f"{item.label} ({scale_text(t)})"
+    return item.label
+
+
+def _placement(item, s, cache=None):
+    """The item's dimension marks placed at sheet scale `s` (`drawing.place`, its (0, 0) at the sheet's), None when
+    it has none; `cache` (a dict) keeps them by key and scale."""
+    k = _scale(item, s)
+    dims = tuple(m for m in item.marks if isinstance(m, MARKS))
+    if not dims:
+        return None
+    key = (item.key, round(k, 12))
+    if cache is not None and key in cache:
+        return cache[key]
+    lines = [moved(p, 0.0, 0.0, k) for p in item.view.prims if getattr(p, "kind", None) in OBSTACLE_KINDS]
+    keep = [p for m in item.marks if not isinstance(m, MARKS) for p in mark_prims(m, item.view.box, (0.0, 0.0), k)]
+    got = place_marks(item.view.box, dims, (0.0, 0.0), k, lines, item.key, keep)
+    if cache is not None:
+        cache[key] = got
+    return got
+
+
+def _rect(item, s, cache=None) -> tuple:
+    """The item's extent relative to its own (0, 0) at scale `s`: its box, its marks (the dimensions as `drawing.place`
+    places them, their texts as set), its band and its label."""
     k = _scale(item, s)
     box = item.view.box or (0.0, 0.0, 0.0, 0.0)
     x0, y0, x1, y1 = box[0] * k, box[1] * k, box[2] * k, box[3] * k
     for m in item.marks:
+        if isinstance(m, MARKS):
+            continue
         got = box_of([p for p in mark_prims(m, item.view.box, (0.0, 0.0), k) if not isinstance(p, Text)])
         if got:
             pad = TEXT + 1.5  # the letters beyond the arrows and the line's ends
             x0, y0, x1, y1 = min(x0, got[0] - pad), min(y0, got[1] - pad), max(x1, got[2] + pad), max(y1, got[3] + pad)
+    placed = _placement(item, s, cache)
+    if placed is not None:
+        e = placed.extent
+        x0, y0, x1, y1 = min(x0, e[0]), min(y0, e[1]), max(x1, e[2]), max(y1, e[3])
     x0, y0, x1, y1 = x0 - item.band, y0 - item.band, x1 + item.band, y1 + item.band
     if item.label:  # centred over the view's box (`place`), as wide as Helvetica sets it
         y1 += LABEL_GAP + TEXT
-        cx, half = (box[0] + box[2]) / 2 * k, text_metrics.width(item.label, TEXT) / 2
+        cx, half = (box[0] + box[2]) / 2 * k, text_metrics.width(_label(item, s), TEXT) / 2
         x0, x1 = min(x0, cx - half), max(x1, cx + half)
     return (x0, y0, x1, y1)
 
@@ -333,12 +390,19 @@ def _union(rects) -> tuple:
     return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
 
 
-def layout(items, projection: str = "first", scale: float = 1.0) -> tuple:
+def layout(items, projection: str = "first", scale: float = 1.0, cache=None) -> tuple:
     """`(origins, box)`: each item's (0, 0) in layout mm (`{key: (x, y)}`) and the box of them all, at the sheet's
-    `scale` (the module docstring's grid, then the free views)."""
+    `scale` (the module docstring's grid, then the free views); `cache` as `_placement`'s."""
     if projection not in PROJECTIONS:
         raise refused(f"projection {projection!r} is none of {', '.join(PROJECTIONS)}")
-    rects = {it.key: _rect(it, scale) for it in items}
+    rects = {it.key: _rect(it, scale, cache) for it in items}
+    tables = []  # a dense view's hole table (`drawing.place`) goes in the free space as a view of its own
+    for it in items:
+        got = _placement(it, scale, cache)
+        if got is not None and got.table_prims:
+            key = table_key(it.key)
+            tables.append(Item(key, View2D(key, (), None)))
+            rects[key] = box_of(got.table_prims)
     joined = in_projection({it.key: it.slot for it in items if it.slot is not None})
     grid = {}
     free = []
@@ -369,7 +433,7 @@ def layout(items, projection: str = "first", scale: float = 1.0) -> tuple:
             origins[it.key] = o
             q = rects[it.key]
             placed.append((q[0] + o[0], q[1] + o[1], q[2] + o[0], q[3] + o[1]))
-    for it in free:
+    for it in free + tables:
         q = rects[it.key]
         w, h = q[2] - q[0], q[3] - q[1]
         if not placed:
@@ -377,8 +441,8 @@ def layout(items, projection: str = "first", scale: float = 1.0) -> tuple:
         else:
             u = _union(placed)
             xs = sorted({u[0]} | {p[2] + GAP for p in placed})
-            tops = [u[3]] if it.key == "iso" else sorted({u[3]} | {p[1] - GAP for p in placed}, reverse=True)
-            best = None
+            tops = sorted({u[3]} | {p[1] - GAP for p in placed}, reverse=True)
+            best, level = None, None  # the iso: level with the top unless elsewhere packs much tighter
             for x0 in xs:
                 for top in tops:
                     cand = (x0, top - h, x0 + w, top)
@@ -389,36 +453,79 @@ def layout(items, projection: str = "first", scale: float = 1.0) -> tuple:
                     score = (round(max(W / FREE_ASPECT, H), 6), round(W * H, 3), -x0, -top)
                     if best is None or score < best[0]:
                         best = (score, cand)
+                    if top == u[3] and (level is None or score < level[0]):
+                        level = (score, cand)
+            if it.key == "iso" and level is not None and level[0][0] <= best[0][0] * ISO_SLACK:
+                best = level
             pos = (best[1][0], best[1][1])
         origins[it.key] = (pos[0] - q[0], pos[1] - q[1])
         placed.append((pos[0], pos[1], pos[0] + w, pos[1] + h))
     return origins, (_union(placed) if placed else (0.0, 0.0, 0.0, 0.0))
 
 
-def laid_out_size(items, projection: str = "first"):
-    """`size_at` for `choose`: the laid-out box's (w, h) at a scale."""
+def table_key(key: str) -> str:
+    """The key of view `key`'s hole table on the sheet."""
+    return f"{key} holes"
+
+
+def tables(items, origins, s, cache=None) -> list:
+    """The hole tables of `items` at scale `s` (`drawing.place`'s dense views) as `Placed`s, at `origins` (sheet
+    mm, by `table_key`)."""
+    out = []
+    for it in items:
+        got = _placement(it, s, cache)
+        if got is None or not got.table_prims:
+            continue
+        key = table_key(it.key)
+        o = origins[key]
+        prims = canonical(moved(p, o[0], o[1]) for p in got.table_prims)
+        out.append(Placed(key, "", (float(o[0]), float(o[1])), float(_scale(it, s)), prims, box_of(prims)))
+    return out
+
+
+def unplaced(items, s, cache=None) -> int:
+    """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`."""
+    return sum(p.unplaced for p in (_placement(it, s, cache) for it in items) if p is not None)
+
+
+def laid_out_size(items, projection: str = "first", strict: bool = False, cache=None):
+    """`size_at` for `choose`: the laid-out box's (w, h) at a scale; `strict`, no size (infinite) at a scale where a
+    mark cannot be placed (`unplaced`), so a crowded view gets a larger scale or sheet rather than gaps."""
+    cache = {} if cache is None else cache
+
     def size_at(s):
-        box = layout(items, projection, s)[1]
+        big = max((max(b[2] - b[0], b[3] - b[1]) * _scale(it, s) for it in items
+                   if (b := it.view.box) is not None), default=0.0)
+        if big > max(SHEETS["A2"]):  # no sheet holds it: not worth placing its marks
+            return (big, big)
+        if strict and unplaced(items, s, cache):
+            return (math.inf, math.inf)
+        box = layout(items, projection, s, cache)[1]
         return (box[2] - box[0], box[3] - box[1])
     return size_at
 
 
-def place(item, origin, s) -> Placed:
+def place(item, origin, s, cache=None) -> Placed:
     """`item` on the sheet, its (0, 0) at `origin`: its primitives moved and scaled (a hatch's pitch stays sheet mm),
-    its marks and its label added."""
+    its marks (the dimensions by `drawing.place`) and its label (above them) added."""
     k = _scale(item, s)
     prims = []
     for p in item.view.prims:
         q = moved(p, origin[0], origin[1], k)
         prims.append(replace(q, pitch=p.pitch) if isinstance(p, Hatch) else q)
     for m in item.marks:
-        prims += mark_prims(m, item.view.box, origin, k)
-    if item.label:
+        if not isinstance(m, MARKS):
+            prims += mark_prims(m, item.view.box, origin, k)
+    placed = _placement(item, s, cache)
+    if placed is not None:
+        prims += [moved(p, origin[0], origin[1]) for p in placed.prims]
+    label = _label(item, s)
+    if label:
         box = item.view.box or (0.0, 0.0, 0.0, 0.0)
-        top = origin[1] + box[3] * k + item.band + LABEL_GAP
-        prims.append(Text((origin[0] + (box[0] + box[2]) / 2 * k, top), item.label, TEXT, "middle"))
+        top = origin[1] + max(box[3] * k, placed.extent[3] if placed else -math.inf) + item.band + LABEL_GAP
+        prims.append(Text((origin[0] + (box[0] + box[2]) / 2 * k, top), label, TEXT, "middle"))
     prims = canonical(prims)
-    return Placed(item.key, item.label, (float(origin[0]), float(origin[1])), float(k), prims, box_of(prims))
+    return Placed(item.key, label, (float(origin[0]), float(origin[1])), float(k), prims, box_of(prims))
 
 
 # --- the frame and the title block ---------------------------------------------------------------------------------
@@ -508,13 +615,29 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     if largest is None:
         boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
         largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
-    name, portrait, s = choose(laid_out_size(items, projection), sheet, scale, largest)
+    cache: dict = {}
+    try:  # a scale where every mark is placed, else (nothing fits so) the plain rule, with the gaps noted
+        name, portrait, s = choose(laid_out_size(items, projection, True, cache), sheet, scale, largest)
+    except AicadError as err:
+        if err.code != BAD_ARGS_CODE:
+            raise
+        name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest)
     k = scale_value(s)
-    origins, box = layout(items, projection, k)
+    origins, box = layout(items, projection, k, cache)
     ax0, ay0, ax1, ay1 = drawing_area(name, portrait)
     dx = ax0 + ((ax1 - ax0) - (box[2] - box[0])) / 2 - box[0]
     dy = ay0 + ((ay1 - ay0) - (box[3] - box[1])) / 2 - box[1]
-    views = tuple(place(it, (origins[it.key][0] + dx, origins[it.key][1] + dy), k) for it in items)
+    views = tuple(place(it, (origins[it.key][0] + dx, origins[it.key][1] + dy), k, cache) for it in items)
+    views += tuple(tables(items, {key: (o[0] + dx, o[1] + dy) for key, o in origins.items()}, k, cache))
+    outcomes, placed_notes = {}, []
+    for it in items:
+        got = _placement(it, k, cache)
+        if got is not None:
+            outcomes.update(got.outcomes)
+            placed_notes += got.notes
+    dims = tuple({**r, "placed": outcomes.get(("dims", i), "drawn")} for i, r in enumerate(dims))
+    auto = tuple({**r, "placed": outcomes.get(("auto", i), "drawn")} for i, r in enumerate(auto))
+    notes = tuple(notes) + tuple(placed_notes)
     w, h = size_of(name, portrait)
     _, fy0, fx1, _ = frame_box(name, portrait)
     filled = {**fields, "scale": scale_text(s), "size": f"{name}{' portrait' if portrait else ''}",

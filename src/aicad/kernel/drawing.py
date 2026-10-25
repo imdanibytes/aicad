@@ -24,6 +24,7 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
   so), and `aicad <version>`."""
 import subprocess
+from dataclasses import replace
 
 from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
@@ -240,8 +241,8 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
             marks[n].extend(got)
         notes += auto_notes
     dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names)
-    for rec in dims:
-        marks[rec["view"]].append(dim_mark(rec))
+    for i, rec in enumerate(dims):
+        marks[rec["view"]].append(replace(dim_mark(rec), expr=rec["expr"], ref=("dims", i)))
     items = []
     for n in names:
         v = views2d[n]
@@ -259,5 +260,5 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         raise refused(f"detail {small[0].label}'s scale {sheets.scale_text(sheets.parse_scale(small[0].scale))} is "
                       f"not larger than the sheet's {sheet_out.scale}: a detail enlarges (pass a larger scale, or a "
                       f"smaller sheet scale=)", where)
-    return sheet_out, list(notes)
+    return sheet_out, list(sheet_out.notes)
 

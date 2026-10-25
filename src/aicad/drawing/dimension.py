@@ -1,4 +1,6 @@
-"""A declared dimension drawn on its view (M9 spec §7; a first cut until spec §9's placement, `place.py`, M9b Task 9).
+"""A dimension's marks and how each is drawn (M9 spec §7, §8). On a sheet, `drawing.place` (spec §9, M9b Task 9)
+decides where they go and draws them with these pieces (`_linear` at a band's offset, `_angle` moved out, `_head`);
+`dim_prims` draws one mark alone, at the first band.
 Sheet mm, the `dim` kind (continuous narrow, the writers' `dims` layer), its text on the `dims` layer. Pure.
 
 - `DimMark`: what `kernel.drawing_dims` hands the sheet, in the view's 2D coordinates (model mm): a `linear`
@@ -37,7 +39,8 @@ LABEL = 2.5  # a hole id's text height
 class DimMark:
     """One dimension on its view (the module docstring): `kind` (`linear`, `diameter`, `angle`), points `a` and `b`
     (model mm, the view's 2D coordinates), the measuring direction `along` (unit 2D, linear), the circle's radius `r`
-    (diameter, model mm), the arms (angle: unit 2D) and the `text`."""
+    (diameter, model mm), the arms (angle: unit 2D) and the `text`; `expr` what a `not placed` note names, `ref` the
+    record it draws (`("auto", i)` or `("dims", i)`, `Sheet.auto`/`Sheet.dims`; () for none)."""
 
     kind: str
     text: str
@@ -48,29 +51,40 @@ class DimMark:
     arm_a: tuple | None = None
     arm_b: tuple | None = None
     sweep: float = 0.0
+    expr: str = ""
+    ref: tuple = ()
 
 
 @dataclass(frozen=True)
 class OrdinateMark:
     """An ordinate on the view's `edge` (`bottom`: a value along the view's x; `left`: along its y) at `at` along it
     (model mm, the view's 2D coordinates), its line from `start` (the hole nearest the edge, `clear` mm of the model
-    left round it; None: from the edge) and its `text`."""
+    left round it; None: from the edge) and its `text`; the table ids of the `holes` it locates, `others` when it
+    locates something else as well (a pocket's corner), the shop `axis` it measures and its record's `ref`."""
 
     edge: str
     at: float
     text: str
     start: tuple | None = None
     clear: float = 0.0
+    holes: tuple = ()
+    others: bool = False
+    axis: str = ""
+    ref: tuple = ()
 
 
 @dataclass(frozen=True)
 class CalloutMark:
     """A callout's leader from the circle of radius `r` about `at` (model mm; `r` 0: from the point) and its
-    `text`."""
+    `text`; a hole callout's table ids (`holes`) and `face`, which a hole table (`drawing.place`) prints it by, and its
+    record's `ref`."""
 
     at: tuple
     text: str
     r: float = 0.0
+    holes: tuple = ()
+    face: str = ""
+    ref: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -115,7 +129,21 @@ def _readable(d) -> float:
     return round(a, 6) + 0.0
 
 
-def _linear(mark, box, at) -> list:
+def linear_side(mark, box, at) -> tuple | None:
+    """The unit normal pointing to the side of the view's box a linear dimension goes on (the side nearer its
+    points), None for no direction."""
+    A, B = at(mark.a), at(mark.b)
+    d = _unit(mark.along)
+    if d is None:
+        return None
+    n = (-d[1], d[0])
+    corners = [at((x, y)) for x in (box[0], box[2]) for y in (box[1], box[3])] if box else [A, B]
+    hi, lo = max(_dot(c, n) for c in corners), min(_dot(c, n) for c in corners)
+    la, lb = _dot(A, n), _dot(B, n)
+    return n if hi - max(la, lb) <= min(la, lb) - lo + 1e-9 else (-n[0], -n[1])
+
+
+def _linear(mark, box, at, offset: float = OFFSET, far: bool = False) -> list:
     A, B = at(mark.a), at(mark.b)
     d = _unit(mark.along)
     if d is None:
@@ -125,7 +153,8 @@ def _linear(mark, box, at) -> list:
     hi, lo = max(_dot(c, n) for c in corners), min(_dot(c, n) for c in corners)
     la, lb = _dot(A, n), _dot(B, n)
     sign = 1.0 if hi - max(la, lb) <= min(la, lb) - lo + 1e-9 else -1.0
-    level = hi + OFFSET if sign > 0 else lo - OFFSET
+    sign = -sign if far else sign  # `far`: on the side away from its points
+    level = hi + offset if sign > 0 else lo - offset
     A2, B2 = _add(A, n, level - la), _add(B, n, level - lb)
     out = []
     for P, P2, l in ((A, A2, la), (B, B2, lb)):
@@ -192,7 +221,7 @@ def _between(u, v) -> tuple:
     return (a0, sweep) if sweep <= 180 else (a1, 360 - sweep)
 
 
-def _angle(mark, at, s) -> list:
+def _angle(mark, at, s, extra: float = 0.0) -> list:
     A, B = at(mark.a), at(mark.b)
     ua, ub = _unit(mark.arm_a or (0, 0)), _unit(mark.arm_b or (0, 0))
     V = _cross(A, ua, B, ub) if ua and ub else None
@@ -206,7 +235,7 @@ def _angle(mark, at, s) -> list:
     a0, sweep = _between(*arms)
     if abs(sweep - mark.sweep) > 1e-3:  # the measured angle is the supplement: arm b runs on past the crossing
         a0, sweep = _between(arms[0], (-arms[1][0], -arms[1][1]))
-    reach = max(ARC, min(math.dist(A, V), math.dist(B, V)))
+    reach = max(ARC, min(math.dist(A, V), math.dist(B, V))) + extra
     out = [Arc(V, reach, a0, a0 + sweep, "dim")]
     for ang in (a0, a0 + sweep):
         e = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))

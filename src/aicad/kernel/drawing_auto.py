@@ -1,7 +1,8 @@
 """A made part's automatic dimensions and callouts (M9 spec §8, M9b Task 8): read from its shop blank, its hole
 table's rows (`kernel.fab_holes.hole_rows`) and its feature graph, before the declared ones, unless its `drawing()`
 yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' are) and the mark its view draws
-(`drawing.dimension`); where they go on the view is a first cut until spec §9's placement (Task 9).
+(`drawing.dimension`), which `drawing.place` places (spec §9, Task 9); each mark carries its record's `ref`
+(`("auto", i)`), and the sheet adds each record's `placed` (`drawn`, `table`, `not placed`).
 
 - **Overall sizes** (`kind` `size`): the blank's X and Y in the plan view (`top`), Z in `front` (else the first drawn
   view that shows the axis true). `expr` is `bbox(<part>)`, its reply kept in `basis`; `world_axis` names the world
@@ -124,7 +125,8 @@ class _Auto:
                              "world_axis": self.world[k], "value": float(value), "view": view, "text": text,
                              "a_pt": _pt(a), "b_pt": _pt(b), "direction": _pt(e), "basis": basis,
                              "located": tuple(located), "sized": tuple(sized)})
-        self.marks[view].append(DimMark("linear", text, v.flat(a), v.flat(b), v.flat_dir(e)))
+        self.marks[view].append(DimMark("linear", text, v.flat(a), v.flat(b), v.flat_dir(e), expr=expr,
+                                        ref=("auto", len(self.records) - 1)))
 
     def ordinate(self, view: str, point, item: dict, clear: float = 0.0) -> None:
         """`point` (shop) located on `view`'s two edges; `item` says what it locates."""
@@ -159,7 +161,9 @@ class _Auto:
                                  "origin": key[2] == 0.0, "located": located, "sized": ()})
             start = slot["start"]
             self.marks[view].append(OrdinateMark(edge, slot["at"], text, start[0] if start else None,
-                                                 start[1] if start else 0.0))
+                                                 start[1] if start else 0.0, tuple(x["hole"] for x in holes),
+                                                 len(holes) < len(slot["items"]), AXES[slot["axis"]],
+                                                 ("auto", len(self.records) - 1)))
 
 
 def _radius(call) -> float:
@@ -203,7 +207,8 @@ def _holes(a: _Auto, rows) -> None:
                           "holes": c.holes, "lead": lead.hole, "text": c.text, "gaps": c.gaps, "located": (),
                           "sized": (c.feature,)})
         a.notes += [f"{c.feature}: {g}" for g in c.gaps]
-        a.marks[view].append(CalloutMark(a.views[view].flat((lead.x, lead.y, lead.z)), c.text, _radius(lead.call)))
+        a.marks[view].append(CalloutMark(a.views[view].flat((lead.x, lead.y, lead.z)), c.text, _radius(lead.call),
+                                         tuple(c.holes), c.face, ("auto", len(a.records) - 1)))
 
 
 def _face_of(u) -> str:
@@ -270,7 +275,7 @@ def _edges(a: _Auto, node) -> None:
         a.records.append({"kind": "edge", "auto": True, "view": view, "feature": path, "edge": kind, "value": size,
                           "count": count, "text": text, "expr": reply["expr"], "basis": {reply["expr"]: reply},
                           "located": (path,), "sized": (path,)})
-        a.marks[view].append(CalloutMark(a.views[view].flat(centre), text))
+        a.marks[view].append(CalloutMark(a.views[view].flat(centre), text, ref=("auto", len(a.records) - 1)))
 
 
 def auto_dims(result, node, parent, frame, profile, drawn) -> tuple[list, dict, list]:

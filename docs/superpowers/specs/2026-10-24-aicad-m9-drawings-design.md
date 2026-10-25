@@ -217,6 +217,27 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
 - **Ordinate values** that would overlap are jogged apart along their edge, at least 4mm between texts, with the extension line kinked.
 - **Leaders** for callouts go up and out at 45°, to the first free spot clockwise around the view's box. The text sits on a 5mm shoulder.
 - **Spacing:** views are spaced so their bands don't meet. The sheet and scale choice (§4) counts the bands.
+- **As built (Task 9):** `drawing/place.py`, in sheet mm with Helvetica's widths.
+  - Ordinates sit in one band, jogged to 4mm between values (the least total move), the line kinked between 1.5 and
+    5mm past the edge; the band is kept clear of other texts.
+  - **Dense views (decision):** a view locating more than 12 holes, or whose ordinates cannot be jogged within its
+    edge, locates its holes by a hole table (ISO 129-1's tabular dimensioning): `Hole | X | Y` (the view's shop
+    axes, a `Face` column when mixed), in blocks, beside a `Holes | Size` table of its callouts (`A1-A4 | 4× ⌀3.4
+    THRU, ...`). Those holes' ordinates and callout leaders are not drawn; the origin's `0` and a pocket's corners
+    still are. The callout text goes in the table rather than on leaders because a dense view's leaders were what
+    crossed and piled up, and the ids beside the holes tie each hole to its row and its letter to its size. The
+    table is a view of its own (`<view> holes`) in the free space. One sheet: no table has yet needed a second.
+  - Hole ids try the four diagonal spots, then the four sides, at three distances; one with no free spot is
+    dropped and listed.
+  - Linear dimensions try the nearer side's bands, then the far side's (a hole's own ordinates fill the nearer),
+    first with extension lines crossing no text. Callouts take the cheapest free spot round rings outside the view
+    (leader length, 20mm a ring out, 2mm per mm the text runs past the view's ends), clockwise from the 45° exit;
+    leaders cross no text, ordinate band or other leader unless nothing else is free.
+  - Every record gets `placed`: `drawn`, `table` or `not placed`. The sheet choice first looks for a scale at which
+    nothing is left unplaced, else takes the plain rule and lists the rest.
+  - The iso drops to the next ISO 5455 scale that keeps it within 120mm, labelled `Iso (1:2)`: a full-size iso
+    decided the sheet of every plate. With it the kit plate is A4 1:1 again, the router's plates 1:2 (A3, or A2 for
+    P04 and P07 with their tables).
 
 ### 10. The `undimensioned-feature` lint (info)
 

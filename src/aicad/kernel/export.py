@@ -6,8 +6,12 @@ file a printer or another CAD tool reads.
   `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`, holding one
   `<object type="model">` per solid (named by its part's path; vertices
   deduplicated per object) and one build `<item>` per object.
-- `step`: STEP AP214 (`STEPControl_Writer`), units in mm, one product per
-  solid named by its part's path.
+- `step`: STEP AP214, units in mm. A part (no children but Tools) is flat
+  (`STEPControl_Writer`): one product per solid named by its part's path. An
+  assembly is structured (M6c spec §4, `kernel.xcaf.plain_step`): a product
+  per part class and congruent body, named `<Class> <first instance path>`,
+  an instance per placement named by its path, an assembly product per
+  sub-assembly, so a pattern of 40 screws writes one screw's solid.
 
 The file is `<out_dir>/<part path>.<ext>`: `out_dir` defaults to `out/`
 under the project root (`BuildResult.root`, else the one `find_root` finds
@@ -226,7 +230,12 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
     path = out_dir / f"{node.part.path}.{name}"
-    data, triangles = _write_format(name, bodies, profile, node.part.path)
+    if name == "step" and _structured(node):
+        from aicad.kernel.xcaf import plain_step
+
+        data, triangles = plain_step(node, profile)[0], None
+    else:
+        data, triangles = _write_format(name, bodies, profile, node.part.path)
     _write(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
@@ -234,6 +243,11 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if triangles is not None:
         out["triangles"] = triangles
     return _tail(result, out)
+
+
+def _structured(node) -> bool:
+    """Whether `node`'s plain STEP is an assembly's (M6c spec §4): it has a child that is not a Tool."""
+    return any(child.part.kind != "tool" for child in node.children.values())
 
 
 # --- per-piece print files (M6a) ----------------------------------------------------------------------

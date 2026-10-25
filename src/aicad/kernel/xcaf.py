@@ -10,7 +10,11 @@
 The file's bytes depend only on the tree: a fixed header time stamp, the NAUO ids numbered again (OCCT-065,
 `aicad.fab.canon.renumber_nauo`) and the colour block written canonically (OCCT-066, `canonical_tail`).
 OCP 8.0.1 has no `TDF_LabelSequence` and binds `ColorTool.GetColor` for a shape only (OCCT-068), and a compound
-product's colour reads back on its solids (OCCT-067, `_colour_leaves`). The flat `--format step` is unchanged.
+product's colour reads back on its solids (OCCT-067, `_colour_leaves`).
+
+M6c (spec §4): `export --format step` of an assembly writes this structure too, `names` None: a part product per
+class and congruent body, named `<Class> <first instance path>`, and the tree placed in the export root's world frame
+(`plain_step`). A part's plain STEP stays the flat `export._step`.
 
 Kernel: every OCP call of the fab pack's STEP is here. It reads the build and changes nothing in it."""
 import os
@@ -41,7 +45,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.XCAFApp import XCAFApp_Application
 from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentTool
 
-from aicad.fab.canon import canonical_tail, renumber_nauo
+from aicad.fab.canon import canonical_tail, renumber_nauo, share_values
 from aicad.kernel.export import (
     STEP_TIME_STAMP,
     ExportFailed,
@@ -52,6 +56,7 @@ from aicad.kernel.export import (
     _write,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.timing import timed
 
 # Decision 15: machined steel blue, printed orange, bought grey, cables black
 COLOURS = {"cnc": "#4A78A8", "self": "#4A78A8", "fdm": "#E8892B", "sls": "#E8892B", "none": "#9A9A9A",
@@ -126,8 +131,12 @@ def _process(part, profile) -> str:
     return process_of(part, profile).value
 
 
-def build_doc(root, names: dict[str, str], profile):
-    """`(document, stats)`: `root`'s tree as an XCAF document. Reads the build; changes nothing in it."""
+def build_doc(root, names: dict[str, str] | None, profile):
+    """`(document, stats)`: `root`'s tree as an XCAF document. Reads the build; changes nothing in it.
+
+    `names` None (the plain STEP, M6c): parts of one class and congruent bodies share a product named by the first
+    one's class and path (`Screw machine.screws[0]`), and the root's own placement is kept on its components, so the
+    file is in the world frame the flat export writes."""
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
     XCAFApp_Application.GetApplication_s().InitDocument(doc)
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
@@ -137,9 +146,13 @@ def build_doc(root, names: dict[str, str], profile):
     count = {"assemblies": 0, "instances": 0}
 
     def product_of(b):
-        name = names.get(b.part.path) or f"{type(b.part).__name__} {_short(root, b.part.path)}"
+        if names is None:
+            name = f"{type(b.part).__name__} {b.part.path}"
+        else:
+            name = names.get(b.part.path) or f"{type(b.part).__name__} {_short(root, b.part.path)}"
         for d in defs:
-            if type(d[0].part) is type(b.part) and d[1] == name and _same_body(d[0], b):
+            if (type(d[0].part) is type(b.part) and (names is None or d[1] == name)
+                    and _same_body(d[0], b)):
                 d[3] += 1
                 return d[2]
         label = shapes.AddShape(b.local_body.shape, False, False)
@@ -149,12 +162,19 @@ def build_doc(root, names: dict[str, str], profile):
         defs.append([b, name, label, 1])
         return label
 
-    def assembly_of(b):
+    def assembly_of(b, outer=None):
+        """`b`'s assembly product; `outer` (the plain STEP's root) is put before each component's location."""
         label = shapes.NewShape()
         _name(label, f"{type(b.part).__name__} {_short(root, b.part.path)}")
         count["assemblies"] += 1
+
+        def at(trsf=None):
+            if outer is not None:
+                return TopLoc_Location(outer.Multiplied(trsf if trsf is not None else gp_Trsf()))
+            return TopLoc_Location() if trsf is None else TopLoc_Location(trsf)
+
         if b.local_body is not None:  # a part with children: its own body is a component at its origin
-            own = shapes.AddComponent(label, product_of(b), TopLoc_Location())
+            own = shapes.AddComponent(label, product_of(b), at())
             _name(own, f"{b.part.path} (own body)")
             count["instances"] += 1
         for child in b.children.values():
@@ -166,12 +186,12 @@ def build_doc(root, names: dict[str, str], profile):
                 sub = product_of(child)
             else:
                 continue
-            component = shapes.AddComponent(label, sub, TopLoc_Location(_relative(b, child)))
+            component = shapes.AddComponent(label, sub, at(_relative(b, child)))
             _name(component, child.part.path)
             count["instances"] += 1
         return label
 
-    assembly_of(root)
+    assembly_of(root, root.placement if names is None and root.placement is not None else None)
     shapes.UpdateAssemblies()
     shared = tuple((d[1], d[3]) for d in defs if d[3] > 1)
     return doc, (len(defs), count["assemblies"], count["instances"], shared)
@@ -206,9 +226,9 @@ def _write_doc(doc, name: str) -> str:
     return canonical_tail(renumber_nauo(text))
 
 
-def write_xcaf(root, names: dict[str, str], path, profile) -> XcafStats:
-    """Write `root`'s tree (a `Built`) to `path` as an XCAF assembly STEP; `names` maps each part's path to its
-    product name, `<id> <designation>`. A kernel failure is `export-failed` naming the file."""
+def xcaf_bytes(root, names: dict[str, str] | None, profile) -> tuple[bytes, XcafStats]:
+    """`(data, stats)`: `root`'s tree (a `Built`) as an XCAF assembly STEP (`build_doc`, `names` as there). A kernel
+    failure is `export-failed` naming the file."""
     started = time.perf_counter()
     name = f"{root.part.path}.step"
     try:
@@ -216,8 +236,25 @@ def write_xcaf(root, names: dict[str, str], path, profile) -> XcafStats:
         text = _write_doc(doc, name)
     except OCCT_ERRORS as err:
         raise ExportFailed(f"{name}: the kernel failed to write the assembly STEP ({err}); {_FIX_WRITE}") from None
-    _write(Path(path), text.encode("latin-1"))
-    return XcafStats(products, assemblies, instances, shared, time.perf_counter() - started)
+    if names is None:  # the plain STEP (M6c): its repeated points, directions and 2D contexts written once
+        text = share_values(text)
+    return text.encode("latin-1"), XcafStats(products, assemblies, instances, shared, time.perf_counter() - started)
+
+
+def write_xcaf(root, names: dict[str, str] | None, path, profile) -> XcafStats:
+    """Write `root`'s tree (a `Built`) to `path` as an XCAF assembly STEP; `names` maps each part's path to its
+    product name, `<id> <designation>` (the fab pack), or is None (the plain STEP: `build_doc`). A kernel failure is
+    `export-failed` naming the file."""
+    data, stats = xcaf_bytes(root, names, profile)
+    _write(Path(path), data)
+    return stats
+
+
+@timed("export.step.xcaf")
+def plain_step(root, profile) -> tuple[bytes, XcafStats]:
+    """The plain `--format step` of an assembly (M6c spec §4): `xcaf_bytes` with products named by class and first
+    instance path, in the world frame."""
+    return xcaf_bytes(root, None, profile)
 
 
 def _label_name(label) -> str:

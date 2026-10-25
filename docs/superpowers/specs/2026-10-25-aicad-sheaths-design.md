@@ -64,4 +64,25 @@ When a bundle fails a rule that a smaller one would pass (its clip's `fits` or `
 
 ## Outcome
 
-(to fill at close)
+Built as specified on `claude/project-thread-x42omd` (PR #20). The full suite is green on theaiserver at 75cb698: 14,960 passed and 12 skipped, in 9m48s. No OpenCascade issues came up.
+
+What changed against the plan:
+
+- **Gathers.** A device's `Socket` ports and its electrical (`power=`) ports are now one gather. The plotter's servo and its feed land on one board.
+- **`cable-apart` is allowed with a reason** in the router (15 warnings) and the plotter (1). Each one is bundle mates converging on a clip's lanes, which §3 expects. Each warning still names both wires and the depth.
+- **Sheaths are wiring everywhere.** The BOM, the STEP, the build order and `tip` all treat a sheath as wiring. Sheaths are left out of `kernel.units()` and the motion sweep's units, so a sheath isn't swept against its own members.
+- **The stores are per machine.** The lanes, `wiring` and `cable_meets` stores are kept on each node and keyed per cable set. Two machines in one build don't share them.
+- **Split code** is written for a clip in a sub-assembly (`in Owner's build(): ...; self.port(...)`) and for a port in `via`.
+
+The router was re-laid so that no two wires cross. The router builds with 713 checks: 0 fail and 36 allowed.
+
+- **Cable bridge.** A new made part, `CableBridge`: a 6061 arch screwed to the base with M4s. Z's cable runs over the feeds in an HT_MB3A clip on the bridge.
+- **Panel clip.** A new screwed HT_MB4A, `y_c3`, on the panel's -x face. It lifts Y's cable over the channel.
+- **`x_cable_c1`** is now an adhesive HT_MB3A on the tab's edge, so Y's step cable can make its turn. The drivers stay where W3 put them.
+- **The drawing pack** gains P26, the bridge. The base has 20 unmeasured clip-mount ordinates, where it had 22.
+
+Carry-overs:
+
+- **Splitting stays a proposal.** It is never applied automatically, per Principle 5.
+- **Lanes past six members** are spread evenly, because not every order is tried.
+- **A sheath through a moving clip** is read at sampled poses only, as cables are.

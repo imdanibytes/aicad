@@ -53,7 +53,7 @@ _PRICED = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens"
            "cache_read": "cache_read_input_tokens", "output": "output_tokens"}
 _PRICE_NAMES = {"input": "input", "output": "output", "cache_write": "cache writes", "cache_read": "cache reads"}
 
-_BUILDING = ("build", "test", "export", "render", "measure", "inspect", "query", "compare")
+_BUILDING = ("build", "test", "export", "render", "drawing", "measure", "inspect", "query", "compare")
 _AICAD_ORDER = (*_BUILDING, "catalog", "help", "skill", "card", "guide")
 _LOOKUP_COMMANDS = ("help", "catalog", "skill", "card", "guide")
 _HEAVY = {f"aicad {name}" for name in ("build", "test", "render", "export")}

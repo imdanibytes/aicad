@@ -1,0 +1,3 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,screws[0],+Z (setup 1),14,14,6,clearance,"Ø4.5, normal fit for M4",thru,,F08
+A2,screws[1],+Z (setup 1),14,52,6,clearance,"Ø4.5, normal fit for M4",thru,,F08

@@ -973,31 +973,49 @@ def _inside_depth(ids: np.ndarray, limit: int = 64) -> np.ndarray:
     return depth
 
 
+def deepest_spots(groups: np.ndarray, order, gap: int, min_pixels: int = LABEL_MIN_PIXELS,
+                  min_depth: int = LABEL_MIN_DEPTH) -> list:
+    """For each group index in `order` (`groups`: an (h, w) array of group indices per pixel, -1 none), in that
+    order, the pixel `(x, y)` a marker goes on: its visible pixel deepest inside the group's own outline (the next
+    deepest if that would come within `gap` px of an earlier spot), or None when the group has under `min_pixels`
+    visible pixels, none `min_depth` px inside its outline, or none clear. An entry of `order` may be a tuple of
+    group indices, the alternatives for one marker: the first with a spot gives it, and only that one keeps the
+    others clear (the assembly drawing's instances of one BOM row). The z-buffer label placement `labels`, `steps`
+    (X1) and the assembly drawing's balloons (M9 spec §12) share."""
+    w = groups.shape[1]
+    depth = _inside_depth(groups).ravel()
+    flat = groups.ravel()
+    pix = np.nonzero(flat >= 0)[0]
+    group = flat[pix]
+    by = np.argsort(group, kind="stable")
+    group, pix = group[by], pix[by]
+    out, taken = [], []
+    for entry in order:
+        spot = None
+        for g in (entry if isinstance(entry, tuple) else (entry,)):
+            lo, hi = np.searchsorted(group, [g, g + 1])
+            cand = pix[lo:hi]
+            dd = depth[cand]
+            ok = dd >= min_depth
+            spot = None if len(cand) < min_pixels or not ok.any() else _spot(cand, dd, ok, w, taken, gap)
+            if spot is not None:
+                break
+        out.append(spot)
+        if spot is not None:
+            taken.append(spot)
+    return out
+
+
 def _labels(scene: _Scene, ids: np.ndarray) -> tuple[tuple, tuple]:
     """`(markers, legend)`: a numbered marker for each labelled face with
     room for one, at its visible pixel deepest inside its own outline (the
     next deepest if that would overlap an earlier marker), in face order;
     then a `not visible` legend line for each other labelled tag."""
-    h, w = ids.shape
-    depth = _inside_depth(ids).ravel()
-    flat = ids.ravel()
-    pix = np.nonzero(flat >= 0)[0]
-    face = flat[pix]
-    order = np.argsort(face, kind="stable")
-    face, pix = face[order], pix[order]
-    at = np.searchsorted(face, np.arange(len(scene.faces) + 1))
+    order = [i for i, record in enumerate(scene.faces) if record.label]
     markers: list[LabelMarker] = []
     hidden: list[str] = []
-    for i, record in enumerate(scene.faces):
-        if not record.label:
-            continue
-        cand = pix[at[i]:at[i + 1]]
-        dd = depth[cand]
-        ok = dd >= LABEL_MIN_DEPTH
-        if len(cand) < LABEL_MIN_PIXELS or not ok.any():
-            hidden.append(record.label)
-            continue
-        spot = _spot(cand, dd, ok, w, markers, MARKER_GAP)
+    for i, spot in zip(order, deepest_spots(ids, order, MARKER_GAP)):
+        record = scene.faces[i]
         if spot is None:
             hidden.append(record.label)
             continue
@@ -1008,13 +1026,13 @@ def _labels(scene: _Scene, ids: np.ndarray) -> tuple[tuple, tuple]:
     return tuple(markers), tuple(legend)
 
 
-def _spot(cand, dd, ok, w: int, markers, gap: int) -> tuple[int, int] | None:
+def _spot(cand, dd, ok, w: int, taken, gap: int) -> tuple[int, int] | None:
     """The pixel a marker goes on among `cand` (flat pixel indices, `dd` their depths inside their outline, `ok` the
-    deep enough ones): clear of every marker in `markers` by `gap`, of the deepest pixels left (a strip's whole centre
-    line) the one nearest their middle; None if no pixel is clear."""
+    deep enough ones): clear of every spot `(x, y)` in `taken` by `gap`, of the deepest pixels left (a strip's whole
+    centre line) the one nearest their middle; None if no pixel is clear."""
     xs, ys = cand % w, cand // w
-    for m in markers:
-        ok &= (xs - m.x) ** 2 + (ys - m.y) ** 2 >= gap ** 2
+    for x, y in taken:
+        ok &= (xs - x) ** 2 + (ys - y) ** 2 >= gap ** 2
     if not ok.any():
         return None
     deepest = ok & (dd == dd[ok].max())
@@ -1029,27 +1047,18 @@ def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
     in step order, clear of the markers before it; a legend line `N  <part>  <way off>` each, and one with no marker
     for each legend-only unit (`N  <part>  stays (base)`), in number order, then `– N  <part> (not visible in this
     view)` for the units with no room for a marker."""
-    w = ids.shape[1]
     body_unit = np.array([scene.body_units[f.body] for f in scene.faces] + [-1], dtype=np.int64)
     units = np.where(ids >= 0, body_unit[ids], -1)
-    depth = _inside_depth(units).ravel()
-    flat = units.ravel()
-    pix = np.nonzero(flat >= 0)[0]
-    unit = flat[pix]
-    order = np.argsort(unit, kind="stable")
-    unit, pix = unit[order], pix[order]
-    at = np.searchsorted(unit, np.arange(len(scene.steps) + 1))
     gap = 2 * _marker_radius(max((u.number for u in scene.steps), key=len, default="0"), font) + 1
+    order = [i for i, u in enumerate(scene.steps) if u.marked]
+    spots = dict(zip(order, deepest_spots(units, order, gap)))
     markers: list[LabelMarker] = []
     shown, unseen = [], []
     for i, u in enumerate(scene.steps):
         if not u.marked:
             shown.append(u)
             continue
-        cand = pix[at[i]:at[i + 1]]
-        dd = depth[cand]
-        ok = dd >= LABEL_MIN_DEPTH
-        spot = None if len(cand) < LABEL_MIN_PIXELS or not ok.any() else _spot(cand, dd, ok, w, markers, gap)
+        spot = spots[i]
         if spot is None:
             unseen.append(u)
             continue

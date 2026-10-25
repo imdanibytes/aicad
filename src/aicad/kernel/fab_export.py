@@ -2,7 +2,12 @@
 and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
 (`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the verified
 build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
-the pack read), and `GAPS.md` for what no writer could fill.
+the pack read), a drawing of each made part (`drawings/`, M9: `kernel.drawing_export`, from the pack's own BOM; a part whose
+drawing is refused is drawn without what failed and is a gap, its notes in the reply's `drawing_notes` and the
+README; each `undimensioned-feature` a drawing finds, M9b, is a gap too, as is each `drawing-tolerance`, M9c), as
+SVG, PDF, PNG and DXF (the profile's `[drawing] formats` where set), the assembly drawing (`drawings/assembly.pdf`,
+its SVG and PNG pages; one that cannot be drawn is a gap) and the index `drawings/drawings.md` (M9c, spec §14),
+and `GAPS.md` for what no writer could fill.
 
 The BOM's path -> row map (`fab_bom.Bom.row_of`) is built once and given to every writer, so a file name, a STEP
 product, a hole table, a cut row and a build step all name a part by one id. Alike parts (the four foot brackets) are
@@ -324,7 +329,8 @@ def _explode_notes(view, root_path: str) -> list:
 
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
-            power_checked: bool = True, explode_notes=()) -> str:
+            power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
+            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",)) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -351,7 +357,19 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                if has_power else []),
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
-                            "named by its BOM id, the legend beside it giving each one's way off and travel")]
+                            "named by its BOM id, the legend beside it giving each one's way off and travel"),
+             ("drawings/", f"one drawing per made part, named like its file, as {_formats_text(drawing_formats)}: "
+                           "its views in its shop frame (hidden lines, centre lines, "
+                           "cosmetic threads), its dimensions, callouts and tolerances and the title block (`aicad "
+                           "help drawing`); a part whose drawing was refused is drawn without what failed, and is a "
+                           "line in `GAPS.md`"),
+             *([(f"drawings/{assembly_files[0]}", "the assembly drawing: the machine in iso with a balloon on each "
+                                                  "BOM row in view and the BOM table (" +
+                 ", ".join(f"`{f}`" for f in assembly_files) + ")")] if has_assembly else
+               [("drawings/assembly.pdf", "not written: the assembly could not be drawn (`GAPS.md`)")]),
+             ("drawings/drawings.md", "the drawings' index: each drawing's sheet, scale, files, notes and its "
+                                      "undimensioned-feature and drawing-tolerance counts, and the assembly's "
+                                      "sheets")]
     lines = [f"# Fab pack of {root_path}", "",
              f"Written from {head['sha']} by aicad {head['version']}: {head['passed']} checks passed, "
              f"{head['allowed']} allowed (`GAPS.md`). Every fact in these files is read from the checked model; a "
@@ -360,9 +378,21 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
     lines += [f"| `{name}` | {what} |" for name, what in files]
     if explode_notes:
         lines += ["", f"`{EXPLODE_FILE}` is drawn with these said rather than hidden:", *explode_notes]
+    if drawing_notes:
+        lines += ["", "The drawings' notes (what each left out, and why):",
+                  *(f"- {d['id']} `{d['part']}`: {n}" for d in drawing_notes for n in d["notes"])]
     lines += ["", cables, "", "`aicad help fab` explains each file's columns, the shop frame, the screw-length rule and "
               "how to read a hole table.", ""]
     return "\n".join(lines)
+
+
+def _formats_text(formats) -> str:
+    """The drawings' formats as the README names them: `SVG, PDF, PNG and DXF (the views at 1:1 in model mm, for
+    CAM)`, or what was written."""
+    names = [f.upper() + (" (the views at 1:1 in model mm, for CAM)" if f == "dxf" else "") for f in formats]
+    if not names:
+        return "no files (`GAPS.md`)"
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _count(folder: Path) -> list[Path]:
@@ -375,6 +405,10 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     (`failed_checks`, `note`)."""
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.fab_cuts import cables_tsv, cut_rows
+    from aicad.kernel.drawing_export import DIR as DRAWINGS_DIR
+    from aicad.kernel.drawing_export import FORMATS as DRAWING_FORMATS
+    from aicad.kernel.drawing_export import INDEX as DRAWINGS_INDEX
+    from aicad.kernel.drawing_export import index_md, write_assembly, write_drawings, written_formats
     from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
     from aicad.kernel.shop_frame import write_parts
     from aicad.kernel.xcaf import write_xcaf
@@ -433,10 +467,35 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             _write(tmp / "power.tsv", power.encode())
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
+        # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
+        drawings = write_drawings(result, profile, tmp / DRAWINGS_DIR, bom=bom, keep_going=True,
+                                  default=DRAWING_FORMATS)
+        assembly, assembly_gap = None, None
+        try:  # M9c (spec §12): the assembly sheet; one that cannot be drawn is a gap, never the pack's end
+            assembly = write_assembly(result, profile, tmp / DRAWINGS_DIR, bom=bom, default=DRAWING_FORMATS)
+        except AicadError as err:
+            assembly_gap = f"{err.code}: {err.message}"
+        _write(tmp / DRAWINGS_DIR / DRAWINGS_INDEX, index_md(root_path, drawings, assembly, assembly_gap).encode())
+
+        def short(d):
+            return d["part"][len(root_path) + 1:] if d["part"].startswith(root_path + ".") else d["part"]
+
+        drawing_gaps = [Gap(short(d), f"{d['id']} drawing: {d['gap']['what']}", d["gap"]["fill"])
+                        for d in drawings if "gap" in d]
+        # M9b: each manufacturing feature a sheet neither locates nor sizes (spec §10), a gap the builder asks about
+        drawing_gaps += [Gap(short(d), f"{d['id']} drawing: {f['code']}: {f['message']}",
+                             "dimension it in the part's drawing() (a Dim naming it; `aicad help drawing`)"
+                             if f["code"] != "drawing-tolerance" else
+                             "model the size within the limits, or draw it with the limits it is made to")
+                         for d in drawings for f in d.get("diagnostics", ())]
+        if assembly_gap is not None:
+            drawing_gaps.append(Gap(root_path, f"assembly drawing: {assembly_gap}",
+                                    "check it with `aicad drawing --assembly`"))
+        drawing_notes = [{"id": d["id"], "part": d["part"], "notes": d["notes"]} for d in drawings if d["notes"]]
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result)]
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result), *drawing_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -445,8 +504,13 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
+        written = written_formats(drawings)
+        assembly_files = sorted((Path(f).name for f in assembly["files"]) if assembly is not None else (),
+                                key=lambda n: (not n.endswith(".pdf"), n))  # the PDF (a page a sheet) first
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
-                                          "\nsupply\t" in power, _explode_notes(exploded, root_path)).encode())
+                                          "\nsupply\t" in power, _explode_notes(exploded, root_path),
+                                          drawing_notes, bool(assembly_files), written,
+                                          assembly_files).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
@@ -467,7 +531,9 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     out = {"format": "fab", "dir": str(final), "files": files,
            "gaps": [{"where": g.where, "what": g.what, "fill": g.fill} for g in gaps],
            "counts": {**kinds, "holes": hole_count, "plates": len(sections),
-                      "steps": sum(len(p.steps) for p in plans)},
+                      "steps": sum(len(p.steps) for p in plans), "drawings": sum(1 for d in drawings if d["files"]),
+                      "assembly_sheets": assembly["sheets"] if assembly is not None else 0},
+           "drawing_notes": drawing_notes,
            "seconds": round(time.perf_counter() - started, 1)}
     out = _tail(result, out)
     # a warning the pack raised and nothing allowed counts with the build's own

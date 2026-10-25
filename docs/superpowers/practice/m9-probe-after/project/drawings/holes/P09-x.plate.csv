@@ -1,0 +1,34 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,cscrews0[2],+Z (setup 1),66.5,115,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A2,cscrews0[0],+Z (setup 1),66.5,135,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A3,cscrews0[3],+Z (setup 1),86.5,115,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+A4,cscrews0[1],+Z (setup 1),86.5,135,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B1,cscrews1[2],+Z (setup 1),66.5,15,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B2,cscrews1[0],+Z (setup 1),66.5,35,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B3,cscrews1[3],+Z (setup 1),86.5,15,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+B4,cscrews1[1],+Z (setup 1),86.5,35,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C1,cscrews2[2],+Z (setup 1),158.5,115,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C2,cscrews2[0],+Z (setup 1),158.5,135,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C3,cscrews2[3],+Z (setup 1),178.5,115,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+C4,cscrews2[1],+Z (setup 1),178.5,135,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D1,cscrews3[2],+Z (setup 1),158.5,15,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D2,cscrews3[0],+Z (setup 1),158.5,35,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D3,cscrews3[3],+Z (setup 1),178.5,15,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+D4,cscrews3[1],+Z (setup 1),178.5,35,62,counterbore,"Ø3.4, normal fit for M3",thru,Ø6 x 3.2 deep,F04
+E1,flange_taps[3],+Y (setup 3),106.5,90,20,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+E2,flange_taps[4],+Y (setup 3),111.186,90,8.686,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+E3,flange_taps[2],+Y (setup 3),111.186,90,31.314,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+E4,flange_taps[5],+Y (setup 3),133.814,90,8.686,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+E5,flange_taps[1],+Y (setup 3),133.814,90,31.314,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+E6,flange_taps[0],+Y (setup 3),138.5,90,20,tapped,"M4x0.7, tap drill Ø3.3","thread 12, drill 14",,F09
+F1,nut_bore[0],+Y (setup 3),122.5,90,20,bore,Ø24,thru,,H7 fit
+G1,z_taps[2],+Z (setup 1),10.5,51,62,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+G2,z_taps[0],+Z (setup 1),10.5,99,62,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+G3,z_taps[3],+Z (setup 1),234.5,51,62,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+G4,z_taps[1],+Z (setup 1),234.5,99,62,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+H1,riser_taps[1],-Z (setup 2),230,89,50,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+H2,riser_taps[0],-Z (setup 2),230,127,50,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+I1,mast_taps[0],-Z (setup 2),222.5,22.5,50,tapped,"M4x0.7, tap drill Ø3.3","thread 10, drill 12",,F09
+I2,mast_taps[1],-Z (setup 2),237.5,22.5,50,tapped,"M4x0.7, tap drill Ø3.3","thread 10, drill 12",,F09
+J1,dog_taps[1],-Z (setup 2),3,114.34,50,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F02
+J2,dog_taps[0],-Z (setup 2),3,124.34,50,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F02

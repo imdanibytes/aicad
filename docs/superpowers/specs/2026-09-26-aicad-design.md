@@ -106,7 +106,7 @@ class Shelf(Assembly):
 ```
 
 **What an `Assembly` may do** *(M2 decision, confirmed 2026-09-28: the list is closed, so "no body" is checkable)*:
-- declare params, `process` and `material` (defaults its children inherit; see below), and `checks()`;
+- declare params, `process` and `material` (defaults its children inherit; see below), `checks()` and, from M9b, `drawing()` (its drawing declarations: `Dim`, `Section`, `Detail`, `Note`, `Auto`; run only when a drawing is made);
 - assign child `Part`s and `Assembly`s, singly or as patterns (§3.5);
 - place a child with `.at()` or `.on()` (§3.3), or with `joint()` (§3.6); an unplaced child sits at the assembly's origin;
 - record datums (`Datum.offset`, `Datum.offsets`, `Datum.frame`), built from its own origin, its own datums, or a child's port;
@@ -536,6 +536,12 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `calibration-out-of-range` (error) *(R3)*: `tip_ok(..., measured=[mech.Dial(...)])` fits the joint terms' stiffness (face-to-face, bracket and bounded joints, less what `Bracket(stiffness=)` gives) by one factor so the band's centre reads the dial at its pose, every other term at its centre, and the reading, its whole division (±1 of the resolution), falls outside what 0.3 to 3x reads: "the model misses a term" (within a division of the edge, the factor reads there). The message names the factor (the shares' first-order estimate), the omitted terms with the stiffness each would need to close the gap, and what a dial reads that the model doesn't (play, the bench). A dial whose resolution is over half its reading, a direction whose loop has no joint term to scale, or a dial the joints move under two of its divisions across 0.3 to 3x, is `bad-check-args`
 - `no-build-order` (error, a check failure; not allowable: the fab pack refuses an order it could not verify) *(F1)*: `build_order(self)` (run by `aicad export --format fab` or `aicad build --only build_order`, never by a plain build) found no order its greedy disassembly frees every direct child in, or the order found did not verify again with `reach`'s `without=` state: it names each part no order frees and what blocks it (its screw's tool, or each way out past which part after how far), with a state that frees them where `states.propose` finds one, `build_order(self, at=...)` where every failure is a tool blocked as placed, else the part to change (straight lines only, rigid parts, no flexing covers, what remains not checked as held)
 - `build-order-broken` (error, a check failure; not allowable) *(F1)*: `build_order(self, order=[...])` lists a part the plan cannot fit after the ones listed before it: `step N, <part> after <previous>: <why>`, with the fix (list it later, or leave it out of `order=`)
+- `fit-not-in-table` (error) *(M9)*: an ISO 286 tolerance class or nominal size outside aicad's tables (`aicad.catalog.tolerances`: IT5 to IT11 up to 500mm, holes F G H JS K M N P, shafts f g h js k m n p, K and M to IT8): `fit not in the table: H7 at ⌀600`. A drawing records it as a gap and draws the plain fit name
+- `bad-fit` (error) *(M9)*: a fit that is no ISO 286 tolerance class at all (a letter and a one- or two-digit grade, as `H7` or `js6`): `not an ISO 286 tolerance class: 'H7x'`. Never drawn as a gap: a drawing refuses it
+- `unknown-tolerance-class` (error) *(M9)*: an ISO 2768-1 general tolerance class that is none of f, m, c or v (`"ISO 2768-m"` or `"m"`)
+- `bad-tolerance` (error) *(M9)*: a dimension's `tol=(upper, lower)` whose upper deviation is below its lower
+- `not-winansi` (error) *(M9)*: a drawing text character the PDF's base-14 Helvetica (WinAnsiEncoding) cannot show; the drawing symbols (⌀ ⌴ ⌵ ↧ □) are drawn as paths, never encoded
+- `bad-drawing-args` (error) *(M9)*: a drawing asked for what it cannot draw: a part that is not a made part (the made parts listed), a view name that is none of the standard ones, a section plane that misses the body (naming its extent) or that its parent view sees face on, a detail centre outside its view, a label used twice, a scale not in ISO 5455's list, a sheet that is not A4, A3 or A2, or a forced scale that does not fit (naming the sheet that would hold it)
 
 *Errors from loading a project* (`aicad.project`, §5.3–5.4):
 - `bad-target` (error): no such part file or class
@@ -645,6 +651,9 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `unused-allow` (info): an `allow(code, …)` that suppressed nothing in its scope during a build (including one shadowed by an inner allow of the same code). Its path is the allowing part, its source the `allow()` line, and the message names the code. It is only reported when the lints ran.
 - `override-kept` (info): a parent's `build()` set a child's param after an override had set it (`self.lid.thickness = 4 * mm` under the override `enclosure.lid.thickness=3mm`). The override wins, as it does over a constructor keyword (`Lid(thickness=4 * mm)`); the message names both values (`enclosure.lid.thickness: kept override 3mm; build() set 4mm`), at the `setattr` line. An override cannot apply to a child that was already used (recorded) before it was assigned to its parent: that is a `frozen-part` error naming the line that used it.
 - `override-overwritten` (info): the part's own `build()` replaced an overridden param (`self.thickness = max(self.thickness, 4 * mm)` under the override `lid.thickness=3mm`). Clamping like this is legitimate, so the new value applies; the message names both values (`enclosure.lid.thickness: override 3mm replaced by build() (4mm)`), at the `setattr` line. Setting the value the override already gave says nothing; a root part's own overrides count too.
+- `undimensioned-feature` (info) *(M9b)*: a manufacturing feature of a made part (a `Holes` instance, a clip mount the hole table lists, a cutting `Extrude` or `Box`, a fillet or chamfer) that its drawing does not locate, does not size, or neither, counting only the dimensions, ordinates and callouts it placed (drawn or in a hole table): `<feature path>: not located`. Reported with the drawing (`aicad drawing`, the `drawing` action and MCP tool) and in the fab pack's `GAPS.md`; never by a build, since only a drawing knows (M9 spec §10)
+- `undimensioned-body` (info) *(M9 fix batch 8)*: a made part whose body joins several solids (a floor and its ribs, a slab and its boss) that no declared `Dim` names: only holes, pockets, fillets and chamfers and the overall size are dimensioned automatically, so its walls and steps are dimensioned only where `drawing()` declares them. Reported with the drawing and in the fab pack's `GAPS.md` and `drawings.md` (its `body` column); never by a build (M9 spec §10)
+- `drawing-tolerance` (warning) *(M9c)*: a declared dimension of a part's `drawing()` whose measured value lies outside the limits it is drawn with: its `tol=`, or its ISO 286 `fit=` on the value to 0.1mm (a bore modelled at 8.05 and drawn `fit="H7"` reads `⌀8 H7 (+0.015/0)` and measures outside it): `<expr> measures <v>, outside <low> to <high> (<text>)`, at the `Dim`'s line. The dimension is drawn as declared, never moved to fit. Reported with the drawing and in the fab pack's `GAPS.md`; never by a build, never allowed (M9 spec §11)
 
 *Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`; the build cache's own `cache-corrupt` and `cache-mismatch`, which only ever become a cache miss; and `worker-error` (the build worker failed to start, broke the protocol, or hit an aicad bug). A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL`, `ADVISORY` in `aicad.diagnostics`), and another keeps every code in those lists named in this section. From M3, `part-has-children` (error) replaces the `deprecated` warning for a `Part` with child parts (§3.7).
 
@@ -1869,6 +1878,32 @@ A fresh agent asked how the router goes together used `render --explode` from it
 A fresh agent on the fixture: 14 calls ($0.45, 107s) against 16 ($0.50, 159s). The router's cold build is unchanged (118.9s against 118.8s). The full suite at `c8e0b6d`: 14,473 passed, 12 skipped, 0 failed.
 
 **Milestone M6c carry-overs:** see the spec's "Outcome". In short: the STEP is unchecked in FreeCAD (not installed); render levels of detail; signed zeros in a part's flat STEP and the fab pack; distance ties in `no_interference`; the stricter `_same_body` can split a BOM row on a small cut; the router's check speed.
+
+**Milestones M9a–M9c: done** (2026-10-25, branch `claude/project-thread-q5tuzb`, PR #16; spec `docs/superpowers/specs/2026-10-24-aicad-m9-drawings-design.md`, its "Outcome"). Shop drawings, one track:
+- **Views (M9a):** `aicad drawing` (the action, the MCP tool, `aicad help drawing`). It draws exact HLR views (polygonal and labelled approximate past 600 faces), first- or third-angle, sections with ISO hatching, details, centre lines and cosmetic threads. Sheets run A4 to A2 on a scale ladder with an ISO 7200 title block. The SVG, PDF and PNG are hand-written and byte-stable.
+- **Dimensions (M9b):**
+  - `Part.drawing()` declares `Dim.distance`, `Dim.diameter`, `Dim.angle`, `Section`, `Detail`, `Note` and `Auto`. Every value comes from `measure`.
+  - Automatic ordinates run from the shop origin, plus overall sizes and pockets. Hole callouts come from F1's hole rows, and a crowded view switches to a hole table.
+  - A crowded id or mark moves the scale search up a step.
+  - Two lints: `undimensioned-feature` and `undimensioned-body`.
+- **Tolerances and formats (M9c):**
+  - ISO 2768-1 and ISO 286 limits, with the `drawing-tolerance` warning.
+  - The assembly sheet: balloons and an ISO 7573 BOM table, from `bom_build` only.
+  - DXF R12, and a `[drawing]` profile section kept out of the check keys.
+  - The fab pack's `drawings/` and `drawings.md`.
+
+On the router, 25 made rows draw with no undimensioned features, and 535+ dimensions match `measure` within 1e-6. `undimensioned-body` marks the 13 parts whose steps are not dimensioned. The cold build is unchanged (120.3s against 119.8–122.9s). The warm fab export grows by 6.6s, for 106 more files.
+
+A fresh agent asked for shop drawings got every machined plate and the assembly from aicad in 22 minutes ($3.43). The baseline drew them by hand with matplotlib ($2.65), with no view dimensions. OCCT-070 is recorded (IDs 071–079 unused). The full suite at b47c9e8: 14,897 passed, 0 failed. At 8071286: 14,912 passed, plus one M6c timing test at 2.10s against its 2s limit under load, which passes alone. Rebased after hole-edge, at 9b96cab: 14,939 passed, 0 failed.
+
+**Milestone M9 carry-overs:** see the spec's "Outcome". In short:
+- automatic step and wall dimensions;
+- multi-sheet hole tables;
+- the clip-mount M3 tap depth (a model issue);
+- long assembly leaders;
+- face names in callouts;
+- a combined PDF;
+- GD&T and surface texture.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

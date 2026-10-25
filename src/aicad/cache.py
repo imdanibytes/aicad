@@ -173,7 +173,7 @@ def _version(dist: str) -> str:
 UNKEYED = ("skills/", "guides/", "_dirs.py",
            "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
-           "fab/help.py", "render_help.py",
+           "fab/help.py", "render_help.py", "drawing/help.py",
            "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
 
 
@@ -386,6 +386,16 @@ def _canonical(value) -> object:
     if isinstance(value, dict):
         return sorted([repr(k), _canonical(v)] for k, v in value.items())
     return repr(value)
+
+
+# Profile fields only the fab pack and the drawings read, never a check, a lint or a part's build: left out of the
+# verdicts' and the checks' keys (`check_dump`, M9 fix batch 7), so a new drawing projection replays every check.
+NOT_CHECKED = frozenset({"cnc_tolerance", "drawing_projection", "drawing_sheet", "drawing_formats"})
+
+
+def check_dump(profile: Profile) -> list[list[object]]:
+    """`_profile_dump` of every field a check or lint may read: all but `NOT_CHECKED`."""
+    return _profile_dump(profile, read={f.name for f in fields(profile)} - NOT_CHECKED)
 
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
@@ -721,12 +731,13 @@ class BuildCache:
         """The key of a build's verdicts (`aicad.verdicts`): the root part's
         key, which covers every part, cut and source in its tree, with the
         whole profile (the lints read fields no part key holds: `min_wall`,
-        `max_overhang`, `build_volume`, ...), the versions, `debug` (an
+        `max_overhang`, `build_volume`, ...) less the fields only drawings
+        read (`NOT_CHECKED`), the versions, `debug` (an
         error's `detail`) and where the aicad package is (a diagnostic's
         source may point into it: two checkouts of the same files sharing a
         project's cache must not replay each other's), and the tree's allows
         (`_build._allow_material`)."""
-        material = ["verdicts", _VERDICT_FORMAT, root_key, _profile_dump(profile), _versions(), bool(debug),
+        material = ["verdicts", _VERDICT_FORMAT, root_key, check_dump(profile), _versions(), bool(debug),
                     str(_PACKAGE), list(allows)]
         return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

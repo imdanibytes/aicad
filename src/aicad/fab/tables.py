@@ -2,7 +2,7 @@
 Markdown for people. Pure: the kernel reads the build into `HoleRow`s (`kernel.fab_holes`), these only print them."""
 import csv
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 HOLE_COLUMNS = ("hole", "feature", "face", "x", "y", "z", "kind", "size", "depth", "seat", "for")
 TOLERANCE = "ISO 2768-m"  # the shop's default general tolerance, unless the profile's `[cnc] tolerance` says another
@@ -29,6 +29,37 @@ class HoleRow:
     depth: str
     seat: str
     for_: str
+    # M9b: the hole's `measure` path (`plate.cb[0]`; "" where no path names it alone: a clip's mount, one hole of a
+    # pattern instance drilled at several offsets) and its `HoleCall`, which the drawing's callouts print
+    path: str = field(default="", compare=False)
+    call: "HoleCall | None" = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class HoleCall:
+    """What a hole is, as structured values (M9b; `kernel.fab_holes` builds it, and both the table's cells and the
+    drawing's callouts, `drawing.callouts`, are printed from it): `purpose` (`clearance`, `tapped`, `insert`, `pilot`,
+    `bore`, `plain`, ... or a mount's), the table's `kind`, the drill `d` and its `depth` (mm, None through), a tapped
+    hole's `thread` ("M4x0.7") and `thread_depth` (None: through), the `seats` from the surface down as `(shape, d,
+    length, angle)` (`cyl`, `cone`, `hex`), the bore's `fit` class ("H7") or name, a clearance hole's `clear_fit`
+    ("normal"; None: a mount's, which names no fit), the `item` it is for ("M5", an insert's name), a slot's
+    `(width, free length, shop axis)` (its overall length is the two summed), the `feature` it is of (the
+    `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on: M9 fix
+    batch 7; None for others)."""
+
+    purpose: str
+    kind: str
+    d: float
+    depth: float | None
+    thread: str | None = None
+    thread_depth: float | None = None
+    seats: tuple = ()
+    fit: str | None = None
+    clear_fit: str | None = None
+    item: str = ""
+    slot: tuple | None = None
+    feature: str = ""
+    nominal: float | None = None
 
 
 def _mm(v: float) -> str:

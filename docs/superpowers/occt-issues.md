@@ -1009,6 +1009,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
 
+### OCCT-070: `HLRBRep_HLRToShape` gives a cylinder's silhouette on its seam as a sharp edge, not an outline
+
+- **Operation / API:** `HLRBRep_Algo` with `HLRBRep_HLRToShape`'s `VCompound` (sharp edges) and `OutLineVCompound` (silhouettes); the same with `HCompound` and `OutLineHCompound` for a hidden one.
+- **Class:** wrong geometry (silent): the line is in the right place, of the wrong class.
+- **Symptom:** a cylinder r=10 on Z with its seam at +X, seen along +Y: `OutLineVCompound` holds the x=-10 silhouette only, and the x=+10 one comes out in `VCompound`. A seam elsewhere (turned toward the viewer) is left out, and both silhouettes are outlines. A through hole's seam on its hidden silhouette does the same in `HCompound`.
+- **Trigger:** M9 Task 1: `kernel/drawing_views.project`'s tests of a cylinder's front view.
+- **aicad's handling:** none needed: ISO 128 draws a silhouette (`outline`) as a visible line, and every writer draws the two kinds alike; a silhouette on a visible edge is dropped as coincident. Nothing reads the kind to find silhouettes.
+- **Status:** handled (avoided).
+- **Found:** M9 Task 1 (2026-10-25).
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_070.py`: the default cylinder gives `VCompound` [10] and `OutLineVCompound` [-10]; turned, [] and [-10, 10].
+
 ### OCCT-081: `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one
 
 - **Operation / API:** `STEPCAFControl_Writer::Transfer` / `Write` with `SetNameMode(True)` of an XCAF document where two assemblies each hold the same product as a component at `TopLoc_Location()` (the empty location), the components named apart; read back with `STEPCAFControl_Reader`.
@@ -1116,6 +1128,7 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
 | OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |
+| OCCT-070 | `HLRBRep_HLRToShape`: a silhouette on a cylinder's seam comes out sharp, not outline | wrong geometry (silent) | handled (avoided) | `test_occt_070.py` |
 | OCCT-080 | `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape` (other diagonals, sometimes other node counts, last-bit nodes) | nondeterminism | handled | `test_occt_080.py` (aicad's guard: `kernel/render.py` `_scene` meshes in the body's own frame; `tests/kernel/test_m6c_render_instancing.py`) |
 | OCCT-081 | `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one (the second NAUO unnamed) | wrong result (silent) | handled | `test_occt_081.py` (aicad's guard: `kernel/xcaf.py` `build_doc`'s own-body `TopLoc_Location(gp_Trsf())`; `tests/test_m6c_step.py`) |
 | OCCT-082 | A boolean in its default (destructive) mode adds pcurves (on the other argument's faces) to its arguments' edges: a check's `Common` changes the shapes it reads | misleading behaviour | handled | `test_occt_082.py` (aicad's guard: `kernel/nondestructive.py` at every measuring boolean; `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place`) |

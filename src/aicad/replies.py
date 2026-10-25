@@ -2,7 +2,7 @@
 the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 
 - the text form of each action's output (`inspect_text`, `measure_text`,
-  `query_text`, `catalog_text`, `export_text`, `test_text`, `error_text`,
+  `query_text`, `catalog_text`, `export_text`, `drawing_text`, `test_text`, `error_text`,
   the short part tree `short_tree`, render legends), concise and with
   sources relative to the project root;
 - `build_summary`, the `build` block every building action's structured
@@ -1072,16 +1072,27 @@ def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     return lines
 
 
+def _drawings_count(c: dict) -> str:
+    """`3 drawings`, `+ the assembly (2 sheets)` when the pack drew it (M9c)."""
+    sheets = c.get("assembly_sheets")
+    return _count(c["drawings"], "drawing") + (f" + the assembly ({_count(sheets, 'sheet')})" if sheets else "")
+
+
 def _fab_text(out: dict) -> list[str]:
     """`--format fab`'s reply (F1): the pack's directory and counts on one line, its files, then each gap."""
     c = out["counts"]
     steps = c["steps"]
     lines = [f"fab/: {len(out['files'])} files (bom: {c['made']} made, {c['bought']} bought, {c['fastener']} "
              f"fasteners, {c['stock']} by length; holes: {c['holes']} on {_count(c['plates'], 'plate')}; build order: "
-             f"{_count(steps, 'step')} verified; {_count(len(out['gaps']), 'gap')}) in {out['dir']}"]
+             f"{_count(steps, 'step')} verified; " + (_drawings_count(c) + "; " if "drawings" in c else "")
+             + f"{_count(len(out['gaps']), 'gap')}) in {out['dir']}"]
     lines += [f"  gap: {g['where']}: {g['what']}" for g in out["gaps"][:10]]
     if len(out["gaps"]) > 10:
         lines.append(f"  (+{len(out['gaps']) - 10} more in GAPS.md)")
+    notes = [f"  drawing {d['id']}: {n}" for d in out.get("drawing_notes", ()) for n in d["notes"]]  # M9
+    lines += notes[:10]
+    if len(notes) > 10:
+        lines.append(f"  (+{len(notes) - 10} more drawing notes in README.md)")
     return lines
 
 
@@ -1111,6 +1122,21 @@ def export_text(out: dict) -> list[str]:
         lines.append(", ".join(notes))
     if out.get("wireviz"):  # W1: --format cables, whether wireviz drew the harness
         lines.append(out["wireviz"]["message"])
+    return lines
+
+
+def drawing_text(out: dict) -> list[str]:
+    """M9: a line per drawing (`P01 plate  A4 1:2  <svg path>`), then each other file it wrote, each stale one it
+    removed (`removed: <path> (a format not written now)`, fix batch 7), its notes and its findings (`info:
+    undimensioned-feature: ...`, M9b), one a line."""
+    lines = []
+    for d in out["drawings"]:
+        files = d["files"]
+        lines.append(f"{d['id']} {d['designation']}  {d['sheet']} {d['scale']}  " + (files[0] if files else ""))
+        lines += [f"  {f}" for f in files[1:]]
+        lines += [f"  removed: {f} (a format not written now)" for f in d.get("removed", ())]
+        lines += [f"  note: {n}" for n in d["notes"]]
+        lines += [f"  {f['level']}: {f['code']}: {f['message']}" for f in d.get("diagnostics", ())]
     return lines
 
 

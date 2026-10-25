@@ -247,6 +247,18 @@ def test_a_profile_field_reruns_every_check(machine):
     assert replayed == set()
 
 
+def test_a_drawing_only_profile_field_replays_every_check(machine):
+    """M9 fix batch 7: `[drawing]` and `[cnc] tolerance` are read only by drawings and the fab pack, so a new
+    projection, sheet, formats or general tolerance keeps the whole build's verdicts (`cache.NOT_CHECKED`)."""
+    root, cache, _ = machine
+    toml = root / "project.toml"
+    toml.write_text(toml.read_text() + '\n[cnc]\ntolerance = "ISO 2768-f"\n\n[drawing]\nprojection = "third"\n'
+                    'sheet = "A3"\nformats = ["svg"]\n')
+    result = _build(root, cache)
+    assert result.ok and result.check_cache is None  # the whole build's verdicts hit: no check re-ran
+    assert result.profile.drawing_projection == "third" and result.profile.cnc_tolerance == "ISO 2768-f"
+
+
 def test_the_aicad_version_reruns_every_check(machine, monkeypatch):
     root, cache, edit = machine
     versions = check_cache._versions()

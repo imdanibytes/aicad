@@ -928,6 +928,13 @@ class Part(Node):
         opened directly."""
         return ()
 
+    def drawing(self):
+        """The part's drawing declarations (M9 spec §7): override to yield `Dim.distance(a, b)`,
+        `Dim.diameter(ref, fit="H7")`, `Dim.angle(a, b)`, `Section(...)`, `Detail(...)`, `Note(text)` and
+        `Auto(False)` (all from `aicad`). It runs only when a drawing of the part is made (`aicad drawing`, the fab
+        pack), after the build, as `checks()` does; a plain build never calls it. The default has none."""
+        return ()
+
     def record(self) -> "Part":
         """Run `build()` once, recording the feature graph (no geometry). If
         it fails, nothing is kept, so the next access runs it (and fails) again;

@@ -32,13 +32,21 @@ def test_choose_cases():
     def linear(w, h):
         return lambda s: (w * s, h * s)
 
-    assert sheet.choose(linear(100, 60)) == ("A4", False, (2, 1))  # 200 x 120 fits A4's 257 x 144
-    assert sheet.choose(linear(1000, 500)) == ("A2", False, (1, 2))  # A2 holds 1:2: it wins over A4 at 1:5
-    assert sheet.choose(linear(1200, 600)) == ("A4", False, (1, 5))  # no sheet holds 1:2: the first at 1:5 wins
+    assert sheet.choose(linear(100, 60)) == ("A4", False, (1, 1))  # full size first: no enlargement at 50mm and over
+    assert sheet.choose(linear(100, 60), largest=100) == ("A4", False, (1, 1))
+    assert sheet.choose(linear(30, 20), largest=30) == ("A4", False, (5, 1))  # a small part: 5:1 on A4
+    assert sheet.choose(linear(60, 40), largest=40) == ("A4", False, (2, 1))  # 5:1 does not fit A4: 2:1
+    assert sheet.choose(linear(30, 20), largest=50) == ("A4", False, (1, 1))  # 50mm is not under 50
+    assert sheet.choose(linear(300, 100)) == ("A3", False, (1, 1))  # 1:1 on A3 before 1:2 on A4
+    assert sheet.choose(linear(600, 300)) == ("A3", False, (1, 2))  # A4 holds only 1:5: 1:2 on A3
+    assert sheet.choose(linear(1000, 500)) == ("A4", False, (1, 5))  # A2 would hold 1:2, but 1:5 on A4 comes first
     assert sheet.choose(linear(1500, 800)) == ("A3", False, (1, 5))  # A4 holds only 1:10
     assert sheet.choose(linear(5000, 3000)) == ("A2", False, (1, 10))
-    assert sheet.choose(linear(100, 300)) == ("A4", True, (1, 2))  # tall: A4 portrait (170 x 222)
-    assert sheet.choose(linear(100, 60), sheet="A3") == ("A3", False, (2, 1))
+    assert sheet.choose(linear(100, 300)) == ("A4", True, (1, 2))  # tall: A4 portrait (170 x 231)
+    assert sheet.choose(linear(100, 60), sheet="A3") == ("A3", False, (1, 1))
+    assert sheet.choose(linear(100, 60), sheet="A2") == ("A2", False, (1, 1))  # sheet= keeps the steps on it
+    assert sheet.choose(linear(30, 20), sheet="A3", largest=30) == ("A3", False, (5, 1))
+    assert sheet.choose(linear(5000, 3000), sheet="A4") == ("A4", False, (1, 50))  # its fallback: what fits it
     assert sheet.choose(linear(100, 60), scale="1:1") == ("A4", False, (1, 1))
     assert sheet.choose(linear(300, 100), scale="1:1") == ("A3", False, (1, 1))  # the first sheet that holds it
     with pytest.raises(AicadError) as e:
@@ -95,7 +103,8 @@ def test_title_block_and_frame():
     sh = sheet.compose(items, fields, projection="third")
     texts = {q.text for q in sh.frame if isinstance(q, Text)}
     assert {"plate", "kit-P01", "kit.plate", "6061", "cnc", "414 g", "ISO 2768-m", "abc1234", "aicad 0.0.1",
-            "mm", "1/1", sh.scale, "A4"} <= texts
+            "mm", "1/1", sh.scale, sh.size} <= texts
+    assert (sh.size, sh.scale) == ("A3", "1:1")  # 1:1 on A3 before 1:2 on A4 (spec §4)
     assert [q.name for q in sh.frame if isinstance(q, Symbol)] == ["third-angle"]
     x0, y0, x1, y1 = sheet.drawing_area(sh.size)
     for v in sh.views:

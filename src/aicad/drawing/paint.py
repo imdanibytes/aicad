@@ -61,6 +61,11 @@ def pattern_of(kind: str, width: float) -> tuple | None:
     return None if p is None else tuple(round(v * width, 6) for v in p)
 
 
+def dashes(pattern, width: float) -> tuple:
+    """`pattern` as drawn with butt caps at line width `width`: each dash (a dot too) at least `width` long."""
+    return tuple(max(v, width) if i % 2 == 0 else v for i, v in enumerate(pattern))
+
+
 @dataclass(frozen=True)
 class Stroke:
     """A line to stroke: `path` (a `Seg`, `Arc` or `Poly` in sheet mm), `width` mm and `dash` (mm, or None)."""

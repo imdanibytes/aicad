@@ -1,11 +1,11 @@
 """The PDF writer (M9 spec §5): sheets as a PDF 1.4 written by hand, one page per sheet. Pure.
 
 - Objects: the catalog, the pages, the one font (Helvetica, base 14, `/WinAnsiEncoding`), the document info (a
-  `/Title` where given, `/Producer`; no `/CreationDate`), then each page and its content stream, compressed with zlib
+  `/Title` where given, UTF-16BE when it isn't WinAnsi, `/Producer`; no `/CreationDate`), then each page and its content stream, compressed with zlib
   at level 9 (deterministic). The xref's offsets are counted from the bytes as written, and the trailer's `/ID` is
   the first 16 bytes of a SHA-256 of everything before the xref, so the same sheets give the same bytes.
 - Each content stream draws in sheet mm (a `cm` of 72/25.4 first), layer by layer as `drawing.paint.scene` gives
-  them: strokes with their width and dash (`d`), arcs as cubic Béziers of at most 90°, fills with `f`, and text
+  them: strokes with their width and dash (`d`; a dashed line has butt caps, `paint.dashes`), arcs as cubic Béziers of at most 90°, fills with `f`, and text
   runs as `Tj` in Helvetica at their size, turned by `Tm`. Text is WinAnsi (`drawing.text.winansi`, `?` for what
   WinAnsi lacks; the drawing symbols are paths), its bytes over 126 and the delimiters escaped, so a reader extracts
   `Ø`, `±` and `–` as they are.
@@ -16,7 +16,7 @@ import zlib
 
 from aicad.drawing import text as metrics
 from aicad.drawing.model import Arc, Poly, Seg
-from aicad.drawing.paint import Fill, Stroke, num, scene
+from aicad.drawing.paint import Fill, Stroke, dashes, num, scene
 
 PT = 72 / 25.4  # points per mm
 PRODUCER = "aicad"
@@ -36,6 +36,14 @@ def _pdf_string(raw: bytes) -> bytes:
 
 def _text_string(s: str) -> bytes:
     return _pdf_string(metrics.winansi(s, replace="?"))
+
+
+def _title_string(s: str) -> bytes:
+    """The document title: WinAnsi where it can be, else UTF-16BE with its byte-order mark (PDF 1.4 §3.8.1)."""
+    try:
+        return _pdf_string(metrics.winansi(s))
+    except metrics.TextError:
+        return _pdf_string(b"\xfe\xff" + s.encode("utf-16-be"))
 
 
 def _bezier(arc: Arc) -> list:
@@ -75,7 +83,7 @@ def _path_ops(path) -> list:
 def content(sheet) -> bytes:
     """The page's content stream, uncompressed."""
     ops = [f"{PT:.6f} 0 0 {PT:.6f} 0 0 cm", "1 J 1 j 0 G 0 g"]  # mm; round caps and joins; black
-    width, dash = None, None
+    width, dash = None, (None, None)
     for layer, items in scene(sheet):
         ops.append(f"% {layer}")
         for it in items:
@@ -83,9 +91,10 @@ def content(sheet) -> bytes:
                 if it.width != width:
                     width = it.width
                     ops.append(f"{num(width)} w")
-                if it.dash != dash:
-                    dash = it.dash
-                    ops.append(("[" + " ".join(num(v) for v in dash) + "] 0 d") if dash else "[] 0 d")
+                if (it.dash, it.width) != dash:  # dashed: butt caps and dashes at least the width long, as the PNG
+                    dash = (it.dash, it.width)
+                    ops.append(("0 J [" + " ".join(num(v) for v in dashes(it.dash, it.width)) + "] 0 d")
+                               if it.dash else "1 J [] 0 d")
                 ops += _path_ops(it.path)
                 ops.append("S")
             elif isinstance(it, Fill):
@@ -107,7 +116,7 @@ def write_pdf(sheets, title: str | None = None) -> bytes:
             2: b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % (5 + 2 * i) for i in range(n)) +
                b"] /Count %d >>" % n,
             3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-            4: b"<< " + (b"/Title " + _text_string(title) + b" " if title else b"") +
+            4: b"<< " + (b"/Title " + _title_string(title) + b" " if title else b"") +
                b"/Producer " + _text_string(PRODUCER) + b" >>"}
     for i, sh in enumerate(sheets):
         page, stream = 5 + 2 * i, 6 + 2 * i

@@ -2,7 +2,7 @@
 CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, scales and refusals are the code's own
 (`aicad.drawing.sheet`, `decl`). Pure: never imports OCP or `aicad.kernel`."""
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
-from aicad.drawing.sheet import ORDER, SCALES, SHEETS, WIN_AT, scale_text
+from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text
 
 
 def drawing_text() -> str:
@@ -17,7 +17,8 @@ def drawing_text() -> str:
         "  pack names part files (P18-left); their paths are printed, each drawing's notes under them. Without",
         "  --part, one drawing per made part (a BOM P row, drawn from its first instance). aicad export --format fab",
         "  writes the same drawings into fab/drawings/. The same build writes the same bytes (no dates: the revision",
-        "  is the git sha). The model's checks do not run (--checks runs them).",
+        "  is the git sha); the PNG's bytes also depend on the Pillow and FreeType versions, so they are stable per",
+        "  environment, not across them. The model's checks do not run (--checks runs them).",
         "",
         "What a drawing reads",
         "  The part's own body in its shop frame (the frame its fab-pack file is in: thickness on Z, the long side on",
@@ -38,8 +39,8 @@ def drawing_text() -> str:
         "  is drawn in the free space, labelled Back.",
         "",
         f"Sheet and scale: {sheets} mm, landscape (A4 may turn portrait). The scale is ISO 5455's ({scales}):",
-        (f"  the smallest sheet that holds the views at {scale_text(WIN_AT[0])} or larger, else at "
-         f"{scale_text(WIN_AT[1])} or larger, else A2 at what fits."),
+        (f"  a part under {ENLARGE_UNDER:g}mm is drawn at 5:1 or 2:1 on A4 where it fits; else 1:1 on the smaller of A4"
+         " and A3 that holds it, else 1:2 there, else 1:5 on the smallest sheet, else A2 at what fits."),
         "  --sheet and --scale force them; a scale that does not fit is refused, naming the sheet that would hold it.",
         "",
         f"Sections: --section {SECTION_FORM}",

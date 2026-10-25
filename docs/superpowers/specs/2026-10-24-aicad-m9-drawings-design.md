@@ -87,8 +87,14 @@ Both are declared in a part's new `drawing()` method, as the next sections descr
 
 - **Sheets:** A4, A3 and A2 landscape (ISO 5457: 297×210, 420×297, 594×420). Each has a 20mm left filing margin and 10mm elsewhere. A4 may be portrait when the views are taller than wide.
 - **Scale:** chosen from ISO 5455's list (50:1, 20:1, 10:1, 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50). The rule:
-  - For each sheet from A4 up (or the one given with `sheet=`), take the largest scale whose laid-out views, bands included, fit the drawing area above the title block.
-  - The first sheet that fits at 1:2 or larger wins. Otherwise the first that fits at 1:5 or larger. Otherwise use A2 at whatever fits. (Changed during Task 5: a 1:5 floor alone put the router's upright unreadably small on A4.)
+  - The laid-out views, bands included, must fit the drawing area above the title block. The steps, in order:
+    1. A part whose largest size is under 50mm is enlarged: 5:1 on A4 where it fits, else 2:1 on A4.
+    2. Else 1:1 on the smaller of A4 and A3 that holds it.
+    3. Else 1:2 on the smaller of A4 and A3 that holds it.
+    4. Else 1:5 on the smallest sheet that holds it.
+    5. Else A2 at the largest scale that fits.
+  - `sheet=` keeps the steps' scales on that sheet alone (its fallback the largest scale that fits it).
+  - (Changed during Task 5: a 1:5 floor alone put the router's upright unreadably small on A4. Changed again in fix batch 3: "the largest scale that fits" drew small parts such as the 120×95 controller tray at 1:2 on A4, and enlarged parts that 1:1 reads well; full size first, enlargement only for small parts.)
   - `scale=` forces a scale and refuses one that doesn't fit, naming the sheet that would hold it.
 - **The title block** (ISO 7200 fields, 180mm wide, bottom right):
   - the title (the BOM row's designation, else the part's class in words);
@@ -110,16 +116,19 @@ Both are declared in a part's new `drawing()` method, as the next sections descr
 - **SVG 1.1:**
   - The sheet in mm (`viewBox` in mm), one `<g>` per layer: visible, hidden, centre, thread, thin, hatch, dims, text, frame. The dash patterns are ISO 128-20's, in multiples of the line width; the cut line is a narrow chain, wide for 5mm at each end (ISO 128-40).
   - Text is `<text>` in `font-family="DejaVu Sans, Helvetica, Arial, sans-serif"`.
+  - Arcs over 180°, and full circles, are two `A` commands split at the middle, counter-clockwise from the arc's start as the PDF and PNG draw them. Characters XML 1.0 can't hold are written as `?`.
+  - Dashed lines have butt caps, each dash at least the line's width long, in all three writers.
   - The drawing symbols (⌴ counterbore, ⌵ countersink, ↧ depth, ⌀ diameter, the projection symbol) are drawn as paths, never as glyphs, so every writer shows them the same way.
   - Numbers are printed to 0.001mm, and nothing else varies.
 - **PDF 1.4:**
   - Written by hand: one page per sheet, content streams compressed with zlib level 9 (deterministic), and Helvetica (base 14, WinAnsi).
   - Text widths come from Helvetica's standard AFM widths, kept as a table in the writer. Layout uses them, so text fits the same in every writer.
-  - No `/CreationDate`. The `/ID` is a hash of the content.
+  - No `/CreationDate`. The `/ID` is a hash of the content. The `/Title` is UTF-16BE (with its byte-order mark) when it isn't WinAnsi.
 - **PNG:**
   - The sheet rasterised with Pillow at 1600px across for A3 (scaled for the other sizes; `width=` sets it), white background, wide lines 2px.
   - Pillow's bundled font, as `render` uses, each run stretched to its Helvetica width. Characters it lacks (`–`, `×`, `Ø`, accented letters) are written as a near character or drawn, never as a box.
   - This is what the agent reads back.
+  - Its bytes are stable for a given Pillow and FreeType (the rasteriser and the bundled font), not across versions of them; the SVG's and the PDF's bytes depend on nothing outside aicad.
 - **Checks** (tests):
   - The SVG parses with `xml.etree` and has only the elements the writer emits.
   - The PDF opens in two readers: poppler (`pdftoppm`, where installed) and `pypdf` (a new dev dependency). Its text extracts to the dimension strings.

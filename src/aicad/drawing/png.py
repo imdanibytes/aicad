@@ -17,7 +17,7 @@ from functools import cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from aicad.drawing.paint import Fill, Glyphs, Stroke, dash, polyline, scene
+from aicad.drawing.paint import Fill, Glyphs, Stroke, dash, dashes, polyline, scene
 
 PX_PER_MM = 1600 / 420
 SUPERSAMPLE = 2
@@ -64,7 +64,7 @@ class _Canvas:
         pts = polyline(s.path, 1.5 / self.k)
         pieces = [pts]
         if s.dash:
-            pieces = dash(pts, tuple(max(v, s.width) if i % 2 == 0 else v for i, v in enumerate(s.dash)))
+            pieces = dash(pts, dashes(s.dash, s.width))
         for piece in pieces:
             p = [self.px(q) for q in piece]
             self.draw.line(p, fill=0, width=w, joint="curve" if len(p) > 2 else None)

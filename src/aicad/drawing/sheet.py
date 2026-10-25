@@ -5,10 +5,11 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   elsewhere (`frame_box`); the drawing area is the frame less `PAD` inside it and the title block's height
   (`drawing_area`).
 - `SCALES`: ISO 5455's list, largest first, as `(a, b)` for `a:b`; `parse_scale` reads `"1:2"`, `(1, 2)` or 0.5.
-- `choose(size_at, sheet=, scale=)`: the spec §4 rule. `size_at(scale)` gives the laid-out views' size at a scale
-  (it is not linear: gaps, bands and labels are sheet mm). From A4 up, the largest scale that fits; the first sheet
-  that fits at 1:2 or larger wins, else the first that fits at 1:5 or larger (`WIN_AT`), else A2 at what fits; a
-  forced scale goes on the first sheet that holds it, and is refused (`bad-drawing-args`) naming the sheet that
+- `choose(size_at, sheet=, scale=, largest=)`: the spec §4 rule. `size_at(scale)` gives the laid-out views' size at
+  a scale (it is not linear: gaps, bands and labels are sheet mm). The steps (`ladder`): 5:1, then 2:1, on A4 for a
+  part whose largest size is under 50mm (`ENLARGE_UNDER`); else 1:1 on the smaller of A4 and A3 that fits; else 1:2
+  there; else 1:5 on the smallest sheet; else A2 at what fits. `sheet=` keeps the steps' scales on that sheet alone;
+  a forced scale goes on the first sheet that holds it, and is refused (`bad-drawing-args`) naming the sheet that
   would.
 - `Item` and `layout(items, projection, scale)`: the projection grid (spec §2, ISO 5456-2). `front` at (0, 0); a
   view seen from the right, left, above or below a view sits on the far side of it in first angle and on the near
@@ -49,7 +50,8 @@ MARGIN = 10.0
 CENTRING = 5.0  # a centring mark runs this far inside the frame
 PAD = 5.0  # mm kept clear inside the frame and above the title block
 SCALES = ((50, 1), (20, 1), (10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1, 50))  # ISO 5455
-WIN_AT = ((1, 2), (1, 5))  # the first sheet that fits at the first of these or larger wins, else at the second
+ENLARGE = ((5, 1), (2, 1))  # the enlargements a small part gets on A4 (spec §4)
+ENLARGE_UNDER = 50.0  # mm: a part whose largest size is under this is enlarged where it fits
 GAP = 10.0  # mm between views (spec §2), past their bands
 BAND = 0.0  # mm a view keeps clear round it for its dimensions (M9b sets it)
 TEXT, SMALL = 3.5, 2.5  # ISO 128-20's text heights, mm
@@ -118,8 +120,9 @@ def _fit(size_at, name: str, s) -> bool | None:
     return None
 
 
-def choose(size_at, sheet: str | None = None, scale=None) -> tuple:
-    """`(sheet, portrait, scale)` by the module docstring's rule; `size_at(value)` is the laid-out size (w, h) mm."""
+def choose(size_at, sheet: str | None = None, scale=None, largest: float | None = None) -> tuple:
+    """`(sheet, portrait, scale)` by the module docstring's rule; `size_at(value)` is the laid-out size (w, h) mm,
+    `largest` the part's largest size (mm; None: never enlarged)."""
     if sheet is not None and sheet not in SHEETS:
         raise refused(f"sheet {sheet!r} is none of {', '.join(ORDER)}")
     names = (sheet,) if sheet else ORDER
@@ -137,16 +140,25 @@ def choose(size_at, sheet: str | None = None, scale=None) -> tuple:
             where += f"; {names[-1]} holds {scale_text(best)}"
         raise refused(f"scale {scale_text(s)} does not fit {' or '.join(names)}: the views take {w:.0f} x {h:.0f}mm "
                       f"there; {where}")
-    best = {name: next((t for t in SCALES if _fit(size_at, name, t) is not None), None) for name in names}
-    for floor in WIN_AT:
-        for name in names:
-            s = best[name]
-            if s is not None and scale_value(s) >= scale_value(floor) - 1e-12:
-                return name, _fit(size_at, name, s), s
-    if best[names[-1]] is not None:
-        return names[-1], _fit(size_at, names[-1], best[names[-1]]), best[names[-1]]
+    for s, where in ladder(largest):
+        for name in names if sheet else where:
+            portrait = _fit(size_at, name, s)
+            if portrait is not None:
+                return name, portrait, s
+    last = names[-1]
+    best = next((t for t in SCALES if _fit(size_at, last, t) is not None), None)
+    if best is not None:
+        return last, _fit(size_at, last, best), best
     w, h = size_at(scale_value(SCALES[-1]))
-    raise refused(f"the views do not fit {names[-1]} even at {scale_text(SCALES[-1])}: they take {w:.0f} x {h:.0f}mm")
+    raise refused(f"the views do not fit {last} even at {scale_text(SCALES[-1])}: they take {w:.0f} x {h:.0f}mm")
+
+
+def ladder(largest: float | None = None) -> list:
+    """The spec §4 rule's steps, `(scale, sheets)` tried in order: the enlargements on A4 for a part whose
+    `largest` size is under `ENLARGE_UNDER`, then 1:1 and 1:2 on A4 or A3, then 1:5 on any sheet."""
+    small = largest is not None and largest < ENLARGE_UNDER - 1e-9
+    return ([(s, ("A4",)) for s in ENLARGE] if small else []) + \
+        [((1, 1), ("A4", "A3")), ((1, 2), ("A4", "A3")), ((1, 5), ORDER)]
 
 
 # --- marks on a parent view ----------------------------------------------------------------------------------------
@@ -466,10 +478,14 @@ def frame(name: str, portrait: bool = False) -> list:
 
 
 def compose(items, fields: dict, *, projection: str = "first", sheet: str | None = None, scale=None,
-            notes=()) -> Sheet:
+            notes=(), largest: float | None = None) -> Sheet:
     """The `Sheet`: the sheet and scale `choose`n for `items`, the views laid out and centred in the drawing area, the
-    frame and the title block (`fields`, with the scale, size and sheet filled in)."""
-    name, portrait, s = choose(laid_out_size(items, projection), sheet, scale)
+    frame and the title block (`fields`, with the scale, size and sheet filled in). `largest`: the part's largest
+    size, mm (default the largest side of the orthographic views drawn at the sheet's scale)."""
+    if largest is None:
+        boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
+        largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
+    name, portrait, s = choose(laid_out_size(items, projection), sheet, scale, largest)
     k = scale_value(s)
     origins, box = layout(items, projection, k)
     ax0, ay0, ax1, ay1 = drawing_area(name, portrait)

@@ -32,8 +32,9 @@ def test_title_block_fields_of_the_kit_plate(kit):
     assert got["version"] == f"aicad {_version()}" and got["revision"]
     sh, _ = part_drawing(kit, "plate", kit.profile)  # a path under the root's name works too
     texts = {p.text for p in sh.frame if isinstance(p, Text)}
-    assert {"plate", "kit-P01", "6061", "cnc", "414 g", "ISO 2768-m", sh.scale, "A4", "1/1",
+    assert {"plate", "kit-P01", "6061", "cnc", "414 g", "ISO 2768-m", sh.scale, sh.size, "1/1",
             "mm"} <= texts
+    assert (sh.size, sh.scale) == ("A3", "1:1")  # the 120mm plate full size (spec §4)
     assert [p.name for p in sh.frame if isinstance(p, Symbol)] == ["first-angle"]
     sh3, _ = part_drawing(kit, "kit.plate", kit.profile, projection="third")
     assert [p.name for p in sh3.frame if isinstance(p, Symbol)] == ["third-angle"]

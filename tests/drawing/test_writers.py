@@ -139,3 +139,47 @@ def test_the_cut_line_is_a_narrow_chain_wide_at_its_ends():
     assert [e.width for e in ends] == [paint.WIDTH_WIDE] * 2 and all(e.dash is None for e in ends)
     assert sorted(tuple(map(tuple, e.path.points)) for e in ends) == [((0.0, 0.0), (0.0, 5.0)),
                                                                       ((0.0, 40.0), (0.0, 35.0))]
+
+
+def _one_layer_sheet(prims, text=None):
+    """A bare A4 sheet holding `prims` (and a text run) in one view, for the writer fixes below."""
+    v = View2D.of("top", list(prims) + ([Text((10.0, 10.0), text, 3.5)] if text else []))
+    return sheet.compose([Item("top", v, sheet.slots("first")["top"])], {"title": "t"})
+
+
+def test_svg_arcs_over_180_and_circles_are_two_arcs_counter_clockwise():
+    from aicad.drawing.svg import _d
+
+    def y(v):
+        return -v
+    near = Arc((0.0, 0.0), 5.0, 0.0, 359.0)
+    d = _d(near, y)
+    assert d.count("A") == 2 and "A5 5 0 0 0" in d  # each half under 180deg: no large-arc flag, sweep 0
+    full = _d(Arc((0.0, 0.0), 5.0, 90.0, 450.0), y)
+    assert full.startswith("M0 -5A") and full.count("A") == 2 and "A5 5 0 0 0 0 5A" in full  # start, then the bottom
+    assert _d(Arc((0.0, 0.0), 5.0, 0.0, 90.0), y).count("A") == 1
+    root = ET.fromstring(write_svg(_one_layer_sheet([Arc((50.0, 50.0), 3.0, 0.0, 360.0)])).encode())
+    assert not list(root.iter(NS + "circle"))
+
+
+def test_svg_text_drops_what_xml_cannot_hold():
+    svg = write_svg(_one_layer_sheet([], text="a\x01b\x1fc￾"))
+    texts = ["".join(t.itertext()) for t in ET.fromstring(svg.encode()).iter(NS + "text")]
+    assert "a?b?c?" in texts
+
+
+def test_pdf_title_is_utf16_when_not_winansi():
+    data = write_pdf([plate_sheet()], title="Plate ⌀8 Ω")
+    assert pypdf.PdfReader(io.BytesIO(data), strict=True).metadata.title == "Plate ⌀8 Ω"
+    assert b"/Title (\\376\\377" in data
+    assert pypdf.PdfReader(io.BytesIO(write_pdf([plate_sheet()], title="Plaque Ø8"))).metadata.title == "Plaque Ø8"
+
+
+def test_dashed_lines_have_butt_caps_and_dots_a_width_long():
+    sh = _one_layer_sheet([Seg((0.0, 0.0), (40.0, 0.0), "centre"), Seg((0.0, 5.0), (40.0, 5.0))])
+    root = ET.fromstring(write_svg(sh).encode())
+    centre = next(g for g in root if g.get("id") == "centre").find(NS + "g")
+    assert centre.get("stroke-linecap") == "butt" and centre.get("stroke-dasharray") == "6,0.75,0.25,0.75"
+    assert paint.dashes((6.0, 0.75, 0.125, 0.75), 0.25) == (6.0, 0.75, 0.25, 0.75)
+    ops = pypdf.PdfReader(io.BytesIO(write_pdf([sh]))).pages[0].get_contents().get_data().decode("latin-1")
+    assert "0 J [6 0.75 0.25 0.75] 0 d" in ops and "1 J [] 0 d" in ops

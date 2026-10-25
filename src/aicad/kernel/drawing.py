@@ -230,7 +230,7 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
     for key, v, slot, s in extra:
         items.append(Item(key, v, slot, s, band, v.label, tuple(marks[key])))
     sheet_out = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
-                               scale=scale, notes=notes)
+                               scale=scale, notes=notes, largest=max(frame.size))
     k = sheets.scale_value(sheets.parse_scale(sheet_out.scale))
     small = [d for d in details if sheets.scale_value(sheets.parse_scale(d.scale)) <= k + 1e-12]
     if small:

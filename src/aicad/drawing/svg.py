@@ -1,19 +1,21 @@
 """The SVG writer (M9 spec §5): a `Sheet` as SVG 1.1, in sheet mm (`viewBox` in mm, y turned down), one `<g>` per
 layer of `drawing.paint.scene` (its `id` the layer's name), each layer's strokes grouped by width and dash. Pure.
 
-- Lines are `<path>`s (`M`/`L`, an arc as `A`), full circles `<circle>`s, fills (a symbol's arrowhead) filled
+- Lines are `<path>`s (`M`/`L`, an arc as `A`, two `A`s over 180deg and for a full circle), fills (a symbol's arrowhead) filled
   `<path>`s; the drawing symbols are these paths too (Decision 3), never glyphs.
 - Text is `<text>` in `FONT`, one per run between symbols, placed by Helvetica's widths and held to them by
   `textLength`, so it takes the room the layout gave it whatever font the viewer has.
-- The elements are only `svg`, `rect` (the white sheet), `g`, `path`, `circle` and `text` (`ELEMENTS`); every
+- Dashed lines have butt caps and each dash at least the line's width long (`paint.dashes`), as the PNG draws them.
+- The elements are only `svg`, `rect` (the white sheet), `g`, `path` and `text` (`ELEMENTS`); every
   number goes through `paint.num`; nothing else varies, so the bytes are the same for the same sheet."""
 from xml.sax.saxutils import escape, quoteattr
 
-from aicad.drawing.model import Arc, Poly, Seg
+from aicad.drawing import paint
+from aicad.drawing.model import Poly, Seg
 from aicad.drawing.paint import Fill, Glyphs, Stroke, num, scene
 
 FONT = "DejaVu Sans, Helvetica, Arial, sans-serif"
-ELEMENTS = ("svg", "rect", "g", "path", "circle", "text")
+ELEMENTS = ("svg", "rect", "g", "path", "text")
 
 
 def _d(path, y) -> str:
@@ -24,14 +26,16 @@ def _d(path, y) -> str:
         return f"M{pt(path.a)}L{pt(path.b)}"
     if isinstance(path, Poly):
         return "M" + "L".join(pt(q) for q in path.points)
-    # an arc, counter-clockwise with y up: clockwise on the page's y down, so the sweep flag is 0
-    large = 1 if path.a1 - path.a0 > 180 else 0
-    return f"M{pt(path.point(path.a0))}A{num(path.r)} {num(path.r)} 0 {large} 0 {pt(path.point(path.a1))}"
+    # an arc, counter-clockwise with y up: clockwise on the page's y down, so the sweep flag is 0. One over 180deg
+    # (a full circle too) is two `A`s split at its middle: a single `A` whose ends (nearly) meet is ambiguous, and
+    # a near-full arc would vanish; the circle then starts at `a0` and runs counter-clockwise, as the PDF and PNG
+    # draw it, so its dashes fall the same way.
+    r = num(path.r)
+    ends = [path.a0, path.a1] if path.a1 - path.a0 <= 180 else [path.a0, (path.a0 + path.a1) / 2, path.a1]
+    return f"M{pt(path.point(ends[0]))}" + "".join(f"A{r} {r} 0 0 0 {pt(path.point(a))}" for a in ends[1:])
 
 
 def _stroke_el(path, y) -> str:
-    if isinstance(path, Arc) and path.full:
-        return f'<circle cx="{num(path.c[0])}" cy="{num(y(path.c[1]))}" r="{num(path.r)}"/>'
     return f'<path d="{_d(path, y)}"/>'
 
 
@@ -80,8 +84,10 @@ def _group_order(key) -> tuple:
 
 def _group_open(key) -> str:
     if key[0] == "stroke":
-        dash = f' stroke-dasharray="{",".join(num(v) for v in key[2])}"' if key[2] else ""
-        return f'<g stroke-width="{num(key[1])}"{dash}>'
+        if not key[2]:
+            return f'<g stroke-width="{num(key[1])}">'
+        return (f'<g stroke-width="{num(key[1])}" stroke-linecap="butt" '
+                f'stroke-dasharray="{",".join(num(v) for v in paint.dashes(key[2], key[1]))}">')
     if key[0] == "fill":
         return '<g fill="#000000" stroke="none">'
     return f'<g fill="#000000" stroke="none" font-family={quoteattr(FONT)}>'
@@ -92,4 +98,11 @@ def _text_el(g: Glyphs, y) -> str:
     turn = f' transform="rotate({num(-g.angle)} {x} {yy})"' if num(g.angle) != "0" else ""
     keep = ' xml:space="preserve"' if g.text != g.text.strip() or "  " in g.text else ""
     return (f'<text x="{x}" y="{yy}" font-size="{num(g.size)}" textLength="{num(g.width)}" '
-            f'lengthAdjust="spacingAndGlyphs"{turn}{keep}>{escape(g.text)}</text>')
+            f'lengthAdjust="spacingAndGlyphs"{turn}{keep}>{escape(_xml_chars(g.text))}</text>')
+
+
+def _xml_chars(s: str) -> str:
+    """`s` with what XML 1.0 cannot hold (control characters but tab, newline and return; U+FFFE, U+FFFF; lone
+    surrogates) written as `?`."""
+    return "".join("?" if (ord(c) < 0x20 and c not in "\t\n\r") or c in "\ufffe\uffff" or 0xD800 <= ord(c) < 0xE000
+                   else c for c in s)

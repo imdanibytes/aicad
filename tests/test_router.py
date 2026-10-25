@@ -280,8 +280,8 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # R1 batch 9 to R2 fix F: feet[2] 7.83 to 7.97kg here, under its 8kg (a foot-load warning). W3 Task 11: the bay
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
-    # W3 fix batch 14: 9.28kg, the two switch plates
-    assert feet.passed and not feet.warns and "9.28kg to 11.9kg per foot" in feet.message, feet.message
+    # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit
+    assert feet.passed and not feet.warns and "9.28kg to 11.8kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 

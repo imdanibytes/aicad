@@ -28,6 +28,7 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   the general tolerance (`Profile.cnc_tolerance`, for a cnc part), the revision from `fab_export._git_sha` of the
   build's project root with `+dirty` for changes under it (never the working directory's: a build with no root says
   so), and `aicad <version>`."""
+import math
 import subprocess
 from contextlib import contextmanager
 from dataclasses import replace
@@ -36,7 +37,7 @@ from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
 from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
-from aicad.drawing.lint import undimensioned
+from aicad.drawing.lint import undimensioned, undimensioned_body
 from aicad.errors import AicadError
 from aicad.kernel.drawing_auto import auto_dims, cut_items, declared_covers, features, guests
 from aicad.kernel.drawing_dims import mark as dim_mark
@@ -54,6 +55,7 @@ from aicad.kernel.drawing_views import (
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
 PLATE = 5  # a plate's thickness is under 1/PLATE of both its other sides
 ISO_LABEL = "Iso"
+REPEAT_TOL = 1e-6  # mm: a declared distance repeats an automatic size whose span is its own within this
 
 
 def _walk(node, parent=None):
@@ -181,6 +183,72 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
         raise
 
 
+def solids(node) -> list:
+    """`(path, instances)` of each feature of `node`'s part that adds material (a non-cutting `Extrude`, `Box`,
+    `Cylinder`, `Revolve` or `Loft`), in feature order: what `lint.undimensioned_body` asks of."""
+    from aicad.core.features import Extrude, Holes, Loft, Revolve
+
+    out = []
+    for f in node.part.features:
+        if isinstance(f, (Extrude, Revolve, Loft)) and not isinstance(f, Holes) and not getattr(f, "cut", False):
+            out.append((f.path, getattr(f, "pattern_count", None) or 1))
+    return out
+
+
+def _span(rec) -> tuple | None:
+    """A linear record's span along its direction (shop mm) and that direction, signless; None for no linear one."""
+    if rec["kind"] not in ("size", "distance") or rec.get("a_pt") is None or rec.get("b_pt") is None:
+        return None
+    u = rec["direction"]
+    n = math.sqrt(sum(c * c for c in u))
+    if n < 1e-12:
+        return None
+    u = tuple(c / n for c in u)
+    if max(u, key=abs) < 0:
+        u = tuple(-c for c in u)
+    a, b = (sum(p * c for p, c in zip(rec[k], u)) for k in ("a_pt", "b_pt"))
+    return u, min(a, b), max(a, b)
+
+
+def _same_span(x, y, tol: float = REPEAT_TOL) -> bool:
+    return all(abs(p - q) <= tol for p, q in zip(x[0], y[0])) and abs(x[1] - y[1]) <= tol and abs(x[2] - y[2]) <= tol
+
+
+def without_repeats(auto: list, auto_marks: dict, dims: list) -> tuple[list, dict, dict]:
+    """`(auto, auto_marks, covers)`: `auto` and its marks less each automatic linear size a declared distance repeats
+    (fix batch 8): the same span along the same direction (shop frame, within `REPEAT_TOL` mm) and the same value; the
+    declared one is kept, the marks' refs follow the records left, and `covers` (`{index in dims: (...)}`) is what
+    the dropped records covered, which their declared ones then cover for the lint."""
+    declared = [(j, sp, r["value"]) for j, r in enumerate(dims) if r["kind"] == "distance" and
+                (sp := _span(r)) is not None]
+    drop, covers = set(), {}
+    for i, r in enumerate(auto):
+        sp = _span(r) if r["kind"] == "size" else None
+        j = next((j for j, d, v in declared if sp is not None and abs(v - r["value"]) <= REPEAT_TOL and
+                  _same_span(sp, d)), None)
+        if j is not None:
+            drop.add(i)
+            covers[j] = covers.get(j, ()) + tuple(r.get("covers", ()))
+    if not drop:
+        return auto, auto_marks, covers
+    new = {}
+    for i in range(len(auto)):
+        if i not in drop:
+            new[i] = len(new)
+    out = {}
+    for view, ms in auto_marks.items():
+        kept = []
+        for m in ms:
+            ref = getattr(m, "ref", ())
+            if ref and ref[0] == "auto":
+                if ref[1] in drop:
+                    continue
+                m = replace(m, ref=("auto", new[ref[1]]))
+            kept.append(m)
+        out[view] = kept
+    return [r for i, r in enumerate(auto) if i not in drop], out, covers
+
+
 CAUSE = "drawing_cause"  # on a refusal: "sections" (a Section's or Detail's), "dims" (a Dim's); absent for others
 
 
@@ -272,21 +340,24 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             extra.append((d.label, view, None, sheets.scale_value(s)))
             marks[d.label] = []
             marks[d.view].append(DetailMark(d.label, c, r))
-    auto = []
+    auto, auto_marks, inherited = [], {}, {}
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     cuts = cut_items(result, node, frame)
+    mounts, guest_paths = guests(node, parent)
+    with _cause("dims"):
+        dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names, guest_paths)
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
         auto, auto_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts)
+        auto, auto_marks, inherited = without_repeats(auto, auto_marks, dims)
         for n, got in auto_marks.items():
             marks[n].extend(got)
         notes += auto_notes
-    mounts, guest_paths = guests(node, parent)
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
-    with _cause("dims"):
-        dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names, guest_paths)
-    for rec in dims:  # what each covers, for the lint (fix batch 6): the holes and instances it names, its direction
+    for j, rec in enumerate(dims):  # what each covers, for the lint (fix batch 6): what it names, its direction
         rec["covers"] = declared_covers(rec, rows, cuts[0], mounts, others)
+        if j in inherited:
+            rec["covers"] = tuple(sorted(set(rec["covers"]) | set(inherited[j])))
     for i, rec in enumerate(dims):
         marks[rec["view"]].append(replace(dim_mark(rec), expr=rec["expr"], ref=("dims", i)))
     items = []
@@ -309,5 +380,6 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         setattr(err, CAUSE, "sections")
         raise err
     lint = undimensioned(where, feats, sheet_out.auto, sheet_out.dims)
+    lint += undimensioned_body(where, solids(node), sheet_out.dims, node.part._source)
     return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

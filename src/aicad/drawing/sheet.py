@@ -25,8 +25,8 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
 - **The marks' placement** (spec §9, `drawing.place`): an item's dimensions, ordinates, callouts and hole ids are
   placed at each scale tried (`_placement`, cached), and their extents, texts as set, are the item's (`_rect`).
   `compose` first asks for a sheet and scale at which every mark is placed and no callout's leader crosses
-  anything (`choose(unplaced=)`: a crowded view gets a larger scale or sheet rather than gaps, never a smaller scale
-  over a dropped mark), then the same with a view whose hole leaders cross located by a hole table
+  anything and nothing is crowded (`choose(unplaced=)`: a crowded view gets a larger scale or sheet rather than gaps,
+  never a smaller scale over a dropped mark; fix batch 8: `Placement.crowded`, ids running together, counts too), then the same with a view whose hole leaders cross located by a hole table
   (`Placements(table_on_cross=True)`), and else takes the fewest left out and lists what is not placed in the
   notes; each record of `Sheet.auto` and `Sheet.dims` gets `placed`.
 - `CutMark` and `DetailMark` (spec §3): a section's cut line (the `cut` kind across the view, `CUT_PAST` past it,
@@ -548,9 +548,10 @@ def tables(items, origins, s, cache=None) -> list:
 
 def unplaced(items, s, cache=None, crossed: bool = False) -> int:
     """How many of the items' dimensions, callouts and hole ids `drawing.place` could not place at scale `s`; with
-    `crossed`, the callouts whose leaders could only cross something too (`Placement.crossed`)."""
-    return sum(p.unplaced + (p.crossed if crossed else 0) for p in (_placement(it, s, cache) for it in items)
-               if p is not None)
+    `crossed`, also the callouts whose leaders could only cross something (`Placement.crossed`) and the hole ids and
+    texts placed only crowded (`Placement.crowded`, fix batch 8: an id running into another text)."""
+    return sum(p.unplaced + (p.crossed + p.crowded if crossed else 0)
+               for p in (_placement(it, s, cache) for it in items) if p is not None)
 
 
 def laid_out_size(items, projection: str = "first", strict: bool = False, cache=None):

@@ -19,7 +19,12 @@ sheet) and returns a `Placement`. In order:
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
    text, line or hole and reads as its own hole's (`_own`: nearer it than any other callout's hole, by circle or by
    centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot is
-   dropped (`not placed`).
+   dropped (`not placed`). Fix batch 8: a spot is clean when the id keeps `READ` mm from every other text, is
+   nearer its own hole than any other (of its letter too) and sits by a point of its circle within the view's drawn
+   lines' box; an id with only a free spot is placed there but `crowded`, as is a pair of holes at least `APART` mm
+   apart whose circles come within `READ` on the sheet, and any two texts that overlap (`Placement.crowded`, a
+   `crowded: ...` note), which `drawing.sheet` counts like a mark not placed. Every id keeps `READ` clear round it
+   for the texts placed after.
 4. **Linear dimensions** outside the view's box, on the side nearer their points, in bands `BAND` apart from
    `FIRST` (past the ordinates' band on the bottom and left), the shortest spans first and so nearest; a text that
    meets another text, a line or the view, or a dimension line that runs over another on its band, moves out a
@@ -91,6 +96,9 @@ ROW, CELL, SMALL = 4.5, 1.2, 2.5  # a hole table's row pitch, cell padding and t
 MIN_ROWS = 12  # a table block holds at least this many rows
 CELL_MM = 8.0  # the obstacle grid's squares, at least
 CLEAR = 0.4  # mm kept between a text and anything else
+ARC_TOL = 0.5  # mm a hole's circle point may lie past the view's drawn lines' box and still be by the part
+READ = 1.5  # mm a hole id keeps from every other text, so two ids never read as one run (fix batch 8)
+APART = 2.0  # mm (model) two holes' circles are apart at least for their drawn circles to have to be `READ` apart
 ASCENT, DESCENT = 0.75, 0.21  # a Helvetica line's extent above and below its baseline, in em
 OBSTACLE_KINDS = ("visible", "outline", "hidden", "thread", "cut")  # a view's lines hole ids keep off
 
@@ -252,6 +260,10 @@ class _Space:
     def add_text(self, box) -> None:
         self._put(("r", tuple(box)))
 
+    def add_room(self, box) -> None:
+        """A box other texts keep out of, which leaders may cross (a hole id's room, `READ`)."""
+        self._put(("g", tuple(box)))
+
     def add_zone(self, box) -> None:
         """A box other texts keep out of, which lines may cross (an ordinate band)."""
         self._put(("z", tuple(box)))
@@ -283,14 +295,16 @@ class _Space:
                 return True
         return False
 
-    def free(self, box, inside: bool = False) -> bool:
-        """Whether a text at `box` meets nothing; outside the view's box unless `inside`."""
+    def free(self, box, inside: bool = False, text_pad: float = CLEAR) -> bool:
+        """Whether a text at `box` meets nothing; outside the view's box unless `inside`; other texts kept `text_pad`
+        mm off."""
         if not inside and meets(box, self.view, CLEAR):
             return False
-        for e in self._box_entries(box, CLEAR):
-            if not meets(box, e[-1], CLEAR):
+        pad = max(CLEAR, text_pad)
+        for e in self._box_entries(box, pad):
+            if not meets(box, e[-1], text_pad if e[0] == "r" else CLEAR):
                 continue
-            if e[0] in "rz" or (e[0] == "s" and seg_hits(e[1], e[2], box, CLEAR)) or \
+            if e[0] in "rzg" or (e[0] == "s" and seg_hits(e[1], e[2], box, CLEAR)) or \
                     (e[0] == "c" and circle_hits(e[1], e[2], box, CLEAR)):
                 return False
         return True
@@ -307,6 +321,8 @@ class _Space:
         touching one at an end is no crossing. `stop`: return at the first hard crossing."""
         hard = soft = seen = 0
         for e in self._seg_entries(p, q, 0.2):
+            if e[0] == "g":
+                continue
             if e[0] in "rz":
                 if e[0] == "r" and seg_hits(p, q, e[1], 0.2):
                     return None
@@ -407,6 +423,7 @@ class Placement:
     table_prims: tuple = ()
     crossed: int = 0
     leaders: tuple = ()
+    crowded: int = 0
 
 
 def _at(origin, s):
@@ -495,37 +512,87 @@ def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
     return out, fitted
 
 
-def _ids(labels, at, s, space) -> tuple[list, list]:
-    """`(prims, dropped)`: each hole id at its first free spot (the module docstring, step 3)."""
-    out, dropped = [], []
+def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
+    """`(prims, dropped, crowded)`: each hole id at its first clean spot (`READ` mm from every other text, and nearer
+    its own hole than any other, of its letter or not), else at its first free spot (the module docstring, step 3),
+    which is `crowded`: the scale search treats it as a mark not placed (fix batch 8). `shape`: the box of the view's
+    visible lines (sheet mm); a clean spot is beside a point of the circle within it."""
+    out, dropped, crowded = [], [], []
     cap, asc, desc = LABEL * CAP_HEIGHT, LABEL * ASCENT, LABEL * DESCENT
     for m in sorted(labels, key=lambda m: _natural(m.text)):
         C, R = at(m.at), m.r * s
-        spots = []
+        spots = []  # (text, its direction from the centre)
+        r2 = 1 / math.sqrt(2)
         for extra in (0.0, 1.5, 3.5):
-            d = R / math.sqrt(2) + 0.8 + extra / math.sqrt(2)
-            spots += [Text((C[0] + d, C[1] - d - asc), m.text, LABEL, "start"),
-                      Text((C[0] + d, C[1] + d + desc), m.text, LABEL, "start"),
-                      Text((C[0] - d, C[1] - d - asc), m.text, LABEL, "end"),
-                      Text((C[0] - d, C[1] + d + desc), m.text, LABEL, "end")]
+            d = R * r2 + 0.8 + extra * r2
+            spots += [(Text((C[0] + d, C[1] - d - asc), m.text, LABEL, "start"), (r2, -r2)),
+                      (Text((C[0] + d, C[1] + d + desc), m.text, LABEL, "start"), (r2, r2)),
+                      (Text((C[0] - d, C[1] - d - asc), m.text, LABEL, "end"), (-r2, -r2)),
+                      (Text((C[0] - d, C[1] + d + desc), m.text, LABEL, "end"), (-r2, r2))]
             e = R + 0.8 + extra
-            spots += [Text((C[0] + e, C[1] - cap / 2), m.text, LABEL, "start"),
-                      Text((C[0] - e, C[1] - cap / 2), m.text, LABEL, "end"),
-                      Text((C[0], C[1] + e + desc), m.text, LABEL, "middle"),
-                      Text((C[0], C[1] - e - asc), m.text, LABEL, "middle")]
+            spots += [(Text((C[0] + e, C[1] - cap / 2), m.text, LABEL, "start"), (1.0, 0.0)),
+                      (Text((C[0] - e, C[1] - cap / 2), m.text, LABEL, "end"), (-1.0, 0.0)),
+                      (Text((C[0], C[1] + e + desc), m.text, LABEL, "middle"), (0.0, 1.0)),
+                      (Text((C[0], C[1] - e - asc), m.text, LABEL, "middle"), (0.0, -1.0))]
+        # fix batch 8: a spot beside a part of the circle off the view's drawn lines (a saddle's half bore, whose
+        # arc below the part is not there) would float in empty space: only the spots beside the part are clean
+        drawn = [t for t, u in spots if shape is None or (
+            shape[0] - ARC_TOL <= C[0] + R * u[0] <= shape[2] + ARC_TOL and
+            shape[1] - ARC_TOL <= C[1] + R * u[1] <= shape[3] + ARC_TOL)]
+        if R <= 0 or not drawn:
+            drawn = [t for t, _ in spots]
+        spots = drawn + [t for t, _ in spots if t not in drawn]  # only a crowded id sits by the undrawn part
         letter = _natural(m.text)[0]
+        every = [(at(o.at), o.r * s) for o in labels if o is not m and math.dist(o.at, m.at) > 1e-9]
         others = [(at(o.at), o.r * s) for o in labels if o is not m and math.dist(o.at, m.at) > 1e-9 and
                   _natural(o.text)[0] != letter]  # one letter is one callout: its own ids may sit as they fall
-        for t in spots:
-            t = Text(t.at, t.text, t.height, t.anchor, 0.0, "dims")
-            box = text_box(t)
-            if space.free(box, inside=True) and _own(box, C, R, others):
-                space.add_text(box)
-                out.append(t)
-                break
-        else:
+        spots = [Text(t.at, t.text, t.height, t.anchor, 0.0, "dims") for t in spots]
+        boxes = [text_box(t) for t in spots]
+        got = next((i for i, b in enumerate(boxes[:len(drawn)]) if space.free(b, inside=True, text_pad=READ) and
+                    _own(b, C, R, every)), None)
+        if got is None:
+            got = next((i for i, b in enumerate(boxes) if space.free(b, inside=True) and _own(b, C, R, others)), None)
+            if got is not None:
+                crowded.append(m.text)
+        if got is None:
             dropped.append(m.text)
-    return out, dropped
+            continue
+        space.add_text(boxes[got])
+        out.append(spots[got])
+    g = READ - CLEAR  # the texts placed after keep `READ` off every id
+    for t in out:
+        b = text_box(t)
+        space.add_room((b[0] - g, b[1] - g, b[2] + g, b[3] + g))
+    return out, dropped, crowded
+
+
+def _close_holes(labels, s) -> list:
+    """The pairs of hole ids whose circles lie `APART` mm or more apart in the model but under `READ` mm apart on the
+    sheet at `s` (fix batch 8: their marks run together, so neither hole nor id reads as its own; a larger scale
+    parts them). Holes whose circles meet or nearly do in the model are left alone: no scale parts them."""
+    ms = sorted((m for m in labels if m.r > 0), key=lambda m: m.at[0])
+    out = []
+    for i, a in enumerate(ms):
+        for b in ms[i + 1:]:
+            if b.at[0] - b.r - (a.at[0] + a.r) >= READ / s:
+                break
+            gap = math.dist(a.at, b.at) - a.r - b.r
+            if APART - 1e-9 <= gap < READ / s - 1e-9:
+                out.append((a.text, b.text, gap * s))
+    return out
+
+
+def _text_clashes(prims) -> list:
+    """The pairs of texts among `prims` whose boxes as set overlap (`text_box`): a sweep along x."""
+    boxes = sorted(((text_box(p), p.text) for p in prims if isinstance(p, Text)), key=lambda b: b[0][0])
+    out = []
+    for i, (a, ta) in enumerate(boxes):
+        for b, tb in boxes[i + 1:]:
+            if b[0] >= a[2]:
+                break
+            if b[1] < a[3] and a[1] < b[3]:
+                out.append((ta, tb))
+    return out
 
 
 def _own(box, C, R, others) -> bool:
@@ -925,9 +992,15 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> Placement:
                 outcomes[m.ref] = "table"
     else:
         other_calls = hole_calls + other_calls
-    id_prims, dropped = _ids(labels, at, s, space)
+    shape = box_of([p for p in lines if getattr(p, "kind", None) in ("visible", "outline")])
+    id_prims, dropped, crowded = _ids(labels, at, s, space, shape)
     prims += id_prims
-    notes += [f"not placed: hole id {h}{f' on {name}' if name else ''}" for h in dropped]
+    on = f" on {name}" if name else ""
+    notes += [f"not placed: hole id {h}{on}" for h in dropped]
+    notes += [f"crowded: the id of {h}{on} runs into another text or sits as near another hole as its own"
+              for h in crowded]
+    close = _close_holes(labels, s)
+    notes += [f"crowded: holes {a} and {b}{on} are {g:.1f}mm apart on the sheet" for a, b, g in close]
     base = {}
     for key, i, sign in (((0.0, -1.0), 1, -1), ((-1.0, 0.0), 0, -1)):
         ts = [text_box(p) for p in prims if isinstance(p, Text) and p.height == TEXT]
@@ -948,9 +1021,12 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> Placement:
     for m in marks:
         if getattr(m, "ref", ()) and m.ref not in outcomes:
             outcomes[m.ref] = "drawn"
+    clashes = _text_clashes(prims)  # none by construction; any left is reported, and counted as crowded
+    notes += [f"texts overlap: {a!r} and {b!r}{on}" for a, b in clashes]
     rows = _table(labels, ords, hole_calls, 0.0, 0.0, max(B[3] - B[1], 120.0)) if table else []
     return Placement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
-                     len(missed_c), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders))
+                     len(missed_c), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders),
+                     len(crowded) + len(clashes) + len(close))
 
 
 def _extent(prims, B) -> tuple:

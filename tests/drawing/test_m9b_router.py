@@ -180,11 +180,41 @@ def swept(root):
     return out
 
 
+BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", "P20", "P22", "P25"}  # joined solids
+
+
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
     assert len(sheets) == 25
-    found = {i: [d.message for d in s.findings] for i, (_, _, _, s) in sheets.items() if s.findings}
-    assert found == {}
+    found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
+    assert {i: f for i, f in found.items() if f} == {}
+    # fix batch 8: a body joined from solids no Dim names says its steps are not dimensioned automatically
+    body = {i for i, (_, _, _, s) in sheets.items() if any(d.code == "undimensioned-body" for d in s.findings)}
+    assert body == BODIES
+
+
+def test_no_two_texts_meet_on_any_router_sheet(drawn):
+    """Fix batch 8 (the after-probe): the base's and the Y bed's hole ids ran together at A3 1:5; crowding now counts
+    in the search, so no two texts on any sheet overlap and those two are drawn larger with no id crowded."""
+    from aicad.drawing.model import Text
+    from aicad.drawing.place import _text_clashes
+
+    _, sheets = drawn
+    for i, (_, _, _, sheet) in sheets.items():
+        texts = [p for v in sheet.views for p in v.prims if isinstance(p, Text)] + \
+            [p for p in sheet.frame if isinstance(p, Text)]
+        assert _text_clashes(texts) == [], i
+        assert not [n for n in sheet.notes if n.startswith("texts overlap")], i
+    for i in ("P01", "P02"):
+        sheet = sheets[i][3]
+        assert (sheet.size, sheet.scale) == ("A2", "1:2"), (i, sheet.size, sheet.scale)
+        assert not [n for n in sheet.notes if n.startswith("crowded: the id of")], (i, sheet.notes)
+    # P14's half bore: its id by the arc, above the part's bottom edge (the view's lowest visible line)
+    cap = sheets["P14"][3]
+    front = next(v for v in cap.views if v.key == "front")
+    (a1,) = [p for p in front.prims if isinstance(p, Text) and p.text == "A1"]
+    bottom = min(min(p.a[1], p.b[1]) for p in front.prims if getattr(p, "kind", None) == "visible" and hasattr(p, "a"))
+    assert a1.at[1] > bottom, (a1, bottom)
 
 
 def test_every_dimension_equals_measure(drawn):
@@ -267,7 +297,7 @@ def test_a_sweep_of_the_upright_height_keeps_every_dimension_attached(drawn, swe
         for i, (path, node, frame, sheet) in sheets.items():
             base = sheets0[i][3]
             assert sorted(map(_key, (*sheet.auto, *sheet.dims))) == sorted(map(_key, (*base.auto, *base.dims))), i
-            assert not sheet.findings, (h, i, [d.message for d in sheet.findings])
+            assert not [d for d in sheet.findings if d.code != "undimensioned-body"], (h, i, sheet.findings)
             for rec in (*sheet.auto, *sheet.dims):
                 if rec["kind"] not in MEASURED:
                     continue

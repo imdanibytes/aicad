@@ -267,6 +267,16 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
     crossing, an order of callouts placing all with none crossing skips the other orders, and the obstacle grid
     walks a leader column by column with a box pre-check, stopping at the first entry that decides a test. The
     Trap draws in about half a second (8.3s before, at 1:2); a test guards it at 5s.
+  - **Changed in fix batch 8 (the after-probe):** crowding counts like a dropped mark in the search. A hole id
+    placed only short of `READ` (1.5mm) from another text, or no nearer its own hole than a neighbour's of its own
+    letter, is `crowded`; so is a pair of holes `APART` (2mm) or more apart in the model whose circles come within
+    `READ` on the sheet, and any two texts that overlap. Each is a `crowded: ...` note; a crowded view takes a
+    larger sheet or scale (the router's base and Y bed: A2 1:2, was A3 1:5 with their ids running together), and
+    what is still crowded at the last step stays in the notes. Every id keeps `READ` clear for the texts placed
+    after it. An id is clean only beside a point of its circle within the view's drawn lines' box (P14's half bore:
+    its id by the arc, not below the part where no arc is).
+  - **A declared distance replaces the automatic size it repeats** (fix batch 8): the same span along the same shop
+    direction, the same value (1e-6mm): the automatic record is left out, its coverage passed to the declared one.
   - Hole ids read as their own hole's (nearer it than another callout's hole, by circle or by centre).
   - Holes a view sees from the far side (a `-Z` hole in `top`) say `, from -Z (far side)`; a hole table has a
     `Face` column whenever any is (and its `Size` cells leave the words to it).
@@ -281,6 +291,12 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
 
 Each manufacturing feature of a made part must be located and sized on its drawing. It can be dimensioned automatically, by a declared `Dim`, or by a callout that covers it. The features are each `Holes` instance, each cutting `Extrude` or `Box`, each chamfer and fillet, and each clip mount hole the hole table lists. A feature that isn't covered gets one info finding, `undimensioned-feature: <feature path>: neither located nor sized on its drawing`, with the missing half named. It is reported with the drawing's reply and in the fab pack's `GAPS.md`. It is never a build lint, since only a drawing knows. It is a check of completeness, not of correctness.
 
+- **`undimensioned-body` (fix batch 8, info):** only holes, pockets, fillets and chamfers and the overall size are
+  dimensioned automatically, so a body joined from several solids (non-cutting `Extrude`/`Box`/`Cylinder`/`Revolve`/
+  `Loft`, a pattern's instances each) gets one finding unless a declared `Dim` names each of its solids; `drawings.md`
+  says so in its header and counts it in a `body` column, and `GAPS.md` lists it. Automatic step dimensions are a
+  carry-over. (Chosen over a per-face check of the views' edges against the dimensions' anchors: cheaper, and it
+  never misreads a hole's or pocket's face as a step.)
 - **As built (Task 10):** `drawing/lint.py` (pure) over `Sheet.auto` and `Sheet.dims`; `kernel.drawing_auto.features`
   lists the features (each `Holes` with its table ids, each clip mount, each cutting `Extrude`/`Box`, each fillet and
   chamfer) and `part_drawing` puts the findings on `Sheet.findings`, at the feature's line.

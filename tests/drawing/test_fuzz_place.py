@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from aicad.drawing.dimension import CalloutMark, DimMark, LabelMark, OrdinateMark
 from aicad.drawing.model import Text
-from aicad.drawing.place import meets, place_marks, seg_hits, text_box
+from aicad.drawing.place import LABEL, READ, meets, place_marks, seg_hits, text_box
 
 
 def _marks(w, h, holes, groups):
@@ -90,6 +90,15 @@ def test_placed_texts_never_meet_and_every_dimension_is_accounted_for(view):
         assert any((getattr(m, "expr", "") or m.text) in n for n in listed)
     dropped = [n for n in got.notes if "hole id" in n]
     assert got.unplaced == len(missed) + len(dropped)
+    # fix batch 8: a hole id short of `READ` from another text is counted crowded and noted, as are close holes
+    crowded = [n for n in got.notes if n.startswith(("crowded:", "texts overlap:"))]
+    assert got.crowded == len(crowded)
+    ids = {m.text for m in marks if isinstance(m, LabelMark)}
+    loose = {n.split()[4] for n in crowded if n.startswith("crowded: the id of ")}
+    for i, t in enumerate(texts):
+        if t.text in ids and t.text not in loose and t.height == LABEL:
+            assert not any(meets(boxes[i], boxes[j], READ - 1e-6) for j in range(len(texts))
+                           if j != i and texts[j].text not in loose), t  # only a crowded id may come nearer
     # every hole is located: by an ordinate drawn, or by the hole table
     if got.table:
         assert {m.text for m in marks if isinstance(m, LabelMark)} <= {t.text for t in cells}

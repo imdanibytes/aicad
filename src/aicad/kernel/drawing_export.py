@@ -354,17 +354,19 @@ def index_md(root_path: str, drawings: list, assembly: dict | None, assembly_gap
     lines = [f"# Drawings of {root_path}", "",
              "One drawing per made part (a BOM P row, drawn from its first instance), named like its file in "
              "`parts/`: its views in its shop frame, its dimensions and callouts, the title block (`aicad help "
-             f"drawing`). {formats_line} `undimensioned` counts the features the "
-             "sheet neither locates nor sizes, `tolerance` the dimensions that measure outside their own limits; "
-             "each is a line in `GAPS.md`.", "",
-             "| drawing | number | title | sheet | scale | files | undimensioned | tolerance | notes |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             f"drawing`). {formats_line} Only holes, pockets, fillets and chamfers and the overall size are "
+             "dimensioned automatically: a body's walls and steps (ribs, bosses, legs) are dimensioned only where the "
+             "part's `drawing()` declares them. `undimensioned` counts the features the sheet neither locates nor "
+             "sizes, `body` is 1 where the body joins solids no `Dim` names (its steps undimensioned), `tolerance` "
+             "counts the dimensions that measure outside their own limits; each is a line in `GAPS.md`.", "",
+             "| drawing | number | title | sheet | scale | files | undimensioned | body | tolerance | notes |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for d in drawings:
         lines.append(f"| {d['id']} | `{d['number']}` | {_cell(d['designation'])} | {d['sheet'] or '-'} | "
                      f"{d['scale'] or '-'} | {files(d)} | {count(d, 'undimensioned-feature')} | "
-                     f"{count(d, 'drawing-tolerance')} | {_cell('; '.join(d['notes'])) or '-'} |")
+                     f"{count(d, 'undimensioned-body')} | {count(d, 'drawing-tolerance')} | {_cell('; '.join(d['notes'])) or '-'} |")
     if not drawings:
-        lines.append("| - | - | no made part | - | - | - | - | - | - |")
+        lines.append("| - | - | no made part | - | - | - | - | - | - | - |")
     lines += ["", "## Assembly", ""]
     if assembly is None:
         lines.append(f"No assembly drawing: {assembly_gap or 'none was drawn'} (a line in `GAPS.md`).")

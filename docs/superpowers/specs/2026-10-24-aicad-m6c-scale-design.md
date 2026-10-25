@@ -153,3 +153,49 @@ An add or cut pattern on a derived face (a face with no nominal frame, anchored 
 2. **Paging only over budget**, so small models' replies and their tests do not change.
 3. **The plain STEP of an assembly becomes structured**; a part's stays flat and unchanged.
 4. **Budgets run on theaiserver**, the project's only CI, with per-machine baselines.
+
+## Outcome
+
+M6c is done: a 300-part machine is cheap to read, render, export, edit and keep cached, and budgets fail a regression. PR #12, branch `claude/project-thread-s4d3u3`.
+
+**What landed:**
+- **The fixture,** `examples/machine_scale`: 300 leaves, 12 part classes, 250 in patterns, eight Carriage sub-assemblies, six `no_interference` checks and one `buy` (§1; no `fits`, see there).
+- **Replies at scale** (§2): the three-pass tree under `TREE_BUDGET` (9,000 bytes), `inspect --depth/--kinds` (CLI and MCP), the summary line, a `classes:` line on a paged tree, alike diagnostics collapsed under `DIAG_BUDGET` (4,000) and a failing check's pairs under `CLASH_BUDGET` (8,000). Small models' text is byte-identical (goldens in `tests/fixtures/golden/m6c/`).
+- **Instancing in the build** (Task 3b, found in Task 3): a part key loaded or built once gives every later part with that key the same shapes, each placed by its own location. The 152 CapScrews share one `TShape`. Because shapes are now shared, every measuring boolean is non-destructive (`kernel/nondestructive.py`: `nd_common`, `nd_cut`, `nd_fuse`; OCCT-082), an assembly `Cut` cuts copies, and the STEP writer copies the bodies it hands XCAF.
+- **Shared render meshes** (§3): a distinct body is meshed once, in its local frame, and every instance's mesh is placed by numpy (OCCT-080: a located shape meshes differently from its unlocated copy). The fixture's render makes 12 meshes for 300 bodies.
+- **A structured plain STEP** (§4): `export --format step` of an assembly writes a product per distinct body and per alike sub-assembly (one Carriage for eight), instances by NAUO, named `<Class> <first path>`, byte-stable (`canon.share_values`, signed zeros made positive). A part's STEP and the fab pack's STEPs are byte-identical to master's. `fab/step_count.py` counts a STEP without OCP. Own bodies are named under their own assembly (OCCT-081). The reply states products and instances.
+- **Narrower check keys** (§5) for `no_interference`, `fits` and `gap`, keyed on the operands' subtrees and placements.
+- **Box culling** (§6): `kernel/boxes.py`'s sort-and-sweep, used by measure, states, build_order and the exploded view.
+- **Batching on derived faces** (§7): every instance's frame is read on the pre-feature body, and the batch falls back to one at a time on any error.
+- **Cache GC** (§8): `store_gc.py` collects to 80% of the cap (`$AICAD_CACHE_MAX`, `[cache] max_size`, 2 GB), oldest first; `aicad cache [--gc|--clear] [--json]`.
+- **Budgets** (§9): `tools/budgets.py`, `tests/budgets/` and theaiserver's baselines in `tests/budgets/baselines.json`.
+
+**What changed from the spec:**
+- `_same_body` (which bodies share a product) is stricter: topology counts, then volume, then a two-way non-destructive cut against a small limit. A pattern instance with a small cut now gets its own product, where the volume test alone merged it.
+- Alike sub-assemblies share one product in the plain STEP. This came from the after-probe, where the agent found eight Carriage products.
+- The 2x regression budgets don't run inside the full suite. A loaded box skips them, so they are their own step after it (§9, §13).
+- The patterned derived-face frame no longer drifts with the centroid. The M2a decision in the main spec records it.
+
+**Numbers** (theaiserver, at `c8e0b6d` against master `e95e40c`):
+- **Fixture.** Cold build 4.28s, warm one-leaf edit 1.29s, 3-view render 1.05s, root inspect 4,925 B, build text 8,312 B. The plain STEP is 413 KB, written in 0.91s, with 14 products and 300 part instances.
+  - Before (the cloud-box probe of a 257-part machine): inspect 103 KB, the flat STEP 4.2 MB in 8.0s, and a warm edit 5.9s.
+  - On master with the fixture: cold build 4.83s, warm edit 4.28s, render 1.81s, inspect 127,710 B.
+- **Router.** Cold build 1m58.8s and 1m58.9s against master's 1m59.0s and 1m58.5s; all four builds passed 647 checks. Render 3.71s against 4.12s.
+- **Budget check:** every measurement within 0.99x to 1.02x of its fresh baseline.
+- **The full suite at `c8e0b6d`:** 14,473 passed, 12 skipped, 0 failed, in 7m18s. The refreshed `tests/deps.json.gz` is committed.
+
+**The after-probe** (`/mnt/project-files/m6c/after-probe.md`). A fresh agent was asked for the class counts, a carriage edit, a STEP and the mass:
+- **Baseline:** 16 calls, $0.50, 159s.
+- **After (ea79763):** 14 calls, $0.45, 107s.
+- Its two stuck points were fixed before merge: no per-class counts, and eight Carriage products.
+
+**OCCT IDs:** 080–082 used (080 located meshing, 081 own-body NAUO naming, 082 in-place changes to shared shapes by booleans). 083–089 are unused, so the next free ID is 083.
+
+**Carry-overs:**
+- **FreeCAD.** "The STEP opens in FreeCAD" is unchecked: FreeCAD isn't installed on theaiserver or in the cloud box. OCCT's XCAF reader and the pure-Python counter both read it back.
+- **Render levels of detail** (bought parts as envelopes): the fixture renders well inside budget without them.
+- **The flat STEP of a part, and the fab pack:** signed zeros can still differ with the cache's state. The plain assembly STEP makes them positive.
+- **`no_interference` distance ties:** with several equally near pairs, which pair is named can change.
+- **OCCT-080:** the slide's and the router's pictures differ by a few pixels from before M6c, because every body is now meshed in its local frame.
+- **The stricter `_same_body`:** it can split a BOM row where a small cut differs. The drawings thread was told.
+- **Speed work on the router's checks** (`turns` 51s, `tip_ok` 34s, `reach` 14s): still deferred.

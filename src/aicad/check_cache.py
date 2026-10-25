@@ -11,10 +11,10 @@ evaluated subtree: the parts it names are `N`, a child, or a part exported up to
 many checks read the whole subtree whatever they name (`turns` sweeps every unit, `holds` walks the connection
 graph, `reach` looks for every obstacle (R2: and verifies its `without=` state against every unit's screws and
 sweep), `belt_ok`'s frame rule closes a loop through any part, `cables_ok`'s clip
-rule `clear` and its span proposals read every part and cable below `N`: W2 fix E2). The key does not
-try to tell them apart: every check is keyed on `N`'s whole subtree, by content, so a check re-runs when anything
-in that subtree changed, and replays when the edit was elsewhere (another sub-assembly, or only the declarations
-of other checks).
+rule `clear` and its span proposals read every part and cable below `N`: W2 fix E2). So a check is keyed on `N`'s
+whole subtree, by content, and re-runs when anything in that subtree changed, and replays when the edit was
+elsewhere (another sub-assembly, or only the declarations of other checks); M6c narrows the few checks whose reads
+are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 
 **The key** (`CheckStore.key`) is a sha256 over:
 
@@ -27,7 +27,7 @@ of other checks).
   (`Built.placed_by`), and each child's placement record and digest, by name (not its meetings, which no check
   reads);
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
-  narrowed `min_wall` the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
+  narrowed `min_wall` (its `on=`) the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
   `drives`, `belt_ok`'s frame rule the `holds` and the `drives`, `tip_ok` the `screw_fits(torque=)` (its joints'
   preload), F1's `build_order` the `reach`es (its default `at=` and `empty=`) and the `step_note` records it
   prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
@@ -35,6 +35,26 @@ of other checks).
   R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
   resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
   re-measures the check (`tests/mech/test_r3_measured.py`, `tests/parts/test_r3_bracket_stiffness.py`).
+
+**Narrowed** (M6c, spec §5): a check whose reads are exactly its operands holds, in place of `N`'s subtree digest,
+`CheckStore._narrowed`'s reads, so an edit elsewhere in `N`'s tree replays it (on `examples/machine_scale`, a side
+panel's edit replays all six interference checks): `no_interference(a, b)` and `fits(x, inside)` their two parts,
+`gap(a, b)` its ends' owners (a port's part; a face ref or datum must be `N`'s own). The reads are `N`'s own identity
+(its state, its own body, its ports and joints: `inside=self`, an end on `N`, the names it resolves through) and
+world placement (a result's `local_location` and the boxes and points its message names are in `N`'s frame), then
+for each operand, by name below `N` (`kernel.units.resolve`): the identity and placement record of each part it is
+exported through (their ports are what `resolve` reads), and for each unit (a pattern's instances, in order, or the
+part) its placement record and subtree digest (its world placement, its body as cut, every node below it).
+`fits` also reads every joint in `N`'s tree with the ports it joins by content (`_jointed_faces` looks among them
+all for those joining `x` to `inside`). The declaration and its siblings are keyed as for any check
+(`no_interference`'s `threads_mate`s: its phase hint measures only a mate between its own two parts). The check
+keeps the wide key when an operand is not below `N` by name, a node on the way or in an operand names a part outside
+itself (a subtree's `reach`; a pattern instance's placement record names its pattern, held by its owner), or an
+operand holds a part solved with parts outside it (`_solved_elsewhere`: a cable or a belt, `solved_by_owner`, and a
+drag chain's envelope). The wide key's own conditions still hold first: a narrowed check is stored only when `N`'s
+whole subtree could be keyed. `min_wall` and `max_overhang` read `N`'s whole subtree, so their wide key is already
+their operand's; a `check()` (with `mass()` or not) is never stored. Every other check keeps the wide key
+(`tests/test_m6c_check_keys.py`).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
@@ -117,9 +137,10 @@ from pathlib import PurePath
 from aicad import verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _profile_dump, _versions
-from aicad.checks import Check, CheckResult, Declaration, MinWall, NoInterference, Reach, Refused, ThreadsMate
-from aicad.core.datums import Origin
-from aicad.core.graph import Node
+from aicad.checks import (Check, CheckResult, Declaration, Fits, Gap, MinWall, NoInterference, Reach, Refused,
+                          ThreadsMate)
+from aicad.core.datums import Datum, DatumRef, Origin
+from aicad.core.graph import Node, Ref
 from aicad.core.part import Part, PartPattern, Port, source_of
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE
@@ -672,6 +693,65 @@ def _belted(part) -> str | None:
     return None
 
 
+def _operands(node, decl: Declaration) -> list | None:
+    """The parts (or part patterns) a narrowed check reads (the module docstring's **Narrowed**): `no_interference`'s
+    and `fits`' two, `gap`'s ends' owners (a port's part; a face ref's or datum's, which must be the checking part's
+    own); None for any other check, or an end this cannot tell (the wide key)."""
+    if isinstance(decl, NoInterference):
+        return [decl.a, decl.b]
+    if isinstance(decl, Fits):
+        return [decl.x, decl.inside]
+    if not isinstance(decl, Gap):
+        return None
+    out = []
+    for end in (decl.a, decl.b):
+        if isinstance(end, Port):
+            owner = end.owner
+        elif isinstance(end, (Datum, DatumRef)):
+            owner = (end.datum if isinstance(end, DatumRef) else end).__dict__.get("_owner")
+        elif isinstance(end, Ref) and isinstance(getattr(end, "node", None), Node):
+            owner = end.node.__dict__.get("_owner")
+        else:
+            return None
+        if not isinstance(owner, Part) or (not isinstance(end, Port) and owner is not node.part):
+            return None  # a face ref or datum not the checking part's own: `encapsulation`, under the wide key
+        out.append(owner)
+    return out
+
+
+def _below(node, part) -> list | None:
+    """The placed nodes from `node` (left out) down to `part`'s, by name, or None when `part` is not below it."""
+    chain = []
+    p = part
+    while p is not None and p is not node.part:
+        chain.append(p)
+        p = p.__dict__.get("_owner")
+    if p is None:
+        return None
+    out, built = [], node
+    for q in reversed(chain):
+        built = built.children.get(q.__dict__.get("_name"))
+        if built is None or built.part is not q:
+            return None
+        out.append(built)
+    return out
+
+
+def _solved_elsewhere(built) -> str | None:
+    """Why a node in a narrowed check's operand reads parts outside it, or None: a cable's or a belt's body is solved
+    by its assembly (`solved_by_owner`), a drag chain's envelope from its tray and cables; the check keeps the wide
+    key."""
+    from aicad.kernel.chains import is_chain
+
+    stack = [built]
+    while stack:
+        b = stack.pop()
+        if getattr(type(b.part), "solved_by_owner", False) or is_chain(b.part):
+            return f"{b.part.path} is solved with parts outside it"
+        stack.extend(b.children.values())
+    return None
+
+
 def label_of(node, decl: Declaration) -> str:
     """`"<checking part>: <check label>"`, as `CheckStore`'s lists name a check."""
     try:
@@ -721,8 +801,9 @@ class CheckStore:
             ctx = _Context(part)
             made = [source_of(part), part.__dict__.get("_call_source"), part.__dict__.get("_recorded_at")]
             relation = [[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION]
-            material = [*self._base, part.path, made, relation, subtree.digest, _canon(decl, ctx),
-                        [_canon(d, ctx) for d in _siblings(decl, declared)]]
+            reads = self._narrowed(node, decl)
+            material = [*self._base, part.path, made, relation, subtree.digest if reads is None else reads,
+                        _canon(decl, ctx), [_canon(d, ctx) for d in _siblings(decl, declared)]]
             records = _records(node, decl)
             if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
                 material.append([_canon(r, ctx) for r in records])
@@ -733,6 +814,72 @@ class CheckStore:
             why = str(err) if isinstance(err, Unkeyable) else "it is nested too deeply to key"
             self.uncached.append((label_of(node, decl), why))
             return None
+
+    def _narrowed(self, node, decl: Declaration) -> list | None:
+        """A narrowed check's reads in place of `node`'s subtree digest (the module docstring's **Narrowed**), or None
+        for the wide key: a check that is not narrowed, an operand this cannot place below `node`, or one that reads
+        parts outside itself."""
+        operands = _operands(node, decl)
+        if operands is None:
+            return None
+        own = self.ids.node(node)
+        if isinstance(own, str) or own[1] > 0:
+            return None
+        out = ["narrowed", own[0], _placement(node.placement)]
+        for operand in operands:
+            if operand is node.part:  # the checking part itself: its own body, in its identity
+                out.append(["self"])
+                continue
+            owner = operand.__dict__.get("_owner")
+            if not isinstance(owner, Part):
+                return None
+            path = _below(node, owner) if owner is not node.part else []
+            if path is None:
+                return None
+            holder = path[-1] if path else node
+            if isinstance(operand, PartPattern):
+                units = [holder.children.get(i.__dict__.get("_name")) for i in operand.instances]
+                if any(u is None or u.part is not i for u, i in zip(units, operand.instances)):
+                    return None
+            else:
+                unit = holder.children.get(operand.__dict__.get("_name"))
+                if unit is None or unit.part is not operand:
+                    return None
+                units = [unit]
+            between = []
+            for b in path:  # the parts it is exported through (`kernel.units.resolve` reads their ports)
+                identity, relation = self.ids.node(b), self.ids.relation(b)
+                if isinstance(identity, str) or isinstance(relation, str) or identity[1] > 0 or relation[1] > 1:
+                    return None
+                between.append([identity[0], relation[0]])
+            placed = []
+            for u in units:
+                sub, relation = self.ids.subtree(u), self.ids.relation(u)
+                if isinstance(sub, str) or isinstance(relation, str) or sub.reach > 0 or relation[1] > 1:
+                    return None
+                if _solved_elsewhere(u) is not None:
+                    return None
+                placed.append([relation[0], sub.digest])
+            out.append(["operand", between, placed])
+        if isinstance(decl, Fits):
+            out.append(self._joints(node))
+        return out
+
+    def _joints(self, node) -> list:
+        """Every joint in `node`'s subtree, with the ports it joins by content: `fits` leaves out the faces `x` is
+        jointed to, found among them all (`kernel.measure._jointed_faces`)."""
+        from aicad.kernel.mass import nodes
+
+        ctx, out = _Context(node.part), []
+        for built in nodes(node):
+            joints = built.part.__dict__.get("_joints") or ()
+            if joints:
+                ports = [[_canon(p, ctx), _port(p, ctx)] for j in joints for p in (j.anchor, j.moving)
+                         if isinstance(p, Port)]
+                out.append([_canon(built.part, ctx), _canon(list(joints), ctx), ports])
+        if ctx.reach > 0:
+            raise Unkeyable("a joint names a part outside the checking part's tree")
+        return ["joints", out]
 
     def load(self, key: str, label: str) -> CheckResult | None:
         """The stored result under `key`, with the project files it read added to the build's (`verdicts._reads`),

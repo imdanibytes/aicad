@@ -1,0 +1,221 @@
+"""M6c's narrower check keys (spec 2026-10-24-aicad-m6c-scale-design.md §5, `aicad.check_cache`'s **Narrowed**):
+`no_interference`, `fits` and `gap` are keyed on their operands' subtrees, not their checking part's whole subtree.
+
+On a copy of the 300-part fixture (`examples/machine_scale`), an edit to one part class re-measures only the
+interference checks over a part it changed, and the rest replay; moving an operand, or an edit inside an
+operand's subtree (a carriage's block), re-measures the checks over it. The property at the end edits random
+leaves of a small pattern assembly (an exported part, a jointed part fitted inside another, a gap between ports) and
+holds every cached build to an uncached one. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
+import shutil
+import tempfile
+from collections import OrderedDict
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from aicad.cache import BuildCache
+from aicad.project import build_file
+
+FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "machine_scale"
+SOURCE = (FIXTURE / "parts" / "machine_scale.py").read_text()
+
+ROOT = "machine_scale: "
+SCREWS = ROOT + "no_interference(base_screws, base_screws)"
+WASHERS = ROOT + "no_interference(base_screws, base_washers)"
+CARRIAGES = ROOT + "no_interference(carriages, carriages)"
+NUTS = ROOT + "no_interference(brackets, bracket_nuts)"
+SPACERS = ROOT + "no_interference(spacers, brackets)"
+RAILS = ROOT + "no_interference(rail_a, rail_b)"
+INTERFERENCE = {SCREWS, WASHERS, CARRIAGES, NUTS, SPACERS, RAILS}
+
+
+def _results(result) -> list:
+    """Every field of every check result, as a reply compares them."""
+    return [[c.name, c.path, c.status, c.message, repr(c.measured), repr(c.expected), c.source, c.code, c.location,
+             list(c.marks), c.local_location, c.warns, [str(p) for p in c.ports],
+             [[i.name, repr(i.value), i.provenance, i.source] for i in c.inputs]] for c in result.checks]
+
+
+def _ran(result) -> tuple[set, set]:
+    """`(replayed, measured)`: the checks the build's check cache replayed and stored, by `"<part>: <label>"`."""
+    stats = result.check_cache
+    return set(stats["hits"]), set(stats["misses"])
+
+
+def _scale(root: Path, cache=None):
+    """Every build from this one line: the line that calls `build_file` is where the root part was made, which a
+    result may name, so it is keyed (`CheckStore._key`'s `made`)."""
+    return build_file("parts/machine_scale.py", root=root, cache=cache)
+
+
+@pytest.fixture(scope="module")
+def scale(tmp_path_factory):
+    """`edit(old, new)`: the fixture's copy (one path, so its keys hold) rewritten with `old` replaced by `new` and
+    built with a copy of the cache its unedited build filled; the result is held to an uncached build of the same
+    files."""
+    root = tmp_path_factory.mktemp("m6c_keys") / "machine_scale"
+    shutil.copytree(FIXTURE, root)
+    target = root / "parts" / "machine_scale.py"
+    seed = BuildCache(None)
+    first = _scale(root, seed)
+    assert first.ok, str(first)
+
+    def edit(old: str, new: str):
+        assert SOURCE.count(old) == 1, old
+        target.write_text(SOURCE.replace(old, new))
+        cache = BuildCache(None)
+        cache._memory, cache._memory_bytes = OrderedDict(seed._memory), seed._memory_bytes
+        try:
+            cached, fresh = _scale(root, cache), _scale(root)
+        finally:
+            target.write_text(SOURCE)
+        assert _results(cached) == _results(fresh)
+        assert not [u for u in cached.check_cache["uncached"] if u[0] in INTERFERENCE], cached.check_cache
+        return cached
+
+    return edit
+
+
+def test_a_panel_edit_replays_every_interference_check(scale):
+    """The side panels are in no interference check: before M6c each re-measured, keyed on the root's subtree."""
+    replayed, measured = _ran(scale("Box(300 * mm, 3 * mm, 200 * mm)", "Box(300 * mm, 3 * mm, 210 * mm)"))
+    assert INTERFERENCE <= replayed
+    assert not measured & INTERFERENCE
+
+
+def test_a_bracket_edit_remeasures_only_the_checks_over_brackets(scale):
+    replayed, measured = _ran(scale("self.foot = Box(40 * mm, 40 * mm, 5 * mm)",
+                                    "self.foot = Box(40 * mm, 40 * mm, 6 * mm)"))
+    assert measured & INTERFERENCE == {NUTS, SPACERS}
+    assert INTERFERENCE - {NUTS, SPACERS} <= replayed
+
+
+def test_moving_an_operand_remeasures_the_check_over_it(scale):
+    replayed, measured = _ran(scale("Rail().at(0 * mm, 180 * mm, 100 * mm)", "Rail().at(0 * mm, 181 * mm, 100 * mm)"))
+    assert measured & INTERFERENCE == {RAILS}
+    assert INTERFERENCE - {RAILS} <= replayed
+
+
+def test_an_edit_inside_an_operands_subtree_remeasures_the_check_over_it(scale):
+    """A carriage's block (each carriage is a sub-assembly of a block and four screws): only the carriages' check."""
+    replayed, measured = _ran(scale("self.body = Box(60 * mm, 44 * mm, 24 * mm)",
+                                    "self.body = Box(62 * mm, 44 * mm, 24 * mm)"))
+    assert measured & INTERFERENCE == {CARRIAGES}
+    assert INTERFERENCE - {CARRIAGES} <= replayed
+
+
+# --- the property: a replayed narrowed result is a fresh measurement ------------------------------------------------
+
+MODEL = """\
+from aicad import Assembly, Box, Part, fits, gap, joint, mm, no_interference
+
+
+class Peg(Part):
+    def build(self):
+        self.body = Box({peg} * mm, {peg} * mm, 6 * mm)
+        self.port("bottom", self.body.bottom)
+        self.port("top", self.body.top)
+
+
+class Tray(Part):
+    def build(self):
+        self.body = Box({tray} * mm, 30 * mm, 4 * mm)
+        self.port("top", self.body.top)
+
+
+class Cap(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, {cap_h} * mm)
+        self.port("bottom", self.body.bottom)
+
+
+class Row(Assembly):
+    def build(self):
+        self.peg = Peg().at({row_x} * mm, 0 * mm, 0 * mm)
+        self.spare = Peg().at(-30 * mm, 0 * mm, 0 * mm)
+        self.port("peg", self.peg)
+
+
+class Bench(Assembly):
+    def build(self):
+        self.tray = Tray()
+        self.pegs = Peg().at_each([({p0} * mm, 0 * mm, 4 * mm), ({p1} * mm, 0 * mm, 4 * mm), ({p2} * mm, 0 * mm, 4 * mm)])
+        self.lone = Peg().at({lone_x} * mm, {lone_y} * mm, {lone_z} * mm)
+        self.row = Row().at(0 * mm, {row_y} * mm, 4 * mm)
+        self.cap = Cap()
+        joint(self.tray.top, self.cap.bottom, offset=({cap_u} * mm, 0 * mm, 0 * mm))
+
+    def checks(self):
+        yield no_interference(self.pegs, self.pegs)
+        yield no_interference(self.pegs, self.lone)
+        yield no_interference(self.row.peg, self.lone)
+        yield no_interference(self.cap, self.lone, allow={allow} * mm**3)
+        yield fits(self.cap, inside=self.tray)
+        yield gap(self.lone.bottom, self.tray.top, at_least=0.5 * mm)
+        yield gap(self.lone.top, self.cap.bottom, at_most=40 * mm)
+
+
+__main_part__ = Bench
+"""
+
+START = {"peg": 6, "tray": 80, "cap_h": 5, "row_x": 0, "p0": -20, "p1": 0, "p2": 20, "lone_x": 30, "lone_y": 10,
+         "lone_z": 4, "row_y": 20, "cap_u": 0, "allow": 0}
+EDITS = st.one_of(
+    st.tuples(st.just("peg"), st.sampled_from([4, 6, 9])),
+    st.tuples(st.just("tray"), st.sampled_from([60, 80, 100])),
+    st.tuples(st.just("cap_h"), st.sampled_from([3, 5, 8])),
+    st.tuples(st.just("row_x"), st.sampled_from([0, 25, 30])),
+    st.tuples(st.sampled_from(["p0", "p1", "p2"]), st.sampled_from([-25, -20, -3, 0, 3, 20, 25])),
+    st.tuples(st.sampled_from(["lone_x", "lone_y"]), st.sampled_from([0, 10, 20, 30])),
+    st.tuples(st.just("lone_z"), st.sampled_from([4, 5, 12])),
+    st.tuples(st.just("row_y"), st.sampled_from([10, 20])),
+    st.tuples(st.just("cap_u"), st.sampled_from([-40, 0, 25])),
+    st.tuples(st.just("allow"), st.sampled_from([0, 50])),
+)
+
+
+def _write(root: Path, state: dict) -> None:
+    (root / "parts").mkdir(parents=True, exist_ok=True)
+    (root / "parts" / "bench.py").write_text(MODEL.format(**state))
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+
+
+def _bench(root: Path, cache=None):
+    """Every build from this one line (`_scale`)."""
+    return build_file("parts/bench.py", root=root, cache=cache)
+
+
+def test_the_bench_keys_every_check_narrowed():
+    """The bench's checks are all stored (none falls back to measured-every-build), and a lone peg's move
+    re-measures only the checks over it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root, cache = Path(tmp) / "bench", BuildCache(None)
+        _write(root, START)
+        first = _bench(root, cache)
+        assert first.check_cache is None or first.check_cache["uncached"] == []
+        _write(root, {**START, "row_x": 25})
+        cached = _bench(root, cache)
+        assert _results(cached) == _results(_bench(root))
+        replayed, measured = _ran(cached)
+        assert cached.check_cache["uncached"] == []
+        assert measured == {"bench: no_interference(row.peg, lone)"}
+        assert len(replayed) == 6
+
+
+@given(edits=st.lists(st.lists(EDITS, min_size=1, max_size=3), min_size=1, max_size=3))
+def test_a_random_leaf_edit_never_replays_a_stale_result(edits):
+    """Edits to the bench's leaves (a pattern instance's place, a class's size, the exported peg, the jointed cap's
+    offset, a check's allow), each build with one disk cache held to a build of the same files with no cache: the
+    same results, field by field, whichever checks replayed."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "bench"
+        state = dict(START)
+        _write(root, state)
+        _bench(root, BuildCache.for_root(root))
+        for step in edits:
+            state.update(dict(step))
+            _write(root, state)
+            cached = _bench(root, BuildCache.for_root(root))
+            assert _results(cached) == _results(_bench(root)), (step, str(cached)[:400])

@@ -996,6 +996,20 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
 
+## K. Meshing (BRepMesh)
+
+### OCCT-080: `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape`
+
+- **Operation / API:** `BRepMesh_IncrementalMesh(shape, deflection, False, 0.35, False)` (an absolute deflection) on a shape with a `TopLoc_Location` (`shape.Moved(loc)`), against the same on `shape` unlocated; the triangulations read with `BRep_Tool.Triangulation_s`.
+- **Class:** nondeterminism (placement-dependent: the same body meshes differently where it stands).
+- **Symptom:** the mesher triangulates the located geometry and stores the nodes back in the face's own frame, so the stored nodes differ in their last bits and the triangles of a curved face join the same nodes differently (other diagonals), though the deflection is absolute and a rigid motion keeps every distance. A 40 x 30 x 20 box with a through hole and a spherical pocket at deflection 0.02: under 60 turned and shifted placements, 279 of the faces' triangle lists differed from the unlocated mesh, none in node count; a pure translation was enough (40 faces under 30 shifts). So a pattern's instances, each meshed where it stands, are 300 slightly different meshes of one body, and a mesh made once and moved is not the one OCCT would have made for the placed copy.
+- **Trigger:** M6c Task 3 (instanced render meshes): sharing a mesh between instances must not change a PNG byte.
+- **aicad's handling:** `kernel/render.py` `_scene` meshes every body in its own frame (`shape.Located(TopLoc_Location())`, `_mesh`) and places the mesh with `_placed` (numpy, the sums `gp_Pnt.Transformed` does), whether the mesh is shared or the body's own (`SHARE_MESHES = False`), so both draw the same bytes (`tests/kernel/test_m6c_render_instancing.py`). A section cut still cuts and meshes each body where it stands. Against the meshes made placed before M6c, the default views of the bookshelf, enclosure, knob, plotter_axis, stage and machine_scale came out byte-identical; the slide's differ in 141, 339 and 1 of 480,000 pixels (its curved faces' other diagonals; Task 3's measurements).
+- **Status:** handled.
+- **Found:** M6c Task 3 (2026-10-25).
+- **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_080.py`: the holed box meshed unlocated and under 10 placements (5 shifts, 5 turns and shifts): every face has the same node count and nodes within 1e-9mm, and some faces' triangles differ.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1077,3 +1091,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
 | OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |
+| OCCT-080 | `BRepMesh_IncrementalMesh` triangulates a located shape differently from its unlocated `TShape` (other diagonals, last-bit nodes) | nondeterminism | handled | `test_occt_080.py` (aicad's guard: `kernel/render.py` `_scene` meshes in the body's own frame; `tests/kernel/test_m6c_render_instancing.py`) |

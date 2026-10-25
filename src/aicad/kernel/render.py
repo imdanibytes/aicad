@@ -92,7 +92,13 @@ up. Each view is fitted to what it shows with a margin.
 The same build gives byte-identical PNGs: meshing is serial, every order is
 the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
 carries no timestamp. The build's own shapes are never meshed: a copy is,
-so no triangulation is left on them to change later bounding boxes."""
+so no triangulation is left on them to change later bounding boxes. Each
+distinct body (a pattern's instances are one: the same `TShape`, or the
+same cache key) is meshed once, in its own frame, and the mesh placed per
+instance (M6c); a section cuts and meshes each body where it stands. A
+body is meshed in its own frame even when it is not shared, since OCCT
+triangulates a placed shape differently (OCCT-080), so sharing never
+changes a byte (`SHARE_MESHES = False` meshes every body)."""
 import math
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -109,7 +115,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.gp import gp_Pnt
+from OCP.gp import gp_CompoundTrsf, gp_Identity, gp_Pnt, gp_Rotation, gp_Translation
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
@@ -420,55 +426,133 @@ def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
     return out
 
 
+# M6c (spec §3): the scene meshes each distinct local body once (`_mesh_key`: a pattern's instances are one) and
+# places that mesh per instance (`_placed`); False meshes every body, the reference the equality tests render.
+SHARE_MESHES = True
+
+
+@dataclass
+class _Mesh:
+    """A body's tessellation: `nodes` (n, 3), `faces` `(source, triangles)`
+    per meshed face (`source` the body's original face index, or
+    `_FLAT_CUT`; `triangles` (m, 3) indices into `nodes`), and the edge
+    `segments` (s, 2, 3). In the body's local frame, unless section-cut."""
+    nodes: np.ndarray
+    faces: list
+    segments: np.ndarray
+
+
+def _placed(points: np.ndarray, trsf) -> np.ndarray:
+    """`points` (..., 3) moved by `trsf` (a `gp_Trsf`; None: as they are),
+    computed as `gp_Pnt.Transformed` computes it (rigid forms; any other
+    form point by point through OCCT), so it does not matter whether a mesh
+    was made for this body or shared from another instance."""
+    if trsf is None or trsf.Form() == gp_Identity or not len(points):
+        return points
+    shape = points.shape
+    p = points.reshape(-1, 3)
+    t = trsf.TranslationPart()
+    if trsf.Form() == gp_Translation:
+        out = np.stack([p[:, 0] + t.X(), p[:, 1] + t.Y(), p[:, 2] + t.Z()], axis=1)
+    elif trsf.Form() in (gp_Rotation, gp_CompoundTrsf) and trsf.ScaleFactor() == 1.0:
+        m = trsf.HVectorialPart()  # gp_XYZ.Multiply(gp_Mat), then the translation: the same sums in the same order
+        out = np.stack([m.Value(i, 1) * p[:, 0] + m.Value(i, 2) * p[:, 1] + m.Value(i, 3) * p[:, 2] + c
+                        for i, c in ((1, t.X()), (2, t.Y()), (3, t.Z()))], axis=1)
+    else:
+        out = np.array([gp_Pnt(*q).Transformed(trsf).Coord() for q in p.tolist()], dtype=float).reshape(-1, 3)
+    return out.reshape(shape)
+
+
+@timed("render.mesh")
+def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
+    """A copy of `shape` tessellated (and cut by the half-space `half`, if
+    given), with each meshed face's original face index."""
+    originals = faces_of(shape)
+    copier = BRepBuilderAPI_Copy(shape, True, False)
+    copied = copier.Shape()
+    # result face -> original face index
+    source = ShapeMap()
+    source_index: list[int] = []
+
+    def remember(face, j):
+        n = source.Add(face)
+        if n > len(source_index):
+            source_index.append(j)
+
+    copies = [TopoDS.Face(copier.ModifiedShape(f)) for f in originals]
+    if half is not None:
+        op = BRepAlgoAPI_Cut(copied, half)
+        copied = _shape_or_raise(op, f"{path} (section)", "section cut failed", build=False, check=False)
+        for j, cf in enumerate(copies):
+            images = [s for s in shapes_of(op.Modified(cf)) if s.ShapeType() == TopAbs_FACE]
+            if images:
+                for s in images:
+                    remember(s, j)
+            elif not op.IsDeleted(cf):
+                remember(cf, j)
+    else:
+        for j, cf in enumerate(copies):
+            remember(cf, j)
+
+    BRepMesh_IncrementalMesh(copied, deflection, False, 0.35, False)
+    nodes, faces = [], []
+    base = 0
+    for face in faces_of(copied):
+        mesh = _triangles(face)
+        if mesh is None:
+            continue
+        k = source.FindIndex(face)
+        pts, idx = mesh
+        nodes.append(pts)
+        faces.append((source_index[k - 1] if k else _FLAT_CUT, idx + base))
+        base += len(pts)
+    segments = _edge_segments(copied, deflection)
+    return _Mesh(np.concatenate(nodes) if nodes else np.zeros((0, 3)), faces,
+                 np.concatenate(segments) if segments else np.zeros((0, 2, 3)))
+
+
+def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
+    """Which bodies one mesh draws (M6c spec §3): `local` (a body's shape,
+    unlocated) and every other body with the same `TShape`, or else with
+    the same effective cache key (`Built.key`: pattern instances do not
+    share a `TShape`, each cache hit reads its own copy and a miss builds
+    one, but one key is one body as modelled, as `export._same_body`
+    takes it) and the same box in that frame. A body its assembly solves
+    (`solved_by_owner`: a cable, a belt) keeps its declaration's key, so it
+    is keyed by its shape alone. The orientation is part of either key."""
+    if node.key is not None and not getattr(type(node.part), "solved_by_owner", False):
+        return "key", node.key, local.Orientation(), bounds(local)
+    return "shape", shared.Add(local), local.Orientation()
+
+
 @timed("render.scene")
 def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
     diag = float(np.linalg.norm(np.subtract(box[3:], box[:3]))) or 1.0
-    deflection = max(diag * 1.5e-3, 1e-3)
+    deflection = max(diag * 1.5e-3, 1e-3)  # the scene's: the same for every instance of a body
     half = None
     if section is not None:
         axis, offset, plus = section
         half = _half_space(axis, offset, not plus, box)
 
     vertices, triangles, tri_face, faces, segments = [], [], [], [], []
+    shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
+    meshes: dict = {}  # `_mesh_key` -> its _Mesh, in the body's own frame
     base = 0
     for b, (node, body) in enumerate(bodies):
         colour = PALETTE[b % len(PALETTE)]
-        originals = faces_of(body.shape)
-        copier = BRepBuilderAPI_Copy(body.shape, True, False)
-        shape = copier.Shape()
-        # result face -> original face index
-        source = ShapeMap()
-        source_index: list[int] = []
-
-        def remember(face, j):
-            n = source.Add(face)
-            if n > len(source_index):
-                source_index.append(j)
-
-        copies = [TopoDS.Face(copier.ModifiedShape(f)) for f in originals]
-        if half is not None:
-            op = BRepAlgoAPI_Cut(shape, half)
-            shape = _shape_or_raise(op, f"{node.part.path} (section)", "section cut failed", build=False, check=False)
-            for j, cf in enumerate(copies):
-                images = [s for s in shapes_of(op.Modified(cf)) if s.ShapeType() == TopAbs_FACE]
-                if images:
-                    for s in images:
-                        remember(s, j)
-                elif not op.IsDeleted(cf):
-                    remember(cf, j)
-        else:
-            for j, cf in enumerate(copies):
-                remember(cf, j)
-
-        BRepMesh_IncrementalMesh(shape, deflection, False, 0.35, False)
-        for face in faces_of(shape):
-            mesh = _triangles(face)
+        if half is not None:  # a section cuts each body where it stands: a mesh per instance, in the world
+            mesh, trsf = _mesh(body.shape, deflection, half, node.part.path), None
+        else:  # meshed in its own frame and placed, shared or not (OCCT-080: meshing it placed gives other triangles)
+            local = body.shape.Located(TopLoc_Location())
+            key = _mesh_key(node, local, shared)
+            mesh = meshes.get(key) if SHARE_MESHES else None
             if mesh is None:
-                continue
-            k = source.FindIndex(face)
-            j = source_index[k - 1] if k else _FLAT_CUT
+                mesh = meshes[key] = _mesh(local, deflection)
+            trsf = body.shape.Location().Transformation()
+        originals = faces_of(body.shape) if labels else ()
+        for j, idx in mesh.faces:
             if j == _FLAT_CUT:
                 record = _Face(b, j, HATCH, flat=True)
             else:
@@ -476,13 +560,12 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
                 record = _Face(b, j, HIGHLIGHT if lit else colour)
                 if labels:
                     record.label = _label(body, originals[j])
-            nodes, idx = mesh
-            vertices.append(nodes)
             triangles.append(idx + base)
             tri_face.append(np.full(len(idx), len(faces)))
             faces.append(record)
-            base += len(nodes)
-        segments += _edge_segments(shape, deflection)
+        vertices.append(_placed(mesh.nodes, trsf))
+        segments.append(_placed(mesh.segments, trsf))
+        base += len(mesh.nodes)
 
     return _Scene(
         np.concatenate(vertices) if vertices else np.zeros((0, 3)),

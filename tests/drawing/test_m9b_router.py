@@ -20,7 +20,9 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 TOL = 1e-6
 HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
 MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
-UNMEASURED = 22  # ordinates no measure path re-derives: the 12 clip mounts' (an edge each way), less 2 shared with holes
+UNMEASURED = 20  # ordinates no measure path re-derives: the 11 screwed clip mounts' (an edge each way), less 2 shared
+# (n1 and n2 on the base, drop and zv on the left upright); the sheaths change moved zc onto the cable bridge with
+# adhesive, made x_cable_c1 adhesive, and added y_c3 on the panel (P21)
 
 
 def _vec(q) -> np.ndarray:
@@ -180,12 +182,12 @@ def swept(root):
     return out
 
 
-BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", "P20", "P22", "P25"}  # joined solids
+BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", "P20", "P22", "P25", "P26"}  # joined solids (P26: the cable bridge)
 
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
-    assert len(sheets) == 25
+    assert len(sheets) == 26  # the sheaths change added the cable bridge
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
     # fix batch 8: a body joined from solids no Dim names says its steps are not dimensioned automatically

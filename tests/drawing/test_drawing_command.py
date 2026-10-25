@@ -89,7 +89,7 @@ def test_the_action_refuses_a_part_that_is_not_made(built, tmp_path, part, what)
     ({"sections": [{"label": "A", "plane": "x", "at": 30}]}, "sections and details are of one part"),
     ({"part": "plate", "sections": [{"label": "A", "plane": "w", "at": 30}]}, "a section is"),
     ({"part": "plate", "details": [{"label": "B", "around": [1], "radius": 2, "scale": 5}]}, "a detail is"),
-    ({"part": "plate", "formats": ["dxf"]}, "formats are svg, pdf, png"),
+    ({"part": "plate", "formats": ["jpg"]}, "formats are svg, pdf, png, dxf"),
     ({"part": "plate", "scale": "1:3"}, "ISO 5455"),
 ])
 def test_the_action_refuses_bad_arguments(built, tmp_path, params, words):
@@ -162,7 +162,8 @@ def test_help_drawing_and_its_resource(capsys):
     assert capsys.readouterr().out == drawing_text() + "\n"
     text = drawing_text()
     assert f"over {HEAVY} faces" in text and all(f"{a}:{b}" in text for a, b in SCALES)
-    assert "--section LABEL:PLANE=AT[:VIEW]" in text and "Not drawn yet" in text
+    assert "--section LABEL:PLANE=AT[:VIEW]" in text and "--assembly [PATH]" in text and "drawing-tolerance" in text
+    assert "  m           ±0.1      ±0.1      ±0.2      ±0.3" in text  # ISO 2768-1's class m, from the catalog
     pytest.importorskip("mcp")
     from aicad.mcp_server import DRAWING_URI, INSTRUCTIONS, create_server
 

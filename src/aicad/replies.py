@@ -1072,13 +1072,19 @@ def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     return lines
 
 
+def _drawings_count(c: dict) -> str:
+    """`3 drawings`, `+ the assembly (2 sheets)` when the pack drew it (M9c)."""
+    sheets = c.get("assembly_sheets")
+    return _count(c["drawings"], "drawing") + (f" + the assembly ({_count(sheets, 'sheet')})" if sheets else "")
+
+
 def _fab_text(out: dict) -> list[str]:
     """`--format fab`'s reply (F1): the pack's directory and counts on one line, its files, then each gap."""
     c = out["counts"]
     steps = c["steps"]
     lines = [f"fab/: {len(out['files'])} files (bom: {c['made']} made, {c['bought']} bought, {c['fastener']} "
              f"fasteners, {c['stock']} by length; holes: {c['holes']} on {_count(c['plates'], 'plate')}; build order: "
-             f"{_count(steps, 'step')} verified; " + (f"{_count(c['drawings'], 'drawing')}; " if "drawings" in c else "")
+             f"{_count(steps, 'step')} verified; " + (_drawings_count(c) + "; " if "drawings" in c else "")
              + f"{_count(len(out['gaps']), 'gap')}) in {out['dir']}"]
     lines += [f"  gap: {g['where']}: {g['what']}" for g in out["gaps"][:10]]
     if len(out["gaps"]) > 10:

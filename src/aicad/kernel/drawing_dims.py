@@ -37,10 +37,12 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   The iso is never one.
 - **Refusals** carry the `Dim`'s own line (`Dim.source`) when they have no other.
 - **The record** (`Sheet.dims`): `{"expr", "value", "kind", "a_pt", "b_pt", "direction", "view", "tol", "fit",
-  "text", "basis", "located", "sized"}`, points and direction in the shop frame (an angle's `direction` is the axis
-  its plane turns about; a diameter's its axis, or None), `basis` the `measure` replies the value was read from, by
-  expression; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
-  the one a diameter names, which spec §10's lint (`drawing.lint`) reads.
+  "text", "basis", "located", "sized", "nominal", "limits", "source"}`, points and direction in the shop frame (an
+  angle's `direction` is the axis its plane turns about; a diameter's its axis, or None), `basis` the `measure`
+  replies the value was read from, by expression; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
+  the one a diameter names, which spec §10's lint (`drawing.lint`) reads; `nominal` and `limits` (`(low, high)`
+  mm) the drawn size and limits of a toleranced one (`tolerance.bounds`: a fit on the value to 0.1mm), None else,
+  which spec §11's `drawing-tolerance` warning reads (`drawing.lint.out_of_tolerance`); `source` the `Dim`'s line.
   `mark(record, axes)` turns it into the `DimMark` its view draws."""
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -287,7 +289,7 @@ def _diameter(result, node, d: Dim, a: str, shop: _Shop, basis: dict) -> dict:
     if centre is None:
         raise refused(f"Dim.diameter({a}): measure gives no centre for it, so it cannot be drawn", node.part.path)
     if d.fit is not None:
-        text = tolerance.fit_text(value, d.fit, strict=False)
+        text = tolerance.fit_text(tolerance.fit_nominal(value), d.fit, strict=False)  # on its round size
     else:
         text = "⌀" + _text_length(value, d)
     return {"expr": expr, "value": value, "kind": "diameter", "case": kind or "circle", "a_pt": centre,
@@ -413,7 +415,9 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO) -> list[dict]:
             if err.source is None:
                 err.source = d.source
             raise
-        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis)
+        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis, source=d.source)
+        got = tolerance.bounds(rec["value"], d.tol, d.fit) if d.kind != "angle" else None
+        rec["nominal"], rec["limits"] = (got[0], got[1:]) if got is not None else (None, None)
         named = tuple(dict.fromkeys(f for f in (_feature_of(node, a), _feature_of(node, b)) if f is not None))
         rec["located"], rec["sized"] = ((), named) if d.kind == "diameter" else (named, ())
         for k in ("a_pt", "b_pt", "direction"):

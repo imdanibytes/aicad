@@ -16,7 +16,9 @@ from aicad.project import build_file
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a project: project.toml, parts/kit.py (a small machine)
 FILES = ["README.md", "GAPS.md", "bom.csv", "bom.md", "bom.json", "kit.step", "holes.md", "cuts.tsv", "cuts.md",
          "build-order.md", "explode-iso.png"]
-DRAWINGS = [f"drawings/{stem}.{ext}" for stem in ("P01-plate", "P02-bracket", "P03-cap") for ext in ("svg", "pdf", "png")]
+DRAWINGS = [f"drawings/{stem}.{ext}" for stem in ("P01-plate", "P02-bracket", "P03-cap")
+            for ext in ("svg", "pdf", "png", "dxf")] + [f"drawings/assembly.{ext}" for ext in ("svg", "pdf", "png")] + [
+    "drawings/drawings.md"]  # M9c: the DXFs, the assembly sheet and the index
 
 
 def _kit(tmp, toml: str = ""):
@@ -45,7 +47,12 @@ def test_every_file_is_written_and_indexed(pack):
         assert f"`{name}`" in readme, name
     for name in DRAWINGS:  # M9: a drawing per made row, the printed bracket's too
         assert (out / name).is_file(), name
-    assert reply["counts"]["drawings"] == 3
+    assert reply["counts"]["drawings"] == 3 and reply["counts"]["assembly_sheets"] == 1
+    assert "`drawings/drawings.md`" in readme and "`drawings/assembly.pdf`" in readme
+    index = (out / "drawings" / "drawings.md").read_text()
+    for row in ("| P01 | `kit-P01` | plate | A4 | 1:1 | `P01-plate.svg`, `P01-plate.pdf`, `P01-plate.png`, "
+                "`P01-plate.dxf` | 0 | 0 |", "`kit-ASM` kit assembly: 1 sheet"):
+        assert row in index, index
     assert "no cables in this model: no cable block in cuts" in readme
     assert "checks passed" in readme and "aicad " in readme
     assert reply["format"] == "fab" and reply["dir"] == str(out)

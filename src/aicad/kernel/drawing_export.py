@@ -1,7 +1,7 @@
-"""Writing drawings (M9 spec §6): each made part's sheet (`kernel.drawing.part_drawing`) as SVG, PDF and PNG files
-under a `drawings/` folder, named by BOM id as the fab pack names part files (`<id>-<label>`, the stem of the row's
-`file`: `P18-left`, `P19-brackets_l_0`). The `drawing` action, `aicad drawing` and the fab pack's `drawings/` all
-write through `write_drawings`. Kernel.
+"""Writing drawings (M9 spec §6, §12-§14): each made part's sheet (`kernel.drawing.part_drawing`) as SVG, PDF, PNG and
+DXF files under a `drawings/` folder, named by BOM id as the fab pack names part files (`<id>-<label>`, the stem of
+the row's `file`: `P18-left`, `P19-brackets_l_0`). The `drawing` action, `aicad drawing` and the fab pack's
+`drawings/` all write through `write_drawings`. Kernel.
 
 - One part (`part=`, its path full or under the root's name) or every made row, one sheet each from the row's first
   instance (`Bom.members[id][0]`). A part that is no made part is refused with the made parts listed
@@ -11,18 +11,33 @@ write through `write_drawings`. Kernel.
   axes and coordinates, turned into its shop frame (`drawing_section.to_shop`), as `drawing()`'s are.
 - Before each part, the progress hook (`core.part.on_stage`, stage `drawing`) names it, so a time limit says which
   drawing was running, as a build's stages do.
-- `formats`: any of `svg`, `pdf` and `png`; the PDF carries the title `<number> <title>` (`/Title`), the PNG is
-  `width` px across (the writer's default size when None). Each file is written to a temporary name beside it and
-  renamed over it (a reader never sees half a file), and the stem's files of the formats not asked for are removed,
-  so the folder never holds a stale sheet beside a new one. A file that cannot be written is `export-failed`.
+- `formats`: any of `svg`, `pdf`, `png` and `dxf` (spec §13: the views at 1:1 in model mm, `drawing.dxf`); None is
+  the profile's `[drawing] formats`, else `default` (`DEFAULT`, svg, pdf and png, for `aicad drawing`; the fab pack's
+  is all four, `FORMATS`). The PDF carries the title `<number> <title>` (`/Title`), the PNG is `width` px across (the
+  writer's default size when None). Each file is written to a temporary name beside it and renamed over it (a
+  reader never sees half a file), and the stem's files of the formats not asked for are removed, so the folder never
+  holds a stale sheet beside a new one. A file that cannot be written is `export-failed`.
+- **The profile's `[drawing]`** (M9c): `projection` (first or third angle) lays every sheet out and draws its
+  symbol; `sheet` is each part drawing's sheet unless `sheet=` names one; `formats` as above.
+- **`drawing-tolerance`** (spec §11, `drawing.lint.out_of_tolerance`): each declared dimension measuring outside the
+  limits it is drawn with is a warning on the sheet's `findings` and the row's `diagnostics`, after its
+  `undimensioned-feature` infos.
 - `scale`: an ISO 5455 scale, `"1:2"`, a number, or a decimal string (`"0.5"`, `decl.scale_arg`).
 - **`keep_going`** (the fab pack's): a part whose drawing is refused (an `AicadError`: its `drawing()` raising, a
   refused `Dim`, `Section` or `Detail`) does not stop the others. Its sheet is drawn again with fewer of its
   declarations (without its `Dim`s, then without its sections and details as well, its notes and `Auto` kept; the
   automatic dimensions stay), a note on the sheet saying what was left out; the row carries `"gap"` (`{"what",
   "fill"}`) for the pack's `GAPS.md`. A part no sheet can be drawn for has no files. An aicad bug still
-  propagates."""
+  propagates.
+- **The assembly drawing** (spec §12, `write_assembly`; `kernel.drawing_assembly`): the root's (or a node's) sheets
+  as `assembly.pdf` (a page a sheet), `assembly.svg` and `.png` for the first sheet and `assembly-<n>.svg`, `.png`
+  for the n-th (`assembly_<name>` for a node); no DXF (it is an approximate picture, not geometry to cut).
+- **The index** (spec §14, `index_md`): the fab pack's `drawings/drawings.md`, a row a drawing (its id, number,
+  title, sheet, scale, files, its `undimensioned-feature` and `drawing-tolerance` counts and notes) and the assembly
+  drawing's sheets."""
 import os
+import re
+from dataclasses import replace
 from pathlib import Path
 
 from aicad.drawing.decl import (
@@ -38,8 +53,20 @@ from aicad.drawing.decl import (
 from aicad.errors import AicadError
 
 DIR = "drawings"
-FORMATS = ("svg", "pdf", "png")
+FORMATS = ("svg", "pdf", "png", "dxf")
+DEFAULT = ("svg", "pdf", "png")  # `aicad drawing`'s, the action's and the MCP tool's; the fab pack writes FORMATS
+ASSEMBLY = "assembly"
+ASSEMBLY_FORMATS = ("svg", "pdf", "png")
+INDEX = "drawings.md"
 LEFT_OUT = "Declared dimensions left out: see GAPS.md"
+
+
+def formats_for(formats, profile, default=DEFAULT) -> tuple:
+    """The formats to write: `formats` as given, else the profile's `[drawing] formats`, else `default`; checked
+    (`check_formats`)."""
+    if formats is None:
+        formats = getattr(profile, "drawing_formats", None) or default
+    return check_formats(formats)
 
 
 def check_formats(formats) -> tuple:
@@ -66,15 +93,18 @@ def _write(path: Path, data: bytes) -> None:
         raise AicadError(f"{path}: cannot write the drawing ({err.strerror or err})", code="export-failed") from None
 
 
+def _unlink(old: Path) -> None:
+    try:
+        old.unlink(missing_ok=True)
+    except OSError as err:
+        raise AicadError(f"{old}: cannot remove the stale drawing ({err.strerror or err})",
+                         code="export-failed") from None
+
+
 def _remove_stale(folder: Path, stem: str, formats: tuple) -> None:
     for fmt in FORMATS:
         if fmt not in formats:
-            old = folder / f"{stem}.{fmt}"
-            try:
-                old.unlink(missing_ok=True)
-            except OSError as err:
-                raise AicadError(f"{old}: cannot remove the stale drawing ({err.strerror or err})",
-                                 code="export-failed") from None
+            _unlink(folder / f"{stem}.{fmt}")
 
 
 def _short(result, path: str) -> str:
@@ -132,15 +162,19 @@ def _drawn_leniently(result, node, profile, opts: dict):
     return None, [what], {"what": f"{what}; no sheet drawn", "fill": fill}
 
 
-def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views=None, sections=(), details=(),
-                   sheet=None, scale=None, width=None, bom=None, keep_going: bool = False) -> list[dict]:
+def write_drawings(result, profile, folder, *, part=None, formats=None, views=None, sections=(), details=(),
+                   sheet=None, scale=None, width=None, bom=None, keep_going: bool = False,
+                   default=DEFAULT) -> list[dict]:
     """Write the drawings into `folder` (the module docstring) and return a row per sheet: `{"id", "part",
     "designation", "number", "sheet", "scale", "files" (absolute paths, in `FORMATS`' order), "notes", "png" (the
     PNG's bytes, None when not written), "diagnostics" (the sheet's `undimensioned-feature` infos, spec §10, as
-    `Diagnostic.to_dict()`)}`, and `"gap"` with `keep_going` for a part drawn short. `sections` and
+    `Diagnostic.to_dict()`, then its `drawing-tolerance` warnings, spec §11)}`, and `"gap"` with `keep_going` for a
+    part drawn short. `sections` and
     `details` are `Section`s and `Detail`s or the action's objects (`decl.section_of`, `detail_of`); `bom` is
     `bom_build(result, profile)` where the caller has it."""
     from aicad.core.part import _stage
+    from aicad.drawing.dxf import write_dxf
+    from aicad.drawing.lint import out_of_tolerance
     from aicad.drawing.pdf import write_pdf
     from aicad.drawing.png import write_png
     from aicad.drawing.svg import write_svg
@@ -149,7 +183,9 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.shop_frame import shop_frame
 
-    formats = check_formats(formats)
+    formats = formats_for(formats, profile, default)
+    sheet = sheet if sheet is not None else getattr(profile, "drawing_sheet", None)
+    projection = getattr(profile, "drawing_projection", "first")
     scale = scale_arg(scale)
     sections = [s if not isinstance(s, dict) else section_of(s) for s in sections or ()]
     details = [d if not isinstance(d, dict) else detail_of(d) for d in details or ()]
@@ -174,12 +210,15 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
         _stage("drawing", node.part)
         frame = shop_frame(node, profile) if sections else None
         opts = {"views": views, "sections": [to_shop(s, frame) for s in sections], "details": details,
-                "sheet": sheet, "scale": scale, "bom": bom}
+                "sheet": sheet, "scale": scale, "bom": bom, "projection": projection}
         gap = None
         if keep_going:
             drawn, notes, gap = _drawn_leniently(result, node, profile, opts)
         else:
             drawn, notes = part_drawing(result, node.part.path, profile, **opts)
+        if drawn is not None:  # spec §11: a declared dimension measuring outside its own limits
+            drawn = replace(drawn, findings=tuple(drawn.findings) + tuple(out_of_tolerance(node.part.path,
+                                                                                           drawn.dims)))
         given = fields(result, node, row, bom, profile)
         stem = Path(row.file).stem
         files, png = [], None
@@ -188,6 +227,8 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
                 data = write_svg(drawn).encode("utf-8")
             elif fmt == "pdf":
                 data = write_pdf(drawn, title=f"{given['number']} {given['title']}")
+            elif fmt == "dxf":
+                data = write_dxf(drawn).encode("utf-8")
             else:
                 data = png = write_png(drawn, width)
             target = (folder / f"{stem}.{fmt}").resolve()
@@ -202,3 +243,93 @@ def write_drawings(result, profile, folder, *, part=None, formats=FORMATS, views
             got["gap"] = gap
         out.append(got)
     return out
+
+
+def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=None, scale=None, width=None,
+                   bom=None, default=DEFAULT) -> dict:
+    """Write the assembly drawing of the root, or of the node at `path`, into `folder` (the module docstring) and
+    return its row, shaped as `write_drawings`' (`"id"` is `ASM`), with `"sheets"` its count; the formats as there,
+    less `dxf`."""
+    from aicad.drawing.pdf import write_pdf
+    from aicad.drawing.png import write_png
+    from aicad.drawing.svg import write_svg
+    from aicad.kernel.drawing_assembly import assembly_drawing, find_node
+
+    formats = formats_for(formats, profile, default)
+    scale = scale_arg(scale)
+    node = find_node(result, path)
+    root = node is result.built
+    name = node.part.path.rpartition(".")[2]
+    got, notes = assembly_drawing(result, profile, path=None if root else path, bom=bom, sheet=sheet, scale=scale,
+                                  projection=getattr(profile, "drawing_projection", "first"))
+    stem = ASSEMBLY if root else f"{ASSEMBLY}_{name}"
+    number = f"{result.built.part.path}-ASM" + ("" if root else f"-{name}")
+    title = f"{name} assembly"
+    folder = Path(folder)
+    files, png = [], None
+    for fmt in (f for f in ASSEMBLY_FORMATS if f in formats):
+        if fmt == "pdf":
+            target = (folder / f"{stem}.pdf").resolve()
+            _write(target, write_pdf(got, title=f"{number} {title}"))
+            files.append(str(target))
+            continue
+        for i, sh in enumerate(got):
+            data = write_svg(sh).encode("utf-8") if fmt == "svg" else write_png(sh, width)
+            png = data if fmt == "png" and i == 0 else png
+            target = (folder / (f"{stem}.{fmt}" if i == 0 else f"{stem}-{i + 1}.{fmt}")).resolve()
+            _write(target, data)
+            files.append(str(target))
+    pages = re.compile(rf"{re.escape(stem)}-(\d+)\.(svg|png)")
+    for old in sorted(folder.glob(f"{stem}*")) if folder.is_dir() else ():  # the sheets and formats not written now
+        m = pages.fullmatch(old.name)
+        if (m and (int(m.group(1)) > len(got) or m.group(2) not in formats)) or \
+                (old.name in {f"{stem}.{f}" for f in ASSEMBLY_FORMATS if f not in formats}):
+            _unlink(old)
+    first = got[0]
+    return {"id": "ASM", "part": node.part.path, "designation": title, "number": number, "sheet": first.size,
+            "scale": first.scale, "sheets": len(got), "files": files, "notes": list(notes), "png": png,
+            "diagnostics": []}
+
+
+def _cell(text: str) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def index_md(root_path: str, drawings: list, assembly: dict | None, assembly_gap: str | None = None) -> str:
+    """`drawings/drawings.md` (spec §14): a row per part drawing (`write_drawings`' rows), then the assembly
+    drawing's sheets (`write_assembly`'s row, or what stopped it)."""
+    def files(row) -> str:
+        return ", ".join(f"`{Path(f).name}`" for f in row["files"]) or "none (see GAPS.md)"
+
+    def count(row, code) -> int:
+        return sum(1 for f in row.get("diagnostics", ()) if f["code"] == code)
+
+    lines = [f"# Drawings of {root_path}", "",
+             "One drawing per made part (a BOM P row, drawn from its first instance), named like its file in "
+             "`parts/`: its views in its shop frame, its dimensions and callouts, the title block (`aicad help "
+             "drawing`). The PDF, SVG and PNG are the sheet; the DXF holds its views at 1:1 in model mm, the plan "
+             "view's origin at the shop origin, as the STEP in `parts/` is. `undimensioned` counts the features the "
+             "sheet neither locates nor sizes, `tolerance` the dimensions that measure outside their own limits; "
+             "each is a line in `GAPS.md`.", "",
+             "| drawing | number | title | sheet | scale | files | undimensioned | tolerance | notes |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for d in drawings:
+        lines.append(f"| {d['id']} | `{d['number']}` | {_cell(d['designation'])} | {d['sheet'] or '-'} | "
+                     f"{d['scale'] or '-'} | {files(d)} | {count(d, 'undimensioned-feature')} | "
+                     f"{count(d, 'drawing-tolerance')} | {_cell('; '.join(d['notes'])) or '-'} |")
+    if not drawings:
+        lines.append("| - | - | no made part | - | - | - | - | - | - |")
+    lines += ["", "## Assembly", ""]
+    if assembly is None:
+        lines.append(f"No assembly drawing: {assembly_gap or 'none was drawn'} (a line in `GAPS.md`).")
+    else:
+        n = assembly["sheets"]
+        lines.append(f"`{assembly['number']}` {assembly['designation']}: {n} sheet{'s' if n > 1 else ''}, "
+                     f"{assembly['sheet']} {assembly['scale']}: the assembly as built in iso (polygonal HLR, "
+                     f"approximate), a balloon on each BOM row in view, the BOM table above the title block"
+                     f"{', continued on the next sheets' if n > 1 else ''}. The PDF has a page a sheet; the SVG and "
+                     f"PNG of sheet n are `assembly-n`.")
+        lines += ["", f"Files: {files(assembly)}."]
+        if assembly["notes"]:
+            lines += ["", "Notes:", *(f"- {_cell(x)}" for x in assembly["notes"])]
+    return "\n".join(lines) + "\n"

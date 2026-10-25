@@ -64,3 +64,30 @@ def test_iso_2768_monotone(a, b):
     for c in "fmcv":
         if general(c, lo) is not None and general(c, hi) is not None:
             assert general(c, lo) <= general(c, hi)
+
+
+# M9c (spec §11): the drawn size and its limits, which the drawing-tolerance warning reads
+@given(st.floats(min_value=0.1, max_value=499.0, allow_nan=False), classes)
+def test_a_fit_is_drawn_on_the_size_to_0_1mm_and_its_band_holds_its_limits(d, cls):
+    from aicad.drawing.tolerance import bounds, fit_nominal, limits, outside
+
+    fit = f"{cls[0]}{cls[1]}"
+    nominal = fit_nominal(d)
+    assert abs(nominal - d) <= 0.05 + 1e-9 and abs(nominal * 10 - round(nominal * 10)) < 1e-9
+    got = bounds(d, fit=fit)
+    if nominal <= 0:
+        return
+    upper, lower = limits(fit, nominal)
+    assert got == (nominal, round(nominal + lower, 9), round(nominal + upper, 9))
+    mid = (got[1] + got[2]) / 2
+    assert not outside(mid, got[1], got[2]) and outside(got[2] + 1e-3, got[1], got[2])
+
+
+@given(st.floats(min_value=0.5, max_value=2000.0, allow_nan=False), st.floats(min_value=0.0, max_value=1.0),
+       st.floats(min_value=-1.0, max_value=0.0))
+def test_a_tolerance_containing_zero_never_warns_on_the_model_itself(v, upper, lower):
+    from aicad.drawing.tolerance import bounds, outside
+
+    nominal, low, high = bounds(v, tol=(upper, lower))
+    assert abs(nominal - v) <= 5e-4 + 1e-9  # the printed size, to 0.001mm
+    assert not outside(nominal, low, high)

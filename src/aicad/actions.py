@@ -26,7 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
-| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`), `out_dir?`, `width?` (the PNG's px), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "diagnostics", "png"?}]}` (`diagnostics`: the `undimensioned-feature` infos, M9b): files under `<out>/drawings/`, the first drawing's PNG base64 |
+| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "diagnostics", "png"?}]}` (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -521,17 +521,28 @@ def _drawing(result, params) -> dict:
     """M9: each drawing written under `<out_dir>/drawings/` (`kernel.drawing_export.write_drawings`; the out dir as
     `export` resolves it), a row each, the first's PNG base64 (the one an agent reads back). Like `render`, it draws a
     build with errors (their rows follow); one with no geometry is `needs-body`."""
-    from aicad.kernel.drawing_export import DIR, write_drawings
+    from aicad.drawing.decl import refused
+    from aicad.kernel.drawing_export import DIR, write_assembly, write_drawings
     from aicad.kernel.export import out_root
     from aicad.profile import Profile
 
     if result.built is None:
         raise AicadError("nothing to draw: the part file did not build; fix its errors first", code="needs-body")
     profile = result.profile or Profile()
-    rows = write_drawings(result, profile, out_root(result, params["out_dir"]) / DIR, part=params["part"],
-                          formats=params["formats"], views=params["views"], sections=params["sections"],
-                          details=params["details"], sheet=params["sheet"], scale=params["scale"],
-                          width=params["width"])
+    folder = out_root(result, params["out_dir"]) / DIR
+    assembly = params["assembly"]
+    if assembly not in (None, False):  # M9c: the assembly drawing (spec §12) instead of the part drawings
+        given = [k for k in ("part", "views", "sections", "details") if params[k]]
+        if given:
+            raise refused(f"an assembly drawing takes no {', '.join(given)}: it is the iso of the assembly with its "
+                          f"balloons and BOM table (draw a part without assembly)")
+        rows = [write_assembly(result, profile, folder, path=None if assembly in (True, "") else assembly,
+                               formats=params["formats"], sheet=params["sheet"], scale=params["scale"],
+                               width=params["width"])]
+    else:
+        rows = write_drawings(result, profile, folder, part=params["part"], formats=params["formats"],
+                              views=params["views"], sections=params["sections"], details=params["details"],
+                              sheet=params["sheet"], scale=params["scale"], width=params["width"])
     out = []
     for i, row in enumerate(rows):
         png = row.pop("png")
@@ -1003,9 +1014,11 @@ ACTIONS: dict[str, Action] = {
                          "must be a list of {\"label\", \"around\", \"radius\", \"scale\", \"view\"?} or null",
                          default=[]),
         "formats": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(isinstance(x, str) for x in v)),
-                         "must be a non-empty list of svg, pdf, png or null", default=["svg", "pdf", "png"]),
+                         "must be a non-empty list of svg, pdf, png, dxf or null"),
         "out_dir": STRING_OR_NULL,
         "width": Param(_optional(lambda v: _int(v) and 200 <= v <= 8000), "must be whole pixels, 200 to 8000, or null"),
+        "assembly": Param(_optional(lambda v: isinstance(v, bool) or _string(v)),
+                          "must be true (the root's assembly drawing), a node's path, false or null"),
         "checks": CHECKS,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),

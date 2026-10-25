@@ -9,15 +9,22 @@
 - The text: `fit_text(8, "H7")` reads `⌀8 H7 (+0.015/0)`; `tol_text(40, 0.05)` `40 ±0.05`, `tol_text(40, (0.1, 0))`
   `40 +0.1/0` (ISO 129-1 §8's limits; a writer stacks them). Numbers in mm, trailing zeros trimmed, ASCII `-` (the
   PDF's WinAnsi has no minus sign); `⌀` is the diameter symbol, which writers draw as a path (`drawing.symbols`).
+- **The drawn size and its limits** (`bounds`): a toleranced dimension's nominal is its measured value as printed (to
+  0.001mm) with `tol=`, and to 0.1mm with a fit (an ISO 286 fit is given on a round size: a bore modelled at 8.05
+  and drawn H7 reads `⌀8 H7`); its limits are the nominal plus each deviation. A measured value outside them (by
+  over `SLACK`) is spec §11's `drawing-tolerance` warning (`drawing.lint.out_of_tolerance`), never moved to fit.
 
 Lengths are plain mm or length Quantities. Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 from bisect import bisect_left
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from aicad.catalog import tolerances as tab
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
 
+SLACK = 1e-6  # mm: measure's own noise, inside the limits
+FIT_STEP = "0.1"  # mm: a fit's nominal size is the measured value to this
 _EPS = 1e-9  # a size exactly on a range's bound (30.0000000001 from geometry) belongs to the lower range
 _FIT = re.compile(r"(JS|js|[A-Z]|[a-z])(\d{1,2})")
 _CLASS = re.compile(r"(?:ISO\s*2768-?1?\s*-?\s*)?([fmcv])[HKL]?", re.IGNORECASE)
@@ -169,3 +176,34 @@ def tol_text(value_mm, tol) -> str:
             return f"{value} ±{num(upper)}"
         return f"{value} {limits_text(upper, lower)}"
     return f"{value} ±{num(abs(_mm(tol)))}"
+
+
+def fit_nominal(d_mm) -> float:
+    """The nominal size a fit is drawn on: the measured `d_mm` to `FIT_STEP` (half to even on its 1e-6mm text, so
+    8.05 is 8)."""
+    return float(Decimal(num(_mm(d_mm), 6)).quantize(Decimal(FIT_STEP), rounding=ROUND_HALF_EVEN))
+
+
+def bounds(value_mm, tol=None, fit: str | None = None) -> tuple[float, float, float] | None:
+    """`(nominal, low, high)` mm of a dimension measuring `value_mm` drawn with `tol` or `fit` (the module
+    docstring); None when it has neither, or its fit is outside the tables (a gap, drawn as the plain name)."""
+    value = _mm(value_mm)
+    if fit is not None:
+        nominal = fit_nominal(value)
+        try:
+            upper, lower = limits(fit, nominal)
+        except ToleranceError:
+            return None
+    elif tol is not None:
+        nominal = float(num(value, 3))
+        upper, lower = (tuple(_mm(t) for t in tol) if isinstance(tol, (tuple, list))
+                        else (abs(_mm(tol)), -abs(_mm(tol))))
+    else:
+        return None
+    return nominal, round(nominal + lower, 9), round(nominal + upper, 9)
+
+
+def outside(value_mm, low: float, high: float) -> bool:
+    """Whether `value_mm` lies outside `[low, high]` by over `SLACK`."""
+    value = _mm(value_mm)
+    return value < low - SLACK or value > high + SLACK

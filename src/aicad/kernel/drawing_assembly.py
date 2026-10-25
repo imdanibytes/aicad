@@ -546,17 +546,19 @@ def _fields(result, node, profile, rows) -> dict:
     }
 
 
-def _frame(name, fields, number, of, scale_text, table) -> tuple:
+def _frame(name, fields, number, of, scale_text, table, projection="first") -> tuple:
     _, fy0, fx1, _ = sheets.frame_box(name)
     filled = {**fields, "scale": scale_text, "size": name, "sheet": f"{number}/{of}", "units": "mm",
-              "projection": "first"}
+              "projection": projection}
     return tuple(canonical(sheets.frame(name) + sheets.title_block(filled, fx1, fy0) + table))
 
 
-def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=None) -> tuple[list, list]:
+def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=None,
+                     projection: str = "first") -> tuple[list, list]:
     """`(sheets, notes)`: the assembly drawing of the root or the node at `path` (the module docstring), on `sheet`
-    (A4, A3, A2; else chosen) at `scale` (ISO 5455; else chosen). `bom`: `bom_build(result, profile)` where the caller
-    has it."""
+    (A4, A3, A2; else chosen) at `scale` (ISO 5455; else chosen), its title block's symbol that of `projection`
+    (first or third angle: the profile's `[drawing] projection`). `bom`: `bom_build(result, profile)` where the
+    caller has it."""
     from aicad.kernel.fab_bom import bom_build
 
     if sheet is not None and sheet not in sheets.SHEETS:
@@ -616,7 +618,8 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     out = []
     for i, chunk in enumerate(chunks):
         table = table_prims(chunk, fx1, bottom, CONTINUED if i else "")
-        frame = _frame(name, fields, i + 1, len(chunks), sheets.scale_text(s), table + (written if not i else []))
+        frame = _frame(name, fields, i + 1, len(chunks), sheets.scale_text(s), table + (written if not i else []),
+                       projection)
         out.append(Sheet(name, w, h, sheets.scale_text(s), (placed,) if not i else (), frame, i + 1, len(chunks),
                          tuple(notes)))
     return out, notes

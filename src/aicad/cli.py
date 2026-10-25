@@ -16,9 +16,10 @@
                                               (<part>-explode-<view>.png) from the build orders
     aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
     aicad drawing TARGET [--part P] [--sheet A3] [--scale 1:2] [--views front,top,iso] [--section A:x=80[:front]]
-                  [--detail B:30,40:8:5[:top]] [--format svg,pdf,png]
+                  [--detail B:30,40:8:5[:top]] [--format svg,pdf,png,dxf] [--assembly [PATH]]
                                               ISO drawings of the made parts (M9), written to
-                                              <out>/drawings/<id>-<part>.svg, .pdf and .png
+                                              <out>/drawings/<id>-<part>.svg, .pdf and .png (.dxf);
+                                              --assembly the assembly sheet, balloons and BOM table
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -556,7 +557,7 @@ def cmd_drawing(args) -> int:
     extra = {"part": args.part, "sheet": args.sheet, "scale": args.scale, "views": args.views,
              "sections": args.section or None, "details": args.detail or None, "formats": args.format,
              "out_dir": str(Path(args.out).resolve()) if args.out else None, "width": args.width,
-             "checks": args.checks}
+             "checks": args.checks, "assembly": args.assembly}
     built = _build(args, "drawing", **{k: v for k, v in extra.items() if v is not None})
     if isinstance(built, int):
         return built
@@ -587,8 +588,8 @@ def _drawing_detail(text: str) -> dict:
 
 def _formats(text: str) -> list[str]:
     formats = [f.strip().lower() for f in text.split(",") if f.strip()]
-    if not formats or any(f not in ("svg", "pdf", "png") for f in formats):
-        raise argparse.ArgumentTypeError(f"expected svg, pdf and png, comma-separated, got {text!r}")
+    if not formats or any(f not in ("svg", "pdf", "png", "dxf") for f in formats):
+        raise argparse.ArgumentTypeError(f"expected any of svg, pdf, png and dxf, comma-separated, got {text!r}")
     return formats
 
 
@@ -1013,7 +1014,12 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--detail", action="append", type=_drawing_detail, metavar="B:X,Y:R:SCALE[:VIEW]",
                      help="a detail B of VIEW (default top) about (X, Y) in that view (mm) of radius R, drawn at "
                      "SCALE (ISO 5455, larger than the sheet's: 5 for 5:1); repeatable")
-    cmd.add_argument("--format", type=_formats, metavar="svg,pdf,png", help="the files to write (default all three)")
+    cmd.add_argument("--format", type=_formats, metavar="svg,pdf,png,dxf", help="the files to write (default the "
+                     "profile's [drawing] formats, else svg, pdf and png; dxf: the views at 1:1 in model mm)")
+    cmd.add_argument("--assembly", nargs="?", const=True, metavar="PATH", help="the assembly drawing instead (M9c): "
+                     "the root's, or the assembly at PATH's, in iso with a balloon on each BOM row in view and the "
+                     "BOM table, written as <out>/drawings/assembly.pdf (a page a sheet), .svg and .png "
+                     "(assembly-2.svg for sheet 2); takes no --part, --views, --section or --detail")
     cmd.add_argument("--width", type=int, metavar="PX", help="the PNG's width in pixels (default: 1600 for A3, "
                      "scaled for the others)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)

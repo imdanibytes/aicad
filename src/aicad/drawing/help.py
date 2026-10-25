@@ -1,8 +1,31 @@
 """`aicad help drawing` (M9 spec §6): what `aicad drawing` draws, what it reads and what it leaves out, the text the
 CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, scales and refusals are the code's own
-(`aicad.drawing.sheet`, `decl`). Pure: never imports OCP or `aicad.kernel`."""
+(`aicad.drawing.sheet`, `decl`), and the ISO 2768-1 general tolerances are the catalog's table
+(`aicad.catalog.tolerances`). Pure: never imports OCP or `aicad.kernel`."""
+from aicad.catalog import tolerances as tab
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
 from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text
+from aicad.drawing.tolerance import num
+
+
+def _range(lo, hi) -> str:
+    return f"over {num(lo)}" if hi is None else f"{num(lo)}-{num(hi)}"
+
+
+def _angle(deg: float) -> str:
+    minutes = round(deg * 60)
+    return f"{minutes // 60}°" + (f"{minutes % 60:02d}'" if minutes % 60 else "")
+
+
+def general_tolerances() -> list[str]:
+    """ISO 2768-1's linear (Table 1) and angular (Table 3) permissible deviations, a row per class."""
+    head = "  class  " + " ".join(f"{_range(lo, hi):>9}" for lo, hi in tab.LINEAR_RANGES)
+    rows = [f"  {c:<6} " + " ".join(f"{'-' if t is None else '±' + num(t):>9}" for t in tab.LINEAR[c])
+            for c in "fmcv"]
+    ahead = "  class  " + " ".join(f"{_range(lo, hi):>9}" for lo, hi in tab.ANGULAR_RANGES)
+    arows = [f"  {c:<6} " + " ".join(f"{'±' + _angle(t):>9}" for t in tab.ANGULAR[c]) for c in "fmcv"]
+    return ["  Linear sizes (mm, ISO 2768-1 Table 1; - where the standard gives none):", head, *rows,
+            "  Angles, by the shorter leg (mm, Table 3):", ahead, *arows]
 
 
 def drawing_text() -> str:
@@ -13,12 +36,13 @@ def drawing_text() -> str:
         ("aicad drawing: ISO drawings of the made parts, to read a part back as a machinist would "
          "(aicad drawing FILE [options]; MCP drawing)"),
         "",
-        "Files: <out>/drawings/<id>-<part>.svg, .pdf and .png (<root>/out unless --out), named by BOM id as the fab",
-        "  pack names part files (P18-left); their paths are printed, each drawing's notes under them. Without",
-        "  --part, one drawing per made part (a BOM P row, drawn from its first instance). aicad export --format fab",
-        "  writes the same drawings into fab/drawings/. The same build writes the same bytes (no dates: the revision",
-        "  is the git sha); the PNG's bytes also depend on the Pillow and FreeType versions, so they are stable per",
-        "  environment, not across them. The model's checks do not run (--checks runs them).",
+        "Files: <out>/drawings/<id>-<part>.svg, .pdf and .png (<root>/out unless --out; .dxf with --format dxf),",
+        "  named by BOM id as the fab pack names part files (P18-left); their paths are printed, each drawing's",
+        "  notes under them. Without --part, one drawing per made part (a BOM P row, drawn from its first",
+        "  instance). aicad export --format fab writes the same drawings into fab/drawings/, with their DXFs.",
+        "  The same build writes the same bytes (no dates: the revision is the git sha); the PNG's bytes also",
+        "  depend on the Pillow and FreeType versions, so they are stable per environment, not across them. The",
+        "  model's checks do not run (--checks runs them).",
         "",
         "What a drawing reads",
         "  The part's own body in its shop frame (the frame its fab-pack file is in: thickness on Z, the long side on",
@@ -100,7 +124,34 @@ def drawing_text() -> str:
         "  feature: <feature path>: not located), in the reply's diagnostics, and in the fab pack's GAPS.md. A Dim",
         "  naming the feature covers it (a distance or angle locates it, a diameter sizes it). Never a build lint.",
         "",
-        "Not drawn yet: the placement of dimensions clear of each other (M9b), tolerances on the views from the",
-        "  general class, the assembly sheet with balloons, DXF (M9c). A drawing reads no check: it shows the part",
-        "  as modelled, not whether it passes.",
+        "Tolerances (ISO 2768-1, ISO 286): the title block states the general tolerance, a cnc part's [cnc]",
+        "  tolerance (default ISO 2768-m), which every untoleranced dimension carries. Its values:",
+        *general_tolerances(),
+        "  Dim.distance(a, b, tol=0.05*mm) reads 40 ±0.05; tol=(0.1*mm, 0*mm) reads 40 +0.1/0 (ISO 129-1 limits).",
+        "  Dim.diameter(ref, fit=\"H7\") reads Ø8 H7 (+0.015/0), the limits from ISO 286's tables (IT5-IT11 to",
+        "  500mm; holes F G H JS K M N P, shafts f g h js k m n p), on the measured size to 0.1mm. A Holes bore",
+        "  with a fit (hole.bore(fit=\"snug\" or \"slide\"): H7) reads the same in its callout. A fit or size",
+        "  outside the tables is drawn as the plain name and noted (fit not in the table: H7 at Ø600).",
+        "  drawing-tolerance (warning): a toleranced dimension whose measured value lies outside its own limits (a",
+        "  bore modelled at 8.05 drawn fit=\"H7\", which reads Ø8 H7): <expr> measures 8.05, outside 8 to 8.015.",
+        "  It is drawn as declared, never moved to fit; printed under the drawing and a line in GAPS.md.",
+        "",
+        "Formats: svg, pdf and png by default; dxf (--format dxf) holds the views at 1:1 in model mm as ASCII R12",
+        "  (layers VISIBLE, HIDDEN, CENTER, THREAD, HATCH, DIMS, TEXT), the plan view's origin at the shop origin,",
+        "  so a CAM import lines up with the part's STEP. The fab pack writes all four.",
+        "",
+        "The assembly drawing: aicad drawing FILE --assembly [PATH] (MCP drawing assembly=true or a path), and the",
+        "  fab pack's drawings/assembly.pdf: the assembly as built in iso (polygonal hidden-line removal, labelled",
+        "  approximate; cables and belts left out), a balloon (ISO 6433) on each BOM row with a part in view,",
+        "  numbered with its BOM id (P07, B12), and the BOM table (ISO 7573) above the title block, continued on",
+        "  further sheets (BOM continued). The PDF has a page a sheet; the SVG and PNG of sheet n are assembly-n.",
+        "  A row with no part in view is noted not visible: P12. The fab pack's drawings/drawings.md indexes every",
+        "  drawing: its sheet, scale, files, notes and undimensioned-feature and drawing-tolerance counts.",
+        "",
+        "The profile's [drawing] section (project.toml): projection = \"first\" (default) or \"third\" (top above",
+        "  front, right to its right, and the title block's symbol); sheet = \"A3\" (each part drawing's sheet unless",
+        "  --sheet names one); formats = [\"svg\", \"pdf\", \"dxf\"] (what aicad drawing and the pack write unless",
+        "  --format names them). A bad value is bad-profile.",
+        "",
+        "A drawing reads no check: it shows the part as modelled, not whether it passes.",
     ])

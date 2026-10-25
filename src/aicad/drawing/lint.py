@@ -12,10 +12,16 @@ covers it. Info, a check of completeness, not of correctness; never a build lint
 - **Sized:** a declared record that sizes it (`sized`: a `Dim.diameter` of it), else its automatic records do: there
   is one, every one is placed, and each of its holes is in a placed callout.
 - **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`,
-  at the part's path and the feature's line, in feature order."""
-from aicad.diagnostics import INFO, Diagnostic
+  at the part's path and the feature's line, in feature order.
+- **`drawing-tolerance`** (spec §11, a warning; `out_of_tolerance`): a declared dimension whose measured value lies
+  outside the limits it is drawn with (`tolerance.bounds`: a modelled press fit drawn H7): `<expr> measures <v>,
+  outside <low> to <high> (<its text>)`, at the `Dim`'s line. The dimension is drawn as declared, never moved to
+  fit."""
+from aicad.diagnostics import INFO, WARNING, Diagnostic
+from aicad.drawing import tolerance
 
 CODE = "undimensioned-feature"
+TOLERANCE_CODE = "drawing-tolerance"
 COUNTED = ("drawn", "table")
 
 
@@ -48,4 +54,21 @@ def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
         what = "neither located nor sized on its drawing" if not (located or sized) else \
             "not located" if not located else "not sized"
         out.append(Diagnostic(INFO, CODE, part, f"{path}: {what}", source=source))
+    return out
+
+
+def out_of_tolerance(part: str, dims) -> list[Diagnostic]:
+    """The `drawing-tolerance` warnings of the made part at `part` (the module docstring), from its declared
+    dimensions' records (`kernel.drawing_dims`: `value`, `limits`, `text`, `source`), in declaration order."""
+    out = []
+    for r in dims:
+        if r.get("limits") is None or not tolerance.outside(r["value"], *r["limits"]):
+            continue
+        low, high = r["limits"]
+        n = tolerance.num
+        out.append(Diagnostic(WARNING, TOLERANCE_CODE, part,
+                              f"{r['expr']} measures {n(r['value'], 4)}, outside {n(low, 4)} to {n(high, 4)} "
+                              f"({r['text']}): the model is not what the drawing allows",
+                              measured=n(r["value"], 4), expected=f"{n(low, 4)} to {n(high, 4)}",
+                              source=r.get("source")))
     return out

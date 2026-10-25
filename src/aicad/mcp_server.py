@@ -764,11 +764,17 @@ class AicadTools:
                 description="details, each LABEL:X,Y:RADIUS:SCALE[:VIEW]: B:30,40:8:5 circles (30, 40) of VIEW "
                             "(default top, mm in that view) with radius 8 and draws it at 5:1 (larger than the "
                             "sheet's scale)")] = None,
-            formats: Annotated[list[Literal["svg", "pdf", "png"]] | None, Field(
-                description="the files to write (default svg, pdf and png)")] = None,
+            formats: Annotated[list[Literal["svg", "pdf", "png", "dxf"]] | None, Field(
+                description="the files to write (default the profile's [drawing] formats, else svg, pdf and png; "
+                            "dxf: the views at 1:1 in model mm, the plan's origin at the shop origin)")] = None,
             width: Annotated[int | None, Field(ge=200, le=8000, description="the PNG's width in pixels (default "
                                                                            "1600 for A3, scaled for the others)")]
             = None,
+            assembly: Annotated[bool | str | None, Field(
+                description="true for the assembly drawing instead (M9c): the root in iso with a balloon on each "
+                            "BOM row in view and the BOM table (continued on more sheets), written as "
+                            "drawings/assembly.pdf, .svg and .png (assembly-2.svg for sheet 2); or an assembly's "
+                            "path for that one's. Takes no part, views, sections or details")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Draw a made part as an ISO drawing (M9): exact hidden-line views in its shop frame (the frame its fab-pack
@@ -780,7 +786,9 @@ class AicadTools:
         Returns the first drawing's PNG as an image and a line per drawing (`P18 left  A3 1:2  /abs/out/drawings/
         P18-left.svg`), its other files and its notes (what it left out and why) under it. Structured:
         `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "diagnostics"}]}`,
-        `diagnostics` each feature the drawing neither locates nor sizes (info `undimensioned-feature`). Refused
+        `diagnostics` each feature the drawing neither locates nor sizes (info `undimensioned-feature`) and each
+        declared dimension measuring outside its own limits (warning `drawing-tolerance`). With `assembly`, one row,
+        `"id": "ASM"`, with `"sheets"`. Refused
         (bad-drawing-args): a part that is not made, a section plane that misses the body or that the view sees
         face on, a detail that holds nothing or does not enlarge, a reused label, a scale not in ISO 5455."""
         from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM, parse_detail, parse_section
@@ -800,7 +808,7 @@ class AicadTools:
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, part=part, sheet=sheet, scale=scale, views=views,
                               sections=cuts or None, details=circles or None, formats=formats, out_dir=out_dir,
-                              width=width, checks=checks)
+                              width=width, assembly=assembly, checks=checks)
 
         def images(output, tree, project):
             pngs = [d.pop("png") for d in output["drawings"] if "png" in d]

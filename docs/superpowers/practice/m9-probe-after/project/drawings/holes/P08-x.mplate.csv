@@ -1,0 +1,15 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,pilot[0],+Z (setup 1),272.5,109,15,plain,Ø38.4,thru,,
+B1,motor_taps[0],+Z (setup 1),248.93,85.43,15,tapped,"M4x0.7, tap drill Ø3.3","thread 15, drill 15",,F08
+B2,motor_taps[3],+Z (setup 1),248.93,132.57,15,tapped,"M4x0.7, tap drill Ø3.3","thread 15, drill 15",,F08
+B3,motor_taps[1],+Z (setup 1),296.07,85.43,15,tapped,"M4x0.7, tap drill Ø3.3","thread 15, drill 15",,F08
+B4,motor_taps[2],+Z (setup 1),296.07,132.57,15,tapped,"M4x0.7, tap drill Ø3.3","thread 15, drill 15",,F08
+C1,bed_screws[2],+Z (setup 1),226.5,96,15,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+C2,bed_screws[0],+Z (setup 1),226.5,116,15,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+C3,bed_screws[3],+Z (setup 1),318.5,96,15,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+C4,bed_screws[1],+Z (setup 1),318.5,116,15,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+D1,bracket_taps_a[0],+Z (setup 1),24,123,15,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+D2,bracket_taps_a[1],+Z (setup 1),24,147,15,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+E1,bracket_taps_b[0],+Z (setup 1),24,13,15,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+E2,bracket_taps_b[1],+Z (setup 1),24,37,15,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+F1,set_screw_channel[0],+Y (setup 2),272.5,160,3.55,plain,Ø8,51,,

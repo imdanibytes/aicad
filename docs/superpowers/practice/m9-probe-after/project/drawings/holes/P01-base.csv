@@ -1,0 +1,56 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,y_taps[4],+Z (setup 1),235,69,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A2,y_taps[0],+Z (setup 1),235,164,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A3,y_taps[1],+Z (setup 1),235,404,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A4,y_taps[5],+Z (setup 1),235,499,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A5,y_taps[6],+Z (setup 1),355,69,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A6,y_taps[2],+Z (setup 1),355,164,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A7,y_taps[3],+Z (setup 1),355,404,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+A8,y_taps[7],+Z (setup 1),355,499,12,tapped,"M5x0.8, tap drill Ø4.2",thru,,F12
+B1,bracket_taps_r0[0],+Z (setup 1),565.7,397,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+B2,bracket_taps_r0[1],+Z (setup 1),565.7,421,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+C1,bracket_taps_r1[0],+Z (setup 1),565.7,507,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+C2,bracket_taps_r1[1],+Z (setup 1),565.7,531,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+D1,bracket_taps_l0[0],+Z (setup 1),19,397,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+D2,bracket_taps_l0[1],+Z (setup 1),19,421,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+E1,bracket_taps_l1[0],+Z (setup 1),19,507,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+E2,bracket_taps_l1[1],+Z (setup 1),19,531,12,tapped,"M5x0.8, tap drill Ø4.2","thread 10, drill 12.5",,F11
+F1,tray_taps[0],+Z (setup 1),18,117,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F07
+F2,tray_taps[1],+Z (setup 1),18,227,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F07
+F3,tray_taps[2],+Z (setup 1),102,117,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F07
+F4,tray_taps[3],+Z (setup 1),102,227,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F07
+G1,drv_taps_y[2],+Z (setup 1),452.7,37,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+G2,drv_taps_y[3],+Z (setup 1),452.7,149,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+G3,drv_taps_y[0],+Z (setup 1),475.2,37,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+G4,drv_taps_y[1],+Z (setup 1),475.2,149,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+H1,drv_taps_z[2],+Z (setup 1),452.7,156.5,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+H2,drv_taps_z[3],+Z (setup 1),452.7,268.5,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+H3,drv_taps_z[0],+Z (setup 1),475.2,156.5,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+H4,drv_taps_z[1],+Z (setup 1),475.2,268.5,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+I1,drv_taps_x[2],+Z (setup 1),452.7,276,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+I2,drv_taps_x[3],+Z (setup 1),452.7,388,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+I3,drv_taps_x[0],+Z (setup 1),475.2,276,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+I4,drv_taps_x[1],+Z (setup 1),475.2,388,12,tapped,"M3x0.5, tap drill Ø2.5","thread 8, drill 9.5",,F03
+J1,panel_holes[0],-Z (setup 2),579,156.5,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+J2,panel_holes[1],-Z (setup 2),579,266.5,0,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F13
+K1,psu24_holes[1],-Z (setup 2),28.5,61.5,0,counterbore,"Ø3.4, stated fit for M3",thru,Ø6.5 x 4.5 deep,F03
+K2,psu24_holes[0],-Z (setup 2),83.5,61.5,0,counterbore,"Ø3.4, stated fit for M3",thru,Ø6.5 x 4.5 deep,F03
+L1,ysw_taps[0],+Z (setup 1),146.65,509,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+L2,ysw_taps[1],+Z (setup 1),146.65,529,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+M1,strap_taps_0[0],+Z (setup 1),13.5,259,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+M2,strap_taps_0[1],+Z (setup 1),120.5,259,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+N1,strap_taps_1[0],+Z (setup 1),13.5,349,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+N2,strap_taps_1[1],+Z (setup 1),120.5,349,12,tapped,"M4x0.7, tap drill Ø3.3",thru,,F08
+O1,foot_taps[0],-Z (setup 2),25,44,0,tapped,"M6x1, tap drill Ø5","thread 10, drill 13",,
+O2,foot_taps[2],-Z (setup 2),25,534,0,tapped,"M6x1, tap drill Ø5","thread 10, drill 13",,
+O3,foot_taps[3],-Z (setup 2),455,534,0,tapped,"M6x1, tap drill Ø5","thread 10, drill 13",,
+O4,foot_taps[1],-Z (setup 2),561,44,0,tapped,"M6x1, tap drill Ø5","thread 10, drill 13",,
+O5,foot_taps[4],-Z (setup 2),561,537,0,tapped,"M6x1, tap drill Ø5","thread 10, drill 13",,
+P1,foot mount,+Z (setup 1),75,454,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+Q1,zc mount,+Z (setup 1),125,159,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+R1,zc2 mount,+Z (setup 1),155,204,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+S1,x_cable_c1 mount,+Z (setup 1),341.2,17,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+T1,n1 mount,+Z (setup 1),540,124,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+U1,n2 mount,+Z (setup 1),540,244,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+V1,y_c1 mount,+Z (setup 1),510,406,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06
+W1,y_c2 mount,+Z (setup 1),557,314,12,tapped,"M3x0.5, tap drill Ø2.5","thread 6, drill 6",,F06

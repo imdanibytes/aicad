@@ -1,0 +1,7 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,psu_screws[2],+Z (setup 1),102.5,42.5,12,counterbore,"Ø4.5, stated fit for M4",thru,Ø8 x 4.5 deep,F07
+A2,psu_screws[0],+Z (setup 1),102.5,92.5,12,counterbore,"Ø4.5, stated fit for M4",thru,Ø8 x 4.5 deep,F07
+A3,psu_screws[3],+Z (setup 1),252.5,42.5,12,counterbore,"Ø4.5, stated fit for M4",thru,Ø8 x 4.5 deep,F07
+A4,psu_screws[1],+Z (setup 1),252.5,92.5,12,counterbore,"Ø4.5, stated fit for M4",thru,Ø8 x 4.5 deep,F07
+B1,base_taps[1],-X (setup 2),0,12.5,6,tapped,"M5x0.8, tap drill Ø4.2","thread 14, drill 16.5",,F13
+B2,base_taps[0],-X (setup 2),0,122.5,6,tapped,"M5x0.8, tap drill Ø4.2","thread 14, drill 16.5",,F13

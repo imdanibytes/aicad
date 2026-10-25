@@ -1,0 +1,3 @@
+hole,feature,face,x,y,z,kind,size,depth,seat,for
+A1,screws[0],-Z (setup 2),22.794,6,0,counterbore,"Ø3.4, stated fit for M3",thru,Ø6.5 x 3 deep,F02
+A2,screws[1],-Z (setup 2),32.794,6,0,counterbore,"Ø3.4, stated fit for M3",thru,Ø6.5 x 3 deep,F02

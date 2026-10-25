@@ -32,7 +32,8 @@ the row's `file`: `P18-left`, `P19-brackets_l_0`). The `drawing` action, `aicad 
   files. An aicad bug still propagates.
 - **The assembly drawing** (spec §12, `write_assembly`; `kernel.drawing_assembly`): the root's (or a node's) sheets
   as `assembly.pdf` (a page a sheet), `assembly.svg` and `.png` for the first sheet and `assembly-<n>.svg`, `.png`
-  for the n-th (`assembly_<name>` for a node); no DXF (it is an approximate picture, not geometry to cut).
+  for the n-th (`assembly_<name>` for a node); no DXF (it is an approximate picture, not geometry to cut): `--format
+  dxf` alone is refused, and a profile's formats naming no assembly format fall back to svg, pdf and png.
 - **The index** (spec §14, `index_md`): the fab pack's `drawings/drawings.md`, a row a drawing (its id, number,
   title, sheet, scale, files, its `undimensioned-feature` and `drawing-tolerance` counts and notes) and the assembly
   drawing's sheets."""
@@ -96,18 +97,21 @@ def _write(path: Path, data: bytes) -> None:
         raise AicadError(f"{path}: cannot write the drawing ({err.strerror or err})", code="export-failed") from None
 
 
-def _unlink(old: Path) -> None:
+def _unlink(old: Path) -> bool:
+    """Remove `old`; whether it was there."""
     try:
+        there = old.is_file()
         old.unlink(missing_ok=True)
     except OSError as err:
         raise AicadError(f"{old}: cannot remove the stale drawing ({err.strerror or err})",
                          code="export-failed") from None
+    return there
 
 
-def _remove_stale(folder: Path, stem: str, formats: tuple) -> None:
-    for fmt in FORMATS:
-        if fmt not in formats:
-            _unlink(folder / f"{stem}.{fmt}")
+def _remove_stale(folder: Path, stem: str, formats: tuple) -> list[str]:
+    """The stem's files of the formats not in `formats` removed; their absolute paths (the reply's `removed`)."""
+    return [str((folder / f"{stem}.{fmt}").resolve()) for fmt in FORMATS
+            if fmt not in formats and _unlink(folder / f"{stem}.{fmt}")]
 
 
 def _short(result, path: str) -> str:
@@ -242,10 +246,10 @@ def write_drawings(result, profile, folder, *, part=None, formats=None, views=No
             target = (folder / f"{stem}.{fmt}").resolve()
             _write(target, data)
             files.append(str(target))
-        _remove_stale(folder, stem, formats if drawn is not None else ())
+        removed = _remove_stale(folder, stem, formats if drawn is not None else ())
         got = {"id": row.id, "part": node.part.path, "designation": row.designation, "number": given["number"],
                "sheet": drawn.size if drawn is not None else None, "scale": drawn.scale if drawn is not None else None,
-               "files": files, "notes": list(notes), "png": png,
+               "files": files, "removed": removed, "notes": list(notes), "png": png,
                "diagnostics": [d.to_dict() for d in drawn.findings] if drawn is not None else []}
         if gap is not None:
             got["gap"] = gap
@@ -257,13 +261,25 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
                    bom=None, default=DEFAULT) -> dict:
     """Write the assembly drawing of the root, or of the node at `path`, into `folder` (the module docstring) and
     return its row, shaped as `write_drawings`' (`"id"` is `ASM`), with `"sheets"` its count; the formats as there,
-    less `dxf`."""
+    less `dxf`. Given `formats` naming none of `ASSEMBLY_FORMATS` (`--format dxf`) are refused (`bad-drawing-args`);
+    the profile's or the default's naming none (the fab pack under `formats = ["dxf"]`) fall back to all three, and
+    a note says so (M9 fix batch 7)."""
     from aicad.drawing.pdf import write_pdf
     from aicad.drawing.png import write_png
     from aicad.drawing.svg import write_svg
     from aicad.kernel.drawing_assembly import assembly_drawing, find_node
 
+    given = formats is not None
     formats = formats_for(formats, profile, default)
+    fell_back = []
+    if not any(f in ASSEMBLY_FORMATS for f in formats):
+        if given:
+            raise refused(f"the assembly drawing is written as {', '.join(ASSEMBLY_FORMATS)}: got "
+                          f"{', '.join(formats)} (a DXF holds a part's views at 1:1 for CAM, and the assembly "
+                          f"drawing is an approximate picture, not geometry to cut)")
+        fell_back = [f"the [drawing] formats ({', '.join(formats)}) name no assembly format: written as "
+                     f"{', '.join(ASSEMBLY_FORMATS)}"]
+        formats = ASSEMBLY_FORMATS
     scale = scale_arg(scale)
     node = find_node(result, path)
     root = node is result.built
@@ -288,15 +304,28 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
             _write(target, data)
             files.append(str(target))
     pages = re.compile(rf"{re.escape(stem)}-(\d+)\.(svg|png)")
+    removed = []
     for old in sorted(folder.glob(f"{stem}*")) if folder.is_dir() else ():  # the sheets and formats not written now
         m = pages.fullmatch(old.name)
-        if (m and (int(m.group(1)) > len(got) or m.group(2) not in formats)) or \
-                (old.name in {f"{stem}.{f}" for f in ASSEMBLY_FORMATS if f not in formats}):
-            _unlink(old)
+        if ((m and (int(m.group(1)) > len(got) or m.group(2) not in formats)) or
+                (old.name in {f"{stem}.{f}" for f in ASSEMBLY_FORMATS if f not in formats})) and _unlink(old):
+            removed.append(str(old.resolve()))
     first = got[0]
     return {"id": "ASM", "part": node.part.path, "designation": title, "number": number, "sheet": first.size,
-            "scale": first.scale, "sheets": len(got), "files": files, "notes": list(notes), "png": png,
+            "scale": first.scale, "sheets": len(got), "files": files, "removed": removed,
+            "notes": [*fell_back, *notes], "png": png,
             "diagnostics": []}
+
+
+def written_formats(rows) -> tuple:
+    """The formats the rows' files were written in, in `FORMATS`' order."""
+    got = {Path(f).suffix.lstrip(".") for r in rows for f in r.get("files", ())}
+    return tuple(f for f in FORMATS if f in got)
+
+
+def _and(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def _cell(text: str) -> str:
@@ -312,11 +341,20 @@ def index_md(root_path: str, drawings: list, assembly: dict | None, assembly_gap
     def count(row, code) -> int:
         return sum(1 for f in row.get("diagnostics", ()) if f["code"] == code)
 
+    written = written_formats(drawings)
+    sheet_fmts = [f.upper() for f in FORMATS if f in written and f != "dxf"]
+    what = []
+    if sheet_fmts:
+        what.append(f"the {_and(sheet_fmts)} {'is' if len(sheet_fmts) == 1 else 'are'} the sheet")
+    if "dxf" in written:
+        what.append("the DXF holds its views at 1:1 in model mm, the plan view's origin at the shop origin, as the "
+                    "STEP in `parts/` is")
+    formats_line = (f"Written as {_and([f.upper() for f in FORMATS if f in written])}: "
+                    f"{'; '.join(what)}." if written else "No drawing files were written.")
     lines = [f"# Drawings of {root_path}", "",
              "One drawing per made part (a BOM P row, drawn from its first instance), named like its file in "
              "`parts/`: its views in its shop frame, its dimensions and callouts, the title block (`aicad help "
-             "drawing`). The PDF, SVG and PNG are the sheet; the DXF holds its views at 1:1 in model mm, the plan "
-             "view's origin at the shop origin, as the STEP in `parts/` is. `undimensioned` counts the features the "
+             f"drawing`). {formats_line} `undimensioned` counts the features the "
              "sheet neither locates nor sizes, `tolerance` the dimensions that measure outside their own limits; "
              "each is a line in `GAPS.md`.", "",
              "| drawing | number | title | sheet | scale | files | undimensioned | tolerance | notes |",
@@ -332,11 +370,15 @@ def index_md(root_path: str, drawings: list, assembly: dict | None, assembly_gap
         lines.append(f"No assembly drawing: {assembly_gap or 'none was drawn'} (a line in `GAPS.md`).")
     else:
         n = assembly["sheets"]
+        got = written_formats([assembly])
+        pages = [f.upper() for f in ("svg", "png") if f in got]
+        how = " ".join((["The PDF has a page a sheet."] if "pdf" in got else []) +
+                       ([f"The {' and '.join(pages)} of sheet n {'are' if len(pages) > 1 else 'is'} `assembly-n`."]
+                        if pages and n > 1 else []))
         lines.append(f"`{assembly['number']}` {assembly['designation']}: {n} sheet{'s' if n > 1 else ''}, "
                      f"{assembly['sheet']} {assembly['scale']}: the assembly as built in iso (polygonal HLR, "
                      f"approximate), a balloon on each BOM row in view, the BOM table above the title block"
-                     f"{', continued on the next sheets' if n > 1 else ''}. The PDF has a page a sheet; the SVG and "
-                     f"PNG of sheet n are `assembly-n`.")
+                     f"{', continued on the next sheets' if n > 1 else ''}.{' ' + how if how else ''}")
         lines += ["", f"Files: {files(assembly)}."]
         if assembly["notes"]:
             lines += ["", "Notes:", *(f"- {_cell(x)}" for x in assembly["notes"])]

@@ -8,11 +8,12 @@ add. Plain data; the kernel (`kernel.drawing`) checks them against the part and 
 - `Detail("B", around=(x, y), radius=8*mm, scale=5, view="top")`: a circle of the parent view (`around` in its 2D
   coordinates, model mm) drawn again at `scale` (ISO 5455's list), labelled `B (5:1)`.
 
-- `Dim.distance(a, b, view=, along=, tol=)`, `Dim.diameter(ref, view=, fit=, tol=)`, `Dim.angle(a, b, view=)`: a
-  declared dimension (spec §7), its refs (a face ref, feature, datum, hole or a path string, as `measure` takes them)
+- `Dim.distance(a, b, view=, along=, tol=)`, `Dim.diameter(ref, view=, fit=, tol=, nominal=)`, `Dim.angle(a, b, view=)`:
+  a declared dimension (spec §7), its refs (a face ref, feature, datum, hole or a path string, as `measure` takes them)
   kept as given for `kernel.drawing_dims` to turn into a `measure` expression, with the user's line that made it
-  (`source`, for its refusals). `along` is an axis of the part's own axes, turned into the shop frame there. `Note(text)`: a note on the sheet.
-  `Auto(on)`: whether the automatic dimensions (M9b, spec §8) are drawn (`Auto(False)`: only the declared ones).
+  (`source`, for its refusals). `along` is an axis of the part's own axes, turned into the shop frame there.
+  `Note(text)`: a note on the sheet. `Auto(on)`: whether the automatic dimensions (M9b, spec §8) are drawn
+  (`Auto(False)`: only the declared ones).
 
 Lengths may be numbers (mm) or `Quantity`s. `parse_section` and `parse_detail` read the command line's
 `A:x=80[:front]` and `B:30,40:8:5[:top]` into the `drawing` action's objects (view names in any case, offsets finite),
@@ -71,8 +72,10 @@ DIM_KINDS = ("distance", "diameter", "angle")
 class Dim:
     """A declared dimension (spec §7): its `kind` (`DIM_KINDS`), its refs `a` and `b` (`b` None for a diameter), the
     `view` to put it in (None: the view that shows it true), `along` (`x`, `y` or `z` of the part's own axes: two
-    hole axes' distance along it), `tol` (± mm, or `(upper, lower)`), `fit` (an ISO 286 class, a diameter's) and
-    `source` (the user's `file.py:LINE` that made it). Made by `Dim.distance`, `Dim.diameter` and `Dim.angle`."""
+    hole axes' distance along it), `tol` (± mm, or `(upper, lower)`), `fit` (an ISO 286 class, a diameter's),
+    `nominal` (a diameter's intended size, mm, which its text and limits are drawn on; None: the modelled size to
+    0.001mm, M9 fix batch 7) and `source` (the user's `file.py:LINE` that made it). Made by `Dim.distance`,
+    `Dim.diameter` and `Dim.angle`."""
 
     kind: str
     a: object
@@ -82,6 +85,7 @@ class Dim:
     tol: object = None
     fit: str | None = None
     source: str | None = field(default=None, repr=False, compare=False)
+    nominal: float | None = None
 
     @classmethod
     def distance(cls, a, b, *, view: str | None = None, along: str | None = None, tol=None) -> "Dim":
@@ -94,13 +98,16 @@ class Dim:
         return cls("distance", a, b, _view(view, source), along, _tol(tol, source), source=source)
 
     @classmethod
-    def diameter(cls, ref, *, view: str | None = None, fit: str | None = None, tol=None) -> "Dim":
+    def diameter(cls, ref, *, view: str | None = None, fit: str | None = None, tol=None, nominal=None) -> "Dim":
         """The diameter of `ref` (a hole, a cylinder's faces, a disc), `measure`'s `<ref>.diameter`, with an ISO 286
-        `fit` (`"H7"`) or a `tol`."""
+        `fit` (`"H7"`) or a `tol`, drawn on `nominal` (the intended size, `8*mm`) where given, else on the modelled
+        size to 0.001mm: a bore modelled at 8.05 with `nominal=8*mm, fit="H7"` reads `⌀8 H7` and is out of its
+        limits (`drawing-tolerance`)."""
         source = caller_source()
         if fit is not None and not isinstance(fit, str):
             raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", got {fit!r}", source=source)
-        return cls("diameter", ref, None, _view(view, source), None, _tol(tol, source), fit, source=source)
+        return cls("diameter", ref, None, _view(view, source), None, _tol(tol, source), fit, source=source,
+                   nominal=_nominal(nominal, source))
 
     @classmethod
     def angle(cls, a, b, *, view: str | None = None) -> "Dim":
@@ -125,6 +132,18 @@ def _tol(tol, source=None):
         got = None
     if got is None or not all(math.isfinite(v) for v in (got if isinstance(got, tuple) else (got,))):
         raise refused(f"a dimension's tol= is ± mm (0.05) or (upper, lower) mm, got {tol!r}", source=source)
+    return got
+
+
+def _nominal(nominal, source=None):
+    """A diameter's `nominal=` as mm; None for none. Refused unless a finite positive number or length."""
+    if nominal is None:
+        return None
+    plain = isinstance(nominal, (int, float)) and not isinstance(nominal, bool)
+    got = float(mm(nominal)) if plain or getattr(nominal, "dim", None) == "length" else None
+    if got is None or not math.isfinite(got) or got <= 0:
+        raise refused(f"Dim.diameter(nominal=) is the intended size, a positive length (8*mm), got {nominal!r}",
+                      source=source)
     return got
 
 

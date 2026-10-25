@@ -256,6 +256,17 @@ For each made part, before the declared ones, unless `drawing()` sets `auto=Fals
     1:5, is A2 1:2. If none places all, every
     step is tried, fewest unplaced, then ladder order. Then the same with a view whose hole leaders cross located
     by its hole table; else the fewest left out, noted.
+  - **Changed in fix batch 7:** a step that drops a mark looks up ISO 5455's list before it looks down: the same
+    scale on a larger sheet, then each larger scale up to 5:1 (an enlargement for a part of any size that fits, on
+    A4 to A2), smallest first, each on the smallest sheet holding it; the first placing every mark is taken (the
+    review's Trap, twelve holes of near sizes 10mm apart on a 50mm plate, is 2:1 on A3 with nothing dropped, not
+    1:2 with two ids dropped). None doing so, the first later step placing every mark; none anywhere, the fewest
+    dropped from the step's scale up, the larger scale on a tie: a smaller scale that drops marks is never taken
+    over a larger one that does too (no more "fewest across every step"). The placement got faster with it: the
+    second pass (hole leaders that cross located by a table) reuses the first's placements of views with no
+    crossing, an order of callouts placing all with none crossing skips the other orders, and the obstacle grid
+    walks a leader column by column with a box pre-check, stopping at the first entry that decides a test. The
+    Trap draws in about half a second (8.3s before, at 1:2); a test guards it at 5s.
   - Hole ids read as their own hole's (nearer it than another callout's hole, by circle or by centre).
   - Holes a view sees from the far side (a `-Z` hole in `top`) say `, from -Z (far side)`; a hole table has a
     `Face` column whenever any is (and its `Size` cells leave the words to it).
@@ -318,6 +329,9 @@ Each manufacturing feature of a made part must be located and sized on its drawi
 - **Per dimension:** `Dim.distance(a, b, tol=0.05*mm)` reads `40 ±0.05`. `tol=(+0.1*mm, 0*mm)` reads `40 +0.1/0`, stacked as ISO 129-1, §8 does.
 - **ISO 286 fits:**
   - `Dim.diameter(ref, fit="H7")` or a `Holes` bore whose spec names a fit reads `⌀8 H7 (+0.015/0)`.
+  - **The nominal (fix batch 7):** a declared diameter is drawn on the modelled size to 0.001mm (a bore modelled at
+    6.35 reads `⌀6.35 H7`, never rounded), or on the size it names, `Dim.diameter(ref, fit="H7", nominal=8*mm)`;
+    its limits are that nominal's. A `Holes` bore's callout is on its spec's nominal size.
   - The limits are computed from catalog tables: standard tolerance grades IT5–IT11 for sizes up to 500mm (ISO 286-1, Table 1), and the fundamental deviations for holes F, G, H, JS, K, M, N and P and shafts f, g, h, js, k, m, n and p (ISO 286-2, the common tables).
   - Each table cites its source, and a test checks its cells against values worked by hand (`⌀8 H7 = +0.015/0`, `⌀8 g6 = −0.005/−0.014`, `⌀20 H7 = +0.021/0`).
   - A fit or size outside the tables is a gap (`fit not in the table: <fit> at ⌀<d>`), drawn as the plain fit name.
@@ -327,7 +341,7 @@ Each manufacturing feature of a made part must be located and sized on its drawi
   over the lower, 2.5mm high, left-aligned, the lower on the nominal's baseline (a fit's parentheses round the
   pair). Linear dimensions, diameters and callouts use it; the placement measures the stacked width. A ± reads on
   one line.
-- **Measured against the model:** a toleranced dimension whose measured value falls outside its own limits (a modelled press fit drawn as H7, say) is a warning, `drawing-tolerance: <expr> measures <v>, outside <limits>`. It is never moved to fit.
+- **Measured against the model:** a toleranced dimension whose measured value falls outside its own limits (a bore modelled at 8.05 drawn `fit="H7", nominal=8*mm`, which reads `⌀8 H7`: `measures 8.05, outside 8 to 8.015`) is a warning, `drawing-tolerance: <expr> measures <v>, outside <limits>`. It is never moved to fit; `⌀6.35 H7` on a bore modelled at 6.35 is not one.
 
 ### 12. The assembly drawing: BOM table and balloons
 

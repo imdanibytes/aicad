@@ -5,10 +5,11 @@ put on their parent views, the frame and the title block. Sheet mm, (0, 0) at th
   elsewhere (`frame_box`); the drawing area is the frame less `PAD` inside it and the title block's height
   (`drawing_area`).
 - `SCALES`: ISO 5455's list, largest first, as `(a, b)` for `a:b`; `parse_scale` reads `"1:2"`, `(1, 2)` or 0.5.
-- `choose(size_at, sheet=, scale=, largest=)`: the spec §4 rule. `size_at(scale)` gives the laid-out views' size at
-  a scale (it is not linear: gaps, bands and labels are sheet mm). The steps (`ladder`): 5:1, then 2:1, on A4 for a
-  part whose largest size is under 50mm (`ENLARGE_UNDER`); else 1:1 on the smaller of A4 and A3 that fits; else 1:2
-  there; else 1:5 on the smallest sheet; else A2 at what fits. `sheet=` keeps the steps' scales on that sheet alone;
+- `choose(size_at, sheet=, scale=, largest=, unplaced=)`: the spec §4 rule. `size_at(scale)` gives the laid-out
+  views' size at a scale (it is not linear: gaps, bands and labels are sheet mm). The steps (`ladder`): 5:1, then
+  2:1, on A4 for a part whose largest size is under 50mm (`ENLARGE_UNDER`); else 1:1 on the smaller of A4 and A3
+  that fits; else 1:2 there; else 1:5 on the smallest sheet; else A2 at what fits. With `unplaced`, a step that
+  drops a mark looks up the list, enlargements included, before it looks down (`_strict`). `sheet=` keeps the steps' scales on that sheet alone;
   a forced scale goes on the first sheet that holds it, and is refused (`bad-drawing-args`) naming the sheet that
   would.
 - `Item` and `layout(items, projection, scale)`: the projection grid (spec §2, ISO 5456-2). `front` at (0, 0); a
@@ -177,21 +178,18 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
 def _strict(size_at, names, largest, unplaced) -> tuple | None:
     """The ladder's first step where every mark is placed (`unplaced` 0) on one of its sheets (`names`: the given
     sheet alone). Where a step's sheet holds the views but a mark is dropped there, the scale is never lowered over
-    it (M9b fix batch 5): that step and the ones before it are tried on every sheet up to A2, the fewest dropped
-    first, then the nearest step back (the same scale on a larger sheet: a plate too wide for A3 at 1:2 whose 1:5
-    drops an id takes 1:2 on A2; Hosted, whose 1:2 drops one, 1:1 on A2); none placing every mark, every step is
-    tried, the fewest dropped first, then in ladder order. None when no step's sheet holds the views."""
+    it (M9b fix batch 5, M9 fix batch 7): the same scale on a larger sheet and then each larger scale of ISO 5455's
+    list up to 5:1 (`ENLARGE`: an enlargement for a part of any size that fits; a crowded plate of 50mm takes 2:1)
+    are tried, smallest first, each on the smallest sheet up to A2 that holds it; the first placing every mark is
+    taken (Hosted, whose 1:2 drops one, takes 1:1 on A2). None doing so, the first later step placing every mark is
+    taken (a smaller scale, but no mark dropped); and none anywhere, the fewest dropped from the step's scale up, the
+    larger scale on a tie: a smaller scale dropping marks is never taken over a larger one that does too. None when
+    no step's sheet holds the views."""
     steps = ladder(largest)
     every = names or ORDER
 
-    def best(upto, back):
-        cands = []
-        for j, (s, _) in enumerate(steps[:upto]):
-            for i, name in enumerate(every):
-                portrait = _fit(size_at, name, s)
-                if portrait is not None:
-                    cands.append(((unplaced(scale_value(s)), -j if back else j, i), (name, portrait, s)))
-        return min(cands, key=lambda c: c[0]) if cands else None
+    def smallest_sheet(t):
+        return next(((name, p) for name in every if (p := _fit(size_at, name, t)) is not None), None)
 
     for k, (s, where) in enumerate(steps):
         fits = [(name, p) for name in (names or where) if (p := _fit(size_at, name, s)) is not None]
@@ -199,10 +197,21 @@ def _strict(size_at, names, largest, unplaced) -> tuple | None:
             continue
         if not unplaced(scale_value(s)):
             return fits[0][0], fits[0][1], s
-        got = best(k + 1, True)
-        if got[0][0]:
-            got = best(len(steps), False)
-        return got[1]
+        dropped = []  # ((count, -scale), choice) of each scale from s up that some sheet holds
+        for t in sorted((t for t in SCALES if scale_value(s) - 1e-12 <= scale_value(t) <= scale_value(ENLARGE[0])
+                         + 1e-12), key=scale_value):
+            got = smallest_sheet(t)  # what is placed depends on the scale alone: the smallest sheet is enough
+            if got is None:
+                continue
+            n = unplaced(scale_value(t))
+            if not n:
+                return got[0], got[1], t
+            dropped.append(((n, -scale_value(t)), (got[0], got[1], t)))
+        for t, later in steps[k + 1:]:
+            got = next(((name, p) for name in (names or later) if (p := _fit(size_at, name, t)) is not None), None)
+            if got is not None and not unplaced(scale_value(t)):
+                return got[0], got[1], t
+        return min(dropped, key=lambda c: c[0])[1]
     return None
 
 
@@ -359,11 +368,13 @@ def _label(item, s) -> str:
 
 class Placements(dict):
     """`_placement`'s cache: the items' placements by key and scale, and how they are made: `table_on_cross`, a view
-    whose hole callouts' leaders could only cross something locates its holes by a table (`place_marks`)."""
+    whose hole callouts' leaders could only cross something locates its holes by a table (`place_marks`). `base`, a
+    cache made without it, whose placements with no leader crossing are the same made with it and are reused."""
 
-    def __init__(self, table_on_cross: bool = False):
+    def __init__(self, table_on_cross: bool = False, base: "Placements | None" = None):
         super().__init__()
         self.table_on_cross = table_on_cross
+        self.base = base
 
 
 def _placement(item, s, cache=None):
@@ -376,6 +387,10 @@ def _placement(item, s, cache=None):
     key = (item.key, round(k, 12))
     if cache is not None and key in cache:
         return cache[key]
+    base = getattr(cache, "base", None)
+    if base is not None and key in base and not base[key].crossed:  # `table_on_cross` changes nothing there
+        cache[key] = base[key]
+        return base[key]
     lines = [moved(p, 0.0, 0.0, k) for p in item.view.prims if getattr(p, "kind", None) in OBSTACLE_KINDS]
     keep = [p for m in item.marks if not isinstance(m, MARKS) for p in mark_prims(m, item.view.box, (0.0, 0.0), k)]
     got = place_marks(item.view.box, dims, (0.0, 0.0), k, lines, item.key, keep,
@@ -668,7 +683,8 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     # a scale where every mark is placed and no leader crosses anything (`_strict`); where none is, the same with a
     # view whose hole leaders cross located by a hole table; else the fewest left out (and noted)
     name = portrait = s = cache = None
-    for cache in (Placements(), Placements(table_on_cross=True)):
+    first = Placements()
+    for cache in (first, Placements(table_on_cross=True, base=first)):
         def count(v, cache=cache):
             return unplaced(items, v, cache, crossed=True)
         name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest, count)

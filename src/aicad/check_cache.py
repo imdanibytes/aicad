@@ -19,7 +19,8 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 **The key** (`CheckStore.key`) is a sha256 over:
 
 - `FORMAT`, the entry format, the aicad versions and source digest (`cache._versions`), where the aicad package is
-  (a result's source may point into it), and the whole profile (checks read fields no part key holds);
+  (a result's source may point into it), and the whole profile (checks read fields no part key holds) less the
+  fields only drawings and the fab pack read (`cache.NOT_CHECKED`: `[drawing]`, `[cnc] tolerance`);
 - `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded), its placement
   record (`_RELATION`, by value) and its subtree digest (`_Identities.subtree`): a Merkle digest over every node
   below `N`, each node's identity, its world placement (exact floats: a result's `location` and `marks` are world
@@ -140,7 +141,7 @@ from pathlib import PurePath
 
 from aicad import verdicts
 from aicad._build import _kind
-from aicad.cache import _canonical, _profile_dump, _versions
+from aicad.cache import _canonical, _versions, check_dump
 from aicad.checks import (Check, CheckResult, Declaration, Fits, Gap, MinWall, NoInterference, Reach, Refused,
                           ThreadsMate)
 from aicad.core.datums import Datum, DatumRef, Origin
@@ -799,7 +800,7 @@ class CheckStore:
         self.hits: list[str] = []
         self.misses: list[str] = []
         self.uncached: list[tuple[str, str]] = []
-        self._base = [FORMAT, verdicts.CHECK_FORMAT, _versions(), str(_PACKAGE), _profile_dump(profile)]
+        self._base = [FORMAT, verdicts.CHECK_FORMAT, _versions(), str(_PACKAGE), check_dump(profile)]
 
     def key(self, node, decl: Declaration, declared: list) -> str | None:
         """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not

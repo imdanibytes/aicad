@@ -1126,13 +1126,15 @@ def export_text(out: dict) -> list[str]:
 
 
 def drawing_text(out: dict) -> list[str]:
-    """M9: a line per drawing (`P01 plate  A4 1:2  <svg path>`), then each other file it wrote, its notes and its
-    findings (`info: undimensioned-feature: ...`, M9b), one a line."""
+    """M9: a line per drawing (`P01 plate  A4 1:2  <svg path>`), then each other file it wrote, each stale one it
+    removed (`removed: <path> (a format not written now)`, fix batch 7), its notes and its findings (`info:
+    undimensioned-feature: ...`, M9b), one a line."""
     lines = []
     for d in out["drawings"]:
         files = d["files"]
         lines.append(f"{d['id']} {d['designation']}  {d['sheet']} {d['scale']}  " + (files[0] if files else ""))
         lines += [f"  {f}" for f in files[1:]]
+        lines += [f"  removed: {f} (a format not written now)" for f in d.get("removed", ())]
         lines += [f"  note: {n}" for n in d["notes"]]
         lines += [f"  {f['level']}: {f['code']}: {f['message']}" for f in d.get("diagnostics", ())]
     return lines

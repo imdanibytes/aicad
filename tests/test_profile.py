@@ -548,6 +548,12 @@ def test_the_drawing_section(tmp_path):
     assert (p.drawing_projection, p.drawing_sheet, p.drawing_formats) == ("first", None, None)
 
 
+def test_the_drawing_values_read_in_any_case(tmp_path):
+    """M9 fix batch 7: `"Third"`, `"a3"` and `["SVG", "Dxf"]` read as `third`, `A3` and `("svg", "dxf")`."""
+    p = _load(tmp_path, '[drawing]\nprojection = "Third"\nsheet = "a3"\nformats = ["SVG", " Dxf"]\n')
+    assert (p.drawing_projection, p.drawing_sheet, p.drawing_formats) == ("third", "A3", ("svg", "dxf"))
+
+
 @pytest.mark.parametrize("line, key, says", [
     ('projection = "second"', "projection", 'projection is "first"'),
     ("projection = 3", "projection", 'or "third", got 3'),

@@ -85,4 +85,14 @@ def test_the_sheet_choice_never_lowers_the_scale_over_a_dropped_mark(w, h, drops
         if first is not None:
             assert k >= sheets.scale_value(first[0]) - 1e-12
     else:
-        assert unplaced(k) == min(unplaced(sheets.scale_value(t)) for t, _ in fits)
+        # fix batch 7: none places every mark: never below the first step that holds the views, the fewest dropped
+        # from there up (enlargements up to 5:1 on any sheet included), the larger scale on a tie
+        s0 = next(sheets.scale_value(t) for t, where in steps for n in where if sheets._fit(size_at, n, t) is not None)
+        up = [sheets.scale_value(t) for t in sheets.SCALES if s0 - 1e-12 <= sheets.scale_value(t) <= 5 + 1e-12
+              and any(sheets._fit(size_at, n, t) is not None for n in sheets.ORDER)]
+        assert k >= s0 - 1e-12 and k in up
+        clean_up = [v for v in up if not unplaced(v)]
+        if clean_up:  # an enlargement placing every mark: the smallest such
+            assert k == min(clean_up)
+        else:
+            assert (unplaced(k), -k) == min((unplaced(v), -v) for v in up)

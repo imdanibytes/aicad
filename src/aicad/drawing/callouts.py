@@ -7,9 +7,9 @@ back out of those cells. Pure.
   - tapped `2× M4×0.7 ↧10, tap drill ⌀3.3 ↧14` (a through thread or drill reads `THRU`);
   - insert `4× ⌀4.2 ↧6 for M3 heat-set`; pilot `⌀2.5 ↧10 pilot for M3`;
   - slot `2× slot 5.5 × 11.5 THRU` (its width and overall length), its seat a slot too;
-  - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`); a fit outside the tables reads its
-    plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286 class; a press
-    fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
+  - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`), on its spec's nominal size; a fit outside
+    the tables reads its plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286
+    class; a press fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
   - anything else (a plain `Holes(d)`, a nut trap, a panel cut) `⌀8 THRU`, its seats after it.
   `(text, gaps)`.
 - `hole_callouts(rows)`: the `HoleRow`s grouped by feature (their letter) and face, in table order, one `Callout`
@@ -86,7 +86,7 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
         elif call.purpose == "pilot":
             head = f"⌀{d} {deep} pilot for {call.item}"
         elif call.purpose == "bore" and call.fit:
-            size, gaps = _fit(call.d, call.fit)
+            size, gaps = _fit(call.d if getattr(call, "nominal", None) is None else call.nominal, call.fit)  # spec's
             head = f"{size} {deep}"
         else:
             head = f"⌀{d} {deep}"

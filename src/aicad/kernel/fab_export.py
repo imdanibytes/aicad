@@ -329,7 +329,8 @@ def _explode_notes(view, root_path: str) -> list:
 
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
-            power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True) -> str:
+            power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
+            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",)) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -357,14 +358,14 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
-             ("drawings/", "one drawing per made part, named like its file, as SVG, PDF, PNG and DXF (the views "
-                           "at 1:1 in model mm, for CAM): its views in its shop frame (hidden lines, centre lines, "
+             ("drawings/", f"one drawing per made part, named like its file, as {_formats_text(drawing_formats)}: "
+                           "its views in its shop frame (hidden lines, centre lines, "
                            "cosmetic threads), its dimensions, callouts and tolerances and the title block (`aicad "
                            "help drawing`); a part whose drawing was refused is drawn without what failed, and is a "
                            "line in `GAPS.md`"),
-             *([("drawings/assembly.pdf", "the assembly drawing: the machine in iso with a balloon on each BOM row in "
-                                       "view and the BOM table, a page a sheet (`assembly.svg`, `.png` for sheet 1, "
-                                       "`assembly-2.svg` and on for the rest)")] if has_assembly else
+             *([(f"drawings/{assembly_files[0]}", "the assembly drawing: the machine in iso with a balloon on each "
+                                                  "BOM row in view and the BOM table (" +
+                 ", ".join(f"`{f}`" for f in assembly_files) + ")")] if has_assembly else
                [("drawings/assembly.pdf", "not written: the assembly could not be drawn (`GAPS.md`)")]),
              ("drawings/drawings.md", "the drawings' index: each drawing's sheet, scale, files, notes and its "
                                       "undimensioned-feature and drawing-tolerance counts, and the assembly's "
@@ -385,6 +386,15 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
     return "\n".join(lines)
 
 
+def _formats_text(formats) -> str:
+    """The drawings' formats as the README names them: `SVG, PDF, PNG and DXF (the views at 1:1 in model mm, for
+    CAM)`, or what was written."""
+    names = [f.upper() + (" (the views at 1:1 in model mm, for CAM)" if f == "dxf" else "") for f in formats]
+    if not names:
+        return "no files (`GAPS.md`)"
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def _count(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.is_file())
 
@@ -398,7 +408,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     from aicad.kernel.drawing_export import DIR as DRAWINGS_DIR
     from aicad.kernel.drawing_export import FORMATS as DRAWING_FORMATS
     from aicad.kernel.drawing_export import INDEX as DRAWINGS_INDEX
-    from aicad.kernel.drawing_export import index_md, write_assembly, write_drawings
+    from aicad.kernel.drawing_export import index_md, write_assembly, write_drawings, written_formats
     from aicad.kernel.fab_holes import pack_hole_rows, screw_hole_ids
     from aicad.kernel.shop_frame import write_parts
     from aicad.kernel.xcaf import write_xcaf
@@ -494,9 +504,13 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         has_cables = bool(cable_text.strip())
+        written = written_formats(drawings)
+        assembly_files = sorted((Path(f).name for f in assembly["files"]) if assembly is not None else (),
+                                key=lambda n: (not n.endswith(".pdf"), n))  # the PDF (a page a sheet) first
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
-                                          drawing_notes, assembly is not None).encode())
+                                          drawing_notes, bool(assembly_files), written,
+                                          assembly_files).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

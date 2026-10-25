@@ -26,7 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]` |
-| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "notes", "diagnostics", "png"?}]}` (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
+| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -520,13 +520,18 @@ def _export(result, params) -> dict:
 def _drawing(result, params) -> dict:
     """M9: each drawing written under `<out_dir>/drawings/` (`kernel.drawing_export.write_drawings`; the out dir as
     `export` resolves it), a row each, the first's PNG base64 (the one an agent reads back). Like `render`, it draws a
-    build with errors (their rows follow); one with no geometry is `needs-body`."""
+    build with errors (their rows follow); one with no geometry is refused with its first error's code (`bad-profile`:
+    fix batch 7), else `needs-body`."""
     from aicad.drawing.decl import refused
     from aicad.kernel.drawing_export import DIR, write_assembly, write_drawings
     from aicad.kernel.export import out_root
     from aicad.profile import Profile
 
-    if result.built is None:
+    if result.built is None:  # headed by what stopped it (a bad profile is `bad-profile`), else needs-body
+        first = next((d for d in result.diagnostics if d.level == "error" and d.suppressed_reason is None), None)
+        if first is not None:
+            raise AicadError(f"nothing to draw: the build stopped at {first.path}: {first.message}; fix it first",
+                             code=first.code)
         raise AicadError("nothing to draw: the part file did not build; fix its errors first", code="needs-body")
     profile = result.profile or Profile()
     folder = out_root(result, params["out_dir"]) / DIR

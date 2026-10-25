@@ -42,7 +42,8 @@ each `Dim` it yields resolved by `measure` on the build into a plain record in t
   angle's `direction` is the axis its plane turns about; a diameter's its axis, or None), `basis` the `measure`
   replies the value was read from, by expression; `refs` the full paths it names; `located` the features a distance or an angle names (each ref's feature: `cb[0]` is of `cb`), `sized`
   the one a diameter names, which spec §10's lint (`drawing.lint`) reads; `nominal` and `limits` (`(low, high)`
-  mm) the drawn size and limits of a toleranced one (`tolerance.bounds`: a fit on the value to 0.1mm), None else,
+  mm) the drawn size and limits of a toleranced one (`tolerance.bounds`: on the `Dim`'s `nominal=`, else the value
+  to 0.001mm; a diameter's text is drawn on the same size), None else,
   which spec §11's `drawing-tolerance` warning reads (`drawing.lint.out_of_tolerance`); `source` the `Dim`'s line.
   `mark(record, axes)` turns it into the `DimMark` its view draws."""
 from contextlib import contextmanager
@@ -290,10 +291,11 @@ def _diameter(result, node, d: Dim, a: str, shop: _Shop, basis: dict) -> dict:
     kind, _, axis = _kind_of(result, a, shop, basis)  # a disc's normal is its axis
     if centre is None:
         raise refused(f"Dim.diameter({a}): measure gives no centre for it, so it cannot be drawn", node.part.path)
+    size = tolerance.drawn_nominal(value, d.nominal)  # the given nominal, else the modelled size to 0.001mm
     if d.fit is not None:
-        text = tolerance.fit_text(tolerance.fit_nominal(value), d.fit, strict=False)  # on its round size
+        text = tolerance.fit_text(size, d.fit, strict=False)
     else:
-        text = "⌀" + _text_length(value, d)
+        text = "⌀" + _text_length(size, d)
     return {"expr": expr, "value": value, "kind": "diameter", "case": kind or "circle", "a_pt": centre,
             "b_pt": None, "direction": axis, "text": text}
 
@@ -420,7 +422,7 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO, guests=()) -> list[dict
             raise
         rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis, source=d.source,
                    refs=(a,) if b is None else (a, b))
-        got = tolerance.bounds(rec["value"], d.tol, d.fit) if d.kind != "angle" else None
+        got = tolerance.bounds(rec["value"], d.tol, d.fit, d.nominal) if d.kind != "angle" else None
         rec["nominal"], rec["limits"] = (got[0], got[1:]) if got is not None else (None, None)
         named = tuple(dict.fromkeys(f for f in (_feature_of(node, a), _feature_of(node, b)) if f is not None))
         rec["located"], rec["sized"] = ((), named) if d.kind == "diameter" else (named, ())

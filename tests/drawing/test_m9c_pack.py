@@ -1,5 +1,6 @@
 """M9c Tasks 11 and 14 (spec §11-§14): toleranced dimensions and the `drawing-tolerance` warning (a bore modelled at
-8.05 and drawn `fit="H7"` warns, one at 8 does not), the profile's `[drawing]` section (third angle puts top above
+8.05 and drawn `fit="H7", nominal=8*mm` warns, one at 8 does not, and one at 6.35 with no nominal reads `⌀6.35 H7`
+and does not, fix batch 7), the profile's `[drawing]` section (third angle puts top above
 front, on the assembly's symbol too; `sheet` and `formats` defaults), `aicad drawing --format dxf` and `--assembly`
 on the f1_kit, the assembly's pages (`assembly-2.svg`) and the index `drawings.md`."""
 import shutil
@@ -21,7 +22,8 @@ KIT = Path(__file__).parents[1] / "fixtures" / "f1_kit"
 
 
 class Bored(Part):
-    """A 60 x 40 x 10 plate with a bore modelled at `d` and drawn H7, and two holes 30 apart drawn `+0.1/+0.05`."""
+    """A 60 x 40 x 10 plate with a bore modelled at `d` and drawn H7 on 8mm, and two holes 30 apart drawn
+    `+0.1/+0.05`."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -33,7 +35,7 @@ class Bored(Part):
         self.pair = Holes(4 * mm, at=[xyz(x=-20 * mm, y=10 * mm), xyz(x=10 * mm, y=10 * mm)]).through(self.body.top)
 
     def drawing(self):
-        yield Dim.diameter(self.bore, fit="H7")
+        yield Dim.diameter(self.bore, fit="H7", nominal=8 * mm)
         yield Dim.distance("pair[0]", "pair[1]", tol=(0.1 * mm, 0.05 * mm))
         yield Dim.distance(self.body.top, self.body.bottom, tol=0.1 * mm)
 
@@ -42,16 +44,27 @@ class Exact(Bored):
     d = 8.0
 
 
+class Inch(Bored):
+    """A bore modelled at 6.35 (a quarter inch) drawn H7 with no nominal: on its modelled size."""
+
+    d = 6.35
+
+    def drawing(self):
+        yield Dim.diameter(self.bore, fit="H7")
+
+
 def _rows(part, tmp_path, **kw):
     r = build(part, checks=False)
     return write_drawings(r, r.profile, tmp_path, formats=["svg"], **kw)
 
 
 def test_tolerance_bounds_and_nominal():
-    assert tolerance.fit_nominal(8.05) == 8.0 and tolerance.fit_nominal(8.0049) == 8.0
-    assert tolerance.fit_nominal(12.46) == 12.5
-    assert tolerance.bounds(8.05, fit="H7") == (8.0, 8.0, 8.015)
-    assert tolerance.bounds(7.991, fit="g6") == (8.0, 7.986, 7.995)
+    assert tolerance.drawn_nominal(8.05) == 8.05 and tolerance.drawn_nominal(8.0049) == 8.005  # to 0.001mm
+    assert tolerance.drawn_nominal(6.35) == 6.35 and tolerance.drawn_nominal(8.05, 8 * mm) == 8.0
+    assert tolerance.bounds(8.05, fit="H7", nominal=8.0) == (8.0, 8.0, 8.015)
+    assert tolerance.bounds(8.05, fit="H7") == (8.05, 8.05, 8.065)  # no rounding to 0.1mm
+    assert tolerance.bounds(6.35, fit="H7") == (6.35, 6.35, 6.365)
+    assert tolerance.bounds(7.991, fit="g6", nominal=8 * mm) == (8.0, 7.986, 7.995)
     assert tolerance.bounds(40, tol=0.05) == (40.0, 39.95, 40.05)
     assert tolerance.bounds(40, tol=(0.1, 0)) == (40.0, 40.0, 40.1)
     assert tolerance.bounds(600, fit="H7") is None  # outside the tables: a gap, no limits to check
@@ -84,6 +97,22 @@ def test_a_bore_modelled_at_8_drawn_h7_does_not(tmp_path):
     (row,) = _rows(Exact(), tmp_path)
     assert [f["message"][:30] for f in row["diagnostics"] if f["code"] == "drawing-tolerance"] == \
         ["distance(exact.pair[0], exact."]  # the bore is inside H7; the pair's limits still exclude 30
+
+
+def test_a_bore_modelled_at_6_35_drawn_h7_reads_its_size_and_does_not_warn(tmp_path):
+    (row,) = _rows(Inch(), tmp_path)
+    assert not [f for f in row["diagnostics"] if f["code"] == "drawing-tolerance"]
+    svg = Path(row["files"][0]).read_text()
+    assert ">6.35 H7 (<" in svg and ">+0.015<" in svg
+
+
+def test_a_diameters_nominal_must_be_a_positive_length():
+    from aicad import deg
+    for bad in (0, -8 * mm, float("nan"), 90 * deg, "8", True):
+        with pytest.raises(AicadError) as exc:
+            Dim.diameter("bore", fit="H7", nominal=bad)
+        assert exc.value.code == "bad-drawing-args" and "nominal=" in exc.value.message
+    assert Dim.diameter("bore", nominal=8 * mm).nominal == 8.0 and Dim.diameter("bore", nominal=8).nominal == 8.0
 
 
 def test_the_profile_drawing_section(tmp_path):

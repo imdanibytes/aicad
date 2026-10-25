@@ -66,15 +66,17 @@ def test_iso_2768_monotone(a, b):
             assert general(c, lo) <= general(c, hi)
 
 
-# M9c (spec §11): the drawn size and its limits, which the drawing-tolerance warning reads
-@given(st.floats(min_value=0.1, max_value=499.0, allow_nan=False), classes)
-def test_a_fit_is_drawn_on_the_size_to_0_1mm_and_its_band_holds_its_limits(d, cls):
-    from aicad.drawing.tolerance import bounds, fit_nominal, limits, outside
+# M9c (spec §11): the drawn size and its limits, which the drawing-tolerance warning reads; fix batch 7: on the
+# modelled size to 0.001mm, or the nominal given
+@given(st.floats(min_value=0.1, max_value=499.0, allow_nan=False), classes,
+       st.one_of(st.none(), st.floats(min_value=0.1, max_value=499.0, allow_nan=False)))
+def test_a_fit_is_drawn_on_its_nominal_and_its_band_holds_its_limits(d, cls, given_nominal):
+    from aicad.drawing.tolerance import bounds, drawn_nominal, limits, outside
 
     fit = f"{cls[0]}{cls[1]}"
-    nominal = fit_nominal(d)
-    assert abs(nominal - d) <= 0.05 + 1e-9 and abs(nominal * 10 - round(nominal * 10)) < 1e-9
-    got = bounds(d, fit=fit)
+    nominal = drawn_nominal(d, given_nominal)
+    assert abs(nominal - (d if given_nominal is None else given_nominal)) <= 5e-4 + 1e-9
+    got = bounds(d, fit=fit, nominal=given_nominal)
     if nominal <= 0:
         return
     upper, lower = limits(fit, nominal)

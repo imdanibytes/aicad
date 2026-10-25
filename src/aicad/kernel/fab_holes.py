@@ -190,7 +190,8 @@ def _call_of(holes, resolved, spec) -> HoleCall:
     seats = tuple((s.shape, s.d, s.length, s.angle) for s in resolved.segments[:-1])
     fit = resolved.fit_class or (spec.fit if spec.purpose == "bore" else None)
     return HoleCall(spec.purpose, kind, wall.d, drill, thread, thread_depth, seats, fit,
-                    str(spec.fit) if spec.purpose == "clearance" else None, item, feature=holes.path)
+                    str(spec.fit) if spec.purpose == "clearance" else None, item, feature=holes.path,
+                    nominal=float(spec.bore_d.value) if spec.purpose == "bore" else None)
 
 
 def _slot_call(call: HoleCall, resolved, spec, axis: str) -> HoleCall:
@@ -278,8 +279,11 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     if mount is None:
         return None
     plan = plan_of_mount(assembly, clip)
-    # a hole as deep as the wall under the clip runs through it (M9b fix batch 5): THRU, as `mount_solid` cuts it
-    depth = None if mount.depth >= seat_of(assembly, clip).wall - 1e-9 else mount.depth
+    # a hole whose cylinder reaches the wall's back runs through it (M9b fix batch 5): THRU, by the test
+    # `mount_solid` cuts it by (the plan's cylinder's bottom at or past -wall, fix batch 7)
+    cyl = next((s for s in plan.shapes if hasattr(s, "d")), None)
+    through = cyl is not None and cyl.bottom <= -seat_of(assembly, clip).wall + 1e-9
+    depth = None if through else mount.depth
     n = tuple(-c + 0.0 for c in mount.axis)
     x, y, z = frame.apply(mount.point)
     name, feature = size_name(mount.screw), f"{clip.path} mount"

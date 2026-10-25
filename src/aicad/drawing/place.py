@@ -183,32 +183,64 @@ class _Space:
             self.grid.setdefault(c, []).append(entry)
 
     def _near(self, box, pad: float) -> list:
-        seen, out = set(), []
-        for c in self._cells((box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)):
-            for e in self.grid.get(c, ()):
-                if id(e) not in seen:
-                    seen.add(id(e))
-                    out.append(e)
-        return out
+        return list(self._box_entries(box, pad))
+
+    def _box_entries(self, box, pad: float):
+        """The entries whose boxes meet `box` grown by `pad`, each once; a generator, so a test may stop at the first
+        that decides it."""
+        e9 = pad + 1e-9
+        x0, y0, x1, y1 = box[0] - e9, box[1] - e9, box[2] + e9, box[3] + e9
+        k, grid = self.cell, self.grid
+        seen = set()
+        for i in range(math.floor(x0 / k), math.floor(x1 / k) + 1):
+            for j in range(math.floor(y0 / k), math.floor(y1 / k) + 1):
+                for e in grid.get((i, j), ()):
+                    r = e[-1]
+                    if r[0] > x1 or r[2] < x0 or r[1] > y1 or r[3] < y0:
+                        continue
+                    n = id(e)
+                    if n not in seen:
+                        seen.add(n)
+                        yield e
 
     def _near_seg(self, p, q, pad: float) -> list:
-        """`_near` for the segment `p`-`q`: only the cells it runs through (`pad` less than a cell), not its box."""
-        k = self.cell
-        n = max(1, math.ceil(math.dist(p, q) / (k / 2)))
-        h = k / 4 + pad  # samples k/2 apart, each a square this half-wide: under a cell, so its corners' cells
-        cells = set()
-        for i in range(n + 1):
-            x, y = p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n
-            for cx in (math.floor((x - h) / k), math.floor((x + h) / k)):
-                for cy in (math.floor((y - h) / k), math.floor((y + h) / k)):
-                    cells.add((cx, cy))
-        seen, out = set(), []
-        for c in sorted(cells):
-            for e in self.grid.get(c, ()):
-                if id(e) not in seen:
-                    seen.add(id(e))
-                    out.append(e)
-        return out
+        """`_near` for the segment `p`-`q` (`_seg_entries`)."""
+        return list(self._seg_entries(p, q, pad))
+
+    def _seg_entries(self, p, q, pad: float):
+        """The entries near the segment `p`-`q`, each once, from `p`'s end on: only the cells it runs through, grown
+        by `pad`, column by column (a segment whose padded box spans at most two cells each way, or upright, takes
+        its box's), and only entries whose boxes meet the padded segment's box; a generator, so a test may stop at
+        the first that decides it (fix batch 7: the leaders' cost)."""
+        k, e9 = self.cell, pad + 1e-9  # the pre-check a hair wide, so rounding never drops a touching entry
+        bx0, by0 = min(p[0], q[0]) - e9, min(p[1], q[1]) - e9
+        bx1, by1 = max(p[0], q[0]) + e9, max(p[1], q[1]) + e9
+        i0, j0, i1, j1 = math.floor(bx0 / k), math.floor(by0 / k), math.floor(bx1 / k), math.floor(by1 / k)
+        dx = q[0] - p[0]
+        if (i1 - i0 <= 1 and j1 - j0 <= 1) or abs(dx) < 1e-9:
+            cells = [(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)]
+        else:  # column by column: the y the segment spans across each column (padded), and those cells
+            cells = []
+            slope = (q[1] - p[1]) / dx
+            lo_x, hi_x = min(p[0], q[0]), max(p[0], q[0])
+            for i in (range(i0, i1 + 1) if dx > 0 else range(i1, i0 - 1, -1)):
+                xa, xb = max(lo_x, i * k - e9), min(hi_x, (i + 1) * k + e9)
+                if xa > xb:
+                    continue
+                ya, yb = p[1] + slope * (xa - p[0]), p[1] + slope * (xb - p[0])
+                cells += [(i, j) for j in range(math.floor((min(ya, yb) - e9) / k),
+                                                math.floor((max(ya, yb) + e9) / k) + 1)]
+        seen = set()
+        grid = self.grid
+        for c in cells:
+            for e in grid.get(c, ()):
+                r = e[-1]
+                if r[0] > bx1 or r[2] < bx0 or r[1] > by1 or r[3] < by0:
+                    continue
+                i = id(e)
+                if i not in seen:
+                    seen.add(i)
+                    yield e
 
     def copy(self) -> "_Space":
         """A copy to place into without changing this one."""
@@ -255,7 +287,7 @@ class _Space:
         """Whether a text at `box` meets nothing; outside the view's box unless `inside`."""
         if not inside and meets(box, self.view, CLEAR):
             return False
-        for e in self._near(box, CLEAR):
+        for e in self._box_entries(box, CLEAR):
             if not meets(box, e[-1], CLEAR):
                 continue
             if e[0] in "rz" or (e[0] == "s" and seg_hits(e[1], e[2], box, CLEAR)) or \
@@ -265,7 +297,7 @@ class _Space:
 
     def line_free(self, p, q) -> bool:
         """Whether the segment `p`-`q` crosses no text."""
-        return not any(e[0] == "r" and seg_hits(p, q, e[1], 0.2) for e in self._near_seg(p, q, 0.2))
+        return not any(e[0] == "r" and seg_hits(p, q, e[1], 0.2) for e in self._seg_entries(p, q, 0.2))
 
     def crossings(self, p, q, own=None, stop: bool = False) -> tuple[int, int] | None:
         """`(hard, soft)`: what the leader `p`-`q` crosses (M9b fix batch 5), None when it runs through a text. Hard: another leader or shoulder, a hole
@@ -274,7 +306,7 @@ class _Space:
         leader may cross where nothing else is free, and an ordinate band (`ZONE` of them). Running on a line is hard;
         touching one at an end is no crossing. `stop`: return at the first hard crossing."""
         hard = soft = seen = 0
-        for e in self._near_seg(p, q, 0.2):
+        for e in self._seg_entries(p, q, 0.2):
             if e[0] in "rz":
                 if e[0] == "r" and seg_hits(p, q, e[1], 0.2):
                     return None
@@ -653,9 +685,10 @@ def _nearest_side(C, B) -> float:
 
 
 def _callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
-    """`_placed_callouts` in each of `ORDERS`, on a copy of `space` each: the one with the fewest leaders crossing
-    something, then the fewest not placed, then the shortest leaders in all (a greedy placement's first callouts can
-    box in the later ones)."""
+    """`_placed_callouts` in each of three orders (by side, by the gap to the box's edge, the widest first), on a copy
+    of `space` each: the one with the fewest leaders crossing something, then the fewest not placed, then the
+    shortest leaders in all (a greedy placement's first callouts can box in the later ones); an order placing every
+    callout with none crossing is taken without trying the later ones (fix batch 7)."""
     def centre(m):
         return at(m.a if isinstance(m, DimMark) else m.at)
 
@@ -672,6 +705,8 @@ def _callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
         score = (got[2], len(got[1]), round(sum(math.dist(P, Q) for P, Q, _, _ in got[3]), 6))
         if best is None or score < best[0]:
             best = (score, got)
+        if not score[0] and not score[1]:  # every callout placed, none crossing: the other orders are not tried
+            break
     return best[1]
 
 

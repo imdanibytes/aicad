@@ -19,7 +19,8 @@ FDM printer's settings, the fit allowances and the materials.
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
   dxf), the files `aicad drawing` and the fab pack's `drawings/` write unless `--format` names them (else svg, pdf
-  and png, and the pack adds dxf). Read by `kernel.drawing_export`, never while a part records.
+  and png, and the pack adds dxf); each value in any case (`"Third"`, `"a3"`, `"SVG"`). Read by
+  `kernel.drawing_export`, never while a part records, and left out of the checks' cache keys (`cache.NOT_CHECKED`).
 - `[fits]`: the catalog's fit allowances, shared by every process, and
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
@@ -573,7 +574,9 @@ def load_profile(path: Path | None) -> Profile:
         if key not in _DRAWING_KEYS:
             raise _bad(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")
         if key == "formats" and isinstance(raw, list):
-            raw = tuple(raw)
+            raw = tuple(f.strip().lower() if isinstance(f, str) else f for f in raw)  # in any case (fix batch 7)
+        elif key in ("projection", "sheet") and isinstance(raw, str):
+            raw = raw.strip().lower() if key == "projection" else raw.strip().upper()
         problem = {"projection": _bad_projection, "sheet": _bad_sheet, "formats": _bad_formats}[key](raw)
         if problem is not None:
             raise _bad(filename, f"drawing.{key}", problem)

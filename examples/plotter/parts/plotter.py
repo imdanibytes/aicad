@@ -48,7 +48,7 @@ on an assumed AWG 24 that rated lists) and need no allow. The servo is fed from 
 the lead's peak beside the regulator's verdict and does not count it, and the board's not_checked says why here, a
 line in the fab pack's GAPS.md (the pen lift does not stall: the pen's follower leaves the horn at pen-down). The
 board's V+ takes 0.67 of each motor output and the whole of the servo regulator's (linear). electrics_ok(self) at
-40°C and 20%: the supply gives 1.93A of 4.2A (46%: 0.67 x 2 x 1.25A + 0.25A); 260 checks in all.
+40°C and 20%: the supply gives 1.93A of 4.2A (46%: 0.67 x 2 x 1.25A + 0.25A); 270 checks in all (crossings: the crossing rule on each of its five cables).
 
 Options. (1) Kinematics: a fixed gantry on X over a moving bed on Y (chosen) or a moving gantry (X riding on two Y
 rails). The moving bed keeps both motors and belts still, one belt in the bed's middle pulls it square on two rods

@@ -317,8 +317,9 @@ def test_its_cables_pass_cables_ok(router):
     # (seated and clear joined); W2 Task 7: five rules on each of its catalogue clips; W2 Task 8: fourteen a cable
     # (span and lead_in joined), and nine clips (span's two proposals taken); W2 fix E2: six on each clip (clear)
     # W3 Task 11: 20 cables (the feeds, step, limit, PWM and speed cables) and 17 clips (the bay's lanes); sheaths:
-    # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths
-    assert len(rules) == 20 * 15 + 6 + 18 * 6 + 19 * 2 and all(c.passed for c in rules), \
+    # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths;
+    # crossings: sixteen a cable (crossing)
+    assert len(rules) == 20 * 16 + 6 + 18 * 6 + 19 * 2 and all(c.passed for c in rules), \
         [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     # W3 Task 11: Z's limit cable in the chain between the two: 3.5mm left for each separator (12mm for one before)

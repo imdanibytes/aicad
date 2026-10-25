@@ -384,3 +384,208 @@ def _failed(rec: dict, reason: str, h: float = 0.0) -> Crossing:
     base = dict(theta=0.0, c=0.0, n=(0.0, 0.0, 0.0), chosen=False)
     base.update(rec)
     return Crossing(**base, h=h, L=0.0, extra=0.0, reason=reason)
+
+
+def declared(node, cable, solved) -> tuple:
+    """The cables `cable` lies over (crossings spec §1, §3): its own `over=` and, on a span a span sheath holds, every
+    member's, once each, in order; () when neither it nor a span-sheath mate declares one."""
+    spans = _read(node, cable, solved)
+    if spans is None:
+        return ()
+    out, seen = [], set()
+    for b, _ in (*spans.own, *(x for _, u, _ in spans.held.values() for x in u)):
+        if id(b) not in seen:
+            seen.add(id(b))
+            out.append(b)
+    return tuple(out)
+
+
+# --- at the sampled poses (crossings spec §5) -------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Reads:
+    """A free span whose ends move apart, read at the sampled poses `clear` reads (`cable_checks._clear_grid`):
+    `keys` (the motions, by index), `poses` (each a position per key), `whole` (its whole grid), `found` (per pose,
+    that span's crossings there), `extras` (per pose, the length its humps add there; nan where it can't turn)."""
+
+    keys: tuple
+    poses: tuple
+    whole: bool
+    found: tuple
+    extras: tuple
+
+
+def pose_moves(node, cables, motions, keys, ats, pose):
+    """The moves (`kernel.measure._Moves`, as a sweep's step gives them) that put `cables`' stops and chains where
+    `motions` at `pose` (a position per motion of `keys`, built at `ats`) put them: each stop's part by its stop's
+    motions (`cable_checks.stop_moves`: turns first, then shifts, as `cable_path._place` moves a waypoint), each chain
+    rolled by the slides that carry its moving end (its moving end's travel) and moved by those that carry it."""
+    from aicad.core.part import port_origin
+    from aicad.kernel.cable_checks import _moved_trsf, stop_moves
+    from aicad.kernel.measure import _Moves
+    from aicad.kernel.units import rel
+
+    out = _Moves()
+    out.rolls = {}
+    for c in cables:
+        for p in c.stops:
+            key = rel(node, port_origin(p).owner)
+            if key not in out:
+                trsf = _moved_trsf(stop_moves(node, ("port", p), motions), keys, ats, pose)
+                if trsf is not None:
+                    out[key] = trsf
+        for chain in c.chains:
+            key = rel(node, chain)
+            if key in out or key in out.rolls:
+                continue
+            fixed = stop_moves(node, ("fixed", chain), motions)
+            moving = stop_moves(node, ("moving", chain), motions)
+            rigid = _moved_trsf(fixed, keys, ats, pose)
+            travel = np.zeros(3)
+            for j, k in enumerate(keys):
+                move = moving.get(k)
+                if k not in fixed and move is not None and move[0] == "shift":
+                    travel += (pose[j] - ats[j]) * np.asarray(move[1], dtype=float)
+            if any(k not in fixed for k in moving if k in keys):
+                out.rolls[key] = (rigid, tuple(float(t) for t in travel))
+            elif rigid is not None:
+                out[key] = rigid
+    return out
+
+
+def read_span(node, cable, motions, fr, s, plan) -> Reads:
+    """`cable`'s free span `fr` (its ends move apart, sampled as `s`) humped at the poses `clear` reads it at
+    (`_clear_grid`): the whole cable, and every cable it lies over, solved there at once (`solve_cables`)."""
+    from types import SimpleNamespace
+
+    from aicad.kernel.cable_checks import _clear_grid
+    from aicad.kernel.cables import solve_cables
+    from aicad.parts.cable_checks import over_reach, span_mates
+
+    grid, whole = _clear_grid(SimpleNamespace(motions=motions), s)
+    keys = tuple(s.motions)
+    ats = [motions[k].at for k in keys]
+    involved = {id(c): c for c in (cable, *span_mates(cable), *over_reach(cable))}.values()
+    poses = [pose_moves(node, involved, motions, keys, ats, p) for p in grid]
+    solved = solve_cables(node, cable, poses, plan)
+    found, extras = [], []
+    for got in solved:
+        free = got.free[fr.index]
+        found.append(tuple(c for c in got.crossings if c.span == fr.index))
+        extras.append(free.extra if free.span is not None else math.nan)
+    return Reads(keys, tuple(tuple(float(x) for x in p) for p in grid), whole, tuple(found), tuple(extras))
+
+
+# --- the `crossing` rule (crossings spec §4) --------------------------------------------------------------------------
+
+def _mm(x: float) -> str:
+    return f"{round(x, 1) + 0.0:g}mm"
+
+
+def _at(point) -> str:
+    return "(" + ", ".join(f"{round(c, 1) + 0.0:g}" for c in point) + ")"
+
+
+def _where(c: Crossing) -> str:
+    """Which run the crossing is on, and near where."""
+    if c.span is None:
+        return f"its straight through a clip or its section in a chain near {_at(c.at)}"
+    return f"its span {c.span} near {_at(c.at)}"
+
+
+def _way(n) -> str:
+    """A lift's direction: "+z" along an axis, else its unit vector."""
+    v = [round(float(x), 9) + 0.0 for x in n]
+    for k, name in enumerate("xyz"):
+        if abs(abs(v[k]) - 1.0) < 1e-9:
+            return f"{'+' if v[k] > 0 else '-'}{name}"
+    return "(" + ", ".join(f"{x:.3f}" for x in v) + ")"
+
+
+def _fix(reason: str, a, b) -> str:
+    """A failed crossing's reason with its fix (each reason of `_humped` carries one but the hump's own two), and the
+    fix every kind takes."""
+    from aicad.kernel.sheath_checks import _via_name
+
+    away = f"or take {_via_name(a, b)} out of {a.name}'s over= and route one round the other with a clip of its own"
+    if reason.startswith("no room"):
+        return f"{reason}: move a stop so it crosses further from the bend, {away}"
+    if reason.startswith("h > 2R"):
+        return f"{reason}: cross where the two lie nearer each other along the lift, {away}"
+    return f"{reason}; {away}"
+
+
+def _laid_text(node, cable, spans: _Spans, c: Crossing) -> str:
+    """A laid crossing in words: what it lies over (whose `over=` names it, on a span a span sheath holds, when not
+    `cable`'s own), where, the angle, the lift, the hump's length (2(c + L)), the length it adds and the lift's
+    direction (aicad's choice said so)."""
+    from aicad.kernel.units import rel
+
+    whose = ""
+    named = spans.named_by(cable, c.over, c.span)
+    if named is not cable and c.span in spans.held:
+        whose = f" ({rel(node, named)}'s over=: {rel(node, spans.held[c.span][0])} holds them there, lifted as one)"
+    head = f"over {rel(node, c.over)}{whose} on {_where(c)} at {math.degrees(c.theta):.0f}deg"
+    if c.h <= 0:
+        return f"{head}: already apart along {_way(c.n)}, no hump"
+    chosen = (" (aicad's choice: the axes meet, so it took the way nearest +z, then +y, then +x; "
+              "over=[(cable, side)] names one)") if c.chosen else ""
+    return (f"{head}: lifted {_mm(c.h)} along {_way(c.n)}{chosen}, its hump {_mm(2 * (c.c + c.L))} long "
+            f"(2(c + L): its top {_mm(2 * c.c)}, each ramp {_mm(c.L)}), adding {c.extra:.2f}mm")
+
+
+def crossing_rule(node, decl, f):
+    """`crossing` (crossings spec §4): each crossing with a cable `decl.cable` lies over laid, as built and, on a span
+    whose ends move apart, at the poses `clear` reads (`Facts.crossings`, `read_span`); none declared passes; a
+    crossing that can't be laid fails, naming both cables, where, why and the fix; a cable in its `over=` crossed at no
+    pose read warns `cable-over-unused`."""
+    from aicad.checks import FAIL, PASS
+    from aicad.kernel.cable_checks import CLEAR_POSES, pose_text
+    from aicad.kernel.units import rel
+
+    cable = decl.cable
+    spans = _read(node, cable, f.solved)
+    if spans is None:
+        return PASS, ("it lies over no cable: none is declared (its over= is empty, and so is that of every cable it "
+                      "shares a span sheath with)"), None, ()
+    reads = f.crossings
+    built = list(f.solved.crossings)
+    failed = [(c, None) for c in built if c.reason is not None]
+    for r in reads.values():
+        for pose, found in zip(r.poses, r.found):
+            failed += [(c, pose) for c in found if c.reason is not None]
+    if failed:
+        c, pose = failed[0]
+        r = reads.get(c.span) if pose is not None else None
+        when = f" at {pose_text(decl.motions, r.keys, pose)} (its ends move apart: read at its sampled poses)" \
+            if r is not None else " as built"
+        others = {(id(x.over), x.span) for x, _ in failed[1:]} - {(id(c.over), c.span)}
+        more = f" (and {len(others)} more such crossing{'s' if len(others) > 1 else ''})" if others else ""
+        return FAIL, (f"{rel(node, cable)} crosses {rel(node, c.over)}, which it lies over, on {_where(c)}{when}, "
+                      f"but can't be laid over it there: {_fix(c.reason, cable, c.over)}{more}"), None, (), c.at
+    crossed = {id(c.over) for c in built} | {id(c.over) for r in reads.values() for cs in r.found for c in cs}
+    lines = [_laid_text(node, cable, spans, c) for c in built]
+    for i, r in sorted(reads.items()):
+        fr = f.solved.free[i]
+        hit = [k for k, cs in enumerate(r.found) if cs]
+        if not hit and not fr.extra:
+            continue
+        worst = max(range(len(r.extras)), key=lambda k: -1.0 if math.isnan(r.extras[k]) else r.extras[k])
+        most = max(fr.extra, 0.0 if math.isnan(r.extras[worst]) else r.extras[worst])
+        at = f" (at {pose_text(decl.motions, r.keys, r.poses[worst])})" if most > fr.extra else " (as built)"
+        lines.append(f"span {i}, whose ends move apart, also at {len(r.poses)} sampled poses"
+                     f"{'' if r.whole else f' (its grid thinned to about {CLEAR_POSES:,})'}, crossed at {len(hit)} of "
+                     f"them: its sampled length adds the most its humps add at a pose read, {most:.2f}mm{at}, as "
+                     f"built {fr.extra:.2f}mm (W1's sampler solves bare spans); a crossing found only between those "
+                     f"poses is not read")
+    text = ("each crossing with a cable it lies over is laid: " + "; ".join(lines)) if built or crossed else \
+        "it crosses none of the cables it lies over"
+    unused = [b for b, _ in cable.over if id(b) not in crossed]
+    if unused:
+        names = ", ".join(rel(node, b) for b in unused)
+        poses = sum(len(r.poses) for r in reads.values())
+        seen = "as built" + (f" or at its {poses} sampled poses" if poses else "")
+        return PASS, (f"{text}; but its over= lists {names}, which it never crosses {seen}: take "
+                      f"{'it' if len(unused) == 1 else 'them'} out of over=, or "
+                      f"allow('cable-over-unused', reason=...)"), "cable-over-unused", ()
+    return PASS, text, None, ()

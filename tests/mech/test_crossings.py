@@ -5,13 +5,15 @@ recorded, not laid; a span sheath's members are humped alike, so the sheath is s
 The rigs: two cables crossing square on a plate, one bending across the other, and W2's two-clip rig with a third
 cable across the span its two cables share."""
 import math
+import re
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, build, mm
+from aicad import Assembly, Box, Datum, Length, Part, build, mm
 from aicad.errors import AicadError
 from aicad.kernel.cables import solve_cable
 from aicad.kernel.faces import volume
+from aicad.kits import mech
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, cables_ok
 from tests.mech.test_w2_bundle import Shared
 
@@ -240,3 +242,175 @@ def test_the_check_cache_names_the_cables_it_lies_over(over):
     rig = SheathOver()
     build(rig)
     assert rig.w in alongside(rig.z) and rig.w in alongside(rig.sp)
+
+
+# --- the crossing rule (crossings spec §4, §5) ------------------------------------------------------------------------
+
+def test_crossing_passes_none_declared(bare):
+    for name in ("a", "b"):
+        rule = _checks(bare)[f"cables_ok({name}): crossing"]
+        assert rule.passed and "none is declared" in rule.message, rule.message
+
+
+def test_crossing_passes_laid_with_what_it_lies_over(over):
+    rule = _checks(over)["cables_ok(a): crossing"]
+    cross = solve_cable(over.built, over.built.part.a).crossings[0]
+    assert rule.passed and not rule.warns, rule.message
+    length = 2 * (cross.c + cross.L)
+    for words in ("is laid: over b on its span 0 near (0, 0, 4.5) at 90deg", "lifted 7mm along +z",
+                  f"its hump {round(length, 1):g}mm long (2(c + L)", f"adding {cross.extra:.2f}mm"):
+        assert words in rule.message, (words, rule.message)
+    assert "aicad's choice" not in rule.message  # the axes 1mm apart: the sign is theirs
+    assert "none is declared" in _checks(over)["cables_ok(b): crossing"].message
+
+
+def test_a_span_sheath_mate_is_laid_over_its_mates_cable():
+    rules = _checks(build(SheathOver()))
+    for name in ("sp", "z"):
+        rule = rules[f"cables_ok({name}): crossing"]
+        assert rule.passed and "over w" in rule.message and "on its span 1 near" in rule.message, rule.message
+    assert "over w (sp's over=: b_a_sheath holds them there, lifted as one)" in rules["cables_ok(z): crossing"].message
+    assert "sp's over=" not in rules["cables_ok(sp): crossing"].message
+
+
+class BendChecked(Bend):
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_crossing_fails_naming_both_cables_where_why_and_the_fix():
+    rule = _checks(build(BendChecked()))["cables_ok(a): crossing"]
+    assert not rule.passed, rule.message
+    for words in ("a crosses b, which it lies over, on its span 0 near", "as built", "crosses on its bend",
+                  "move a stop so it crosses on the straight", "or take self.b out of a's over="):
+        assert words in rule.message, (words, rule.message)
+    assert rule.location is not None
+
+
+class Unused(Cross):
+    """a lies over b, which it crosses, and over c along its +y side, which it never does."""
+
+    def build(self):
+        self.plate = Plate()
+        self.b = Cable("CF10_4X05C", ends=(self.plate.s, self.plate.n))
+        self.c = Cable("CF10_4X05C", ends=(self.plate.bw, self.plate.be))
+        self.a = Cable("CF10_4G15C", ends=(self.plate.w, self.plate.e), over=[self.b, self.c])
+
+
+def test_a_cable_in_over_never_crossed_warns():
+    rule = _checks(build(Unused()))["cables_ok(a): crossing"]
+    assert rule.passed and rule.warns and "cable-over-unused" in rule.warns, (rule.warns, rule.message)
+    assert "over b on its span 0" in rule.message
+    assert "its over= lists c, which it never crosses as built" in rule.message, rule.message
+    assert "allow('cable-over-unused', reason=...)" in rule.message
+
+
+def test_apart_proposes_over():
+    for a, b in (("a", "b"), ("b", "a")):
+        apart = _checks(build(Cross()))[f"cables_ok({a}): apart"]
+        assert not apart.passed and (f"or let one lie over the other where they cross (over=[self.{b}] on {a}'s "
+                                     f"Cable)") in apart.message, apart.message
+
+
+# --- a crossing on a carriage, read over its poses --------------------------------------------------------------------
+
+class Floor(Part):
+    """A plate: a terminal on its +x side heading -x, two either side along y."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(600 * mm, 400 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        for name, at, n, hw in (("e", (200, 0, 4.5), "-x", FERRULE_15), ("s", (0, -150, 3.5), "+y", FERRULE_05),
+                                ("n", (0, 150, 3.5), "-y", FERRULE_05)):
+            setattr(self, f"{name}_frame", Datum.frame(at=tuple(c * mm for c in at), normal=n))
+            self.port(name, getattr(self, f"{name}_frame"), hardware=hw)
+
+
+class Sled(Part):
+    """A carriage over the floor's -x end, its terminal heading +x `rise` mm over the floor's."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    rise = 0.0
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm).at(-200 * mm, 0 * mm, 40 * mm)
+        self.w_frame = Datum.frame(at=(-150 * mm, 0 * mm, (4.5 + self.rise) * mm), normal="+x")
+        self.port("w", self.w_frame, hardware=FERRULE_15)
+
+
+class Carried(Assembly):
+    """a from the sled to the floor along x, lying over b (still, along y at x=0); the sled slides along x over
+    `stroke`, so a's one span's ends move apart."""
+
+    pos: Length = 0 * mm
+    stroke = (-60.0, 60.0)
+    rise = 0.0
+
+    def build(self):
+        self.floor = Floor()
+        self.sled = type("S", (Sled,), {"rise": self.rise})().at(self.pos, 0 * mm, 0 * mm)
+        self.slide = mech.Slide(self.sled, along="+x", range=tuple(v * mm for v in self.stroke), at=self.pos)
+        self.b = Cable("CF10_4X05C", ends=(self.floor.s, self.floor.n))
+        self.a = Cable("CF10_4G15C", ends=(self.sled.w, self.floor.e), over=[self.b])
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.slide])
+
+
+def _carried(**attrs):
+    result = build(type("C", (Carried,), attrs)())
+    assert not _errors(result), _errors(result)
+    return result
+
+
+def test_a_moving_span_is_read_over_its_poses():
+    from aicad.kernel.cable_checks import facts
+
+    result = _carried(rise=6.0)
+    rule = _checks(result)["cables_ok(a): crossing"]
+    assert rule.passed and not rule.warns, rule.message
+    assert "span 0, whose ends move apart, also at" in rule.message and "sampled poses" in rule.message
+    assert "a crossing found only between those poses is not read" in rule.message, rule.message
+    node, root = result.built, result.built.part
+    f = facts(node, root.a, (root.slide,))
+    [reads] = f.crossings.values()
+    assert len(reads.poses) > 2 and all(found and all(c.reason is None for c in found) for found in reads.found)
+    extras = [x for x in reads.extras if not math.isnan(x)]
+    assert max(extras) > min(extras) + 1e-6  # the S's straight tilts as the sled slides: its lift changes
+    bare = _carried(rise=6.0, build=_no_over)
+    g = facts(bare.built, bare.built.part.a, (bare.built.part.slide,))
+    [s], [t] = f.sampled, g.sampled
+    assert s.worst == pytest.approx(t.worst + max(f.solved.free[0].extra, *extras))
+    assert s.shortest == pytest.approx(t.shortest + min(f.solved.free[0].extra, *extras))
+    assert f"{max(f.solved.free[0].extra, *extras):.2f}mm" in rule.message
+
+
+def _no_over(self):
+    Carried.build(self)
+    object.__setattr__(self.a, "_over", ())
+
+
+def test_a_crossing_that_cant_be_laid_at_a_sampled_pose_fails_there():
+    rule = _checks(_carried(stroke=(-60.0, 140.0)))["cables_ok(a): crossing"]
+    assert not rule.passed, rule.message
+    assert re.search(r"at -o pos=1\d\dmm \(its ends move apart: read at its sampled poses\)", rule.message), rule.message
+    assert "no room" in rule.message and "move a stop so it crosses further from the bend" in rule.message
+    assert "a crosses b, which it lies over, on its span 0" in rule.message
+
+
+def test_a_humped_bundle_span_lanes_its_ramps_turn():
+    """W2's outer-lane allowance, (D - d)/2 a radian, reads a humped span's turn as drawn: its ramps' arcs in."""
+    from dataclasses import replace
+
+    from aicad.kernel.cable_checks import span_lanes
+
+    result = build(SheathOver())
+    root = result.built.part
+    [fr] = [f for f in solve_cable(result.built, root.sp).free if f.extra > 0]
+    ramps = sum(p.angle for p in fr.pieces if hasattr(p, "angle")) - sum(fr.span.turns)
+    assert ramps > 0 and fr.rho is not None
+    grown = span_lanes(root.sp, fr) - span_lanes(root.sp, replace(fr, extra=0.0))
+    assert grown == pytest.approx((2 * fr.rho - root.sp.spec.od.value) / 2 * ramps)

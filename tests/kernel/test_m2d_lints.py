@@ -469,6 +469,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cable-bundle-ties",
                                            # sheaths: apart's warning for bundle mates drawn through each other
                                            "cable-apart",
+                                           # crossings: a cable in over= never crossed
+                                           "cable-over-unused",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
                                            "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",

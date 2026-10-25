@@ -271,8 +271,8 @@ def _apart(node, decl, f):
     if hard:
         status, text, where = FAIL, *_meet_text(node, hard)
         return status, text + (": pass them through one clip there (Clip(...) in both via=: a sheath then holds them "
-                               "at their bundle's D), or route one round the other with a clip of its own"), None, (), \
-            where
+                               "at their bundle's D), route one round the other with a clip of its own, or "
+                               f"{_over_fix(cable, hard[0])}"), None, (), where
     warn = ""
     if mine:  # bundle mates gathering into a stop they share: drawn through each other off its fan-out
         text, where = _meet_text(node, mine)
@@ -293,6 +293,16 @@ def _apart(node, decl, f):
                   f"than {cr.CONTACT.value:g}mm into another ({cr.AICAD_CONTACT.title}; {pairs} pair"
                   f"{'' if pairs == 1 else 's'} near enough to measure, the rest apart by their boxes){held}{fan}"), \
         None, ()
+
+
+def _over_fix(cable, meet) -> str:
+    """Crossings spec §4: the declaration that lays `cable` over the other cable of `meet` (a sheath's first member
+    where a sheath is the other: its body is what it lies over)."""
+    from aicad.parts.sheaths import is_sheath
+
+    other = meet.b if id(cable) in meet.a.members else meet.a
+    b = other.owner.members[0] if is_sheath(other.owner) else other.owner
+    return f"let one lie over the other where they cross (over=[{_via_name(cable, b)}] on {cable.name}'s Cable)"
 
 
 def _meet_text(node: Built, meets) -> tuple:

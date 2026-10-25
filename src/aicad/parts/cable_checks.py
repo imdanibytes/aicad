@@ -12,8 +12,9 @@ from aicad.core.part import Assembly, build_name, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
+# W2: span and lead_in; sheaths spec §3: apart; crossings spec §4: crossing
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
-         "life", "span", "lead_in", "apart")  # W2: span and lead_in; sheaths spec §3: apart
+         "life", "span", "lead_in", "apart", "crossing")
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold", "clear")  # W2 spec §7: per clip; clear: W2 fix E2
 SHEATH_RULES = ("clear", "members")  # sheaths spec §2: per sheath

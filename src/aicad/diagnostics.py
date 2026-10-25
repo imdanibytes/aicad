@@ -73,6 +73,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "cable-unfixed", "cable-lead-in", "cable-bundle-ties",
              # sheaths: two bundle mates drawn through each other as they gather into the stop they share
              "cable-apart",
+             # crossings: a cable in a cable's over= that it never crosses at any pose read
+             "cable-over-unused",
              # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
              # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
              "holds-vacuous",

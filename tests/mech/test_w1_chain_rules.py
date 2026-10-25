@@ -580,8 +580,8 @@ def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
     result = build(Wired())
     rules = [c for c in result.checks if c.name.startswith("cables_ok")]
     # W1 fix batch 3: twelve rules a cable (seated and clear joined)
-    assert len(rules) == 15 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message  # W2: 14
-    # sheaths: 15 (apart)
+    assert len(rules) == 16 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message  # W2: 14
+    # sheaths: 15 (apart); crossings: 16 (crossing)
     assert "R30.25 (k_moving: its ends move apart)" in rules[1].message
 
 

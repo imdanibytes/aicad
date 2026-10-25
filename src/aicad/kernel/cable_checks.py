@@ -53,7 +53,9 @@ class Facts:
     """A cable as `cables_ok` reads it: `solved` at the built pose; each free span's `sampled` (None: no listed
     motion moves its ends apart: one length) and `moves` (its ends' `stop_moves`); `free` its worst free length
     (each span's worst, its bound in), nan when a span has no length at some pose (`unsolved`: it can't turn there,
-    and a chord is never counted for it); `bound` the bounds summed; `rooms` each broken span's room, read once."""
+    and a chord is never counted for it); `bound` the bounds summed; `rooms` each broken span's room, read once;
+    `crossings` (crossings spec §5) each sampled span's humps at the poses `clear` reads (`kernel.crossings.Reads`), by
+    its index, where the cable lies over another."""
 
     solved: object
     sampled: list
@@ -61,6 +63,7 @@ class Facts:
     bound: float
     moves: list = field(default_factory=list)
     rooms: dict = field(default_factory=dict)
+    crossings: dict = field(default_factory=dict)
 
     @property
     def unsolved(self) -> list:
@@ -109,16 +112,21 @@ def stop_moves(node: Built, stop, motions) -> dict:
 
 def facts(node: Built, cable, motions) -> Facts:
     """`cable` solved as built and each of its free spans sampled over `motions` (W1 spec §4), once per run. The
-    sampler solves bare spans: a sampled span's lengths add the length its humps add as built (crossings spec §5)."""
+    sampler solves bare spans: where the cable lies over another (crossings spec §5), a sampled span is humped at the
+    poses `clear` reads (`kernel.crossings.read_span`), and its longest adds the most its humps add at those poses and
+    as built, its shortest the least."""
+    from aicad.kernel.crossings import declared, read_span
     from aicad.kits.mech.swing import Swing
 
     store = _FACTS.get()
     key = (id(node), id(cable), tuple(id(m) for m in motions))
     if store is not None and key in store:
         return store[key]
-    solved = solve_cable(node, cable, None, cable_plan(node, cable))
+    plan = cable_plan(node, cable)
+    solved = solve_cable(node, cable, None, plan)
     ranges = [Motion(m.lo, m.hi, m.at, turn=isinstance(m, Swing)) for m in motions]
-    sampled, free, bound, moves = [], 0.0, 0.0, []
+    sampled, free, bound, moves, crossed = [], 0.0, 0.0, [], {}
+    over = bool(declared(node, cable, solved))
     for f in solved.free:
         moves_a, moves_b = stop_moves(node, f.stop_a, motions), stop_moves(node, f.stop_b, motions)
         moves.append((moves_a, moves_b))
@@ -127,12 +135,17 @@ def facts(node: Built, cable, motions) -> Facts:
             free += f.length if f.span is not None else math.nan  # a span that can't turn has none: never its chord
             continue
         s = sample(f.way_a, f.way_b, f.radius, moves_a, moves_b, ranges)
-        if f.extra > 0 and not math.isnan(s.worst):  # crossings spec §5: its humps' length, as built, at every pose
+        if over and f.span is not None and s.motions and s.broken is None:  # crossings spec §5: humped at its poses
+            crossed[f.index] = read_span(node, cable, motions, f, s, plan)
+            extras = [f.extra, *(x for x in crossed[f.index].extras if not math.isnan(x))]
+            if max(extras) > 0 and not math.isnan(s.worst):
+                s = replace(s, worst=s.worst + max(extras), shortest=s.shortest + min(extras))
+        elif f.extra > 0 and not math.isnan(s.worst):  # unsampled (it can't turn somewhere): its humps as built
             s = replace(s, worst=s.worst + f.extra, shortest=s.shortest + f.extra)
         sampled.append(s)
         free += s.worst if f.span is not None and s.broken is None else math.nan
         bound += s.bound
-    out = Facts(solved, sampled, free, bound, moves)
+    out = Facts(solved, sampled, free, bound, moves, crossings=crossed)
     if store is not None:
         store[key] = out
     return out
@@ -936,7 +949,8 @@ def lane_bound(cable, f: Facts) -> float:
 
 def span_lanes(cable, fr) -> float:
     """mm: free span `fr`'s part of `lane_bound` (`clip_rules.span_lane`): (D - d)/2 at each of its ends in a clip
-    several cables share, and, on a span its bundle shares (`fr.rho` its D/2), (D - d)/2 x its arcs' turn as solved."""
+    several cables share, and, on a span its bundle shares (`fr.rho` its D/2), (D - d)/2 x its arcs' turn as drawn
+    (a hump's ramps in: crossings spec §2)."""
     from aicad.parts.clip_rules import span_lane
     from aicad.parts.clips import clip_bundle, clip_cables, is_clip
 
@@ -947,7 +961,10 @@ def span_lanes(cable, fr) -> float:
         if owner is not None and is_clip(owner) and len(clip_cables(owner)) > 1:
             ends.append(clip_bundle(owner))
     D = 2 * fr.rho if fr.rho is not None else d
-    return span_lane(d, ends, D, sum(fr.span.turns) if fr.span is not None else 0.0)
+    turns = 0.0
+    if fr.span is not None:  # crossings: a humped span turns its ramps' arcs too, read from its pieces as drawn
+        turns = sum(p.angle for p in fr.pieces if hasattr(p, "angle")) if fr.extra > 0 else sum(fr.span.turns)
+    return span_lane(d, ends, D, turns)
 
 
 def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
@@ -1452,9 +1469,17 @@ def _apart_rule(node, decl, f):
     return _apart(node, decl, f)
 
 
+def _crossing_rule(node, decl, f):
+    """`crossing` (crossings spec §4, `kernel.crossings.crossing_rule`)."""
+    from aicad.kernel.crossings import crossing_rule
+
+    return crossing_rule(node, decl, f)
+
+
 CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
                "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance,
-               "life": _life, "span": _span_rule, "lead_in": _lead_in, "apart": _apart_rule}
+               "life": _life, "span": _span_rule, "lead_in": _lead_in, "apart": _apart_rule,
+               "crossing": _crossing_rule}
 
 
 def measure_cable_rule(node: Built, decl):

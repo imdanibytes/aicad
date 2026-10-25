@@ -295,6 +295,14 @@ _CABLES = (
         "FAA's 610mm: aicad help clips), loop= a service loop (none by default: no standard gives one), length= a "
         "cable already cut, current= its current in amps (10.4*A: aicad's A) where no motor at its ends, or at a "
         "cable joined to it through a junction, gives them.", more="    "),
+    *_wrapped(
+        "over=[self.b] (or [(self.b, \"+z\")]) the cables it lies over where it crosses them: its straight is drawn "
+        "humped over each there, at its own bend radius, the top resting on the other's surface (od/2, or its "
+        "sheath's D/2), and its length, mass, cut and every rule read the humped path. The side names the way it is "
+        "lifted where the two axes meet; else aicad lifts it the way nearest +z, then +y, then +x, and says so. A "
+        "span sheath's members are humped alike, over every member's over=. aicad never picks which lies over "
+        "which: apart's failure proposes the over= to paste. Refused: itself, a cable twice, a cycle (a over b over "
+        "a), a cable outside its assembly.", more="    "),
     "  The cables (aicad catalog cable): igus chainflex CF9, CF10, CF5, CF130.UL and LAPP's FD, each with its od, its",
     "    bend factors moving and fixed and its g/m; a stepper's stock lead (LEAD_17HS19, LEAD_23HS22: Nema(...,",
     "    lead=)). Your own: CableSpec(name=\"MY_CABLE\", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source=\"its",
@@ -485,8 +493,11 @@ def _rows(family: str) -> str:
 
 def _clips() -> tuple:
     """The page's lines: built on first use, so `aicad help` lists topics without importing the clip modules."""
+    import math
+
     from aicad.parts import clip_rules as clr
     from aicad.parts.clip_data import BEHIND_LENGTH, CLIPS, HT_157_04130, HT_T18R, HT_T50R
+    from aicad.parts.crossing_path import CROSS_MIN
 
     behind = [c.behind[0].value for c in CLIPS.values() if c.family == "push"]
     pocket = (min(behind), max(behind))
@@ -652,8 +663,14 @@ def _clips() -> tuple:
         *_wrapped(
             "apart: each cable's body clear of every other cable's and of every sheath it is not in, by more than "
             f"{cr.CONTACT.value:g}mm, each read less its first or last D at a stop they share (the fan-out); two "
-            "cables that share no stop and meet fail, two bundle mates drawn through each other as they gather "
-            "warn cable-apart (tie them sooner). A sheath's clear: its body at D/2 against every part that never moves "
+            "cables that share no stop and meet fail (pass them through one clip, route one round the other, or "
+            "let one lie over the other: over=), two bundle mates drawn through each other as they gather "
+            "warn cable-apart (tie them sooner). crossing: each crossing with a cable it lies over laid (where, the "
+            "angle, the lift, the hump's length 2(c + L) and the length it adds), as built and, on a span whose ends "
+            "move apart, at the poses clear reads (its sampled length adds the most its humps add there); one on a "
+            f"bend, under {math.degrees(CROSS_MIN.value):g}deg, over a clip or a chain, or without the straight its "
+            "hump needs fails, naming both cables and the fix; a cable in over= never crossed warns "
+            "cable-over-unused. A sheath's clear: its body at D/2 against every part that never moves "
             "apart from it and its clips' parts, as built and at the sampled poses; its members: who it holds. A "
             "bundle past its clip's window or its tie, or a sheath that runs into a part, also prints the two-way "
             "split that passes, as lines to paste: a second clip beside the first, and each moved cable's via=.",

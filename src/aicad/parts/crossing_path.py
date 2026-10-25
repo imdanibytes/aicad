@@ -3,10 +3,12 @@ over it. Pure Python (numpy): the pieces are `cable_path`'s `Line` and `Arc`, so
 OpenCascade.
 
 Where. Two runs of pieces, a and b, are sampled (arcs at 1mm or 2deg, the finer) and every pair of segments' closest
-points found at once. The pairs nearer than `reach` group into approaches, neighbours together, each at its least
-distance. That least is then refined on the pieces themselves: a line against a line in closed form; a pair with an
-arc by bisection on the derivative of the distance along one piece's parameter, the other's closest point exact
-(a point's foot on a line or an arc). The derivative changes sign at the minimum to machine precision, so the
+points found at once. Each pair of pieces with segments nearer than `reach` is then read on the pieces themselves,
+over those segments' range: a line against a line in closed form; a pair with an arc at every local minimum of the
+distance along one piece's parameter, scanned finer than the sampling and bisected on the sign of its derivative,
+the other's closest point exact (a point's foot on a line or an arc). A minimum is an approach where it is under
+`reach`, not at the end of a range short of its piece, and not at a joint the distance still falls past; one at a
+joint, read on both pieces, is kept once. The derivative changes sign at the minimum to machine precision, so the
 points come out the same however the runs were sampled or which way they run.
 
 The lift. `n = t_a × t_b / |t_a × t_b|` is square to both axes, and their nearest points lie apart along it by
@@ -40,6 +42,8 @@ MEET_TOL = 1e-6  # mm: axes nearer than this along n meet; the sign is the decla
 SIGN_TOL = 1e-9  # a component of n under this has no sign
 PARALLEL_TOL = 1e-9  # rad: lines nearer than this to parallel have no n
 ROOM_TOL = 1e-9  # mm: a hump overrunning its straight by less than this (rounding) still fits
+JOINT_TOL = 1e-6  # mm: two minima this near are one, at a joint
+H_TOL = 1e-6  # mm: a lift under this is no hump (its arcs would be under PIECE_TOL; OCCT-051)
 SIDES = {"+x": (0, 1.0), "-x": (0, -1.0), "+y": (1, 1.0), "-y": (1, -1.0), "+z": (2, 1.0), "-z": (2, -1.0)}
 _CHUNK = 1_000_000  # segment pairs computed at once
 
@@ -166,105 +170,115 @@ def _closest(p1, q1, p2, q2):
     return s, t, np.linalg.norm(gap, axis=-1)
 
 
-def _groups(hits) -> list:
-    """The hits (pairs of segment indices) in groups of neighbours (8-connected)."""
-    left, out = set(hits), []
-    while left:
-        stack, group = [left.pop()], []
-        while stack:
-            i, j = stack.pop()
-            group.append((i, j))
-            for di in (-1, 0, 1):
-                for dj in (-1, 0, 1):
-                    if (i + di, j + dj) in left:
-                        left.remove((i + di, j + dj))
-                        stack.append((i + di, j + dj))
-        out.append(group)
-    return out
+def _gap(outer, inner, s: float) -> float:
+    p = _at(outer, s)
+    return float(np.linalg.norm(p - _at(inner, _foot(inner, p))))
 
 
-def _bisect(outer, inner, lo: float, hi: float):
+def _slope(outer, inner, s: float) -> float:
+    """Half the derivative of the squared distance from `outer` at s to `inner` (its foot exact)."""
+    p = _at(outer, s)
+    return float(np.dot(p - _at(inner, _foot(inner, p)), _tangent_at(outer, s)))
+
+
+def _bisect(outer, inner, lo: float, hi: float) -> float:
     """The parameter of `outer` in [lo, hi] nearest `inner`: a zero of the distance's derivative, found by bisection
     on its sign, or the nearer end where it has none."""
-
-    def slope(s):
-        p = _at(outer, s)
-        return float(np.dot(p - _at(inner, _foot(inner, p)), _tangent_at(outer, s)))
-
-    def gap(s):
-        p = _at(outer, s)
-        return float(np.linalg.norm(p - _at(inner, _foot(inner, p))))
-
-    a, b = slope(lo), slope(hi)
-    if a >= 0 or b <= 0:
-        return min((lo, hi), key=gap)
+    if _slope(outer, inner, lo) >= 0 or _slope(outer, inner, hi) <= 0:
+        return min((lo, hi), key=lambda s: _gap(outer, inner, s))
     for _ in range(200):
         mid = 0.5 * (lo + hi)
         if mid <= lo or mid >= hi:
             break
-        if slope(mid) < 0:
+        if _slope(outer, inner, mid) < 0:
             lo = mid
         else:
             hi = mid
-    return min((lo, hi), key=gap)
+    return min((lo, hi), key=lambda s: _gap(outer, inner, s))
 
 
-def _refine(pa, pb, range_a, range_b):
-    """The closest points of piece `pa` (parameters in `range_a`) and `pb`: their parameters on each."""
+def _minima(outer, inner, rng) -> list:
+    """Each local minimum of the distance from `outer` (parameters in `rng`) to `inner`: scanned at a quarter of
+    the sampling step, each bisected."""
+    lo, hi = rng
+    step = min(SAMPLE_STEP / outer.radius, ARC_STEP) / 4
+    m = max(8, math.ceil((hi - lo) / step))
+    ss = np.linspace(lo, hi, m + 1)
+    g = [_gap(outer, inner, s) for s in ss]
+    out = []
+    for k in range(m + 1):
+        if (k == 0 or g[k] <= g[k - 1]) and (k == m or g[k] < g[k + 1]):
+            out.append(_bisect(outer, inner, float(ss[max(k - 1, 0)]), float(ss[min(k + 1, m)])))
+    return out
+
+
+def _refine(pa, pb, range_a, range_b) -> list:
+    """The local closest points of piece `pa` (parameters in `range_a`) and `pb` (in `range_b`): their parameters
+    on each."""
     if isinstance(pa, Line) and isinstance(pb, Line):
         s, t, _ = _closest(np.asarray(pa.start, dtype=float), np.asarray(pa.end, dtype=float),
                            np.asarray(pb.start, dtype=float), np.asarray(pb.end, dtype=float))
-        return float(s) * pa.length, float(t) * pb.length
+        return [(float(s) * pa.length, float(t) * pb.length)]
     if isinstance(pa, Line):  # search round b's arc; a's foot is exact
-        sb = _scan_bisect(pb, pa, range_b)
-        return _foot(pa, _at(pb, sb)), sb
-    sa = _scan_bisect(pa, pb, range_a)
-    return sa, _foot(pb, _at(pa, sa))
+        return [(_foot(pa, _at(pb, t)), t) for t in _minima(pb, pa, range_b)]
+    return [(s, _foot(pb, _at(pa, s))) for s in _minima(pa, pb, range_a)]
 
 
-def _scan_bisect(outer, inner, rng, m: int = 64):
-    lo, hi = rng
-    ss = np.linspace(lo, hi, m + 1)
-    gaps = [float(np.linalg.norm(_at(outer, s) - _at(inner, _foot(inner, _at(outer, s))))) for s in ss]
-    k = int(np.argmin(gaps))
-    return _bisect(outer, inner, float(ss[max(k - 1, 0)]), float(ss[min(k + 1, m)]))
+def _past_joint(run, k: int, s: float, other) -> bool:
+    """Whether a closest point at parameter s of `run[k]`, at one of its ends, is no minimum: the distance to
+    `other` still falls into the next piece of the run there."""
+    tol = 1e-12
+    if s >= _span_of(run[k]) - tol and k + 1 < len(run):
+        return _slope(run[k + 1], other, 0.0) < -tol
+    if s <= tol and k > 0:
+        return _slope(run[k - 1], other, _span_of(run[k - 1])) > tol
+    return False
+
+
+def _inside(piece, s: float, rng) -> bool:
+    """Whether s is no end of `rng` short of the piece's own ends (a minimum there lies outside the range)."""
+    tol = 1e-12
+    return not ((s <= rng[0] + tol and rng[0] > tol) or (s >= rng[1] - tol and rng[1] < _span_of(piece) - tol))
 
 
 def approaches(pieces_a, pieces_b, reach: float) -> list:
-    """Each place run a (a sequence of `Line`/`Arc`) comes within `reach` of run b, axis to axis, in order along a."""
+    """Each place run a (a sequence of `Line`/`Arc`) comes within `reach` of run b, axis to axis, in order along a:
+    each local minimum of the distance under `reach`, one where it falls at a joint."""
     pieces_a, pieces_b = list(pieces_a), list(pieces_b)
     if not pieces_a or not pieces_b:
         return []
     a0, a1, wa, sa0, sa1 = _polyline(pieces_a)
     b0, b1, wb, sb0, sb1 = _polyline(pieces_b)
-    hits = []
+    ranges = {}  # (piece of a, piece of b) -> the parameter ranges of their segments in reach
     rows = max(1, _CHUNK // len(b0))
-    for i in range(0, len(a0), rows):
-        _, _, d = _closest(a0[i:i + rows, None, :], a1[i:i + rows, None, :], b0[None, :, :], b1[None, :, :])
-        ii, jj = np.nonzero(d < reach)
-        hits += [(int(x) + i, int(y)) for x, y in zip(ii, jj)]
-    found = []
-    for group in _groups(hits):
-        ranges = {}  # (piece of a, piece of b) -> parameter ranges on each, the group's segments one either side
-        for i, j in group:
+    for i0 in range(0, len(a0), rows):
+        _, _, d = _closest(a0[i0:i0 + rows, None, :], a1[i0:i0 + rows, None, :], b0[None, :, :], b1[None, :, :])
+        for i, j in zip(*np.nonzero(d < reach)):
+            i, j = int(i) + i0, int(j)
             key = (int(wa[i]), int(wb[j]))
             ra, rb = ranges.get(key, ((math.inf, -math.inf), (math.inf, -math.inf)))
             ranges[key] = ((min(ra[0], sa0[i]), max(ra[1], sa1[i])), (min(rb[0], sb0[j]), max(rb[1], sb1[j])))
-        best = None
-        for (ka, kb), (ra, rb) in ranges.items():
-            pa, pb = pieces_a[ka], pieces_b[kb]
-            ra = _widened(pa, ra)
-            rb = _widened(pb, rb)
-            s, t = _refine(pa, pb, ra, rb)
+    found = []
+    for (ka, kb), (ra, rb) in sorted(ranges.items()):
+        pa, pb = pieces_a[ka], pieces_b[kb]
+        ra, rb = _widened(pa, ra), _widened(pb, rb)
+        for s, t in _refine(pa, pb, ra, rb):
             p, q = _at(pa, s), _at(pb, t)
             d = float(np.linalg.norm(p - q))
-            if best is None or d < best[0] - 1e-12:
-                best = (d, ka, kb, s, t, p, q)
-        d, ka, kb, s, t, p, q = best
-        pa, pb = pieces_a[ka], pieces_b[kb]
-        found.append(Approach(ka, float(_along(pa, s)), _floats(p), _floats(q), _floats(_tangent_at(pa, s)),
-                              _floats(_tangent_at(pb, t)), d))
-    return sorted(found, key=lambda ap: (ap.index, ap.x))
+            if d >= reach or not (_inside(pa, s, ra) and _inside(pb, t, rb)):
+                continue
+            if _past_joint(pieces_a, ka, s, pb) or _past_joint(pieces_b, kb, t, pa):
+                continue
+            found.append((d, ka, kb, s, t, p, q))
+    kept = []
+    for d, ka, kb, s, t, p, q in sorted(found, key=lambda f: f[0]):  # one minimum at a joint, read on two pieces
+        if any(np.linalg.norm(p - k[5]) < JOINT_TOL and np.linalg.norm(q - k[6]) < JOINT_TOL for k in kept):
+            continue
+        kept.append((d, ka, kb, s, t, p, q))
+    out = [Approach(ka, float(_along(pieces_a[ka], s)), _floats(p), _floats(q),
+                    _floats(_tangent_at(pieces_a[ka], s)), _floats(_tangent_at(pieces_b[kb], t)), d)
+           for d, ka, kb, s, t, p, q in kept]
+    return sorted(out, key=lambda ap: (ap.index, ap.x))
 
 
 def _widened(piece, rng):
@@ -352,9 +366,10 @@ def _unit_square(n, t) -> np.ndarray:
 
 
 def hump_many(line: Line, humps_wanted, n, R: float) -> Hump:
-    """The humps `(x, c, h)` laid on `line`, all lifted along `n` at R, overlapping ones merged; each with h ≤ 0
-    left out. All or none: one that can't be laid gives the reason and the straight alone."""
-    wanted = [(float(x), float(c), float(h)) for x, c, h in humps_wanted if h > 0]
+    """The humps `(x, c, h)` laid on `line`, all lifted along `n` at R, overlapping ones merged; each with h under
+    H_TOL, or arcs under PIECE_TOL, left out. All or none: one that can't be laid gives the reason and the straight alone."""
+    wanted = [(float(x), float(c), float(h)) for x, c, h in humps_wanted
+              if h >= H_TOL and (h > 2 * R or R * _phi(h, R) >= PIECE_TOL)]
     if not wanted:
         return Hump((line,), 0.0)
     for x, c, h in wanted:

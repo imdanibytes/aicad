@@ -7,6 +7,7 @@ import itertools
 import math
 
 import numpy as np
+import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
@@ -60,6 +61,43 @@ def test_the_hump_keeps_clear_of_b(theta, r_a, r_b, R, lead, tail):
     rel = pts - np.array([x0, 0.0, 0.0])
     off = rel - np.outer(rel @ tb, tb)
     assert np.linalg.norm(off, axis=1).min() >= r_a + r_b - 1e-6
+
+
+@given(thetas, radii, radii, bends, margins, margins, st.floats(0.0, 1.0), st.floats(20.0, 500.0),
+       st.floats(0.1, 1.5), st.booleans())
+def test_a_partial_lift_over_a_line_or_an_arc_keeps_clear(theta, r_a, r_b, R, lead, tail, part, Rb, alpha, bent):
+    """b's axis `part` of r_a + r_b below a's, so a is lifted the rest; b a line, or an arc in the plane of its
+    tangent and n, bending away from a."""
+    r = r_a + r_b
+    gap = part * r
+    assume(gap == 0 or gap > 1e-5)  # a gap under MEET_TOL is a meeting, signed by aicad's rule
+    line, _, x0, tb = _crossing(theta, r_a, r_b, R, lead, tail)
+    n = np.array([0.0, 0.0, 1.0])
+    top = np.array([x0, 0.0, -gap])
+    if bent:
+        centre = top - Rb * n
+        start = centre + Rb * (math.cos(alpha) * n - math.sin(alpha) * tb)
+        b = [_arc(start, math.sin(alpha) * n + math.cos(alpha) * tb, -(math.cos(alpha) * n - math.sin(alpha) * tb),
+                  2 * alpha, Rb)]
+    else:
+        b = [Line(tuple(top - 300 * tb), tuple(top + 300 * tb))]
+    found = cp.approaches([line], b, r + 1.0)
+    assert len(found) == 1
+    lift = cp.lift_of(found[0], r_a, r_b)
+    assert lift.n == pytest.approx((0, 0, 1), abs=1e-12)
+    assert abs(lift.h - (r - gap)) < 1e-9
+    hp = cp.hump(line, found[0].x, lift.c, lift.h, lift.n, R)
+    assert hp.reason is None
+    pts = np.concatenate([_points(p, 0.1) for p in hp.pieces])
+    if bent:
+        v = pts - centre
+        psi = np.clip(np.arctan2(v @ tb, v @ n), -alpha, alpha)
+        near = centre + Rb * (np.cos(psi)[:, None] * n + np.sin(psi)[:, None] * tb)
+        dist = np.linalg.norm(pts - near, axis=1)
+    else:
+        rel = pts - top
+        dist = np.linalg.norm(rel - np.outer(rel @ tb, tb), axis=1)
+    assert dist.min() >= r - 1e-6
 
 
 @given(thetas, radii, radii, bends, margins, margins)

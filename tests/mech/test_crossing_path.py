@@ -280,3 +280,39 @@ def test_refined_points_are_the_true_closest():
     # the gap is square to both tangents at a true closest pair
     gap = np.subtract(ap.p_a, ap.p_b)
     assert abs(np.dot(gap, ap.t_a)) < 1e-9 and abs(np.dot(gap, ap.t_b)) < 1e-9
+
+
+def test_two_crossings_with_neighbouring_pieces_of_b_stay_two():
+    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    b = [Line((10.0, -30.0, 0.0), (20.0, 30.0, 0.0)), Line((20.0, 30.0, 0.0), (30.0, -30.0, 0.0))]
+    found = cp.approaches(a, b, 4.0)
+    assert [ap.x for ap in found] == pytest.approx([15.0, 25.0], abs=1e-9)
+    assert all(ap.distance < 1e-9 for ap in found)
+
+
+def test_a_zig_zag_crosses_three_times():
+    a = [Line((0.0, 0.0, 0.0), (100.0, 0.0, 0.0))]
+    corners = [(10.0, -20.0, 1.0), (20.0, 20.0, 1.0), (30.0, -20.0, 1.0), (40.0, 20.0, 1.0)]
+    b = [Line(p, q) for p, q in itertools.pairwise(corners)]
+    found = cp.approaches(a, b, 4.0)
+    assert [ap.x for ap in found] == pytest.approx([15.0, 25.0, 35.0], abs=1e-9)
+    assert [ap.distance for ap in found] == pytest.approx([1.0] * 3, abs=1e-9)
+    back = cp.approaches([reversed_piece(a[0])], [reversed_piece(p) for p in reversed(b)], 4.0)
+    assert [ap.x for ap in back] == pytest.approx([65.0, 75.0, 85.0], abs=1e-9)
+
+
+def test_a_crossing_near_a_joint_of_a_is_one_approach():
+    a = _run_with_arcs()  # a line to (60, 0, 0), then a bend
+    for x in (59.5, 60.0, 60.5):
+        b = [Line((x, -30.0, 1.0), (x, 30.0, 1.0))]
+        found = [ap for ap in cp.approaches(a, b, 3.0) if ap.distance < 1.5]
+        assert len(found) == 1
+
+
+def test_a_tiny_lift_is_no_hump():
+    line = Line((0.0, 0.0, 0.0), (200.0, 0.0, 0.0))
+    for h in (1e-15, 1e-9, 5e-7):
+        hp = cp.hump(line, 100.0, 10.0, h, (0, 0, 1), 10.0)
+        assert hp.pieces == (line,) and hp.extra == 0 and hp.reason is None
+    hp = cp.hump(line, 100.0, 10.0, 1e-6, (0, 0, 1), 10.0)
+    assert all(p.length >= 1e-6 for p in hp.pieces)

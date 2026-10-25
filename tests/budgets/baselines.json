@@ -1,4 +1,20 @@
 {
   "about": "M6c's budget baselines per machine (hostname). tools/budgets.py --record writes the running host's entry; tests/budgets/test_m6c_budgets.py fails a measurement over 2x its host's value. theaiserver's entry is recorded at each merge.",
-  "hosts": {}
+  "hosts": {
+    "theaiserver": {
+      "cpus": 48,
+      "recorded": "2026-10-25",
+      "values": {
+        "fixture.build_text_bytes": 8312,
+        "fixture.cold_build_s": 4.28,
+        "fixture.inspect_bytes": 4925,
+        "fixture.render_s": 1.05,
+        "fixture.step_bytes": 413474,
+        "fixture.step_s": 0.91,
+        "fixture.warm_edit_s": 1.29,
+        "router.cold_build_s": 119.03,
+        "router.render_s": 3.71
+      }
+    }
+  }
 }

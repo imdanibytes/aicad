@@ -121,11 +121,11 @@ def _tol(tol, source=None):
         return None
     try:
         got = (mm(tol[0]), mm(tol[1])) if isinstance(tol, (tuple, list)) and len(tol) == 2 else mm(tol)
-        if not all(math.isfinite(v) for v in (got if isinstance(got, tuple) else (got,))):
-            raise ValueError
-        return got
     except (TypeError, ValueError):
-        raise refused(f"a dimension's tol= is ± mm (0.05) or (upper, lower) mm, got {tol!r}", source=source) from None
+        got = None
+    if got is None or not all(math.isfinite(v) for v in (got if isinstance(got, tuple) else (got,))):
+        raise refused(f"a dimension's tol= is ± mm (0.05) or (upper, lower) mm, got {tol!r}", source=source)
+    return got
 
 
 @dataclass(frozen=True)

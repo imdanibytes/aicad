@@ -234,6 +234,13 @@ class Cable(Part):
     def build(self):
         """Nothing: the body is built by the kernel, after the assembly's placements."""
 
+    def _after_assign(self, assembly, name: str) -> None:
+        """Register the sheaths it makes with the assembly's other cables (sheaths spec §1: a clip they share, a span
+        they run straight along between two clips)."""
+        from aicad.parts.sheaths import register
+
+        register(assembly, self)
+
     @property
     def material(self) -> str:
         return f"cable_{self._spec.name.lower()}"

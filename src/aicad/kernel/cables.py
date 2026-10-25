@@ -363,15 +363,17 @@ def _pipe(piece, r: float):
     return maker.Shape()
 
 
-def drawn(solved: Solved, free_only: bool = False) -> list:
-    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051)."""
-    return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
+def drawn(solved: Solved, free_only: bool = False, skip=frozenset()) -> list:
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051), less
+    those tagged in `skip` (a sheath holds them: `kernel.sheaths`)."""
+    return [(tag, piece) for tag, piece in solved.pieces(free_only)
+            if piece.length >= max(DRAW_TOL, PIECE_TOL) and tag not in skip]
 
 
 PIPE_MEMO = 4096  # pieces' pipes a sweep keeps (`cable_shape`'s memo), the last drawn
 
 
-def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None) -> tuple:
+def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = None, skip=frozenset()) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
@@ -380,7 +382,8 @@ def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = Non
     section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
     short or long. `memo` (W3 speed pass: a sweep's, `kernel.measure._Bands`): `(piece, radius) -> its pipe`, checked,
     so a piece drawn again where it was (a span on the frame, or on a carriage at a position read before) is not
-    swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept."""
+    swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept. `skip`:
+    the tags of the pieces a sheath holds (sheaths spec §1: the cable breaks out of it), never drawn."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
@@ -389,7 +392,7 @@ def cable_shape(solved: Solved, free_only: bool = False, memo: dict | None = Non
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
-        for tag, piece in drawn(solved, free_only):
+        for tag, piece in drawn(solved, free_only, skip):
             rho = swept.get(tag, r)
             pipe = None if memo is None else memo.pop((piece, rho), None)
             if pipe is not None:

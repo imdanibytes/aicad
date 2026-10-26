@@ -369,6 +369,8 @@ TOPICS = (
      "cable clips and their mounts: Clip, the families, the mount by process, bundles, spans and proposals"),
     ("electrics", "aicad.parts.elec_help:electrics_text",
      "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips"),
+    ("controller", "aicad.parts.controller:controller_text",
+     "the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, grbl and FluidNC files"),
     ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("render", "aicad.render_help:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)"),

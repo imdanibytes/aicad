@@ -370,6 +370,7 @@ class NemaSpec(_BoughtIn):
     model: str = ""  # R1: a NEMA 23's catalogue model (drive_data.NEMA23_MODELS)
     brake: Quantity | None = None  # R1: a power-off brake's static torque (None: none)
     lead: str = ""  # W1: its stock lead's catalogue name (aicad.parts.cable_data: LEAD_23HS22), "" for none
+    full_steps: int = 200  # its full steps a turn: a 1.8deg hybrid stepper (every catalogue row; `controller_ok`)
 
     @property
     def name(self) -> str:

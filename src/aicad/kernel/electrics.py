@@ -20,6 +20,7 @@ from aicad.parts.electrics import (
 
 EPS = 1e-9
 RAILS = (5, 12, 24, 48)  # the common DC rails a feed is named from
+CONTACT_AMBIENT = 40.0  # W4: IEC 60947-1's surrounding air for a switch's or contactor's rated current, °C
 
 
 def _root(part):
@@ -115,10 +116,20 @@ def _supply(node, decl):
         return FAIL, f"{name}: on a circuit aicad can't walk: {refused}", None, ()
     margin = MARGIN if decl.margin is None else decl.margin
     m_text, m_src = margin_text(decl.margin)
+    if pw.margin is not None and pw.margin > margin + EPS:  # W4: a source's own, a fuse's 25%, where it is more
+        margin, m_text, m_src = pw.margin, f"{pw.margin:.0%} (its own Power.out(margin=): {pw.source or 'given'})", \
+            pw.source
     spec = _supply_spec(port)
     if spec is not None:
         frac, basis = spec.derate(decl.ambient)
         d_src = _src(spec.source_of("curve")) if spec.curve is not None else f"{spec.name}: no curve read"
+    elif pw.passes is not None:  # W4: a contact's rating, IEC 60947-1's at up to 40°C around the device
+        frac = 1.0 if decl.ambient <= CONTACT_AMBIENT + EPS else None
+        basis = (f"a contact's rating, its maker's at up to {CONTACT_AMBIENT:g}°C around it (IEC 60947-1's rated "
+                 f"conditions)" if frac is not None else
+                 f"a contact's rating holds up to {CONTACT_AMBIENT:g}°C around it (IEC 60947-1), not "
+                 f"{decl.ambient:g}°C")
+        d_src = "IEC 60947-1, 7.1.1: surrounding air up to +40°C"
     else:  # no supply row: nobody published an ambient this rating holds at, so claim none (fix batch 8, I2)
         frac, basis = 1.0, "derating not read (no supply row): its rating taken at any ambient"
         d_src = "no supply row: the port's own figure (the rated rule lists it)"
@@ -198,10 +209,10 @@ def _volts(node, decl):
     window = pw.window
     inputs = [Input("window", "its source's" if window is None else _window_text(window), "datasheet",
                     pw.source or "")]
-    if pw.ac:
-        return PASS, (f"{name}: not checked: mains (its window {_window_text(window)}; mains wiring is out of "
-                      f"aicad's scope)"), None, inputs
-    _, circuit, refused = _at(walk, port)
+    cables, circuit, refused = _at(walk, port)
+    if pw.ac and not cables:  # W4: a mains input with no cable is the one mains aicad doesn't check
+        return PASS, (f"{name}: not checked: mains, no cable reaches it (its window {_window_text(window)}): wire it "
+                      f"from a mains source, a Power.out(..., ac=True) (an IecInlet's line)"), None, inputs
     if refused is not None or circuit is None or circuit.kind != "power":
         return PASS, f"{name}: not checked: no source reaches it (the fed rule names why)", None, inputs
     src, volts = names(circuit.source), circuit.volts
@@ -252,8 +263,9 @@ def _fed(node, decl):
     pw, name = power_of(port), names(port)
     inputs = [Input("load", pw.window and _window_text(pw.window) or "its source's volts", "datasheet",
                     pw.source or "")]
-    if pw.ac:
-        return PASS, f"{name}: not checked: mains (mains wiring is out of aicad's scope)", None, inputs
+    if pw.ac and not _at(walk, port)[0]:  # W4: an uncabled mains input stays unchecked, and GAPS.md names it
+        return PASS, (f"{name}: not checked: mains, no cable reaches it: wire it from a mains source, a "
+                      f"Power.out(..., ac=True) (an IecInlet's line)"), None, inputs
     fix = ("a Cable from a source's Power.out port to it (a PowerSupply's dc_out, a StepperDriver's motor, a "
            "SpeedController's spindle)")
     cables, circuit, refused = _at(walk, port)
@@ -520,7 +532,9 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
         pw = power_of(port)
         if pw.role == "out" and pw.set_by != "motor":  # every source, not only a catalogue row (fix batch 8, I2)
             spec = _supply_spec(port)
-            if spec is None:
+            if spec is None and pw.passes is not None:  # W4: a contact, rated at IEC 60947-1's 40°C (the supply rule)
+                pass
+            elif spec is None:
                 supplies.append((f"{names(port)}: its derating is not read (no supply row): its rating is taken at "
                                  f"any ambient", "the maker's rating at temperature, as PowerSupply(spec=SupplySpec("
                                  "..., curve=((50, 1.0), (70, 0.6)))) reads it"))
@@ -528,7 +542,7 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
                 supplies.append((f"{names(port)}: {spec.name}'s derating curve not read (rated at 25°C)",
                                  "SupplySpec(..., curve=((50, 1.0), (70, 0.6))) read from its datasheet's derating "
                                  "curve"))
-        if pw.role == "into" and not pw.ac:  # a load nobody counted leaves its supply's verdict unknowable (I3)
+        if pw.role == "into":  # a load nobody counted leaves its supply's verdict unknowable (I3; W4: mains too)
             _, circuit, refused = _at(walk, port)
             if refused is None and circuit is not None and circuit.kind == "power":
                 load = _load(circuit, port)
@@ -651,7 +665,213 @@ def ambient_clash(node, decl, declared) -> str | None:
             f"cables_ok(self, ambient=self.ambient) and electrics_ok(self, ambient=self.ambient))")
 
 
-RULE_MEASURES = {"supply": _supply, "volts": _volts, "fed": _fed, "wired": _wired, "rated": _rated}
+# --- earthed (W4) -----------------------------------------------------------------------------------------------------
+
+SEPARATE_PE = 2.5  # mm²: a protective conductor not in a cable's sheath, protected against damage (IEC 60204-1 8.2.2)
+PE_SOURCE = "IEC 60204-1 (2016) 8.2.2 and Table 1: a PE conductor as large as its line conductors up to 16mm²; " \
+            "one not part of a cable at least 2.5mm² protected against damage, 4mm² unprotected"
+
+
+def _role(port):
+    pw = power_of(port)
+    return None if pw is None else pw.role
+
+
+def _earth_ports(part) -> list:
+    return [p for p in getattr(part, "ports", {}).values() if _role(p) == "earth"]
+
+
+def _mains_mm2(walk, part) -> list:
+    """`(cable, mm²)` of each mains cable at one of `part`'s mains ports (an ac input, or an ac output)."""
+    out = []
+    for p in getattr(part, "ports", {}).values():
+        pw = power_of(p)
+        if pw is None or not pw.ac or pw.role not in ("into", "out"):
+            continue
+        for c in _at(walk, p)[0]:
+            if c.spec.mm2 is not None:
+                out.append((c, c.spec.mm2.value))
+    return out
+
+
+def _earthed(node, decl):
+    port, names, walk = decl.subject, _Names(node, decl.machine), _walk(decl)
+    pw, name = power_of(port), names(port)
+    inputs = [Input("rule", PE_SOURCE, "datasheet", "IEC 60204-1:2016 8.2.2, Table 1")]
+    if pw.role == "into":  # a cabled mains input: its part is bonded, or double insulated
+        owner = port_origin(port).owner
+        if getattr(owner, "class_ii", False):
+            return PASS, f"{name}: its part is double insulated (class_ii = True): no earth bond", None, inputs
+        bonds = _earth_ports(owner)
+        if not bonds:
+            return FAIL, (f"{name} takes mains, and {rel(node, owner)} has no earth bond: give it an earth port, "
+                          f"self.port(\"pe\", ..., power=Power.earth()), cabled to the PE (an earth stud), or "
+                          f"class_ii = True on a double-insulated part"), None, inputs
+        return PASS, (f"{name} takes mains; {rel(node, owner)} is bonded through "
+                      f"{', '.join(names(b) for b in bonds)} (its own earthed line)"), None, inputs
+    origin = port_origin(port)
+    cables_at = lambda o: [c for c in walk.cables if any(port_origin(q) is o for q in c.ends)]  # noqa: E731
+    seen, prev, todo, bad = {id(origin): None}, {}, [origin], []
+    found = None
+    while todo and found is None:
+        here = todo.pop(0)
+        for c in cables_at(here):
+            for q in c.ends:
+                o = port_origin(q)
+                if o is here or id(o) in seen:
+                    continue
+                if _role(o) != "earth":
+                    bad.append(f"{rel(node, c)} joins it to {names(o)}, no earth terminal")
+                    continue
+                seen[id(o)] = here
+                prev[id(o)] = (here, c)
+                if power_of(o).pe == "source":
+                    found = o
+                    break
+                todo.append(o)
+            if found is not None:
+                break
+    if found is None:
+        why = f" ({'; '.join(bad)})" if bad else ""
+        return FAIL, (f"{name} is not bonded: no earth conductor from it reaches a PE origin "
+                      f"(Power.earth(\"source\"), an inlet's earth tab){why}: a green-yellow conductor (a CableSpec "
+                      f"with earth=True) from it to the earth stud, and from the stud to the inlet's PE"), None, inputs
+    path, o = [], found
+    while id(o) in prev:
+        o, c = prev[id(o)]
+        path.append(c)
+    path.reverse()
+    owner = origin.owner
+    lines = _mains_mm2(walk, owner) or _mains_mm2(walk, found.owner)
+    need = max((mm for _, mm in lines), default=None)
+    problems, said = [], []
+    for c in path:
+        spec = c.spec
+        mm = None if spec.mm2 is None else spec.mm2.value
+        if not getattr(spec, "earth", None):
+            problems.append(f"{rel(node, c)} ({spec.name}) has no green-yellow core: no earth conductor (a "
+                            f"CableSpec with earth=True)")
+            continue
+        if mm is None:
+            problems.append(f"{rel(node, c)} ({spec.name}): its core section is unpublished, so its size is not "
+                            f"checked: CableSpec(..., mm2=)")
+            continue
+        if need is not None and mm < need - EPS:
+            problems.append(f"{rel(node, c)} ({spec.name}) is {mm:g}mm², under the {need:g}mm² of the line "
+                            f"conductors feeding {rel(node, owner if _mains_mm2(walk, owner) else found.owner)}: "
+                            f"an earth conductor as large as its lines (IEC 60204-1 Table 1)")
+        if spec.cores == 1 and mm < SEPARATE_PE - EPS:
+            problems.append(f"{rel(node, c)} ({spec.name}) is a single core of {mm:g}mm², under the {SEPARATE_PE:g}mm² "
+                            f"a protective conductor not in a cable takes (IEC 60204-1 8.2.2)")
+        said.append(f"{rel(node, c)} {spec.name} {mm:g}mm²")
+    inputs.append(Input("path", ", ".join(rel(node, c) for c in path), "derived", "the earth conductors' walk"))
+    if need is not None:
+        inputs.append(Input("line", f"{need:g}mm²", "derived", "the largest line conductor feeding the part"))
+    if problems:
+        return FAIL, f"{name} reaches {names(found)}, but " + "; ".join(problems), None, inputs
+    against = "" if need is None else f", each at least the {need:g}mm² of its lines"
+    return PASS, f"{name} bonded to {names(found)} through {'; '.join(said)}{against}", None, inputs
+
+
+# --- estop (W4) -------------------------------------------------------------------------------------------------------
+
+def _below_part(part, top) -> bool:
+    while part is not None:
+        if part is top:
+            return True
+        part = part.owner
+    return False
+
+
+class _Live:
+    """Whether a port has power with `stop`'s contacts `open` and every momentary contact `pressed` or not, reading
+    a contact's own hold-in loop as `held` (False: after a power cut nothing holds; True: once running)."""
+
+    def __init__(self, walk, stop, open_, pressed, held):
+        self.walk, self.stop, self.open, self.pressed, self.held = walk, stop, open_, pressed, held
+        self.memo, self.active = {}, set()
+        self.met = []  # the coil-switched poles met
+
+    def circuit_of(self, port):
+        return _at(self.walk, port)[1]
+
+    def out(self, port) -> bool:
+        o = port_origin(port)
+        key = ("out", id(o))
+        if key in self.memo:
+            return self.memo[key]
+        if key in self.active:
+            return self.held
+        self.active.add(key)
+        pw, owner = o.power, o.owner
+        if self.open and _below_part(owner, self.stop) and pw.passes is not None:
+            live = False
+        elif pw.passes is not None:
+            feed = owner.ports.get(pw.passes)
+            live = feed is not None and self.into(feed)
+            if live and getattr(owner, "momentary", False) and not self.pressed:
+                live = False
+            if pw.coil is not None:
+                if o not in self.met:
+                    self.met.append(o)
+                coil = owner.ports.get(pw.coil)
+                live = live and coil is not None and self.into(coil)
+        else:
+            ins = [p for p in owner.ports.values() if _role(p) == "into"]
+            feeding = [p for p in ins if o.name in power_of(p).feeds] or ins
+            live = not feeding or any(self.into(p) for p in feeding)
+        self.active.discard(key)
+        self.memo[key] = live
+        return live
+
+    def into(self, port) -> bool:
+        circuit = self.circuit_of(port)
+        if circuit is None or circuit.kind != "power":
+            return False
+        return any(self.out(src) for src in (circuit.sources or (circuit.source,)))
+
+
+def _estop(node, decl):
+    stop, names, walk = decl.subject, _Names(node, decl.machine), _walk(decl)
+    sname = rel(node, stop)
+    inputs = [Input("rule", "IEC 60204-1 9.2.3.4.2: stop category 0 or 1, power removed by electromechanical "
+                    "components; 7.5: no restart on its own after a power cut", "datasheet", "IEC 60204-1:2016")]
+    positive = getattr(stop, "positive_opening", None)
+    inputs.append(Input("positive opening", "yes" if positive else "not published", "datasheet" if positive else
+                        "derived", getattr(stop, "row_source", "") or ""))
+    problems, lines = [], []
+    for cut in decl.cuts:
+        cn = names(cut)
+        running = _Live(walk, stop, False, True, True)
+        if not running.out(cut):
+            problems.append(f"{cn} has no power with {sname} closed and started: the walk from it reaches no "
+                            f"source (the fed rule names why)")
+            continue
+        stopped = _Live(walk, stop, True, True, True)
+        if stopped.out(cut):
+            problems.append(f"{cn} keeps its power with {sname} pressed (start held in): no NC contact of "
+                            f"{sname} on its supply or its contactor's coil: wire its contact in series with them")
+            continue
+        restart = _Live(walk, stop, False, False, False)
+        if restart.out(cut):
+            problems.append(f"{cn} comes back on its own once power returns or {sname} is released: no contactor "
+                            f"on its supply drops out and holds in through a start button (IEC 60204-1 7.5): a "
+                            f"contactor whose coil a momentary start (momentary = True) and its own hold-in "
+                            f"contact feed, through {sname}")
+            continue
+        held = _Live(walk, stop, False, False, True)
+        poles = ", ".join(names(p) for p in running.met) or "no contactor"
+        lines.append(f"{cn}: cut by {sname} (through {poles}){'' if held.out(cut) else '; does not hold in once started'}")
+    if not positive:
+        problems.append(f"{sname}'s positive opening is not published (IEC 60947-5-1 Annex K): an e-stop whose NC "
+                        f"contacts open positively, its row's positive_opening=True from its maker")
+    if problems:
+        return FAIL, "; ".join(problems), None, inputs
+    return PASS, "; ".join(lines) + f"; {sname} opens positively", None, inputs
+
+
+RULE_MEASURES = {"supply": _supply, "volts": _volts, "fed": _fed, "wired": _wired, "earthed": _earthed,
+                 "rated": _rated, "estop": _estop}
 
 
 def measure_rule(node, decl) -> tuple:

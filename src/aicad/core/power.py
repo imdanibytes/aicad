@@ -23,6 +23,16 @@ Three forms, made only through their constructors:
   input's pull-up level or an output's level, `supply` a powered sensor's window or a header's feed, `residual` a
   2-wire sensor's on-state volts, `shared=True` an input that may take two signals (two NC switches in series).
 
+W4 (mains): `ac=True` on `Power.out` too. `Power.out(230*V, 6.3*A, ac=True, margin=0.25)` is a mains source (an
+inlet's fuse: `margin` the least headroom it keeps, Littelfuse's 75% rule, over `electrics_ok`'s own);
+`Power.out(None, 10*A, ac=True, passes="line")` a pass-through's output (a switch's or a contactor's pole), its volts
+those of the circuit at its own `passes` port, its amps its contact rating; `coil="a1"` makes it live only while the
+part's port `a1` (a coil, `Power.into`) is fed, which `estop_ok` follows. A cabled mains input is walked and checked
+like any load; `Power.into(window, ac=True, ac_amps=((115*V, 6.8*A), (230*V, 3.4*A)))` draws its maker's input
+current at rated load, read at the circuit's volts. `Power.earth("source")` is a protective earth's origin (an
+inlet's PE tab), `Power.earth()` a terminal a part is bonded through (a supply's FG, an earth stud): role `"earth"`,
+on no circuit, held by `electrics_ok`'s `earthed` rule.
+
 Every refusal is a `bad-power` `ModelError` at the user's line, naming the field and an example.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -33,7 +43,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
-ROLES = ("out", "into", "signal_in", "signal_out")
+ROLES = ("out", "into", "signal_in", "signal_out", "earth")
 BASES = ("maker", "standard", "typical", "assumed")  # W3 fix batch 16: where a load's draw (or a source's set
 # current) comes from; None: declared (a figure of your own)
 FORMS = ("contact", "npn", "pnp", "two_wire", "logic", "pwm", "analog")
@@ -123,6 +133,12 @@ class Power:
     source: str | None = None
     ratings: tuple = ()  # W3 fix 5: a switch's every (current, voltage) contact rating, lowest volts first
     basis: str | None = None  # W3 fix batch 16: one of BASES, None declared
+    passes: str | None = None  # W4: an output whose volts are its own part's port `passes`'s circuit's
+    coil: str | None = None  # W4: an output live only while its part's port `coil` is fed (a contactor's pole)
+    margin: float | None = None  # W4: the least headroom a source keeps (a fuse's 0.25), over electrics_ok's
+    ac_amps: tuple = ()  # W4: a mains input's ((volts, amps), ...) at rated load, lowest volts first
+    rated: Quantity | None = None  # W4: the output watts its ac_amps are stated at (its feeds' share of it scales them)
+    pe: str | None = None  # W4: role "earth": "source" (a PE origin) or "bond" (a terminal bonded to it)
 
     @property
     def draw_basis(self) -> str:
@@ -172,11 +188,13 @@ class Power:
 
     @classmethod
     def out(cls, volts: object, amps: object, *, set_by: str | None = None, peak: object = None,
-            source: str | None = None, basis: str | None = None) -> "Power":
+            source: str | None = None, basis: str | None = None, ac: bool = False, passes: str | None = None,
+            coil: str | None = None, margin: object = None) -> "Power":
         """A source: `volts` (a voltage, or `None` for a driver's motor output) at up to `amps`. `set_by="motor"`: the
         load sets the current, within `amps`: the most the driver sets, so a motor wound for more runs at most at `amps` (W3
         fix batch 16). `peak=` the maker's short-term current, over `amps`. `basis=` where `amps` comes from (see
-        the module)."""
+        the module). W4: `ac=True` a mains output; `passes="line"` its volts its part's `line` port's circuit's
+        (give volts=None); `coil="a1"` live only while port `a1` is fed; `margin` the least headroom it keeps."""
         if volts is not None:
             volts = _positive(volts, "voltage", "volts", "Power.out(48*V, 7.3*A)", form="Power.out")
         amps = _positive(amps, "current", "amps", "Power.out(48*V, 7.3*A)", form="Power.out")
@@ -188,12 +206,31 @@ class Power:
             if peak.value < amps.value:
                 raise _bad(f"Power.out peak is the short-term current, at least amps ({amps}), got {peak}: "
                            f"Power.out(48*V, 7.3*A, peak=11*A)")
-        return cls("out", volts, amps, set_by=set_by, peak=peak, source=source, basis=basis)
+        if not isinstance(ac, bool):
+            raise _bad(f"Power.out ac is True for a mains output, got {value_text(ac)}: "
+                       f"Power.out(230*V, 6.3*A, ac=True)")
+        for field, value, example in (("passes", passes, "passes=\"line\""), ("coil", coil, "coil=\"a1\"")):
+            if value is not None and not (isinstance(value, str) and value):
+                raise _bad(f"Power.out {field} names a port of its own part, like {example}, got {value_text(value)}")
+        if passes is not None and volts is not None:
+            raise _bad(f"Power.out passes= takes its volts from its part's {passes!r} port: give volts=None, "
+                       f"Power.out(None, 10*A, ac=True, passes=\"line\")")
+        if (passes is not None or coil is not None) and set_by is not None:
+            raise _bad("Power.out passes= or coil= is a switch's pole, which sets no current: drop set_by=")
+        if margin is not None:
+            if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not math.isfinite(margin) \
+                    or not 0 <= margin < 0.9:
+                raise _bad(f"Power.out margin is the least headroom the source keeps, a fraction from 0 up to 0.9 "
+                           f"(margin=0.25: a fuse run at 75% of its rating), got {value_text(margin)}")
+            margin = float(margin)
+        return cls("out", volts, amps, set_by=set_by, peak=peak, source=source, basis=basis, ac=ac, passes=passes,
+                   coil=coil, margin=margin)
 
     @classmethod
     def into(cls, volts: object, *, amps: object = None, watts: object = None, feeds: object = (),
              efficiency: object = None, share: object = None, ac: bool = False,
-             source: str | None = None, peak: object = None, basis: str | None = None) -> "Power":
+             source: str | None = None, peak: object = None, basis: str | None = None,
+             ac_amps: object = None, rated: object = None) -> "Power":
         """A load or pass-through: `volts` one voltage, a `(low, high)` window, or `None` (its source sets it). What
         it draws: `amps`, else `watts`, else `share` (one figure, or one per feed) or `efficiency` of its `feeds`;
         `peak` its short-term draw over `amps`, reported and not counted; `basis` where the draw comes from (see the
@@ -232,8 +269,66 @@ class Power:
                            f"Power.into(6*V, amps=0.25*A, peak=0.65*A)")
         if not isinstance(ac, bool):
             raise _bad(f"Power.into ac is True for a mains input, got {value_text(ac)}: Power.into((100*V, 240*V), ac=True)")
+        rows = ()
+        if ac_amps is not None:
+            if not ac:
+                raise _bad("Power.into ac_amps= is a mains input's current at rated load: give ac=True, "
+                           "Power.into((90*V, 264*V), ac=True, ac_amps=((115*V, 6.8*A), (230*V, 3.4*A)))")
+            if amps is not None or watts is not None:
+                raise _bad("Power.into takes amps=, watts= or ac_amps=, not two: the draw is one figure")
+            if not (isinstance(ac_amps, (tuple, list)) and ac_amps):
+                raise _bad(f"Power.into ac_amps is ((volts, amps), ...) like ac_amps=((115*V, 6.8*A), (230*V, "
+                           f"3.4*A)), got {value_text(ac_amps)}")
+            out = []
+            for row in ac_amps:
+                if not (isinstance(row, (tuple, list)) and len(row) == 2):
+                    raise _bad(f"Power.into ac_amps rows are (volts, amps) like (230*V, 3.4*A), got {value_text(row)}")
+                out.append((_positive(row[0], "voltage", "ac_amps", "(230*V, 3.4*A)", form="Power.into"),
+                            _positive(row[1], "current", "ac_amps", "(230*V, 3.4*A)", form="Power.into")))
+            rows = tuple(sorted(out, key=lambda r: r[0].value))
+        if rated is not None:
+            if not rows or not feeds:
+                raise _bad("Power.into rated= is the output watts its ac_amps are stated at, read against its feeds' "
+                           "draw: give ac_amps= and feeds=, Power.into(..., ac=True, ac_amps=..., feeds=(\"dc_out\",), "
+                           "rated=350*W)")
+            rated = _positive(rated, "power", "rated", "rated=350*W", form="Power.into")
         return cls("into", volts, amps, watts, feeds, efficiency, share, ac=ac, source=source, peak=peak,
-                   basis=basis)
+                   basis=basis, ac_amps=rows, rated=rated)
+
+    def ac_draw(self, volts: object) -> tuple:
+        """W4: `(amps, how)` a mains input with `ac_amps` draws at a circuit's `volts`: the row at those volts; between
+        two rows, the one under it held at its volt-amps (amps x its volts / the circuit's: a supply at rated load
+        takes about constant volt-amps); under the lowest row, the lowest at its volt-amps; over the highest, the
+        highest's amps (the least volts' figure is the larger: never under-read). `(None, why)` with no rows."""
+        if not self.ac_amps:
+            return None, "no ac_amps"
+        u = volts.value
+        rows = self.ac_amps
+        for v, a in rows:
+            if abs(v.value - u) < 1e-6:
+                return a, f"{a.value:g}A at {v.value:g}V (its ac_amps)"
+        under = [r for r in rows if r[0].value < u]
+        if not under:
+            v, a = rows[0]
+            got = a.value * v.value / u
+            return Quantity(got, a.dim), \
+                f"{a.value:g}A at {v.value:g}V held at {a.value * v.value:.4g}VA: {got:.3g}A at {u:g}V"
+        v, a = under[-1]
+        if v is rows[-1][0]:
+            return a, f"{a.value:g}A at {v.value:g}V (its highest row, taken at {u:g}V)"
+        got = a.value * v.value / u
+        return Quantity(got, a.dim), f"{a.value:g}A at {v.value:g}V held at {a.value * v.value:.4g}VA: {got:.3g}A " \
+                                     f"at {u:g}V"
+
+    @classmethod
+    def earth(cls, kind: str = "bond", *, source: str | None = None) -> "Power":
+        """W4: a protective-earth terminal: `"source"` the PE's origin (an inlet's earth tab), `"bond"` (the default)
+        a terminal a part is bonded through (a supply's FG, a governor's case screw, an earth stud on a frame).
+        `electrics_ok`'s `earthed` rule holds each bond to reach a source through earth conductors."""
+        if kind not in ("source", "bond"):
+            raise _bad(f"Power.earth kind is \"source\" (the PE's origin, an inlet's earth tab) or \"bond\", got "
+                       f"{value_text(kind)}: Power.earth(\"source\")")
+        return cls("earth", pe=kind, source=source)
 
     @classmethod
     def signal(cls, direction: object, *, volts: object = None, rating: object = None, form: str = "contact",

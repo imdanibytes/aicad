@@ -372,13 +372,14 @@ def test_a_moving_span_is_read_over_its_poses():
     result = _carried(rise=6.0)
     rule = _checks(result)["cables_ok(a): crossing"]
     assert rule.passed and not rule.warns, rule.message
-    assert "span 0, whose ends move apart, also at" in rule.message and "sampled poses" in rule.message
+    assert "span 0, whose ends move apart, also at" in rule.message and "poses of its motions" in rule.message
     assert "a crossing found only between those poses is not read" in rule.message, rule.message
     node, root = result.built, result.built.part
     f = facts(node, root.a, (root.slide,))
-    [reads] = f.crossings.values()
-    assert len(reads.poses) > 2 and all(found and all(c.reason is None for c in found) for found in reads.found)
-    extras = [x for x in reads.extras if not math.isnan(x)]
+    reads = f.crossings
+    assert reads.spans == (0,) and len(reads.poses) > 2
+    assert all(found and all(c.reason is None for c in found) for found in reads.found)
+    extras = [x[0] for x in reads.extras if not math.isnan(x[0])]
     assert max(extras) > min(extras) + 1e-6  # the S's straight tilts as the sled slides: its lift changes
     bare = _carried(rise=6.0, build=_no_over)
     g = facts(bare.built, bare.built.part.a, (bare.built.part.slide,))
@@ -396,7 +397,7 @@ def _no_over(self):
 def test_a_crossing_that_cant_be_laid_at_a_sampled_pose_fails_there():
     rule = _checks(_carried(stroke=(-60.0, 140.0)))["cables_ok(a): crossing"]
     assert not rule.passed, rule.message
-    assert re.search(r"at -o pos=1\d\dmm \(its ends move apart: read at its sampled poses\)", rule.message), rule.message
+    assert re.search(r"at -o pos=1\d\dmm \(it moves relative to it: read at the poses its motions give\)", rule.message), rule.message
     assert "no room" in rule.message and "move a stop so it crosses further from the bend" in rule.message
     assert "a crosses b, which it lies over, on its span 0" in rule.message
 

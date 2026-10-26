@@ -710,13 +710,18 @@ def _earthed(node, decl):
         return PASS, (f"{name} takes mains; {rel(node, owner)} is bonded through "
                       f"{', '.join(names(b) for b in bonds)} (its own earthed line)"), None, inputs
     origin = port_origin(port)
-    cables_at = lambda o: [c for c in walk.cables if any(port_origin(q) is o for q in c.ends)]  # noqa: E731
+
+    def cables_at(o):  # each conductor at `o`: (cable, its two ends), a cord's green-yellow core by its pe= (W4)
+        out = [(c, c.ends) for c in walk.cables if any(port_origin(q) is o for q in c.ends)]
+        return out + [(c, c.pe) for c in walk.cables
+                      if getattr(c, "pe", None) and any(port_origin(q) is o for q in c.pe)]
+
     seen, prev, todo, bad = {id(origin): None}, {}, [origin], []
     found = None
     while todo and found is None:
         here = todo.pop(0)
-        for c in cables_at(here):
-            for q in c.ends:
+        for c, ends in cables_at(here):
+            for q in ends:
                 o = port_origin(q)
                 if o is here or id(o) in seen:
                     continue

@@ -589,6 +589,10 @@ GOVERNOR_SIZE = Source("Motion Dynamics, 10-50V 60A PWM motor speed controller (
                        url="https://www.motiondynamics.com.au/dc-10-50-v-60-a-pwm-motor-speed-controller.html",
                        note="assumed: no size is published for the kit governor; the cased generic PWM board's "
                             "145 x 91 x 41 (a kit box from listing photos is not a basis)")
+GOVERNOR_AC = Source("the kit governor's mains input current", "10.2A at 115V, 5.1A at 230V at its 600W (100V x "
+                     "6A)", "typical",
+                     note="assumed (W4): none is published; its 600W rated output over 0.85 efficiency and a 0.6 "
+                          "power factor (a capacitor-input rectifier's, uncorrected): 1176VA. Measure yours")
 PWM_GOTRONIK = Source("Gotronik, PWM motor speed controller 10-50V 60A (reseller)", "10 to 50V, rated 40A, maximum "
                       "(momentary) 60A, 15kHz, 122 x 87 x 32mm", "typical",
                       url="https://www.gotronik.pl/modul-sterownika-pwm-regulator-predkosci-silnika-dc-10-50v-60a-"
@@ -1268,7 +1272,9 @@ class ControllerSpec(_ElecSpec):
     mains window), `volts_in` and `volts_out` (low, high) volts, `amps` its output rating and `peak_amps` its
     momentary maximum, `control` how the speed is set ("0-10V input or knob", "knob only") and `control_volts` the
     full scale of its external analog input (10 for 0 to 10V; None: it takes none, and a `SpeedController` then has
-    no `control` port), `size` (length, width, height) mm, `mass` grams. Checked at your line."""
+    no `control` port), `size` (length, width, height) mm, `mass` grams, `ac_amps` (W4: a mains-in controller's input
+    current at its rated output, (at 115V, at 230V) amps; None: not given, and its input draws nothing found).
+    Checked at your line."""
 
     kind: ClassVar[str] = "speed_controller"
     aliases: ClassVar[tuple[str, ...]] = ("speed controller", "speed controllers", "spindle controller",
@@ -1284,6 +1290,7 @@ class ControllerSpec(_ElecSpec):
     control_volts: float | None = None
     size: tuple | None = None
     mass: float | None = None
+    ac_amps: tuple | None = None
     what: str = ""
     origin: Source | None = None
     field_sources: dict = field(default_factory=dict, compare=False)
@@ -1292,6 +1299,11 @@ class ControllerSpec(_ElecSpec):
     def __post_init__(self):
         src = caller_source()
         self._base_checks("ControllerSpec", src)
+        _shape("ControllerSpec", self.name, "ac_amps", self.ac_amps, "ac_amps=(10.2, 5.1): amps at 115V, at 230V", 2,
+               source=src)
+        if self.ac_amps is not None and not self.ac_in:
+            raise PartError(f"ControllerSpec {self.name}: ac_amps is a mains-in controller's input current: give "
+                            f"ac_in=True, or leave ac_amps out", source=src)
         if not isinstance(self.control, str):
             raise PartError(f"ControllerSpec {self.name}: control is how its speed is set, text (control=\"0-10V input "
                             f"or knob\"), with control_volts=10 where it takes an external analog input; got "
@@ -1335,8 +1347,9 @@ PWM_OUT = Source(PWM_GOTRONIK.title, "10 to 50V in; output 0 to the supply", "ty
 CONTROLLERS = {c.name: c for c in (
     ControllerSpec(name="KIT_GOVERNOR_500W", volts_in=(110, 240), volts_out=(0, 100), amps=6.0, ac_in=True,
                    control="0-10V input or knob (MACH3)", control_volts=10.0, size=(145, 91, 41),
+                   ac_amps=(10.2, 5.1),
                    what="the 500W spindle kit's supply and governor: mains in, 0 to 100V DC out", origin=VXB_GOVERNOR,
-                   field_sources={"size": GOVERNOR_SIZE}),
+                   field_sources={"size": GOVERNOR_SIZE, "ac_amps": GOVERNOR_AC}),
     ControllerSpec(name="PWM_10_50V_40A", volts_in=(10, 50), volts_out=(0, 50), amps=40.0, peak_amps=60.0,
                    control="knob only (no external input)", size=(145, 91, 41), mass=380.0,
                    what="a generic 10 to 50V PWM motor speed controller, 40A rated (60A momentary)",

@@ -14,6 +14,8 @@ from aicad.parts import cable_data  # W1: cables (and Task 2: terminals)
 from aicad.parts.cable_data import *  # noqa: F403
 from aicad.parts import elec_data  # W3: sockets, switches, supplies, drivers and speed controllers
 from aicad.parts.elec_data import *  # noqa: F403
+from aicad.parts import mains_data  # W4: inlets, fuses, pushbuttons, contactors
+from aicad.parts.mains_data import *  # noqa: F403
 from aicad.parts import clip_data  # W2: clips and ties
 from aicad.parts.clip_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
@@ -36,7 +38,8 @@ from aicad.parts.cables import Cable, CableError
 from aicad.parts.clips import Clip, ClipError, MountCut
 from aicad.parts.sheaths import Sheath
 from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
-from aicad.parts.electrics import ElectricsRule, electrics_ok
+from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
+from aicad.parts.mains import Contactor, DinRail, EarthStud, IecInlet, MainsButton
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
@@ -45,7 +48,8 @@ __all__ = [
     "Cable", "CableError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
     "elec_data", *elec_data.__all__,
     "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
-    "ElectricsRule", "electrics_ok",
+    "ElectricsRule", "electrics_ok", "estop_ok",
+    "mains_data", *mains_data.__all__, "Contactor", "DinRail", "EarthStud", "IecInlet", "MainsButton",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

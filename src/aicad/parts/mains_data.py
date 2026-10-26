@@ -170,6 +170,17 @@ class ButtonSpec(_ElecSpec):
             raise PartError(f"ButtonSpec {self.name}: an emergency stop latches (momentary=False) and opens an NC "
                             f"contact first", source=src)
 
+    @property
+    def panel_part(self):
+        """Its panel hole as a `PanelPart`, which `hole.panel()` drills and whose `panel` check holds the wall to
+        its `panel` range: `Holes(hole.panel(button("XB5AS8444").panel_part)).through(...)`."""
+        from aicad.catalog import PanelPart
+        from aicad.core.units import mm
+
+        src = self.source_of("hole")
+        return PanelPart(name=self.name, thread=None, hole_d=self.hole * mm, panel_min=self.panel[0] * mm,
+                         panel_max=self.panel[1] * mm, source=src.title, what=self.what or None)
+
     def rating_at(self, volts: float) -> float:
         """Its AC-15 amps at a circuit's `volts`: the lowest-volts row at or over them (the least it covers)."""
         rows = sorted(self.ratings, key=lambda r: r[1])

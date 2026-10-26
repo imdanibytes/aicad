@@ -104,6 +104,14 @@ class Motor(_Box):
         self._port("dc_in", -20, Power.into(48 * V, amps=3 * A, source=FIXTURE))
 
 
+class Spin(_Box):
+    """A spindle on a governor's output: 4A at up to 100V."""
+
+    def build(self):
+        super().build()
+        self._port("dc_in", -20, Power.into((12 * V, 100 * V), amps=4 * A, source=FIXTURE))
+
+
 class Stud(_Box):
     """An earth stud: one bond many conductors land on."""
 
@@ -153,3 +161,43 @@ class Mains(Assembly):
         self.e_in = Cable(self.earth, ends=(self.inlet.pe, self.stud.pe))
         if self.fg:
             self.e_psu = Cable(self.earth, ends=(self.stud.pe, self.psu.fg))
+
+
+class Panel(Assembly):
+    """The catalogue's mains parts wired as the router wires them: a Schurter KD inlet (`fuse`, at `mains`), the
+    XB5AS8444 stop and the XB5AA31 start onto a Finder 22.34's coil, its third pole the hold-in, its first feeding an
+    LRS-350-48 and its second the kit governor, each through an H05VV-F 3G1 cord whose green-yellow core runs from the
+    earth stud to its earth (`pe=`); the inlet's PE to the stud on an H07V-K 2.5mm² green-yellow core. `cord` the
+    cords' spec; `bonded=False` leaves the governor's core off."""
+
+    fuse = "LF218_T10A"
+    mains = 230 * V
+    cord = "H05VV_F_3G1"
+    bonded = True
+
+    def build(self):
+        from aicad.parts import Contactor, EarthStud, IecInlet, MainsButton, PowerSupply, SpeedController
+
+        self.inlet = IecInlet("SCHURTER_KD", fuse=self.fuse, mains=self.mains).at(0 * mm, 0 * mm, 0 * mm)
+        self.stop = MainsButton("XB5AS8444", mains=self.mains).at(150 * mm, 0 * mm, 0 * mm)
+        self.start = MainsButton("XB5AA31", mains=self.mains).at(250 * mm, 0 * mm, 0 * mm)
+        self.k = Contactor("FINDER_22_34_230").at(400 * mm, 0 * mm, 0 * mm)
+        self.stud = EarthStud().at(0 * mm, 200 * mm, 0 * mm)
+        self.psu = PowerSupply("LRS-350-48").at(600 * mm, 0 * mm, 0 * mm)
+        self.governor = SpeedController("KIT_GOVERNOR_500W").at(600 * mm, 300 * mm, 0 * mm)
+        self.motor = Motor().at(900 * mm, 0 * mm, 0 * mm)
+        core = "H07V_K_1"
+        self.w_in = Cable(core, ends=(self.inlet.line, self.k.l1))
+        self.w_jump = Cable(core, ends=(self.k.l1, self.k.l2))
+        self.w_stop = Cable(core, ends=(self.k.l2, self.stop.line))
+        self.w_start = Cable(core, ends=(self.stop.load, self.start.line))
+        self.w_hold = Cable(core, ends=(self.stop.load, self.k.l3))
+        self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
+        self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
+        self.e_in = Cable("H07V_K_25_GNYE", ends=(self.inlet.pe, self.stud.pe))
+        self.c_psu = Cable(self.cord, ends=(self.k.t1, self.psu.ac_in), pe=(self.stud.pe, self.psu.fg))
+        gov_pe = dict(pe=(self.stud.pe, self.governor.pe)) if self.bonded else {}
+        self.c_gov = Cable(self.cord, ends=(self.k.t2, self.governor.ac_in), **gov_pe)
+        self.w_dc = Cable("CF9_4X05", ends=(self.psu.dc_out, self.motor.dc_in))
+        self.spin = Spin().at(900 * mm, 300 * mm, 0 * mm)
+        self.w_spin = Cable("CF10_4G15C", ends=(self.governor.spindle, self.spin.dc_in))

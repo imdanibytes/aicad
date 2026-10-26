@@ -318,13 +318,14 @@ from aicad import hole
 from aicad.kits import mech
 from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
                          LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, cutting_force,
-                         electrics_ok)
+                         electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
+from lib.mains_box import CASE_SCREWS, MainsBox
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -381,6 +382,18 @@ C1_Y = BASE_Y0                     # ... on the edge (sheaths: 5mm out from W3's
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_VH housing on it)
 BASE_JOINS = {"y_join": ((130 * mm, BACK_RUN, CF9_R), "+x")}
+# W4: the mains cords' ways up through the base, each under its supply's input: the LRS-350's a slot along y under its
+# strip (the cord turns up out of its run under the base inside it), the LRS-50's and the governor's round holes where
+# each rises before turning into its terminal (x, y, slot length along y or 0)
+CORD_HOLES = {"psu": (263 * mm, -88 * mm, 34 * mm), "psu24": (-160 * mm, -213.5 * mm, 0 * mm),
+              "gov": (-151.5 * mm, 0 * mm, 0 * mm)}
+CORD_HOLE_D = 16 * mm
+# the governor's input and its earth on its +x side (world), where its cord rises from under the base (W4: its
+# terminals' places are assumed, `SpeedController(places=)`), in its own frame (turned -90deg: its x to world -y)
+GOV_PLACES = {"ac_in": ((25.5, 45.5, 20.5), "+y"), "pe": ((35.5, 45.5, 20.5), "+y")}
+# the cords' clips under the base (x, y, along)
+UNDER = {"p1": ((263 * mm, -35 * mm), "y"), "g1": ((230 * mm, 40 * mm), "x"), "g2": ((0 * mm, 20 * mm), "x"),
+         "l1": ((230 * mm, 25 * mm), "x"), "l2": ((0 * mm, -110 * mm), (-1, -0.5, 0))}
 
 
 class YStage(Stage):
@@ -718,6 +731,13 @@ class Base(Part):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
                                                                          for sx in (-1, 1)]).through(self.top))
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
+        for name, (x, y, slot) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
+            if slot.value > 0:
+                setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along="v").at(
+                    x, y, 0 * mm, axis="+z"), 12 * mm, cut=True))
+            else:
+                setattr(self, f"{name}_cord", Extrude(Sketch.circle(CORD_HOLE_D / 2).at(x, y, 0 * mm, axis="+z"),
+                                                      12 * mm, cut=True))
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
             self.port(name, getattr(self, f"{name}_frame"), hardware=JST_VH)
@@ -768,10 +788,10 @@ class Router(Assembly):
         for name, cy in DRIVERS:
             setattr(self, f"drv_{name}", StepperDriver(DRIVER_SPEC).at(DRIVER_X - DRIVER_W / 2, cy, 0 * mm,
                                                                        turn=90 * deg))
-        self.panel = PsuPanel().at(PANEL_X, PSU_Y, 0 * mm)
+        self.panel = PsuPanel(at_y=PSU_Y).at(PANEL_X, PSU_Y, 0 * mm)
         self.psu = PowerSupply("LRS-350-48").at(PANEL_X - PSU_PANEL[0] / 2, PSU_Y, PSU_LIFT + 107.5 * mm,
                                                 turn=-90 * deg, axis="-x")
-        self.governor = SpeedController("KIT_GOVERNOR_500W").at(*GOV_AT, 0 * mm, turn=-90 * deg)
+        self.governor = SpeedController("KIT_GOVERNOR_500W", places=GOV_PLACES).at(*GOV_AT, 0 * mm, turn=-90 * deg)
         self.strap_a = GovernorStrap().at(GOV_AT[0], STRAPS_Y[0], 0 * mm)
         self.strap_b = GovernorStrap().at(GOV_AT[0], STRAPS_Y[1], 0 * mm)
         # the limit switches and their blocks
@@ -844,6 +864,20 @@ class Router(Assembly):
                              via=[self.x.sp_clip, self.x.chain, self.x.beam_clip, self.drop, self.zv] + lane)
         self.x_limit = Cable("CF9_3X014", ends=(self.x_switch.contacts, self.board.x_limit), via=[self.xl_clip] + lane)
         self.y_limit = Cable("CF9_3X014", ends=(self.y_switch.contacts, self.board.y_limit), via=lane)
+        # W4: the mains box on the LRS-350's panel; its three cords out of its rear, down its clips and under the
+        # base on clips there, up through the base into each supply's input, each with its green-yellow core from the
+        # box's earth stud to the supply's earth
+        self.mains = MainsBox()
+        for name, ((x, y), along) in UNDER.items():
+            setattr(self, f"u_{name}", Clip("HT_MB4A", on=self.base, face="-z", at=xyz(x=x, y=y), along=along,
+                                            fix="screw"))
+        m, cord = self.mains, "H05VV_F_3G1"
+        self.c_psu = Cable(cord, ends=(m.k.t1, self.psu.ac_in), via=[m.case.psu_gland, m.psu_clip, self.u_p1],
+                           pe=(m.stud.pe, self.psu.fg))
+        self.c_psu24 = Cable(cord, ends=(m.k.t1, self.psu24.ac_in),
+                             via=[m.case.psu24_gland, m.psu24_clip, self.u_l1, self.u_l2], pe=(m.stud.pe, self.psu24.fg))
+        self.c_gov = Cable(cord, ends=(m.k.t2, self.governor.ac_in),
+                           via=[m.case.gov_gland, m.gov_clip, self.u_g1, self.u_g2], pe=(m.stud.pe, self.governor.pe))
         # R2 fix G1 (T8 I3, m4): what each straddle rests on, read from the two checks' own deciding lines. One allow
         # covers both checks' straddles, any axis's: this reason speaks of wood X and Z and every aluminium axis, so
         # a new straddle (wood Y passes today) is a re-read of the report, not a free pass
@@ -938,7 +972,11 @@ class Router(Assembly):
         yield screw_fits(M5, 20 * mm, through=self.base.panel_holes, into=self.panel.base_taps)
         yield reach(self.base.panel_holes, desk=False)  # from under the base, on the bench before it stands
         yield screw_fits(M4, 10 * mm, through=self.panel.psu_screws, into=self.psu.mount_holes)
-        yield reach(self.panel.psu_screws)
+        yield reach(self.panel.psu_screws, without=[self.mains])  # W4: before the mains box goes on over two of them
+        yield screw_fits(M5, 16 * mm, through=self.mains.case.screws, into=self.panel.mains_taps)
+        yield reach(self.mains.case.screws, without=[self.mains.k, self.mains.rail, self.mains.stop, self.mains.start])
+        # W4: the e-stop takes the power from the motors' supply, the controller's and the spindle's governor
+        yield estop_ok(self, self.mains.stop, cuts=[self.psu.dc_out, self.psu24.dc_out, self.governor.spindle])
         yield screw_fits(M3, 10 * mm, through=self.base.psu24_holes, into=self.psu24.mount_holes)
         yield reach(self.base.psu24_holes, desk=False, without=[self.feet[0]])  # on the bench, before its feet
         for i, strap in enumerate((self.strap_a, self.strap_b)):

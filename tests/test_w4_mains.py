@@ -128,3 +128,62 @@ def test_estop_refusals():
         estop_ok(a, a.stop, cuts=[])
     with pytest.raises(ModelError, match="NC contact"):
         estop_ok(a, a.motor, cuts=[a.psu.dc_out])
+
+
+# --- the catalogue's parts, wired as the router wires them -----------------------------------------------------------
+
+from tests.w4_fixtures import Panel  # noqa: E402
+
+
+def _all(a):
+    return {d.label: measure_rule(SimpleNamespace(part=a), d)[:2] for d in electrics_ok(a)}
+
+
+def test_catalogue_panel_passes_and_its_estop_cuts_both_supplies():
+    a = _run(Panel)
+    got = _all(a)
+    assert all(status == PASS for status, _ in got.values()), {k: v for k, v in got.items() if v[0] != PASS}
+    status, message = measure_rule(SimpleNamespace(part=a),
+                                   estop_ok(a, a.stop, cuts=[a.psu.dc_out, a.governor.spindle]))[:2]
+    assert status == PASS and "positively" in message
+    # the supply draws its maker's input current scaled by its output's load: 3A of motor at 48V
+    assert "144W of its 350.4W" in got["electrics_ok(fed, psu.ac_in)"][1]
+
+
+def test_catalogue_panel_cord_without_its_earth_core_fails():
+    status, message = _all(_run(Panel, bonded=False))["electrics_ok(earthed, governor.pe)"]
+    assert status == FAIL and "not bonded" in message
+
+
+def test_catalogue_panel_at_115v_overloads_its_inlet_fuse():
+    # at 115V the governor's 10.2A (assumed) alone is over 75% of a T10A
+    status, message = _all(_run(Panel, mains=115 * V))["electrics_ok(supply, inlet.line)"]
+    assert status == FAIL
+
+
+def test_cable_pe_refusals():
+    from aicad.parts.cables import CableError
+
+    class Bad(Panel):
+        cord = "CF9_4X05"  # no green-yellow core
+
+    with pytest.raises(CableError, match="green-yellow core"):
+        _run(Bad)
+
+
+def test_part_refusals():
+    from aicad.parts import IecInlet
+    from aicad.parts.data import PartError
+
+    with pytest.raises(PartError, match="over its own"):
+        IecInlet(fuse="LF218_T10A", spec=__import__("dataclasses").replace(
+            __import__("aicad.parts.mains_data", fromlist=["inlet"]).inlet(), amps=6.0)).record()
+    with pytest.raises(PartError, match="rating"):
+        IecInlet(mains=400 * V).record()
+
+
+def test_ac_amps_rows_refusals():
+    with pytest.raises(PowerError, match="twice"):
+        Power.into((90 * V, 264 * V), ac=True, ac_amps=((115 * V, 6.8 * A), (115 * V, 3.4 * A)))
+    with pytest.raises(PowerError, match="no more at a higher line"):
+        Power.into((90 * V, 264 * V), ac=True, ac_amps=((115 * V, 3.4 * A), (230 * V, 6.8 * A)))

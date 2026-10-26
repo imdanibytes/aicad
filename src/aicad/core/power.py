@@ -286,6 +286,12 @@ class Power:
                 out.append((_positive(row[0], "voltage", "ac_amps", "(230*V, 3.4*A)", form="Power.into"),
                             _positive(row[1], "current", "ac_amps", "(230*V, 3.4*A)", form="Power.into")))
             rows = tuple(sorted(out, key=lambda r: r[0].value))
+            for (v1, a1), (v2, a2) in zip(rows, rows[1:]):
+                if abs(v1.value - v2.value) < 1e-6:
+                    raise _bad(f"Power.into ac_amps gives {v1.value:g}V twice: one row a voltage")
+                if a2.value > a1.value + 1e-9:  # W4 fuzz: an input draws no more at a higher line, at one load
+                    raise _bad(f"Power.into ac_amps: {a2.value:g}A at {v2.value:g}V is over {a1.value:g}A at "
+                               f"{v1.value:g}V: a mains input draws no more at a higher line (check the rows)")
         if rated is not None:
             if not rows or not feeds:
                 raise _bad("Power.into rated= is the output watts its ac_amps are stated at, read against its feeds' "
@@ -298,7 +304,7 @@ class Power:
     def ac_draw(self, volts: object) -> tuple:
         """W4: `(amps, how)` a mains input with `ac_amps` draws at a circuit's `volts`: the row at those volts; between
         two rows, the one under it held at its volt-amps (amps x its volts / the circuit's: a supply at rated load
-        takes about constant volt-amps); under the lowest row, the lowest at its volt-amps; over the highest, the
+        takes about constant volt-amps), never under the row above; under the lowest row, the lowest at its volt-amps; over the highest, the
         highest's amps (the least volts' figure is the larger: never under-read). `(None, why)` with no rows."""
         if not self.ac_amps:
             return None, "no ac_amps"
@@ -317,6 +323,10 @@ class Power:
         if v is rows[-1][0]:
             return a, f"{a.value:g}A at {v.value:g}V (its highest row, taken at {u:g}V)"
         got = a.value * v.value / u
+        v2, a2 = rows[rows.index((v, a)) + 1]
+        if a2.value > got:  # W4 fuzz: never under the row above (rows that are not constant volt-amps)
+            return a2, f"{a2.value:g}A at {v2.value:g}V (its row above {u:g}V: {a.value:g}A at {v.value:g}V held at " \
+                       f"its volt-amps reads {got:.3g}A, under it)"
         return Quantity(got, a.dim), f"{a.value:g}A at {v.value:g}V held at {a.value * v.value:.4g}VA: {got:.3g}A " \
                                      f"at {u:g}V"
 

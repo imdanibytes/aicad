@@ -210,14 +210,19 @@ def _cabled(port, cables) -> bool:
 
 def subjects(machine) -> list:
     """`(rule, subject)` for each rule in `RULES` order: `supply` each source, `volts` and `fed` each load, `wired`
-    each switch or sensor output, each other signal output with a cable and each driver output with a cable, `rated`
-    the machine."""
+    each switch or sensor output, each other signal output with a cable and each driver output with a cable, `earthed`
+    each earth bond and each cabled mains input (where the model has a PE source), `rated` the machine."""
     from aicad.parts.cables import model_cables
 
     ports = powered_ports(machine)
     cables = model_cables(machine)
+    # W4: `earthed` applies where the model has a PE's origin (an inlet's earth tab): a model whose mains side is not
+    # modelled (no inlet) is not held to bonds it never draws
+    has_pe = any(power_of(p).role == "earth" and power_of(p).pe == "source" for p in ports)
     out = []
     for rule in RULES:
+        if rule == "earthed" and not has_pe:
+            continue
         if rule == "rated":
             out.append((rule, machine))
             continue

@@ -98,6 +98,8 @@ def _blank(node, frame, process: str, material: str) -> str:
         return f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, printed"
     x, y, z = (round(v, 2) + 0.0 for v in frame.size)
     text = f"{x:g} x {y:g} x {z:g} mm"
+    if process == "cast":
+        text += ", sand cast (castings.md)"
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else

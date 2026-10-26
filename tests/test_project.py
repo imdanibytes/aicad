@@ -392,7 +392,7 @@ def test_bad_override_values():
     d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"bolt": "M7"}), "bad-override")
     assert d.path == "bolt"
     # L1 Task 9: the catalog gains M2 (spec §8), so the bolts it lists start with it; R1 Task 5: and M8
-    assert d.message == "expected a Bolt (M2, M2_5, M3, M4, M5, M6, M8, 6-32, 1/4-20, 3/8-16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT), got 'M7'"
+    assert d.message == "expected a Bolt (M2, M2_5, M3, M4, M5, M6, M8, M10, M12, 6-32, 1/4-20, 3/8-16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT), got 'M7'"
 
 
 def test_build_file_reports_loading_errors_as_diagnostics():

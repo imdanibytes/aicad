@@ -432,7 +432,9 @@ def test_each_registered_lint_matches_its_implementation():
             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
             "cnc-acute-edge", "rail-datum",
             # a hole's wall to its body's edge, on every process
-            "hole-edge", "parts-overlap"} == set(LINTS)
+            "hole-edge", "parts-overlap",
+            # the vise example: the casting lints
+            "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

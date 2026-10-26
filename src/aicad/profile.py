@@ -15,6 +15,11 @@ FDM printer's settings, the fit allowances and the materials.
   (`aicad.process.shop_of`); `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius
   to (1.25 x its radius, Hubs' worked example), else unset; `tolerance = "ISO 2768-m"` (F1), the general tolerance
   the fab pack's hole tables head states, passed through as written.
+- `[cast]` (the vise example): a sand casting's design rules, each typical (`aicad.cast_rules` gives the sources):
+  `min_wall = "4mm"` (grey iron 3 to 6mm), `draft = "1deg"` (the least draft a pattern draws with), `fillet = "3mm"`
+  (the least inside-corner radius, aicad's choice), `allowance = "3mm"` (the machining stock on a machined face, 2 to
+  4mm) and `pull_direction = [0, 0, 1]`, the direction the pattern is drawn from the mould, in each part's own axes
+  (a part's class `pull_direction` overrides it, as `print_direction` does for FDM).
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -127,6 +132,13 @@ class Profile:
     cnc_cutter: Quantity | None = None
     # F1: `[cnc] tolerance`, the general tolerance the fab pack's hole tables state, passed through as written
     cnc_tolerance: str = "ISO 2768-m"
+    # `[cast]`: the casting lints' minimum wall, least draft, least inside-corner radius, the machining stock on a
+    # machined face and the pull direction (`aicad.cast_rules`)
+    cast_min_wall: Quantity = 4 * mm
+    cast_draft: Quantity = 1 * deg
+    cast_fillet: Quantity = 3 * mm
+    cast_allowance: Quantity = 3 * mm
+    cast_pull: tuple = (0, 0, 1)
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -166,6 +178,12 @@ class Profile:
                              ("tolerance", _bad_tolerance(get("cnc_tolerance")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"cnc.{key}")
+        for key, problem in (("min_wall", _bad_positive(get("cast_min_wall"))),
+                             ("draft", _bad_draft(get("cast_draft"))),
+                             ("fillet", _bad_positive(get("cast_fillet"), zero=True)),
+                             ("allowance", _bad_positive(get("cast_allowance"), zero=True))):
+            if problem is not None:
+                raise ProfileError(problem, path=f"cast.{key}")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
@@ -234,14 +252,16 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "thread_clearance", "nut_allowance", "density", "process",
                                                             "material", "materials", "cnc_shop", "cnc_cutter",
                                                             "cnc_tolerance", "drawing_projection", "drawing_sheet",
-                                                            "drawing_formats"}
+                                                            "drawing_formats", "cast_min_wall", "cast_draft",
+                                                            "cast_fillet", "cast_allowance", "cast_pull"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
+_CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "pull_direction")
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "drawing", "fits", "materials", "material", "cache")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "drawing", "fits", "materials", "material", "cache")
 _CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
@@ -411,6 +431,22 @@ def thread_clearance_for(profile: "Profile | None" = None) -> Quantity:
     return p.thread_clearance
 
 
+def _bad_positive(value, zero: bool = False) -> str | None:
+    """Why a `[cast]` length is not one: more than 0mm (0mm allowed with `zero`)."""
+    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
+            value.value < 0 or (value.value == 0 and not zero):
+        return f"expected a length {'of 0mm or more' if zero else 'more than 0mm'}, like \"4mm\""
+    return None
+
+
+def _bad_draft(value) -> str | None:
+    """Why a `[cast] draft` is not one: an angle from 0 to 30deg."""
+    if not isinstance(value, Quantity) or value.dim != "angle" or not math.isfinite(value.value) or \
+            not 0 <= value.value <= 30:
+        return "expected an angle from 0deg to 30deg, like \"1deg\""
+    return None
+
+
 # `[fits]`'s keys besides fit()'s modes: key -> (the Profile field it sets, why a value is not one)
 _FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
                     "hole": ("hole_allowance", _bad_hole_allowance),
@@ -562,6 +598,18 @@ def load_profile(path: Path | None) -> Profile:
             if problem is not None:
                 raise _bad(filename, "cnc.cutter", problem)
             kwargs["cnc_cutter"] = value
+
+    for key, raw in data.get("cast", {}).items():
+        if key not in _CAST_KEYS:
+            raise _bad(filename, f"cast.{key}", f"unknown key (keys: {', '.join(_CAST_KEYS)})")
+        if key == "pull_direction":
+            kwargs["cast_pull"] = _parse_direction(raw, filename, "cast.pull_direction")
+            continue
+        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"cast.{key}")
+        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
+        if problem is not None:
+            raise _bad(filename, f"cast.{key}", problem)
+        kwargs[f"cast_{key}"] = value
 
     for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
         if key not in _CACHE_KEYS:

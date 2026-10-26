@@ -17,7 +17,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
          "cnc-acute-edge", "rail-datum",
          # a hole's wall to its body's edge, on every process; two parts sharing volume
-         "hole-edge", "parts-overlap")
+         "hole-edge", "parts-overlap",
+         # the vise example: the casting lints
+         "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

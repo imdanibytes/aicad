@@ -142,24 +142,17 @@ def lay(node, cable, solveds: list, poses, decl=None) -> list:
 
 
 def holders(cable) -> tuple:
-    """What moves `cable`'s drawn body (`Cable.holders`), and what moves each cable its humps are laid over
-    (`parts.cable_checks.over_reach`, crossings spec §2): a sweep re-solves the cable when any of them moves, and
-    moves a solve rigidly only when all of them move together. Read once a run (`_FACTS`)."""
+    """`parts.cable_checks.over_holders(cable)`, read once a run (`_FACTS`)."""
     from aicad.kernel.cable_common import _FACTS
+    from aicad.parts.cable_checks import lies_over_any, over_holders
 
-    if not cable.over and (len(cable.clips) < 2 or cable.owner is None or not any(
-            getattr(o, "over", ()) for o in cable.owner.children.values())):
-        return cable.holders  # neither it nor a cable beside it (its only span-sheath mates) lies over one
+    if not lies_over_any(cable):
+        return cable.holders
     store = _FACTS.get()
     hit = store.get(("holders", id(cable))) if store is not None else None
     if hit is not None:
         return hit[1]
-    from aicad.parts.cable_checks import over_reach
-
-    found = {id(p): p for p in cable.holders}
-    for b in over_reach(cable):
-        found.update((id(p), p) for p in b.holders)
-    out = tuple(found.values())
+    out = over_holders(cable)
     if store is not None:
         store[("holders", id(cable))] = (cable, out)
     return out

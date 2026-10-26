@@ -27,8 +27,17 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.cards._core import Source
+from aicad.errors import AicadError
 from aicad.parts.cable_path import PIECE_TOL, Arc, Line, _arc, _floats
 from aicad.parts.drive_data import Factor
+
+
+class CrossingError(AicadError, ValueError):
+    """A lift that can't be signed or laid as asked (a side not one of `SIDES`, or square to the lift; a lift not
+    square to its straight): `bad-cable`, where the kernel reads it as a crossing that fails."""
+
+    code = "bad-cable"
+
 
 AICAD_CROSSING = Source("aicad's own crossing rule", "a wire crossing another at under 15deg runs along it, not "
                         "across: its hump's top (2(r_a + r_b)/sin θ) grows past 7.7 diameters and the two are better "
@@ -310,7 +319,7 @@ def lift_of(approach: Approach, r_a: float, r_b: float, side: str | None = None)
     """The lift over an approach (spec §2): n signed by the side a's axis lies on; where the axes meet, by `side`
     (one of `SIDES`); otherwise toward +z, then +y, then +x, `chosen`."""
     if side is not None and side not in SIDES:
-        raise ValueError(f"side {side!r} is not one of {', '.join(SIDES)}")
+        raise CrossingError(f"side {side!r} is not one of {', '.join(SIDES)}")
     ta, tb = np.asarray(approach.t_a, dtype=float), np.asarray(approach.t_b, dtype=float)
     cross = np.cross(ta, tb)
     sin = float(np.linalg.norm(cross))
@@ -325,7 +334,7 @@ def lift_of(approach: Approach, r_a: float, r_b: float, side: str | None = None)
     elif side is not None:
         axis, want = SIDES[side]
         if abs(n[axis]) <= SIGN_TOL:
-            raise ValueError(f"side {side!r} can't sign the lift: the lift is square to both cables, "
+            raise CrossingError(f"side {side!r} can't sign the lift: the lift is square to both cables, "
                              f"n = ±({n[0]:.3f}, {n[1]:.3f}, {n[2]:.3f}), and has no {side[1]} component; give "
                              f"a side along it")
         sign = want * math.copysign(1.0, n[axis])
@@ -377,7 +386,7 @@ def _unit_square(n, t) -> np.ndarray:
     n = n - float(np.dot(n, t)) * t
     size = float(np.linalg.norm(n))
     if size < 1e-9:
-        raise ValueError("a hump's lift must be square to its straight")
+        raise CrossingError("a hump's lift must be square to its straight")
     return n / size
 
 

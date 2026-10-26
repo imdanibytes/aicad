@@ -210,6 +210,24 @@ def over_reach(cable) -> tuple:
     return tuple(out)
 
 
+def lies_over_any(cable) -> bool:
+    """Whether `cable` or a cable beside it (its only span-sheath mates: two clips or more) declares `over=`."""
+    return bool(cable.over) or (len(cable.clips) >= 2 and cable.owner is not None and any(
+        getattr(o, "over", ()) for o in cable.owner.children.values()))
+
+
+def over_holders(cable) -> tuple:
+    """What moves `cable`'s drawn body (`Cable.holders`), and what moves each cable its humps are laid over
+    (`over_reach`, crossings spec §2): a sweep re-solves the cable when any of them moves, and moves a solve rigidly
+    only when all of them move together."""
+    if not lies_over_any(cable):
+        return cable.holders
+    found = {id(p): p for p in cable.holders}
+    for b in over_reach(cable):
+        found.update((id(p), p) for p in b.holders)
+    return tuple(found.values())
+
+
 def circuit_cables(cable) -> tuple:
     """W3: every other cable in the model `cable`'s current can depend on, in tree order: those sharing a port with it
     (a junction, a socket several cables land at), in turn, and across a pass-through, those of its feeds (a driver's

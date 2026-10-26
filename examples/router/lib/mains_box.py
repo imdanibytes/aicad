@@ -1,7 +1,8 @@
 """W4: the router's mains box, on the outer face of the LRS-350's panel at the base's right edge: a 6061 case pocketed
-from its outer side and closed by a cover, holding the fused, switched IEC inlet (in its floor, the cord plugged in
-from below, outside the base), the emergency stop and the start button (in its front wall, facing the operator), the
-contactor on a TH35 rail on its back, and the earth stud the protective conductors land on. Every part is placed in
+from its outer side and closed by a cover, holding the fused, switched IEC inlet (in its rear wall, the cord plugged
+in from the machine's back), the emergency stop and the start button (in its front wall, facing the operator), the
+contactor on a TH35 rail on its back, the earth stud the protective conductors land on, and the three cords' glands in
+its floor, out past the base's edge. Every part is placed in
 the router's world axes (the box is the router's child at its origin). The parts' own values are their catalogue rows'
 (`aicad catalog inlet`, `pushbutton`, `contactor`); the layout here is this example's.
 
@@ -15,38 +16,37 @@ in its homing alarm ($22=1): the axes are homed again before any move. The neutr
 per circuit."""
 from aicad import *
 from aicad import hole
-from aicad.catalog import PanelPart
-from aicad.parts import Cable, Clip, Contactor, DinRail, EarthStud, IecInlet, MainsButton, button, inlet
+from aicad.parts import (GLAND_M16, Cable, CableGland, Contactor, DinRail, EarthStud, IecInlet, MainsButton, button,
+                         inlet)
 
 from lib.stage import tap
 
 # the case, in world mm: on the panel's outer face (x 290), overhanging the base's edge
 X0, X1 = 290 * mm, 370 * mm        # its back (on the panel) and its open side (the cover's)
 Y0, Y1 = -140 * mm, 20 * mm        # its front (the operator's side) and rear
-Z0, Z1 = 30 * mm, 240 * mm         # its floor's underside and its top
-BACK, FRONT, REAR, FLOOR, TOP_T = 8 * mm, 6 * mm, 4 * mm, 6 * mm, 4 * mm   # its walls
+Z0, Z1 = 30 * mm, 260 * mm         # its floor's underside and its top
+BACK, FRONT, REAR, FLOOR, TOP_T = 8 * mm, 6 * mm, 6 * mm, 6 * mm, 4 * mm   # its walls
 POCKET_R = 25 * mm                 # the pocket's corners: a third of its 72mm depth (Hubs), no cnc-inside-corner
 COVER_T = 3 * mm
 MAINS_V = 230 * V
 # the parts' places
-STOP_AT = (314 * mm, 185 * mm)     # x, z of the stop's axis in the front wall
+STOP_AT = (314 * mm, 205 * mm)     # x, z of the stop's axis in the front wall
 START_AT = (314 * mm, 125 * mm)    # x, z of the start button's
-INLET_AT = (350 * mm, -75.75 * mm)  # x, y of the inlet's cut-out in the floor, clear of the pocket's corner
-K_AT = (-10 * mm, 162 * mm)        # y, z of the contactor's middle on its rail
+INLET_AT = (312 * mm, 102 * mm)     # x, z of the inlet's cut-out in the rear wall, under the contactor and over
+#                                    the pocket's R25 corner
+K_AT = (-10 * mm, 177 * mm)        # y, z of the contactor's middle on its rail
 STUD_AT = (-110 * mm, 95 * mm)     # y, z of the earth stud in the back
 K_X = X0 + BACK + 7.5 * mm + 30.4 * mm  # the contactor's terminals' x: its rail's top, half its 60.8mm depth
-RAIL_L, RAIL_PITCH = 50 * mm, 30 * mm
+RAIL_L, RAIL_PITCH = 46 * mm, 30 * mm
 # the case's four M5 into the panel's taps (y, z), counterbored inside its back
-CASE_SCREWS = ((-125 * mm, 60 * mm), (-125 * mm, 215 * mm), (-20 * mm, 60 * mm), (-20 * mm, 215 * mm))
+CASE_SCREWS = ((-125 * mm, 60 * mm), (-125 * mm, 240 * mm), (-20 * mm, 60 * mm), (-20 * mm, 240 * mm))
 COVER_SCREWS = [xyz(y=y, z=z) for y in (Y0 + 8 * mm, Y1 - 8 * mm) for z in (Z0 + 8 * mm, Z1 - 8 * mm)]  # the corners
-
-
-GLAND = PanelPart(name="GLAND_M16", thread="M16x1.5", hole_d=16.2 * mm, panel_min=1 * mm, panel_max=10 * mm,
-                  source="assumed: an M16 x 1.5 nylon cable gland (cable 4.5 to 10mm), its 16.2mm hole; no maker's "
-                         "sheet read (W4)", what="an M16 cable gland: a cord's way out of the box, its strain relief")
-# the three cords' glands in its rear wall (x, z), out toward the base's back: the governor's, the LRS-50's, the LRS-350's
-GLANDS_AT = {"gov": (314 * mm, 80 * mm), "psu24": (336 * mm, 80 * mm), "psu": (358 * mm, 80 * mm)}
-CLIP_Z = 45 * mm  # the cords' clips on the case's rear face, under the glands: down from there to under the base
+# the three cords' glands in its floor (y each, at GLAND_X), each cord straight down from it past the base's edge
+# (GLAND_X less a cord's R29.7 bend clear of x 290) and turning under the base onto its clip there: the governor's,
+# the LRS-50's, the LRS-350's, 30mm apart (an HT_MB4A's 28mm each under the base), each gland's nut clear of the
+# pocket's R25 corners
+GLAND_X = 350 * mm
+GLANDS_AT = {"gov": -36 * mm, "psu24": -66 * mm, "psu": -96 * mm}
 
 
 def _rounded(w, h, r):
@@ -59,8 +59,8 @@ def _rounded(w, h, r):
 class MainsCase(Part):
     """The mains box's case: an 80 x 160 x 210 6061 block pocketed 72mm from its open (+x) side, walls 4 to 8mm. Its
     back's four M5 counterbored into the panel; the stop's and the start button's 22.3mm holes in its front wall; the
-    inlet's cut-out and its two M3 taps in its floor, with the cords' glands; the rail's two M5 and the earth stud's M5
-    tapped into its back; the cover's four M3 tapped into its rim."""
+    inlet's cut-out and its two M3 taps in its rear wall; the cords' three glands in its floor; the rail's two M5 and
+    the earth stud's M5 tapped into its back; the cover's four M3 tapped into its rim."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -84,15 +84,13 @@ class MainsCase(Part):
                                 at=[xyz(x=START_AT[0], z=START_AT[1])]).through(self.front_face)
         s = inlet("SCHURTER_KD")
         cw, ch = s.cutout
-        self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).at(INLET_AT[0], INLET_AT[1], Z0, axis="-z"),
-                                 FLOOR, cut=True)
-        self.inlet_taps = Holes(*tap(M3, FLOOR), at=[xyz(x=INLET_AT[0], y=INLET_AT[1] + u * s.screws / 2 * mm)
-                                                     for u in (-1, 1)]).through(self.floor_face)
         self.rear_face = Datum.frame(at=(0 * mm, Y1, 0 * mm), normal="+y")
-        self.glands = Holes(hole.panel(GLAND), at=[xyz(x=x, z=z) for x, z in GLANDS_AT.values()]).through(self.rear_face)
-        for name, (x, z) in GLANDS_AT.items():  # each gland's axis, the way its cord runs out: a cord's via
-            setattr(self, f"{name}_gland_frame", Datum.frame(at=(x, Y1 - REAR / 2, z), normal="+y"))
-            self.port(f"{name}_gland", getattr(self, f"{name}_gland_frame"))
+        self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).at(INLET_AT[0], Y1, INLET_AT[1], axis="+y"),
+                                 REAR, cut=True)
+        self.inlet_taps = Holes(*tap(M3, REAR), at=[xyz(x=INLET_AT[0], z=INLET_AT[1] + u * s.screws / 2 * mm)
+                                                    for u in (-1, 1)]).through(self.rear_face)
+        self.glands = Holes(hole.panel(GLAND_M16), at=[xyz(x=GLAND_X, y=y) for y in GLANDS_AT.values()]
+                            ).through(self.floor_face)
         self.rail_taps = Holes(*tap(M5, BACK), at=[xyz(y=K_AT[0] + u * RAIL_PITCH / 2, z=K_AT[1]) for u in (-1, 1)]
                                ).through(self.inner_back)
         self.stud_tap = Holes(*tap(M5, BACK), at=[xyz(y=STUD_AT[0], z=STUD_AT[1])]).through(self.inner_back)
@@ -123,7 +121,7 @@ class MainsBox(Assembly):
         self.case = MainsCase()
         self.cover = MainsCover()
         self.inlet = IecInlet("SCHURTER_KD", fuse=self.fuse, mains=self.mains).at(
-            INLET_AT[0], INLET_AT[1], Z0, turn=90 * deg, axis="-z")
+            INLET_AT[0], Y1, INLET_AT[1], turn=90 * deg, axis="+y")
         self.stop = MainsButton("XB5AS8444", mains=self.mains).at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
         self.start = MainsButton("XB5AA31", mains=self.mains).at(START_AT[0], Y0, START_AT[1], axis="-y")
         self.rail = DinRail(length=RAIL_L, pitch=RAIL_PITCH).at(X0 + BACK, K_AT[0], K_AT[1], axis="+x")
@@ -138,14 +136,13 @@ class MainsBox(Assembly):
         self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
         self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
         self.e_in = Cable("H07V_K_25_GNYE", ends=(self.inlet.pe, self.stud.pe), terminals=(tab, lug))
-        # the cords' clips on the case's rear face, each under its gland: down from there to under the base
-        for name, (x, _) in GLANDS_AT.items():
-            setattr(self, f"{name}_clip", Clip("HT_MB4A", on=self.case, face="+y", at=xyz(x=x, z=CLIP_Z), along="z",
-                                               fix="screw"))
-            self.port(f"{name}_clip", getattr(self, f"{name}_clip"))
+        # the cords' glands in the floor: each cord's way out (`<name>_gland.cable`, a via)
+        for name, y in GLANDS_AT.items():
+            setattr(self, f"{name}_gland", CableGland(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
+            self.port(f"{name}_gland", getattr(self, f"{name}_gland"))
         # what the router's cords and checks reach: the contactor's poles, the stud, the glands, the stop
-        for name in ("k", "stud", "case", "stop", "start", "rail", "inlet"):
+        for name in ("k", "stud", "case", "cover", "stop", "start", "rail", "inlet"):
             self.port(name, getattr(self, name))
 
 
-__all__ = ["CASE_SCREWS", "MainsBox", "MainsCase", "MainsCover"]
+__all__ = ["CASE_SCREWS", "GLAND_X", "GLANDS_AT", "MainsBox", "MainsCase", "MainsCover"]

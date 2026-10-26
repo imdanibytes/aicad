@@ -10,10 +10,11 @@ placed onto a panel with `.at(...)` turned so +z faces out, its body behind the 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.cards._core import Source
-from aicad.catalog import M3, M5
+from aicad.catalog import M3, M5, PanelPart
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Cylinder, Holes
+from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
+from aicad.core.sketch import Sketch
 from aicad.core.power import Power
 from aicad.core.units import A, Length, Quantity, V, mm
 from aicad.core.xyz import xyz
@@ -256,4 +257,36 @@ class EarthStud(Part):
                   power=Power.earth(source="an M5 earth stud in the frame: the frame's bond"))
 
 
-__all__ = ["Contactor", "DinRail", "EarthStud", "IecInlet", "MainsButton"]
+GLAND_M16_SRC = Source("an M16 x 1.5 nylon cable gland (IP68, clamping 4.5 to 10mm)", "its 16.2mm hole; thread 8mm, "
+                       "dome about 20 x 22mm over the panel, locknut 22mm across flats, 5mm", "typical",
+                       note="assumed: the usual M16 gland's sizes (W4), no maker's sheet read")
+GLAND_M16 = PanelPart(name="GLAND_M16", thread="M16x1.5", hole_d=16.2 * mm, panel_min=1 * mm, panel_max=8 * mm,
+                      source=GLAND_M16_SRC.title + ": " + GLAND_M16_SRC.note,
+                      what="an M16 cable gland: a cord's way out of a box, its strain relief")
+
+
+class CableGland(Part):
+    """An M16 cable gland (`GLAND_M16`, its sizes assumed) in a panel `wall` thick: its dome outside, its locknut
+    inside, the cord clamped on its axis. `cable` and `out`: the cord's way into it (its locknut's inner end) and out
+    of it (its dome's tip), on its axis, the direction out of the panel: a cord's two vias (`Cable(..., via=[
+    gland.cable, gland.out])`), so it runs straight through the gland between them, as its clamp holds it (reversed
+    for a cord coming in). Origin at the panel's outer face on the hole's axis, +z out; drill its hole with
+    `hole.panel(GLAND_M16)`."""
+
+    process = "none"
+    material = "nylon"
+    wall: Length = 4 * mm
+
+    def build(self):
+        w = self.wall
+        self.dome = Cylinder(11 * mm, 20 * mm)
+        self.sleeve = Cylinder(8 * mm, w).at(0 * mm, 0 * mm, -w)
+        self.nut = Cylinder(12.7 * mm, 5 * mm).at(0 * mm, 0 * mm, -w - 5 * mm)
+        self.bore = Extrude(Sketch.circle(3.6 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+z"), 25 * mm + w, cut=True)
+        self.cable_frame = Datum.frame(at=(0 * mm, 0 * mm, -w - 5 * mm), normal="+z")
+        self.port("cable", self.cable_frame)
+        self.out_frame = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="+z")
+        self.port("out", self.out_frame)
+
+
+__all__ = ["CableGland", "Contactor", "DinRail", "EarthStud", "GLAND_M16", "IecInlet", "MainsButton"]

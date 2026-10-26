@@ -187,3 +187,71 @@ def test_ac_amps_rows_refusals():
         Power.into((90 * V, 264 * V), ac=True, ac_amps=((115 * V, 6.8 * A), (115 * V, 3.4 * A)))
     with pytest.raises(PowerError, match="no more at a higher line"):
         Power.into((90 * V, 264 * V), ac=True, ac_amps=((115 * V, 3.4 * A), (230 * V, 6.8 * A)))
+
+
+GLAND_PROJECT = '''
+from aicad import *
+from aicad import hole
+from aicad.parts import GLAND_M16, Cable, CableGland, cables_ok
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 4 * mm).at(0 * mm, 0 * mm, -4 * mm)
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, -4 * mm), normal="-z")
+        self.hole = Holes(hole.panel(GLAND_M16), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.under)
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        self.end_frame = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.port("end", self.end_frame)
+
+
+class Box_(Assembly):
+    def build(self):
+        self.plate = Plate()
+        self.gland = CableGland(wall=4 * mm).at(0 * mm, 0 * mm, -4 * mm, axis="-z")
+        self.top = Block().at(0 * mm, 0 * mm, 80 * mm, axis="-z")
+        self.bottom = Block().at(0 * mm, 0 * mm, -120 * mm)
+        self.cord = Cable("H05VV_F_3G1", ends=(self.top.end, self.bottom.end), via=[self.gland.cable, self.gland.out])
+
+    def checks(self):
+        yield from cables_ok(self)
+
+
+__main_part__ = Box_
+'''
+
+
+def test_a_cord_through_a_gland_sits_on_it(tmp_path):
+    """A gland's ports are the cord's ways into and out of it, on its axis: the cord sits on the gland (its bore), not
+    8mm off a bare hole's wall, and runs straight through it."""
+    from aicad.project import build_file
+
+    root = tmp_path / "g"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "box.py").write_text(GLAND_PROJECT)
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    result = build_file("parts/box.py", root=root)
+    got = {c.name: c for c in result.checks}
+    assert "cables_ok(cord): seated" in got, (sorted(got), getattr(result, "errors", None))
+    seated = got["cables_ok(cord): seated"]
+    assert seated.status == PASS and "gland.cable" in seated.message, seated.message
+    assert got["cables_ok(cord): clear"].status == PASS, got["cables_ok(cord): clear"].message
+
+
+def test_the_fab_pack_lists_a_cabled_mains_side_once_not_each_input(tmp_path):
+    from aicad.kernel.fab_electrics import MAINS_CABLED, electrics_gaps
+    from aicad.project import build_file
+
+    root = tmp_path / "p"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "panel.py").write_text(
+        "from aicad.parts import electrics_ok\nfrom tests.w4_fixtures import Panel\n\n\n"
+        "class P(Panel):\n    def checks(self):\n        yield from electrics_ok(self)\n\n\n__main_part__ = P\n")
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    gaps = electrics_gaps(build_file("parts/panel.py", root=root))
+    assert not [g for g in gaps if "not checked: mains" in g.what], gaps
+    assert [g.what for g in gaps].count(MAINS_CABLED[0]) == 1, gaps

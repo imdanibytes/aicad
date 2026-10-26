@@ -43,7 +43,8 @@ opening, AC-15 3A at 240V) and XB5AA31 start (1 NO), the Finder 22.34 (3 NO + 1 
 K LC1K0610P7 contactors, their terminals as sockets. Cables: H05VV-F 3G0.75/3G1/3G1.5 cords, H07V-K 1mm² and
 2.5mm² green-yellow single cores; terminals: a 4.8mm receptacle and an M5 ring lug.
 
-Parts (`aicad.parts.mains`): `IecInlet`, `MainsButton`, `Contactor`, `DinRail`, `EarthStud`. `PowerSupply` now
+Parts (`aicad.parts.mains`): `IecInlet`, `MainsButton`, `Contactor`, `DinRail`, `EarthStud`, `CableGland` (an M16, its
+sizes assumed: a cord's via through a panel). `PowerSupply` now
 draws its row's `ac_amps` scaled by its output's load and has its FG (`fg`); `SpeedController` takes `places=` for
 terminals whose place you know, and a mains-in governor draws its `ac_amps` (the kit governor's assumed: 600W over
 0.85 and a 0.6 power factor) and has its case earth (`pe`).
@@ -64,9 +65,13 @@ Part choices (picked, not asked; see the research for the alternatives):
   all three supplies: the controller boots in its homing alarm after a reset ($22=1), so the axes are homed again
   before any move. The DLC32 has no spare input (the research): the stop is wired in the power circuit, not read by
   the controller.
-- **Cords under the base.** Each H05VV-F 3G1 cord leaves the box's rear through a gland, down a clip on the case,
-  under the base on clips, and up through the base under its supply's input; its green-yellow core lands on the
-  box's earth stud.
+- **The inlet in the box's rear wall**, the cord plugged in from the machine's back, under the contactor.
+- **Cords under the base.** Each H05VV-F 3G1 cord leaves the box's floor through an M16 gland (`CableGland`, its
+  sizes assumed), straight down past the base's edge (the glands at x 350: a cord's R29.7 bend clear of the base's
+  x 290), turns in under the base onto a clip 14mm in from its edge (the bend's rise 3.3mm clear of the underside
+  there), runs under the base on clips, and rises through the base under its supply's input; its green-yellow core
+  lands on the box's earth stud. A gland's port is the cord's way through it at the wall's middle: a cable's via
+  needs a body to sit on, and a bare hole in the case was 8.1mm off it.
 
 ## 4. Not modelled (carry-overs)
 

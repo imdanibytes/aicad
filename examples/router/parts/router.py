@@ -325,7 +325,7 @@ from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLE
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
-from lib.mains_box import CASE_SCREWS, MainsBox
+from lib.mains_box import CASE_SCREWS, GLANDS_AT, MainsBox
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -382,18 +382,26 @@ C1_Y = BASE_Y0                     # ... on the edge (sheaths: 5mm out from W3's
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_VH housing on it)
 BASE_JOINS = {"y_join": ((130 * mm, BACK_RUN, CF9_R), "+x")}
-# W4: the mains cords' ways up through the base, each under its supply's input: the LRS-350's a slot along y under its
-# strip (the cord turns up out of its run under the base inside it), the LRS-50's and the governor's round holes where
-# each rises before turning into its terminal (x, y, slot length along y or 0)
-CORD_HOLES = {"psu": (263 * mm, -88 * mm, 34 * mm), "psu24": (-160 * mm, -213.5 * mm, 0 * mm),
-              "gov": (-151.5 * mm, 0 * mm, 0 * mm)}
+# W4: the mains cords' ways up through the base, each where its cord's S out of its last clip under the base crosses
+# the base (read from the span: its axis's run across the 12mm, along x): the LRS-350's beside its strip, the LRS-50's
+# and the governor's east of their inputs, each cord low enough there to pass under the cables on the base (Z's, the
+# converter's feed, the board's feed) (x, y, the axis's run, along u (x) or v (y))
+CORD_HOLES = {"psu": (237.8 * mm, -97 * mm, 7.8 * mm, "u"), "psu24": (-151.5 * mm, -213.5 * mm, 17.2 * mm, "u"),
+              "gov": (-147.2 * mm, 0 * mm, 9.8 * mm, "u")}
 CORD_HOLE_D = 16 * mm
 # the governor's input and its earth on its +x side (world), where its cord rises from under the base (W4: its
 # terminals' places are assumed, `SpeedController(places=)`), in its own frame (turned -90deg: its x to world -y)
 GOV_PLACES = {"ac_in": ((25.5, 45.5, 20.5), "+y"), "pe": ((35.5, 45.5, 20.5), "+y")}
-# the cords' clips under the base (x, y, along)
-UNDER = {"p1": ((263 * mm, -35 * mm), "y"), "g1": ((230 * mm, 40 * mm), "x"), "g2": ((0 * mm, 20 * mm), "x"),
-         "l1": ((230 * mm, 25 * mm), "x"), "l2": ((0 * mm, -110 * mm), (-1, -0.5, 0))}
+# the cords' clips under the base (x, y, the way each cord runs): the first of each 14mm in from the base's edge, under
+# its gland's lane, where the cord's turn in from its drop has come down to it (its R29.7 bend's rise 3.3mm clear of
+# the base's underside there), the M5 heads of the panel's screws (y -127.5, -17.5) clear of them; then the LRS-50's
+# and the governor's side by side to x 0 (a clip at most 250mm apart: IET), the LRS-50's south-west, each to a last
+# clip 108mm east of its input, the shortest S up into it (its R29.7 bends) from there
+UNDER = {"p1": ((276 * mm, GLANDS_AT["psu"]), (-1, 0, 0)),
+         "l1": ((276 * mm, GLANDS_AT["psu24"]), (-1, 0, 0)), "l1b": ((138 * mm, -88 * mm), (-0.9875, -0.1574, 0)),
+         "l2": ((0 * mm, -110 * mm), (-0.8, -0.6, 0)), "l3": ((-108 * mm, -213.5 * mm), (-1, 0, 0)),
+         "g1": ((276 * mm, GLANDS_AT["gov"]), (-1, 0, 0)), "g1b": ((138 * mm, -28 * mm), (-0.99, 0.13, 0)),
+         "g2": ((0 * mm, -10 * mm), (-0.99, 0.1, 0)), "g3": ((-108 * mm, 0 * mm), (-1, 0, 0))}
 
 
 class YStage(Stage):
@@ -731,9 +739,9 @@ class Base(Part):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
                                                                          for sx in (-1, 1)]).through(self.top))
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
-        for name, (x, y, slot) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
+        for name, (x, y, slot, along) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
             if slot.value > 0:
-                setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along="v").at(
+                setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).at(
                     x, y, 0 * mm, axis="+z"), 12 * mm, cut=True))
             else:
                 setattr(self, f"{name}_cord", Extrude(Sketch.circle(CORD_HOLE_D / 2).at(x, y, 0 * mm, axis="+z"),
@@ -872,12 +880,14 @@ class Router(Assembly):
             setattr(self, f"u_{name}", Clip("HT_MB4A", on=self.base, face="-z", at=xyz(x=x, y=y), along=along,
                                             fix="screw"))
         m, cord = self.mains, "H05VV_F_3G1"
-        self.c_psu = Cable(cord, ends=(m.k.t1, self.psu.ac_in), via=[m.case.psu_gland, m.psu_clip, self.u_p1],
+        self.c_psu = Cable(cord, ends=(m.k.t1, self.psu.ac_in), via=[m.psu_gland.cable, m.psu_gland.out, self.u_p1],
                            pe=(m.stud.pe, self.psu.fg))
         self.c_psu24 = Cable(cord, ends=(m.k.t1, self.psu24.ac_in),
-                             via=[m.case.psu24_gland, m.psu24_clip, self.u_l1, self.u_l2], pe=(m.stud.pe, self.psu24.fg))
+                             via=[m.psu24_gland.cable, m.psu24_gland.out, self.u_l1, self.u_l1b, self.u_l2, self.u_l3],
+                             pe=(m.stud.pe, self.psu24.fg))
         self.c_gov = Cable(cord, ends=(m.k.t2, self.governor.ac_in),
-                           via=[m.case.gov_gland, m.gov_clip, self.u_g1, self.u_g2], pe=(m.stud.pe, self.governor.pe))
+                           via=[m.gov_gland.cable, m.gov_gland.out, self.u_g1, self.u_g1b, self.u_g2, self.u_g3],
+                           pe=(m.stud.pe, self.governor.pe))
         # R2 fix G1 (T8 I3, m4): what each straddle rests on, read from the two checks' own deciding lines. One allow
         # covers both checks' straddles, any axis's: this reason speaks of wood X and Z and every aluminium axis, so
         # a new straddle (wood Y passes today) is a re-read of the report, not a free pass
@@ -972,9 +982,12 @@ class Router(Assembly):
         yield screw_fits(M5, 20 * mm, through=self.base.panel_holes, into=self.panel.base_taps)
         yield reach(self.base.panel_holes, desk=False)  # from under the base, on the bench before it stands
         yield screw_fits(M4, 10 * mm, through=self.panel.psu_screws, into=self.psu.mount_holes)
-        yield reach(self.panel.psu_screws, without=[self.mains])  # W4: before the mains box goes on over two of them
+        # W4: before the mains box goes on over two of them (its own four M5 not in yet), and the box's four into the
+        # panel before its parts go in
+        yield reach(self.panel.psu_screws, without=[self.mains], empty=[self.mains.case.screws])
         yield screw_fits(M5, 16 * mm, through=self.mains.case.screws, into=self.panel.mains_taps)
-        yield reach(self.mains.case.screws, without=[self.mains.k, self.mains.rail, self.mains.stop, self.mains.start])
+        yield reach(self.mains.case.screws, tool=ball_key(),  # tilted 12.5deg past the pocket's wall
+                    without=[self.mains.cover, self.mains.k, self.mains.rail, self.mains.inlet])
         # W4: the e-stop takes the power from the motors' supply, the controller's and the spindle's governor
         yield estop_ok(self, self.mains.stop, cuts=[self.psu.dc_out, self.psu24.dc_out, self.governor.spindle])
         yield screw_fits(M3, 10 * mm, through=self.base.psu24_holes, into=self.psu24.mount_holes)

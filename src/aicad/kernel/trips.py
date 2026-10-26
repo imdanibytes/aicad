@@ -968,6 +968,9 @@ def _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, 
                             ("at least: no contact in the search past it" if room else
                              f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at "
                             f"{_mm(place(u_late))} and d {_mm(d)}"))
+    if u_early is not None:  # controller settings: where the max travel starts (`kernel.fab_controller`)
+        inputs.append(Input("earliest past the end", _q(u_early), "measured", "the earliest trip past the travel's "
+                            "end over the switch's tolerance and its mount's, along the travel"))
     inputs.append(Input("depression at the stop", _q(pressed + t_m), "measured",
                         f"the most it is pressed up to {_mm(place(bound))} (where the axis stops), with the mount's "
                         f"{_mm(t_m)}"))
@@ -1355,6 +1358,9 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
                         ("at least: no contact in the search past it" if room else
                          f"the hard stop at {_mm(place(u_stop))}") + f" less the latest trip at {_mm(place(u_late))} "
                         f"and d {_mm(d)}"))
+    if u_early is not None:  # controller settings: where the max travel starts (`kernel.fab_controller`)
+        inputs.append(Input("earliest past the end", _q(u_early), "measured", "the earliest trip past the travel's "
+                            "end over the switch's tolerance and its mount's, along the travel"))
     inputs.append(Input("depression at the stop", _q(0.0), "measured", "a sensor is never pressed"))
     if touched or own:
         where = place(touched[0]) if touched else place(u_stop)

@@ -671,6 +671,9 @@ def _siblings(decl: Declaration, declared: list) -> list:
     if name == "ElectricsRule" and getattr(decl, "rule", None) == "rated":  # W3 fix batch 16 (I5): the cables_ok
         # current rules whose ambient it holds its own to (`kernel.electrics.ambient_clash`)
         return [d for d in declared if type(d).__name__ == "CableRule" and d.rule == "current"]
+    if name == "ControllerOk":  # the controller's settings: the drives and trips of its own checks() (the ones below
+        # it are read again as it measures, user code, so it is never stored)
+        return [d for d in declared if type(d).__name__ in ("Drives", "Trips")]
     if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`); fix batches 13
         # and 15: the turns whose allow= its hard stop sweeps with, and whose sweeps judge a contact present at the end
         return [d for d in declared if type(d).__name__ in ("Drives", "RigidSweep", "Swept")]

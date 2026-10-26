@@ -464,11 +464,13 @@ def test_its_cut_list_exports(router, tmp_path):
     # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip);
     # sheaths: eleven and seven, zc on Z's cable bridge and x_cable_c1 on its tab adhesive HT_MB3A (screwed HT_MB4A
     # before), and Y's HT_MB4A on the supply's panel; crossings: twelve and six, zc a screwed HT_MB4A on the base
-    # again (the bridge gone: Z's cable humped round the converter's feed, over=)
+    # again (the bridge gone: Z's cable humped round the converter's feed, over=); W4: twenty-one and six, the
+    # cords' nine HT_MB4A under the base
     screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("12", "6", "12", "6",
-                                                                                                "12"), buy
-    assert f"12 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("21", "6", "21", "6",
+                                                                                                "21"), buy
+    assert f"21 M3 screws for the mounts (W4: nine more, the cords' clips under the base), length to suit (each " \
+           f"HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
              for r in text.split("\n\n")[0].splitlines()[3:]}
     # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut

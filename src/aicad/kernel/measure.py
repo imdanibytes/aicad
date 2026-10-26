@@ -594,6 +594,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.trips import measure_trips
 
             return measure_trips(node, decl, declared or [], profile)
+        if type(decl).__name__ == "ControllerOk":  # the controller's settings, from the drives and trips
+            from aicad.kernel.controller import measure_controller
+
+            return measure_controller(node, decl, declared or [])
         if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
             from aicad.kernel.feet import measure_feet
 

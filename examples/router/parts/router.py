@@ -16,7 +16,8 @@ two cables share a clip or a span, and no two wires drawn into each other (Y's m
 a clip on the supply's panel). Crossings: Z's cable, on its clip on the base again (the sheaths' cable bridge gone),
 humped round the converter's feed where it crosses it by the small supply (`over=`: 65.6mm long, 1.9mm down under
 the feed, the side its axis lies on, adding 0.29mm); Y's panel clip kept (on the base, Y's cable would cross Z's step
-cable in its own last bend into its driver, where no hump can be laid).
+cable in its own last bend into its driver, where no hump can be laid, and Z's cable at 14.6deg, under the
+15deg a crossing needs).
 
     aicad build parts/router.py                    about 117s cold, 3s cached (lib/stage.py: one axis); measured
                                                    on theaiserver at the W3 close (48 cores, fresh caches; master

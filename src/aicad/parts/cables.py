@@ -146,7 +146,8 @@ class Cable(Part):
     `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20); `span` a support
     spacing of your own (W2: up to 610mm; else the IET table's for its diameter). `over` (crossings spec §1) the
     cables it lies over where it crosses them, each a `Cable` or `(cable, side)`, side one of "+x" .. "-z" (the way it
-    is lifted where the two axes meet): its straight is drawn humped over each there. `terminals` (W3, Decision 10) what
+    is lifted where the two axes meet): its straight is drawn humped round each there, on the side its axis already
+    lies on (under it, where it runs below). `terminals` (W3, Decision 10) what
     each end is crimped with where its port is a `Socket` (a device's block or header): a `Terminal`, its catalogue name,
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
     hardware is a `Terminal` (W1's form) only None or that terminal. A child part (`process = "none"`); its body is the

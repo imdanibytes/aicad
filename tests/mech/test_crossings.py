@@ -10,7 +10,6 @@ import re
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm
-from aicad.errors import AicadError
 from aicad.kernel.cables import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech

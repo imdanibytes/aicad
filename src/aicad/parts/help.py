@@ -297,9 +297,10 @@ _CABLES = (
         "cable joined to it through a junction, gives them.", more="    "),
     *_wrapped(
         "over=[self.b] (or [(self.b, \"+z\")]) the cables it lies over where it crosses them: its straight is drawn "
-        "humped over each there, at its own bend radius, the top resting on the other's surface (od/2, or its "
-        "sheath's D/2), and its length, mass, cut and every rule read the humped path. The side names the way it is "
-        "lifted where the two axes meet; else aicad lifts it the way nearest +z, then +y, then +x, and says so. A "
+        "humped round each there, on the side its axis already lies on (over it, or under it where it runs below), "
+        "at its own bend radius, the top resting on the other's surface (od/2, or its sheath's D/2), and its "
+        "length, mass, cut and every rule read the humped path. The side names the way it is lifted where the two "
+        "axes meet, and only there; else aicad lifts it the way nearest +z, then +y, then +x, and says so. A "
         "span sheath's members are humped alike, over every member's over=. aicad never picks which lies over "
         "which: apart's failure proposes the over= to paste. Refused: itself, a cable twice, a cycle (a over b over "
         "a), a cable outside its assembly.", more="    "),

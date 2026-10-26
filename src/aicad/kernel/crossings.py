@@ -210,7 +210,8 @@ def _runs(solved) -> list:
             members = sheath.members
             if len(members) >= 2 and any(m is cable for m in members):
                 holding.append((sheath, sheath.bundle / 2))
-        cable.__dict__["_crossing_sheaths"] = holding
+        if cable.owner is not None:  # sheaths are registered as cables are assigned: fixed once it is
+            cable.__dict__["_crossing_sheaths"] = holding
     held = {}
     for sheath, half in holding:
         got = span_tag(solved, *sheath.clips) if sheath.span else held_tag(solved, sheath.clips[0])
@@ -709,8 +710,19 @@ def _laid_text(node, cable, spans: _Spans, c: Crossing) -> str:
     head = f"over {rel(node, c.over)}{whose} on {_where(c)} at {math.degrees(c.theta):.0f}deg"
     if c.h <= 0:
         return f"{head}: already apart along {_way(c.n)}, no hump"
-    chosen = (" (aicad's choice: the axes meet, so it took the way nearest +z, then +y, then +x; "
-              "over=[(cable, side)] names one)") if c.chosen else ""
+    side = next((s for b, s in named.over if b is c.over), None)
+    if c.chosen:
+        chosen = (" (aicad's choice: the axes meet, so it took the way nearest +z, then +y, then +x; "
+                  "over=[(cable, side)] names one)")
+    else:  # signed by the side its axis already lies on, which can be underneath (crossings spec §2)
+        z = c.n[2]
+        word = f": it passes under {rel(node, c.over)}" if z < -0.5 else (
+            f": it passes over {rel(node, c.over)}" if z > 0.5 else "")
+        chosen = f" (the side its axis already lies on{word})"
+        k = "xyz".index(side[1]) if side is not None else None
+        if k is not None and (c.n[k] > 0) != (side[0] == "+"):
+            chosen += (f"; its side= {side} is read only where the two axes meet, and here they lie apart: "
+                       f"move a stop to cross it the other way")
     return (f"{head}: lifted {_mm(c.h)} along {_way(c.n)}{chosen}, its hump {_mm(2 * (c.c + c.L))} long "
             f"(2(c + L): its top {_mm(2 * c.c)}, each ramp {_mm(c.L)}), adding {c.extra:.2f}mm")
 

@@ -88,14 +88,15 @@ def _material(name: str) -> str:
 
 def _blank(node, frame, process: str, material: str) -> str:
     """A made part's blank as `X x Y x Z mm, how` in its shop frame; a part with no shop frame (printed) its box in its
-    own axes, "printed"."""
+    own axes, "printed" ("injection moulded" for a moulded part)."""
     from aicad.cnc_rules import stock_for
     from aicad.kernel.shop_frame import _box_corners
 
     if frame is None:
         pts = _box_corners(node.local_body.shape)
         size = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
-        return f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, printed"
+        how = "injection moulded" if process == "moulded" else "printed"
+        return f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, {how}"
     x, y, z = (round(v, 2) + 0.0 for v in frame.size)
     text = f"{x:g} x {y:g} x {z:g} mm"
     if process == "cast":

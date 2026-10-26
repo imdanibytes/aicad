@@ -94,6 +94,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "cnc-acute-edge", "rail-datum",
              # the casting lints (`kernel.cast_lints`): draft, undercuts, walls and inside corners of a cast part
              "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+             # the moulding lints (`kernel.cast_lints`, the mouse): the same four on a moulded part
+             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
              # (`kernel.hole_edge`)
              "hole-edge",
@@ -118,6 +120,7 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
             # the hole-edge lint, by the Holes feature it flags; parts-overlap, by either part (on= a child holding it)
             "hole-edge", "parts-overlap",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags

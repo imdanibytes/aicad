@@ -39,9 +39,10 @@ placement. The print lints,
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
 
-**Pull direction** (casting): a `cast` part's class may set `pull_direction`, the way its pattern is drawn from the
-mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction` (`pull_direction_of`). Its faces
-`machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
+**Pull direction** (casting, moulding): a `cast` or `moulded` part's class may set `pull_direction`, the way its
+pattern is drawn from the mould (the mould opens), in its own axes: its own, else an ancestor's, else `[cast]
+pull_direction` (`[moulded]`'s for a moulded part; `pull_direction_of`). A casting's faces `machined()` marks, and
+its `Holes`, are machined after casting; a moulding's `Holes` are formed by core pins: the mould lints leave them out.
 
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
 error line (`aicad.cnc_rules`).
@@ -78,6 +79,9 @@ PROCESSES = {
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                     ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
+    # injection moulded (the mouse): the mould lints on every face but its Holes (core pins) (`aicad.kernel.cast_lints`)
+    "moulded": Process("moulded", "injection moulding (its holes formed by core pins)", "moulded",
+                       ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -96,6 +100,8 @@ MATERIALS = {
     "aluminium_6061": 2.70,
     # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
     "grey_iron": 7.20,
+    # typical: ABS as moulded, 1.04g/cm³ (1.03 to 1.06 across grades; the mouse)
+    "abs": 1.04,
     "steel": 7.85,
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
@@ -324,12 +330,14 @@ def print_direction_of(part, profile) -> Resolved:
 
 
 def pull_direction_of(part, profile) -> Resolved:
-    """`part`'s effective pull direction (a casting's): its class's `pull_direction`, else its nearest ancestor's, else
-    the profile's `[cast] pull_direction`, as three floats in the part's own axes, read as `print_direction_of` reads
-    a print direction; a bad value is `bad-profile` at the class line that set it."""
+    """`part`'s effective pull direction (a casting's or a moulding's): its class's `pull_direction`, else its nearest
+    ancestor's, else the profile's `[cast] pull_direction` (`[moulded]`'s for a moulded part), as three floats in the
+    part's own axes, read as `print_direction_of` reads a print direction; a bad value is `bad-profile` at the class
+    line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        return Resolved(tuple(float(c) for c in profile.cast_pull), "project")
+        pull = profile.moulded_pull if process_of(part, profile).value == "moulded" else profile.cast_pull
+        return Resolved(tuple(float(c) for c in pull), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
@@ -388,7 +396,7 @@ def machined(part, profile) -> bool:
     process = process_of(part, profile).value
     if process in ("cnc", "cast"):
         return True
-    if process in ("fdm", "sls"):
+    if process in ("fdm", "sls", "moulded"):
         return False
     value, where = _declared(part, "shop")
     return where is not None and value == "self"

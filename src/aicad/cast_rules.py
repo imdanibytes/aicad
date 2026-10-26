@@ -1,4 +1,4 @@
-"""The sand-casting rules the casting lints read (`aicad.kernel.cast_lints`), each on its source: the defaults of
+"""The sand-casting and injection-moulding rules the mould lints read (`aicad.kernel.cast_lints`), each on its source: the defaults of
 `[cast]` in `project.toml` (`aicad.profile`). Every number is typical: a foundry's own rules replace them, and the
 project's `[cast]` section is where they go.
 
@@ -24,3 +24,15 @@ AICAD_UNDERCUT = Source("aicad's two-part mould reading", "a face that faces up 
 
 # the [cast] defaults (`aicad.profile.Profile.cast_*`) and the source each is read from
 DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE}
+
+# Injection moulding (the mouse, 2026-10-26): the defaults of `[moulded]`.
+PROTOLABS_IM = Source("Protolabs, Plastic Injection Molding Design Guidelines",
+                      "recommended wall thickness for ABS 1.143mm to 3.556mm; draft 0.5deg on vertical faces, 2deg in "
+                      "most situations, 3deg for a shut-off", "public",
+                      url="https://www.protolabs.com/services/injection-molding/plastic-injection-molding/design-guidelines/")
+FABCON_IM = Source("Fabcon, DFM Principles for Injection Molded Plastic Enclosures",
+                   "every internal corner needs a radius of at least 0.5 times nominal wall; 1 to 2 degrees of draft "
+                   "on smooth surfaces, 3 to 5 on textured", "public", url="https://fabcon.com/articles/?p=309")
+
+# the [moulded] defaults (`aicad.profile.Profile.moulded_*`) and the source each is read from
+MOULDED_DEFAULTS = {"min_wall": PROTOLABS_IM, "draft": FABCON_IM, "fillet": FABCON_IM}

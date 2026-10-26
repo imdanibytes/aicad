@@ -301,8 +301,39 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
 ):
     register(_info)
 
+_MOULDED = ("moulded",)
+
+for _info in (  # the moulding lints (`aicad.kernel.cast_lints`, `aicad.cast_rules`): every face but its Holes (core pins)
+    LintInfo(
+        "mould-draft", "warning", _MOULDED,
+        "a moulded plane within [moulded] draft (1deg; Fabcon: 1 to 2deg on a smooth face) of the part's pull direction, "
+        "a cylinder or cone on an axis along it with less, or a freeform face whose least draft over 7 x 7 samples is "
+        "less, or whose normal turns through square to the pull (the mould parts across it); Holes are core pins",
+        "Draft(faces, 1*deg, neutral=...) on planes; on a freeform face, lean its sections or spline tangents off "
+        "the pull, or Split it where it turns",
+    ),
+    LintInfo(
+        "mould-undercut", "warning", _MOULDED,
+        "a moulded face a two-plate mould opening along the pull direction cannot form: rays from its samples, up the "
+        "pull for a face facing up it, down for one facing down, either way for an upright one, meet the part",
+        "open it to the pull direction, or allow('mould-undercut', on=..., reason=...) naming the side action or lifter",
+    ),
+    LintInfo(
+        "mould-thin-wall", "warning", _MOULDED,
+        "a moulded wall under [moulded] min_wall (1.1mm; Protolabs: ABS 1.14 to 3.56mm), read by rays as cast-thin-wall",
+        "thicken the wall, or allow('mould-thin-wall', on=..., reason=...) with the moulder's figure",
+    ),
+    LintInfo(
+        "mould-inside-corner", "warning", _MOULDED,
+        "a concave edge between two moulded faces (sharp), a concave fillet under half a turn, or a freeform face "
+        "dishing in, tighter than [moulded] fillet (1mm; Fabcon: at least half the nominal wall)",
+        "Fillet(r, edges_between=(a, b)), or allow('mould-inside-corner', on=..., reason=...)",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
-    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "none"),
+    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "moulded", "none"),
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "
@@ -348,7 +379,8 @@ def lints_text() -> str:
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
              "Processes: fdm parts get the printing lints; cnc parts the CNC lints (Hubs' recommended line warns, "
              "its feasible line errs; [cnc] shop = \"self\", or a part's shop = \"self\", makes the recommended "
-             "line the error line); cast parts the casting lints on the faces they cast (not machined() nor drilled); sls and none parts get only the lints for every process; min_wall() and "
+             "line the error line); cast parts the casting lints on the faces they cast (not machined() nor drilled); "
+             "moulded parts the moulding lints (mould-*) on every face but their Holes (core pins); sls and none parts get only the lints for every process; min_wall() and "
              "max_overhang() with no argument read [fdm] min_wall and max_overhang whatever the process, so for an "
              "sls part give the service's minimum wall: min_wall(t) in checks()", ""]
     for info in LINTS.values():

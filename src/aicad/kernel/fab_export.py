@@ -330,7 +330,8 @@ def _explode_notes(view, root_path: str) -> list:
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
-            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",)) -> str:
+            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
+            has_castings: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -355,6 +356,10 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "with their volts, amps and sources" if power_checked else
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
+             *([("castings/", "each cast part as the foundry pours it (STEP, its own axes): machined faces grown by "
+                              "the [cast] allowance, drilled holes cast solid"),
+                ("castings.md", "each casting's pull direction, machined faces and allowance")] if has_castings
+               else []),
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -460,6 +465,12 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
+        # the castings: each cast part's as-cast STEP and castings.md (`kernel.fab_cast`)
+        from aicad.kernel.fab_cast import INDEX as CAST_INDEX, write_castings
+
+        cast_files, cast_text, cast_gaps = write_castings(root, made, bom.members, tmp, profile)
+        if cast_files:
+            _write(tmp / CAST_INDEX, cast_text.encode())
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result), root).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
@@ -495,7 +506,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result), *drawing_gaps]
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result), *drawing_gaps,
+                *cast_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -510,7 +522,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files).encode())
+                                          assembly_files, bool(cast_files)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

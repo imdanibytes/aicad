@@ -1,0 +1,203 @@
+"""The casting process (the vise example): `[cast]` in the profile, `Part.machined()`, the pull direction, and the four
+casting lints (`aicad.kernel.cast_lints`) on fixtures with answers by hand: a block 60 x 40 x 20 (x ±30, y ±20, z 0..20)
+cast along +z unless stated."""
+import pytest
+
+from aicad import Box, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad.errors import AicadError
+from aicad.profile import Profile, load_profile
+
+CAST = Profile(process="cast", material="grey_iron")
+
+
+def codes(part, code, profile=CAST):
+    result = build(part, profile)
+    return [d for d in result.diagnostics if d.code == code]
+
+
+class Upright(Part):  # four upright walls: no draft
+    def build(self):
+        self.block = Box(60 * mm, 40 * mm, 20 * mm)
+
+
+class Drafted(Part):  # every side drafted 2deg: none
+    def build(self):
+        self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+
+
+class HalfDegree(Part):  # 0.5deg: under [cast] draft's 1deg
+    def build(self):
+        self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=0.5 * deg)
+
+
+class MachinedSides(Upright):  # the upright sides machined after casting: not cast, so no draft wanted
+    def build(self):
+        super().build()
+        self.machined(self.block.left, self.block.right, self.block.front, self.block.back)
+
+
+class SideCast(Upright):  # pulled along +x: its x faces face the pull, its y and z faces stand along it
+    pull_direction = (1, 0, 0)
+
+
+class Lip(Part):  # a drafted block with an overhanging lip at the top, over a pocket cut in under it from +x
+    def build(self):
+        self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+        self.under = Box(30 * mm, 20 * mm, 8 * mm).at(25 * mm, 0 * mm, 4 * mm)
+
+
+class Stacked(Part):  # a drafted block with a smaller block standing on it: nothing hangs over anything
+    def build(self):
+        self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+        self.tunnel = Extrude(Sketch.rect(20 * mm, 8 * mm).at(0 * mm, 0 * mm), 8 * mm)
+
+
+class Rib(Part):  # a drafted plate with a rib 3mm at its foot drafted 1deg a side: 2.48mm at its top, a thin wall
+    def build(self):
+        self.plate = Extrude(Sketch.rect(60 * mm, 40 * mm), 10 * mm, taper=2 * deg)
+        self.rib = Extrude(Sketch.rect(3 * mm, 30 * mm).at(0 * mm, 0 * mm, 10 * mm), 15 * mm, taper=1 * deg)
+
+
+class Step(Part):  # a drafted boss on a drafted plate: a sharp inside corner all round its foot
+    def build(self):
+        self.plate = Extrude(Sketch.rect(60 * mm, 40 * mm), 10 * mm, taper=2 * deg)
+        self.boss = Extrude(Sketch.rect(20 * mm, 20 * mm).at(0 * mm, 0 * mm, 10 * mm), 10 * mm, taper=2 * deg)
+
+
+class FilletedStep(Step):
+    r = 4
+
+    def build(self):
+        super().build()
+        self.foot = Fillet(self.r * mm, edges_between=(self.boss.side, self.plate.end))
+
+
+class SmallFillet(FilletedStep):
+    r = 1
+
+
+class Drilled(Drafted):  # a tapped hole down through it: drilled, so never a draft, wall or corner reading
+    def build(self):
+        super().build()
+        self.taps = Holes(hole.tapped(M6)).through(self.block.end)
+
+
+# --- the profile ---------------------------------------------------------------------------------------------------
+
+
+def test_cast_defaults_and_section(tmp_path):
+    assert (CAST.cast_min_wall, CAST.cast_draft, CAST.cast_fillet, CAST.cast_allowance) == (4 * mm, 1 * deg, 3 * mm,
+                                                                                            3 * mm)
+    f = tmp_path / "project.toml"
+    f.write_text('[project]\nprocess = "cast"\n[cast]\nmin_wall = "5mm"\ndraft = "2deg"\nfillet = "4mm"\n'
+                 'allowance = "2mm"\npull_direction = [0, 0, -1]\n')
+    p = load_profile(f)
+    assert (p.cast_min_wall, p.cast_draft, p.cast_fillet, p.cast_allowance, p.cast_pull) == (
+        5 * mm, 2 * deg, 4 * mm, 2 * mm, (0, 0, -1))
+
+
+@pytest.mark.parametrize("text", ['draft = "40deg"', 'min_wall = "0mm"', 'fillet = "-1mm"', 'colour = "red"',
+                                  'pull_direction = [0, 0, 0]'])
+def test_cast_section_refuses_bad_values(tmp_path, text):
+    f = tmp_path / "project.toml"
+    f.write_text(f'[cast]\n{text}\n')
+    with pytest.raises(AicadError) as err:
+        load_profile(f)
+    assert err.value.code == "bad-profile" and "cast." in str(err.value)
+
+
+def test_grey_iron_is_a_material_with_stiffness():
+    from aicad.process import MATERIALS
+    from aicad.structure.data import material
+
+    assert MATERIALS["grey_iron"] == 7.20
+    assert material("grey_iron").e.value == 103000
+
+
+# --- machined() ------------------------------------------------------------------------------------------------------
+
+
+def test_machined_is_refused_outside_build_and_on_a_part():
+    with pytest.raises(AicadError) as err:
+        Upright().machined()
+    assert err.value.code == "bad-allow"
+
+    class OnAPart(Part):
+        def build(self):
+            self.block = Box(10 * mm, 10 * mm, 10 * mm)
+            self.machined(self)
+
+    result = build(OnAPart(), CAST)
+    assert [d.code for d in result.diagnostics if d.level == "error"] == ["bad-allow"]
+
+
+# --- the lints -------------------------------------------------------------------------------------------------------
+
+
+def test_upright_walls_want_draft():
+    [d] = codes(Upright(), "cast-draft")
+    assert "(4 faces)" in d.message and d.measured == "0deg" and d.expected == ">= 1deg"
+
+
+def test_drafted_walls_pass_and_a_shallow_draft_does_not():
+    assert codes(Drafted(), "cast-draft") == []
+    [d] = codes(HalfDegree(), "cast-draft")
+    assert d.measured == "0.5deg"
+
+
+def test_machined_faces_are_not_cast():
+    assert codes(MachinedSides(), "cast-draft") == []
+
+
+def test_pull_direction_turns_which_faces_stand():
+    [d] = codes(SideCast(), "cast-draft")
+    assert "(4 faces)" in d.message and "+x" in d.message  # its y and z faces stand along +x
+
+
+def test_a_slot_needs_a_core_and_an_open_shape_does_not():
+    assert codes(Drafted(), "cast-undercut") == []
+    assert codes(Stacked(), "cast-undercut") == []
+
+    class Bridge(Part):  # a block on a wall on a foot: slots along x either side of the wall, the block's underside
+        # over the foot's top
+        def build(self):
+            self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+            self.legs = Extrude(Sketch.rect(60 * mm, 6 * mm).at(0 * mm, 0 * mm, -6 * mm), 6 * mm)
+            self.foot = Extrude(Sketch.rect(60 * mm, 40 * mm).at(0 * mm, 0 * mm, -10 * mm), 4 * mm, taper=2 * deg)
+
+    found = codes(Bridge(), "cast-undercut")  # the block's underside, the foot's top, the wall's sides: in the slots
+    assert len(found) == 3 and all("cannot form" in d.message for d in found)
+
+
+def test_thin_cast_wall():
+    [d] = codes(Rib(), "cast-thin-wall")  # its drafted sides are not parallel: read by rays, the top's sample row
+    assert 2.4 < float(d.measured.removesuffix("mm")) < 3 and d.expected == ">= 4mm"
+
+
+def test_sharp_and_small_inside_corners():
+    [d] = codes(Step(), "cast-inside-corner")
+    assert "sharp inside corner" in d.message and "(4 corners)" in d.message
+    assert codes(FilletedStep(), "cast-inside-corner") == []
+    [d] = codes(SmallFillet(), "cast-inside-corner")
+    assert d.measured == "r 1mm"
+
+
+def test_holes_are_drilled_not_cast():
+    for code in ("cast-draft", "cast-thin-wall", "cast-inside-corner", "cast-undercut"):
+        assert codes(Drilled(), code) == [], code
+
+
+def test_a_cast_lint_is_allowed_on_its_feature():
+    class Allowed(Upright):
+        def build(self):
+            super().build()
+            self.allow("cast-draft", on=self.block, reason="the foundry machines it")
+
+    [d] = codes(Allowed(), "cast-draft")
+    assert d.suppressed_reason == "the foundry machines it"
+
+
+def test_cast_parts_are_machined_for_the_pack():
+    from aicad.process import machined
+
+    assert machined(Upright(), CAST)

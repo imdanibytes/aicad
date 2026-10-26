@@ -1,0 +1,5 @@
+# A cast-iron bench vise: the body and the moving jaw are sand cast in grey iron and machined where marked; the
+# screw, the plates and the handle are steel, turned or milled.
+[project]
+process = "cast"
+material = "grey_iron"

@@ -39,6 +39,10 @@ placement. The print lints,
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
 
+**Pull direction** (casting): a `cast` part's class may set `pull_direction`, the way its pattern is drawn from the
+mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction` (`pull_direction_of`). Its faces
+`machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
+
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
 error line (`aicad.cnc_rules`).
 
@@ -71,6 +75,9 @@ PROCESSES = {
                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
                     "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
                     "hole-edge")),
+    # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
+    "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
+                    ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -87,6 +94,8 @@ MATERIALS = {
     "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
     "pa12": 1.01,  # the same as nylon
     "aluminium_6061": 2.70,
+    # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
+    "grey_iron": 7.20,
     "steel": 7.85,
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
@@ -314,6 +323,20 @@ def print_direction_of(part, profile) -> Resolved:
     return Resolved(tuple(float(c) for c in value), _origin(part, where))
 
 
+def pull_direction_of(part, profile) -> Resolved:
+    """`part`'s effective pull direction (a casting's): its class's `pull_direction`, else its nearest ancestor's, else
+    the profile's `[cast] pull_direction`, as three floats in the part's own axes, read as `print_direction_of` reads
+    a print direction; a bad value is `bad-profile` at the class line that set it."""
+    value, where = _declared(part, "pull_direction")
+    if where is None:
+        return Resolved(tuple(float(c) for c in profile.cast_pull), "project")
+    if not _direction_ok(value):
+        raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
+                         f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
+                         source=_setter_source(where, "pull_direction"), code="bad-profile")
+    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+
+
 def mechanical_of(part, profile):
     """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
     `Metal`), or `(name, None)` when aicad has none for it (E1)."""
@@ -357,12 +380,13 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is `cnc`, or it is not a printed one (`fdm`, `sls`) and
+    """Whether `part` is cut on a machine: its effective process is `cnc` or `cast` (a casting's holes and marked faces
+    are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed one (`fdm`, `sls`) and
     a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is declared on it or an owner.
     The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the cnc parts, not which parts
     are (F1: the fab pack's files and hole tables)."""
     process = process_of(part, profile).value
-    if process == "cnc":
+    if process in ("cnc", "cast"):
         return True
     if process in ("fdm", "sls"):
         return False

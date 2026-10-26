@@ -316,3 +316,17 @@ def test_a_tiny_lift_is_no_hump():
         assert hp.pieces == (line,) and hp.extra == 0 and hp.reason is None
     hp = cp.hump(line, 100.0, 10.0, 1e-6, (0, 0, 1), 10.0)
     assert all(p.length >= 1e-6 for p in hp.pieces)
+
+
+def test_the_box_holds_every_piece_and_far_runs_have_no_approach():
+    """T4 (the router's cost): `approaches` skips two runs whose boxes are more than reach apart, so the box must
+    hold every point of each piece (an arc's whole circle's); runs just within reach still meet."""
+    arc = _arc((50.0, -30.0, 2.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), math.pi / 2, 30.0)
+    run = [Line((0.0, -30.0, 2.0), (50.0, -30.0, 2.0)), arc]
+    lo, hi = cp._box(run)
+    pts = [cp._at(arc, s) for s in np.linspace(0.0, arc.angle, 50)] + [np.asarray(run[0].start)]
+    assert all(np.all(p >= lo - 1e-9) and np.all(p <= hi + 1e-9) for p in pts)
+    top = max(p[1] for p in pts)
+    near = [Line((70.0, top + 4.0, 2.0), (90.0, top + 4.0, 2.0))]
+    far = [Line((70.0, top + 60.0, 2.0), (90.0, top + 60.0, 2.0))]
+    assert cp.approaches(run, near, 5.0) and not cp.approaches(run, far, 5.0)

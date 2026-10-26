@@ -203,14 +203,19 @@ def _runs(solved) -> list:
 
     cable = solved.cable
     r = cable.spec.od.value / 2
+    holding = cable.__dict__.get("_crossing_sheaths")
+    if holding is None:  # the sheaths holding it (two members or more) and their D/2, read once: no pose changes them
+        holding = []
+        for sheath in sheaths_of(cable.owner) if cable.owner is not None else ():
+            members = sheath.members
+            if len(members) >= 2 and any(m is cable for m in members):
+                holding.append((sheath, sheath.bundle / 2))
+        cable.__dict__["_crossing_sheaths"] = holding
     held = {}
-    for sheath in sheaths_of(cable.owner) if cable.owner is not None else ():
-        members = sheath.members
-        if len(members) < 2 or not any(m is cable for m in members):
-            continue
+    for sheath, half in holding:
         got = span_tag(solved, *sheath.clips) if sheath.span else held_tag(solved, sheath.clips[0])
         if got is not None:
-            held[got[0]] = sheath.bundle / 2
+            held[got[0]] = half
     out = []
     for tag, piece in drawn(solved):
         if out and out[-1][0] == tag:
@@ -275,6 +280,7 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
     records, wants = [], {}  # wants: (span, piece index) -> [(record, x, lift)]
     clip_r = {tag: r for tag, _, r in _runs(solved) if tag.startswith("clip")}
     fan = {}
+    runs_b = {}  # id(b) -> b's runs at this pose: read once, not once a part
     j = h_k = 0
     for part in solved.parts:
         if isinstance(part, Free):
@@ -306,7 +312,9 @@ def _humped(cable, solved, k: int, spans: _Spans, overs: dict, fans: dict):
                 if id(b) not in fan:
                     fan[id(b)] = _points(solved, shared) if shared else []
                 near = fan[id(b)]
-            for tag_b, run, r_b in _runs(solved_b):
+            if id(b) not in runs_b:
+                runs_b[id(b)] = _runs(solved_b)
+            for tag_b, run, r_b in runs_b[id(b)]:
                 for ap in cp.approaches(what[2], run, r_a + r_b):
                     if any(math.dist(ap.p_a, q) < d for q, d in near):
                         continue  # the fan-out at a gather they share (sheaths spec §3)

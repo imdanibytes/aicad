@@ -247,6 +247,9 @@ def approaches(pieces_a, pieces_b, reach: float) -> list:
     pieces_a, pieces_b = list(pieces_a), list(pieces_b)
     if not pieces_a or not pieces_b:
         return []
+    (lo_a, hi_a), (lo_b, hi_b) = _box(pieces_a), _box(pieces_b)
+    if np.any(lo_a - reach > hi_b) or np.any(lo_b - reach > hi_a):
+        return []  # their boxes more than reach apart: nothing to sample
     a0, a1, wa, sa0, sa1 = _polyline(pieces_a)
     b0, b1, wb, sb0, sb1 = _polyline(pieces_b)
     ranges = {}  # (piece of a, piece of b) -> the parameter ranges of their segments in reach
@@ -279,6 +282,19 @@ def approaches(pieces_a, pieces_b, reach: float) -> list:
                     _floats(_tangent_at(pieces_a[ka], s)), _floats(_tangent_at(pieces_b[kb], t)), d)
            for d, ka, kb, s, t, p, q in kept]
     return sorted(out, key=lambda ap: (ap.index, ap.x))
+
+
+def _box(pieces) -> tuple:
+    """A box holding every piece: a line's two ends, an arc's whole circle's (its centre ± its radius each way)."""
+    pts = []
+    for piece in pieces:
+        if isinstance(piece, Line):
+            pts += [np.asarray(piece.start, dtype=float), np.asarray(piece.end, dtype=float)]
+        else:
+            c = np.asarray(piece.centre, dtype=float)
+            pts += [c - piece.radius, c + piece.radius]
+    pts = np.array(pts)
+    return pts.min(axis=0), pts.max(axis=0)
 
 
 def _widened(piece, rng):

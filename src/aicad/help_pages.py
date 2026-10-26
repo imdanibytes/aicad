@@ -309,6 +309,8 @@ _PROJECT_LINES = (
     "  draft = \"1deg\"  cast-draft: a cast wall standing nearer the pull direction warns (2deg standard), 0 to 30deg",
     "  fillet = \"3mm\"  cast-inside-corner: a sharp inside corner, or a fillet under this, warns",
     "  allowance = \"3mm\"  what each face marked Part.machined() is cast proud by, in the fab pack's as-cast STEP",
+    "  shrinkage = 0.01  the pattern maker's contraction allowance, 0 to 0.05: the fab pack's pattern STEP is the",
+    "    casting scaled up by it",
     "  pull_direction = [0, 0, 1]  the way the pattern is drawn from the sand, in each part's own axes (a part's",
     "    class sets its own: pull_direction = (1, 0, 0))",
     "",

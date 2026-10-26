@@ -17,6 +17,9 @@ the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by de
 - `cast-inside-corner` (warning): a concave edge between two cast faces that meet at an angle (a sharp inside corner,
   r = 0: a hot spot that shrinks and cracks), or a concave cylinder between them spanning under half a turn (a fillet)
   whose radius is under `[cast] fillet`.
+- `cast-hole-tilt` (warning): a `Holes` feature whose holes run a little off the part's axes, more than 0.01deg and
+  under 10deg: drilled through a drafted face, a hole takes the face's normal (the vise's nut, first drilled 1.5deg off
+  its screw). A larger tilt is taken as meant; drill square through a `Datum.frame`.
 
 Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
 points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
@@ -33,7 +36,8 @@ from aicad.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMANVILLE, ENGINEER
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 
-CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner")
+CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
+TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
 LEVELS = {"warning": WARNING, "info": INFO}
 ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
 
@@ -157,6 +161,17 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"({BOWMANVILLE.title}: grey iron 3 to 6mm); fix: thicken it, or allow('cast-thin-wall', "
                         f"on=..., reason=...) with the foundry's own figure",
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
+    # cast-hole-tilt
+    for feature, tilt in _tilted_holes(node):
+        faces = [f.face for f in body.faces if f.hole and any(t.feature is feature for t in
+                                                              node.local_body.table.faces.get(FaceKey(f.face), ()))]
+        name = getattr(feature, "name", None) or "a Holes feature"
+        out.append(diag("warning", "cast-hole-tilt",
+                        f"{faces_text(faces) if faces else name}: drilled {tilt:.3g}deg off the part's nearest axis: "
+                        f"through a drafted face, a hole takes the face's normal; fix: drill it through a "
+                        f"Datum.frame(at=..., normal=...) square to the axis, or allow('cast-hole-tilt', on=..., "
+                        f"reason=...) where the tilt is meant",
+                        faces, measured=f"{tilt:.3g}deg", expected=f"0deg or >= {TILT[1]:g}deg"))
     # cast-inside-corner
     fillet = float(profile.cast_fillet.value)
     found = []
@@ -173,6 +188,24 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"there; fix: Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', "
                         f"on=..., reason=...)",
                         list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
+    return out
+
+
+def _tilted_holes(node) -> list:
+    """`[(feature, tilt_deg)]`: each `Holes` feature of `node`'s part whose most tilted hole runs `TILT` off the
+    part's nearest axis."""
+    from aicad.core.features import Holes
+    from aicad.kernel.hole_checks import hole_axes
+
+    out = []
+    for feature in (f for f in node.part.features if isinstance(f, Holes)):
+        worst = 0.0
+        for a in hole_axes(node, feature):
+            d = np.array(a.direction, float)
+            d = d / float(np.linalg.norm(d))
+            worst = max(worst, math.degrees(math.acos(min(1.0, float(np.max(np.abs(d)))))))
+        if TILT[0] < worst < TILT[1]:
+            out.append((feature, worst))
     return out
 
 

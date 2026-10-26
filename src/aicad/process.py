@@ -82,7 +82,8 @@ PROCESSES = {
                     "hole-edge")),
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
-                    ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
+                    ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+                     "hole-edge")),
     # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "

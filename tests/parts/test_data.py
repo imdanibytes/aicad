@@ -85,6 +85,14 @@ def test_din_911_keys():
     assert data.screwdriver("PH1").typical and data.HAND_D == 20 * mm
 
 
+def test_a_flat_head_takes_iso_10642s_key():
+    """The vise's finding: an M6 countersunk head takes a 4mm key (ISO 10642), not the M6 cap screw's 5mm."""
+    from aicad import M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT
+
+    assert [data.key_for(b).s for b in (M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT)] == [2 * mm, 2.5 * mm, 3 * mm, 4 * mm]
+    assert data.key_for(data.M6).s == 5 * mm
+
+
 def test_vendor_values_are_typical_never_standard():
     for item in (data.T8, data.COUPLER_5X8, data.KFL08, data.KP08, data.TR8X8):
         assert item.typical, item

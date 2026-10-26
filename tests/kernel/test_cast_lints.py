@@ -3,7 +3,7 @@ casting lints (`aicad.kernel.cast_lints`) on fixtures with answers by hand: a bl
 cast along +z unless stated."""
 import pytest
 
-from aicad import Box, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad import Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -82,22 +82,36 @@ class Drilled(Drafted):  # a tapped hole down through it: drilled, so never a dr
         self.taps = Holes(hole.tapped(M6)).through(self.block.end)
 
 
+class SideDrilled(Drafted):  # drilled through a 2deg-drafted side: 2deg off the x axis
+    def build(self):
+        super().build()
+        self.holes = Holes(8 * mm, depth=10 * mm).through(self.block.side["+u"])
+
+
+class SquareDrilled(Drafted):  # the same hole through a datum square to x: none
+    def build(self):
+        super().build()
+        self.at_ = Datum.frame(at=(30 * mm, 0 * mm, 10 * mm), normal="+x")
+        self.holes = Holes(8 * mm, depth=10 * mm).through(self.at_)
+
+
 # --- the profile ---------------------------------------------------------------------------------------------------
 
 
 def test_cast_defaults_and_section(tmp_path):
-    assert (CAST.cast_min_wall, CAST.cast_draft, CAST.cast_fillet, CAST.cast_allowance) == (4 * mm, 1 * deg, 3 * mm,
-                                                                                            3 * mm)
+    assert (CAST.cast_min_wall, CAST.cast_draft, CAST.cast_fillet, CAST.cast_allowance, CAST.cast_shrinkage) == (
+        4 * mm, 1 * deg, 3 * mm, 3 * mm, 0.01)
     f = tmp_path / "project.toml"
     f.write_text('[project]\nprocess = "cast"\n[cast]\nmin_wall = "5mm"\ndraft = "2deg"\nfillet = "4mm"\n'
-                 'allowance = "2mm"\npull_direction = [0, 0, -1]\n')
+                 'allowance = "2mm"\nshrinkage = 0.02\npull_direction = [0, 0, -1]\n')
     p = load_profile(f)
-    assert (p.cast_min_wall, p.cast_draft, p.cast_fillet, p.cast_allowance, p.cast_pull) == (
-        5 * mm, 2 * deg, 4 * mm, 2 * mm, (0, 0, -1))
+    assert (p.cast_min_wall, p.cast_draft, p.cast_fillet, p.cast_allowance, p.cast_shrinkage, p.cast_pull) == (
+        5 * mm, 2 * deg, 4 * mm, 2 * mm, 0.02, (0, 0, -1))
 
 
 @pytest.mark.parametrize("text", ['draft = "40deg"', 'min_wall = "0mm"', 'fillet = "-1mm"', 'colour = "red"',
-                                  'pull_direction = [0, 0, 0]'])
+                                  'pull_direction = [0, 0, 0]', 'shrinkage = 0.1', 'shrinkage = "1%"',
+                                  'shrinkage = true'])
 def test_cast_section_refuses_bad_values(tmp_path, text):
     f = tmp_path / "project.toml"
     f.write_text(f'[cast]\n{text}\n')
@@ -183,8 +197,15 @@ def test_sharp_and_small_inside_corners():
 
 
 def test_holes_are_drilled_not_cast():
-    for code in ("cast-draft", "cast-thin-wall", "cast-inside-corner", "cast-undercut"):
+    for code in ("cast-draft", "cast-thin-wall", "cast-inside-corner", "cast-undercut", "cast-hole-tilt"):
         assert codes(Drilled(), code) == [], code
+
+
+def test_a_hole_drilled_through_a_drafted_face_is_tilted():
+    [d] = codes(SideDrilled(), "cast-hole-tilt")
+    assert d.measured == "2deg" and "Datum.frame" in d.message
+    assert codes(SquareDrilled(), "cast-hole-tilt") == []
+    assert codes(Drilled(), "cast-hole-tilt") == []  # down through the top: square
 
 
 def test_a_cast_lint_is_allowed_on_its_feature():
@@ -195,6 +216,16 @@ def test_a_cast_lint_is_allowed_on_its_feature():
 
     [d] = codes(Allowed(), "cast-draft")
     assert d.suppressed_reason == "the foundry machines it"
+
+
+def test_the_drawing_names_what_is_machined():
+    from aicad.kernel.fab_cast import drawing_notes, machined_names
+
+    node = build(MachinedSides(), CAST).built
+    assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]
+    [machined, cast] = drawing_notes(node, CAST)
+    assert machined.startswith("MACHINED: block.") and "3mm proud" in machined and "1% over size" in cast
+    assert drawing_notes(build(MachinedSides(), Profile(process="cnc")).built, Profile(process="cnc")) == []
 
 
 def test_cast_parts_are_machined_for_the_pack():

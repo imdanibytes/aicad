@@ -288,8 +288,8 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
     ),
     LintInfo(
         "cast-thin-wall", "warning", _CAST,
-        "the double-normal chords through material between two cast faces, under [cast] min_wall (4mm; grey iron 3 to "
-        "6mm, Bowmanville Foundry)",
+        "a cast wall under [cast] min_wall (4mm; grey iron 3 to 6mm, Bowmanville Foundry), read by rays from each "
+        "cast face into the material to the cast face facing back that they leave by (drafted walls too)",
         "thicken the wall, or allow('cast-thin-wall', on=..., reason=...) with the foundry's figure",
     ),
     LintInfo(
@@ -297,6 +297,13 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
         "a concave edge between two cast faces (sharp), or a concave fillet between them under half a turn whose "
         "radius is under [cast] fillet (3mm, aicad's choice: the sources ask for fillets proportional to the wall)",
         "Fillet(r, edges_between=(a, b)), or allow('cast-inside-corner', on=..., reason=...)",
+    ),
+    LintInfo(
+        "cast-hole-tilt", "warning", _CAST,
+        "a Holes feature on a cast part drilled a little off the part's axes (over 0.01deg, under 10deg): drilled "
+        "through a drafted face, it takes the face's normal, the draft's angle off square",
+        "drill it through a Datum.frame(at=..., normal=\"+x\") square to the axis, or allow('cast-hole-tilt', on=..., "
+        "reason=...) where the tilt is meant",
     ),
 ):
     register(_info)

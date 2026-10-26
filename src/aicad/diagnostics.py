@@ -93,7 +93,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
              "cnc-acute-edge", "rail-datum",
              # the casting lints (`kernel.cast_lints`): draft, undercuts, walls and inside corners of a cast part
-             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
              # the moulding lints (`kernel.mould_lints`): draft, undercuts, walls and inside corners of a moulded part
              "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
@@ -119,7 +119,7 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             # R2: the CNC lints, by the feature (and its faces) each flags
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
-            "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+            "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
             # the hole-edge lint, by the Holes feature it flags; parts-overlap, by either part (on= a child holding it)
             "hole-edge", "parts-overlap",

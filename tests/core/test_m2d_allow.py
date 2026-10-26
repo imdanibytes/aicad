@@ -247,7 +247,7 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
                              "cnc-acute-edge",
                              # the vise example: the casting lints flag the faces they read
-                             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+                             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                              # the tire example: the moulding lints flag the faces they read
                              "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
                              # R2 fix F (T10 I1): screw_fits' short-engagement flags its into= holes

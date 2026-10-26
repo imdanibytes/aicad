@@ -107,4 +107,37 @@ W1's sampler measures the length of a span whose ends move apart (`cable_path.sa
 
 ## Outcome
 
-(to fill at close)
+Built as specified on `claude/project-thread-x42omd` (PR #24), as four tasks, each with its own review. A final review followed. No OpenCascade issues came up, so block 120-129 stays unused.
+
+What changed against the plan:
+
+- **Refusals the spec doesn't list:**
+  - the same cable twice in `over=`;
+  - a cable lain over whose stops lie outside the declaring assembly;
+  - two span-sheath mates naming one cable with different sides;
+  - a cable lying over its own sheath mate on the span they share.
+- **Failures §2 doesn't list:**
+  - two crossings on one straight whose lifts go different ways;
+  - a declared side that is square to the lift.
+- **The lift's side.** The lift goes to the side the cable's axis already lies on, so it can be underneath. The router's Z cable passes *under* the converter's feed. The rule's message says so ("it passes under ..."). A declared side is read only where the two axes meet; elsewhere the message notes that the side was ignored.
+- **Poses (§5).**
+  - A span is read at the sampled poses whenever it moves relative to a cable it lies over. That includes a span whose ends ride one carriage over a still cable.
+  - A conservative box prefilter skips the spans that can never reach one.
+  - The sampled lengths add the most the humps add at the poses read.
+- **Sweeps and caching.** Sweeps' cached solves and `_held_by` include the holders of the cables lain over, and so does check-cache identity.
+- **Lanes.** `span_lanes` counts the humps' ramp turns.
+
+The router:
+
+- **Cable bridge gone.** The sheaths' `CableBridge` is gone, and `zc` is back on the base. Z's cable is laid with `over=[self.conv_feed]`: 24deg, a 1.9mm lift, 65.6mm long, adding 0.29mm.
+- **Panel clip kept.** Y's panel clip `y_c3` stays. On the base, Y's motor cable would cross Z's step cable inside its own last bend, and Z's cable at 14.6deg, under the 15deg minimum.
+- **Checks:** 731 (16 rules a cable), 0 fail, 36 allowed.
+- **Budgets.** Measured in the cloud env (4 CPUs) against master 1a883be, back to back:
+  - router cold build 262.3s, against 286.9s on master (0.91x: the bridge's parts and checks are gone);
+  - the fixture budgets are all at or under master.
+
+Carry-overs:
+
+- **A declared side that could force the lift** to the other side (h = r_a + r_b + the axes' gap).
+- **A crossing that appears only between the poses read** is not read (§5).
+- **Y's panel clip** could go if the drivers were re-arranged so that Y's motor cable approaches its terminal from another way.

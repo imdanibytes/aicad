@@ -85,4 +85,54 @@ Part choices (picked, not asked; see the research for the alternatives):
 
 ## Outcome
 
-(at close)
+Closed 2026-10-26 on branch `claude/project-thread-wen2yd`. No OCCT IDs used (120 to 129 unused).
+
+- **The walk and the rules** (§1) as designed: AC sources and pass-throughs, contactor poles and parallel contacts,
+  a fuse's own margin, input current by row (`ac_amps=`, its rows refused out of order: a fuzz test found the reading
+  between rows under the row above, now never), `earthed` and `estop_ok`. 19 tests in `tests/test_w4_mains.py`, 6
+  fuzz invariants in `tests/test_fuzz_w4_mains.py` (`ci` and `fuzz` profiles).
+- **The catalogue and the parts** (§2), and `CableGland`: a cord's via through a panel, two ports on its axis (its
+  locknut's inner end and its dome's tip) so the cord runs straight through it. A bare hole in a wall is no via: the
+  `seated` rule measured the cord 8.1mm off it.
+- **The fab pack:** a machine with a cabled mains side has one GAPS.md line for what aicad still leaves to the builder
+  (the neutral, the coil's return, the frame's bonding through its screws, and the commissioning tests: protective
+  bonding continuity from the inlet's earth pin, IEC 60204-1 18.2, and the e-stop's), in place of a "not checked:
+  mains" line on each cabled input; an uncabled input keeps its line.
+- **The router:** the mains box on the LRS-350's panel (a 6061 case 80 x 160 x 230, its inlet in its rear wall, the
+  stop and the start in its front wall, the contactor on its rail, the earth stud, three glands in its floor), three
+  H05VV-F 3G1 cords under the base on nine clips and up into the three supplies, each with its earth core to the stud.
+  `electrics_ok`: the inlet gives 7.44A of its T10A's 75% (74%); pole 1 3.18A (the LRS-350 at 77% of its load, the
+  LRS-50 at rated load: its draw unknown), pole 2 4.25A (the governor's assumed 600W input at 83%). `earthed` passes on
+  the three supplies and the stud, the plastic parts `class_ii`. `estop_ok`: the stop cuts all three outputs, through
+  the contactor's poles and its hold-in, and opens positively. 999 checks pass (731 before), 42 warnings allowed (six
+  more cable-apart: the box's wires and two cords converging on the contactor's shared terminals), 54.7kg (52.5
+  before) on six feet, 31 cables, 27 catalogue clips.
+- **A sixth foot.** The box's 2.2kg on the right put the front right foot at 13.2kg at the docstring's moved pose, over
+  its 12kg. No fifth foot anywhere under the base held both poses inside 8 to 12kg at 54.7kg (the rigid plate's split
+  solved over a grid: the best 12.02kg), so the router stands on six: the corners, the back's middle at x 30 and the
+  right edge at y 40 (clear of Y's clip's tap over it), 8.25 to 10.4kg at both poses. The router's tests caught it
+  (`feet_ok` at the moved pose), not the build at its home pose.
+- **Routing, recorded:** the cords' first layout (glands in the box's rear wall, clips on its rear face) could not
+  turn at R29.7 (a gland's +y and a clip's run down the same face is a U-turn), and the governor's and the LRS-50's
+  inputs sit behind the DC cables on the base (Z's, the converter's feed, the board's feed). Each cord now rises on
+  the shortest S its bends allow from a clip 108mm east of its input, low enough there to pass under them in its
+  slot in the base; read from the solved paths, not guessed.
+
+Carry-overs:
+- **The electronics bay's cover.** The supplies' mains terminals (the LRS-350's strip under it, the LRS-50's and the
+  governor's on the base) are still open. A guard over each strip cuts across the DC cables that leave the same
+  strips, so it belongs with the roadmap's electronics enclosure (sheet metal, fan, glands).
+- The neutral and the coil's return (one line per circuit); the frame's bonding through its screws; the IEC C13
+  cord and the wall's protection; a conductor's rating against its fuse.
+- 115V: the KD and the T10A carry the governor's assumed 10.2A at 115V only with no margin: a 115V router needs a
+  15A inlet or two feeds.
+- The H05VV-F cords' mass (no maker's g/m read: 0 in `feet_ok`, about 0.2kg); the gland's, the inlet's depth and the
+  governor's terminal places are assumed.
+- The LRS-50's input current is read at rated load (its feeds' draw unknown), so pole 1 is read high.
+- `rated="list"` lists 30 more gaps on the mains side (49 in all, 19 before): the box's H07V-K wires rated from VDE
+  0298-4, not their maker's; the Finder's screw terminals unrated and the Harmony blocks' 10A from a reseller's copy;
+  the supplies' mains barriers unrated, the governor's mains terminal not drawn; the inlet's derating; the contacts'
+  and the coil's draws declared.
+- The harness (`--format cables`) lands each cord's line pair; its green-yellow core to the stud (`pe=`) is not drawn
+  in it yet.
+- No independent review and no after-probe ran (the session's cost: the routing took five full router builds).

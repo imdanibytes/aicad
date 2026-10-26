@@ -66,7 +66,8 @@ def test_the_wood_checks_figures_are_the_builds(built):
     """Re-pinned from the build (R2's Rayleigh alone read X ≤ 56.9, Y 71.6, Z 31.8Hz; hung from the work alone, R3
     Task 7 first read 20.1, 20.3 and 19.9Hz lumped)."""
     got = [tuple(map(float, m)) for m in LINE.findall(_check(built[0], "tip_ok wood").message)]
-    assert got == [(34.2, 22.8, 63.8), (35.2, 23.4, 153.0), (34.2, 22.8, 39.2)], got
+    # W4: six feet (the mains box), the base held at a fourth node
+    assert got == [(38.9, 24.7, 63.5), (41.6, 25.8, 191.0), (38.9, 24.7, 45.4)], got
 
 
 @pytest.mark.parametrize("name", ["tip_ok wood", "tip_ok aluminium"])
@@ -78,13 +79,14 @@ def test_held_at_its_feet_the_router_warns_no_low_first_mode(built, name):
     reason = {d.code: d.suppressed_reason for d in result.diagnostics if d.suppressed_reason}["stiffness-straddles"]
     assert "first mode" not in reason and "Hz" not in reason, reason
     [ground] = [i for i in c.inputs if i.name == "first mode's ground"]
-    assert ground.value == "the work, and base at 3 nodes by its 5 feet", ground
+    assert ground.value == "the work, and base at 4 nodes by its 6 feet", ground  # W4: six feet
 
 
 def test_the_ground_is_the_base_at_its_feet(built):
-    """The five Newport feet touch the base: each holds the base's node nearest its top (three distinct nodes)."""
+    """The six Newport feet (W4; five before) touch the base: each holds the base's node nearest its top (four distinct
+    nodes)."""
     nodes, words = built[1]["ground"][0]
-    assert len(nodes) == 3 and words == "the work, and base at 3 nodes by its 5 feet", (nodes, words)
+    assert len(nodes) == 4 and words == "the work, and base at 4 nodes by its 6 feet", (nodes, words)
 
 
 def test_the_mass_model_is_every_loop_part_but_the_work_each_from_its_own_nodes(built):

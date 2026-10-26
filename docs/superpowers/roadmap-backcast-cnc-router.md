@@ -1447,3 +1447,5 @@ The maintainer approved running milestones in parallel, each in its own cloud th
 - **Exit demo, met on the router rather than the actuator and the sheet box:** zero-undimensioned plate drawings that follow a param sweep, H7 limits on the bores, and a drawing pack with the BOM table and balloons. The router is the north star, and the actuator has no plates the pack draws.
 - **The honest gap:** the after-probe showed that only holes, pockets and overall sizes are dimensioned automatically. The `undimensioned-body` info now names the 13 router parts whose steps and walls still need a declared `Dim`, and automatic step dimensions are M9's first carry-over.
 - **Next:** pose animation (X1's carry-over).
+
+**2026-10-26:** W4 (the mains side) ran alongside the controller settings and a second object, gap 1 of the buildability assessment (`/mnt/project-files/renders/buildable/STATUS.md`). The router now has a fused, switched inlet, an e-stop that cuts all three supplies through a latched contactor (`estop_ok`), and protective earth to every supply (`earthed`). The electronics bay's cover is carried over, with the enclosure. OCCT IDs 120 to 129 were unused.

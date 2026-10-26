@@ -5,7 +5,7 @@ Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`
 Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V drivers, a 52mm 500W DC spindle with
 its ERM11 collet and an LMT Onsrud 63-620 (1/4in, one flute, 32.8mm out: R2's tip_ok named it, below), an MDF
 spoilboard, an igus series 08 drag chain on X,
-five Newport rated feet. W1: its seven cables, declared and cut to length: Z's motor and the spindle through X's chain,
+five Newport rated feet (six since W4). W1: its seven cables, declared and cut to length: Z's motor and the spindle through X's chain,
 X's and Y's motors along the frame, all to the controller's board. W2: held by nine catalogue clips with their mounts
 cut (eight HT_MB4A screwed into tapped M3, one adhesive HT_MB3A), the chain cables sharing three of them as a bundle,
 no still span over its 250mm (two placed by span's proposals: the docstring's Layout). W3: switched on (the
@@ -17,7 +17,8 @@ a clip on the supply's panel). Crossings: Z's cable, on its clip on the base aga
 humped round the converter's feed where it crosses it by the small supply (`over=`: 65.6mm long, 1.9mm down under
 the feed, the side its axis lies on, adding 0.29mm); Y's panel clip kept (on the base, Y's cable would cross Z's step
 cable in its own last bend into its driver, where no hump can be laid, and Z's cable at 14.6deg, under the
-15deg a crossing needs).
+15deg a crossing needs). W4: the mains side (the docstring's "The mains side"): the mains box, 31 cables held by
+twenty-seven catalogue clips (twenty-one HT_MB4A, six HT_MB3A), the three cords on nine clips under the base.
 
     aicad build parts/router.py                    about 117s cold, 3s cached (lib/stage.py: one axis); measured
                                                    on theaiserver at the W3 close (48 cores, fresh caches; master
@@ -55,7 +56,7 @@ radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.
 and 15.7N (17.5N: x1.17 at the 15N).
 
 The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
-The Onsrud 63-620 at 0.04mm a tooth reads X 44.6 to 119, Y 28.6 to 89.1 (a pass), Z 36.2 to 71.6. At three times
+The Onsrud 63-620 at 0.04mm a tooth reads X 44.6 to 119, Y 28.6 to 89.1 (a pass), Z 36.2 to 71.7. At three times
 that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.1 to 235, Y 44.1 to
 205; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's
 0.05mm and peaks at 81.9N too: X 103 to 524, Y 87.2 to 494; X fails there even at its stiff end; under 20µm of
@@ -109,7 +110,7 @@ between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
 under it. The machine is 596 x 590 x 585mm on its feet (Y's motor stands 46mm past the base at the back, the cable
-mast's shelf is its top) and 52.5kg (W3: 49.5kg before the bay). X's drag chain lies on the beam's top, its fixed
+mast's shelf is its top) and 54.7kg (W4: 52.5kg before the mains box; W3: 49.5kg before the bay). X's drag chain lies on the beam's top, its fixed
 end at mid-stroke, drawn whole
 (its lower run on the beam, its bend, its upper run back to its moving bracket on the riser, 33.5mm over X's plate).
 The cables (W2: each clip a catalogue clip, the cable at its axis: H + D/2 over its face, straight across it): Z's lead
@@ -139,7 +140,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (731 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (999 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -155,9 +156,10 @@ the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8;
 the holding (Z's 34.8N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
-motor plate. feet_ok: 9.53 to 11.6kg on each of five feet (W3: 52.5kg with the bay, the back middle foot at x 160;
-9.3 to 10.3kg at 49.5kg before it), within their 8 to 12kg, three under the gantry at the back where the centre of
-mass is (55.5mm behind the middle): six would carry under the window. cables_ok over the three axes, fourteen rules
+motor plate. feet_ok: 8.25 to 10.4kg on each of six feet at 54.7kg (W4: the mains box's 2.2kg on the right put a
+fifth foot over its 12kg at the moved pose wherever it stood, so a sixth, the back middle at x 30 and the right edge at
+y 40; five carried 9.53 to 11.6kg at W3's 52.5kg with the bay, the back middle foot at x 160; 9.3 to 10.3kg at 49.5kg
+before it), within their 8 to 12kg. cables_ok over the three axes, fourteen rules
 on each of the twenty cables, six on the chain and six on each of the seventeen clips (W3; seven and nine at W2):
 every stop on its part (each clip on its face by construction, the cable at its axis; each junction 2.75 to 5.15mm off
 its face; each terminal 2mm off the board, jointed to its tray) and every still span clear of the still frame; the
@@ -179,9 +181,10 @@ table (its corners are read where the parts are built: y offset by y_pos), and e
 Y's trips with them: at z_pos=-40mm the cutter is 1mm into the spoilboard, which turns allows (2mm), and trips' hard
 stop is a contact the seek runs into, so it sweeps that pair as turns does, past its allowance, and a contact already
 there at the travel's end is carried, not a stop (W3 fix batch 13; no homing order assumed). feet_ok
-reads the built pose: each foot carries 9.28 to 11.8kg, within its window at the moved pose too (W3: the back middle
-foot at x 160 for the bay's mass on the right; at x 0, feet[1] carried 13.4kg here). The table's 5.3kg and X's
-10.8kg move the centre of mass 62 x 30mm over the travel (W3: 65 x 33mm at 49.5kg), more than five of these
+reads the built pose: each foot carries 8.25 to 10.2kg, within its window at the moved pose too (W4: six feet, the
+mains box's mass on the right; on five, feet[1] carried 13.2kg here. W3: the back middle foot at x 160 for the bay's
+mass on the right; at x 0, feet[1] carried 13.4kg here). The table's 5.3kg and X's
+10.8kg move the centre of mass 62 x 30mm over the travel (W3: 65 x 33mm at 49.5kg), more than six of these
 feet under this base can keep
 within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed for the machine built
 mid-travel and at the docstring's corner.
@@ -205,18 +208,19 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode 34.2Hz, Dunkerley 22.8 to
-Rayleigh 63.8), the cutter at its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm
-(35.2Hz, 23.4 to 153); Z passes even at its soft end, 36.2 to 71.6µm (34.2Hz, 22.8 to 39.2). The first mode is the
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode 38.9Hz, Dunkerley 24.7 to
+Rayleigh 63.5), the cutter at its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm
+(41.6Hz, 25.8 to 191); Z passes even at its soft end, 36.2 to 71.7µm (38.9Hz, 24.7 to 45.4) (W4: the sixth
+foot holds the base at a fourth node; 34.2, 35.2 and 34.2Hz on five). The first mode is the
 lumped model's own (R3), between Dunkerley's and Rayleigh's bounds: every part on the loop but the spoilboard a mass at
 its centre with its rotary inertia, carried from its own nodes (their mean: a plate's attach nodes, a member's along
-it), the machine held where the bench holds it (the spoilboard, and the base at its nodes nearest its five feet): over
+it), the machine held where the bench holds it (the spoilboard, and the base at its nodes nearest its six feet): over
 the research's 30Hz, so no low-first-mode. R3 reads the five flat plates (the base, the left upright, X's motor
 plate, X's and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the screws
 grip, where R2 banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the aluminium
-point every axis straddles: X 22.9 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
+point every axis straddles: X 23 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
 upright's joint to it at their stiff ends it is still 31.2µm against 25), Y 14.9 to 48.9µm (the cutter settles it),
-Z 18.2 to 35.9µm (no three terms settle it: with the base, its foot joints and a foot bracket at their stiff ends it
+Z 18.2 to 36µm (no three terms settle it: with the base, its foot joints and a foot bracket at their stiff ends it
 is still 25.7µm); and
 play alone, 56µm along each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204
 takes the nut's out; firmware backlash compensation acts only on commanded reversals, not where the cut reverses its
@@ -261,9 +265,9 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 731 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 999 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
-The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot), each part
+The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot; W4's mains box took a sixth), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals
 to +x), the LRS-350-48 on its end against a 6061 panel at the base's right edge (its four M4, L = 3 by Mean Well's
 drawing, from the panel's counterbores; the panel's two M5 from under the base), the LRS-50-24 on the base's front
@@ -311,6 +315,22 @@ driver comes off +z past the table), Y's switch before the left upright (it bloc
 and each switch's screw driven with the ball-end key its reach names (build_order took each screw's own straight
 key before W3 Task 11).
 
+The mains side (W4, `lib/mains_box.py`). A 6061 box on the LRS-350's panel's outer face, past the base's right edge
+(80 x 160 x 230, pocketed from its open side, a 3mm cover on four M3: a tool to open it): a Schurter KD inlet (fused
+T10A, 2-pole switch) in its rear wall, the Harmony XB5AS8444 e-stop and the XB5AA31 start in its front wall, a Finder
+22.34 contactor on a TH35 rail on its back (pole 1 the two Mean Wells, pole 2 the governor, pole 3 the hold-in), an
+M5 earth stud, and three M16 glands in its floor. Three H05VV-F 3G1 cords leave the glands straight down past the
+base's edge, turn in under the base onto a clip 14mm in from it, run on clips under the base (at most 250mm apart),
+and rise into each supply on the shortest S their R29.7 bends allow, from a clip 108mm east of the LRS-50's and the
+governor's inputs, low enough to pass under Z's cable and the two feeds on the base (each slot in the base read from
+its cord's solved span); each cord's green-yellow core runs from the stud to its supply's earth (`Cable(pe=)`). The
+governor's input and earth terminals are placed on its +x side (`places=`, assumed). electrics_ok walks the mains:
+the inlet gives 7.44A of its T10A's 75%, the poles 3.18A and 4.25A of 25A; earthed passes on each supply and the
+stud; estop_ok: the stop cuts all three supplies (the controller boots in its homing alarm after a reset, $22=1) and
+opens positively. The mains box's case screws go in before its parts (reach with a ball-end key), the LRS-350's four
+before the box goes on. Not modelled: the neutral, the coil's return (A2), the frame's bonding through its screws
+(test it at commissioning: the fab pack's GAPS.md), the bay's cover over the supplies' mains terminals (a carry-over).
+
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
@@ -342,9 +362,13 @@ CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
 BASE_X0, BASE_X1 = -295 * mm, 290 * mm
 BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's clips
 # W3 Task 11: the back middle foot at x 160 (0 before): the bay's drivers and LRS-350 on the right put feet[1] at
-# 13.4kg at the docstring's moved pose, over its 12kg; at 160 every foot is within 8 to 12kg at both poses
-FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (160 * mm, 250 * mm),
-        (266 * mm, 253 * mm)]
+# 13.4kg at the docstring's moved pose, over its 12kg; at 160 every foot is within 8 to 12kg at both poses. W4: the
+# mains box's 2.2kg on the right put feet[1] at 13.2kg there again, and no fifth foot anywhere under the base holds
+# both poses inside 8 to 12kg at 54.7kg (the best, 12.02kg; the rigid plate's split, solved): six, the corners, one
+# at the back's middle (x 30) and one on the right edge (y 40, clear of Y's clip y_c2's tap over it), 8.2 to
+# 10.4kg at both poses
+FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (30 * mm, 250 * mm),
+        (266 * mm, 253 * mm), (266 * mm, 40 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
 TRAY_AT = (-235 * mm, -112 * mm)
 # W3 Task 11: the bay. The drivers on the base's right, their terminals (+x) on the channel to the LRS-350 standing on

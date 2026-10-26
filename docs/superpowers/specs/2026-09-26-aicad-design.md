@@ -1908,6 +1908,16 @@ A fresh agent asked for shop drawings got every machined plate and the assembly 
 - a combined PDF;
 - GD&T and surface texture.
 
+**Milestone W4: done** (2026-10-26, branch `claude/project-thread-wen2yd`; spec `docs/superpowers/specs/2026-10-26-aicad-w4-mains-design.md`, its "Outcome"). The mains side, gap 1 of the buildability assessment:
+- **The walk:** AC sources (`Power.out(..., ac=True)`), pass-throughs (`passes=`), contactor poles (`coil=`) and parallel contacts counted once, a fuse's own margin (`margin=0.25`, Fuseology's 75%), and each supply's maker's input current by row (`ac_amps=`), scaled by its output's load (`rated=`).
+- **The rules:** `earthed` (each bond reaches the PE origin through earth conductors at least the line's section, IEC 60204-1 Table 1; a cord's green-yellow core is `Cable(pe=)`) and `estop_ok(machine, stop, cuts=)` (stop category 0: each cut output dead with the stop open, nothing live again on release, the stop opening positively).
+- **The catalogue:** the Schurter KD inlet, Littelfuse 218 fuses, the Harmony XB5AS8444 e-stop and XB5AA31 start, the Finder 22.34 and TeSys K contactors, H05VV-F cords, H07V-K cores; `IecInlet`, `MainsButton`, `Contactor`, `DinRail`, `EarthStud`, `CableGland`.
+- **The fab pack:** one GAPS.md line for a cabled mains side's open items (the neutral, the coil's return, the commissioning tests) in place of "not checked: mains" on each cabled input.
+
+The router: a 6061 mains box on the LRS-350's panel (inlet, stop, start, contactor, earth stud, glands), three cords under the base into the three supplies, `estop_ok` cutting all three, `earthed` on each. 999 checks (731 before), 54.7kg on six feet (a sixth: on five, the box's mass put a foot over its 12kg at the moved pose), 31 cables, 27 catalogue clips. No OCCT IDs used (120 to 129 unused).
+
+**Milestone W4 carry-overs:** see the spec's "Outcome". In short: the electronics bay's cover (the supplies' mains terminals still open; with the roadmap's enclosure); the neutral, the coil's return and the frame's bonding; 115V; the cords' mass; the LRS-50's input current read at rated load; the mains side's 30 listed `rated` gaps; the cords' earth cores in the harness.
+
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 
 **Later:** Candidate C of the placement research (per-part layouts of named levels and grids, members along paths with end treatments), process kits (`aicad.wood`, `aicad.sheet`) as a separate package, `Sweep`, text and engraving, `Split` of a body, moving joints (revolute, slider) and a general joint solver, a cut list / bill of materials from the parts of an assembly, chamfer variants, a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.

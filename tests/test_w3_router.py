@@ -53,7 +53,22 @@ GAPS = (
     "drv_x.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
     "drv_y.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
     "drv_z.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    # W4 (the mains side): the box's eight H07V-K wires rated from VDE 0298-4, not their maker's; the Finder's screw
+    # terminals unrated and the Harmony blocks' 10A a reseller's copy; the supplies' mains barriers unrated, the
+    # governor's mains terminal not drawn; the inlet's derating unread; the contacts' and the coil's draws declared
 )
+GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for w in (
+    "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2")) + tuple(
+    f"socket FINDER_SCREW at mains.k.{t}: not rated" for t in ("l1", "l2", "l3", "a1")) + tuple(
+    f"socket XB5_SCREW at mains.{t}: rated 10A, not by its maker" for t in ("stop.line", "stop.load", "start.line",
+                                                                           "start.load")) + (
+    "c_psu: socket MW_BARRIER at psu.ac_in: not rated",
+    "c_psu24: socket MW_BARRIER_5 at psu24.ac_in: not rated",
+    "c_gov: terminal at governor.ac_in: no terminal, not checked",
+    "mains.inlet.line: its derating is not read (no supply row)",
+    "governor.ac_in: 4.25A from its efficiency, typical, not its maker's",
+    "mains.k.a1: 0.0087A from its draw, typical, not its maker's") + tuple(
+    f"mains.{t}: " for t in ("stop.line", "start.line", "k.l1", "k.l2", "k.l3"))
 
 
 def test_the_router_builds_clean_with_every_link_rated(router):
@@ -68,9 +83,10 @@ def test_the_router_builds_clean_with_every_link_rated(router):
     assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
     assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
     rated = _check(router, "electrics_ok(rated, router)")
-    assert rated.message.startswith("9 links not rated, 1 source's derating not read, 2 loads' draws not published, "
-                                    "7 loads' draws not their makers' (listed; rated=\"all\" fails while any "
-                                    "remains)"), rated.message
+    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows)
+    assert rated.message.startswith("31 links not rated, 2 sources' deratings not read, 2 loads' draws not "
+                                    "published, 14 loads' draws not their makers' (listed; rated=\"all\" fails "
+                                    "while any remains)"), rated.message
     for gap in GAPS:
         assert gap in rated.message, gap
 
@@ -146,7 +162,7 @@ BAY = ("psu", "panel", "psu24", "drv_x", "drv_y", "drv_z", "governor", "strap_a"
 
 def test_no_part_left_the_base_footprint(router):
     """The bay and the switches' parts inside the base's 585 x 544mm, in the root's x and y: the base not widened, no
-    fifth foot (feet_ok on five)."""
+    fifth foot (feet_ok on five; W4's mains box, over the base's edge, took a sixth)."""
     from aicad.kernel.faces import bounds
 
     kids = router.built.children
@@ -155,7 +171,7 @@ def test_no_part_left_the_base_footprint(router):
         a, b, _, c, d, _ = bounds(kids[name].shape)
         assert x0 - 1e-6 <= a and c <= x1 + 1e-6 and y0 - 1e-6 <= b and d <= y1 + 1e-6, (name, (a, b, c, d))
     feet = _check(router, "feet_ok")
-    assert feet.passed and " on 5 feet" in feet.message, feet.message
+    assert feet.passed and " on 6 feet" in feet.message, feet.message
 
 
 def test_turns_names_each_switch_pressed_by_design(router):

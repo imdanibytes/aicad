@@ -107,8 +107,9 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
     # fifteen more of each: the three drivers, the LRS-350's panel and its four M4, the LRS-50, the governor's two
     # straps, the three switches and the X block and Y post, and the two dogs. W3 fix batch 14: 68 and 71, the X and
     # Z switches' plates' two M3 through their slots into their hosts. Sheaths: 69 and 72, Z's cable bridge's two M4.
-    # Crossings: 68 and 71, the bridge gone (Z's cable humped round the converter's feed, over=)
-    assert (len(fits), len(reaches)) == (68, 71), (len(fits), len(reaches))
+    # Crossings: 68 and 71, the bridge gone (Z's cable humped round the converter's feed, over=). W4: 69 and 72, the
+    # mains box's four M5 into the LRS-350's panel
+    assert (len(fits), len(reaches)) == (69, 72), (len(fits), len(reaches))
     assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
@@ -153,10 +154,11 @@ def test_its_machined_parts_pass_the_cnc_lints(router):
     assert all("rails[0] and rails[1] stand on one of its planes: skim it flat to 0.025mm per 200mm" in d.message
                for d in datums), [d.message for d in datums]
     # W3 Task 11: the base in three setups too, its underside's counterbores for the LRS-50-24's M3 and the panel's M5;
-    # sheaths: the panel too, Y's cable's clip tapped into its inner face
+    # sheaths: the panel too, Y's cable's clip tapped into its inner face; W4: the mains box's case (its pocket from
+    # +x, its back's screws, its front's and rear's holes, its floor's glands)
     assert {d.path for d in cnc if d.code == "cnc-setups"} == {"router.y.plate", "router.x.plate",
                                                                  "router.x.z.plate", "router.x.bed", "router.base",
-                                                                 "router.panel"}
+                                                                 "router.panel", "router.mains.case"}
 
 
 def test_every_screw_engages_2d_but_four_joints_each_allowed_on_its_own_taps(router):
@@ -227,8 +229,9 @@ def test_the_feet_carry_the_machine(router):
     # W1 Task 9: 49kg with its cables, the wider chain, the mast and the post (48.3 before). W1 Task 9b: 49.1kg with
     # X's and Y's cables, the riser for the post and the mast down the plate's back face. W2 Task 7: 49.5kg, the base
     # 10mm wider at the front and the mast's shelf higher and longer for its clip. W3 Task 11: 52.5kg with the bay
-    # (the supplies, drivers, governor, converter, their mounts), the switches, the dogs and the new cables
-    assert c.message.startswith("52.5kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    # (the supplies, drivers, governor, converter, their mounts), the switches, the dogs and the new cables. W4:
+    # 54.7kg with the mains box (its case, cover, inlet, buttons, contactor) and the cords' clips
+    assert c.message.startswith("54.7kg on 6 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
 
 
@@ -284,8 +287,9 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
     # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit;
-    # sheaths: 11.9kg, the bridge and Y's panel clip; crossings: 11.8kg, the bridge gone
-    assert feet.passed and not feet.warns and "9.28kg to 11.8kg per foot" in feet.message, feet.message
+    # sheaths: 11.9kg, the bridge and Y's panel clip; crossings: 11.8kg, the bridge gone. W4: on five, feet[1] 13.2kg
+    # here with the mains box (over its 12kg): six feet, 8.25 to 10.2kg
+    assert feet.passed and not feet.warns and "8.25kg to 10.2kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -319,8 +323,9 @@ def test_its_cables_pass_cables_ok(router):
     # (span and lead_in joined), and nine clips (span's two proposals taken); W2 fix E2: six on each clip (clear)
     # W3 Task 11: 20 cables (the feeds, step, limit, PWM and speed cables) and 17 clips (the bay's lanes); sheaths:
     # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths;
-    # crossings: sixteen a cable (crossing)
-    assert len(rules) == 20 * 16 + 6 + 18 * 6 + 19 * 2 and all(c.passed for c in rules), \
+    # crossings: sixteen a cable (crossing); W4: 31 cables (the mains box's eight wires, the three cords) and 27 clips
+    # (the cords' nine under the base)
+    assert len(rules) == 31 * 16 + 6 + 27 * 6 + 19 * 2 and all(c.passed for c in rules), \
         [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     # W3 Task 11: Z's limit cable in the chain between the two: 3.5mm left for each separator (12mm for one before)
@@ -369,7 +374,9 @@ def test_the_sweep_re_solves_its_cables(router):
 
 CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead", "router.x_cable", "router.y_lead",
           "router.y_cable"} | {f"router.{a}_{k}" for a in "xyz" for k in ("feed", "step", "limit")} | {
-          "router.board_feed", "router.conv_feed", "router.pwm", "router.speed"}  # W3 Task 11: the electrics' 13
+          "router.board_feed", "router.conv_feed", "router.pwm", "router.speed"} | {  # W3 Task 11: the electrics' 13
+          "router.c_psu", "router.c_psu24", "router.c_gov"} | {f"router.mains.{w}" for w in (
+          "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "e_in")}  # W4: the cords, the box's 8
 
 
 def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = False) -> dict:
@@ -401,7 +408,9 @@ def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = Fal
         landed = list(range(1, min(harness["cables"][next(iter(wire))]["wirecount"], *pins) + 1))
         # W3 Task 11: a supply's feed lands its DC pair (2 of its cores) at a DC port; elsewhere every core both
         # ends have a pin for
-        assert n == len(landed) or (n == 2 and any(e.endswith((".dc_out", ".dc_in")) for e in ends)), wire
+        # W4: a mains cord lands its line pair at an AC input, its green-yellow core on the earth stud (`pe=`, not
+        # yet in the harness: a carry-over)
+        assert n == len(landed) or (n == 2 and any(e.endswith((".dc_out", ".dc_in", ".ac_in")) for e in ends)), wire
         assert list(wire.values())[0] == list(range(1, n + 1)), wire
         for e, end, count in zip(ends, (a, b), pins):
             run = list(end.values())[0]
@@ -526,8 +535,8 @@ def test_every_cable_starts_and_ends_on_material(router):
 
     top = router.built
     bodies = {b.part.path: b for b in _leaves(top)}
-    cables = [v for v in vars(top.part).values() if type(v).__name__ == "Cable"]
-    assert len(cables) == 20, cables  # W3 Task 11: the electrics' 13 more
+    cables = [v for part in (top.part, top.part.mains) for v in vars(part).values() if type(v).__name__ == "Cable"]
+    assert len(cables) == 31, cables  # W3 Task 11: the electrics' 13 more; W4: the three cords and the box's eight
     from aicad.parts.clips import clip_bundle, is_clip
 
     for cable in cables:
@@ -557,7 +566,7 @@ def test_the_still_cables_pass_through_nothing(router):
     parts = [b for b in _leaves(top) if type(b.part).__name__ not in ("Cable", "DragChain", "Sheath")]  # sheaths:
     # a bundle's body, read by cables_ok's sheath clear
     cables = [b for b in _leaves(top) if type(b.part).__name__ == "Cable"]
-    assert len(cables) == 20  # W3 Task 11: the electrics' 13 more
+    assert len(cables) == 31  # W3 Task 11: the electrics' 13 more; W4: the three cords and the mains box's eight
     for cable in cables:
         holders = {id(h) for h in cable.part.holders}
         for part in parts:
@@ -601,7 +610,7 @@ def test_the_tip_straddles_along_x_and_passes_along_y_and_z(router):
     """R2 spec §9, re-measured in R2 fix G1 with the router's cutter and feed (the Onsrud at 0.04mm a tooth, read at
     its cut's 30.5N peak resultant, x1.02, on the DC52's listed runout): the loop at the 30N design point against
     0.1mm. R3 Task 4: the five flat plates are Ritz superelements, their band only how their screws grip. X straddles
-    (44.6 to 119µm), the cutter settling it alone; Y (28.6 to 89.1µm) and Z (36.2 to 71.6µm) pass even at their soft
+    (44.6 to 119µm), the cutter settling it alone; Y (28.6 to 89.1µm) and Z (36.2 to 71.7µm) pass even at their soft
     ends: Z's 102µm soft end was R2's x3 plate band on the base. The spindle's nose is left unstated, its break-even
     shown. (Was `test_the_tip_straddles_along_x_and_z_and_passes_along_y`: X 29.8 to 186µm, the left upright and the
     cutter together; Z 22.4 to 102µm, the base alone. Before that
@@ -772,11 +781,12 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     # 14: twelve, the LRS-50-24's M3 the ninth
     # the hole-edge lint: nine holes open through an edge by design (the clamp's half-bores in the cradle and its two
     # caps; in each motor plate the coupler's key channel and the pilot it comes down into). Sheaths: fifteen
-    # cable-apart (the bundle mates)
+    # cable-apart (the bundle mates). W4: twenty-one, the mains box's wires and two cords converging on the
+    # contactor's shared terminals
     assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 9,
-                      "cable-apart": 15}, counts
+                      "cable-apart": 21}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its thirty-six warnings allowed" in guide and len(allowed) == 36
+    assert (f"Its {len(router.checks)} checks pass, its forty-two warnings allowed" in guide and len(allowed) == 42
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 

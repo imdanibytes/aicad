@@ -124,7 +124,7 @@ More in `resources/sounds-like.md`.
   the harness (aicad export --format cables); `aicad help clips`: catalogue clips, their mounts, bundles, spans and
   proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
-  x 80mm of travel, Z counterbalanced, switched on (supplies, drivers, governor, limit switches), 52.5kg on five
-  rated feet, 20 cables cut to length and held by eighteen catalogue clips, 731 checks.
+  x 80mm of travel, Z counterbalanced, switched on and on the mains (supplies, drivers, limit switches, an e-stop),
+  54.7kg on six rated feet, 31 cables cut to length and held by twenty-seven catalogue clips, 999 checks.
 - `examples/htmcnc` (in aicad's repository): a measured aluminium router reconstructed, its assumptions fixed before
   its first tip_ok (ASSUMPTIONS.md), held against its author's dial: tip_ok's validation, misses and all.

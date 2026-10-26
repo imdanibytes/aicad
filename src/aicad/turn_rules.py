@@ -22,4 +22,4 @@ LENGTH_ALLOWANCE = 5.0  # mm over its length, `AICAD_TURN_ALLOWANCE`
 def bar_for(diameter: float) -> float | None:
     """The smallest bar (mm) at least `diameter` plus `DIAMETER_ALLOWANCE`, or None past the list (`BAR_SIZES`)."""
     need = diameter + DIAMETER_ALLOWANCE
-    return next((float(d) for d in BAR_SIZES if d >= need - 1e-9), None)
+    return next((float(d) for d in BAR_SIZES if d >= need - 1e-3), None)  # a micron under: a box's gap

@@ -13,7 +13,9 @@
    seated on the nut) is not. `BRepExtrema_DistShapeShape` is threaded: 7.3s against 53s for an M10 pair (G2a
    planning). Only `Value()` is read, so the threads' order of solutions does not matter.
 
-A machined pair (neither part printed) is two basic profiles with no axial play, so it fails without a search. A
+A machined pair (neither part printed) is two basic profiles with no axial play: it is checked by tolerance class
+instead (6g/6H metric, 7e/7H Tr), on its designation, its axis and its axial engagement, the nut cosmetic or
+modelled, and the least clearance its class leaves is reported (`class_clearance`). A
 full turn found clear passes only because radial engagement was proved first: threads that do not engage are clear
 at every phase.
 
@@ -166,6 +168,56 @@ def _printed(s_process: str, n_process: str) -> tuple[str | None, str]:
     return None, ""
 
 
+def _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=False):
+    """Step 3, axial engagement: `(s_faces, n_faces, span, engaged, failure)`, the two parts' faces in the screw's
+    axis frame, the tapped hole's span along it (read from the hole's own faces: the countersinks, the tap drill of a
+    cosmetic thread or a modelled thread's flanks), the length engaged, and the failing `Outcome` under 0.8·d."""
+    t = screw.spec
+    axis_frame = gp_Trsf()
+    axis_frame.SetTransformation(gp_Ax3(gp_Pnt(*sp), gp_Dir(*sd)))  # world -> the screw's axis frame
+    s_faces, n_faces = _placed(s_built, axis_frame), _placed(n_built, axis_frame)
+    near = t.major_d.value / 2 + t.pitch.value + 0.5  # the countersinks' mouth: the hole's own faces lie inside it
+    hole = [(lo, hi) for f, lo, hi, r, _ in n_faces
+            if r <= near and any(tag.feature is nut for tag in n_built.body.table.faces.get(FaceKey(f), ()))]
+    span = (min(lo for lo, _ in hole), max(hi for _, hi in hole)) if hole else (0.0, 0.0)
+    engaged = max(0.0, min(screw.length, span[1]) - max(0.0, span[0]))
+    need = ENGAGEMENT * t.major_d.value
+    if engaged < need - 1e-6:
+        return s_faces, n_faces, span, engaged, Outcome(
+            FAIL, f"{t.label} engages {engaged:.1f}mm of the nut, under {need:g}mm (0.8·d, typical"
+                  f"{'' if machined else ' for a printed nut'}): a longer thread, "
+                  f"or a thicker nut (thread.nut_hex(t) is ISO 4032's)",
+            round(engaged, 6) * mm, Bound(">=", need * mm), hp, MISFIT)
+    return s_faces, n_faces, span, engaged, None
+
+
+def class_clearance(spec) -> tuple[str, str, float]:
+    """`(screw class, nut class, least clearance on the pitch diameter, mm)` of a machined pair: 6g/6H metric (ISO
+    965-1: es = -(15 + 11P)µm for g, EI = 0 for H), 7e/7H trapezoidal (es = -(50 + 11P)µm for e, ISO 965-1's
+    formula, which ISO 2903's Tr table follows within a micron; typical)."""
+    p = spec.pitch.value
+    if spec.family == "metric":
+        return "6g", "6H", (15 + 11 * p) / 1000
+    return "7e", "7H", (50 + 11 * p) / 1000
+
+
+def _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off) -> Outcome:
+    """A machined pair (neither part printed): checked by tolerance class, not by a turn of the modelled profiles.
+    Their basic profiles touch (no axial play), and on the drawing a class parts them: the screw's fundamental
+    deviation below the nut's, never below zero. So the check is the designation, the axis (done) and the
+    engagement along it; the nut may be cosmetic (a tap drill), as a machined nut is drawn."""
+    t = screw.spec
+    *_, engaged, short = _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=True)
+    if short is not None:
+        return short
+    s_class, n_class, least = class_clearance(t)
+    need = ENGAGEMENT * t.major_d.value
+    return Outcome(PASS, f"{t.label}: machined, mating by class {s_class}/{n_class} (put it on the drawing): coaxial "
+                         f"within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, typical), the least "
+                         f"clearance {least * 1000:.0f}µm on the pitch diameter ({s_class}'s fundamental deviation; "
+                         f"{n_class}'s is 0)", round(engaged, 6) * mm, Bound(">=", need * mm), hp)
+
+
 def measure_threads_mate(node, decl) -> Outcome:
     """`decl` (a `ThreadsMate`) on `node`'s placed children: one thread, a modelled nut, coaxial, engaged radially
     and along the axis; then the 36 phases of the screw searched for the longest run of clear phases, which must
@@ -180,7 +232,8 @@ def measure_threads_mate(node, decl) -> Outcome:
     profile = active_profile()
     s_process, n_process = process_of(screw.owner, profile).value, process_of(nut.owner, profile).value
     n_form = nut.spec.resolve(n_process, profile).thread
-    if n_form is None:
+    machined = _printed(s_process, n_process)[0] is None
+    if n_form is None and not machined:
         return Outcome(FAIL, f"{nut.path} is a cosmetic tapped hole on a {n_process} part (the tap drill, its thread "
                              f"only metadata): there is no thread to mate; give hole.tapped(..., modelled=True)",
                        None, None, None, MISFIT)
@@ -199,6 +252,8 @@ def measure_threads_mate(node, decl) -> Outcome:
         return Outcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is {off:.2f}mm off the screw's axis (at most "
                              f"{COAXIAL:g}mm): move {n_built.part.path} by {_shown(tuple(-c for c in move))} onto it",
                        round(off, 6) * mm, Bound("<=", COAXIAL * mm), hp, MISFIT)
+    if machined:
+        return _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off)
     # radial engagement: the screw's crest over the nut's bore, by at least RADIAL of the basic depth
     depth = t.depth.value
     radial, least = s_form.crest_r - n_form.root_r, RADIAL * depth
@@ -216,29 +271,11 @@ def measure_threads_mate(node, decl) -> Outcome:
         return Outcome(FAIL, f"{t.label}: {said}: {fix}", round(radial, 6) * mm, Bound(">=", round(least, 6) * mm),
                        hp, MISFIT)
     # axial engagement: the thread's span [0, length] along the screw's axis against the tapped hole's faces'
-    axis_frame = gp_Trsf()
-    axis_frame.SetTransformation(gp_Ax3(gp_Pnt(*sp), gp_Dir(*sd)))  # world -> the screw's axis frame
-    s_faces, n_faces = _placed(s_built, axis_frame), _placed(n_built, axis_frame)
-    near = n_form.crest_r + t.pitch.value + 0.5  # the countersinks' mouth: the hole's own faces lie inside it
-    hole = [(lo, hi) for f, lo, hi, r, _ in n_faces
-            if r <= near and any(tag.feature is nut for tag in n_built.body.table.faces.get(FaceKey(f), ()))]
-    span = (min(lo for lo, _ in hole), max(hi for _, hi in hole)) if hole else (0.0, 0.0)
+    s_faces, n_faces, span, engaged, short = _engaged(screw, nut, s_built, n_built, sp, sd, hp)
+    if short is not None:
+        return short
     thread_span = (0.0, screw.length)
-    engaged = max(0.0, min(thread_span[1], span[1]) - max(thread_span[0], span[0]))
     need = ENGAGEMENT * t.major_d.value
-    if engaged < need - 1e-6:
-        return Outcome(FAIL, f"{t.label} engages {engaged:.1f}mm of the nut, under {need:g}mm (0.8·d, typical for a "
-                             f"printed nut): a longer thread, or a thicker nut (thread.nut_hex(t) is ISO 4032's)",
-                       round(engaged, 6) * mm, Bound(">=", need * mm), hp, MISFIT)
-    if _printed(s_process, n_process)[0] is None:
-        # neither part printed: both are the basic profile, with no axial play, so they touch at every phase (no
-        # search needed to say so) and only a tolerance class, never [fits] thread, parts them
-        return Outcome(FAIL, f"{t.label}: no zero-overlap window of {WINDOW:g}deg in a turn of the screw: the modelled "
-                             f"basic profiles touch: machined threads are toleranced by class ({s_form.tolerance}/"
-                             f"{n_form.tolerance} on the drawing), not by [fits] thread, so no setting here clears "
-                             f"them; keep the nut's hole.tapped(...) without modelled=True (cosmetic) and drop this "
-                             f"check, or print the pair (process='fdm')", 0 * deg, Bound(">=", WINDOW * deg), hp,
-                       INTERFERE)
     # the search: every face of the screw part in the hole's span, every face of the nut part in either span
     s_near = [(f, far) for f, lo, hi, _, far in s_faces if _within(lo, hi, span)]
     s_in = [f for f, _ in s_near]

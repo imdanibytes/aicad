@@ -19,7 +19,9 @@ def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
     window of at least 20deg of a turn of the screw: 36 rotations of the evaluated screw about its axis are searched
     (no phase to compute by hand), measuring the whole screw where it lies in the nut, so a plain shank there is
     named. Else `threads-interfere`, naming the window, the worst phase (the middle of the longest overlapping run)
-    and the fix: `[fits] thread` on a printed part, a tolerance class on a machined pair. A trapezoidal thread's
+    and the fix: `[fits] thread` on a printed part. A machined pair (neither part printed) is not searched: its
+    basic profiles always touch, and it passes by class (6g/6H metric, 7e/7H Tr) once its thread, axis and axial
+    engagement hold, the nut modelled or cosmetic, naming the least clearance the class leaves. A trapezoidal thread's
     window is about a third of a metric one's at one clearance (its 15deg flanks: Tr10x2 30deg at 0.2mm, M10x1.5
     100deg)."""
     source = caller_source()

@@ -261,14 +261,18 @@ def cut_items(result, node, frame) -> tuple[list, list]:
                    "depth": None if f.depth is None else float(getattr(f.depth, "value", f.depth)), "floor": None,
                    "lo": None, "hi": None}
             out.append(rec)
+            floor = got = None
             if rec["depth"] is not None:
                 floor, got = a.measured(f"{item}.end.normal"), a.box(f"bbox({item}.end)")
-                if floor is None or got is None:
+                if (floor is None or got is None) and f.on_ref is not None and a.box(f"bbox({item})") is not None:
+                    rec["depth"] = None  # W4: its depth the wall's, it broke through: no floor, a cut-out
+                elif floor is None or got is None:
                     notes.append(f"not placed: the pocket {item}: measure finds no floor ({item}.end) to dimension "
                                  f"it by")
                     continue
-                rec["floor"], normal = floor, floor["value"]
-            else:  # a through cut (a cut-out, a window): its walls, square to the face its sketch is on
+                else:
+                    rec["floor"], normal = floor, floor["value"]
+            if rec["depth"] is None:  # a through cut (a cut-out, a window): its walls, square to its sketch's face
                 face = f.on_ref
                 floor = a.measured(f"{face}.normal") if face is not None else None
                 got = a.box(f"bbox({item})")

@@ -247,7 +247,8 @@ class Contactor(Part):
 
 class DinRail(Part):
     """A TH35-7.5 top-hat rail (EN 60715), `length` long along x, origin at its base's centre: `mount` its base (two
-    M5 clearance holes `pitch` apart, for screws into its panel), `top` the face a rail part clips on."""
+    M5 clearance holes `pitch` apart, for screws into its panel, their heads down in the hat's channel), `top` the
+    face a rail part clips on. Its section is a solid 35 x 7.5mm box."""
 
     process = "none"
     material = "steel"
@@ -260,7 +261,10 @@ class DinRail(Part):
                             source=caller_source())
         self.body = Box(self.length, 35 * mm, 7.5 * mm)
         at = [xyz(x=u * self.pitch / 2, y=0 * mm) for u in (-1, 1)]
-        self.mount_holes = Holes(clearance(M5), 7.5 * mm, at=at).through(self.body.top)
+        # the rail's 1mm base is all a screw clamps: its head sits down in the hat's channel, a counterbore here
+        # 6.5mm deep (W4: the solid box's 7.5mm read as the grip, and no stock M5 fitted the panel's tap)
+        self.mount_holes = Holes(clearance(M5, seat="counterbore", recess=1.5 * mm), 7.5 * mm, at=at
+                                 ).through(self.body.top)
         self.port("mount", self.mount_holes, face=self.body.bottom, hardware=M5)
         self.port("top", self.body.top)
         self.rail_source = EN_60715

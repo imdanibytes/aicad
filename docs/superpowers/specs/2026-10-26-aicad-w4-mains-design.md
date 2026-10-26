@@ -43,8 +43,8 @@ opening, AC-15 3A at 240V) and XB5AA31 start (1 NO), the Finder 22.34 (3 NO + 1 
 K LC1K0610P7 contactors, their terminals as sockets. Cables: H05VV-F 3G0.75/3G1/3G1.5 cords, H07V-K 1mm² and
 2.5mm² green-yellow single cores; terminals: a 4.8mm receptacle and an M5 ring lug.
 
-Parts (`aicad.parts.mains`): `IecInlet`, `MainsButton`, `Contactor`, `DinRail`, `EarthStud`, `CableGland` (an M16, its
-sizes assumed: a cord's via through a panel). `PowerSupply` now
+Parts (`aicad.parts.mains`): `IecInlet`, `MainsButton` and its `ButtonHead`, `Contactor`, `DinRail`, `EarthStud`,
+`CableGland` and its `GlandNut` (an M16, its sizes assumed: a cord's via through a panel). `PowerSupply` now
 draws its row's `ac_amps` scaled by its output's load and has its FG (`fg`); `SpeedController` takes `places=` for
 terminals whose place you know, and a mains-in governor draws its `ac_amps` (the kit governor's assumed: 600W over
 0.85 and a 0.6 power factor) and has its case earth (`pe`).
@@ -92,8 +92,11 @@ Closed 2026-10-26 on branch `claude/project-thread-wen2yd`. No OCCT IDs used (12
   between rows under the row above, now never), `earthed` and `estop_ok`. 19 tests in `tests/test_w4_mains.py`, 6
   fuzz invariants in `tests/test_fuzz_w4_mains.py` (`ci` and `fuzz` profiles).
 - **The catalogue and the parts** (§2), and `CableGland`: a cord's via through a panel, two ports on its axis (its
-  locknut's inner end and its dome's tip) so the cord runs straight through it. A bare hole in a wall is no via: the
-  `seated` rule measured the cord 8.1mm off it.
+  thread's inner end and its dome's tip) so the cord runs straight through it. A bare hole in a wall is no via: the
+  `seated` rule measured the cord 8.1mm off it. A panel part is two parts, as it is fitted (the gland and its
+  `GlandNut`; a button's `ButtonHead` from the front and its blocks, `MainsButton`, from behind): one rigid part
+  through a hole was trapped, and the deferred `build_order` (run by the suite, not by a plain build) found no way
+  out for the case, the glands or the buttons.
 - **The fab pack:** a machine with a cabled mains side has one GAPS.md line for what aicad still leaves to the builder
   (the neutral, the coil's return, the frame's bonding through its screws, and the commissioning tests: protective
   bonding continuity from the inlet's earth pin, IEC 60204-1 18.2, and the e-stop's), in place of a "not checked:

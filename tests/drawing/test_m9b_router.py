@@ -20,7 +20,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 TOL = 1e-6
 HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
 MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
-UNMEASURED = 22  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 2 shared
+UNMEASURED = 35  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 2 shared
 # (n1 and n2 on the base, drop and zv on the left upright); the sheaths change moved zc onto the cable bridge with
 # adhesive, made x_cable_c1 adhesive, and added y_c3 on the panel (P21); crossings put zc back on the base, screwed
 

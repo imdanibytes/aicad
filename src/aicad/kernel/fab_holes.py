@@ -5,7 +5,7 @@ B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount
 - `hole_rows`: one part's rows (letters by feature in declaration order, numbers by face, x, y) and its findings.
 - `pack_hole_rows`: every machined part below a root.
 - `brep_holes`: the B-rep's holes, concave cylinder and cone faces of at least half a turn grouped coaxially and
-  contiguously (a counterbore, a bore and a cone are one hole).
+  contiguously (a counterbore, a bore and a cone are one hole); at some radius a whole turn (W4: a slot end is not).
 - `screw_hole_ids`: the hole instances each screw uses, with the BOM id of its fastener row (the `for` column)."""
 import math
 from dataclasses import dataclass, replace
@@ -60,7 +60,7 @@ def _off_axis(p, origin, d) -> tuple[float, float]:
 
 def brep_holes(shape) -> list[BrepHole]:
     """The holes in `shape`'s B-rep: its concave cylinder and cone faces that span at least half a turn (a fillet or
-    a boss is not a hole), grouped coaxially (parallel within 1e-6, axes within 0.01mm) and contiguously (touching
+    a boss is not a hole) and, at some radius, a whole turn between them (W4: a slot's end is not), grouped coaxially (parallel within 1e-6, axes within 0.01mm) and contiguously (touching
     along the axis within 0.01mm), so a counterbore, its bore and its cone are one hole."""
     classifier = BRepClass3d_SolidClassifier(shape)
     found = []
@@ -89,7 +89,7 @@ def brep_holes(shape) -> list[BrepHole]:
         for v in (v0, v1):
             q = s.Value(um, v)
             ends.append(_off_axis((q.X(), q.Y(), q.Z()), origin, direction)[1])
-        found.append({"origin": origin, "dir": direction, "r": dist, "lo": min(ends), "hi": max(ends)})
+        found.append({"origin": origin, "dir": direction, "r": dist, "lo": min(ends), "hi": max(ends), "turn": u1 - u0})
     groups: list = []
     for h in found:
         for g in groups:
@@ -102,7 +102,16 @@ def brep_holes(shape) -> list[BrepHole]:
         else:
             groups.append({"origin": h["origin"], "dir": h["dir"], "faces": [h], "lo": h["lo"], "hi": h["hi"]})
     return [BrepHole(g["origin"], g["dir"], g["lo"], g["hi"], tuple(sorted({round(f["r"], 3) for f in g["faces"]})),
-                     len(g["faces"])) for g in groups]
+                     len(g["faces"])) for g in groups if _closes(g["faces"])]
+
+
+def _closes(faces) -> bool:
+    """W4: whether some radius of a hole's faces goes the whole way round (a drilled bore, often two half faces). A
+    milled slot's round end, or a notch, is only half a turn at each radius: the cut's own, not a hole."""
+    turns: dict = {}
+    for f in faces:
+        turns[round(f["r"], 3)] = turns.get(round(f["r"], 3), 0.0) + f["turn"]
+    return max(turns.values()) > 2 * math.pi - 1e-3
 
 
 def _along(g, h) -> tuple[float, float]:

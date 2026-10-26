@@ -104,6 +104,39 @@ def test_a_hole_no_feature_lists_is_unlisted_hole_with_its_position():
     assert "Holes(" in d.message  # the fix: make it a Holes feature
 
 
+def test_a_milled_slots_round_ends_are_no_unlisted_hole_but_a_drilled_hole_still_is():
+    """W4: a slot cut by an `Extrude` (the router's cord ways) has two half-turn ends, the cut's own and no hole; a
+    drilled bore beside it, in no `Holes` feature, is still an unlisted hole."""
+    from aicad import Extrude, Sketch
+
+    class Drill(Tool):
+        approach = "+z"
+
+        def build(self):
+            self.base = Cylinder(2 * mm, 20 * mm)
+
+    class Slotted(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(80 * mm, 60 * mm, 12 * mm)
+            self.way = Extrude(Sketch.slot(30 * mm, 16 * mm, along="u").on(self.body.top, offset=xyz(x=0 * mm, y=-10 * mm)),
+                               12 * mm, cut=True)
+
+    class Sneaky(Assembly):
+        def build(self):
+            self.plate = Slotted()
+            self.drill = Drill().at(25 * mm, 20 * mm, 6 * mm)
+            self.bore = Cut(self.plate, by=self.drill)
+
+    r = build(Sneaky(), checks=False)
+    assert r.built is not None, [d.message for d in r.diagnostics]
+    node = r.built.children["plate"]
+    _, found = hole_rows(node, shop_frame(node, r.profile), r.profile, {})
+    assert [d.code for d in found] == ["unlisted-hole"] and "Ø4" in found[0].message, [d.message for d in found]
+
+
 def test_the_tables_head_states_the_tolerance(rows):
     got, _ = rows
     md = holes_md([("P01 plate", got)], "ISO 2768-m")

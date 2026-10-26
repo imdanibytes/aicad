@@ -18,7 +18,8 @@ a tokenizer and a recursive descent, never `eval`. The kernel side
   the evaluator first tries it as a path, so a datum named `axis` keeps
   its name.
 - Functions (`FUNCTIONS`, with their arity): `distance(a, b)`,
-  `angle(a, b)`, `bbox(x)`, `volume(x)`, `area(x)`, `mass(x)`.
+  `angle(a, b)`, `bbox(x)`, `volume(x)`, `area(x)`, `mass(x)`,
+  `curvature(x)`, `continuity(a, b)` (the mouse: freeform faces).
 
 A malformed expression raises `ParseError` (`bad-expression`), with the
 1-based `column` of the offending character (one past the end for an
@@ -32,7 +33,7 @@ from dataclasses import dataclass
 from aicad.errors import AicadError
 
 # name -> number of arguments
-FUNCTIONS = {"distance": 2, "angle": 2, "bbox": 1, "volume": 1, "area": 1, "mass": 1}
+FUNCTIONS = {"distance": 2, "angle": 2, "bbox": 1, "volume": 1, "area": 1, "mass": 1, "curvature": 1, "continuity": 2}
 REF_PROPERTIES = ("area", "normal", "center", "diameter", "radius", "count", "axis", "bbox_center")
 # what a bare face-set path reports (L1 keeps today's six; .axis and .bbox_center are asked for by name)
 BARE_REF_PROPERTIES = REF_PROPERTIES[:6]

@@ -33,7 +33,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity, mm, record_text, require, value_text
+from aicad.core.units import Quantity, deg, mm, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
 from aicad.errors import AicadError, _plain, _text, caller_source
 
@@ -418,6 +418,21 @@ class Gap(Declaration):
 
     def default_name(self) -> str:
         return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+
+
+@dataclass(frozen=True, eq=False)
+class Smooth(Declaration):
+    """`smooth(a, b, level, angle=, jump=)` (the mouse): two face sets meet tangent (G1), and at G2 with the same
+    curvature across their shared edges (`kernel.measure._smooth`, `kernel.surfaces.continuity`)."""
+
+    a: "Port | Ref" = None
+    b: "Port | Ref" = None
+    level: str = "G1"
+    angle: Quantity | None = None
+    jump: float | None = None
+
+    def default_name(self) -> str:
+        return f"smooth({_face_name(self.a)}, {_face_name(self.b)}, {self.level})"
 
 
 @dataclass(frozen=True, eq=False)
@@ -1247,6 +1262,46 @@ def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, a
             require(bound, "length", what, source)
     return Gap(_gap_face(a, "gap a", source), _gap_face(b, "gap b", source), at_least, at_most, name=name,
                source=source)
+
+
+SMOOTH_LEVELS = ("G1", "G2")
+
+
+@declares
+def smooth(a: "Port | Ref", b: "Port | Ref", level: str = "G1", *, angle: Quantity | None = None,
+           jump: float | None = None, name: str | None = None) -> Smooth:
+    """`a` and `b`, two face sets that share edges (a loft's side and the fillet rounding its end, a child's face
+    ports), meet smoothly along every edge they share: at `level="G1"` tangent, their outward normals within `angle`
+    (default 1deg) of each other; at `"G2"` also with the same curvature across the edge, the normal curvature square
+    to it differing by at most `jump` (1/mm, default 0.01: radii of 50mm and 100mm). Each end is a face ref of the
+    checking part's own or a direct child's face port, as `gap()` takes them. A rolling-ball fillet (`Fillet`) meets
+    its faces G1, never G2: its radius jumps from r to the face's. A failure names the reading and where (aicad
+    measure continuity(a, b) reads the same)."""
+    source = caller_source()
+    if level not in SMOOTH_LEVELS:
+        raise ModelError(f'smooth level is "G1" or "G2", got {value_text(level)}', code="bad-check-args",
+                         source=source)
+    if angle is not None:
+        require(angle, "angle", "smooth angle", source)
+        if not 0 < angle.value < 90:
+            raise ModelError(f"smooth angle must be more than 0deg and under 90deg, got {angle}",
+                             code="bad-check-args", source=source)
+    if jump is not None:
+        if isinstance(jump, bool) or not isinstance(jump, (int, float)) or not jump > 0 or jump != jump:
+            raise ModelError(f"smooth jump is a curvature in 1/mm, a number more than 0, like 0.01, got "
+                             f"{value_text(jump)}", code="bad-check-args", source=source)
+        if level != "G2":
+            raise ModelError("smooth jump= bounds the curvature's change, which only level=\"G2\" reads",
+                             code="bad-check-args", source=source)
+    ends = []
+    for value, what in ((a, "smooth a"), (b, "smooth b")):
+        end = _gap_face(value, what, source)
+        if not isinstance(end, (Port, Ref)) or (isinstance(end, Port) and end.kind != "face"):
+            raise ModelError(f"{what}: expected a face, not a plane: smooth() reads how two faces meet",
+                             code="bad-check-args", source=source)
+        ends.append(end)
+    return Smooth(ends[0], ends[1], level, angle if angle is not None else 1 * deg,
+                  float(jump) if jump is not None else (0.01 if level == "G2" else None), name=name, source=source)
 
 
 @declares

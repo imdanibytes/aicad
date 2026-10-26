@@ -822,6 +822,58 @@ class _Evaluator:
         area, center = _surface(x.shape)
         return _q(area, "area"), center
 
+    def fn_curvature(self, x: _Target):
+        """The face set's least convex and least concave radius over each face's samples (`surfaces.curvature`),
+        located at the tighter of the two; a part or a frame is `not-measurable`."""
+        from aicad.kernel import surfaces
+
+        if x.frame is not None or x.part is not None:
+            raise NotMeasurable(f"curvature() measures faces; {x.name} is {x.what}: name its faces, e.g. "
+                                f"curvature(shell.body.side)")
+        convex = concave = None
+        count = 0
+        for face in x.faces:
+            c = surfaces.curvature(face)
+            count += c.samples
+            if c.convex is not None and (convex is None or c.convex[0] < convex[0]):
+                convex = c.convex
+            if c.concave is not None and (concave is None or c.concave[0] < concave[0]):
+                concave = c.concave
+        if count == 0:
+            raise NotMeasurable(f"curvature() found no point inside {x.name} to read")
+        value = {"convex": _q(convex[0], "length") if convex else None,
+                 "concave": _q(concave[0], "length") if concave else None}
+        self.notes.append(f"the least radius each way over {count} samples of {len(x.faces)} face"
+                          f"{'' if len(x.faces) == 1 else 's'} (convex: bulging out; concave: dished in; none: flat)")
+        tightest = min((r for r in (convex, concave) if r is not None), key=lambda r: r[0], default=None)
+        return value, _round(list(tightest[1])) if tightest else None
+
+    def fn_continuity(self, a: _Target, b: _Target):
+        """How two face sets meet along the edges they share (`surfaces.continuity`): the largest gap, normal angle
+        and normal-curvature jump, located at the largest angle; faces that share no edge are `not-measurable`."""
+        from aicad.kernel import surfaces
+
+        for t in (a, b):
+            if t.frame is not None or t.part is not None:
+                raise NotMeasurable(f"continuity() measures two face sets; {t.name} is {t.what}")
+        found = [c for fa in a.faces for fb in b.faces if (c := surfaces.continuity(fa, fb)) is not None]
+        if not found:
+            raise NotMeasurable(f"continuity(): {a.name} and {b.name} share no edge; name two faces that meet")
+        gap = max(found, key=lambda c: c.gap[0]).gap
+        angle = max(found, key=lambda c: c.angle[0]).angle
+        jumps = [c.jump for c in found if c.jump is not None]
+        jump = max(jumps, key=lambda j: j[0]) if jumps else None
+        level = "G2" if angle[0] <= 1.0 and jump is not None and jump[0] <= 0.01 else "G1" if angle[0] <= 1.0 \
+            else "G0" if gap[0] <= 0.01 else "apart"
+        value = {"gap": _q(gap[0], "length"), "angle": _q(angle[0], "angle"),
+                 "jump": {"value": round(jump[0], _DIGITS) + 0.0, "unit": "1/mm"} if jump else None,
+                 "level": level}
+        edges = sum(c.edges for c in found)
+        self.notes.append(f"{edges} shared edge{'' if edges == 1 else 's'}, {sum(c.samples for c in found)} points; "
+                          f"jump: the change in normal curvature across the edge (1/r); level: G2 within 1deg and "
+                          f"0.01/mm, G1 within 1deg, G0 within 0.01mm (smooth() takes its own bounds)")
+        return value, _round(list(angle[1]))
+
     @staticmethod
     def _not_a_frame(func: str, x: _Target) -> None:
         if x.frame is not None:

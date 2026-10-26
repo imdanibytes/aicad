@@ -16,7 +16,8 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   a BallNut on its BallScrew, either way round, or a `Link.slides` pair) is tried along the guide's axis only, both
   ways, the shorter slide first, swept until its box is past the guide's along it plus `CLEAR` (`_clear_length`),
   the guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
-  along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a part a slide bore joins it to stays
+  along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a made screw's `Thread` in a coaxial
+  tapped hole of its thread is unscrewed along its axis, the nut no obstacle (`_threaded`); a part a slide bore joins it to stays
   an obstacle (the bore may be blind). Belts are left out of every sweep, as cables are;
 - **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
   cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
@@ -321,7 +322,8 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
 @dataclass(frozen=True)
 class Guide:
     """F1: a mover's guide (spec §5's guided way out): `kind` "rail" (a Carriage on its Rail), "screw" (a BallNut on
-    its BallScrew) or "rod" (a graph slide: a bearing or bore on its rod); `axis` the guide's line, in the world."""
+    its BallScrew), "thread" (a made screw's `Thread` in its tapped hole: unscrewed along it) or "rod" (a graph slide:
+    a bearing or bore on its rod); `axis` the guide's line, in the world."""
 
     mover: str
     guide: str
@@ -369,10 +371,85 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
                 continue
             out.append(Guide(m, r, axis, kind))
             continue
+        axis = _threaded(a, b)
+        if axis is not None:  # a made screw in the tapped hole of its thread: it unscrews along its axis
+            out.append(Guide(m, r, axis, "thread"))
+            continue
         for slid in g.link(m, r).slides:
             out.append(Guide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
             break
     return out
+
+
+def _envelope(unit, shape):
+    """`shape` as a sweep reads `unit`: a part with a modelled `Thread` (the vise's lead screw) with each thread filled
+    to a cylinder at its major diameter over its length, made once and kept on the unit. The tooth is a helical sweep:
+    each step's cut against it took seconds, and a lead screw sliding along its bore and nut is stepped and cut its
+    whole way out. The cylinder holds every tooth, so the sweep reads no less than the thread."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from aicad.kernel.nondestructive import nd_fuse
+    from aicad.kernel.thread_checks import _direction
+    from aicad.thread.feature import Thread
+
+    threads = [f for f in getattr(unit.part, "features", ()) if isinstance(f, Thread)]
+    if not threads or not hasattr(unit, "drilled"):
+        return shape
+    found = unit.__dict__.get("_sweep_envelope")  # the unit's own shape each time: `Built.shape` is made anew
+    if found is not None:
+        return found
+    out = shape
+    for t in threads:
+        frame = unit.drilled.get((t, None))
+        if frame is None:
+            continue
+        o, d = unit.to_world(frame.origin), _direction(unit, frame.n)
+        cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, o)), gp_Dir(*map(float, d))),
+                                       _mm(t.spec.major_d) / 2, _mm(t.length)).Shape()
+        op = nd_fuse(out, cyl)
+        if op.IsDone():
+            out = op.Shape()
+    unit.__dict__["_sweep_envelope"] = out
+    return out
+
+
+def _mm(q) -> float:
+    return float(getattr(q, "value", q))
+
+
+def _threaded(a, b) -> tuple | None:
+    """The world axis of a modelled `Thread` of one of `a` and `b` in a tapped `Holes` of the other on the same
+    thread (designation and hand), its hole coaxial with it as `threads_mate` holds them: a made lead screw in its
+    nut, which a turn of the screw takes it out of along that axis (the vise's screw in its jaw); else None."""
+    from aicad.core.features import Holes
+    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+    from aicad.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
+    from aicad.thread import thread_of
+    from aicad.thread.feature import Thread
+
+    for screw, nut in ((a, b), (b, a)):
+        threads = [f for f in screw.part.features if isinstance(f, Thread)]
+        taps = [f for f in nut.part.features
+                if isinstance(f, Holes) and f.spec is not None and f.spec.purpose == "tapped"] if threads else []
+        for t in threads:
+            frame = screw.drilled.get((t, None)) if hasattr(screw, "drilled") else None
+            if frame is None:
+                continue
+            sp, sd = screw.to_world(frame.origin), _direction(screw, frame.n)
+            for h in taps:
+                try:
+                    hs = h.spec.thread_spec if h.spec.thread_spec is not None else thread_of(h.spec.item)
+                except Exception:  # noqa: BLE001 (a tapped hole with no thread aicad can name: not this pair)
+                    continue
+                if (t.spec.designation, t.spec.hand) != (hs.designation, hs.hand):
+                    continue
+                for ax in hole_axes(nut, h):
+                    hp, hd, _ = _world(nut, ax)
+                    if abs(_dot(sd, hd)) >= COAX and _off_axis(sp, sd, hp) <= COAXIAL + 1e-9:
+                        n = math.sqrt(_dot(sd, sd))
+                        return tuple(c / n for c in sd)
+    return None
 
 
 def _through(mover, guide) -> bool:
@@ -505,6 +582,7 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     out = []
     out_ = left | _cables(node, replace(decl, cables=False)) | _belts(node)
     for unit, shape, box, trsf in _bodies(node, moves, bands, out_):
+        shape = _envelope(unit, shape)
         placed = shape if trsf is None else shape.Moved(TopLoc_Location(trsf))
         out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf)))
     if decl.desk:

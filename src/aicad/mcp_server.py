@@ -75,6 +75,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.parts.elec_help`, W3),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
+`aicad://reference/controller` that of `aicad help controller` (`aicad.parts.controller`),
 `aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
 `aicad://reference/drawing` that of `aicad help drawing` (`aicad.drawing.help`, M9),
 `aicad://reference/holes` that of
@@ -148,6 +149,7 @@ from aicad.help_pages import addressing_text, api_text, help_index_text, materia
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
+from aicad.parts.controller import controller_text
 from aicad.parts.elec_help import electrics_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.fab.help import fab_text
@@ -198,6 +200,8 @@ aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), a
 its own mount; span's proposals to paste; cables that run together sharing a clip.
 For a supply, stepper drivers, a spindle controller, limit switches and the current through every cable,
 aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips.
+For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl and FluidNC files),
+aicad://reference/controller: controller_ok.
 For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
 assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
 step_note(...), build_order(self), aicad export --format fab. To read a made part back as a machinist would (its
@@ -999,6 +1003,7 @@ CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
+CONTROLLER_URI = "aicad://reference/controller"  # aicad help controller
 RENDER_URI = "aicad://reference/render"  # aicad help render (X1)
 DRAWING_URI = "aicad://reference/drawing"  # aicad help drawing (M9)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
@@ -1164,6 +1169,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(ELECTRICS_URI, name="electrics", mime_type="text/plain",
                     description="electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit "
                                 "switches and mech.trips (the text of aicad help electrics)")(electrics_text)
+    server.resource(CONTROLLER_URI, name="controller", mime_type="text/plain",
+                    description="the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, "
+                                "grbl and FluidNC files (the text of aicad help controller)")(controller_text)
     server.resource(FAB_URI, name="fab", mime_type="text/plain",
                     description="the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, "
                                 "build order, buy, step_note, build_order, GAPS (the text of aicad help fab)")(fab_text)

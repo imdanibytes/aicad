@@ -41,6 +41,7 @@ from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule,
 from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
 from aicad.parts.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                MainsButton)
+from aicad.parts.controller import ControllerOk, controller_ok
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
@@ -52,6 +53,7 @@ __all__ = [
     "ElectricsRule", "electrics_ok", "estop_ok",
     "mains_data", *mains_data.__all__, "ButtonHead", "CableGland", "GlandNut", "GLAND_M16", "Contactor", "DinRail",
     "EarthStud", "IecInlet", "MainsButton",
+    "ControllerOk", "controller_ok",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

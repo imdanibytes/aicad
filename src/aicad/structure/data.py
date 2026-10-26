@@ -246,7 +246,12 @@ CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modul
                  url="https://www.azom.com/article.aspx?ArticleID=2278",
                  note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
                       "stands for the yield")
+# grey cast iron EN-GJL-250 (EN 1561): brittle, no yield; its 0.1% proof stress (Rp0.1, 165 to 228MPa) stands for it
+GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 250 to 350MPa, Rp0.1 165 to 228MPa, "
+                 "density 7.20g/cm³", "maker", url="https://kipp.es/en/en-gjl-250",
+                 note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
 METAL = {
+    "grey_iron": Metal("grey_iron", sourced(103000 * MPA, GJL_250), sourced(165 * MPA, GJL_250)),
     "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),
     "stainless_316": Metal("stainless_316", sourced(193000 * MPA, METALS), sourced(205 * MPA, METALS)),
     "aluminium_6061": Metal("aluminium_6061", sourced(69000 * MPA, METALS), sourced(276 * MPA, METALS)),

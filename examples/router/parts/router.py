@@ -330,6 +330,14 @@ stud; estop_ok: the stop cuts all three supplies (the controller boots in its ho
 opens positively. The mains box's case screws go in before its parts (reach with a ball-end key), the LRS-350's four
 before the box goes on. Not modelled: the neutral, the coil's return (A2), the frame's bonding through its screws
 (test it at commissioning: the fab pack's GAPS.md), the bay's cover over the supplies' mains terminals (a carry-over).
+The controller (controller settings, 2026-10-26): controller_ok(self) derives the DLC32's settings from the model and
+the fab pack writes them (controller/grbl-settings.txt, fluidnc-axes.yaml, README.md). Each DM556T at MICROSTEPS = 8
+(1600 pulses a turn), chosen: 400 steps/mm on the SFU1204's 4mm lead, 2.5um a step (a twentieth of the axes' 56um of
+play) and 40,000 steps/s at X's and Y's 100mm/s, a third of Grbl_Esp32's 120,000 (the board's stock firmware, MKS's
+fork). X homes - (its switch at its slide's low end), Y homes - (its switch at the table's high end: the table carries
+the work, so the tool moves -), Z homes +; $5 = 1 (the three switches NC); $25 the 500mm/min seek X's and Y's trips
+are rated for; $130 to $132 each stroke plus its switch's earliest trip past the travel's end. Not derived: the
+motors' directions ($3) and the drivers' switch table (GAPS.md, the README's commissioning steps).
 
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
@@ -337,8 +345,8 @@ from aicad import *
 from aicad import hole
 from aicad.kits import mech
 from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
-                         LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, cutting_force,
-                         electrics_ok, estop_ok)
+                         LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, controller_ok,
+                         cutting_force, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
@@ -377,6 +385,7 @@ DRIVER_X = 205.5 * mm              # the drivers' terminal side, world x (each t
 DRIVER_W = 75.5 * mm
 DRIVERS = (("y", -191 * mm), ("z", -71.5 * mm), ("x", 48 * mm))   # each driver's middle along y
 DRIVER_SPEC = "DM556T"
+MICROSTEPS = 8                     # each DM556T's switches: 1600 pulses a turn (the docstring's "The controller")
 PANEL_X = BASE_X1 - PSU_PANEL[0] / 2   # the LRS-350's panel's middle, its outer face flush with the base's edge
 PSU_Y = -72.5 * mm                 # the LRS-350's middle along y
 GOV_AT = (-228 * mm, 25.5 * mm)    # the governor's middle, turned -90deg: its terminals to +y
@@ -818,8 +827,8 @@ class Router(Assembly):
         # W3 Task 11: the bay. Three DM556T on the base's right, each on its four M3 into the base's taps, their
         # terminals (+x) on the channel; the LRS-350-48 on its end against its panel at the right edge, its strip up
         for name, cy in DRIVERS:
-            setattr(self, f"drv_{name}", StepperDriver(DRIVER_SPEC).at(DRIVER_X - DRIVER_W / 2, cy, 0 * mm,
-                                                                       turn=90 * deg))
+            setattr(self, f"drv_{name}", StepperDriver(DRIVER_SPEC, microsteps=MICROSTEPS).at(
+                DRIVER_X - DRIVER_W / 2, cy, 0 * mm, turn=90 * deg))
         self.panel = PsuPanel(at_y=PSU_Y).at(PANEL_X, PSU_Y, 0 * mm)
         self.psu = PowerSupply("LRS-350-48").at(PANEL_X - PSU_PANEL[0] / 2, PSU_Y, PSU_LIFT + 107.5 * mm,
                                                 turn=-90 * deg, axis="-x")
@@ -971,6 +980,8 @@ class Router(Assembly):
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's
         # and the converter's draws); every one is listed in the check's text and the docstring's "The electrics"
         yield from electrics_ok(self, rated="list", margin=0.1)
+        # the controller's settings (the fab pack's controller/): steps/mm, rates and homing from the drives and trips
+        yield controller_ok(self)
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
         yield reach(self.left.bed_screws)
         for i, tag in enumerate("ab"):  # each foot bracket: two M5 across into its upright, two down into the base

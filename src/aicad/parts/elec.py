@@ -483,17 +483,26 @@ class StepperDriver(Part):
     recommended side slots are not modelled; a driver of your own with other `holes` keeps them through its box,
     centred, assumed), `dc_in` (`Power.into(volts, feeds=("motor",), share=0.67)`: Gecko's ceiling of the motor's
     current), `motor` (`Power.out(None, <its peak current>, set_by="motor")`: the motor's own current, within its
-    range), both on its P2 block (`BLOCK_508_DEVICE`), and `control` (`Power.signal("in", form="logic")`: P1). The blocks
+    range), both on its P2 block (`BLOCK_508_DEVICE`), and `control` (`Power.signal("in", form="logic")`: P1); `microsteps` its microstep setting (its switches; 0, the default,
+    not set: `controller_ok` asks for it). The blocks
     sit on its -y long side at mid-height, P2 toward +x, P1 toward -x (assumed). Its material weighs its row's mass;
     a row with none weighs as a board's envelope (assumed)."""
 
     process = "none"
     spec: DriverSpec = driver("DM556")
+    microsteps = 0  # its microstep setting (its DIP switches): 0 not set; `controller_ok` reads it
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, microsteps=None, **params):
+        source = caller_source()
         if name is not None:
             params["spec"] = driver(name)
         super().__init__(**params)
+        if microsteps is not None:
+            if isinstance(microsteps, bool) or not isinstance(microsteps, int) or not 1 <= microsteps <= 512:
+                raise PartError(f"StepperDriver microsteps= is the microstep setting on its switches, a whole number "
+                                f"from 1 (full steps) to 512 (microsteps=8: 1600 pulses a turn of a 200-step motor), "
+                                f"got {value_text(microsteps)}", source=source)
+            self.microsteps = microsteps  # external state, as LimitSwitch(wiring=): the build cache keys on it
 
     @property
     def material(self) -> str:

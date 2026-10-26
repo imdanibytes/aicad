@@ -120,7 +120,7 @@ def test_a_miss_near_nothing_lists_every_kind(capsys):
     assert lines[0] == "no catalog item matches 'zqxjv'"
     assert lines[1] == (f"nothing in the catalogue is near it; aicad catalog alone lists its {len(KINDS)} kinds with "
                         "a query to try each:")
-    assert lines[2].startswith("  bolt (14), insert (4), ")
+    assert lines[2].startswith("  bolt (16), insert (4), ")
     assert max(len(line) for line in lines) <= 200
     assert "your own: Bolt(" not in out
 

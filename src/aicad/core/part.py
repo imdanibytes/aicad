@@ -614,6 +614,7 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
+        object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
@@ -1103,6 +1104,7 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
+        object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
@@ -1599,6 +1601,31 @@ class Part(Node):
             return
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
+
+    def machined(self, *on: object) -> None:
+        """Inside `build()` of a cast part: the faces machined after casting, each a feature, a feature-pattern
+        instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as `allow(on=)` names
+        them. The casting lints leave them out (a machined face needs no draft, and its corners are the cutter's),
+        and the fab pack lists them with the `[cast] allowance` the pattern adds there. A part's `Holes` are always
+        drilled: they need no marking. Anything not of this part is `bad-allow`."""
+        source = caller_source()
+        if _recording.get() is not self:
+            raise ModelError("machined() can only be called inside build(), on the part being built "
+                             "(self.machined(self.base.bottom))", path=self.path, code="bad-allow", source=source)
+        if not on:
+            raise ModelError("machined() names at least one feature, instance or face of this part: "
+                             "self.machined(self.base.bottom)", path=self.path, code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, Part):
+                raise ModelError("machined() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target("machined", target, source)
+            self._machined.append((target, source))
+
+    @property
+    def machined_faces(self) -> list:
+        """`[(target, source)]`: every `machined()` target of this part's `build()`, in order."""
+        return list(self.record()._machined)
 
     def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
         """`allow(on=on)` names a feature, an instance, a face ref, a port or

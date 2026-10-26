@@ -37,6 +37,7 @@ from aicad.fab.gaps import Gap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.kernel.cable_export import _power
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
+from aicad.kernel.fab_controller import controller_gaps, settings_of
 from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 
 FAB_DIR = "fab"
@@ -154,11 +155,16 @@ def _screw_ids(bom) -> dict:
     return out
 
 
-def _notes(result) -> dict:
+def _notes(result, settings=None) -> dict:
     """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
-    batch 14: a seek_only switch's controller settings)."""
+    batch 14: a seek_only switch's controller settings; with `settings`, the pack's `controller/` that holds them)."""
     out: dict = {}
-    for notes in (adjusted_notes(result), seek_only_notes(result)):
+    seek = seek_only_notes(result)
+    if settings is not None:
+        set_by = {a.switch for a in settings.axes}
+        seek = {path: (f"{note}; controller/grbl-settings.txt holds these settings: send it before the first move "
+                       f"(controller/README.md)" if path in set_by else note) for path, note in seek.items()}
+    for notes in (adjusted_notes(result), seek):
         for path, note in notes.items():
             out.setdefault(path, []).append(note)
     return out
@@ -330,7 +336,8 @@ def _explode_notes(view, root_path: str) -> list:
 
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
-            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",)) -> str:
+            drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
+            has_castings: bool = False, has_controller: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -355,6 +362,13 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "with their volts, amps and sources" if power_checked else
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
+             *([("castings/", "each cast part as the foundry pours it (STEP, its own axes): machined faces grown by "
+                              "the [cast] allowance, drilled holes cast solid"),
+                ("castings.md", "each casting's pull direction, machined faces and allowance")] if has_castings
+               else []),
+             *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
+                                "(`grbl-settings.txt`), FluidNC's `axes:` block (`fluidnc-axes.yaml`) and the "
+                                "commissioning steps (`README.md`)")] if has_controller else []),
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -460,11 +474,26 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
+        # the castings: each cast part's as-cast STEP and castings.md (`kernel.fab_cast`)
+        from aicad.kernel.fab_cast import INDEX as CAST_INDEX, write_castings
+
+        cast_files, cast_text, cast_gaps = write_castings(root, made, bom.members, tmp, profile)
+        if cast_files:
+            _write(tmp / CAST_INDEX, cast_text.encode())
+        settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
         _write(tmp / "build-order.md",
-               build_order_md(plans, bom, root_path, _notes(result), root).encode())
+               build_order_md(plans, bom, root_path, _notes(result, settings), root).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
+        if settings is not None:
+            from aicad.fab import controller as fc
+            from aicad.parts.controller import FIRMWARES
+
+            _write(tmp / fc.DIR / fc.GRBL_FILE, fc.grbl_text(settings).encode())
+            _write(tmp / fc.DIR / fc.FLUIDNC_FILE, fc.fluidnc_text(settings).encode())
+            _write(tmp / fc.DIR / fc.README_FILE,
+                   fc.readme_text(settings, FIRMWARES[settings.firmware].what).encode())
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
@@ -495,7 +524,10 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result), *seek_only_gaps(result), *drawing_gaps]
+        # a seek_only switch's settings are a gap until the pack writes them (controller/)
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
+                *(g for g in seek_only_gaps(result) if settings is None or g.where not in
+                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps, *cast_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -510,7 +542,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files).encode())
+                                          assembly_files, bool(cast_files), settings is not None).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

@@ -1222,7 +1222,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
-        return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature)
+        return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
     if isinstance(feature, Split):
         return _apply_split(feature, body, datums, roles)
     if isinstance(feature, Draft):

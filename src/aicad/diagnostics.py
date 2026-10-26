@@ -282,7 +282,9 @@ STOPPING = frozenset({
 # more material further on its axis: give depth= the span to go through it all); `hole-through-everything` (its
 # material could not be measured, so it went through everything, as a diameter hole does); `hole-flat-turned` (an
 # FDM D across a horizontal axis turned its flat to the print direction, not the drilled face's +v).
-INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned"})
+# The mouse (2026-10-26, `kernel.ops.shell`): `shell-smooth-offset`, a Shell built by the smooth (simple) offset
+# because OCCT's join offset failed on its freeform body (OCCT-160), its walls measured.
+INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset"})
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the

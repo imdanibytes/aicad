@@ -59,11 +59,11 @@ The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30
 The Onsrud 63-620 at 0.04mm a tooth reads X 44.6 to 119, Y 28.6 to 89.1 (a pass), Z 36.2 to 71.7. At three times
 that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.1 to 235, Y 44.1 to
 205; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's
-0.05mm and peaks at 81.9N too: X 103 to 524, Y 87.2 to 494; X fails there even at its stiff end; under 20µm of
+0.05mm and peaks at 81.9N too: X 103 to 524, Y 87.2 to 495; X fails there even at its stiff end; under 20µm of
 runout (a better collet) its three flutes all cut, 27.3N: X 58.9 to 215, Y 42.9 to 186, level with the Onsrud at
 that feed rate. So the choice rests on the runout: on
 the DC52's listed 0.05mm the Onsrud at 0.04mm a tooth is the stiffest by far, its price a third of the #201's feed
-rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.5 with the #201: along the
+rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.6 with the #201: along the
 tool the cutter is a fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as
 the #201's three.
 
@@ -765,10 +765,10 @@ class Base(Part):
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
         for name, (x, y, slot, along) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
             if slot.value > 0:
-                setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).at(
-                    x, y, 0 * mm, axis="+z"), 12 * mm, cut=True))
+                setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).on(
+                    self.top, offset=xyz(x=x, y=y)), 12 * mm, cut=True))  # on the top: located on its drawing
             else:
-                setattr(self, f"{name}_cord", Extrude(Sketch.circle(CORD_HOLE_D / 2).at(x, y, 0 * mm, axis="+z"),
+                setattr(self, f"{name}_cord", Extrude(Sketch.circle(CORD_HOLE_D / 2).on(self.top, offset=xyz(x=x, y=y)),
                                                       12 * mm, cut=True))
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))

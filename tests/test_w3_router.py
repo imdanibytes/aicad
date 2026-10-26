@@ -59,8 +59,8 @@ GAPS = (
 )
 GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for w in (
     "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2")) + tuple(
-    f"socket FINDER_SCREW at mains.k.{t}: not rated" for t in ("l1", "l2", "l3", "a1")) + tuple(
-    f"socket XB5_SCREW at mains.{t}: rated 10A, not by its maker" for t in ("stop.line", "stop.load", "start.line",
+    f"socket FINDER_TERMINAL at mains.k.{t}: not rated" for t in ("l1", "l2", "l3", "a1")) + tuple(
+    f"socket XB5_TERMINAL at mains.{t}: rated 10A, not by its maker" for t in ("stop.line", "stop.load", "start.line",
                                                                            "start.load")) + (
     "c_psu: socket MW_BARRIER at psu.ac_in: not rated",
     "c_psu24: socket MW_BARRIER_5 at psu24.ac_in: not rated",

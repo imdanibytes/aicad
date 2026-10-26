@@ -16,8 +16,8 @@ in its homing alarm ($22=1): the axes are homed again before any move. The neutr
 per circuit."""
 from aicad import *
 from aicad import hole
-from aicad.parts import (GLAND_M16, Cable, CableGland, Contactor, DinRail, EarthStud, IecInlet, MainsButton, button,
-                         inlet)
+from aicad.parts import (GLAND_M16, ButtonHead, Cable, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
+                         MainsButton, button, inlet)
 
 from lib.stage import tap
 
@@ -69,13 +69,15 @@ class MainsCase(Part):
         dx, dy, dz = X1 - X0, Y1 - Y0, Z1 - Z0
         self.body = Box(dx, dy, dz).at((X0 + X1) / 2, (Y0 + Y1) / 2, Z0)
         py, pz = dy - FRONT - REAR, dz - FLOOR - TOP_T
-        self.pocket = Extrude(_rounded(py, pz, POCKET_R).at(X1, Y0 + FRONT + py / 2, Z0 + FLOOR + pz / 2, axis="+x"),
+        self.rim = Datum.frame(at=(X1, 0 * mm, 0 * mm), normal="+x")
+        # on the rim's plane (its depth measured from it: the drawing's dimension)
+        self.pocket = Extrude(_rounded(py, pz, POCKET_R).on(self.rim, offset=xyz(y=Y0 + FRONT + py / 2,
+                                                                                  z=Z0 + FLOOR + pz / 2)),
                               dx - BACK, cut=True)
         self.inner_back = Datum.frame(at=(X0 + BACK, 0 * mm, 0 * mm), normal="+x")
         self.outer_back = Datum.frame(at=(X0, 0 * mm, 0 * mm), normal="-x")
         self.front_face = Datum.frame(at=(0 * mm, Y0, 0 * mm), normal="-y")
         self.floor_face = Datum.frame(at=(0 * mm, 0 * mm, Z0), normal="-z")
-        self.rim = Datum.frame(at=(X1, 0 * mm, 0 * mm), normal="+x")
         self.screws = Holes(hole.clearance(M5, seat="counterbore"),
                             at=[xyz(y=y, z=z) for y, z in CASE_SCREWS]).through(self.inner_back)
         self.stop_hole = Holes(hole.panel(button("XB5AS8444").panel_part),
@@ -85,7 +87,8 @@ class MainsCase(Part):
         s = inlet("SCHURTER_KD")
         cw, ch = s.cutout
         self.rear_face = Datum.frame(at=(0 * mm, Y1, 0 * mm), normal="+y")
-        self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).at(INLET_AT[0], Y1, INLET_AT[1], axis="+y"),
+        self.inlet_cut = Extrude(_rounded(ch * mm, cw * mm, 2 * mm).on(self.rear_face, offset=xyz(x=INLET_AT[0],
+                                                                                                    z=INLET_AT[1])),
                                  REAR, cut=True)
         self.inlet_taps = Holes(*tap(M3, REAR), at=[xyz(x=INLET_AT[0], z=INLET_AT[1] + u * s.screws / 2 * mm)
                                                     for u in (-1, 1)]).through(self.rear_face)
@@ -124,6 +127,9 @@ class MainsBox(Assembly):
             INLET_AT[0], Y1, INLET_AT[1], turn=90 * deg, axis="+y")
         self.stop = MainsButton("XB5AS8444", mains=self.mains).at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
         self.start = MainsButton("XB5AA31", mains=self.mains).at(START_AT[0], Y0, START_AT[1], axis="-y")
+        # each button's head from the front, its blocks clipped on from behind: two parts, as fitted
+        self.stop_head = ButtonHead("XB5AS8444").at(STOP_AT[0], Y0, STOP_AT[1], axis="-y")
+        self.start_head = ButtonHead("XB5AA31").at(START_AT[0], Y0, START_AT[1], axis="-y")
         self.rail = DinRail(length=RAIL_L, pitch=RAIL_PITCH).at(X0 + BACK, K_AT[0], K_AT[1], axis="+x")
         self.k = Contactor("FINDER_22_34_230").at(X0 + BACK + 7.5 * mm, K_AT[0], K_AT[1], axis="+x")
         self.stud = EarthStud().at(X0 + BACK, STUD_AT[0], STUD_AT[1], axis="+x")
@@ -139,6 +145,7 @@ class MainsBox(Assembly):
         # the cords' glands in the floor: each cord's way out (`<name>_gland.cable`, a via)
         for name, y in GLANDS_AT.items():
             setattr(self, f"{name}_gland", CableGland(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
+            setattr(self, f"{name}_nut", GlandNut(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
             self.port(f"{name}_gland", getattr(self, f"{name}_gland"))
         # what the router's cords and checks reach: the contactor's poles, the stud, the glands, the stop
         for name in ("k", "stud", "case", "cover", "stop", "start", "rail", "inlet"):

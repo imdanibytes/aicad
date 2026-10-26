@@ -590,9 +590,9 @@ GOVERNOR_SIZE = Source("Motion Dynamics, 10-50V 60A PWM motor speed controller (
                        note="assumed: no size is published for the kit governor; the cased generic PWM board's "
                             "145 x 91 x 41 (a kit box from listing photos is not a basis)")
 GOVERNOR_AC = Source("the kit governor's mains input current", "10.2A at 115V, 5.1A at 230V at its 600W (100V x "
-                     "6A)", "typical",
+                     "6A)", "typical", url=VXB_GOVERNOR.url,
                      note="assumed (W4): none is published; its 600W rated output over 0.85 efficiency and a 0.6 "
-                          "power factor (a capacitor-input rectifier's, uncorrected): 1176VA. Measure yours")
+                          "power factor (a capacitor-input rectifier's, uncorrected): 1176VA, the 600W the listing's (url). Measure yours")
 PWM_GOTRONIK = Source("Gotronik, PWM motor speed controller 10-50V 60A (reseller)", "10 to 50V, rated 40A, maximum "
                       "(momentary) 60A, 15kHz, 122 x 87 x 32mm", "typical",
                       url="https://www.gotronik.pl/modul-sterownika-pwm-regulator-predkosci-silnika-dc-10-50v-60a-"

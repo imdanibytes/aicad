@@ -125,7 +125,14 @@ def _walls(result, shop, item: str, k: int) -> list:
         planar = planar or "error" not in got
         if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
             out.append(float(shop.point(got["location"])[k]))
-    if not planar:
+    if not planar:  # W4: a path sketch's pocket (the mains case's rounded one): its sides by number, the fillets apart
+        i = 0
+        while "error" not in (got := measure(result, f"{item}.side[{i}].normal")):
+            if abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
+                out.append(float(shop.point(got["location"])[k]))
+            i += 1
+        if i:
+            return out
         c = float(shop.point(_vec(_measure(result, f"{item}.side.axis")["value"]["point"]))[k])
         r = float(_measure(result, f"{item}.side.diameter")["value"]["value"]) / 2
         out = [c - r, c + r]
@@ -187,7 +194,8 @@ BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", 
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
-    assert len(sheets) == 25  # the sheaths change added the cable bridge (26); crossings removed it
+    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27)
+    assert len(sheets) == 27
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
     # fix batch 8: a body joined from solids no Dim names says its steps are not dimensioned automatically

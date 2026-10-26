@@ -114,10 +114,12 @@ class MainsButton(Part):
     """A 22mm panel pushbutton (`MainsButton("XB5AS8444")`, an emergency stop; `MainsButton("XB5AA31")`, a start
     button; `aicad catalog pushbutton`): its first contact block's pole, `line` to `load`, a pass-through rated its
     AC-15 amps at the line's volts (`rating_at`). An emergency stop's NC pole opens positively (`positive_opening`,
-    IEC 60947-5-1 Annex K) and latches; a start button's NO pole is `momentary`. Its head sits in front of the panel,
-    its blocks behind, origin at the panel's face on the hole's axis. Plastic-bodied: double insulated (`class_ii`).
-    `mount`: its head's back, on the panel round its 22.3mm hole. A second block (the XB5AS8444's other NC) is not
-    modelled: a spare."""
+    IEC 60947-5-1 Annex K) and latches; a start button's NO pole is `momentary`. This part is its blocks, behind the
+    panel; its head, through the panel's 22.3mm hole from the front, is a part of its own (`ButtonHead`, the same
+    name), as it is fitted: the head from the front, the blocks clipped on it from behind (one rigid part through the
+    hole is trapped: build_order finds no way out for it). Origin at the panel's face on the hole's axis, -z behind
+    it. Plastic-bodied: double insulated (`class_ii`). `mount`: its blocks' front, on the panel's back face. A second
+    block (the XB5AS8444's other NC) is not modelled: a spare."""
 
     process = "none"
     material = "pcb_assembly"  # assumed: its blocks and head, weighed as a board's envelope
@@ -145,17 +147,14 @@ class MainsButton(Part):
         volts = _volts(self.mains, f'MainsButton("{s.name}")', src)
         d, h = s.head
         bw, bh = s.body
-        # its head in front of the panel, its fixing collar through the hole (the thickest panel it takes), its
-        # blocks behind that
-        self.head = Cylinder(d / 2 * mm, h * mm)
+        # its blocks behind the panel (the thickest panel it takes); the head and its collar: ButtonHead
         t = s.panel[1]
-        self.collar = Cylinder((s.hole - 0.3) / 2 * mm, t * mm).at(0 * mm, 0 * mm, -t * mm)
         self.blocks = Box(bw * mm, bh * mm, (s.depth - t) * mm).at(0 * mm, 0 * mm, -s.depth * mm)
-        self.mount_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.mount_frame = Datum.frame(at=(0 * mm, 0 * mm, -t * mm), normal="+z")
         self.port("mount", self.mount_frame)
         where = s.origin.title if s.origin is not None else (s.source or "your ButtonSpec")
         amps = s.rating_at(volts.value)
-        block = MAINS_SOCKETS["XB5_SCREW"]
+        block = MAINS_SOCKETS["XB5_TERMINAL"]
         self.line_frame = Datum.frame(at=(-bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.load_frame = Datum.frame(at=(bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.port("line", self.line_frame, hardware=block,
@@ -164,6 +163,32 @@ class MainsButton(Part):
         self.port("load", self.load_frame, hardware=block,
                   power=Power.out(None, amps * A, ac=True, passes="line",
                                   source=f"{where}: AC-15 {amps:g}A at {volts.value:g}V{_place()}"))
+
+
+class ButtonHead(Part):
+    """A 22mm panel pushbutton's head (`ButtonHead("XB5AS8444")`): its head in front of the panel and its collar through
+    the hole (the thickest panel the button takes), fitted from the front; its blocks are `MainsButton`, the same
+    name, placed at the same origin (the panel's face on the hole's axis, +z out). `mount`: the head's back, on the
+    panel round its hole."""
+
+    process = "none"
+    material = "pcb_assembly"  # assumed, as MainsButton's
+    class_ii = True
+    spec: ButtonSpec = button("XB5AA31")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = button(name)
+        super().__init__(**params)
+
+    def build(self):
+        s = self.spec
+        d, h = s.head
+        t = s.panel[1]
+        self.head = Cylinder(d / 2 * mm, h * mm)
+        self.collar = Cylinder((s.hole - 0.3) / 2 * mm, t * mm).at(0 * mm, 0 * mm, -t * mm)
+        self.mount_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("mount", self.mount_frame)
 
 
 class Contactor(Part):
@@ -191,7 +216,7 @@ class Contactor(Part):
         self.body = Box(w * mm, h * mm, d * mm)
         self.port("mount", self.body.bottom)
         where = s.origin.title if s.origin is not None else (s.source or "your ContactorSpec")
-        screw = MAINS_SOCKETS["FINDER_SCREW"]
+        screw = MAINS_SOCKETS["FINDER_TERMINAL"]
         z = d / 2 * mm
         for i in range(1, s.poles + 1):
             x = (i - (s.poles + 1) / 2) * w / (s.poles + 1) * mm
@@ -266,12 +291,13 @@ GLAND_M16 = PanelPart(name="GLAND_M16", thread="M16x1.5", hole_d=16.2 * mm, pane
 
 
 class CableGland(Part):
-    """An M16 cable gland (`GLAND_M16`, its sizes assumed) in a panel `wall` thick: its dome outside, its locknut
-    inside, the cord clamped on its axis. `cable` and `out`: the cord's way into it (its locknut's inner end) and out
-    of it (its dome's tip), on its axis, the direction out of the panel: a cord's two vias (`Cable(..., via=[
-    gland.cable, gland.out])`), so it runs straight through the gland between them, as its clamp holds it (reversed
-    for a cord coming in). Origin at the panel's outer face on the hole's axis, +z out; drill its hole with
-    `hole.panel(GLAND_M16)`."""
+    """An M16 cable gland (`GLAND_M16`, its sizes assumed) in a panel `wall` thick: its dome outside and its thread
+    through the panel, the cord clamped on its axis; its locknut inside is a part of its own (`GlandNut`, the same
+    `wall`, the same origin), as it is fitted: the gland from outside, the nut run on from inside. `cable` and `out`:
+    the cord's way into it (its thread's inner end) and out of it (its dome's tip), on its axis, the direction out of
+    the panel: a cord's two vias (`Cable(..., via=[gland.cable, gland.out])`), so it runs straight through the gland
+    between them, as its clamp holds it (reversed for a cord coming in). Origin at the panel's outer face on the hole's
+    axis, +z out; drill its hole with `hole.panel(GLAND_M16)`."""
 
     process = "none"
     material = "nylon"
@@ -281,12 +307,28 @@ class CableGland(Part):
         w = self.wall
         self.dome = Cylinder(11 * mm, 20 * mm)
         self.sleeve = Cylinder(8 * mm, w).at(0 * mm, 0 * mm, -w)
-        self.nut = Cylinder(12.7 * mm, 5 * mm).at(0 * mm, 0 * mm, -w - 5 * mm)
-        self.bore = Extrude(Sketch.circle(3.6 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+z"), 25 * mm + w, cut=True)
-        self.cable_frame = Datum.frame(at=(0 * mm, 0 * mm, -w - 5 * mm), normal="+z")
+        self.bore = Extrude(Sketch.circle(3.6 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+z"), 20 * mm + w, cut=True)
+        self.cable_frame = Datum.frame(at=(0 * mm, 0 * mm, -w), normal="+z")
         self.port("cable", self.cable_frame)
         self.out_frame = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="+z")
         self.port("out", self.out_frame)
 
 
-__all__ = ["CableGland", "Contactor", "DinRail", "EarthStud", "GLAND_M16", "IecInlet", "MainsButton"]
+class GlandNut(Part):
+    """A `CableGland`'s locknut (its sizes assumed, `GLAND_M16`'s): 22mm across flats (drawn round), 5mm, on the
+    gland's thread inside a panel `wall` thick. Placed at its gland's origin."""
+
+    process = "none"
+    material = "nylon"
+    wall: Length = 4 * mm
+
+    def build(self):
+        w = self.wall
+        self.nut = Cylinder(12.7 * mm, 5 * mm).at(0 * mm, 0 * mm, -w - 5 * mm)
+        self.thread = Extrude(Sketch.circle(8 * mm).at(0 * mm, 0 * mm, -w, axis="+z"), 5 * mm, cut=True)
+        self.mount_frame = Datum.frame(at=(0 * mm, 0 * mm, -w), normal="-z")
+        self.port("mount", self.mount_frame)
+
+
+__all__ = ["ButtonHead", "CableGland", "Contactor", "DinRail", "EarthStud", "GLAND_M16", "GlandNut", "IecInlet",
+           "MainsButton"]

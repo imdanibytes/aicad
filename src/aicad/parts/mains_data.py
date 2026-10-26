@@ -99,8 +99,8 @@ class InletSpec(_ElecSpec):
         return f'IecInlet("{self.name}", fuse="LF218_T10A")'
 
     def extra(self) -> dict:
-        return {"what": self.what, "rating": f"{self.amps:g}A, {self.volts:g}VAC",
-                "fuse": f"{self.fuse_size[0]}x{self.fuse_size[1]}mm, {self.poles}-pole"}
+        return {"what": self.what, "amps": f"{self.amps:g}A", "volts": f"{self.volts:g}VAC",
+                "fuse_size": f"{self.fuse_size[0]}x{self.fuse_size[1]}mm", "poles": f"{self.poles}-pole"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -130,7 +130,8 @@ class FuseSpec(_ElecSpec):
         return f'IecInlet("SCHURTER_KD", fuse="{self.name}")'
 
     def extra(self) -> dict:
-        return {"what": self.what, "rating": f"{self.speed}{self.amps:g}A {self.volts:g}V, breaks {self.breaking:g}A"}
+        return {"what": self.what, "speed": self.speed, "amps": f"{self.amps:g}A", "volts": f"{self.volts:g}V",
+                "breaking": f"{self.breaking:g}A"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -193,8 +194,8 @@ class ButtonSpec(_ElecSpec):
 
     def extra(self) -> dict:
         return {"what": self.what, "contacts": " + ".join(self.contacts),
-                "rating": ", ".join(f"{a:g}A at {v:g}V AC-15" for a, v in self.ratings),
-                **({"positive opening": "IEC 60947-5-1 Annex K"} if self.positive_opening else {})}
+                "ratings": ", ".join(f"{a:g}A at {v:g}V AC-15" for a, v in self.ratings),
+                **({"positive_opening": "IEC 60947-5-1 Annex K"} if self.positive_opening else {})}
 
 
 @dataclass(frozen=True, repr=False)
@@ -261,9 +262,9 @@ CONTACTORS = {c.name: c for c in (
 MAINS_SOCKETS = {s.name: s for s in (
     Socket("KD_TAB_48", None, 250.0, None, ("ring",), None, None, None, 1, None, SCHURTER_KD, None,
            "a Schurter KD's 4.8 x 0.8mm quick-connect tab (the inlet rates its port)"),
-    Socket("XB5_SCREW", 10.0, 600.0, (0.5, 1.5), ("ferrule",), None, None, None, 2, None, XB5_BLOCK, 1.5,
+    Socket("XB5_TERMINAL", 10.0, 600.0, (0.5, 1.5), ("ferrule",), None, None, None, 2, None, XB5_BLOCK, 1.5,
            "a Harmony XB5 contact block's screw clamp: Ith 10A, two ferruled conductors to 1.5mm²"),
-    Socket("FINDER_SCREW", None, 250.0, None, ("ferrule",), None, None, None, 2, None, FINDER_2234, None,
+    Socket("FINDER_TERMINAL", None, 250.0, None, ("ferrule",), None, None, None, 2, None, FINDER_2234, None,
            "a Finder 22.34's screw terminal (its pole rates the port; its wire range not read)"),
     Socket("EARTH_STUD_M5", None, None, (1.5, 2.5), ("ring",), None, None, None, 4, None, None, None,
            "an M5 earth stud: a ring lug for each conductor, each on its own nut"),

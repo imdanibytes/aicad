@@ -213,7 +213,7 @@ class Power:
             if value is not None and not (isinstance(value, str) and value):
                 raise _bad(f"Power.out {field} names a port of its own part, like {example}, got {value_text(value)}")
         if passes is not None and volts is not None:
-            raise _bad(f"Power.out passes= takes its volts from its part's {passes!r} port: give volts=None, "
+            raise _bad(f"Power.out passes= takes its volts from its part's \"{passes}\" port: give volts=None, "
                        f"Power.out(None, 10*A, ac=True, passes=\"line\")")
         if (passes is not None or coil is not None) and set_by is not None:
             raise _bad("Power.out passes= or coil= is a switch's pole, which sets no current: drop set_by=")

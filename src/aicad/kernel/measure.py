@@ -112,6 +112,9 @@ SKIPPED: ContextVar = ContextVar("aicad_deferred_skipped", default=None)
 # F1: the records (buy, step_note) each node's checks() yielded as the run declared them, by the part's id, so a check
 # that prints them (build_order's step notes) reads them without running checks() again (user code, `_Watch`)
 _RECORDS: ContextVar = ContextVar("aicad_records", default=None)
+# the pairs of parts a run's declared no_interference and threads_mate checks measure (`_run_part_checks` adds them,
+# declared or not run): `parts-overlap` leaves those pairs to them (`kernel.overlaps.measured_by_checks`)
+CHECKED_PAIRS: ContextVar = ContextVar("aicad_checked_pairs", default=None)
 # W3 (Decision 8): each model root's circuits (`aicad.parts.circuits`), walked once per run, by the root's id
 _CIRCUITS: ContextVar = ContextVar("aicad_circuits", default=None)
 
@@ -364,6 +367,10 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
             return False
         return True
 
+    pairs = CHECKED_PAIRS.get()
+    if pairs is not None:
+        pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
+        pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
                for decl in declared if kept(decl)]

@@ -49,11 +49,11 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad import verdicts
 from aicad.guides import matching, pointers
-from aicad.kernel import cnc_lints
+from aicad.kernel import cnc_lints, overlaps
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
-from aicad.kernel.measure import SKIPPED, run_checks
+from aicad.kernel.measure import CHECKED_PAIRS, SKIPPED, run_checks
 from aicad.kernel.cards import rule_names, run_follows
 from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
@@ -428,12 +428,15 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         with span("build.checks"):
             # F1: only what is asked for is passed (the deferred labels a run skips come back through `SKIPPED`)
             extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
-            token = SKIPPED.set(skipped)
+            token, pairs = SKIPPED.set(skipped), []
+            paired = CHECKED_PAIRS.set(pairs)
             try:
                 checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                     store=store, **extra)
             finally:
                 SKIPPED.reset(token)
+                CHECKED_PAIRS.reset(paired)
+            diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:
@@ -1147,8 +1150,9 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     lint is about (its other flags, the features covering the port, are
     what it measured, not what it is about); or, for `port-obstructed`,
     `on` is the face ref the port is declared on (the port's own face); or,
-    for `load-unstated` (flagging both ends of a joint), `on` is a direct
-    child holding either end; or, for `internal-void` (flagging its cut),
+    for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
+    (flagging both parts), `on` is a direct child holding either; or, for
+    `internal-void` (flagging its cut),
     `on` is the part the cut cuts."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
@@ -1162,6 +1166,9 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend (final review B4)
         return any(allow_covers(on, f) for f in ports)
+    if code == "parts-overlap" and isinstance(on, Part):
+        # its flags are the two parts: a child holding either covers it, as load-unstated's ends
+        return any(allow_covers(on, f) for f in flags)
     if code == "port-obstructed" and isinstance(on, Ref):
         return any(isinstance(f.ref, Ref) and (same_target(on, f.ref) or on.tag.matches(f.ref.tag)) for f in ports)
     return False

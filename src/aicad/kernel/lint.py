@@ -69,6 +69,7 @@ from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel import hole_edge as _hole_edge
+from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
@@ -108,7 +109,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
                                    ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads),
-                                   ("rail-datum", _rail_datums, profile)):
+                                   ("rail-datum", _rail_datums, profile), ("parts-overlap", _overlaps.lint)):
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
@@ -1349,7 +1350,7 @@ IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
     "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
-    "load-path": None, "rail-datum": ("cnc",),
+    "load-path": None, "rail-datum": ("cnc",), "parts-overlap": None,
 }
 
 

@@ -74,16 +74,22 @@ def _tip(result, axis):
     return c
 
 
+# found by parts-overlap after the assumptions were fixed (ASSUMPTIONS.md, Z screw): the Z screw's shaft 0.5mm into
+# the Z plate's back and 3mm through its boss's top, kept as the model's and left unallowed, visible
+Z_SCREW_IN_PLATE = "h_t_m_c_n_c.zplate and h_t_m_c_n_c.zscrew overlap by 799.309mm³"
+
+
 def test_it_builds_clean(run):
     """Every check but tip_ok passes; every warning left is allowed, with its reason (the 10mm sheet's short
-    engagements)."""
+    engagements), but the Z screw's overlap with the Z plate, the recorded model's (Z_SCREW_IN_PLATE)."""
     built, _ = run
     assert built.built is not None
     bad = [c for c in built.checks if not c.name.startswith("tip_ok") and not c.passed]
     assert not bad, [c.message for c in bad]
     loud = [d for d in built.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None
             and not d.message.startswith("tip_ok")]
-    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    assert [(d.code, d.message[:len(Z_SCREW_IN_PLATE)]) for d in loud] == [("parts-overlap", Z_SCREW_IN_PLATE)], \
+        [(d.code, d.message[:200]) for d in loud]
 
 
 def _axis(run, axis):

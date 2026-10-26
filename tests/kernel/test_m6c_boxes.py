@@ -145,7 +145,8 @@ def test_the_fixtures_checks_are_unchanged(monkeypatch):
     interference = [row for row in now if row[0].startswith("no_interference")]
     assert len(interference) == 6 and all(row[1] == "pass" for row in now)
     assert interference[0][2] == "machine_scale.base_screws and machine_scale.base_screws do not overlap"
-    assert sum(s[0] == "distance" for s in seen) == 151  # the probe's count: the same distances as before
+    # the same distances as before (`_both`): 151 in the probe, 119 since parts-overlap moved its overlapping parts apart
+    assert sum(s[0] == "distance" for s in seen) == 119
 
 
 class Pin(Part):

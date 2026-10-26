@@ -208,6 +208,9 @@ class EndSupport(Part):
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, -(L - t) / 2), normal="+z")
         self.shoulder_frame = Datum.frame(at=(0 * mm, 0 * mm, -(L - t)), normal="-z")
         self.port("base", self.flange.bottom, hardware=s)
+        # the spigot stands on the flange face by design: it pilots into the mounting plate's bore
+        self.allow("port-obstructed", on=self.flange.bottom, reason="the spigot pilots into the mounting plate's bore, "
+                   "which the plate is bored for")
         self.port("axis", self.axis_frame)
         self.port("shoulder", self.shoulder_frame)
         self.port("screws", self.holes, **_screw_hardware(s.screw))

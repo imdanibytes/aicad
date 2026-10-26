@@ -733,8 +733,8 @@ class SwitchSpec(_ElecSpec):
             self.field_sources.setdefault("sa", IEC_INDUCTIVE)  # a copy (see _base_checks)
 
     @property
-    def part(self) -> str:
-        return f'LimitSwitch("{self.name}")'
+    def part(self) -> str:  # a normally-open-only sensor takes wiring="no": the call as given builds
+        return f'LimitSwitch("{self.name}"{", wiring=\"no\"" if self.contact == "NO" else ""})'
 
     @property
     def pretravel(self) -> float | None:

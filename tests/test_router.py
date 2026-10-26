@@ -106,8 +106,9 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
     # R2 Task 9: 54 reaches, each stage's four groups of carriage screws in their build state. W3 Task 11: 66 and 69,
     # fifteen more of each: the three drivers, the LRS-350's panel and its four M4, the LRS-50, the governor's two
     # straps, the three switches and the X block and Y post, and the two dogs. W3 fix batch 14: 68 and 71, the X and
-    # Z switches' plates' two M3 through their slots into their hosts. Sheaths: 69 and 72, Z's cable bridge's two M4
-    assert (len(fits), len(reaches)) == (69, 72), (len(fits), len(reaches))
+    # Z switches' plates' two M3 through their slots into their hosts. Sheaths: 69 and 72, Z's cable bridge's two M4.
+    # Crossings: 68 and 71, the bridge gone (Z's cable humped round the converter's feed, over=)
+    assert (len(fits), len(reaches)) == (68, 71), (len(fits), len(reaches))
     assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
@@ -283,8 +284,8 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # (3kg, its drivers and LRS-350 on the right) and the back middle foot at x 160: 9.27 to 11.9kg, no warning
     [feet] = _checks(moved, "feet_ok")
     # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit;
-    # sheaths: 11.9kg, the bridge and Y's panel clip
-    assert feet.passed and not feet.warns and "9.28kg to 11.9kg per foot" in feet.message, feet.message
+    # sheaths: 11.9kg, the bridge and Y's panel clip; crossings: 11.8kg, the bridge gone
+    assert feet.passed and not feet.warns and "9.28kg to 11.8kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -317,8 +318,9 @@ def test_its_cables_pass_cables_ok(router):
     # (seated and clear joined); W2 Task 7: five rules on each of its catalogue clips; W2 Task 8: fourteen a cable
     # (span and lead_in joined), and nine clips (span's two proposals taken); W2 fix E2: six on each clip (clear)
     # W3 Task 11: 20 cables (the feeds, step, limit, PWM and speed cables) and 17 clips (the bay's lanes); sheaths:
-    # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths
-    assert len(rules) == 20 * 15 + 6 + 18 * 6 + 19 * 2 and all(c.passed for c in rules), \
+    # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths;
+    # crossings: sixteen a cable (crossing)
+    assert len(rules) == 20 * 16 + 6 + 18 * 6 + 19 * 2 and all(c.passed for c in rules), \
         [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     # W3 Task 11: Z's limit cable in the chain between the two: 3.5mm left for each separator (12mm for one before)
@@ -452,11 +454,12 @@ def test_its_cut_list_exports(router, tmp_path):
     # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here length to suit (tapped blind)
     # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip);
     # sheaths: eleven and seven, zc on Z's cable bridge and x_cable_c1 on its tab adhesive HT_MB3A (screwed HT_MB4A
-    # before), and Y's HT_MB4A on the supply's panel
+    # before), and Y's HT_MB4A on the supply's panel; crossings: twelve and six, zc a screwed HT_MB4A on the base
+    # again (the bridge gone: Z's cable humped round the converter's feed, over=)
     screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("11", "7", "11", "7",
-                                                                                                "11"), buy
-    assert f"11 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("12", "6", "12", "6",
+                                                                                                "12"), buy
+    assert f"12 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
              for r in text.split("\n\n")[0].splitlines()[3:]}
     # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut

@@ -393,31 +393,6 @@ class GovernorStrap(Part):
                             ).through(self.feet_top)
 
 
-BRIDGE_INNER, BRIDGE_UNDER = 30 * mm, 24 * mm   # a cable bridge's arch: its width between the legs, its height
-BRIDGE_FEET = BRIDGE_INNER / 2 + 4 * mm + 5.5 * mm   # each foot's M4 from the bridge's middle, across it
-
-
-class CableBridge(Part):
-    """Sheaths: a 6061 arch screwed to the base where one wire has to get past another lying on it: the lower runs
-    through the arch, `BRIDGE_INNER` wide and `BRIDGE_UNDER` high, the upper over its top in a clip, so neither is
-    drawn into the other (the governor's straps' shape, a foot out from each leg with an M4 into the base). Origin
-    under its middle, x across the arch."""
-
-    process = "cnc"
-    material = "aluminium_6061"
-
-    def build(self):
-        half, top = BRIDGE_INNER / 2, BRIDGE_UNDER
-        self.bridge = Box(2 * half + 8 * mm, 20 * mm, 4 * mm).at(0 * mm, 0 * mm, top)
-        self.leg_a = Box(4 * mm, 20 * mm, top).at(-half - 2 * mm, 0 * mm, 0 * mm)
-        self.leg_b = Box(4 * mm, 20 * mm, top).at(half + 2 * mm, 0 * mm, 0 * mm)
-        self.foot_a = Box(11 * mm, 20 * mm, 5 * mm).at(-half - 9.5 * mm, 0 * mm, 0 * mm)
-        self.foot_b = Box(11 * mm, 20 * mm, 5 * mm).at(half + 9.5 * mm, 0 * mm, 0 * mm)
-        self.feet_top = Datum.frame(at=(0 * mm, 0 * mm, 5 * mm), normal="+z")
-        self.screws = Holes(hole.clearance(M4), at=[xyz(x=-BRIDGE_FEET, y=0 * mm), xyz(x=BRIDGE_FEET, y=0 * mm)]
-                            ).through(self.feet_top)
-
-
 PWM2V = ("LC-LM358-PWM2V, a PWM to 0-10V converter module: supply 12 to 30V DC, PWM in 4.5 to 10V (its 5V jumper) "
          "or 12 to 24V at 1 to 3kHz, out 0 to 10V, 5% (tinycontrol's sheet, "
          "https://cdn.shopify.com/s/files/1/0672/9409/files/pwm_to_voltage.pdf); 33.14 x 33.02mm, 0.01kg "

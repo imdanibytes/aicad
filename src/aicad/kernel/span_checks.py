@@ -282,11 +282,37 @@ class Ask:
     plan: object = None
 
 
+@dataclass(frozen=True)
+class Lifted:
+    """A hump's piece (crossings spec §2) as a proposal reads it: its length, and no straight a clip may sit on."""
+
+    start: tuple
+    end: tuple
+    length: float
+
+
+def _grounded(fr) -> tuple:
+    """`fr`'s pieces with each of its humps' (a piece off the straights it was solved with) read as `Lifted`: a clip
+    is never offered on a hump."""
+    if not fr.extra or fr.span is None:
+        return tuple(fr.pieces)
+    straights = [p for p in fr.span.pieces if isinstance(p, Line)]
+
+    def on(q, line) -> bool:
+        t = np.asarray(line.tangent)
+        v = np.subtract(q, line.start)
+        return float(np.linalg.norm(v - np.dot(v, t) * t)) <= 1e-6
+
+    return tuple(p if isinstance(p, Line) and any(on(p.start, s) and on(p.end, s) for s in straights)
+                 else Lifted(p.start, p.end, p.length) for p in fr.pieces)
+
+
 def _view(fr, members) -> View:
     """`fr` as its proposal reads it: as it runs for a single cable; a shared span from the clip whose path comes first
-    (its pieces solved again that way at its radius, so every member reads the same span)."""
+    (its pieces solved again that way at its radius, so every member reads the same span; a humped one, crossings spec
+    §3, its members' own pieces turned that way: they are one path). A hump's pieces are `Lifted`."""
     if len(members) == 1:
-        return View(fr.stop_a, fr.stop_b, fr.way_a, fr.way_b, tuple(fr.pieces), fr.length, False)
+        return View(fr.stop_a, fr.stop_b, fr.way_a, fr.way_b, _grounded(fr), fr.length, False)
     flip = _clip_of(fr.stop_b).path < _clip_of(fr.stop_a).path
     if flip:
         a = Way(fr.way_b.point, tuple(-c for c in fr.way_b.direction))
@@ -294,6 +320,14 @@ def _view(fr, members) -> View:
         stops = (fr.stop_b, fr.stop_a)
     else:
         a, b, stops = fr.way_a, fr.way_b, (fr.stop_a, fr.stop_b)
+    if fr.extra:
+        from aicad.parts.cable_path import reversed_piece
+
+        pieces = _grounded(fr)
+        if flip:
+            pieces = tuple(reversed_piece(p) if not isinstance(p, Lifted) else Lifted(p.end, p.start, p.length)
+                           for p in reversed(pieces))
+        return View(*stops, a, b, pieces, fr.length, flip)
     found = span(a, b, fr.radius)
     pieces = tuple(found.pieces) if found is not None else tuple(fr.pieces)
     return View(*stops, a, b, pieces, sum(p.length for p in pieces), flip)

@@ -341,7 +341,8 @@ class Held:
 class Free:
     """A free span: its `index`, the stops it runs between (`a`, `b` their labels; `stop_a`, `stop_b`: ("port",
     port) or ("fixed" | "moving", chain)), `way_a`, `way_b`, `radius`, `moving` (k_moving: its ends move apart), its
-    `span` (None: it can't turn at `radius`) and `pieces` (the chord when it can't, so the failure shows where)."""
+    `span` (None: it can't turn at `radius`) and `pieces` (the chord when it can't, so the failure shows where; humped
+    where it lies over another cable, crossings spec §2), `extra` the length its humps add (in `length`)."""
 
     index: int
     a: str
@@ -355,18 +356,23 @@ class Free:
     span: object
     pieces: tuple
     rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`Plan.rhos`); None: the cable's
+    extra: float = 0.0  # crossings spec §2: mm its humps add
 
     @property
     def length(self) -> float:
-        return self.span.length if self.span is not None else math.dist(self.way_a.point, self.way_b.point)
+        if self.span is None:
+            return math.dist(self.way_a.point, self.way_b.point)
+        return self.span.length + self.extra
 
 
 @dataclass(frozen=True)
 class Solved:
-    """A cable solved at a pose: its `parts`, each a `Free` span or a chain `Section`, in order along it."""
+    """A cable solved at a pose: its `parts`, each a `Free` span or a chain `Section`, in order along it; its
+    `crossings` (crossings spec §2: `kernel.crossings.Crossing`, each laid or why not)."""
 
     cable: object
     parts: tuple
+    crossings: tuple = ()
 
     @property
     def free(self) -> tuple:
@@ -445,11 +451,15 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
 
 def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
     """`solve_cable` at each moves of `poses`, every free span of them all solved at once (`moved_spans`: W1 review
-    fixes, a sweep's cell reads a cable at nine poses)."""
+    fixes, a sweep's cell reads a cable at nine poses); each humped where it lies over another (crossings spec §2,
+    `kernel.crossings.lay`: as solved when neither it nor a span-sheath mate declares `over=`)."""
+    from aicad.kernel.crossings import lay
+
     plan = cable_plan(node, cable) if plan is None else plan
     stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]
     found = iter(moved_spans([problem for _, problems in stopped for problem in problems]))
-    return [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped]
+    return lay(node, cable, [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped], poses,
+               decl)
 
 
 def _stops(node: Built, cable, moves, plan, decl) -> tuple:

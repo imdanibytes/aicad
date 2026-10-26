@@ -12,8 +12,9 @@ from aicad.core.part import Assembly, build_name, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
+# W2: span and lead_in; sheaths spec §3: apart; crossings spec §4: crossing
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
-         "life", "span", "lead_in", "apart")  # W2: span and lead_in; sheaths spec §3: apart
+         "life", "span", "lead_in", "apart", "crossing")
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold", "clear")  # W2 spec §7: per clip; clear: W2 fix E2
 SHEATH_RULES = ("clear", "members")  # sheaths spec §2: per sheath
@@ -150,11 +151,23 @@ def alongside(cable) -> tuple:
     (`via` follows exports, so a cable above `cables_ok`'s assembly can pass a clip or ride a chain below it): those
     through a catalogue clip it passes (their bundle's D sets its height in the clip, a span they share, its lane: W2
     spec §5), those riding a chain it rides (the chain's layout lays its slot) and those joined to it through
-    junctions, in turn (the motors and the currents at their ends)."""
-    from aicad.parts.cables import _same, model_cables
-    from aicad.parts.clips import is_clip
+    junctions, in turn (the motors and the currents at their ends). Crossings spec §2: and every cable its humps are
+    laid over (`over_reach`), with each of those's own."""
+    from aicad.parts.cables import model_cables
 
     others = model_cables(cable)
+    found = {id(o) for o in _alongside(cable, others)}
+    for b in over_reach(cable):
+        found.add(id(b))
+        found |= {id(o) for o in _alongside(b, others)}
+    return tuple(o for o in others if o is not cable and id(o) in found)
+
+
+def _alongside(cable, others) -> tuple:
+    """`alongside` less the crossings: the cables through its clips, on its chains and joined to it."""
+    from aicad.parts.cables import _same
+    from aicad.parts.clips import is_clip
+
     clips = [v for v in cable.via if is_clip(v)]
     joined, todo = {id(cable)}, [cable]
     while todo:
@@ -166,6 +179,53 @@ def alongside(cable) -> tuple:
     return tuple(o for o in others if o is not cable and (
         id(o) in joined or any(v is k for v in o.via for k in clips)
         or any(x is ch for x in o.chains for ch in cable.chains)))
+
+
+def span_mates(cable) -> tuple:
+    """The other cables of `cable`'s assembly that run straight between two catalogue clips with it (a span sheath's
+    members: sheaths spec §1)."""
+    from aicad.parts.cables import Cable
+    from aicad.parts.clips import is_clip
+    from aicad.parts.sheaths import passes
+
+    pairs = [(x, y) for x, y in zip(cable.via, cable.via[1:]) if is_clip(x) and is_clip(y)]
+    if not pairs or cable.owner is None:
+        return ()
+    return tuple(o for o in cable.owner.children.values() if o is not cable and isinstance(o, Cable)
+                 and any(passes(o, p) for p in pairs))
+
+
+def over_reach(cable) -> tuple:
+    """Crossings spec §2: the cables `cable`'s drawn path is humped over: those in its `over=` and its span-sheath
+    mates' (`span_mates`), and theirs in turn (each is solved, humps first, before it is read)."""
+    seen, out, todo = {id(cable)}, [], [cable]
+    while todo:
+        c = todo.pop()
+        for holder in (c, *span_mates(c)):
+            for b, _ in holder.over:
+                if id(b) not in seen:
+                    seen.add(id(b))
+                    out.append(b)
+                    todo.append(b)
+    return tuple(out)
+
+
+def lies_over_any(cable) -> bool:
+    """Whether `cable` or a cable beside it (its only span-sheath mates: two clips or more) declares `over=`."""
+    return bool(cable.over) or (len(cable.clips) >= 2 and cable.owner is not None and any(
+        getattr(o, "over", ()) for o in cable.owner.children.values()))
+
+
+def over_holders(cable) -> tuple:
+    """What moves `cable`'s drawn body (`Cable.holders`), and what moves each cable its humps are laid over
+    (`over_reach`, crossings spec §2): a sweep re-solves the cable when any of them moves, and moves a solve rigidly
+    only when all of them move together."""
+    if not lies_over_any(cable):
+        return cable.holders
+    found = {id(p): p for p in cable.holders}
+    for b in over_reach(cable):
+        found.update((id(p), p) for p in b.holders)
+    return tuple(found.values())
 
 
 def circuit_cables(cable) -> tuple:

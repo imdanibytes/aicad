@@ -487,7 +487,19 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"break the edge", source, list(faces), measured=f"{a:.1f}deg",
                          expected=f">= {rules.ACUTE:g}deg", location=tuple(mid)))
     # cnc-stock
-    if column == "metal":
+    if column == "metal" and not str(material.value).startswith("aluminium"):
+        # the vise's finding: a steel part read as cast aluminium plate. aicad knows no steel plate or flat bar grid,
+        # so it says the blank and not where it comes from
+        size = sorted(float(x) for x in body.hi - body.lo)
+        blank = tuple(round(s + rules.STOCK_ALLOWANCE.value, 2) for s in size)
+        out.append(_diag("info", "cnc-stock", part,
+                         f"{part.path}: {size[0]:g} x {size[1]:g} x {size[2]:g}mm of {material.value}, a "
+                         f"{blank[0]:g} x {blank[1]:g} x {blank[2]:g}mm blank ({rules.STOCK_ALLOWANCE} over the part, "
+                         f"{rules.HUBS_COST.title}): aicad's stock grid is aluminium plate's ({rules.GLEICH_C250.title}"
+                         f"), so the plate or flat bar is the shop's; a round part is better turned (process = "
+                         f"\"turn\": its round bar)", source, [], measured=f"{size[0]:g}mm",
+                         expected=f"a {blank[0]:g}mm plate or flat bar"))
+    elif column == "metal":
         size = sorted(float(x) for x in body.hi - body.lo)
         how, plate = rules.stock_for(size[0])
         blank = (plate, size[1] + rules.STOCK_ALLOWANCE.value, size[2] + rules.STOCK_ALLOWANCE.value)

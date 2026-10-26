@@ -5,7 +5,7 @@ import io
 
 import pytest
 
-from aicad import M3, M4, M5, M5_FLAT, M6, Assembly, Box, Cut, Cylinder, Holes, Part, Tool, build, hole, mm, xyz
+from aicad import M3, M4, M5, M5_FLAT, M6, Assembly, Box, Cut, Cylinder, Datum, Holes, Part, Tool, build, hole, mm, xyz
 from aicad.fab.tables import holes_csv, holes_md
 from aicad.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
@@ -271,3 +271,40 @@ def test_a_clips_mount_is_listed_at_its_mouth_on_the_hosts_face(rows):
     [m] = [g for g in got if g.feature.startswith("c mount")]
     # the plate's shop frame shifts its centre (0, 0) to (40, 30); the clip is at x=20, y=-5 on the +z face (z=12)
     assert (m.face, m.x, m.y, m.z) == ("+Z", pytest.approx(60.0), pytest.approx(25.0), pytest.approx(12.0)), m
+
+
+class CrossDrilledShaft(Part):  # the vise's screw head: a Ø30 shaft end cross-drilled for its handle
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.head = Cylinder(15 * mm, 30 * mm)
+        self.at_ = Datum.frame(at=(15 * mm, 0 * mm, 15 * mm), normal="+x")
+        self.bar = Holes(12.5 * mm, depth=30 * mm).through(self.at_)
+
+
+def test_a_cross_drilled_shaft_is_not_a_hole():
+    """The vise's finding: the head's own cylinder read as a Ø30 hole, its one probe landing in the cross hole."""
+    from aicad.kernel.fab_holes import brep_holes
+
+    node = build(CrossDrilledShaft()).built
+    found = brep_holes(node.local_body.shape)
+    assert [2 * max(h.radii) for h in found] == [12.5], found
+
+
+class PinnedCollar(Part):  # the vise's collar: a ring on a bore, cross-drilled through both walls for its pin
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Cylinder(14 * mm, 6 * mm)
+        self.bore = Holes(hole.bore(16 * mm, fit="slide")).through(self.body.bottom)
+        self.at_ = Datum.frame(at=(0 * mm, 14 * mm, 3 * mm), normal="+y")
+        self.pin = Holes(4 * mm, depth=28 * mm).through(self.at_)
+
+
+def test_a_pin_hole_across_a_bore_is_listed_on_both_sides():
+    """The vise's finding: the pin hole's far side, past the bore, read as a hole no feature lists."""
+    r = build(PinnedCollar())
+    _, unlisted = hole_rows(r.built, shop_frame(r.built, r.profile), r.profile, {})
+    assert unlisted == [], [d.message for d in unlisted]

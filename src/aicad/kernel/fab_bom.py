@@ -100,6 +100,18 @@ def _blank(node, frame, process: str, material: str) -> str:
     text = f"{x:g} x {y:g} x {z:g} mm"
     if process == "cast":
         text += ", sand cast (castings.md)"
+    if process == "turn":  # the round bar it is turned from (`kernel.turn_lints`)
+        import numpy as np
+
+        from aicad import turn_rules
+        from aicad.kernel.turn_lints import _envelope
+        from aicad.process import turn_axis_of
+
+        axis = np.array(turn_axis_of(node.part, None).value, float)
+        diameter, length = _envelope(node.local_body.shape, axis / float(np.linalg.norm(axis)))
+        bar = turn_rules.bar_for(diameter)
+        text += (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
+                 if bar is not None else ", turned from a forged blank")
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else

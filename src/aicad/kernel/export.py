@@ -149,6 +149,13 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.kernel.cable_export import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
+        if isinstance(fmt, str) and fmt.lower() == "flat":  # the PC case: each sheet part's flat pattern
+            from aicad.kernel.fab_sheet import export_flat
+
+            if each:
+                raise AicadError("--format flat writes one flat per sheet part already: drop --each",
+                                 code=BAD_ARGS_CODE)
+            return export_flat(result, part=part, out_dir=out_dir, profile=profile)
         if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
             from aicad.kernel.fab_export import export_fab
 

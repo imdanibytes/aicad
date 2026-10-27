@@ -101,6 +101,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the tube lint (`kernel.tube_lints`): the stock a welded frame's tube is cut from; the weld kit's
              # checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
              "tube-stock", "weld-acute", "weld-vent",
+             # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
+             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
+             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
              # (`kernel.hole_edge`)
              "hole-edge",
@@ -127,6 +130,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
             "turn-off-axis",
+            # the sheet-metal lints that flag a feature (a Flange, a Holes or cut, a Louvres)
+            "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend", "sheet-hole-edge",
+            "sheet-bend-relief", "sheet-louvre",
             # the hole-edge lint, by the Holes feature it flags; parts-overlap, by either part (on= a child holding it)
             "hole-edge", "parts-overlap",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
@@ -310,9 +316,11 @@ ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "
 # ever turn into a cache miss, and `worker-error` (`aicad.client`: the build
 # worker failed to start, broke the protocol or hit an aicad bug). Unlike the
 # others, `worker-error` does reach the AI: the MCP server shows it as the
-# one error of a crash-shaped reply, with `isError` set (spec §6).
+# one error of a crash-shaped reply, with `isError` set (spec §6). And
+# `not-a-sheet` (`aicad.kernel.unfold`): its reason only ever reaches the AI
+# inside a `sheet-unfold` lint or a fab pack gap.
 INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch",
-                      "worker-error"})
+                      "worker-error", "not-a-sheet"})
 
 
 @dataclass(frozen=True)

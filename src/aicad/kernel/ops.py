@@ -77,6 +77,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "loft_cut": frozenset({"side", "start", "end"}),
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
+    "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
     "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
@@ -1156,7 +1157,8 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         merging = copier.Shape()
         merging_table = propagate(table, copier, merging, feature)
         unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
-        for edge in _kept_edges(merging_table, merging):  # a split face's pieces never merge back (M2b Task 5)
+        # a split face's pieces never merge back (M2b Task 5); nor a flange's end with the sheet's edge it lies in
+        for edge in [*_kept_edges(merging_table, merging), *_flange_end_edges(merging_table, merging)]:
             unify.KeepShape(edge)
         try:
             unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
@@ -1231,6 +1233,34 @@ def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
             for face in shapes_of(ancestors.FindFromKey(edge)):
                 other = pieces.get(FaceKey(TopoDS.Face(face)), set())
                 if any((s, "above") in other for s in splits):
+                    kept.append(edge)
+                    seen.Add(edge)
+                    break
+    return kept
+
+
+def _flange_end_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
+    """The edges of `shape` a coplanar merge must keep for sheet metal (the PC case): each edge between a face
+    carrying a `Flange`'s `side` or `bend` tag (its ends: the leg's strip, the bend's sector) and a face that does
+    not carry it. A flange's end lies in the plane of the sheet's edge beside it (a base's side), and merged, that
+    edge face would reach up the flange: the next flange bent off it would read the wrong strip."""
+    from aicad.core.sheet import Flange
+
+    ends = {key: {t for t in tags if t.role in ("side", "bend") and isinstance(t.feature, Flange)}
+            for key, tags in table.faces.items()}
+    ends = {key: tags for key, tags in ends.items() if tags}
+    if not ends:
+        return []
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    kept, seen = [], ShapeMap()
+    for key, tags in ends.items():
+        for edge in edges_of(key.face):
+            if not ancestors.Contains(edge) or seen.Contains(edge):
+                continue
+            for face in shapes_of(ancestors.FindFromKey(edge)):
+                other = FaceKey(TopoDS.Face(face))
+                if other != key and not (tags & set(table.faces.get(other, ()))):
                     kept.append(edge)
                     seen.Add(edge)
                     break

@@ -168,7 +168,7 @@ def test_unknown_section_raises_bad_profile(tmp_path):
     assert exc.value.code == "bad-profile"
     assert str(exc.value) == (
         "project.toml: nozzle_settings: unknown section "
-        "(sections: project, fdm, printer, sls, cnc, cast, mould, drawing, fits, materials, material, cache)"
+        "(sections: project, fdm, printer, sls, cnc, cast, mould, sheet, drawing, fits, materials, material, cache)"
     )
 
 
@@ -361,7 +361,7 @@ def test_unknown_material_key_is_a_bad_profile(tmp_path):
 def test_processes_are_a_closed_set():
     from aicad.process import PROCESSES
 
-    assert set(PROCESSES) == {"fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "none"}
+    assert set(PROCESSES) == {"fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "sheet", "none"}
     assert PROCESSES["fdm"].settings == "fdm"
     # hole-edge: every process (a hole breaking out of its body's edge)
     assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge")
@@ -370,6 +370,10 @@ def test_processes_are_a_closed_set():
     assert PROCESSES["cnc"].lints == ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
                                       "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
                                       "cnc-setups", "cnc-stock", "cnc-acute-edge", "hole-edge")
+    # the PC case: the sheet lints, read off the flat pattern
+    assert PROCESSES["sheet"].lints == ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length",
+                                        "sheet-hole-bend", "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",
+                                        "sheet-blank", "hole-edge")
 
 
 def test_default_profile_declares_no_process_and_no_material():
@@ -437,7 +441,7 @@ def test_an_unknown_project_process_is_bad_profile_listing_the_kinds(tmp_path, r
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, f"[project]\nprocess = {raw}\n")
     assert (exc.value.code, exc.value.path) == ("bad-profile", "project.process")
-    assert str(exc.value) == f"project.toml: project.process: unknown process {eval(raw)!r} (kinds: fdm, sls, cnc, cast, mould, turn, tube, none)"
+    assert str(exc.value) == f"project.toml: project.process: unknown process {eval(raw)!r} (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, none)"
 
 
 def test_an_unknown_project_key_is_bad_profile(tmp_path):

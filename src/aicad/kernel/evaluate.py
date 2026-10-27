@@ -52,6 +52,7 @@ from aicad.refs.faceset import (
 )
 from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
+from aicad.core.sheet import Flange, Louvres
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
 from aicad.traits import has
@@ -578,7 +579,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body",
-                HelicalSweep: "helical", Thread: "thread"}
+                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres"}
 
 
 def _derived_op(feature) -> str | None:
@@ -1339,6 +1340,17 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_split(feature, body, datums, roles)
     if isinstance(feature, Draft):
         return _apply_draft(feature, body, datums, roles, notes)
+    if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
+        from aicad.kernel import sheet
+
+        if body is None:
+            raise ModelError(f"needs an existing sheet to {'bend' if isinstance(feature, Flange) else 'press'} "
+                             f"{feature.edge if isinstance(feature, Flange) else feature.face}", path=feature.path,
+                             code="needs-body", source=feature._source)
+        if isinstance(feature, Flange):
+            return sheet.flange(body, _nonempty(_face(body, feature.edge, feature, roles)),
+                                _nonempty(_face(body, feature.toward, feature, roles)), feature)
+        return sheet.louvres(body, _local_frame(body, datums, feature.face, feature, roles), feature)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,

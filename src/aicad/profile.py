@@ -26,6 +26,11 @@ FDM printer's settings, the fit allowances and the materials.
   `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
   inside-corner radius) and `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
   part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`).
+- `[sheet]` (the PC case): sheet metal, cut flat and bent on a press brake (`aicad.sheet_rules` gives the sources):
+  `radius = "1mm"`, a `Flange`'s inside bend radius when it gives none (else the sheet's thickness), read while a
+  part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
+  6935's figure from each bend's radius over its thickness); `sheet_size = ["1250mm", "2500mm"]`, the stock sheet
+  the flat patterns are nested on; `brake_length = "1250mm"`, the longest bend the press brake makes.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -152,6 +157,12 @@ class Profile:
     mould_draft: Quantity = 0.5 * deg
     mould_fillet: Quantity = 0.5 * mm
     mould_pull: tuple = (0, 0, 1)
+    # `[sheet]` (the PC case): a Flange's default inside radius (None: the sheet's thickness), the K-factor (None: DIN
+    # 6935's, by each bend's r/t), the stock sheet and the press brake's longest bend (`aicad.sheet_rules`)
+    sheet_radius: Quantity | None = None
+    sheet_k_factor: float | None = None
+    sheet_size: tuple = (1250 * mm, 2500 * mm)
+    sheet_brake: Quantity = 1250 * mm
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -203,6 +214,12 @@ class Profile:
                              ("fillet", _bad_positive(get("mould_fillet"), zero=True))):
             if problem is not None:
                 raise ProfileError(problem, path=f"mould.{key}")
+        for key, problem in (("radius", None if get("sheet_radius") is None else _bad_positive(get("sheet_radius"))),
+                             ("k_factor", _bad_k_factor(get("sheet_k_factor"))),
+                             ("sheet_size", _bad_sheet_size(get("sheet_size"))),
+                             ("brake_length", _bad_positive(get("sheet_brake")))):
+            if problem is not None:
+                raise ProfileError(problem, path=f"sheet.{key}")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
@@ -275,7 +292,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cast_fillet", "cast_allowance", "cast_shrinkage",
                                                             "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
-                                                            "mould_pull"}
+                                                            "mould_pull", "sheet_radius", "sheet_k_factor",
+                                                            "sheet_size", "sheet_brake"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
@@ -284,7 +302,8 @@ DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps t
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "mould", "drawing", "fits", "materials", "material", "cache")
+_SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "mould", "sheet", "drawing", "fits", "materials", "material", "cache")
 _CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
@@ -459,6 +478,23 @@ def _bad_positive(value, zero: bool = False) -> str | None:
     if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
             value.value < 0 or (value.value == 0 and not zero):
         return f"expected a length {'of 0mm or more' if zero else 'more than 0mm'}, like \"4mm\""
+    return None
+
+
+def _bad_k_factor(value) -> str | None:
+    """Why a `[sheet] k_factor` is not one: None (DIN 6935's), or a number from 0.2 to 0.5."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not 0.2 <= value <= 0.5:
+        return "expected a number from 0.2 to 0.5, like 0.33 (the neutral layer's place as a share of the thickness)"
+    return None
+
+
+def _bad_sheet_size(value) -> str | None:
+    """Why a `[sheet] sheet_size` is not one: two lengths more than 0mm."""
+    if not isinstance(value, tuple) or len(value) != 2 or any(_bad_positive(v) for v in value):
+        return "expected two lengths more than 0mm, like [\"1250mm\", \"2500mm\"]"
     return None
 
 
@@ -659,6 +695,30 @@ def load_profile(path: Path | None) -> Profile:
         if problem is not None:
             raise _bad(filename, f"mould.{key}", problem)
         kwargs[f"mould_{key}"] = value
+
+    for key, raw in data.get("sheet", {}).items():
+        if key not in _SHEET_KEYS:
+            raise _bad(filename, f"sheet.{key}", f"unknown key (keys: {', '.join(_SHEET_KEYS)})")
+        if key == "k_factor":
+            problem = _bad_k_factor(raw)
+            if problem is not None:
+                raise _bad(filename, "sheet.k_factor", problem)
+            kwargs["sheet_k_factor"] = float(raw)
+            continue
+        if key == "sheet_size":
+            if not isinstance(raw, list) or len(raw) != 2:
+                raise _bad(filename, "sheet.sheet_size", "expected two lengths, like [\"1250mm\", \"2500mm\"]")
+            value = tuple(_parse_quantity(r, "length", filename, "sheet.sheet_size") for r in raw)
+            problem = _bad_sheet_size(value)
+            if problem is not None:
+                raise _bad(filename, "sheet.sheet_size", problem)
+            kwargs["sheet_size"] = value
+            continue
+        value = _parse_quantity(raw, "length", filename, f"sheet.{key}")
+        problem = _bad_positive(value)
+        if problem is not None:
+            raise _bad(filename, f"sheet.{key}", problem)
+        kwargs["sheet_radius" if key == "radius" else "sheet_brake"] = value
 
     for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
         if key not in _CACHE_KEYS:

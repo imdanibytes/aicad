@@ -261,7 +261,7 @@ def test_an_unknown_process_is_refused_listing_the_processes(process):
     with pytest.raises(HoleError) as exc:
         spec.resolve(process, NONE)
     assert exc.value.code == "bad-hole"
-    assert "fdm, sls, cnc, cast, mould, turn, tube, none" in exc.value.message
+    assert "fdm, sls, cnc, cast, mould, turn, tube, sheet, none" in exc.value.message
     assert "refused (bad-hole)" in spec.explain(process, NONE)
 
 

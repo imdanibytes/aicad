@@ -23,6 +23,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import (
     Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split,
 )
+from aicad.core.sheet import Flange, Louvres
 from aicad.core.graph import Feature
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
@@ -33,7 +34,7 @@ from aicad.thread.feature import Thread
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, HelicalSweep, Thread, Holes, Fillet,
-                                        Chamfer, Shell, Split, Draft)
+                                        Chamfer, Shell, Split, Draft, Flange, Louvres)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -43,6 +44,13 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
+    Flange: ("sheet metal (process = \"sheet\", aicad help project's [sheet]): bends a leg off an edge face "
+             "(an Extrude's side[\"+u\"], a flange's end) toward a face of the sheet; height= the outside height (up "
+             "to 90deg), or length the leg past the bend; side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
+             "runs into the sheet is feature-failed; on a bent sheet give a hole or cut depth= the thickness, or it "
+             "goes on through the far wall"),
+    Louvres: ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "
+              "toward opening (+u, -u, +v, -v in the face's frame)"),
     Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
               "twist turns the section right-handed about n over depth (at most 360deg, an add, no taper): exact "
               "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section; "

@@ -72,6 +72,7 @@ from aicad.kernel import turn_lints as _turn
 from aicad.kernel import tube_lints as _tube
 from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel import mould_lints as _mould
+from aicad.kernel import sheet_lints as _sheet
 from aicad.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
@@ -1331,6 +1332,8 @@ BODY_LINTS = {
     **{code: _turn.lint(code) for code in _turn.CODES},
     # the tube lint (`kernel.tube_lints`): a welded frame's tube and its stock
     "tube-stock": _tube.lint,
+    # the sheet-metal lints (`kernel.sheet_lints`), read off the part's flat pattern, made once per part
+    **{code: _sheet.lint(code) for code in _sheet.CODES},
     # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
     "hole-edge": _hole_edge.lint,
 }

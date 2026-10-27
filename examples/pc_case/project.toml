@@ -1,0 +1,19 @@
+# A mini-ITX desktop case: the chassis and the cover are sheet metal, cut flat, bent on a press brake and louvred;
+# the board and the supply are bought.
+[project]
+process = "sheet"
+material = "steel"  # DX51D+Z galvanised steel sheet: 7.85g/cm3, as plain steel
+
+[sheet]
+radius = "1mm"  # the brake's punch: an inside radius of the sheet's thickness (sheet_rules.BEND_RADIUS)
+# k_factor is left to DIN 6935 (0.325 at r = t)
+sheet_size = ["1250mm", "2500mm"]
+brake_length = "1250mm"
+
+# The bought parts' effective densities, so their masses read about right (assumed: a mini-ITX board with its
+# cooler about 0.5kg, an SFX supply about 0.8kg).
+[materials.itx_board]
+density = "0.9g/cm3"
+
+[materials.sfx_supply]
+density = "1.0g/cm3"

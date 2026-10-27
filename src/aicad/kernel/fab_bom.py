@@ -86,9 +86,18 @@ def _material(name: str) -> str:
     return name.removeprefix("aluminium_")
 
 
-def _blank(node, frame, process: str, material: str) -> str:
+def _blank(node, frame, process: str, material: str, profile=None) -> str:
     """A made part's blank as `X x Y x Z mm, how` in its shop frame; a part with no shop frame (printed) its box in its
-    own axes, "printed" ("moulded" for a `mould` part)."""
+    own axes, "printed" ("moulded" for a `mould` part); a sheet part its flat, `W x H mm flat from T mm sheet`
+    (`kernel.unfold`)."""
+    if process == "sheet" and profile is not None:
+        from aicad.kernel.sheet_lints import flat_of
+        from aicad.kernel.unfold import NotASheet
+
+        flat = flat_of(node, profile)
+        if not isinstance(flat, NotASheet):
+            w, h = (round(v, 1) + 0.0 for v in flat.size)
+            return f"{w:g} x {h:g} mm flat from {flat.thickness:g}mm sheet, {len(flat.bends)} bends (sheet.md)"
     from aicad.cnc_rules import stock_for
     from aicad.kernel.shop_frame import _box_corners
 
@@ -136,7 +145,8 @@ def _made(root, leaves, profile):
     groups: list = []
     for node, _ in leaves:
         process = process_of(node.part, profile).value
-        if not (machined(node.part, profile) or process == "fdm"):  # the profile's [cnc] shop makes none machined
+        # the profile's [cnc] shop makes none machined; a sheet part is made from its flat (the PC case)
+        if not (machined(node.part, profile) or process in ("fdm", "sheet")):
             continue
         material = material_of(node.part, profile).value
         own = bool(node.part.own_row)
@@ -155,7 +165,7 @@ def _made(root, leaves, profile):
         label = _short(root, first.part.path)
         material = _material(str(g["material"] or ""))
         rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
-                        _blank(first, frame, g["process"], str(g["material"] or "")), "",
+                        _blank(first, frame, g["process"], str(g["material"] or ""), profile), "",
                         _joined(_label(root, n) for n in g["nodes"]), "model", "", None,
                         None if frame is None else {"rotation": [list(r) for r in frame.rotation],
                                                     "shift": list(frame.shift)}))

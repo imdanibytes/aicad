@@ -440,7 +440,11 @@ def test_each_registered_lint_matches_its_implementation():
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis",
             # the bicycle example: the welded tubes' stock
-            "tube-stock"} == set(LINTS)
+            "tube-stock",
+
+            # the PC case: the sheet lints, read off the flat pattern
+            "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
+            "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

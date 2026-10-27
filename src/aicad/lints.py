@@ -367,8 +367,71 @@ register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rule
     "a listed OD and wall, or allow('tube-stock', reason=...) naming the stock (a bought shell, a butted tube)",
 ))
 
+_SHEET = ("sheet",)
+
+for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.sheet_rules`): read off the flat pattern
+    LintInfo(
+        "sheet-unfold", "warning", _SHEET,
+        "the part's flat pattern (aicad.kernel.unfold): a body that does not unfold (a face neither a plane nor a "
+        "bend on the walked side, two thicknesses, two bends with no flat between), or a flat that overlaps itself "
+        "(two flanges laid onto one another)",
+        "model the part as one sheet (an Extrude as thick as the sheet, Flange, Holes, cuts), inset a clashing flange "
+        "(ends=) or make it a separate part",
+    ),
+    LintInfo(
+        "sheet-size", "warning", _SHEET,
+        "the flat pattern against [sheet] sheet_size (1250 x 2500mm) either way round, and each bend's length against "
+        "[sheet] brake_length (1250mm)",
+        "split the part, or set the shop's sheet and brake in [sheet]",
+    ),
+    LintInfo(
+        "sheet-bend-radius", "warning", _SHEET,
+        "each bend's inside radius against the material's least (aicad.sheet_rules.MIN_RADIUS, in thicknesses: steel "
+        "1t, aluminium 6061 2.5t; typical)",
+        "a larger radius= on the Flange, or allow('sheet-bend-radius', on=..., reason=...) with the shop's tooling",
+    ),
+    LintInfo(
+        "sheet-flange-length", "warning", _SHEET,
+        "a Flange bent up to 90deg standing less than 4t from the outside of the sheet it bends from (a V-die of 8t; "
+        "typical)",
+        "a longer flange, or allow('sheet-flange-length', on=..., reason=...) with the shop's die",
+    ),
+    LintInfo(
+        "sheet-hole-bend", "warning", _SHEET,
+        "each hole or cut of the flat against each bend's zone: nearer than 2.5t + r it stretches as the sheet bends "
+        "(typical)",
+        "move it away from the bend, cut it across the bend as a relief, or allow('sheet-hole-bend', on=..., "
+        "reason=...)",
+    ),
+    LintInfo(
+        "sheet-hole-edge", "warning", _SHEET,
+        "each hole or cut of the flat against the blank's edge (2t) and its own width (at least t, the least a "
+        "punch makes; typical)",
+        "move it in from the edge, widen it, or allow('sheet-hole-edge', on=..., reason=...) where it is lasered",
+    ),
+    LintInfo(
+        "sheet-bend-relief", "warning", _SHEET,
+        "a Flange inset from an end of its edge (ends=) with no bend relief there (relief=: at least t wide, r + t "
+        "deep; typical)",
+        "relief= on the Flange, or allow('sheet-bend-relief', on=..., reason=...)",
+    ),
+    LintInfo(
+        "sheet-louvre", "warning", _SHEET,
+        "each louvre: its height against 5t, its distance from the blank's edge against 3t and from each bend's zone "
+        "against 3t + r (typical)",
+        "a lower or smaller louvre, moved in, or allow('sheet-louvre', on=..., reason=...)",
+    ),
+    LintInfo(
+        "sheet-blank", "info", _SHEET,
+        "the flat pattern: its size and area, how many a stock sheet holds (a plain grid), its bends up and down, "
+        "its louvres, and the part's mass against its blank's",
+        "nothing to fix: what the shop is sent (aicad export --format fab writes the flat as sheet/<part>.dxf)",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
-    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "none"),
+    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "sheet", "none"),
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "

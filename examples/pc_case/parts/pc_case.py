@@ -1,0 +1,187 @@
+"""A mini-ITX desktop (HTPC) case in 1mm galvanised steel sheet: aicad's sheet-metal example.
+
+Intake:
+- Purpose: house a mini-ITX board (170 x 170mm) with a low-profile cooler and an SFX supply, lying flat under a TV
+  (given: "a sheet-metal PC case"; the size and the layout assumed). Outside 323 x 240 x 79mm, about 6 litres.
+- Process: the chassis and the cover are sheet metal (`process = "sheet"`): cut flat by laser, bent on a press brake,
+  the louvres pressed with a turret punch's forming tool. 1mm DX51D+Z galvanised steel (assumed: the usual sheet for
+  a PC case is 0.8 to 1.0mm SGCC or SECC). The board and the supply are bought.
+- Bending: every bend has an inside radius of 1mm (the sheet's thickness, `[sheet] radius`), K by DIN 6935 (0.325).
+- Plain, not fancy: no front door, no drive bay, no expansion slot (assumed).
+- Fixings: four M3 screws through the cover's sides into clinch nuts (PEM CLS-M3-1, a 4.22mm hole; assumed) pressed
+  into the chassis's side lips; the board on four M3 clinch standoffs (6.35mm, the ATX height) in 4.22mm holes in the
+  base; the supply by four #6-32 screws through the rear panel; four feet through the base.
+
+Options considered:
+1. A chassis bent from one blank (the base, the front and rear panels bent up with return lips at their tops, and
+   short side lips) and a U-shaped cover (the top and both sides bent down) that drops over it. Two blanks, nine
+   bends, no welding: the common way a small case is made. Chosen.
+2. A tray with all four sides bent up and a flat lid. The four corners need closing (welded, or tabs bent round the
+   corners): Flange refuses a corner tab that runs into the next side, and a flat lid needs screws on top.
+3. A tube case (a wrap of one sheet round the four long faces, end panels screwed in). A wrap needs a seam and a
+   bend sequence a brake cannot make on a closed section.
+
+Layout (x across, y front to back, z up; the base's underside at z 0): the board at the rear left, its I/O through
+the rear panel; the supply at the rear right, its fan on top under the cover's louvres; the front panel carries the
+power button, a USB-C port and nine intake louvres opening down; the cover's top has louvres over the cooler and the
+supply, its sides a row each.
+
+Assumed, not read from the standards (the cloud environment could not open them): the mini-ITX hole positions (holes
+C, F, H and J of ATX 2.2's figure), the I/O aperture's place (158.75 x 44.45mm, its bottom 2.24mm under the board's
+top), and the SFX supply's rear screw pattern (113 x 50mm, #6-32).
+
+    uv run aicad build parts/pc_case.py --root examples/pc_case
+    uv run aicad export parts/pc_case.py --root examples/pc_case --format flat
+"""
+from aicad import (Assembly, Box, Extrude, Flange, Holes, Length, Louvres, Part, Sketch, gap, mm, no_interference,
+                   xyz)
+
+T = 1.0  # the sheet, mm
+R = 1.0  # every bend's inside radius, mm
+BASE_W, BASE_D = 316.0, 236.0  # the chassis's base, mm: its outside is 2(r + t) more each way
+PANEL_H = 76.0  # the front and rear panels' outside height from the base's underside, mm
+LIP_IN = 10.0  # the return lips at the panels' tops, mm
+SIDE_LIP = 15.0  # the side lips' outside height, mm
+TOP_Z = PANEL_H + R + T  # the lips' top: the cover's top sits on it (78mm)
+GAP = 0.5  # the cover's side to the chassis's side lip, mm
+COVER_W = BASE_W + 2 * (R + T) + 2 * GAP - 2 * R  # the cover's top: its sides' inner faces GAP off the side lips
+COVER_D = BASE_D + 2 * (R + T)  # flush with the front and rear panels' outsides (240mm)
+CLINCH = 4.22  # mm: the hole a PEM CLS-M3-1 clinch nut or an M3 clinch standoff is pressed into (assumed)
+M3_CLEAR = 3.4  # mm: an M3 screw's clearance hole (ISO 273 medium)
+SCREW_Y = (-80.0, 80.0)  # the cover screws along y, mm
+SCREW_Z = 9.0  # and their height, in the side lips, mm
+
+# the board: 170 x 170mm at the rear left, its rear edge 12mm in from the rear panel; holes C, F, H, J (assumed)
+BOARD_X0, BOARD_Y1 = -150.0, BASE_D / 2 + R + T - T - 12.0  # its left edge, its rear edge (107mm)
+STANDOFF = 6.35  # mm
+BOARD_HOLES = ((6.35, 10.16), (163.83, 33.02), (6.35, 165.10), (163.83, 165.10))  # from its rear-left corner, mm
+BOARD_Z = T + STANDOFF  # its underside
+# the supply: SFX, 125 x 100 x 63.5mm, at the rear right on the base, 0.5mm off the rear panel
+PSU = (125.0, 100.0, 63.5)
+PSU_X = 92.5  # its centre across, mm
+PSU_Y1 = BASE_D / 2 - 0.5  # its rear face (just inside the rear panel's inner face, 119mm)
+
+
+def board_holes():
+    """The board's four holes as (x, y) in the case's axes."""
+    return [(BOARD_X0 + dx, BOARD_Y1 - dy) for dx, dy in BOARD_HOLES]
+
+
+class Chassis(Part):
+    """The base with the front and rear panels bent up, return lips at their tops (the cover's top rests on them) and
+    short side lips (the cover's sides screw to them): one blank, six bends."""
+
+    def build(self):
+        self.base = Extrude(Sketch.rect(BASE_W * mm, BASE_D * mm), T * mm)
+        self.front = Flange(self.base.side["-v"], height=PANEL_H * mm, toward=self.base.end)
+        self.rear = Flange(self.base.side["+v"], height=PANEL_H * mm, toward=self.base.end)
+        self.front_lip = Flange(self.front.end, LIP_IN * mm, toward=self.front.inner)
+        self.rear_lip = Flange(self.rear.end, LIP_IN * mm, toward=self.rear.inner)
+        self.left = Flange(self.base.side["-u"], height=SIDE_LIP * mm, toward=self.base.end)
+        self.right = Flange(self.base.side["+u"], height=SIDE_LIP * mm, toward=self.base.end)
+        # every hole and cut is the sheet's thickness deep: a through one would go on through the far panel or lip
+        # the base: the board's standoffs and four feet
+        self.standoffs = Holes(CLINCH * mm, T * mm, at=[xyz(x=x * mm, y=y * mm) for x, y in board_holes()]).through(
+            self.base.end)
+        feet = [xyz(x=x * mm, y=y * mm) for x in (-150, 150) for y in (-108, 108)]
+        self.feet = Holes(CLINCH * mm, T * mm, at=feet).through(self.base.end)
+        # the side lips' clinch nuts, for the cover's screws
+        self.left_nuts = Holes(CLINCH * mm, T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
+            self.left.outer)
+        self.right_nuts = Holes(CLINCH * mm, T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
+            self.right.outer)
+        # the rear panel: the board's I/O aperture and the supply's opening and screws
+        io_x = BOARD_X0 + 5.6 + 158.75 / 2
+        io_z = BOARD_Z + 1.6 - 2.24 + 44.45 / 2
+        self.io = Extrude(Sketch.rect(158.75 * mm, 44.45 * mm).on(self.rear.outer, offset=xyz(x=io_x * mm,
+                                                                                               z=io_z * mm)),
+                          T * mm, cut=True)
+        psu_z = T + PSU[2] / 2
+        self.psu_opening = Extrude(Sketch.rect(100 * mm, 50 * mm).on(self.rear.outer, offset=xyz(x=PSU_X * mm,
+                                                                                                 z=psu_z * mm)),
+                                   T * mm, cut=True)
+        self.psu_screws = Holes(3.6 * mm, T * mm, at=[xyz(x=(PSU_X + dx) * mm, z=(psu_z + dz) * mm)
+                                              for dx in (-56.5, 56.5) for dz in (-25, 25)]).through(self.rear.outer)
+        # the front panel: the power button (16mm), a USB-C port and nine intake louvres opening down
+        self.button = Holes(16 * mm, T * mm, at=[xyz(x=125 * mm, z=39 * mm)]).through(self.front.outer)
+        self.usb = Extrude(Sketch.rect(9.5 * mm, 4 * mm).on(self.front.outer, offset=xyz(x=100 * mm, z=39 * mm)),
+                           T * mm, cut=True)
+        self.intake = Louvres(self.front.outer, 30 * mm, 5 * mm, 2.5 * mm,
+                              at=[(u * mm, v * mm) for u in (-120, -80, -40) for v in (-15, 0, 15)], opening="-v")
+        self.port("lip_left", self.left.outer)
+        self.port("lip_right", self.right.outer)
+
+
+class Cover(Part):
+    """The top with both sides bent down: a U dropped over the chassis, its top on the panels' lips, its sides
+    outside the side lips and screwed to them. Louvres over the cooler and the supply's fan, and a row down each
+    side. Modelled with its top's underside at z 0."""
+
+    def build(self):
+        self.top = Extrude(Sketch.rect(COVER_W * mm, COVER_D * mm), T * mm)
+        self.left = Flange(self.top.side["-u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
+        self.right = Flange(self.top.side["+u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
+        z = SCREW_Z - TOP_Z  # the screws' height in the cover's axes
+        self.left_screws = Holes(M3_CLEAR * mm, T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
+            self.left.outer)
+        self.right_screws = Holes(M3_CLEAR * mm, T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
+            self.right.outer)
+        cpu_x, cpu_y = BOARD_X0 + 85, BOARD_Y1 - 85  # the cooler, at the board's middle (assumed)
+        self.cpu_vents = Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
+                                 at=[((cpu_x + u) * mm, (cpu_y + v) * mm) for u in (-45, 0, 45)
+                                     for v in (-36, -18, 0, 18, 36)])
+        psu_y = PSU_Y1 - PSU[1] / 2
+        self.psu_vents = Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
+                                 at=[((PSU_X + u) * mm, (psu_y + v) * mm) for u in (-25, 25) for v in (-27, -9, 9, 27)])
+        # a row down each side, 60mm up, opening down; a side's u runs +y on the right, -y on the left
+        v = (60 - TOP_Z) - (-(TOP_Z + T) / 2 + T / 2 - (R + T) / 2)
+        rows = [(u * mm, v * mm) for u in (-75, -25, 25, 75)]
+        self.left_vents = Louvres(self.left.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
+        self.right_vents = Louvres(self.right.outer, 40 * mm, 6 * mm, 3 * mm, at=rows, opening="-v")
+        self.port("side_left", self.left.inner)
+        self.port("side_right", self.right.inner)
+
+
+class Board(Part):
+    """The mini-ITX board (bought) as its envelope: the board, its rear I/O block and a low-profile cooler (95 x 95 x
+    37mm, assumed)."""
+
+    process = "none"
+    material = "itx_board"
+
+    def build(self):
+        self.pcb = Box(170 * mm, 170 * mm, 1.6 * mm).at(85 * mm, -85 * mm, 0 * mm)
+        self.io_block = Box(158 * mm, 20 * mm, 40 * mm).at((5.6 + 79.375) * mm, -10 * mm, 1.6 * mm)
+        self.cooler = Box(95 * mm, 95 * mm, 37 * mm).at(85 * mm, -85 * mm, 1.6 * mm)
+
+
+class Supply(Part):
+    """The SFX supply (bought) as its 125 x 100 x 63.5mm box, its rear face at y 0."""
+
+    process = "none"
+    material = "sfx_supply"
+
+    def build(self):
+        self.box = Box(PSU[0] * mm, PSU[1] * mm, PSU[2] * mm).at(0 * mm, -PSU[1] / 2 * mm, 0 * mm)
+
+
+class PcCase(Assembly):
+    """The case: the chassis, the cover on it, the board on its standoffs and the supply on the base."""
+
+    gap: Length = GAP * mm
+
+    def build(self):
+        self.chassis = Chassis()
+        self.cover = Cover().at(0 * mm, 0 * mm, TOP_Z * mm)
+        self.board = Board().at(BOARD_X0 * mm, BOARD_Y1 * mm, BOARD_Z * mm)
+        self.supply = Supply().at(PSU_X * mm, PSU_Y1 * mm, T * mm)
+
+    def checks(self):
+        for a, b in ((self.chassis, self.cover), (self.chassis, self.board), (self.chassis, self.supply),
+                     (self.cover, self.board), (self.cover, self.supply), (self.board, self.supply)):
+            yield no_interference(a, b)
+        yield gap(self.chassis.lip_left, self.cover.side_left, at_least=0.3 * mm, at_most=1 * mm)
+        yield gap(self.chassis.lip_right, self.cover.side_right, at_least=0.3 * mm, at_most=1 * mm)
+
+
+__main_part__ = PcCase

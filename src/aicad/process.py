@@ -99,6 +99,11 @@ PROCESSES = {
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
                     None, ("tube-stock", "hole-edge")),
+    # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.kernel.sheet_lints`,
+    # `aicad.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
+    "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
+                     ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
+                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -464,7 +469,7 @@ def machined(part, profile) -> bool:
     process = process_of(part, profile).value
     if process in ("cnc", "cast", "turn", "tube"):
         return True
-    if process in ("fdm", "sls", "mould"):
+    if process in ("fdm", "sls", "mould", "sheet"):
         return False
     value, where = _declared(part, "shop")
     return where is not None and value == "self"

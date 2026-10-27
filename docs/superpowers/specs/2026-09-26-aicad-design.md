@@ -597,6 +597,9 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `mould-undercut` (warning, allowable, mould parts): a moulded face no piece can draw: at a sample it leans back from its piece's way out, or a ray along that way meets the part; it needs a core (`Part.cored()`), a slide or the elastomer's give, named in the allow's reason.
 - `mould-thin-wall` (warning, allowable, mould parts): a moulded wall under `[mould] min_wall` (1mm, aicad's choice for compression-moulded rubber), read by rays as `cast-thin-wall`'s.
 - `mould-inside-corner` (warning, allowable, mould parts): a sharp inside corner between two moulded faces, or a fillet under `[mould] fillet` (0.5mm, aicad's choice).
+- `tube-stock` (info, tube parts; the bicycle example): a welded tube's stock (OD x wall, in inches when a listed 4130 size, else "not a listed size"), its cut length (its longest generator plus a 3mm allowance), how each end is cut and its mass.
+- `weld-acute` (warning, allowable: a passing weld joint check; the bicycle example): a cope's least dihedral angle under 30deg, a narrow toe (Dowswell, AISC FRR 2016-03); under 15deg the check fails.
+- `weld-vent` (warning, allowable: a passing `weld vents` check): a welded tube sealed at both ends with no vent, its hot air with no way out.
   The mouse (2026-10-26) reads them on freeform faces too: rays grazing a face's boundary (an edge's tolerance) are no undercut, and a freeform face dishing in tighter than the inside radius (to 2%) is an inside corner, for `cast-*` as well.
 - `cnc-acute-edge` (info, allowable, cnc parts; R2): a knife edge, under 45deg of material (a design choice).
 - `rail-datum` (info, allowable, cnc parts; R2): a plane an `aicad.parts.Rail` stands on, flush: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF), halved for two rails on one plane or Z1.

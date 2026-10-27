@@ -438,7 +438,9 @@ def test_each_registered_lint_matches_its_implementation():
             # the tire example: the moulding lints
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
             # the vise's gaps: the turning lints
-            "turn-stock", "turn-off-axis"} == set(LINTS)
+            "turn-stock", "turn-off-axis",
+            # the bicycle example: the welded tubes' stock
+            "tube-stock"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -469,6 +471,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "chain-separator", "chain-fill", "chain-narrow",
                                            # W3: electrics_ok's warnings, not lints (Task 7)
                                            "limit-no", "driver-current",
+                                           # the bicycle example: weld.checks' warnings, not lints
+                                           "weld-acute", "weld-vent",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

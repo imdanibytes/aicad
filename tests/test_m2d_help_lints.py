@@ -23,7 +23,7 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # the tire example: the moulding lints
          "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
          # the vise's gaps: the turning lints
-         "turn-stock", "turn-off-axis")
+         "turn-stock", "turn-off-axis", "tube-stock")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

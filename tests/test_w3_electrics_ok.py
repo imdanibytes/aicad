@@ -615,7 +615,7 @@ def test_one_declaration_per_rule_per_subject():
                       "electrics_ok(volts, motor.lead)", "electrics_ok(fed, driver.dc_in)",
                       "electrics_ok(fed, motor.lead)", "electrics_ok(wired, driver.motor)",
                       "electrics_ok(rated, driven)"]
-    assert RULES == ("supply", "volts", "fed", "wired", "rated")
+    assert RULES == ("supply", "volts", "fed", "wired", "earthed", "rated")  # W4: earthed
 
 
 @pytest.mark.parametrize("kw, word", [({"ambient": 40 * V}, "ambient"), ({"ambient": True}, "ambient"),

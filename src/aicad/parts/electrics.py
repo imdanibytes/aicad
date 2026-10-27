@@ -24,7 +24,24 @@ circuit walk (`aicad.parts.circuits`, once per run) and the links (`aicad.parts.
 since no rating of the part as a whole is published anywhere to hold them to jointly (no catalogue row has two
 outputs; a dual-output supply of your own rates each output in its port's `Power`).
 
-A supply's mains input is "not checked: mains" (spec §9). Pure Python: never imports OCP or `aicad.kernel`.
+W4 (mains): a cabled mains input is walked and checked like any load (`volts`, `fed`, its draw counted against the
+inlet's fuse, each contactor's and switch's pole by the `supply` rule); one with no cable stays "not checked:
+mains". Two more rules:
+
+- `earthed`, per protective-earth bond (`Power.earth()`) and per cabled mains input: the bond reaches the PE's origin
+  (`Power.earth("source")`, an inlet's earth tab) through earth conductors only (a cable whose spec has a
+  green-yellow core, `CableSpec(earth=True)`), each at least the section of the line conductors feeding the part
+  (IEC 60204-1 Table 1 to 16mm²) and, a single core run on its own, at least 2.5mm² (IEC 60204-1 8.2.2: protected
+  against damage, inside the enclosure); a mains input's part has an earth bond of its own, unless it is double
+  insulated (`class_ii = True` on the part: a plastic-cased switch or contactor);
+- `estop_ok(self, stop, cuts=[...])` (its own declaration): each port in `cuts` (a driver's motor output, a
+  spindle's) loses its power when `stop` is pressed, through electromechanical contacts (IEC 60204-1 stop category
+  0): walking up from it through each pass-through's input and each contactor pole's coil, `stop`'s NC contact is
+  met; and nothing restarts on its own (IEC 60204-1 7.5): each contactor met holds in through a contact of its own in
+  parallel with a momentary start (`momentary=True` on the button part), so it drops out on a power cut and stays
+  out until restarted.
+
+Pure Python: never imports OCP or `aicad.kernel`.
 
     yield from electrics_ok(self, ambient=40)"""
 import math
@@ -37,7 +54,7 @@ from aicad.core.part import Assembly, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
-RULES = ("supply", "volts", "fed", "wired", "rated")
+RULES = ("supply", "volts", "fed", "wired", "earthed", "rated")
 SWITCH_FORMS = ("contact", "npn", "pnp", "two_wire")  # a switch's or a sensor's output: it must reach an input
 MARGIN = 0.2
 
@@ -83,8 +100,11 @@ class ElectricsRule(Declaration):
     margin: float | None = None
     rated: str = "list"
     reads: tuple = ()
+    cuts: tuple = ()  # W4: estop_ok's ports its stop must cut
 
     def default_name(self) -> str:
+        if self.rule == "estop":
+            return f"estop_ok({subject_name(self.machine, self.subject)})"
         return f"electrics_ok({self.rule}, {subject_name(self.machine, self.subject)})"
 
     def warn_flags(self) -> frozenset:
@@ -102,6 +122,12 @@ def subject_name(machine, subject) -> str:
     its short name."""
     if subject is machine or subject is None:
         return short_name(machine)
+    if not hasattr(subject, "owner") or getattr(subject, "kind", None) in ("part", "assembly"):  # W4: a part (a stop)
+        names, p = [subject.name], subject.owner
+        while p is not None and p is not machine:
+            names.append(p.name)
+            p = p.owner
+        return ".".join(reversed(names)) if p is machine else subject.path
     names, p = [], subject.owner
     while p is not None and p is not machine:
         names.append(p.name)
@@ -184,14 +210,19 @@ def _cabled(port, cables) -> bool:
 
 def subjects(machine) -> list:
     """`(rule, subject)` for each rule in `RULES` order: `supply` each source, `volts` and `fed` each load, `wired`
-    each switch or sensor output, each other signal output with a cable and each driver output with a cable, `rated`
-    the machine."""
+    each switch or sensor output, each other signal output with a cable and each driver output with a cable, `earthed`
+    each earth bond and each cabled mains input (where the model has a PE source), `rated` the machine."""
     from aicad.parts.cables import model_cables
 
     ports = powered_ports(machine)
     cables = model_cables(machine)
+    # W4: `earthed` applies where the model has a PE's origin (an inlet's earth tab): a model whose mains side is not
+    # modelled (no inlet) is not held to bonds it never draws
+    has_pe = any(power_of(p).role == "earth" and power_of(p).pe == "source" for p in ports)
     out = []
     for rule in RULES:
+        if rule == "earthed" and not has_pe:
+            continue
         if rule == "rated":
             out.append((rule, machine))
             continue
@@ -203,6 +234,9 @@ def subjects(machine) -> list:
                 out.append((rule, port))
             elif rule == "wired" and ((pw.role == "signal_out" and (pw.form in SWITCH_FORMS or _cabled(port, cables)))
                                       or (pw.role == "out" and pw.set_by == "motor" and _cabled(port, cables))):
+                out.append((rule, port))
+            elif rule == "earthed" and ((pw.role == "earth" and pw.pe == "bond")
+                                        or (pw.role == "into" and pw.ac and _cabled(port, cables))):
                 out.append((rule, port))
     return out
 
@@ -241,4 +275,28 @@ def electrics_ok(machine, *, ambient=40, margin=None, rated="list") -> tuple:
                  for rule, subject in subjects(machine))
 
 
-__all__ = ["ElectricsOk", "ElectricsRule", "RULES", "electrics_ok"]
+@declares()
+def estop_ok(machine, stop, *, cuts=()) -> ElectricsRule:
+    """W4: `stop` (an `EStop` below `machine`) cuts the power of each port in `cuts` (a driver's motor output, a
+    spindle's) through electromechanical contacts, and nothing it cuts restarts on its own (see the module). Yield it
+    from the machine's checks(): `yield estop_ok(self, self.estop, cuts=[self.drv_x.motor, self.governor.spindle])`."""
+    source = caller_source()
+    if not isinstance(machine, Assembly):
+        raise ModelError(f"estop_ok takes the machine first, estop_ok(self, self.estop, cuts=[...]) in its checks(), "
+                         f"got {value_text(machine)}", code="bad-check-args", source=source)
+    if not _below(stop, machine) or stop is machine or not any(
+            getattr(port_origin(p), "power", None) is not None and port_origin(p).power.role == "into"
+            and port_origin(p).power.feeds for p in getattr(stop, "ports", {}).values()):
+        raise ModelError(f"estop_ok's stop is the emergency stop below {machine.path} whose NC contact passes power "
+                         f"(an EStop: estop_ok(self, self.estop, cuts=[...])), got {value_text(stop)}",
+                         code="bad-check-args", source=source)
+    cuts = tuple(cuts) if isinstance(cuts, (list, tuple)) else None
+    if not cuts or any(getattr(p, "power", None) is None and getattr(port_origin(p), "power", None) is None
+                       for p in cuts):
+        raise ModelError(f"estop_ok cuts= is the power outputs the stop must cut, a list of ports with power= "
+                         f"(cuts=[self.drv_x.motor, self.governor.spindle]), got {value_text(cuts)}",
+                         code="bad-check-args", source=source)
+    return ElectricsRule(machine, "estop", stop, 40, None, "list", outside_cables(machine), cuts, source=source)
+
+
+__all__ = ["ElectricsOk", "ElectricsRule", "RULES", "electrics_ok", "estop_ok"]

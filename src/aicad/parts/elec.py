@@ -17,6 +17,7 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Assembly, Part
 from aicad.core.power import Power, basis_of
 from aicad.core.units import A, Quantity, V, mm, value_text
+from aicad.core.units import W as WATT
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
@@ -380,7 +381,9 @@ class PowerSupply(Part):
     its terminal strip's end at -x. Ports: `mount` (its tapped holes as the maker draws them, their thread as
     hardware: the LRS-350's 4 x M4 L = 3 in its base, so `screw_fits` holds a screw to 3mm of thread; the SE-600's in
     its -y side), `dc_out` (`Power.out(volts, amps, peak=)`, its block as hardware: rated at the port, Decision 14),
-    `ac_in` (`Power.into((90*V, 264*V), ac=True)`: mains, never checked). The terminals sit on the -x end at
+    `ac_in` (`Power.into((90*V, 264*V), ac=True, ac_amps=, feeds=("dc_out",), rated=)`: W4, its row's input current
+    at rated load, scaled by its output's load; checked once a cable reaches it), `fg` (`Power.earth()`: W4, its FG
+    terminal, the strip's position after its AC pair). The terminals sit on the -x end at
     mid-height (assumed, `BOX_TERMINALS`), the SE-600's output at its +x end. Its blocks are its series' (review M7):
     the LRS-350's and LRS-600's nine-position `MW_BARRIER`, the LRS-50's five (`MW_BARRIER_5`), the RSP-500's and
     SE-600's three-position input (`MW_BARRIER_3`) and six-position output (`MW_BARRIER_6`). It weighs as a board's
@@ -448,10 +451,21 @@ class PowerSupply(Part):
         self.port("dc_out", self.dc_frame, hardware=socket(dc_block),
                   power=Power.out(s.volts * V, s.amps * A, peak=peak,
                                   source=f"{where}: rated at its output port{placed}"))
+        # W4: its input current at rated load (the row's at 115 and 230V), scaled by its output's load where the
+        # circuit knows it; a row with none draws nothing found (the circuit says so)
+        drawn = {} if s.ac_amps is None else dict(
+            ac_amps=((115 * V, s.ac_amps[0] * A), (230 * V, s.ac_amps[1] * A)), feeds=("dc_out",),
+            rated=s.watts * WATT, basis=basis_of(s.source_of("ac_amps")))
+        current = "" if s.ac_amps is None else (f"; {s.ac_amps[0]:g}A at 115V, {s.ac_amps[1]:g}A at 230V at rated "
+                                                f"load ({s.source_of('ac_amps').title})")
         self.port("ac_in", self.ac_frame, hardware=socket(ac_block),
-                  power=Power.into((window[0] * V, window[1] * V), ac=True,
+                  power=Power.into((window[0] * V, window[1] * V), ac=True, **drawn,
                                    source=f"{where}: its AC input window, the low end its low-line curve's first "
-                                          f"point, the 264V top {high}{placed}"))
+                                          f"point, the 264V top {high}{current}{placed}"))
+        # W4: its FG terminal, the strip's position after its AC pair (the Mean Well strips' L, N, FG), its bond
+        self.fg_frame = Datum.frame(at=(-L / 2, (ac_y + STRIP_PITCH) * mm, H / 2), normal="-x")
+        self.port("fg", self.fg_frame, hardware=socket(ac_block),
+                  power=Power.earth(source=f"{where}: its FG terminal (class I){placed}"))
 
 
 # the three catalogue drivers' base holes (x from one end, y from one long edge), DM556_OUTLINE's Figure 1: 112 apart
@@ -539,7 +553,9 @@ class StepperDriver(Part):
 class SpeedController(Part):
     """A spindle's speed controller (`SpeedController("KIT_GOVERNOR_500W")`; `aicad catalog governor`): its outline box
     (the kit governor's is assumed: GOVERNOR_SIZE), origin at its base's centre. Ports on its -x end at mid-height
-    (assumed): `ac_in` (`Power.into(window, ac=True)`, a mains-in governor) or `dc_in` (`Power.into(window,
+    (assumed; W4: `places=` gives a port's place where you know it): `ac_in` (`Power.into(window, ac=True, ac_amps=,
+    feeds=("spindle",), rated=)`, a mains-in governor, its input current at its rated output scaled by its spindle's
+    draw; with `pe`, its case's earth, class I assumed) or `dc_in` (`Power.into(window,
     feeds=("spindle",), share=1.0)`: assumed, a PWM board draws at most its load's current), `spindle` (`Power.out(
     <its top volts>, amps)`), and `control` (`Power.signal("in", form="analog", volts=<its control_volts>)`: 0 to
     10V) where its row gives `control_volts`, an external analog input (a knob-only board has none). `mount`: its
@@ -548,11 +564,30 @@ class SpeedController(Part):
 
     process = "none"
     spec: ControllerSpec = controller("KIT_GOVERNOR_500W")
+    places: dict = {}  # W4: a port's place where you know it, {"ac_in": ((x, y, z), "+z")}: mm in its own frame
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, places=None, **params):
         if name is not None:
             params["spec"] = controller(name)
         super().__init__(**params)
+        if places is not None:
+            if not isinstance(places, dict):
+                raise PartError(f"SpeedController places= is {{port: ((x, y, z), normal)}}, got "
+                                f"{value_text(places)}", source=caller_source())
+            self.places = places  # external state, as LimitSwitch(wiring=): the build cache keys on it
+
+    def _frame(self, name: str, at: tuple, normal: str):
+        """W4: port `name`'s frame: its `places` entry where given (its place known), else the assumed one."""
+        if name not in self.places:
+            return Datum.frame(at=at, normal=normal), False
+        got = self.places[name]
+        ok = (isinstance(got, (tuple, list)) and len(got) == 2 and isinstance(got[0], (tuple, list))
+              and len(got[0]) == 3 and all(isinstance(v, (int, float)) for v in got[0]) and isinstance(got[1], str))
+        if not ok:
+            raise PartError(f'SpeedController("{self.spec.name}"): places["{name}"] is ((x, y, z), normal): mm in its '
+                            f'own frame, origin at its base\'s centre, and the way its terminal faces, '
+                            f'places={{"{name}": ((-57.5, -38, 41), "+z")}}; got {got!r}', source=caller_source())
+        return Datum.frame(at=tuple(v * mm for v in got[0]), normal=got[1]), True
 
     @property
     def material(self) -> str:
@@ -569,10 +604,26 @@ class SpeedController(Part):
         where = s.origin.title if s.origin is not None else (s.source or "your ControllerSpec")
         placed = f"; its terminals' place on the face assumed ({BOX_TERMINALS.title})"
         window = (s.volts_in[0] * V, s.volts_in[1] * V)
-        self.in_frame = Datum.frame(at=(-L / 2, -W / 4, H / 2), normal="-x")
+        self.in_frame, own = self._frame("ac_in" if s.ac_in else "dc_in", (-L / 2, -W / 4, H / 2), "-x")
         self.spindle_frame = Datum.frame(at=(-L / 2, 0 * mm, H / 2), normal="-x")
         if s.ac_in:
-            self.port("ac_in", self.in_frame, power=Power.into(window, ac=True, source=f"{where}: mains in{placed}"))
+            # W4: its input current at its rated output, scaled by its spindle's draw; its case's earth (`pe`, class
+            # I assumed: a metal case on mains), beside its input
+            drawn = {} if s.ac_amps is None else dict(
+                ac_amps=((115 * V, s.ac_amps[0] * A), (230 * V, s.ac_amps[1] * A)), feeds=("spindle",),
+                rated=s.volts_out[1] * s.amps * WATT, basis=basis_of(s.source_of("ac_amps")))
+            current = "" if s.ac_amps is None else (f"; {s.ac_amps[0]:g}A at 115V, {s.ac_amps[1]:g}A at 230V at its "
+                                                    f"rated output ({s.source_of('ac_amps').title})")
+            at = "; its place given (places=)" if own else placed
+            self.port("ac_in", self.in_frame, power=Power.into(window, ac=True, **drawn,
+                                                               source=f"{where}: mains in{current}{at}"))
+            if own:  # beside a given input, 10mm toward +x of its own frame (assumed)
+                (x, y, z), n = self.places["ac_in"]
+                self.pe_frame, _ = self._frame("pe", ((x + 10) * mm, y * mm, z * mm), n)
+            else:
+                self.pe_frame, _ = self._frame("pe", (-L / 2, -3 * W / 8, H / 2), "-x")
+            self.port("pe", self.pe_frame, power=Power.earth(source=f"{where}: its case's earth (class I assumed: a "
+                                                                     f"metal case on mains){placed}"))
         else:
             self.port("dc_in", self.in_frame,
                       power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",

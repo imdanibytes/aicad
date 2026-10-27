@@ -38,7 +38,7 @@ SAMPLE = (
     "stickout: …",
     "terms: 14 derived, 1 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.67 N/µm (rigid)",
-    "first mode 34.2Hz (lumped; Dunkerley 22.8 ≤ f ≤ Rayleigh 63.8)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
+    "first mode 38.9Hz (lumped; Dunkerley 24.7 ≤ f ≤ Rayleigh 63.5)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
     "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )

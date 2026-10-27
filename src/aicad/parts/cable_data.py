@@ -491,6 +491,26 @@ class Terminal(_BoughtIn):
         return out
 
 
+# W4: mains cords and panel wire (docs/superpowers/research/reports/Mains side and safety.md, §7)
+MULTICOMP_H05VVF = Source("Multicomp Pro 318-Y H05VV-F datasheet", "0.75mm² 6A, 1.0mm² 10A, 1.5mm² 16A (IEE 17th "
+                          "ed. Table 4F3B); 300/500V", "maker", url="https://cdn3.components.ru/pdf/902384.pdf",
+                          note="W4 research, 2026-10-26; ambient factors 0.91 at 35°C to 0.41 at 55°C are the "
+                               "maker's, not applied here: aicad's VDE 0298-4 table rates a core at the ambient")
+H05VVF_OD = Source("an H05VV-F cord's outside diameter", "3G0.75 about 6.2mm, 3G1.0 6.6mm, 3G1.5 7.6mm (the "
+                   "common maximum)", "typical", note="assumed: no maker's od was read (W4 research §7 lists none)")
+CORD_BEND = Source("a flexible PVC cord laid still", "4 x its od", "typical",
+                   note="assumed: no maker's bend radius was read; HD 516's fixed-installation figure for flexible "
+                        "cords as commonly quoted")
+H07VK_OD = Source("an H07V-K single core's outside diameter", "1.0mm² about 2.9mm, 2.5mm² 3.9mm", "typical",
+                  note="assumed: H07V-K was not read (W4 research §7)")
+FASTON_48 = Source("an insulated 4.8 x 0.8mm receptacle", "takes 0.5 to 2.5mm² (blue, 1.5 to 2.5; red, 0.5 to "
+                   "1.5)", "typical", note="assumed: the 4.8mm receptacle's datasheet was not read; the Schurter KD "
+                                            "inlet's tabs are 4.8 x 0.8 (maker), and TE's 6.3 miniature FASTON is "
+                                            "rated 7A (maker), a different size: no rating is claimed here")
+RING_M5 = Source("an insulated M5 ring lug", "1.5 to 2.5mm² (blue)", "typical",
+                 note="assumed: no maker's sheet read; the earth stud takes each conductor on its own lug")
+
+
 def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
            flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
            pins=(), amps=None, amps_src=None, mm2_src=None, earth=None) -> CableSpec:
@@ -534,6 +554,17 @@ CABLES = {c.name: c for c in (
            shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796, earth=True),
     _cable("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, 4, 0.25, None, 7.5, LAPP_UNITRONIC, k_fixed=4.0,
            fixed_src=LAPP_UNITRONIC, shielded=True, life=((7.5, 5_000_000),), life_src=LAPP_UNITRONIC),
+    # W4: mains cords (H05VV-F, 300/500V, a green-yellow core) and panel wire (H07V-K single cores), laid still
+    _cable("H05VV_F_3G075", 6.2, 3, 0.75, None, 4.0, MULTICOMP_H05VVF, od_src=H05VVF_OD, k_src=CORD_BEND,
+           k_fixed=4.0, fixed_src=CORD_BEND, flex=False, amps=6, amps_src=MULTICOMP_H05VVF, earth=True),
+    _cable("H05VV_F_3G1", 6.6, 3, 1.0, None, 4.0, MULTICOMP_H05VVF, od_src=H05VVF_OD, k_src=CORD_BEND, k_fixed=4.0,
+           fixed_src=CORD_BEND, flex=False, amps=10, amps_src=MULTICOMP_H05VVF, earth=True),
+    _cable("H05VV_F_3G15", 7.6, 3, 1.5, None, 4.0, MULTICOMP_H05VVF, od_src=H05VVF_OD, k_src=CORD_BEND, k_fixed=4.0,
+           fixed_src=CORD_BEND, flex=False, amps=16, amps_src=MULTICOMP_H05VVF, earth=True),
+    _cable("H07V_K_1", 2.9, 1, 1.0, None, 4.0, H07VK_OD, k_src=CORD_BEND, k_fixed=4.0, fixed_src=CORD_BEND,
+           flex=False),
+    _cable("H07V_K_25_GNYE", 3.9, 1, 2.5, None, 4.0, H07VK_OD, k_src=CORD_BEND, k_fixed=4.0, fixed_src=CORD_BEND,
+           flex=False, earth=True),
     _cable("LEAD_17HS19", 4.0, 4, None, None, 10.0, STEPPERONLINE_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D,
            k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=1000, tolerance=15,
            stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-"),
@@ -544,9 +575,9 @@ CABLES = {c.name: c for c in (
 
 
 def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False, wire=None,
-              wire_src=None) -> Terminal:
+              wire_src=None, form=None) -> Terminal:
     return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what,
-                    wire=wire, wire_source=wire_src)
+                    wire=wire, wire_source=wire_src, form=form)
 
 
 def _awg(high: int, low: int) -> tuple:
@@ -571,6 +602,10 @@ TERMINALS = {t.name: t for t in (
     _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
               what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
     _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
+    _terminal("FASTON_48_F", 8, FASTON_48, what="an insulated 4.8 x 0.8mm receptacle (an IEC inlet's tabs)",
+              per_core=True, wire=(0.5, 2.5), wire_src=FASTON_48, form="ring"),
+    _terminal("RING_M5", 8, RING_M5, what="an insulated M5 ring lug (an earth stud)", per_core=True, wire=(1.5, 2.5),
+              wire_src=RING_M5, form="ring"),
     _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal",
               per_core=True, wire=(0.5, 0.5), wire_src=PHOENIX_AI),
     _terminal("FERRULE_075", 11, PHOENIX_AI_075, what="a Phoenix AI ferrule for 0.75mm², into a screw terminal",

@@ -41,7 +41,7 @@ _LAZY = {
     **dict.fromkeys(("build_file", "find_root", "load_part_class", "read_project_file"), "aicad.project"),
     **dict.fromkeys(("Load", "Support", "feet_ok", "holds"), "aicad.structure"),
     **dict.fromkeys(("cables_ok",), "aicad.parts.cable_checks"),  # W1
-    **dict.fromkeys(("electrics_ok",), "aicad.parts.electrics"),  # W3
+    **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.parts.electrics"),  # W3, W4
     **dict.fromkeys(("controller_ok",), "aicad.parts.controller"),  # the controller's settings
     **dict.fromkeys(("buy", "build_order", "step_note"), "aicad.fab.declare"),  # F1: the fab pack
     **dict.fromkeys(("Auto", "Detail", "Dim", "Note", "Section"), "aicad.drawing.decl"),  # M9b: a part's drawing()
@@ -52,7 +52,7 @@ __all__ = [
     "D_SHAFT_6", "Datum", "Detail", "Diagnostic", "Dim", "Draft", "Extrude", "Fillet", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Load", "Loft", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "M8", "M10", "M12", "Moved", "N", "Note", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Pose", "Power", "Revolve", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Split", "Stack", "Support", "Thread", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
-    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "ball_key", "build", "build_order", "buy", "cables_ok", "check", "clearance", "controller_ok", "electrics_ok", "cards", "cm", "deg", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "hex_key", "holds", "hole", "hypot", "inch",
+    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "ball_key", "build", "build_order", "buy", "cables_ok", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "cards", "cm", "deg", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "hex_key", "holds", "hole", "hypot", "inch",
     "insert_hole", "joint", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "polar", "reach", "read_project_file", "rpm", "s", "screw_fits", "W", "screwdriver", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
 ]
 

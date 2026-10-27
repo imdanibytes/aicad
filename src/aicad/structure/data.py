@@ -250,7 +250,13 @@ CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modul
 GJL_250 = Source("KIPP, EN-GJL-250 material sheet", "E 103 to 118 kN/mm², Rm 250 to 350MPa, Rp0.1 165 to 228MPa, "
                  "density 7.20g/cm³", "maker", url="https://kipp.es/en/en-gjl-250",
                  note="the lower ends: E 103GPa, Rp0.1 165MPa standing for a yield grey iron does not have")
+# SAE 4130 chromoly, normalized: a welded frame's tube (the bicycle)
+CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic modulus 190GPa, yield strength 440MPa, "
+                  "tensile strength 670MPa, density 7.8g/cm³", "public",
+                  url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel",
+                  note="the parent tube's; a weld's heat-affected zone is softer, and no figure for it is read here")
 METAL = {
+    "steel_4130": Metal("steel_4130", sourced(190000 * MPA, CHROMOLY), sourced(440 * MPA, CHROMOLY)),
     "grey_iron": Metal("grey_iron", sourced(103000 * MPA, GJL_250), sourced(165 * MPA, GJL_250)),
     "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),
     "stainless_316": Metal("stainless_316", sourced(193000 * MPA, METALS), sourced(205 * MPA, METALS)),

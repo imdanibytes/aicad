@@ -95,6 +95,10 @@ PROCESSES = {
                     "holes and flats drilled or milled after", None,
                     ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                      "turn-off-axis", "hole-edge")),
+    # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
+    # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
+    "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
+                    None, ("tube-stock", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -114,6 +118,8 @@ MATERIALS = {
     # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
     "grey_iron": 7.20,
     "steel": 7.85,
+    # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
+    "steel_4130": 7.85,
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
     "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
@@ -456,7 +462,7 @@ def machined(part, profile) -> bool:
     declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the
     cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""
     process = process_of(part, profile).value
-    if process in ("cnc", "cast", "turn"):
+    if process in ("cnc", "cast", "turn", "tube"):
         return True
     if process in ("fdm", "sls", "mould"):
         return False

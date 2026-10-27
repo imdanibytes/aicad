@@ -815,6 +815,30 @@ def run_part_distance(node: Built, decl: PartDistance, call: Call) -> CheckResul
     return _part_distance(node, decl, *call.named)
 
 
+def run_apart(node: Built, decl, call: Call) -> CheckResult:
+    """`apart(a, b, at_least)`: the smallest distance between every body of `a` and every body of `b`, as
+    placed, against `at_least`, located at the nearest points."""
+    a, b = call.named
+    best = None
+    for _, x in _placed_bodies(a):
+        for _, y in _placed_bodies(b):
+            d = BRepExtrema_DistShapeShape(x.shape, y.shape)
+            d.Perform()
+            if d.IsDone() and (best is None or d.Value() < best[0]):
+                p, q = d.PointOnShape1(1), d.PointOnShape2(1)
+                best = (d.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z()))
+    if best is None:
+        return _result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
+    value, p, q = best
+    limit = float(decl.at_least.value)
+    where = f"nearest at {_local_text(node, p)} on {a.part.path} and {_local_text(node, q)} on {b.part.path}"
+    if value < limit - 1e-9:
+        return _result(node, decl, FAIL, f"{decl.label}: {value:.3g}mm apart, under {limit:g}mm: {where}",
+                       value * mm, Bound(">=", decl.at_least), location=p, said=True)
+    return _result(node, decl, PASS, f"{decl.label}: {value:.3g}mm apart (at least {limit:g}mm), {where}",
+                   value * mm, Bound(">=", decl.at_least), location=p, said=True)
+
+
 def run_stack_check(node: Built, decl: StackCheck, call: Call) -> CheckResult:
     return _stack_check(node, decl, *call.named)
 

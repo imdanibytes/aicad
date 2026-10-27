@@ -1,0 +1,171 @@
+"""The fab pack's welds (the bicycle frame): for every assembly that made weld kit joints (`aicad.kits.weld`),
+`welds.md` and `welds/`.
+
+- **The cut list**: each tube (`process = "tube"`) with its BOM id, its stock (`kernel.tube_lints`), the length to
+  cut and how each end is cut: square, coped onto a run (its template's file and depth), slotted over a plate, or set
+  in a block's socket.
+- **The cope templates**, `welds/<id>-<tube>-<start|end>.svg`: each coped end unrolled round the tube's outside at
+  1:1 (x the arc from the tube's own +x, the 0deg line, which `weld.tube` lays toward `up`; y how far back from the
+  stock's square end the cope runs), with a 10mm square to check the print's scale. Print at 100%, wrap round the
+  tube with the 0deg line on a line scribed along it, trace, and grind to the line. Both ends of a tube share the
+  0deg line, so their phase is kept by the one scribed line.
+- **The weld schedule**: each joint, what it joins, its weld length (`kernel.welds.joint_facts`), its dihedral range
+  and the fillet's leg.
+- **The tube to buy**: each stock size's total cut length.
+
+The weld beads, the frame's distortion and the order of tacking are not given: `welds.md` says so."""
+import math
+from pathlib import Path
+
+from aicad.fab.gaps import Gap
+
+DIR = "welds"
+INDEX = "welds.md"
+
+
+def _walk(node):
+    yield node
+    for child in node.children.values():
+        yield from _walk(child)
+
+
+def _built_of(root):
+    """`part -> built` for every node of `root`'s tree."""
+    return {n.part: n for n in _walk(root)}
+
+
+def joints(root) -> list:
+    """`(assembly built, call name, kind, branch part, onto parts, vent)` of every weld kit joint in `root`'s tree."""
+    from aicad.kits.weld import joints_of
+
+    out = []
+    for n in _walk(root):
+        if n.part.kind == "assembly":
+            out += [(n, *j) for j in joints_of(n.part)]
+    return out
+
+
+def svg(points_x, depth, od: float, title: str) -> str:
+    """A cope template at 1:1 in mm: the unrolled cope line, the 0deg and 360deg lines, a 10mm scale square."""
+    circ = math.pi * od
+    margin, top = 10.0, 18.0
+    h = float(max(depth)) + top + 2 * margin + 10
+    w = circ + 2 * margin
+    pts = list(zip(points_x, depth)) + [(circ, depth[0])]
+    line = " ".join(f"{margin + x:.3f},{top + margin + y:.3f}" for x, y in pts)
+    base = top + margin + float(max(depth)) + 6
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.3f}mm" height="{h:.3f}mm" '
+            f'viewBox="0 0 {w:.3f} {h:.3f}">\n'
+            f'<rect x="0" y="0" width="{w:.3f}" height="{h:.3f}" fill="white"/>\n'
+            f'<text x="{margin}" y="7" font-size="4" font-family="sans-serif">{title}</text>\n'
+            f'<text x="{margin}" y="13" font-size="3" font-family="sans-serif">print at 100%; wrap with the 0deg line '
+            f'on the scribed line, the stock\'s end at the top edge line; grind to the curve</text>\n'
+            f'<line x1="{margin}" y1="{top + margin}" x2="{margin + circ:.3f}" y2="{top + margin}" stroke="#999" '
+            f'stroke-width="0.2" stroke-dasharray="1,1"/>\n'
+            f'<line x1="{margin}" y1="{top}" x2="{margin}" y2="{base:.3f}" stroke="#c00" stroke-width="0.3"/>\n'
+            f'<line x1="{margin + circ:.3f}" y1="{top}" x2="{margin + circ:.3f}" y2="{base:.3f}" stroke="#c00" '
+            f'stroke-width="0.3"/>\n'
+            f'<text x="{margin + 1}" y="{base:.3f}" font-size="3" fill="#c00" font-family="sans-serif">0deg</text>\n'
+            f'<polyline points="{line}" fill="none" stroke="black" stroke-width="0.3"/>\n'
+            f'<rect x="{margin + circ / 2 - 5:.3f}" y="{base - 2:.3f}" width="10" height="10" fill="none" '
+            f'stroke="black" stroke-width="0.2"/>\n'
+            f'<text x="{margin + circ / 2 + 7:.3f}" y="{base + 5:.3f}" font-size="3" font-family="sans-serif">10mm'
+            f'</text>\n</svg>\n')
+
+
+def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
+    """`(files, welds.md text, gaps)`: nothing when `root` has no weld joint."""
+    from aicad.kernel.tube_lints import describe, stock_text
+    from aicad.kernel.welds import cope_ends, joint_facts, template
+    from aicad.kits.weld import Tube
+
+    found = joints(root)
+    if not found:
+        return [], "", []
+    built = _built_of(root)
+    root_path = root.part.path
+
+    def short(p) -> str:
+        return p.path[len(root_path) + 1:] if p.path.startswith(root_path + ".") else p.path
+
+    def row(p):
+        return bom.row_of.get(p.path)
+
+    ends: dict = {}  # tube part -> {end: words}
+    runs: dict = {}  # tube part -> [run parts it is coped onto]
+    schedule = []
+    for asm, name, kind, branch, onto, vent in found:
+        b = built[branch]
+        facts = joint_facts(asm, kind, b, [built[o] for o in onto], name, short(branch), [short(o) for o in onto])
+        for w in facts["welds"]:
+            psi = "" if w["psi"] is None else f"{w['psi'][0]:.0f} to {w['psi'][1]:.0f}"
+            schedule.append((short(asm.part) + "." + name if asm is not root else name, short(branch), kind,
+                             w["onto"], f"{w['length']:.0f}", psi, f"{facts['leg']:.2g}",
+                             "; ".join(facts["problems"])))
+        if kind == "cope":
+            runs.setdefault(branch, []).extend(onto)
+        else:
+            end = facts["welds"][0]["end"] if facts["welds"] else 0
+            ends.setdefault(branch, {})[end] = (f"slotted over {short(onto[0])}" if kind == "slot" else
+                                                f"in {short(onto[0])}'s socket")
+        if vent:
+            ends.setdefault(onto[0], {}).setdefault("vents", []).append(short(branch))
+    files, gaps = [], []
+    for branch, rs in runs.items():
+        b = built[branch]
+        r = row(branch)
+        stem = f"{r.id}-{branch.name}" if r is not None else branch.name
+        uniq = list(dict.fromkeys(rs))
+        for end, data in cope_ends(b, [built[x] for x in uniq]).items():
+            x, depth = template(end, data)
+            which = ("start", "end")[end]
+            rel = f"{DIR}/{stem}-{which}.svg"
+            onto = ", ".join(short(uniq[i]) for i in data["runs"])
+            title = (f"{r.id + ' ' if r is not None else ''}{short(branch)}, {which}: coped onto {onto}; "
+                     f"Ø{branch.od.value:.4g}mm, {math.pi * branch.od.value:.1f}mm round")
+            path = tmp / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(svg(x, depth, branch.od.value, title))
+            files.append(rel)
+            ends.setdefault(branch, {})[end] = f"coped onto {onto} (`{rel}`, {float(max(depth)):.1f}mm deep)"
+    tubes = [n for n in _walk(root) if isinstance(n.part, Tube) and n.local_body is not None]
+    lines = [f"# Welds of {root_path}", "",
+             "The welded tubes' cut list, the cope templates and the weld schedule, read from the checked model "
+             "(`aicad.kits.weld`). Each tube is cut from straight-gauge stock; butted walls are not modelled. "
+             "Templates are at 1:1: print at 100% and check the 10mm square.", "",
+             "## Cut list", "",
+             "| id | tube | stock | cut (mm) | start | end | mass (g) |", "|---|---|---|---|---|---|---|"]
+    from aicad.process import MATERIALS, material_of
+
+    buy: dict = {}
+    for n in tubes:
+        p = n.part
+        name = material_of(p, profile).value
+        d = describe(p, n.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+        e = ends.get(p, {})
+        words = [e.get(i, d["ends"][i]) for i in (0, 1)]
+        if e.get("vents"):
+            words[0] += f"; vented into from {', '.join(e['vents'])}"
+        r = row(p)
+        mass = f"{d['mass']:.0f}" if d["mass"] is not None else ""
+        lines.append(f"| {r.id if r else ''} | `{short(p)}` | {stock_text(d)} | {d['cut']:g} | {words[0]} | "
+                     f"{words[1]} | {mass} |")
+        key = stock_text(d)
+        buy[key] = buy.get(key, 0.0) + d["cut"]
+        if d["stock"] is None:
+            gaps.append(Gap(short(p), f"{short(p)}: Ø{d['od']:.4g} x {d['wall']:.3g}mm is not a listed tube size",
+                            "name its stock (a bought shell, a machined bar) or pick a listed size"))
+    lines += ["", "A tube's own +x is its 0deg line (`weld.tube` lays it toward `up`, the world's +z by default): "
+              "scribe it along the tube before cutting; both ends' templates start on it.", "",
+              "## Weld schedule", "",
+              "| joint | tube | kind | onto | weld (mm) | dihedral (deg) | leg (mm) | problem |",
+              "|---|---|---|---|---|---|---|---|"]
+    lines += [f"| {j} | `{t}` | {k} | `{o}` | {length} | {psi} | {leg} | {prob} |"
+              for j, t, k, o, length, psi, leg, prob in schedule]
+    lines += ["", "Fillet welds (TIG on 4130), the leg about the thinner wall. A dihedral under 30deg is a narrow "
+              "toe (Dowswell, AISC FRR 2016-03): a gas lens and a small cup. Not given: the beads' own metal, the "
+              "tacking and welding order, and the distortion as it cools (align the frame after welding).", "",
+              "## Tube to buy", "", "| stock | total cut (mm) |", "|---|---|"]
+    lines += [f"| {k} | {v:g} |" for k, v in buy.items()]
+    lines.append("")
+    return files, "\n".join(lines), gaps

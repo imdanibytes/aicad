@@ -46,9 +46,12 @@ class Tool(Part):
     no lints and no BOM line; `fits` and `gap` refuse it, and
     `no_interference` checks its envelope; export and render leave it out. `approach`: the direction, in its
     own axes, along which it leaves its seat (`"+x"` ... `"-z"` or a
-    non-zero `(x, y, z)`), or None."""
+    non-zero `(x, y, z)`), or None. `bought = False` on a class: a cutter
+    that stands for no part (a weld cope's envelope), left out of the fab
+    pack's BOM."""
 
     approach: "str | tuple | None" = None
+    bought = True
 
     @property
     def kind(self) -> str:

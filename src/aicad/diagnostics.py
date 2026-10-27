@@ -98,6 +98,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
              # the turning lints (`kernel.turn_lints`): the bar a turned part is cut from, what is not turned
              "turn-stock", "turn-off-axis",
+             # the tube lint (`kernel.tube_lints`): the stock a welded frame's tube is cut from; the weld kit's
+             # checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
+             "tube-stock", "weld-acute", "weld-vent",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
              # (`kernel.hole_edge`)
              "hole-edge",

@@ -272,7 +272,7 @@ _PROJECT_LINES = (
     "",
     "[project]",
     "  process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): fdm, sls, cnc,",
-    "    cast, mould, turn or none. Default fdm when the file has an [fdm] section, else none. fdm parts get the printing lints",
+    "    cast, mould, turn, tube or none. Default fdm when the file has an [fdm] section, else none. fdm parts get the printing lints",
     "    (aicad help lints) and the printed holes' allowances (aicad help holes); a part's class sets its own:",
     "    process = \"cnc\"",
     "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",

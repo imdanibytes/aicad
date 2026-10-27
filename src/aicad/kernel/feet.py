@@ -168,3 +168,8 @@ def measure_feet(node: Built, decl, profile):
     within = ", ".join(f"{n}'s {s.window()}" for n, s in specs.items())
     return _result(node, decl, PASS, f"{shared}, within {within}{left}", Quantity(hi / G * 1000, "mass"),
                    inputs=inputs)
+
+
+def run_feet(node, decl, call):
+    """`feet_ok`'s measurer (`aicad.checks.Measured`)."""
+    return measure_feet(node, decl, call.profile)

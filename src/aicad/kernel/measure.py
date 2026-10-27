@@ -56,7 +56,6 @@ import math
 import re
 import time
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -79,9 +78,10 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.kernel.nondestructive import nd_common
-from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
-                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, Refused, RigidSweep, Roll,
-                          Rotate, ScrewFits, Shift, Smooth, Spin, StackCheck, Swept, ThreadsMate, short_name)
+from aicad.check_run import CheckRun, memo, running
+from aicad.checks import (FAIL, PASS, Check, CheckResult, Composed, Declaration, Fits, Gap, MaxOverhang, MinWall,
+                          NoInterference, PartDistance, Refused, RigidSweep, Roll, Rotate, Shift, Smooth, Spin,
+                          StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -107,23 +107,13 @@ _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this ar
 OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
 
 
-# F1: where a run's deferred checks it declared and did not run are listed (`run_checks`' `skipped` when not given)
-SKIPPED: ContextVar = ContextVar("aicad_deferred_skipped", default=None)
-# F1: the records (buy, step_note) each node's checks() yielded as the run declared them, by the part's id, so a check
-# that prints them (build_order's step notes) reads them without running checks() again (user code, `_Watch`)
-_RECORDS: ContextVar = ContextVar("aicad_records", default=None)
-# the pairs of parts a run's declared no_interference and threads_mate checks measure (`_run_part_checks` adds them,
-# declared or not run): `parts-overlap` leaves those pairs to them (`kernel.overlaps.measured_by_checks`)
-CHECKED_PAIRS: ContextVar = ContextVar("aicad_checked_pairs", default=None)
-# W3 (Decision 8): each model root's circuits (`aicad.parts.circuits`), walked once per run, by the root's id
-_CIRCUITS: ContextVar = ContextVar("aicad_circuits", default=None)
 
 
 def circuits_for(root):
     """`root`'s `Circuits` (W3, Decision 8): walked once per run (`run_checks` keeps them), fresh outside one."""
     from aicad.parts.circuits import circuits
 
-    store = _CIRCUITS.get()
+    store = memo("circuits")  # W3 (Decision 8): by the root's id
     if store is None:
         return circuits(root)
     found = store.get(id(root))
@@ -145,7 +135,7 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                deferred: bool = False, named: Callable[[str], bool] | None = None,
-               skipped: list | None = None) -> list[CheckResult]:
+               skipped: list | None = None, pairs: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -166,30 +156,18 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
     `--only build_order`) says to run it. Such a run declares a default one
     on every assembly with more than one child that is not a cable and no
-    `build_order` of its own (the plan's Decision 3)."""
-    from aicad.checks import _MASS
+    `build_order` of its own (the plan's Decision 3).
+
+    `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
+    added, declared whether run or not. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
-    from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
-    from aicad.kernel.units import _MEMO, _VIEWS  # A1: one flat view per checking node per run
-    from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
-    from aicad.kernel.cable_checks import _FACTS  # W1: each cable solved and sampled once per run
-    from aicad.kernel.tip import _LOOPS  # R2 fix D2: a tip loop's geometry once per run for the checks that read it
-
     results: list[CheckResult] = []
-    token = _UNITS.set({})
-    records_token = _RECORDS.set({})
-    graphs_token = _GRAPHS.set({})
-    views_token = _VIEWS.set({})
-    memo_token = _MEMO.set({})  # W3 speed pass: paths and units by (node, part), once per run
-    plans_token = _PLANS.set({})
-    facts_token = _FACTS.set({})
-    circuits_token = _CIRCUITS.set({})
-    loops_token = _LOOPS.set({})
-    mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
-    run = (deferred, named, skipped if skipped is not None else SKIPPED.get())
+    # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
+    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs)
+    run = (deferred, named, skipped)
     defaults = deferred or (named is not None and named("build_order"))
-    try:
+    with running(check_run):
         if select is None and not defaults:
             for node in _walk(built):
                 _stage("checks", node.part)
@@ -204,17 +182,6 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
-    finally:
-        _UNITS.reset(token)
-        _RECORDS.reset(records_token)
-        _MASS.reset(mass_token)
-        _GRAPHS.reset(graphs_token)
-        _VIEWS.reset(views_token)
-        _MEMO.reset(memo_token)
-        _PLANS.reset(plans_token)
-        _FACTS.reset(facts_token)
-        _CIRCUITS.reset(circuits_token)
-        _LOOPS.reset(loops_token)
     return results
 
 
@@ -284,7 +251,7 @@ def records_of(node: Built) -> list:
     from aicad.checks import _CHECKING
     from aicad.fab.declare import Record
 
-    seen = (_RECORDS.get() or {}).get(id(node.part))
+    seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
         return list(seen[1])
     token = _CHECKING.set(node.part)
@@ -325,7 +292,8 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
         from aicad.fab.declare import Record
 
         records = []
-        store = _RECORDS.get()
+        store = memo("records")  # F1: by the part's id, so build_order's step notes are read without running
+        # checks() again (user code, `_Watch`)
         if store is not None:
             store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
         for decl in declared_by:
@@ -367,7 +335,7 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
             return False
         return True
 
-    pairs = CHECKED_PAIRS.get()
+    pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
     if pairs is not None:
         pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
         pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
@@ -453,198 +421,147 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
     return result
 
 
+@dataclass
+class Call:
+    """What one measurement is handed (`Measured`'s functions' third argument): what the checks of one `checks()`
+    share (the profile; `declared`, every declaration of it; `narrow`, its narrowed `min_wall`s; `mates`, each
+    `threads_mate` outcome measured once) and `named`, what the declaration type's `names` returned."""
+
+    profile: Profile
+    declared: list
+    narrow: list
+    mates: dict | None
+    named: object = None
+
+    def again(self, node: Built, decl: Declaration) -> CheckResult:
+        """Another declaration of the same `checks()` measured as the run measures it (a `turns`' pressed pairs
+        measure their sweep through it, `kernel.trips.sweep_pressed`)."""
+        return _run_one(node, decl, self.profile, self.narrow, self.mates, self.declared)
+
+
+@functools.cache
+def _resolved(where: str) -> Callable:
+    """A `Measured` function, `"module:function"`, imported on first use."""
+    from importlib import import_module
+
+    module, name = where.split(":")
+    return getattr(import_module(module), name)
+
+
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
              mates: dict | None = None, declared: list | None = None) -> CheckResult:
-    if isinstance(decl, Refused):  # R1 batch 9: refused at its line in checks(): this check's failure alone
-        raise decl.error
-    if isinstance(decl, Check):
-        return _check(node, decl)
-    if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
-        parts = ((decl.a, decl.b) if isinstance(decl, (NoInterference, PartDistance)) else
-                 (decl.part,) if isinstance(decl, StackCheck) else (decl.x, decl.inside))
-        placed = [_child(node, p, decl) for p in parts]
-        if isinstance(decl, Fits) and decl.inside is node.part and isinstance(node.part, Assembly):
-            raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
-                             code="needs-body", source=decl.source)
-    else:
-        placed = []
-    if isinstance(decl, (RigidSweep, Swept)):  # A1 final fixes: the parts the user named (a pair, also=), exported
-        for p in decl.named:
-            _child(node, p, decl)
-    if isinstance(decl, Reach):  # A1 final fixes: the motions its position comes from, exported as turns' are
-        from aicad.kernel.access import positions_named
-
-        positions_named(node, decl)
+    """`decl` measured by its type's `measured_by` (`aicad.checks.Measured`): its `names` unguarded, then its
+    `measure`, guarded unless the type says not."""
+    how = type(decl).measured_by
+    if how is None:
+        raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check",
+                         source=decl.source)
+    call = Call(profile, declared or [], narrow or [], mates)
+    if how.names is not None:
+        call.named = _resolved(how.names)(node, decl, call)
+    measure = _resolved(how.measure)
+    if not how.guarded:
+        return measure(node, decl, call)
     try:
-        if isinstance(decl, MinWall):
-            return _min_wall(node, decl, profile, narrow or [])
-        if isinstance(decl, MaxOverhang):
-            return _max_overhang(node, decl, profile)
-        if isinstance(decl, NoInterference):
-            return _phase_hint(node, decl, _no_interference(node, decl, *placed), mates)
-        if isinstance(decl, Fits):
-            return _fits(node, decl, *placed)
-        if isinstance(decl, Gap):
-            return _gap(node, decl)
-        if isinstance(decl, Smooth):
-            return _smooth(node, decl)
-        if isinstance(decl, PartDistance):
-            return _part_distance(node, decl, *placed)
-        if isinstance(decl, StackCheck):
-            return _stack_check(node, decl, *placed)
-        if isinstance(decl, HoleCheck):
-            from aicad.kernel.hole_checks import measure_hole_check
-
-            o = measure_hole_check(node, decl, profile)
-            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
-        if isinstance(decl, ScrewFits):
-            from aicad.kernel.hole_checks import measure_screw_fits
-
-            o = measure_screw_fits(node, decl, profile)
-            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location,
-                           warns=o.warns, inputs=o.inputs)
-        if isinstance(decl, ThreadsMate):
-            o = _mate(node, decl, mates)
-            return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
-        if isinstance(decl, Reach):
-            from aicad.kernel.access import measure_reach
-
-            return measure_reach(node, decl, profile)
-        if isinstance(decl, (RigidSweep, Swept)) and (getattr(decl, "pressed", ()) or any(
-                w.pressed for w in getattr(decl, "sweeps", ()))):  # W3: a switch's actuator's pairs (Decision 24)
-            from aicad.kernel.trips import sweep_pressed
-
-            return sweep_pressed(node, decl, declared or [],
-                                 lambda d: _run_one(node, d, profile, narrow, mates, declared))
-        if isinstance(decl, RigidSweep):
-            return _allow_note(_rigid_sweep(node, decl), decl.allow)
-        if isinstance(decl, Swept):  # G2b: two slides, each pair along its own relative motion
-            return _allow_note(_swept(node, decl), decl.allow)
-        if type(decl).__name__ in ("Drives", "Sag", "Lifts"):  # G2b: the engineering checks
-            from aicad.checks import _MASS
-            from aicad.kernel.mass import MassReader
-            from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
-
-            from aicad.kits.mech.belt import Belt
-            from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
-
-            kind = type(decl).__name__
-            named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
-            # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
-            motion = decl.slide if kind == "Drives" else decl.load if isinstance(decl.load, Exported) else None
-            _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
-            if kind == "Drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
-                _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
-            named_parts = decl.link.parts if kind == "Drives" and isinstance(decl.link, LeadScrewPair) else ()
-            # batch 7 (audit I11): a Train a sub-assembly exports vouches for its pairs' parts (`Train.pair_parts`),
-            # as for a belt link's band; a Slide's via= pair, or a Train of this assembly's own, names each
-            vouched = ({id(p) for p in (*decl.load.ported_parts(), *getattr(decl.load, "pair_parts", tuple)())}
-                       if isinstance(decl.load, Exported) and not isinstance(decl.load, Slide)
-                       and decl.load.part.owner is not node.part else set())
-            for p in named_parts:  # batch 4: a screw pair's screw, nut, supports and coupler, each named, exported (A1)
-                if id(p) not in vouched:
-                    _child(node, p, decl)
-            if kind == "Drives" and type(decl.force).__name__ == "Load":  # batch 7 (audit I10): its port, as holds'
-                _child(node, decl.force.port.owner, decl)
-            if kind != "Drives" and isinstance(decl.load, tuple):
-                for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
-                    _child(node, p, decl)
-            # a train's belt and pulley, a screw pair's parts: read there too
-            links = () if kind != "Drives" else (decl.link, decl.pulley, *named_parts)
-            home = _home(node, named, decl, motion, links)
-            reader = _MASS.get() or MassReader(node, profile)
-            if kind == "Drives":  # batch 7 (audit I2): a Load's (x, y, z) is in the declaring assembly's axes
-                return _reported(node, measure_drives(home, decl, reader, node))
-            fn = {"Sag": measure_sag, "Lifts": measure_lifts}[kind]
-            return _reported(node, fn(home, decl, reader))
-        if type(decl).__name__ == "Covers":  # R1: a tip over an area
-            from aicad.kernel.covers import measure_covers
-
-            _child(node, decl.tip.owner, decl)  # A1: the tip's, the area's and on='s parts named, each exported
-            if isinstance(decl.area, Port):
-                _child(node, decl.area.owner, decl)
-            if decl.on is not None:
-                _child(node, decl.on, decl)
-            for slide in decl.slides:
-                _exported(node, slide, decl)
-            return measure_covers(node, decl)
-        if type(decl).__name__ == "Holds":  # E1: a load path as a frame
-            from aicad.checks import _MASS
-            from aicad.kernel.mass import MassReader
-            from aicad.kernel.structure import measure_holds
-            from aicad.kernel.units import view
-
-            for p in decl.path:  # A1: each named part a direct child or exported (the supports' parts too)
-                _child(node, p, decl)
-            for s in decl.supports:
-                _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
-            return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
-        if type(decl).__name__ == "TipOk":  # R2: the tool tip's stiffness against the work
-            from aicad.kernel.tip import measure_tip_ok
-            from aicad.kernel.units import view
-
-            _child(node, decl.tip.owner, decl)
-            _child(node, decl.work, decl)
-            for slide in decl.slides:
-                _exported(node, slide, decl)
-            return measure_tip_ok(view(node), decl, profile, declared or [])
-        if type(decl).__name__ == "BuildOrder":  # F1: the build order, run by the pack or --only (deferred)
-            from aicad.kernel.build_order import measure_build_order
-
-            return measure_build_order(node, decl, profile, declared)
-        if type(decl).__name__ == "Trips":  # W3: a limit switch at its slide's end
-            from aicad.kernel.trips import measure_trips
-
-            return measure_trips(node, decl, declared or [], profile)
-        if type(decl).__name__ == "ControllerOk":  # the controller's settings, from the drives and trips
-            from aicad.kernel.controller import measure_controller
-
-            return measure_controller(node, decl, declared or [])
-        if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
-            from aicad.kernel.feet import measure_feet
-
-            return measure_feet(node, decl, profile)
-        from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule
-
-        if isinstance(decl, SheathRule):  # sheaths spec §2: cables_ok's sheath rules
-            from aicad.kernel.sheath_checks import measure_sheath_rule
-
-            return measure_sheath_rule(node, decl)
-        if isinstance(decl, ClipRule):  # W2: cables_ok's clip rules
-            from aicad.kernel.clip_checks import measure_clip_rule
-
-            return measure_clip_rule(node, decl)
-        if isinstance(decl, (CableRule, ChainRule)):  # W1: cables_ok
-            from aicad.kernel.cable_checks import measure_cable_rule, measure_chain_rule
-
-            return (measure_cable_rule if isinstance(decl, CableRule) else measure_chain_rule)(node, decl)
-        from aicad.parts.electrics import ElectricsRule
-
-        if isinstance(decl, ElectricsRule):  # W3: electrics_ok's rules (Task 7); by class, never by its name
-            from aicad.kernel.electrics import measure_electrics
-
-            return measure_electrics(node, decl, declared)
-        if isinstance(decl, BeltRule):  # G2b
-            from aicad.checks import _MASS
-            from aicad.kernel.belt_checks import measure_belt_rule
-            from aicad.kernel.mass import MassReader
-            from aicad.kernel.units import view
-
-            _exported(node, decl.slide, decl)
-            if decl.rule == "frame":  # A1: its loop may close through the checking part (a holds of it, its base)
-                _child(node, decl.belt, decl)  # the belt named: a direct child or exported
-                home = view(node)
-            else:
-                home = _home(node, decl.belt, decl)
-            return _reported(node, measure_belt_rule(home, decl, profile, declared or [],
-                                                     _MASS.get() or MassReader(node, profile)))
+        return measure(node, decl, call)
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
         return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
-    raise ModelError(
-        f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check", source=decl.source
-    )
+
+
+# --- the measurers of `aicad.checks`' own declarations (`Measured`) ---------------------------------------------
+
+
+def run_refused(node: Built, decl: Refused, call: Call) -> CheckResult:
+    """R1 batch 9: refused at its line in checks(): this check's failure alone."""
+    raise decl.error
+
+
+def run_check(node: Built, decl: Check, call: Call) -> CheckResult:
+    return _check(node, decl)
+
+
+def name_pair(node: Built, decl: "NoInterference | PartDistance", call: Call) -> list:
+    """The two parts the check names, each placed (a direct child, or exported up to one)."""
+    return [_child(node, p, decl) for p in (decl.a, decl.b)]
+
+
+def name_fits(node: Built, decl: Fits, call: Call) -> list:
+    placed = [_child(node, p, decl) for p in (decl.x, decl.inside)]
+    if decl.inside is node.part and isinstance(node.part, Assembly):
+        raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
+                         code="needs-body", source=decl.source)
+    return placed
+
+
+def name_stack(node: Built, decl: StackCheck, call: Call) -> list:
+    return [_child(node, decl.part, decl)]
+
+
+def run_no_interference(node: Built, decl: NoInterference, call: Call) -> CheckResult:
+    return _phase_hint(node, decl, _no_interference(node, decl, *call.named), call.mates)
+
+
+def run_fits(node: Built, decl: Fits, call: Call) -> CheckResult:
+    return _fits(node, decl, *call.named)
+
+
+def run_part_distance(node: Built, decl: PartDistance, call: Call) -> CheckResult:
+    return _part_distance(node, decl, *call.named)
+
+
+def run_stack_check(node: Built, decl: StackCheck, call: Call) -> CheckResult:
+    return _stack_check(node, decl, *call.named)
+
+
+def run_min_wall(node: Built, decl: MinWall, call: Call) -> CheckResult:
+    return _min_wall(node, decl, call.profile, call.narrow)
+
+
+def run_max_overhang(node: Built, decl: MaxOverhang, call: Call) -> CheckResult:
+    return _max_overhang(node, decl, call.profile)
+
+
+def run_gap(node: Built, decl: Gap, call: Call) -> CheckResult:
+    return _gap(node, decl)
+
+
+def run_smooth(node: Built, decl: Smooth, call: Call) -> CheckResult:
+    return _smooth(node, decl)
+
+
+def run_threads_mate(node: Built, decl: ThreadsMate, call: Call) -> CheckResult:
+    o = _mate(node, decl, call.mates)
+    return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
+
+
+def name_sweep(node: Built, decl: "RigidSweep | Swept", call: Call) -> None:
+    """A1 final fixes: the parts the user named (a pair, also=), exported."""
+    for p in decl.named:
+        _child(node, p, decl)
+
+
+def _pressed(decl: "RigidSweep | Swept") -> bool:
+    """W3: whether the sweep carries a switch's actuator's pairs (Decision 24)."""
+    return bool(getattr(decl, "pressed", ())) or any(w.pressed for w in getattr(decl, "sweeps", ()))
+
+
+def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
+    if _pressed(decl):
+        from aicad.kernel.trips import sweep_pressed
+
+        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
+    return _allow_note(_rigid_sweep(node, decl), decl.allow)
+
+
+def run_swept(node: Built, decl: Swept, call: Call) -> CheckResult:
+    """G2b: two slides, each pair along its own relative motion."""
+    if _pressed(decl):
+        from aicad.kernel.trips import sweep_pressed
+
+        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
+    return _allow_note(_swept(node, decl), decl.allow)
 
 
 def _exported(node: Built, motion, decl: Declaration) -> None:
@@ -2021,15 +1938,11 @@ def _nearest(xs: list, ys: list, whole: tuple | None = None) -> tuple[float, lis
             reach = 2 * max(reach, around_x.Distance(_union(ys)))
 
 
-# `run_checks`' units: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused while cached
-_UNITS: ContextVar[dict | None] = ContextVar("aicad_measure_units", default=None)
-
-
 def _unit(units: dict, built: Built) -> _Unit:
     """`built`'s `_Unit`, made once per `run_checks` run (each placed body's
     faces divided once, however many checks measure it), else once per
     check (`units`)."""
-    shared = _UNITS.get()
+    shared = memo("units")  # the run's: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused
     store = shared if shared is not None else units
     if id(built) not in store:
         store[id(built)] = (built, _Unit(built))

@@ -10,12 +10,13 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from aicad.cards._core import Source
+from aicad.check_run import memo as run_memo
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import direction_name
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
-from aicad.kernel.cable_common import (_FACTS, _motions, _obstacles, _pipes, _span_text, _stop_motions,  # noqa: F401
+from aicad.kernel.cable_common import (_motions, _obstacles, _pipes, _span_text, _stop_motions,  # noqa: F401
                                         _store, _trimmed, _worst, seats, span_meets)
 from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
@@ -118,7 +119,7 @@ def facts(node: Built, cable, motions) -> Facts:
     from aicad.kernel.crossings import read_cable
     from aicad.kits.mech.swing import Swing
 
-    store = _FACTS.get()
+    store = run_memo("facts")  # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts
     key = (id(node), id(cable), tuple(id(m) for m in motions))
     if store is not None and key in store:
         return store[key]
@@ -1649,3 +1650,13 @@ def measure_chain_rule(node: Built, decl):
                    f" against the {cr.FILL_TYPICAL.value:g}kg/m fill its body counts ({cr.CHAIN_FILL_TYPICAL.title}: "
                    f"R1's envelope): {twice}")
     return _result(node, decl, status, message, warns=warns, inputs=inputs)
+
+
+def run_cable_rule(node, decl, call):
+    """`cables_ok`'s cable rules' measurer (`aicad.checks.Measured`)."""
+    return measure_cable_rule(node, decl)
+
+
+def run_chain_rule(node, decl, call):
+    """`cables_ok`'s chain rules' measurer (`aicad.checks.Measured`)."""
+    return measure_chain_rule(node, decl)

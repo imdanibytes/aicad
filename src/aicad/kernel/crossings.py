@@ -142,13 +142,13 @@ def lay(node, cable, solveds: list, poses, decl=None) -> list:
 
 
 def holders(cable) -> tuple:
-    """`parts.cable_checks.over_holders(cable)`, read once a run (`_FACTS`)."""
-    from aicad.kernel.cable_common import _FACTS
+    """`parts.cable_checks.over_holders(cable)`, read once a run (`CheckRun.facts`)."""
+    from aicad.check_run import memo
     from aicad.parts.cable_checks import lies_over_any, over_holders
 
     if not lies_over_any(cable):
         return cable.holders
-    store = _FACTS.get()
+    store = memo("facts")
     hit = store.get(("holders", id(cable))) if store is not None else None
     if hit is not None:
         return hit[1]

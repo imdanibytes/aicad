@@ -1,6 +1,6 @@
 """W3 speed pass fuzz: `turns`' caches (`kernel.measure`: a cable box's poses, points, bodies and readings shared
 across its pairs; a sweep's pipes by (piece, radius), its moves per t, its points per pose, its step moves; the run's
-memo of paths and units, `kernel.units._MEMO`) never change a reading. A cable from a fixed port to a head that X and
+memo of paths and units, `CheckRun.memo`) never change a reading. A cable from a fixed port to a head that X and
 Y both move (the soundness-1 plotter, `tests/mech/test_w1_sweep_fixes.py`), a post somewhere about the cable and a
 bracket the head carries, at random:
 
@@ -177,16 +177,13 @@ def _readings(part, built, poses, share: bool):
                                   st.sampled_from((-30.0, -5.0, 0.0, 20.0, 30.0))), min_size=2, max_size=8))
 @examples(ci=6)
 def test_a_cables_solve_points_and_readings_at_random_poses_equal_fresh_ones(spec, poses):
-    from aicad.kernel import units
+    from aicad.check_run import CheckRun, running
 
     spec = {**spec, "reach": (30.0, 30.0)}
     part = _rig(spec)
     built = evaluate(part)
-    token = units._MEMO.set({})  # as in a run (`run_checks`): paths and units kept
-    try:
+    with running(CheckRun()):  # as in a run (`run_checks`): paths and units kept
         cached = _readings(part, built, poses, True)
-    finally:
-        units._MEMO.reset(token)
     with _fresh():
         fresh = _readings(part, built, poses, False)
     assert cached == fresh

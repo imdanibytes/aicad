@@ -1614,3 +1614,18 @@ def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
         return path, [], err.message
     model, p = _path_model(node, g, path, links, info, cases[0].carried, held, profile)
     return path, [_readings(model, cases[0], bound, p, profile, decl) for bound in BOUNDS], ""
+
+
+def run_holds(node, decl, call):
+    """`holds`' measurer (`aicad.checks.Measured`): each named part a direct child or exported (A1; the supports'
+    parts too), then the path solved on the checking node's flat view."""
+    from aicad.core.part import Port
+    from aicad.kernel.mass import run_reader
+    from aicad.kernel.measure import _child
+    from aicad.kernel.units import view
+
+    for p in decl.path:
+        _child(node, p, decl)
+    for s in decl.supports:
+        _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
+    return measure_holds(view(node), decl, call.profile, call.declared, run_reader(node, call.profile))

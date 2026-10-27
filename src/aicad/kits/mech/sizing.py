@@ -13,7 +13,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, check_part, short_name
+from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, force_text, require, value_text
@@ -47,6 +47,8 @@ class Drives(Declaration):
     `Load` whose component along the slide counts), `counter` (a counterbalance's lift, or None), and `rule`: "" the
     torque (and, on a screw, its accuracy), else one of a screw drive's `SCREW_RULES`, each its own result
     (`expanded`)."""
+
+    measured_by = Measured("aicad.kernel.sizing:run_drives")
 
     motor: object = None
     slide: object = None
@@ -92,6 +94,8 @@ class Sag(Declaration):
     """`sag(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
     `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
 
+    measured_by = Measured("aicad.kernel.sizing:run_sag")
+
     rod: object = None
     load: object = None
     span: Quantity | None = None
@@ -108,6 +112,8 @@ class Sag(Declaration):
 class Lifts(Declaration):
     """`lifts(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
     mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
+
+    measured_by = Measured("aicad.kernel.sizing:run_lifts")
 
     servo: object = None
     load: object = None

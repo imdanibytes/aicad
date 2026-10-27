@@ -1410,3 +1410,53 @@ def measure_lifts(node: Built, decl, reader):
                            Quantity(cap / 1000, "torque"), warns="servo-preload", inputs=inputs)
     return _result(node, decl, PASS, text, Quantity(need / 1000, "torque"), Quantity(cap / 1000, "torque"),
                    inputs=inputs)
+
+
+def _engineering(node, decl, call, kind: str):
+    """`drives`', `sag`'s and `lifts`' measurer (`aicad.checks.Measured`, G2b): the parts each names, exported (A1),
+    then measured where the mechanism lives (`kernel.measure._home`) and reported at the checking part."""
+    from aicad.kernel.mass import run_reader
+    from aicad.kernel.measure import _child, _exported, _home, _reported
+    from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
+    from aicad.structure.holds import Load
+
+    named = getattr(decl, {"drives": "motor", "sag": "rod", "lifts": "servo"}[kind])
+    # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
+    motion = decl.slide if kind == "drives" else decl.load if isinstance(decl.load, Exported) else None
+    _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
+    if kind == "drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
+        _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
+    named_parts = decl.link.parts if kind == "drives" and isinstance(decl.link, LeadScrewPair) else ()
+    # batch 7 (audit I11): a Train a sub-assembly exports vouches for its pairs' parts (`Train.pair_parts`), as for a
+    # belt link's band; a Slide's via= pair, or a Train of this assembly's own, names each
+    vouched = ({id(p) for p in (*decl.load.ported_parts(), *getattr(decl.load, "pair_parts", tuple)())}
+               if isinstance(decl.load, Exported) and not isinstance(decl.load, Slide)
+               and decl.load.part.owner is not node.part else set())
+    for p in named_parts:  # batch 4: a screw pair's screw, nut, supports and coupler, each named, exported (A1)
+        if id(p) not in vouched:
+            _child(node, p, decl)
+    if kind == "drives" and isinstance(decl.force, Load):  # batch 7 (audit I10): its port, as holds'
+        _child(node, decl.force.port.owner, decl)
+    if kind != "drives" and isinstance(decl.load, tuple):
+        for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
+            _child(node, p, decl)
+    # a train's belt and pulley, a screw pair's parts: read there too
+    links = () if kind != "drives" else (decl.link, decl.pulley, *named_parts)
+    home = _home(node, named, decl, motion, links)
+    reader = run_reader(node, call.profile)
+    if kind == "drives":  # batch 7 (audit I2): a Load's (x, y, z) is in the declaring assembly's axes
+        return _reported(node, measure_drives(home, decl, reader, node))
+    return _reported(node, (measure_sag if kind == "sag" else measure_lifts)(home, decl, reader))
+
+
+def run_drives(node, decl, call):
+    return _engineering(node, decl, call, "drives")
+
+
+def run_sag(node, decl, call):
+    return _engineering(node, decl, call, "sag")
+
+
+def run_lifts(node, decl, call):
+    return _engineering(node, decl, call, "lifts")

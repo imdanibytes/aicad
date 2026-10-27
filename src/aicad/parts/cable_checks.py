@@ -6,7 +6,7 @@ lengths are sampled over. Pure Python.
     yield from cables_ok(self, by=[self.x.travel, self.y.travel, self.x.ztravel])"""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, declares, short_name
+from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, build_name, port_origin
 from aicad.core.units import value_text
@@ -25,6 +25,8 @@ class CableRule(Declaration):
     """One of `cables_ok`'s per-cable rules (`RULES`) for `cable` (a `Cable` below `machine`), sampled over
     `motions` (`by=`). `alongside`: the other cables its rules read (`alongside`), wherever each is declared, so the
     check cache keys them (`aicad.check_cache`: by its path below `machine`; one declared above it is never stored)."""
+
+    measured_by = Measured("aicad.kernel.cable_checks:run_cable_rule")
 
     machine: object = None
     cable: object = None
@@ -49,6 +51,8 @@ class ChainRule(Declaration):
     """One of `cables_ok`'s per-chain rules (`CHAIN_RULES`) for `chain` (a `DragChain`) and the `cables` in the model
     riding it."""
 
+    measured_by = Measured("aicad.kernel.cable_checks:run_chain_rule")
+
     machine: object = None
     chain: object = None
     cables: tuple = ()
@@ -62,6 +66,8 @@ class ChainRule(Declaration):
 class ClipRule(Declaration):
     """One of `cables_ok`'s per-clip rules (`CLIP_RULES`, W2 spec §7) for `clip` (a `Clip` below `machine`), the
     `cables` through it, sampled over `motions`, gravity `down` (a direction in `machine`'s axes)."""
+
+    measured_by = Measured("aicad.kernel.clip_checks:run_clip_rule")
 
     machine: object = None
     clip: object = None
@@ -78,6 +84,8 @@ class ClipRule(Declaration):
 class SheathRule(Declaration):
     """One of `cables_ok`'s per-sheath rules (`SHEATH_RULES`, sheaths spec §2) for `sheath` (a `Sheath` below
     `machine`) and its `members`, sampled over `motions`."""
+
+    measured_by = Measured("aicad.kernel.sheath_checks:run_sheath_rule")
 
     machine: object = None
     sheath: object = None

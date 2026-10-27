@@ -13,17 +13,16 @@ direct child's name.
 
 Transforms need nothing new: `Built.body` and `Built.placement` are composed to the root."""
 import dataclasses
-from contextvars import ContextVar
 
+from aicad.check_run import memo as run_memo
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import PartPattern, export_gap, export_hint
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
 
 
-# `run_checks`' memo (W3 speed pass): `(what, id(node), id(part)) -> (node, part, value)`, the node and part kept so
-# their ids hold for the run; a run's tree never changes. None outside a run: computed each time
-_MEMO: ContextVar[dict | None] = ContextVar("aicad_units_memo", default=None)
+# a run's memo (W3 speed pass; `CheckRun.memo`): `(what, id(node), id(part)) -> (node, part, value)`, the node and
+# part kept so their ids hold for the run; a run's tree never changes. None outside a run: computed each time
 # A test hook, never a user's flag: True reads everything afresh, the W3 speed pass's caches bypassed (this memo, and
 # `kernel.measure`'s: `fresh()`), so a test can check cached readings against fresh ones
 # (`tests/mech/test_fuzz_w3_turns_caches.py`)
@@ -36,8 +35,8 @@ def fresh() -> bool:
 
 
 def memoised(what: str, node, part, make):
-    """`make()`, kept for the run by `what`, `node` and `part` (`_MEMO`)."""
-    memo = _MEMO.get()
+    """`make()`, kept for the run by `what`, `node` and `part` (`CheckRun.memo`)."""
+    memo = run_memo("memo")
     if memo is None or _FRESH:
         return make()
     key = (what, id(node), id(part))
@@ -50,7 +49,7 @@ def memoised(what: str, node, part, make):
 
 def rel(node: Built, part) -> str:
     """`part`'s path below `node` (`x.carriage`); its full path when it is not below it."""
-    memo = _MEMO.get()
+    memo = run_memo("memo")
     if memo is None or _FRESH:
         return _rel(node, part)
     key = ("rel", id(node), id(part))
@@ -162,10 +161,6 @@ def units(node: Built) -> dict:
     return out
 
 
-# `run_checks`' flat views: id(node) -> (node, view), made once per run (`kernel.measure`), else fresh
-_VIEWS: ContextVar[dict | None] = ContextVar("aicad_units_views", default=None)
-
-
 def uname(b: Built) -> str:
     """A unit's name in a flat view (`view`: its path below the checking node), else its part's own name."""
     return b.unit or b.part.name
@@ -175,7 +170,7 @@ def view(node: Built) -> Built:
     """`node` seen flat (A1 spec §3): its children are its units (`units`), keyed by path and named so (`uname`); its
     own part, body and placement; `whole` the node as evaluated. The structure kernel, written over direct children,
     reads a machine of sub-assemblies through it."""
-    store = _VIEWS.get()
+    store = run_memo("views")  # the run's flat views: id(node) -> (node, view), else made fresh
     if store is not None and id(node) in store:
         return store[id(node)][1]
     kids = {k: dataclasses.replace(b, unit=k) for k, b in units(node).items()}

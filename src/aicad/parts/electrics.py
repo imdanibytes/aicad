@@ -48,7 +48,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.checks import Declaration, declares, short_name
+from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, port_origin
 from aicad.core.units import value_text
@@ -93,6 +93,8 @@ class ElectricsRule(Declaration):
     `machine`'s tree that its circuits reach, so the check cache never stores a result they could change (a part
     outside the checking part's tree is unkeyable)."""
 
+    measured_by = Measured("aicad.kernel.electrics:run_electrics")
+
     machine: object = None
     rule: str = ""
     subject: object = None
@@ -106,6 +108,15 @@ class ElectricsRule(Declaration):
         if self.rule == "estop":
             return f"estop_ok({subject_name(self.machine, self.subject)})"
         return f"electrics_ok({self.rule}, {subject_name(self.machine, self.subject)})"
+
+    def depends_on(self, declared: list) -> list:
+        """The `rated` rule reads the `cables_ok` current rules of the same checks(), whose ambient it holds its own
+        to (`kernel.electrics.ambient_clash`); the other rules read none."""
+        if self.rule != "rated":
+            return []
+        from aicad.parts.cable_checks import CableRule
+
+        return [d for d in declared if isinstance(d, CableRule) and d.rule == "current"]
 
     def warn_flags(self) -> frozenset:
         """What its warning flags: its subject port, so `allow("driver-current", on=self.board, ...)` (or on= that

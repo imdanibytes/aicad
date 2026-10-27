@@ -4,7 +4,7 @@ maker's: Sorbothane, Newport, RS PRO; `aicad.parts.drive_data.RATED_FEET`). The 
 shares of equal-stiffness feet under a rigid machine. Pure Python."""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration
+from aicad.checks import Declaration, Measured
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
 from aicad.core.units import value_text
@@ -17,6 +17,8 @@ __all__ = ["FeetOk", "feet_ok"]
 @dataclass(frozen=True, eq=False)
 class FeetOk(Declaration):
     """`feet_ok(self)`'s declaration: `machine`, the assembly standing on its feet (the checking part)."""
+
+    measured_by = Measured("aicad.kernel.feet:run_feet")
 
     machine: object = None
 

@@ -558,3 +558,8 @@ def beside(clip) -> str:
     fix = f', fix="{clip.fix}"' if getattr(clip, "fix", None) and clip.fix != "adhesive" else ""
     return (f'self.{clip.name}_2 = Clip("{s.name}", on=self.{clip.host.name}, face="{direction_name(clip.face)}", '
             f"at={place}, along={along}{fix})")
+
+
+def run_sheath_rule(node, decl, call):
+    """`cables_ok`'s sheath rules' measurer (`aicad.checks.Measured`)."""
+    return measure_sheath_rule(node, decl)

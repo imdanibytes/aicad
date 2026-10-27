@@ -8,7 +8,6 @@ a rod in a bore (coaxial cylinders whose radii differ by at most 0.1mm: a press 
 `joint()`s (two children joined with none of these). Screws are found once for the assembly; the rest pair by pair,
 boxes first, all memoised for one `run_checks` (`graph`): measured while planning, every pair of the probe plotter's
 56 children took 0.30s (94 pairs whose boxes touch: 68 screws, 63 contacts)."""
-from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -693,12 +692,11 @@ def _assemblies(node: Built) -> list:
     return out
 
 
-_GRAPHS: ContextVar[dict | None] = ContextVar("aicad_structure_graphs", default=None)
-
-
 def graph(node: Built) -> Graph:
-    """`node`'s `Graph`, made once per `run_checks` (`kernel.measure` sets the store), else fresh."""
-    store = _GRAPHS.get()
+    """`node`'s `Graph`, made once per check run (`CheckRun.graphs`), else fresh."""
+    from aicad.check_run import memo
+
+    store = memo("graphs")
     if store is None:
         return Graph(node)
     if id(node) not in store:

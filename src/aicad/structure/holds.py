@@ -14,7 +14,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, check_part, short_name
+from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, require, value_text
@@ -108,6 +108,8 @@ class Holds(Declaration):
     `loads` (None: all the model's; else belts, `Load`s, drives checks and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
+    measured_by = Measured("aicad.kernel.structure:run_holds")
+
     path: tuple = ()
     loads: tuple | None = None
     supports: tuple = ()
@@ -116,6 +118,12 @@ class Holds(Declaration):
     def default_name(self) -> str:
         names = [short_name(p) for p in self.path]
         return f"holds({', '.join(names[:4])}{', ...' if len(names) > 4 else ''})"
+
+    def depends_on(self, declared: list) -> list:
+        """The `drives` of the same checks(): each drive's peak is one of the path's load cases."""
+        from aicad.kits.mech.sizing import Drives
+
+        return [d for d in declared if isinstance(d, Drives)]
 
 
 def _path(items, source) -> tuple:

@@ -20,7 +20,7 @@ import aicad.check_cache as check_cache
 import aicad.kernel.measure as measure
 from aicad import M3, M4, mm
 from aicad.cache import BuildCache
-from aicad.check_cache import CheckStore, _Context, _canon, _siblings
+from aicad.check_cache import CheckStore, _Context, _canon
 from aicad.checks import MinWall, ScrewFits, ThreadsMate
 from aicad.profile import Profile
 from aicad.project import build_file
@@ -443,11 +443,11 @@ def test_a_declarations_source_line_is_keyed():
 
 def test_the_siblings_a_check_reads_are_keyed():
     narrow, wide, plain = MinWall(on="a"), MinWall(on="b"), MinWall()
-    assert _siblings(plain, [plain, narrow, wide]) == [narrow, wide]
+    assert plain.depends_on([plain, narrow, wide]) == [narrow, wide]
     mate = ThreadsMate(screw="s", nut="n")
     from aicad.checks import NoInterference
 
-    assert _siblings(NoInterference(), [mate, plain]) == [mate]
+    assert NoInterference().depends_on([mate, plain]) == [mate]
 
 
 def test_shared_and_cyclic_values_are_keyed():

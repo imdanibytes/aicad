@@ -29,6 +29,7 @@ the build adds as a warning) and an engineering check carries its record (`Check
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 from contextvars import ContextVar
+from typing import ClassVar, NamedTuple
 from dataclasses import dataclass, field, fields, is_dataclass
 
 from aicad.core.graph import ModelError, Ref
@@ -272,10 +273,29 @@ class Partial:
 # --- declarations ----------------------------------------------------------------------
 
 
+class Measured(NamedTuple):
+    """Where the kernel measures a declaration type (`Declaration.measured_by`), as `"module:function"` strings the
+    kernel imports on first use (this layer never imports it). Each is called `fn(node, decl, call)`
+    (`kernel.measure.Call`). `names`, when given, runs first and outside the guard: it refuses a part the check names
+    that the checking node cannot reach, as a bad declaration is reported, and what it returns is `call.named`.
+    `measure` runs guarded: an `AicadError` fails the check in its own words, any other exception as the kernel's
+    failure to measure it. `guarded=False` lets every error through to the build's `on_error` (a `check()`, whose
+    function is the user's)."""
+
+    measure: str
+    names: str | None = None
+    guarded: bool = True
+
+
 @dataclass(frozen=True)
 class Declaration:
     """Base of every check declaration. `name` is the display name, or None
-    for the helper's default."""
+    for the helper's default.
+
+    A declaration type says where it is measured (`measured_by`) and which declarations of the same `checks()` it
+    depends on (`depends_on`): the check cache keys a check on exactly those."""
+
+    measured_by: ClassVar[Measured | None] = None
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)
@@ -290,9 +310,16 @@ class Declaration:
     def default_name(self) -> str:
         raise NotImplementedError  # builtin-ok: abstract; every declaration type overrides it
 
+    def depends_on(self, declared: list) -> list:
+        """The declarations of the same `checks()` (`declared`, in order) this check reads as it measures: a
+        subsequence of `declared`, none by default. The check cache keys the check on them."""
+        return []
+
 
 @dataclass(frozen=True)
 class MinWall(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_min_wall")
+
     t: Quantity | None = None  # None: the profile's min_wall
     # a feature, pattern instance or face ref of the part: only walls both of whose faces are its (M2d Task 8)
     on: object = field(default=None, compare=False)
@@ -300,9 +327,15 @@ class MinWall(Declaration):
     def default_name(self) -> str:
         return "min_wall" if self.on is None else f"min_wall on {self.on}"
 
+    def depends_on(self, declared: list) -> list:
+        """The narrowed `min_wall`s (`on=`) of the same checks(): a wall one of them claims is theirs."""
+        return [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+
 
 @dataclass(frozen=True)
 class MaxOverhang(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_max_overhang")
+
     a: Quantity | None = None  # None: the profile's max_overhang
 
     def default_name(self) -> str:
@@ -317,6 +350,8 @@ _CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
 class Refused(Declaration):
     """R1 batch 9: a check refused at its line while checks() ran (`declares`): measured, it is that check's failure
     (its `error`'s code, message and line), and the checks after it still run."""
+
+    measured_by = Measured("aicad.kernel.measure:run_refused", guarded=False)
 
     error: AicadError | None = field(default=None, compare=False)
     what: str = ""
@@ -379,6 +414,8 @@ def short_name(part: "Part | PartPattern") -> str:
 
 @dataclass(frozen=True, eq=False)
 class NoInterference(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_no_interference", names="aicad.kernel.measure:name_pair")
+
     a: Part = None
     b: Part = None
     allow: Quantity | None = None  # M6a: the overlap volume that still passes (no_interference(allow=))
@@ -386,9 +423,15 @@ class NoInterference(Declaration):
     def default_name(self) -> str:
         return f"no_interference({short_name(self.a)}, {short_name(self.b)})"
 
+    def depends_on(self, declared: list) -> list:
+        """The `threads_mate`s of the same checks(): a passing one names the turn a failing screw-nut overlap wants."""
+        return [d for d in declared if isinstance(d, ThreadsMate)]
+
 
 @dataclass(frozen=True, eq=False)
 class Fits(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_fits", names="aicad.kernel.measure:name_fits")
+
     x: Part = None
     inside: Part = None
     margin: Quantity = 0 * mm
@@ -411,6 +454,8 @@ def _face_name(face: "Port | Ref") -> str:
 
 @dataclass(frozen=True, eq=False)
 class Gap(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_gap")
+
     a: "Port | Ref" = None
     b: "Port | Ref" = None
     at_least: Quantity | None = None
@@ -424,6 +469,8 @@ class Gap(Declaration):
 class Smooth(Declaration):
     """`smooth(a, b, level, angle=, jump=)` (the mouse): two face sets meet tangent (G1), and at G2 with the same
     curvature across their shared edges (`kernel.measure._smooth`, `kernel.surfaces.continuity`)."""
+
+    measured_by = Measured("aicad.kernel.measure:run_smooth")
 
     a: "Port | Ref" = None
     b: "Port | Ref" = None
@@ -441,6 +488,8 @@ class StackCheck(Declaration):
     `part` (or a part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`,
     in the checking part's frame (`kernel.measure._stack_check`); `within`, it lies inside the level instead."""
 
+    measured_by = Measured("aicad.kernel.measure:run_stack_check", names="aicad.kernel.measure:name_stack")
+
     stack: object = None
     layer: str = ""
     part: object = None
@@ -453,6 +502,8 @@ class StackCheck(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Check(Declaration):
+    measured_by = Measured("aicad.kernel.measure:run_check", guarded=False)  # its function is the user's
+
     ok: bool = False
     measured: object = None
     expected: object = None
@@ -477,6 +528,8 @@ class PartDistance(Declaration):
     `slack_along` (G2a), a direction in b's own frame, shifts b along it
     instead: a rack's pitch-line normal (0, 1, 0), since the line between a
     pinion's origin and a rack's runs mostly along the rack."""
+
+    measured_by = Measured("aicad.kernel.measure:run_part_distance", names="aicad.kernel.measure:name_pair")
 
     a: object = None
     b: object = None
@@ -664,6 +717,8 @@ class RigidSweep(Declaration):
     `encapsulation`) before the sweep; the units a sweep moves and keeps
     still for its motion are its own, read without the export rule."""
 
+    measured_by = Measured("aicad.kernel.measure:run_rigid_sweep", names="aicad.kernel.measure:name_sweep")
+
     steps: tuple = ()
     pairs: tuple = ()
     clear: Quantity = 1e-6 * mm
@@ -709,12 +764,20 @@ class RigidSweep(Declaration):
     def default_name(self) -> str:
         return "sweep"
 
+    def depends_on(self, declared: list) -> list:
+        """The `trips` of the same checks() (W3): a pressed pair passes only where a trips names its switch."""
+        from aicad.kits.mech.trips import Trips
+
+        return [d for d in declared if isinstance(d, Trips)]
+
 
 @dataclass(frozen=True, eq=False)
 class BeltRule(Declaration):
     """One of `mech.belt_ok`'s rules (G2b spec §2; `aicad.kits.mech.belt_checks.RULES`) for `belt`, a direct child
     `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
     `aicad.kernel.belt_checks`."""
+
+    measured_by = Measured("aicad.kernel.belt_checks:run_belt_rule")
 
     belt: object = None
     rule: str = ""
@@ -724,12 +787,21 @@ class BeltRule(Declaration):
     def default_name(self) -> str:
         return f"belt_ok({short_name(self.belt)}): {self.rule}"
 
+    def depends_on(self, declared: list) -> list:
+        """The `holds` and `drives` of the same checks(): the frame rule's loads and the belt's peak tension."""
+        from aicad.kits.mech.sizing import Drives
+        from aicad.structure.holds import Holds
+
+        return [d for d in declared if isinstance(d, (Holds, Drives))]
+
 
 @dataclass(frozen=True, eq=False)
 class Swept(Declaration):
     """Several sweeps checked as one (G2b, `mech.turns(self, [slide_x, slide_y])`): each pair along the motion it
     has relative to the other (one slide's line, or, moved by both, its own lines over the rectangle: `RigidSweep.grid`);
     the first failure, else one pass."""
+
+    measured_by = Measured("aicad.kernel.measure:run_swept", names="aicad.kernel.measure:name_sweep")
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
@@ -739,11 +811,19 @@ class Swept(Declaration):
     def default_name(self) -> str:
         return "sweep"
 
+    def depends_on(self, declared: list) -> list:
+        """The `trips` of the same checks() (W3): a pressed pair passes only where a trips names its switch."""
+        from aicad.kits.mech.trips import Trips
+
+        return [d for d in declared if isinstance(d, Trips)]
+
 
 @dataclass(frozen=True, eq=False)
 class ThreadsMate(Declaration):
     """`threads_mate(screw, nut)`'s declaration (G2a spec §2.3, `aicad.thread.mate`): a `Thread` of one direct
     child and a tapped `Holes` of another, measured on the placed assembly (`kernel.thread_checks`)."""
+
+    measured_by = Measured("aicad.kernel.measure:run_threads_mate")
 
     screw: object = None
     nut: object = None
@@ -763,6 +843,8 @@ class HoleCheck(Declaration):
     (`insert wall`, `pilot wall`, `under seat`, `panel`), added to its part's checks automatically
     (`aicad.hole.checks.auto_checks`) and named `<feature>: <kind>`."""
 
+    measured_by = Measured("aicad.kernel.hole_checks:run_hole_check")
+
     holes: object = None
     kind: str = ""
 
@@ -773,6 +855,8 @@ class HoleCheck(Declaration):
 @dataclass(frozen=True, eq=False)
 class ScrewFits(Declaration):
     """`screw_fits(...)`'s declaration (M6a spec §4), measured on the placed assembly (`kernel.hole_checks`)."""
+
+    measured_by = Measured("aicad.kernel.hole_checks:run_screw_fits")
 
     screw: object = None
     length: Quantity | None = None
@@ -809,6 +893,8 @@ class Reach(Declaration):
     them; `empty` the Holes no screw is in at that step (a spoilboard's clamp grid: never a part's fastening screws);
     `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
     Measured on the placed assembly (`kernel.access`)."""
+
+    measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_reach")
 
     targets: tuple = ()
     tool: object = None
@@ -1322,15 +1408,14 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
                  note=f"passed: {', '.join(said)}" if said else None)
 
 
-# G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None
-_MASS: ContextVar = ContextVar("aicad_mass", default=None)
-
-
 def mass(part, *more) -> Quantity:
     """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
     (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
     the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
-    reader = _MASS.get()
+    from aicad.check_run import current
+
+    run = current()  # G2b: the run's `kernel.mass.MassReader` of the evaluated tree
+    reader = None if run is None else run.mass
     source = caller_source()
     if reader is None:
         raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "

@@ -5,7 +5,6 @@ od swept along each piece of the path on its own (`BRepOffsetAPI_MakePipe`).
 
 All lengths mm, in the solving node's frame (the declaring assembly's while it is evaluated; the world in a check)."""
 import math
-from contextvars import ContextVar
 from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
@@ -26,9 +25,6 @@ from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece
 from aicad.parts.cables import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
 
-# one run's cable plans: (id(node), id(cable)) -> Plan (`kernel.measure.run_checks` sets it: every sweep's bands
-# read a cable's plan once a run, as built; Measured 11)
-_PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
 # mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-051: MakePipe along a spine
 # under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm, or throws); the path keeps its length
@@ -421,10 +417,12 @@ class Solved:
 def cable_plan(node: Built, cable):
     """`cable`'s plan (`aicad.parts.cables.plan_of`) from its stops' and its chains' brackets' frames as built, each
     chain's slot the offset its layout gives the cable (`kernel.cable_checks.chain_layout`: every cable riding it);
-    once a run (`_PLANS`)."""
+    once a run (`CheckRun.plans`: (id(node), id(cable)) -> Plan; every sweep's bands read a cable's plan once a run,
+    as built; Measured 11)."""
+    from aicad.check_run import memo
     from aicad.kernel.cable_checks import chain_layout
 
-    store = _PLANS.get()
+    store = memo("plans")
     if store is not None and (id(node), id(cable)) in store:
         return store[(id(node), id(cable))]
     brackets, slots = {}, {}

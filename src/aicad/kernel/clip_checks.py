@@ -581,3 +581,8 @@ def measure_clip_rule(node: Built, decl):
     holder = _holder(node, decl.clip)
     status, message, warns, inputs = CLIP_RULES[decl.rule](node, holder, decl)
     return _result(node, decl, status, message, warns=warns, inputs=inputs)
+
+
+def run_clip_rule(node, decl, call):
+    """`cables_ok`'s clip rules' measurer (`aicad.checks.Measured`)."""
+    return measure_clip_rule(node, decl)

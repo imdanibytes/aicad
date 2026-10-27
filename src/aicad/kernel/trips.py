@@ -1472,3 +1472,8 @@ def sweep_pressed(node, decl, declared, measure):
     if note and result.status == PASS:
         return dataclasses.replace(result, message=result.message + note)
     return result
+
+
+def run_trips(node, decl, call):
+    """`mech.trips`' measurer (`aicad.checks.Measured`)."""
+    return measure_trips(node, decl, call.declared, call.profile)

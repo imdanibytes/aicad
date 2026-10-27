@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.checks import Declaration, declares, short_name
+from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
 from aicad.core.units import value_text
@@ -85,6 +85,8 @@ class ControllerOk(Declaration):
     """`controller_ok(...)`'s declaration: the `machine` (the assembly whose checks() yields it), its `board` (a
     `Board` below it with `<letter>_step` ports) and the `firmware` row's name."""
 
+    measured_by = Measured("aicad.kernel.controller:run_controller")
+
     machine: object = None
     board: object = None
     firmware: str = "grbl_esp32"
@@ -92,6 +94,14 @@ class ControllerOk(Declaration):
 
     def default_name(self) -> str:
         return f"controller_ok({short_name(self.board)})"
+
+    def depends_on(self, declared: list) -> list:
+        """The `drives` and `trips` of its own checks() (those below it are read again as it measures: user code, so
+        it is never stored)."""
+        from aicad.kits.mech.sizing import Drives
+        from aicad.kits.mech.trips import Trips
+
+        return [d for d in declared if isinstance(d, (Drives, Trips))]
 
 
 def _bad(message: str, source) -> ModelError:

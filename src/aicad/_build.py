@@ -53,7 +53,7 @@ from aicad.kernel import cnc_lints, overlaps
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
-from aicad.kernel.measure import CHECKED_PAIRS, SKIPPED, run_checks
+from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import rule_names, run_follows
 from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
@@ -426,16 +426,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     store = _check_store(cache, profile)
     try:
         with span("build.checks"):
-            # F1: only what is asked for is passed (the deferred labels a run skips come back through `SKIPPED`)
+            # F1: only what is asked for is passed (the deferred labels a run skips come back in `skipped`)
             extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
-            token, pairs = SKIPPED.set(skipped), []
-            paired = CHECKED_PAIRS.set(pairs)
-            try:
-                checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                    store=store, **extra)
-            finally:
-                SKIPPED.reset(token)
-                CHECKED_PAIRS.reset(paired)
+            pairs = []
+            checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
+                                store=store, skipped=skipped, pairs=pairs, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))

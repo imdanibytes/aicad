@@ -32,6 +32,8 @@ class Spindle(Part):
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
 
+    traits = frozenset({"tool-holder"})  # `aicad.traits`
+
     process = "none"
     seats_inside = ("nut",)  # a cutter jointed at its nut: its shank sits in the nose (no parts-overlap)
     spec: ToolSpec = DC52_500W
@@ -138,6 +140,8 @@ class EndMill(Part):
     Mitsubishi Materials' equivalent diameter), never a slice of this body. Ports `tip` (z = 0, n -z: where the cutting force acts,
     `Load(self.cutter.tip, ...)`), `nut` (the plane that meets the nut's face, n +z:
     `joint(self.spindle.nut, self.cutter.nut)`), `top`."""
+
+    traits = frozenset({"cutter"})
 
     process = "none"
     material = "carbide"

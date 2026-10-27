@@ -96,13 +96,15 @@ for _name in MEASURE_NAMES:
 # (`aicad.process`): string or tuple class attributes only, so no feature,
 # child, port or param may take them. (Not in `_reserved`, which would
 # refuse the class attribute itself.)
-PART_ATTRIBUTES = frozenset({"process", "material", "print_direction", "service_temp"})
+PART_ATTRIBUTES = frozenset({"process", "material", "print_direction", "service_temp", "traits"})
 _WHY["process"] = ("it is the part's manufacturing process: set it as a string class attribute, "
                    'e.g. process = "fdm"', "my_process")
 _WHY["material"] = ("it is the part's material: set it as a string class attribute, e.g. material = \"pla\"",
                     "my_material")
 _WHY["print_direction"] = ("it is the part's print direction: set it as a class attribute, "
                            "e.g. print_direction = (0, 0, -1)", "my_print_direction")
+_WHY["traits"] = ("it is what the part is to the engineering checks (aicad help traits): set it as a class "
+                  'attribute, e.g. traits = frozenset({"carriage"})', "my_traits")
 _WHY["service_temp"] = ("it is the part's temperature in use (E1): set it as a class attribute in °C, "
                         "e.g. service_temp = 50", "my_service_temp")
 

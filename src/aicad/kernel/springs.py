@@ -14,6 +14,7 @@ import numpy as np
 
 from aicad.cards._core import Source
 from aicad.structure import springs as sp
+from aicad.traits import has
 
 # Hiwin's static safety f_s = C0/P: 1.25 to 3.0 normal, 3.0 to 5.0 with jolting and vibration (a router cuts):
 # the lower of the vibration range (design choice, the research's linear_guides.md §2: H-ALL24 §2.3.3, Table 2.1)
@@ -72,11 +73,9 @@ def guide_of(node, g, a: str, b: str) -> Placed | None:
     """The guide between children `a` and `b` when one is a `Carriage` and the other the `Rail` it runs on (they
     touch: the block's channel on the rail's top), else None. Its point is their largest contact's centre; its rows
     the rail's own x (along), the carriage's own z (radial: out of the rail's base) and their cross."""
-    from aicad.parts import Carriage, Rail
-
     parts = {a: node.children[a].part, b: node.children[b].part}
-    car = next((n for n, p in parts.items() if isinstance(p, Carriage)), None)
-    rail = next((n for n, p in parts.items() if isinstance(p, Rail)), None)
+    car = next((n for n, p in parts.items() if has(p, "carriage")), None)
+    rail = next((n for n, p in parts.items() if has(p, "rail")), None)
     link = g.link(a, b)
     if car is None or rail is None or not link.contacts:
         return None
@@ -117,7 +116,6 @@ def drives_on(node, g, path: list) -> list[Placed]:
     `a_mm` the nut's distance from that support, its `holding` the motor's (`Nema(..., holding=)`), a fixed support at
     each end fixed–fixed over their distance."""
     from aicad.kernel.loads import units_of
-    from aicad.parts import EndSupport
 
     on = set(path)
     out = []
@@ -125,7 +123,7 @@ def drives_on(node, g, path: list) -> list[Placed]:
         nut_part, screw_part = pair._nut_part, pair._screw_part
         if nut_part is None or screw_part is None:
             continue
-        fixed = [s for s in pair.supports if isinstance(s, EndSupport) and s.spec.style == "fixed"]
+        fixed = [s for s in pair.supports if has(s, "screw-support") and s.spec.style == "fixed"]
         if not fixed:
             continue
         nut_units, screw_units = units_of(node, nut_part), units_of(node, screw_part)
@@ -165,13 +163,12 @@ def drives_on(node, g, path: list) -> list[Placed]:
 def _motor_on(node, g, pair):
     """The motor whose shaft the pair's coupler joins (a `Nema`), or None."""
     from aicad.kernel.loads import units_of
-    from aicad.parts import Nema
 
     if pair.coupler is None:
         return None
     for u in units_of(node, pair.coupler):
         for nb in g.neighbours(u):
-            if isinstance(node.children[nb].part, Nema):
+            if has(node.children[nb].part, "motor"):
                 return node.children[nb].part
     return None
 

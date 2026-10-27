@@ -33,6 +33,8 @@ class Extrusion(Part):
     `ends=("tap", None)` (F1) leaves an end untapped (`None`; the default is `("tap", "tap")`): its `end_a` or `end_b`
     is then not built, so a port or check naming it fails with the missing-feature message."""
 
+    traits = frozenset({"section", "slotted"})  # `aicad.traits`
+
     process = "none"
     spec: ExtrusionSpec = HFS5_2020
     length: Length = 300 * mm
@@ -143,6 +145,8 @@ class TNut(Part):
     tapped hole, its hardware the screw); Holes `thread` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
     into=self.nut.thread)`: a 4mm bracket leg, 5.8mm in its thread, its tip at the slot's floor)."""
 
+    traits = frozenset({"slot-nut"})
+
     process = "none"
     material = "steel"
     spec: TNutSpec = HNTT5_5
@@ -183,6 +187,8 @@ class Bracket(Part):
     `stiffness=350*N*m`; `aicad help stiffness` says how to turn a dial's reading into it): `tip_ok` reads it in place
     of the joint table's row for this bracket, its in-plane row given (out of plane and in torsion still 0.25x it, a
     placeholder, so the term's kind is `placeholder`, its weakest row's)."""
+
+    traits = frozenset({"bracket"})
 
     process = "none"
     material = "aluminium_6061"
@@ -308,6 +314,8 @@ class DragChain(Part):
     port). A `ChainSpec` of your own is inside its outside: 0 < inner_h < outer_h and 0 < inner_w < outer_w (its
     walls (outer − inner)/2). Its material is its own (`chain_<name>`, `own_density`): no structure data, so `holds`
     and `belt_ok`'s frame read no stiffness through it (a chain is no member)."""
+
+    traits = frozenset({"cable-carrier"})
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]

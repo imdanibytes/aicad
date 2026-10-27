@@ -38,6 +38,7 @@ from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie
+from aicad.traits import has
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -66,27 +67,22 @@ def _kind(part) -> str:
     block: rigid), "skip" (never on the loop) or "member"."""
     from aicad.kernel.cables import is_wiring
     from aicad.kits.mech.belt import Belt
-    from aicad.parts import (BallNut, BallScrew, Carriage, Coupler, EndMill, EndSupport, Foot, Nema, Rail,
-                             Spindle)
     from aicad.parts.clips import is_clip
-    from aicad.parts.frame import DragChain
 
-    if is_wiring(part) or is_clip(part) or isinstance(part, (Belt, DragChain, Foot)):
+    if is_wiring(part) or is_clip(part) or isinstance(part, Belt) or has(part, "cable-carrier", "foot"):
         return "skip"
-    if isinstance(part, Carriage):
+    if has(part, "carriage"):
         return "carriage"
-    if isinstance(part, Rail):
+    if has(part, "rail"):
         return "rail"
-    if isinstance(part, EndMill):
+    if has(part, "cutter"):
         return "tool"
-    if isinstance(part, (BallNut, BallScrew, EndSupport, Coupler, Nema)):
+    if has(part, "drive"):
         return "drive"
-    from aicad.parts import Extrusion, Rod
-
-    if isinstance(part, (Extrusion, Rod)):  # its catalogue section, a member however it is bought (a guide rod is a
-        # span its sliding joints load where the carriage stands: R2 fix D)
+    if has(part, "section"):  # its catalogue section, a member however it is bought (a guide rod is a span its
+        # sliding joints load where the carriage stands: R2 fix D)
         return "member"
-    if isinstance(part, Spindle) or part.kind == "tool" or getattr(part, "process", None) == "none":
+    if has(part, "tool-holder") or part.kind == "tool" or getattr(part, "process", None) == "none":
         return "block"
     return "member"
 
@@ -119,14 +115,13 @@ def _drives(node, g, kinds: dict) -> list[Drive]:
     """Each ball-screw pair whose nut and fixed support are screwed to parts (their holders), as a `Drive`."""
     from aicad.kernel.loads import units_of
     from aicad.kernel.springs import pairs_under
-    from aicad.parts import EndSupport
 
     out = []
     for pair in pairs_under(node.part):
         if pair._nut_part is None or pair._screw_part is None:
             continue
         nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for s in pair.supports if isinstance(s, EndSupport) and s.spec.style == "fixed"
+        fixed = [u for s in pair.supports if has(s, "screw-support") and s.spec.style == "fixed"
                  for u in units_of(node, s)]
         if len(nut) != 1 or len(screw) != 1 or not fixed:
             continue
@@ -150,12 +145,10 @@ def _drives(node, g, kinds: dict) -> list[Drive]:
 def _holder_of(g, unit: str, kinds: dict) -> str | None:
     """The part a carriage or a rail is screwed to (its plate, its bed); a rail on T-nuts, the extrusion they sit in
     (spec §2: a rail on T-nuts, rigid within the band)."""
-    from aicad.parts import TNut
-
     near = [nb for nb in g.neighbours(unit) if kinds.get(nb) in ("member", "block") and g.link(unit, nb).screws]
     if len(near) == 1:
         return near[0]
-    if near and all(isinstance(g.kids[nb].part, TNut) for nb in near):
+    if near and all(has(g.kids[nb].part, "slot-nut") for nb in near):
         held = {m for nb in near for m in g.neighbours(nb) if m != unit and kinds.get(m) == "member"
                 and g.link(nb, m).jointed is not None}
         return next(iter(held)) if len(held) == 1 else None
@@ -513,11 +506,10 @@ def _rider(node, t) -> tuple[str, str]:
     carriage named after its rods loaded each rod at its built station). The held side is the linear bearing's, else
     the part that is not a `Rod`, else the one shorter along the joint's axis (the bore's, not the rod's)."""
     from aicad.kernel.faces import bounds
-    from aicad.parts import Rod
 
     if t.bearing in (t.a, t.b):
         return (t.a, t.b) if t.bearing == t.a else (t.b, t.a)
-    rods = [isinstance(node.children[x].part, Rod) for x in (t.a, t.b)]
+    rods = [has(node.children[x].part, "rod") for x in (t.a, t.b)]
     if rods[0] != rods[1]:
         return (t.b, t.a) if rods[0] else (t.a, t.b)
     axis = np.asarray(t.axis, float)
@@ -756,11 +748,10 @@ def _shape(node, decl, profile) -> Loop:
         raise LoopError(f"tip_ok: {tip_u} is held by nothing on the loop: joint it into its spindle")
     spindle = node.children[holder].part
     tool = node.children[tip_u].part
-    from aicad.parts import Spindle
 
     # R3 after-probe: a dial at the collet (tip=<head>.nut) reads the nose too: it stands between the spindle's body
     # and the nut, a spring there when stated, else omitted with its break-even (as a cutter's tip)
-    at_nut = not is_tool and isinstance(spindle, Spindle) and port_origin(decl.tip).name == "nut"
+    at_nut = not is_tool and has(spindle, "tool-holder") and port_origin(decl.tip).name == "nut"
     add(holder, tip_point, Source("point", (), "the tip"))
     nut_point = None
     if is_tool and getattr(spindle, "stiffness", None) is not None:
@@ -947,7 +938,6 @@ def _shape(node, decl, profile) -> Loop:
     work_nodes = [at(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)]) for k in range(len(poses))]
     # per pose: guides, drives, and where the moved nodes stand
     per_pose, places = [], []
-    from aicad.parts import Carriage
 
     groups_of: dict = {}
     for c, r, hc, hr, point in guide_at:
@@ -966,7 +956,7 @@ def _shape(node, decl, profile) -> Loop:
             spec = node.children[blocks[0][0]].part.spec
             for c, r, point in blocks:
                 part = node.children[c].part
-                band = sp.guide(part.spec, getattr(part, "preload", "Z0") if isinstance(part, Carriage) else "Z0")
+                band = sp.guide(part.spec, getattr(part, "preload", "Z0") if has(part, "carriage") else "Z0")
                 ia = at(hr, point + shift[(c, k)] - shift[(r, k)])
                 ib = at(hc, point)
                 along = _axes_of(node, r)[0]
@@ -1096,9 +1086,8 @@ def _load_words(decl, is_tool: bool) -> str:
 
 
 def _brackets(node, units) -> list:
-    from aicad.parts import Bracket
 
-    return [u for u in units if isinstance(node.children[u].part, Bracket)]
+    return [u for u in units if has(node.children[u].part, "bracket")]
 
 
 def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
@@ -1114,13 +1103,11 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
     corner's, so the caller splits it over its brackets. A corner's brackets join the same two members (a screwed
     leg's bracket: the same part on its other leg too, `_far`) within `CORNER_SPAN` of each other: two joints between
     the same two members apart (a beam's two ends on one post) are two corners."""
-    from aicad.parts import TNut
-
     mine = _brackets(node, (j.a, j.b))
     if len(mine) != 1:
         return None
     other = j.b if mine[0] == j.a else j.a
-    if isinstance(node.children[other].part, TNut):
+    if has(node.children[other].part, "slot-nut"):
         if g is None:
             return None
         legs = _nut_legs(node, groups, mine[0], g, kinds)
@@ -1137,7 +1124,7 @@ def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
         return node.children[mine[0]].part, len(peers), peers
     far = _far(node, groups, mine[0], other, g, kinds)
     same = [gg for gg in groups if other in (gg.a, gg.b) and (bs := _brackets(node, (gg.a, gg.b)))
-            and not isinstance(node.children[gg.b if gg.a in bs else gg.a].part, TNut)
+            and not has(node.children[gg.b if gg.a in bs else gg.a].part, "slot-nut")
             and _far(node, groups, bs[0], other, g, kinds) == far and _near(node, bs[0], mine[0])]
     peers = sorted({b for gg in same for b in _brackets(node, (gg.a, gg.b))})
     return node.children[mine[0]].part, len(same), peers
@@ -1155,12 +1142,10 @@ def _near(node, a: str, b: str) -> bool:
 def _far(node, groups, bracket: str, near: str, g, kinds) -> str | None:
     """The member a bracket's other leg holds (the leg not screwed to `near`): the part it is screwed to, or a T-nut's
     extrusion (`_nut_holder`, given the graph `g`); None when it has no one such."""
-    from aicad.parts import TNut
-
     rest = [n for n in (gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)) if n != near]
     if len(rest) != 1:
         return None
-    if isinstance(node.children[rest[0]].part, TNut):
+    if has(node.children[rest[0]].part, "slot-nut"):
         return _nut_holder(g, rest[0], kinds) if g is not None else None
     return rest[0]
 
@@ -1174,10 +1159,8 @@ def _nut_holder(g, nut: str, kinds: dict) -> str | None:
 def _nut_legs(node, groups, bracket: str, g, kinds) -> dict | None:
     """`{T-nut: its extrusion}` for a bracket's two legs when both are screwed into T-nuts in two different
     extrusions, else None."""
-    from aicad.parts import TNut
-
     legs = [gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)]
-    if len(legs) != 2 or not all(isinstance(node.children[n].part, TNut) for n in legs):
+    if len(legs) != 2 or not all(has(node.children[n].part, "slot-nut") for n in legs):
         return None
     held = {n: _nut_holder(g, n, kinds) for n in legs}
     if None in held.values() or len(set(held.values())) != 2:
@@ -1193,11 +1176,9 @@ def _axes_of(node, u):
 
 def _holding(node, g, d) -> float | None:
     """The motor's holding stiffness (N·mm/rad) in a drive's train, when stated (`Nema(..., holding=)`)."""
-    from aicad.parts import Nema
-
     for u in d.units:
         part = node.children[u].part
-        if isinstance(part, Nema) and getattr(part, "holding", None) is not None:
+        if has(part, "motor") and getattr(part, "holding", None) is not None:
             return part.holding.value * 1000
     return None
 

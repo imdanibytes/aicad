@@ -29,6 +29,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
 from aicad.kernel.sections import _boundary, props
 from aicad.kernel.units import uname, unit_of
+from aicad.traits import has
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
@@ -110,11 +111,9 @@ def _in_slot(x: Built, y: Built) -> tuple | None:
     """R1 batch 8 (carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
     `x`, `y` is an `aicad.parts.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
     0.2mm clear of the channel, so no contact finds it: its wings under the lip hold it, clamped by its screw."""
-    from aicad.parts import Extrusion, TNut
-
-    if isinstance(x.part, Extrusion) and isinstance(y.part, TNut):
+    if has(x.part, "slotted") and has(y.part, "slot-nut"):
         x, y = y, x
-    if not (isinstance(x.part, TNut) and isinstance(y.part, Extrusion)):
+    if not (has(x.part, "slot-nut") and has(y.part, "slotted")):
         return None
     lo, hi = _box(x.shape).CornerMin(), _box(x.shape).CornerMax()
     centre = gp_Pnt((lo.X() + hi.X()) / 2, (lo.Y() + hi.Y()) / 2, (lo.Z() + hi.Z()) / 2)
@@ -458,17 +457,13 @@ class Slid:
 
 def _rides(a: Built, b: Built) -> bool:
     """A linear bearing and a rod, either way round: the bearing slides along it (A1 spec §5)."""
-    from aicad.parts import LinearBearing, Rod
-
-    return ((isinstance(a.part, LinearBearing) and isinstance(b.part, Rod))
-            or (isinstance(b.part, LinearBearing) and isinstance(a.part, Rod)))
+    return ((has(a.part, "bushing") and has(b.part, "rod"))
+            or (has(b.part, "bushing") and has(a.part, "rod")))
 
 
 def _slid(a: Built, b: Built, t: Touch) -> Slid:
     """A linear bearing's touch on its rod as the sliding joint it is: its length the bearing's, its d the rod's."""
-    from aicad.parts import LinearBearing
-
-    bearing = a if isinstance(a.part, LinearBearing) else b
+    bearing = a if has(a.part, "bushing") else b
     spec = bearing.part.spec
     return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name)
 
@@ -643,14 +638,13 @@ def service_temp(g: Graph, name: str, part, profile) -> tuple[float, str]:
     `service_temp`, or an ancestor's), "stepper" (it touches a stepper's case: 50°C, the middle of the research's
     40-60°C, assumed) or "room" (the profile's 25°C). One rule for `holds`' members and W2's clip hosts (Decision 20);
     each caller words its why."""
-    from aicad.parts.motors import Nema
     from aicad.process import service_temp_of
     from aicad.structure import data as d
 
     got = service_temp_of(part, profile)
     if got.origin != "project":
         return got.value, "declared"
-    if name in g.kids and any(isinstance(g.kids[nb].part, Nema) for nb in g.neighbours(name)):
+    if name in g.kids and any(has(g.kids[nb].part, "motor") for nb in g.neighbours(name)):
         return d.STEPPER_TEMP, "stepper"
     return got.value, "room"
 

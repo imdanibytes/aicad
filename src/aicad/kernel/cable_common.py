@@ -11,6 +11,7 @@ import numpy as np
 from aicad.check_run import memo as run_memo
 from aicad.core.part import port_origin
 from aicad.kernel.evaluate import Built
+from aicad.traits import has
 
 def _span_text(free) -> str:
     return f"its span {free.index} ({free.a} to {free.b})"
@@ -118,7 +119,6 @@ def _obstacles(node: Built) -> list:
     from aicad.kernel.units import units
     from aicad.kits.mech.belt import Belt
     from aicad.parts.cables import Cable, motions_of
-    from aicad.parts.frame import DragChain
 
     store = _store(node)
     if "obstacles" not in store:
@@ -128,7 +128,7 @@ def _obstacles(node: Built) -> list:
                 continue
             for u in _units(b):
                 part = u.part
-                if isinstance(part, DragChain):
+                if has(part, "cable-carrier"):
                     moving, rolling = motions_of(part, node.part)
                     moved = None if rolling else moving
                 elif isinstance(part, Belt):

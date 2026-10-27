@@ -15,6 +15,7 @@ from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.sizing import torque_text
 from aicad.parts import drive_data as dd
+from aicad.traits import has
 
 G_MM = dd.G.value  # mm/s²
 
@@ -49,13 +50,11 @@ def _bearings(moving, reader=None):
     (R1 batch 9, probe c: a Slide of a gantry holding its own carriages found none, and charged a printed bushing's
     μ 0.25: 90.6N of friction against 5.8N). A bearing on a rod or rail that moves with it (`_rides_along`) is
     another axis' carried along, not this slide's (R1 batch 9 review: an X axis' LM8UUs inside a Y gantry)."""
-    from aicad.parts.linear import Carriage, LinearBearing, Rail, Rod
-
     if reader is not None:
         moving = list(dict.fromkeys(n.part for p in moving for top in reader.nodes(p) for n in nodes(top, tools=False)))
-    guides = [p for p in moving if isinstance(p, (Rod, Rail))]
-    balls = [p for p in moving if isinstance(p, LinearBearing)]
-    rails = [p for p in moving if isinstance(p, Carriage)]
+    guides = [p for p in moving if has(p, "rod", "rail")]
+    balls = [p for p in moving if has(p, "bushing")]
+    rails = [p for p in moving if has(p, "carriage")]
     if reader is not None and guides:
         balls = [p for p in balls if not _rides_along(reader, p, guides)]
         rails = [p for p in rails if not _rides_along(reader, p, guides)]
@@ -238,10 +237,9 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     the rods' span against 1m for a driven-follower gantry (Linear Motion Tips)."""
     from aicad.kernel.belts import solve_belt
     from aicad.kits.mech.belt import Belt
-    from aicad.parts.linear import Rod
 
     slide = decl.slide
-    rods = [r for r in slide.rides if isinstance(r, Rod)]
+    rods = [r for r in slide.rides if has(r, "rod")]
     if not isinstance(decl.link, Belt) or len(rods) < 2 or centre is None:
         return ""
     v = placed_direction(frame_of(node, slide), slide.vector)  # the rods' ports and the bodies are placed: world axes
@@ -1294,7 +1292,6 @@ def child_depth(child: Built, a, into, radius: float) -> float:
 def measure_sag(node: Built, decl, reader):
     from aicad.kernel.measure import _result, _unit_of
     from aicad.kits.mech.slide import Slide
-    from aicad.parts.linear import Rod
 
     rod = decl.rod
     d = rod.spec.d.value
@@ -1308,7 +1305,7 @@ def measure_sag(node: Built, decl, reader):
     if share is not None:
         shared = Input("share", share, "declared")
     elif isinstance(decl.load, Slide):
-        share = max(1, len([p for p in decl.load.rides if isinstance(p, Rod)]))
+        share = max(1, len([p for p in decl.load.rides if has(p, "rod")]))
         shared = Input("share", share, "measured", "the slide's rods")
     else:
         share, shared = 1, Input("share", 1, "typical", "one rod carries it all (conservative): share= for more")

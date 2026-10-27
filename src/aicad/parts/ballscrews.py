@@ -27,6 +27,8 @@ class BallScrew(Part):
     fixed end's, n +z: `joint(self.screw.shoulder, self.bk.shoulder)`), `motor_tip` (n +z: the coupler's seat),
     `centre`; `.thread_start`, `.thread_end` (z of the thread, mm) and `.lead`."""
 
+    traits = frozenset({"ball-screw", "drive"})  # `aicad.traits`
+
     process = "none"
     material = "steel"
     spec: BallScrewSpec = SFU1204
@@ -89,6 +91,8 @@ class BallNut(Part):
     holes for its `screw`, `hole.clearance(M4, d=4.5*mm)` on a 1204, from the flange's far side so the heads bear
     on it: `screw_fits(M4, 16*mm, through=self.nut.holes, into=self.table.nut_taps)`)."""
 
+    traits = frozenset({"ball-nut", "drive"})
+
     process = "none"
     material = "steel"
     supplied_with = "BallScrew"  # F1: the nut comes on its screw (the BOM's "comes with" row)
@@ -131,6 +135,8 @@ class EndSupport(Part):
     below, the bore along +z. Ports `base` (n −z; a flange unit's flange face), `axis` (a frame on the bore's axis
     at the housing's middle, n along it), `shoulder` (the screw-side face, where a fixed unit's collar meets the
     screw's shoulder, n toward the screw: `joint(self.screw.shoulder, self.bk.shoulder)`), `screws` (its holes)."""
+
+    traits = frozenset({"screw-support", "drive"})
 
     process = "none"
     material = "steel"

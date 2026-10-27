@@ -11,6 +11,7 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
+from aicad.traits import has
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -356,9 +357,7 @@ def _slid_held(p: str, point, axis, what: str, nb: str) -> Held:
 
 def _rides_on(graph, name: str) -> list:
     """The sliding joints child `name` rides on when it is a linear bearing (A1): each `Slid` of it on a rod."""
-    from aicad.parts import LinearBearing
-
-    if not isinstance(graph.kids[name].part, LinearBearing):
+    if not has(graph.kids[name].part, "bushing"):
         return []
     return [s for nb in graph.neighbours(name) for s in graph.link(name, nb).slides if s.bearing]
 
@@ -373,14 +372,12 @@ def is_joint(graph, name: str, path) -> bool:
 def default_supports(graph, path: set) -> list[Held]:
     """The feet under the path (each `aicad.parts.Foot` touching a path part: held in place at its contact), then
     the parts off the path that stand on feet (each held where it joins the path: `held_at`)."""
-    from aicad.parts import Foot
-
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
             if nb in path or not _structural(graph, nb) or is_joint(graph, nb, path):
                 continue
-            if isinstance(graph.kids[nb].part, Foot):
+            if has(graph.kids[nb].part, "foot"):
                 out.append(Held(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
             elif stands(graph, nb, path):
                 out += held_at(graph, p, nb, f"{nb} (it stands on feet)")
@@ -390,8 +387,6 @@ def default_supports(graph, path: set) -> list[Held]:
 def stands(graph, start: str, path: set) -> bool:
     """Whether the child `start`, off the path, stands on feet: a Foot itself, or one reached through parts off the
     path (memoised on the graph for this path)."""
-    from aicad.parts import Foot
-
     memo = graph.__dict__.setdefault("_stands", {})
     key = (start, frozenset(path))
     if key in memo:
@@ -399,7 +394,7 @@ def stands(graph, start: str, path: set) -> bool:
     seen, queue, found = {start}, deque([start]), False
     while queue and not found:
         cur = queue.popleft()
-        if isinstance(graph.kids[cur].part, Foot):
+        if has(graph.kids[cur].part, "foot"):
             found = True
             break
         for nb in graph.neighbours(cur):

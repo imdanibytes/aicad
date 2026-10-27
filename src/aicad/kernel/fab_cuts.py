@@ -19,6 +19,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.gaps import Gap
 from aicad.fab.tables import CutRow
 from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
+from aicad.traits import has
 
 ROUND = 3  # mm: end distances and lengths to a thousandth
 
@@ -106,7 +107,6 @@ def _journal(end, journal=None) -> str:
 def _supports(parent, node, cache) -> list:
     """The `EndSupport` specs' names that touch `node`'s part in `parent`, from the connection graph."""
     from aicad.kernel.connections import Graph
-    from aicad.parts.ballscrews import EndSupport
 
     if parent is None:
         return []
@@ -115,7 +115,7 @@ def _supports(parent, node, cache) -> list:
     g = cache[id(parent)]
     name = next((n for n, c in parent.children.items() if c is node), None)
     return [parent.children[n].part.spec.name for n in (g.neighbours(name) if name else ())
-            if isinstance(parent.children[n].part, EndSupport)]
+            if has(parent.children[n].part, "screw-support")]
 
 
 def _screw(node, parent, cache):
@@ -196,10 +196,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
     from aicad.kernel.cables import is_wiring
     from aicad.kernel.cable_export import _records
-    from aicad.parts.ballscrews import BallScrew
-    from aicad.parts.frame import DragChain, Extrusion
     from aicad.kits.mech.belt import Belt
-    from aicad.parts.linear import Rail
     from aicad.process import machined, process_of
 
     root = result.built
@@ -230,14 +227,14 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             a = b = "" if part.closed else "clamped: its engagement in the length"
             if part.closed:
                 stock = "a closed loop of its pitch length"
-        elif isinstance(part, Rail):
+        elif has(part, "rail"):
             a, b = _rail(node, desig, count, gaps, diags)
-        elif isinstance(part, BallScrew):
+        elif has(part, "ball-screw"):
             a, b = _screw(node, parent, cache)
-        elif isinstance(part, Extrusion):
+        elif has(part, "slotted"):
             a, b = _extrusion(node, gaps)
             access += _access(node, desig, ids, count)
-        elif isinstance(part, DragChain):
+        elif has(part, "cable-carrier"):
             shown = f"{part.links} links ({_g(length)}mm)"
             stock = "links of its spec"
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank

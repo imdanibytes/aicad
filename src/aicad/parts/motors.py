@@ -59,6 +59,8 @@ class Nema(Part):
     Its material is `stepper_motor`, an effective density: the solid body weighs what a motor does (280g for a
     NEMA 17-40, Leison/Hanpose 17HS4401)."""
 
+    traits = frozenset({"motor", "drive"})  # `aicad.traits`
+
     process = "none"
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
@@ -150,6 +152,8 @@ class Coupler(Part):
     bore: `reach(self.coupler.set_a)`). R1: Misumi's clamping slit, Oldham and jaw couplings with their rated torque
     and stiffness, `Coupler(6.35*mm, 8*mm, kind="slit")` (the 25mm class, 2N·m; `od=20*mm` the 20mm's 1N·m), their
     `set_a`/`set_b` the clamp screws (cap screws, M2.5 or M3)."""
+
+    traits = frozenset({"drive"})
 
     process = "none"
     material = "aluminium_6061"

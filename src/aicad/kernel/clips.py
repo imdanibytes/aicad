@@ -20,6 +20,7 @@ from aicad.kernel.faces import faces_of, is_planar, plane_normal
 from aicad.kernel.frames import Frame
 from aicad.errors import AicadError
 from aicad.parts.clips import ClipError
+from aicad.traits import has
 
 FAR = 1e5  # mm: a projection starts this far out along the face's normal when `at` leaves that coordinate out
 SKIN = 1e-4  # mm: the wall is read from this far inside the face
@@ -205,7 +206,6 @@ def case_of(built, clip, **more):
 
     from aicad.parts.clip_rules import UPRIGHT, Case
     from aicad.parts.clips import clip_bundle
-    from aicad.parts.frame import Extrusion
     from aicad.process import print_direction_of, process_of
     from aicad.profile import active_profile
 
@@ -216,7 +216,7 @@ def case_of(built, clip, **more):
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
     across, along = face_extent(seat)
     case = Case(process_of(host, profile).value, seat.wall,
-                host.spec.slot.value if isinstance(host, Extrusion) else None, profile.hole_allowance.value,
+                host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
                 abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip), edge=across, edge_along=along,
                 off_face=lambda along, across: footprint_off(seat, along, across))
     return replace(case, **more) if more else case

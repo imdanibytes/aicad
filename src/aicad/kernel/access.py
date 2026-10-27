@@ -29,6 +29,7 @@ from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured,
 from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
+from aicad.traits import has
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room
@@ -222,9 +223,7 @@ DESK_DEPTH = 500.0  # mm
 def _feet(node) -> list:
     """The `aicad.parts.Foot` units with a body below `node` (A1: at any depth). Only feet below the checking node
     count: a sub-assembly's own checks get no desk from feet in the machine above it."""
-    from aicad.parts import Foot
-
-    return [u for u in _units_of(node).values() if isinstance(u.part, Foot) and u.solids()]
+    return [u for u in _units_of(node).values() if has(u.part, "foot") and u.solids()]
 
 
 def _bench(node, decl, feet=None) -> str:

@@ -69,6 +69,7 @@ from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel import cast_lints as _cast
 from aicad.kernel import turn_lints as _turn
+from aicad.kernel import tube_lints as _tube
 from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel import mould_lints as _mould
 from aicad.kernel import hole_edge as _hole_edge
@@ -1328,6 +1329,8 @@ BODY_LINTS = {
     **{code: _mould.lint(code) for code in _mould.CODES},
     # the turning lints (`kernel.turn_lints`), each the part's findings of its code, made once per part
     **{code: _turn.lint(code) for code in _turn.CODES},
+    # the tube lint (`kernel.tube_lints`): a welded frame's tube and its stock
+    "tube-stock": _tube.lint,
     # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
     "hole-edge": _hole_edge.lint,
 }

@@ -24,8 +24,8 @@ NO_SPEC = "no spec: the part's own model"
 
 def _leaves(node, parent=None):
     """`(node, its parent)` for every part with a body of its own below `node`, in tree order (a Tool included: a
-    cutter is bought)."""
-    if node.local_body is not None:
+    cutter is bought, unless its class says `bought = False`: a weld cope's envelope)."""
+    if node.local_body is not None and getattr(node.part, "bought", True):
         yield node, parent
     for child in node.children.values():
         yield from _leaves(child, node)
@@ -113,6 +113,13 @@ def _blank(node, frame, process: str, material: str) -> str:
         bar = turn_rules.bar_for(diameter)
         text += (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
                  if bar is not None else ", turned from a forged blank")
+    if process == "tube":  # the tube it is cut from and how its ends are cut (`kernel.tube_lints`, welds.md)
+        from aicad.kernel.tube_lints import describe, stock_text
+        from aicad.kits.weld import Tube
+
+        if isinstance(node.part, Tube):
+            d = describe(node.part, node.local_body.shape)
+            text += f", cut from {stock_text(d)} tube, {d['cut']:g}mm, ends {d['ends'][0]} and {d['ends'][1]} (welds.md)"
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else

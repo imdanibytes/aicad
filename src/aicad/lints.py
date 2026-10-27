@@ -359,8 +359,16 @@ for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rule
 ):
     register(_info)
 
+register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
+    "tube-stock", "info", ("tube",),
+    "the round tube a tube part is cut from: its OD and wall against the 4130 sizes a stockist lists (inch ODs in "
+    "eighths, walls .028 to .120in), its cut length (the longest generator plus 3mm), each end square or coped, and "
+    "its mass",
+    "a listed OD and wall, or allow('tube-stock', reason=...) naming the stock (a bought shell, a butted tube)",
+))
+
 register(LintInfo(
-    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "none"),
+    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "none"),
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "

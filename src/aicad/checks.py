@@ -428,6 +428,21 @@ class NoInterference(Declaration):
         return [d for d in declared if isinstance(d, ThreadsMate)]
 
 
+@dataclass(frozen=True)
+class Apart(Declaration):
+    """`apart(a, b, at_least)` (the bicycle: a tire inside its stays): the smallest distance between two placed
+    parts' bodies (`kernel.measure.run_apart`)."""
+
+    measured_by = Measured("aicad.kernel.measure:run_apart", names="aicad.kernel.measure:name_pair")
+
+    a: Part = None
+    b: Part = None
+    at_least: Quantity | None = None
+
+    def default_name(self) -> str:
+        return f"apart({short_name(self.a)}, {short_name(self.b)})"
+
+
 @dataclass(frozen=True, eq=False)
 class Fits(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_fits", names="aicad.kernel.measure:name_fits")
@@ -1289,6 +1304,21 @@ def no_interference(a: Part, b: Part, *, allow: Quantity | None = None, name: st
         check_part(a, "no_interference a", source, tool=True), check_part(b, "no_interference b", source, tool=True),
         allow, name=name, source=source
     )
+
+
+@declares
+def apart(a: Part, b: Part, at_least: Quantity, *, name: str | None = None) -> Apart:
+    """Direct children `a` and `b` (a part, an `Assembly`: all its bodies, a part pattern: each instance), as placed,
+    are at least `at_least` apart at their nearest: a tire inside its frame's stays, a moving part clear of a guard.
+    A failure names the nearest points (in the checking part's frame) and the parts they lie on. For faces, ports
+    and planes, `gap()`."""
+    source = caller_source()
+    require(at_least, "length", "apart at_least", source)
+    if at_least.value < 0:
+        raise ModelError(f"apart at_least is a distance, 0mm or more, got {at_least}", code="bad-check-args",
+                         source=source)
+    return Apart(check_part(a, "apart a", source), check_part(b, "apart b", source), at_least, name=name,
+                     source=source)
 
 
 @declares

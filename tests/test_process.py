@@ -161,7 +161,9 @@ def test_the_builtin_materials():
                               "extrusion_hfs5_4040", "extrusion_hfs6_3030", "extrusion_hfs6_3060",
                               # the tire example: the rubber compounds and the cords' fibres
                               "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
-                              "skim_compound", "polyester", "pa66"}
+                              "skim_compound", "polyester", "pa66",
+                              # the bicycle example: normalized 4130 chromoly tube
+                              "steel_4130"}
 
 
 def test_the_fibreboards_are_built_in():
@@ -203,7 +205,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, none)"
+    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, tube, none)"
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 
@@ -394,7 +396,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 def test_every_process_has_a_settings_section_or_none():
     assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None,
-                                                                     "none": None}
+                                                                     "tube": None, "none": None}
 
 
 # --- process and material are reserved for everything but the class attribute ----------------

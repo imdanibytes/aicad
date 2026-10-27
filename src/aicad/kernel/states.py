@@ -69,7 +69,7 @@ from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
-from aicad.kernel.connections import graph
+from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
@@ -677,7 +677,36 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
     place = node.placement
     for v in SIX:
         add(_turn(v, place))
+    if ms:  # the bike: a shaft through a bore on a tilted axis (a steerer in its head tube) comes out along it, last
+        # so a plan the six axes free stays as it was
+        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
+            for axis in _shared_axes(g, ms[mi], rs[ri]):
+                add(axis)
+                add(tuple(-c for c in axis))
     return found
+
+
+def _shared_axes(g, a: str, b: str) -> list:
+    """The axes (world unit vectors) on which a cylinder of child `a` and one of child `b` lie, overlapping along it,
+    whatever their radii (`connections._overlaps`): each child's cylinders read once per graph."""
+    cache = g.__dict__.setdefault("_rounds", {})
+    for k in (a, b):
+        if k not in cache:
+            cache[k] = _round_faces(g.kids[k].shape)
+    out = []
+    for oa, da, _, (a0, a1) in cache[a]:
+        for ob, db, _, (b0, b1) in cache[b]:
+            cos = float(da @ db)
+            if abs(cos) < _COAX_COS:
+                continue
+            v = ob - oa
+            if np.linalg.norm(v - (v @ da) * da) > _COAX:
+                continue
+            t = float(v @ da)
+            c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
+            if min(a1, c1) - max(a0, c0) > _COAX:
+                out.append(tuple(float(c) for c in da))
+    return out
 
 
 def _sweep(movers: list, others: list, d, length: float):

@@ -337,7 +337,7 @@ def _explode_notes(view, root_path: str) -> list:
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
             drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
-            has_castings: bool = False, has_controller: bool = False) -> str:
+            has_castings: bool = False, has_controller: bool = False, has_welds: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -367,6 +367,10 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "[cast] shrinkage"),
                 ("castings.md", "each casting's pull direction, machined faces and allowance")] if has_castings
                else []),
+             *([("welds/", "each coped tube end's template at 1:1, to print, wrap on the tube's 0deg line and "
+                           "grind to"),
+                ("welds.md", "the welded tubes' cut list (stock, cut length, each end), the weld schedule and the "
+                             "tube to buy")] if has_welds else []),
              *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
                                 "(`grbl-settings.txt`), FluidNC's `axes:` block (`fluidnc-axes.yaml`) and the "
                                 "commissioning steps (`README.md`)")] if has_controller else []),
@@ -481,6 +485,12 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         cast_files, cast_text, cast_gaps = write_castings(root, made, bom.members, tmp, profile)
         if cast_files:
             _write(tmp / CAST_INDEX, cast_text.encode())
+        # the welded tubes: the cut list, the cope templates and the weld schedule (`kernel.fab_welds`)
+        from aicad.kernel.fab_welds import INDEX as WELD_INDEX, write_welds
+
+        weld_files, weld_text, weld_gaps = write_welds(root, bom, tmp, profile)
+        if weld_text:
+            _write(tmp / WELD_INDEX, weld_text.encode())
         settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, settings), root).encode())
@@ -528,7 +538,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         # a seek_only switch's settings are a gap until the pack writes them (controller/)
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
                 *(g for g in seek_only_gaps(result) if settings is None or g.where not in
-                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps, *cast_gaps]
+                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps, *cast_gaps, *weld_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -543,7 +553,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files, bool(cast_files), settings is not None).encode())
+                                          assembly_files, bool(cast_files), settings is not None,
+                                          bool(weld_text)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

@@ -162,13 +162,27 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     added, declared whether run or not. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
-    results: list[CheckResult] = []
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
     check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs)
     run = (deferred, named, skipped)
     defaults = deferred or (named is not None and named("build_order"))
+    from aicad.kernel import check_pool
+
+    work, parallel = check_pool.WORK.get(), check_pool.PARALLEL.get()
+    # taken by this run alone: a build inside a check measures serially, in this process
+    tokens = check_pool.WORK.set(None), check_pool.PARALLEL.set(None)
+    try:
+        return _run_checks(built, profile, on_error, select, store, check_run, run, defaults, work, parallel)
+    finally:
+        check_pool.WORK.reset(tokens[0])
+        check_pool.PARALLEL.reset(tokens[1])
+
+
+def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
+                defaults: bool, work, parallel) -> list[CheckResult]:
+    results: list[CheckResult] = []
     with running(check_run):
-        if select is None and not defaults:
+        if select is None and not defaults and work is None and parallel is None:
             for node in _walk(built):
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, store=store, run=run)
@@ -179,9 +193,182 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
             # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
                                                        [d.function for _, (found, _), _ in declared for d in found])
+            if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
+                _work(declared, profile, on_error, *work)
+            if parallel is not None:
+                return _spread(declared, profile, on_error, wants, store, run, parallel)
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
+    return results
+
+
+def _watched(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list,
+              mates: dict) -> tuple[CheckResult, list, bool]:
+    """`(result, reads, clean)`: `decl` measured as `CheckStore.measure` measures a keyed check (the project files it
+    read; whether no user code ran inside it), under `_CHECKING` as `_run_part` sets it, and stored nowhere."""
+    from aicad import verdicts
+    from aicad.check_cache import _WATCH
+    from aicad.checks import _CHECKING
+
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    reads: list = []
+    token, checking = verdicts._reads.set(reads), _CHECKING.set(node.part)
+    try:
+        result, clean = _WATCH.watch(lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
+    finally:
+        _CHECKING.reset(checking)
+        verdicts._reads.reset(token)
+    return result, reads, clean
+
+
+def _work(declared: list, profile: Profile, on_error: OnError, tasks: list, writer) -> None:
+    """A check worker's share (`check_pool`): each task's declaration found as the parent found it (the same label
+    at the same place, else the worker ends: the parent measures its share), measured, and written as a
+    `check_pool.Done`; then the worker ends (nothing after the checks is its to do)."""
+    import os
+    import pickle
+
+    from aicad import verdicts
+    from aicad.check_cache import label_of
+    from aicad.kernel.check_pool import Done
+
+    mates: dict = {}
+    for k, task in enumerate(tasks):
+        node, (found, _), labels = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
+        if node is None or task.index >= len(found) or label_of(node, found[task.index]) != task.label:
+            writer.close()
+            os._exit(6)
+        decl = found[task.index]
+        node_mates = mates.setdefault(task.node, {d: None for d in found if isinstance(d, ThreadsMate)})
+        result, reads, clean = _watched(node, decl, profile, on_error, found, node_mates)
+        entry = verdicts.dump_check(result, reads)
+        writer.write(Done(k, result.seconds or 0.0, reads, clean, entry,
+                          None if entry is not None else pickle.dumps(result)))
+    writer.close()
+    os._exit(0)
+
+
+def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe) -> list[CheckResult]:
+    """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
+    keeps it, replayed where `store` holds it, and the rest planned longest first over the processes; this process
+    measures its share while the workers measure theirs, then takes their results (stored as `store.measure` stores
+    them) and measures what no worker finished. The results in `_run_part_checks`' order. Serial (each node's checks
+    measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
+    import pickle
+
+    from aicad import verdicts
+    from aicad.check_cache import label_of
+    from aicad.kernel import check_pool
+
+    deferred, named, skipped = run
+    slots: list[list] = []  # per node: its results in order, None where one is still to measure
+    errors: list = []
+    todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
+    keys: dict[tuple[int, int], str | None] = {}
+    for n, (node, (found, error), _) in enumerate(declared):
+        part = node.part
+        pairs = memo("pairs")
+        if pairs is not None:
+            pairs += [(d.a, d.b) for d in found if isinstance(d, NoInterference)]
+            pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
+        row: list = []
+        for i, decl in enumerate(found):
+            if wants is not None and not wants(decl.label, decl.function):
+                continue
+            if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(decl.label))):
+                if skipped is not None:
+                    skipped.append(f"{part.path}: {decl.label}")
+                continue
+            hit = None
+            if store is not None:
+                label = label_of(node, decl)
+                with span("check.key"):
+                    keys[n, i] = key = store.key(node, decl, found)
+                if key is not None:
+                    with span("check.replay"):
+                        hit = store.load(key, label)
+            row.append((i, hit))
+            if hit is None:
+                todo.append((n, i, label_of(node, decl)))
+        slots.append(row)
+        errors.append(error)
+
+    times = check_pool.read_times(recipe.root_dir)
+    costs = [check_pool.estimate(label, type(declared[n][1][0][i]).__name__, times) for n, i, label in todo]
+    processes = min(check_pool.wanted(), len(todo))
+    measured: dict[tuple[int, int], CheckResult] = {}
+    seconds: dict[str, float] = {}
+
+    def own(n: int, i: int, mates: dict) -> None:
+        node, (found, _), _ = declared[n]
+        decl = found[i]
+        _stage("checks", node.part)
+        label = label_of(node, decl)
+        if store is None:
+            result, reads, clean = _watched(node, decl, profile, on_error, found, mates)
+            outer = verdicts._reads.get()
+            if outer is not None:
+                outer.extend(reads)
+        else:
+            from aicad.checks import _CHECKING
+
+            narrow = [d for d in found if isinstance(d, MinWall) and d.on is not None]
+            token = _CHECKING.set(node.part)
+            try:
+                result = store.measure(keys.get((n, i)), label, lambda: _run_declared(
+                    node, decl, profile, on_error, narrow, mates, found))
+            finally:
+                _CHECKING.reset(token)
+        measured[n, i] = result
+        seconds[label] = result.seconds or 0.0
+
+    mates_of: dict[int, dict] = {}
+
+    def mates(n: int) -> dict:
+        return mates_of.setdefault(n, {d: None for d in declared[n][1][0] if isinstance(d, ThreadsMate)})
+
+    if processes < 2 or sum(costs) < check_pool.minimum():
+        for n, i, _ in todo:
+            own(n, i, mates(n))
+    else:
+        shares = check_pool.plan(costs, processes)
+        tasks = [[check_pool.Task(*todo[k]) for k in share] for share in shares[1:] if share]
+        pool = check_pool.Pool(recipe, tasks)  # none when the plan left every task here: nothing is spawned
+        try:
+            for k in shares[0]:
+                own(todo[k][0], todo[k][1], mates(todo[k][0]))
+            done, left = pool.collect()
+        except BaseException:
+            pool.kill()
+            raise
+        for task, d in done.items():
+            got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
+            if got is None:  # its entry does not read back: measured here
+                left.append(task)
+                continue
+            result = dataclasses.replace(got[0], seconds=d.seconds)
+            outer = verdicts._reads.get()
+            if outer is not None:
+                outer.extend(d.reads)
+            key = keys.get((task.node, task.index))
+            if store is not None:
+                store.record(key, task.label, result, d.reads, d.clean)
+            measured[task.node, task.index] = result
+            seconds[task.label] = d.seconds
+        for task in left:  # a worker that failed: its share measured here
+            own(task.node, task.index, mates(task.node))
+    check_pool.write_times(recipe.root_dir, seconds)
+
+    results: list[CheckResult] = []
+    for n, (row, error) in enumerate(zip(slots, errors)):
+        node, (found, _), _ = declared[n]
+        for i, hit in row:
+            results.append(_flagged(found[i], hit if hit is not None else measured[n, i]))
+        if error is not None:
+            message, source, code = error
+            results.append(CheckResult("checks", node.part.path, FAIL, message, source=source or node.part._source,
+                                       code=code))
     return results
 
 

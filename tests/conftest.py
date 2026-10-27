@@ -44,6 +44,8 @@ else:
     os.environ[STORE], os.environ[STORE_OWNER] = _store, str(os.getpid())
     atexit.register(shutil.rmtree, _store, ignore_errors=True)
 os.environ["AICAD_CACHE_DIR"] = _store
+# a build's checks run in its own process (`kernel.check_pool`): the suite's parallel-check tests ask for workers
+os.environ.setdefault("AICAD_CHECK_WORKERS", "1")
 
 settings.register_profile(
     "ci", max_examples=25, deadline=None, derandomize=True,

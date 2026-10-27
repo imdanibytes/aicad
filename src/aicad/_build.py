@@ -322,6 +322,20 @@ def _record_tree(part: Part) -> None:
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
            checking: bool = True, chosen: CheckFilter | None = None, deferred: bool = False) -> BuildResult:
+    from aicad.kernel import check_pool
+
+    recipe = check_pool.RECIPE.get()  # this build's alone: one inside its checks has its own, or none
+    token = check_pool.RECIPE.set(None)
+    try:
+        return _built(part, profile, overrides, cache, debug, checking, chosen, deferred, recipe)
+    finally:
+        check_pool.RECIPE.reset(token)
+
+
+def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking: bool, chosen, deferred: bool,
+           recipe) -> BuildResult:
+    from aicad.kernel import check_pool
+
     stats = {"hits": [], "misses": []} if cache is not None else None
     kept = getattr(overrides, "kept", None)
     if kept is not None:
@@ -359,10 +373,13 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     else:
         reads = []
         token = verdicts._reads.set(reads)
+        # track C: checks spread over workers only where each rebuilds warm (every part cached)
+        spread = check_pool.PARALLEL.set(recipe if recipe is not None and not uncacheable else None)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
                                                              stats, deferred, skipped)
         finally:
+            check_pool.PARALLEL.reset(spread)
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
         _store_deferred(cache, key, skipped)
@@ -403,10 +420,13 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
+    from aicad.kernel import check_pool
+
     try:
-        _stage("lint", part)
-        with span("build.lint"), cnc_lints.storing(cache):  # X1 §5: each cnc part's findings kept beside its body
-            diagnostics = lint(built, profile)
+        if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
+            _stage("lint", part)
+            with span("build.lint"), cnc_lints.storing(cache):  # X1 §5: each cnc part's findings beside its body
+                diagnostics = lint(built, profile)
     except Exception as err:
         linted = False
         diagnostics.append(_diagnostic_or_raise(err, part, debug))

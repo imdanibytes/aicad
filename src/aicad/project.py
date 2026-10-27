@@ -698,6 +698,7 @@ def build_file(
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
     )
+    given_root = root
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
         try:
@@ -714,7 +715,18 @@ def build_file(
                 raise
             return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
                                root=root, checked=checks)
-        result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only, skip=skip,
-                       refuse_unknown=refuse_unknown, deferred=deferred)
+        from aicad.kernel import check_pool
+
+        # track C: how a check worker builds this tree again, from the build cache's directory (none without one)
+        directory = getattr(cache, "dir", None)
+        recipe = None if directory is None or not checks else check_pool.Recipe(
+            target, None if given_root is None else str(given_root), os.getcwd(), overrides, profile, str(directory),
+            getattr(cache, "max_size", None), deferred, str(root))
+        token = check_pool.RECIPE.set(recipe)
+        try:
+            result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,
+                           skip=skip, refuse_unknown=refuse_unknown, deferred=deferred)
+        finally:
+            check_pool.RECIPE.reset(token)
         result.root = root
         return result

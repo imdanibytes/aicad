@@ -450,11 +450,11 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is `cnc` or `cast` (a casting's holes and marked faces
-    are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed one (`fdm`, `sls`) and
-    a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is declared on it or an owner.
-    The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the cnc parts, not which parts
-    are (F1: the fab pack's files and hole tables)."""
+    """Whether `part` is cut on a machine: its effective process is `cnc`, `turn` or `cast` (a casting's holes and
+    marked faces are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed one
+    (`fdm`, `sls`) and a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is
+    declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the
+    cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""
     process = process_of(part, profile).value
     if process in ("cnc", "cast", "turn"):
         return True

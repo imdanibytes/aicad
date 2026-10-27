@@ -1,0 +1,191 @@
+"""The moulding lints, on each `mould` part's body: the faces it moulds are every face but those its `Holes` drill and
+those an assembly's `Cut` made, where a part set into it (a tire's belts and plies, an insert moulded in) meets it. The rules are `[mould]`'s
+(`aicad.profile`), each typical, on its source in `aicad.mould_rules`; the mould is the part's own (`aicad.process.
+mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould] pull_direction`).
+Each face sample (3 x 3) is read against the piece that draws it there (`Mould.piece`): a two-plate mould's half it
+faces, a segmented mould's tread segment beyond the split radius (out along the segment's centre line) or its side
+plate inside it. Faces `Part.cored()` names (a tire's inside, formed by its curing bladder) are the core's: no draft or
+way out is read for them.
+
+- `mould-draft` (warning): a moulded face with less draft than `[mould] draft` to the piece that draws it: its least
+  reading over its samples of asin(n · d), the angle between the face and the piece's way out (0 for a wall standing
+  along it; a negative reading leans back over it, a back draft).
+- `mould-undercut` (warning): a moulded face no piece can draw: at some sample it leans back from its piece's way out,
+  or a ray from it along that way meets the part (`mould_rules.AICAD_PIECES`). It needs a core, a slide or the
+  elastomer's give: name the core with `Part.cored()`, or allow it on the feature with the reason.
+- `mould-thin-wall` (warning): a moulded wall under `[mould] min_wall`, read by rays as the casting lints read one
+  (`cast_lints._walls`).
+- `mould-inside-corner` (warning): a sharp inside corner between two moulded faces, or a fillet between them under
+  `[mould] fillet` (`cast_lints._corners`): rubber tears from it.
+
+Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
+points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
+import math
+
+import numpy as np
+
+from aicad.diagnostics import WARNING, Diagnostic
+from aicad.kernel.cast_lints import _corners, _walls, cored_test
+from aicad.mould_rules import AICAD_FILLET, AICAD_PIECES, AICAD_WALL, PROTOLABS_LSR
+
+CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner")
+BACK = -math.sin(math.radians(0.5))  # a sample leaning back past this from its piece's way out is not drawn by it
+
+
+def findings(node, profile) -> list[Diagnostic]:
+    """Every moulding finding on `node`'s body, made once per node and profile."""
+    memo = node.__dict__.get("_mould_findings")
+    if memo is not None and memo[0] is profile:
+        return memo[1]
+    found = _made(node, profile)
+    node.__dict__["_mould_findings"] = (profile, found)
+    return found
+
+
+def readings(body, faces, mould, brep) -> dict:
+    """`{face index: (draft, blocked, piece)}`: each face's least draft (deg) over its samples to the piece that draws
+    it there, whether some sample cannot be drawn (leans back from every piece it may be, or its rays meet the part),
+    and the piece named at its worst sample."""
+    out = {}
+    for f in faces:
+        least, blocked, name = None, False, None
+        for p, n in brep.samples(f.face):
+            ways, piece = mould.piece(tuple(float(c) for c in p), tuple(float(c) for c in n))
+            best, drawn = None, False
+            for d in ways:
+                d = np.array(d, float)
+                s = float(n @ d)
+                draft = math.degrees(math.asin(max(-1.0, min(1.0, s))))
+                if best is None or draft > best:
+                    best = draft
+                if s >= BACK and body.leaves(p, d, n):
+                    drawn = True
+            if not drawn:
+                blocked = True
+            if least is None or best < least:
+                least, name = best, piece
+        if least is not None:
+            out[f.index] = (least, blocked, name)
+    return out
+
+
+def _made(node, profile) -> list[Diagnostic]:
+    from aicad.kernel import cnc_brep as brep
+    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.process import mould_of
+
+    part = node.part
+    names, source = _face_names(node), _face_sources(node)
+    body = brep.read(node)
+    mould = mould_of(part, profile).value
+    inserted = _inserted_test(node)
+    moulded = [f for f in body.faces if not f.hole and not inserted(f.face)]
+    moulded_ids = {f.index for f in moulded}
+    is_cored = cored_test(node)
+    shaped = [f for f in moulded if not is_cored(f.face)]
+    out = []
+
+    def faces_text(faces) -> str:
+        return " and ".join(dict.fromkeys(names(f) for f in faces))
+
+    def flags_of(faces):
+        return frozenset(source(f) for f in faces)
+
+    def diag(code, message, faces, **kw):
+        if kw.get("location") is not None:
+            kw["location"] = tuple(float(c) for c in kw["location"])
+        return Diagnostic(WARNING, code, part.path, message, source=source(*faces) if faces else part._source,
+                          flags=source.flags(*faces) if faces else frozenset(), **kw)
+
+    def grouped(found):
+        groups: dict = {}
+        for key, reading in found:
+            groups.setdefault(key, []).append(reading)
+        return list(groups.values())
+
+    read = readings(body, shaped, mould, brep)
+    by_index = {f.index: f for f in shaped}
+    least = float(profile.mould_draft.value)
+    # mould-draft
+    found = [(flags_of([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
+             if d < least - 1e-6]
+    for group in grouped(found):
+        draft, f, piece = min(group, key=lambda g: g[0])
+        faces = [g[1].face for g in group]
+        many = f" ({len(group)} faces)" if len(group) > 1 else ""
+        out.append(diag("mould-draft",
+                        f"{faces_text(faces)}{many}: {draft:.3g}deg of draft to {piece} of {mould.describe()}, under "
+                        f"[mould] draft {least:g}deg ({PROTOLABS_LSR.title}: 0.5deg the least, 2deg in most "
+                        f"situations); fix: draft the face toward the piece's way out (a taper=, a drafted sketch), "
+                        f"or name the core that forms it (self.cored(...))",
+                        faces, measured=f"{draft:.3g}deg", expected=f">= {least:g}deg", location=_point(brep, f)))
+    # mould-undercut
+    found = [(flags_of([by_index[i].face]), (by_index[i], piece)) for i, (_, blocked, piece) in read.items()
+             if blocked]
+    for group in grouped(found):
+        faces = [g[0].face for g in group]
+        many = f"these {len(group)} faces" if len(group) > 1 else "it"
+        out.append(diag("mould-undercut",
+                        f"{faces_text(faces)}: {mould.describe()} cannot draw {many}: it leans back from {group[0][1]}'s "
+                        f"way out, or a ray along it meets the part ({AICAD_PIECES.title}); fix: open it to the "
+                        f"piece's way out, name the core that forms it (self.cored(..., core=\"bladder\")), or "
+                        f"allow('mould-undercut', on=..., reason=...) naming the slide or the elastomer's give",
+                        faces, measured="blocked", expected="drawn by a piece of the mould",
+                        location=_point(brep, group[0][0])))
+    # mould-thin-wall
+    limit = float(profile.mould_min_wall.value)
+    found = [(flags_of([fa.face, fb.face]), (t, fa, fb, mid))
+             for t, fa, fb, mid in _walls(body, moulded, moulded_ids, limit, brep)]
+    for group in grouped(found):
+        t, fa, fb, mid = min(group, key=lambda g: g[0])
+        faces = [fa.face, fb.face]
+        out.append(diag("mould-thin-wall",
+                        f"{faces_text(faces)}: a {t:.3g}mm moulded wall, under [mould] min_wall {limit:g}mm "
+                        f"({AICAD_WALL.title}); fix: thicken it, or allow('mould-thin-wall', on=..., reason=...) with "
+                        f"the moulder's own figure",
+                        faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
+    # mould-inside-corner
+    fillet = float(profile.mould_fillet.value)
+    found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep)
+             if r < fillet - 1e-6]
+    for group in grouped(found):
+        r, faces, point = min(group, key=lambda g: g[0])
+        many = f" ({len(group)} corners)" if len(group) > 1 else ""
+        what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
+        out.append(diag("mould-inside-corner",
+                        f"{faces_text(faces)}{many}: {what}, under [mould] fillet {fillet:g}mm ({AICAD_FILLET.title}; "
+                        f"{PROTOLABS_LSR.title}: fillets about the wall's thickness): rubber tears from it; fix: "
+                        f"round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., "
+                        f"reason=...)",
+                        list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
+    return out
+
+
+def _inserted_test(node):
+    """`face -> bool`: whether the face is one an assembly's `Cut` made: where a part set into this one (a tire's
+    belts and plies, an insert moulded in) meets it, inside the moulding, so no piece of the mould forms it."""
+    from aicad.core.boolean import Cut
+    from aicad.kernel.faces import FaceKey
+
+    table = node.local_body.table.faces
+
+    def inserted(face) -> bool:
+        return any(isinstance(tag.feature, Cut) for tag in table.get(FaceKey(face), ()))
+
+    return inserted
+
+
+def _point(brep, f):
+    found = brep.samples(f.face)
+    return tuple(found[0][0]) if found else None
+
+
+def lint(code: str):
+    """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
+    def run(shape, part, names, sources, profile):
+        node = getattr(sources, "node", None)
+        if node is None:
+            return []
+        return [d for d in findings(node, profile) if d.code == code]
+
+    return run

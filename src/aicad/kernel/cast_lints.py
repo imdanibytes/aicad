@@ -51,6 +51,20 @@ def machined_test(node):
     return machined
 
 
+def cored_test(node):
+    """`face -> bool`: whether `node`'s part names the face a core's (`Part.cored()`): no draft or way out is read for
+    it (the tire example)."""
+    from aicad.core.part import allow_covers
+
+    targets = [t for t, _, _ in node.part.cored_faces]
+    table = node.local_body.table.faces
+
+    def cored(face) -> bool:
+        return bool(targets) and any(allow_covers(t, tag) for tag in table.get(FaceKey(face), ()) for t in targets)
+
+    return cored
+
+
 def findings(node, profile) -> list[Diagnostic]:
     """Every casting finding on `node`'s body, made once per node and profile."""
     memo = node.__dict__.get("_cast_findings")
@@ -74,6 +88,8 @@ def _made(node, profile) -> list[Diagnostic]:
     is_machined = machined_test(node)
     cast = [f for f in body.faces if not f.hole and not is_machined(f.face)]
     cast_ids = {f.index for f in cast}
+    is_cored = cored_test(node)
+    shaped = [f for f in cast if not is_cored(f.face)]  # the faces the mould's own pieces form: draft and way out
     out = []
 
     def faces_text(faces) -> str:
@@ -97,7 +113,7 @@ def _made(node, profile) -> list[Diagnostic]:
     least = float(profile.cast_draft.value)
     # cast-draft
     found = []
-    for f in cast:
+    for f in shaped:
         draft = _draft(f, pull)
         if draft is not None and draft < least - 1e-6:
             found.append((flags_of([f.face]), (draft, f)))
@@ -114,7 +130,7 @@ def _made(node, profile) -> list[Diagnostic]:
                         location=_point(brep, f)))
     # cast-undercut
     found = []
-    for f in cast:
+    for f in shaped:
         if _undercut(body, f, pull, brep):
             found.append((flags_of([f.face]), f))
     for group in grouped(found):
@@ -123,8 +139,9 @@ def _made(node, profile) -> list[Diagnostic]:
         out.append(diag("warning", "cast-undercut",
                         f"{faces_text(faces)}: a two-part mould drawn along {_direction(pull)} cannot form {many}: "
                         f"rays from it along its way out of the mould meet the part ({AICAD_UNDERCUT.title}); fix: "
-                        f"open it to the pull direction, machine it (self.machined(...)), or allow('cast-undercut', "
-                        f"on=..., reason=\"a core\") naming the core or loose piece that forms it",
+                        f"open it to the pull direction, machine it (self.machined(...)), name the core that forms it "
+                        f"(self.cored(..., core=\"sand core\")), or allow('cast-undercut', on=..., reason=...) naming "
+                        f"the loose piece",
                         faces, measured="blocked", expected="drawn with the cope or the drag",
                         location=_point(brep, group[0])))
     # cast-thin-wall

@@ -43,6 +43,11 @@ zero, is `bad-profile` at the class line that set it.
 mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction` (`pull_direction_of`). Its faces
 `machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
 
+**Mould** (moulding, the tire example): a `mould` part's class may set `mould = Mould.segmented(...)` or
+`Mould.two_plate(...)` (`aicad.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
+mould drawn along `[mould] pull_direction` (`mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
+the moulding lints read no draft or way out for them.
+
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
 error line (`aicad.cnc_rules`).
 
@@ -78,6 +83,11 @@ PROCESSES = {
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                     ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
+    # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
+    # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
+    "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
+                              "cured in its press)", "mould",
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -117,6 +127,17 @@ MATERIALS = {
     "servo_mg90s": 1.60,
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
+    # the tire example's elastomers, each typical: carbon-black filled compounds run 1.10 to 1.20g/cm³ (a tread's
+    # SBR/BR about 1.15, a sidewall's NR/BR about 1.12, a bead apex's hard filler about 1.20, a halobutyl inner liner
+    # about 1.12; assumed: the makers' compound sheets are not open, so these are typical, not read)
+    "tread_compound": 1.15,
+    "sidewall_compound": 1.12,
+    "apex_compound": 1.20,
+    "liner_compound": 1.12,
+    "skim_compound": 1.15,  # the rubber a ply's cords are calendered into (typical, as the compounds above)
+    # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
+    "polyester": 1.38,
+    "pa66": 1.14,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
     # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
     # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the
@@ -337,6 +358,26 @@ def pull_direction_of(part, profile) -> Resolved:
     return Resolved(tuple(float(c) for c in value), _origin(part, where))
 
 
+def mould_of(part, profile) -> Resolved:
+    """`part`'s mould (`aicad.mould.Mould`): its class's `mould`, else its nearest ancestor's, else a two-plate mould
+    drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line that
+    set it."""
+    from aicad.mould import Mould, mould_problem
+
+    value, where = _declared(part, "mould")
+    if where is None:
+        return Resolved(Mould("two_plate", pull=_unit3(profile.mould_pull)), "project")
+    problem = mould_problem(value)
+    if problem is not None:
+        raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")
+    return Resolved(value, _origin(part, where))
+
+
+def _unit3(v) -> tuple:
+    n = math.sqrt(sum(float(c) * float(c) for c in v))
+    return tuple(float(c) / n for c in v)
+
+
 def mechanical_of(part, profile):
     """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
     `Metal`), or `(name, None)` when aicad has none for it (E1)."""
@@ -404,5 +445,6 @@ def check_parts(root, profile) -> None:
     print_direction_of(root, profile)
     service_temp_of(root, profile)
     shop_of(root, profile)
+    mould_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

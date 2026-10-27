@@ -93,7 +93,7 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         box = _box(b)
         if not b.children:
             return box
-        names = tuple(b.children)
+        names = tuple(k for k, c in b.children.items() if getattr(c.part, "bought", True))  # not a weld cope's cutter
         plan = by_node.get(b.part.path)
         soft = {k for k, c in b.children.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
         soft &= set(names)

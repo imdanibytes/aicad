@@ -1,0 +1,61 @@
+"""The welded bicycle example (`examples/bike`): it builds with every check passing and no warning; every tube is a
+listed 4130 size but the bottom bracket shell; the tires clear the stays and the crown by 4mm or more; and the fab
+pack's welds: a cut list row per tube, a template per coped end, a weld schedule row per weld, each template's 0deg
+line and depth as `kernel.welds` reads them."""
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+
+BIKE = Path(__file__).parent.parent / "examples" / "bike"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+
+pytestmark = pytest.mark.slow
+
+
+@pytest.fixture(scope="module")
+def result(tmp_path_factory):
+    root = Path(shutil.copytree(BIKE, tmp_path_factory.mktemp("b") / "bike", ignore=IGNORE))
+    return build_file("parts/bike.py", root=root)
+
+
+def test_it_builds_clean(result):
+    assert result.built is not None
+    bad = [c for c in result.checks if not c.passed]
+    assert not bad, [c.message for c in bad]
+    loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
+    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    welds = [c for c in result.checks if c.name.startswith("weld ") and c.name != "weld vents"]
+    assert len(welds) == 18 and not [c for c in result.checks if c.warns]
+
+
+def test_every_tube_is_a_listed_size_but_the_shell(result):
+    stock = {d.path.rsplit(".", 1)[1]: d.message for d in result.diagnostics if d.code == "tube-stock"}
+    assert len(stock) == 12
+    assert [k for k, m in stock.items() if "not a listed size" in m] == ["shell"]
+
+
+def test_the_tires_clear_the_frame_and_fork(result):
+    for c in (c for c in result.checks if c.name.startswith("apart(")):
+        assert float(c.measured.value) >= 4, c.message
+
+
+def test_the_welds_pack(result, tmp_path):
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_welds import write_welds
+    from aicad.profile import Profile
+
+    profile = getattr(result, "profile", None) or Profile()
+    files, text, gaps = write_welds(result.built, bom_build(result, profile), tmp_path, profile)
+    rows = [line for line in text.split("## Cut list")[1].split("##")[0].splitlines() if line.startswith("| P")]
+    assert len(rows) == 12, text
+    coped = sum(line.count("coped onto") for line in rows)
+    assert len(files) == coped == 9  # one per coped end: the seat tube's, the top and down tubes' both, 4 stays'
+    schedule = text.split("## Weld schedule")[1].split("##")[0]
+    assert len([line for line in schedule.splitlines() if line.startswith("| ") and "---" not in line]) - 1 == 19
+    assert [g.where for g in gaps] == ["frame.shell"]
+    svg = (tmp_path / files[0]).read_text()
+    assert re.search(r'width="[\d.]+mm"', svg) and "0deg" in svg and "10mm" in svg

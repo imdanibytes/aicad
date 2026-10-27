@@ -361,6 +361,10 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
+    from aicad.process import process_of
+
+    if process_of(node.part, profile).value == "tube":  # its bore and the weld kit's vents: welds.md lists them
+        return _numbered(groups), []
     return _numbered(groups), _unlisted(node, frame, axes)
 
 

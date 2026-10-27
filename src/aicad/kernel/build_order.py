@@ -612,7 +612,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     (the module's docstring); `failure` None, or `(code, message)`."""
     started = time.perf_counter()
     ctx = _Ctx(node, profile, _decl(node, decl, declared), declared)
-    kids = {k: c for k, c in node.children.items()}
+    kids = {k: c for k, c in node.children.items() if getattr(c.part, "bought", True)}  # a weld cope's cutter: no step
     last = sorted(k for k, c in kids.items() if _is_last(c.part))
     cand = {k: c.part for k, c in kids.items() if k not in last}
     keys = {k: S._keys(node, p, ctx.decl) for k, p in cand.items()}

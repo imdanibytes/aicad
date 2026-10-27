@@ -1241,6 +1241,40 @@ def _box_text(node: Built, shape) -> str:
     return ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz")) + "mm"
 
 
+class PlacedPairs:
+    """A memo of what a pair of placed shapes measures, keyed by what makes it the same pair: each shape's own
+    geometry (its `TShape`, shared within a build by every part of one cache key, M6c Task 3b) and where the second
+    sits relative to the first. A rigid placement keeps a volume or a distance, so a pair met again in the same
+    relative place (a 1 x 4 brick on another, two studs on: the Lego example's hundreds of them) is read from the
+    memo, not measured again. Shapes that are not one shape placed (compounds made per unit) never share a key with
+    another pair, so the memo changes no reading."""
+
+    _ROUND = 1e6  # the relative placement's entries to 1e-6 (mm, and unitless for the rotation)
+
+    def __init__(self):
+        self._kinds: dict = {}  # hash of the unlocated shape -> [(unlocated shape, kind)]
+        self.values: dict = {}
+
+    def _kind(self, shape) -> int:
+        bare = shape.Located(TopLoc_Location())
+        bucket = self._kinds.setdefault(hash(bare), [])
+        for other, kind in bucket:
+            if other.IsPartner(bare) and other.Orientation() == bare.Orientation():
+                return kind
+        kind = sum(len(b) for b in self._kinds.values())
+        bucket.append((bare, kind))
+        return kind
+
+    def key(self, a, b) -> tuple | None:
+        """The pair's key, or None when either placement is not rigid."""
+        ta, tb = a.Location().Transformation(), b.Location().Transformation()
+        if abs(ta.ScaleFactor() - 1.0) > 1e-12 or abs(tb.ScaleFactor() - 1.0) > 1e-12:
+            return None
+        rel = ta.Inverted().Multiplied(tb)
+        place = tuple(round(rel.Value(r, c) * self._ROUND) for r in (1, 2, 3) for c in (1, 2, 3, 4))
+        return (self._kind(a), self._kind(b), place)
+
+
 def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | None, str, tuple]:
     """`(volume, world point, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`): `where`
     its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4). An overlap in several
@@ -1443,9 +1477,15 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
                            f"not a clearance (the cable is drawn on the clip's axis)")
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
-    shapes = {id(u): _shape(u) for u in ua + ub}
+    if a.part is b.part and not isinstance(a.part, PartPattern):
+        # an assembly against itself: each pair of the parts in it, at any depth (it was one unit, no pair: a pass
+        # that read nothing; the Lego example)
+        ua = ub = [_measured(n) for n, _ in a.bodies()]
+        pairs = [(x, y) for i, x in enumerate(ua) for y in ua[i + 1:]]
+    shapes = {id(u): _shape(u) if u.children or u.body is None else u.body.shape for u in ua + ub}
     boxes = {key: _loose_box(shape) for key, shape in shapes.items()}
     meets, lower = _pair_boxes(a.part is b.part, [boxes[id(u)] for u in ua], [boxes[id(u)] for u in ub])
+    clear = PlacedPairs()  # pairs found clear, by shape and relative place: a pattern's like pairs measured once
     total, clashes, where, closest, first_marks = 0.0, [], None, None, ()
     # M6c §6: the pairs visited are those the old loop over every pair did work on, in its order: each pair whose
     # boxes meet (`meets`: the sweep's, exactly `not IsOut`) gets its boolean; until a clash, each pair whose box
@@ -1471,7 +1511,13 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         bx, by = boxes[id(x)], boxes[id(y)]
         # boxes that hold the shapes and do not meet: no overlap, no boolean (the slat bed's 173 checks)
         if nxt == nxt_meet:
-            overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
+            key = clear.key(sx, sy)
+            if key is not None and key in clear.values:
+                overlap, centre, box, marks = 0.0, None, "", ()
+            else:
+                overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
+                if key is not None and overlap <= _EPS:
+                    clear.values[key] = overlap
             meet_at += 1
             nxt_meet = meets[meet_at] if meet_at < len(meets) else len(pairs)
         else:

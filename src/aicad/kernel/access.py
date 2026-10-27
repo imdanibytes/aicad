@@ -439,8 +439,22 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
             out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
         t, unit = moves.get(key), _measured(unit)  # W1 fix: a drag chain its closed envelope, as a sweep reads it
-        out.append((unit, unit.shape, _box(unit.shape), t))
+        shape, box = _as_built(unit)
+        out.append((unit, shape, box, t))
     return out
+
+
+def _as_built(unit) -> tuple:
+    """`(shape, box)` of `unit` as built, made once and kept on it: `Built.shape` is a compound made anew each time,
+    and a build order reads every unit's body at each step it tries (the Lego example: a thousand units, a thousand
+    steps). The box handed out is a copy, so a caller that enlarges it changes nothing kept."""
+    kept = unit.__dict__.get("_access_body")
+    if kept is None:
+        shape = unit.shape
+        kept = unit.__dict__["_access_body"] = (shape, _box(shape))
+    box = Bnd_Box()
+    box.Add(kept[1])
+    return kept[0], box
 
 
 def _moved_belts(node, moves, cables: bool = True) -> list:

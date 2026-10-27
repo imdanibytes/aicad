@@ -212,6 +212,35 @@ def test_encapsulation_error_from_checks_becomes_a_failed_check():
     assert "outer.inner.a" in r.message
 
 
+def test_an_assembly_against_itself_checks_each_pair_of_its_parts():
+    """The Lego example: `no_interference(x, x)` of an assembly read it as one unit and passed with no pair read."""
+    from aicad import Assembly
+
+    class Row(Assembly):
+        gap: Length = 5 * mm
+
+        def build(self):
+            self.a = Block()
+            self.b = Block().at(self.gap + 20 * mm, 0 * mm)
+            self.blocks = Block().at_each([(0 * mm, 40 * mm), (self.gap + 20 * mm, 40 * mm)])
+
+    class Outer(Assembly):
+        gap: Length = 5 * mm
+
+        def build(self):
+            self.row = Row(gap=self.gap)
+
+        def checks(self):
+            yield no_interference(self.row, self.row)
+
+    [ok] = build(Outer()).checks
+    assert ok.passed and ok.message == "outer.row and outer.row do not overlap"
+    [bad] = build(Outer(gap=-5 * mm)).checks
+    assert not bad.passed
+    assert "outer.row.a and outer.row.b overlap by 1000mm³" in bad.message
+    assert "outer.row.blocks[0] and outer.row.blocks[1] overlap by 1000mm³" in bad.message
+
+
 def test_result_is_the_same_on_a_second_build():
     part = BadFillet()
     first, second = build(part), build(part)

@@ -20,6 +20,8 @@ from OCP.BRepTools import BRepTools
 from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_OUT
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common
@@ -402,28 +404,74 @@ def _planes(shape) -> list:
     return out
 
 
-def contacts(a: Built, b: Built) -> list[Contact]:
-    """`a`'s and `b`'s planar faces that face each other flush, as `Contact`s (normal out of a)."""
+def _point(p, trsf) -> tuple:
+    q = gp_Pnt(*p).Transformed(trsf)
+    return (q.X(), q.Y(), q.Z())
+
+
+def _direction(v, trsf) -> tuple:
+    q = gp_Vec(*v).Transformed(trsf)
+    return (q.X(), q.Y(), q.Z())
+
+
+class _PlaneTable:
+    """`_planes` of a shape and its faces' normals, centres and boxes as arrays: `contacts` finds the pairs of faces
+    that may be flush at once (the Lego example: a baseplate of a thousand stud tops against each brick on it), then
+    reads those pairs as the double loop reads them."""
+
+    def __init__(self, shape):
+        self.planes = _planes(shape)
+        self.n = np.array([p[1] for p in self.planes], dtype=float).reshape(-1, 3)
+        self.c = np.array([p[2] for p in self.planes], dtype=float).reshape(-1, 3)
+        boxes = [p[3] for p in self.planes]
+        self.void = any(b.IsVoid() for b in boxes)
+        if not self.void:
+            lo, hi = [b.CornerMin() for b in boxes], [b.CornerMax() for b in boxes]
+            self.lo = np.array([[q.X(), q.Y(), q.Z()] for q in lo]).reshape(-1, 3)
+            self.hi = np.array([[q.X(), q.Y(), q.Z()] for q in hi]).reshape(-1, 3)
+
+
+_SLACK = 1e-6  # mm: the array prefilter keeps pairs this near its tests' edges, which the double loop's own reads settle
+
+
+def _candidates(ta: _PlaneTable, tb: _PlaneTable):
+    """The `(i, j)` pairs of `ta`'s and `tb`'s faces that may be flush, in the double loop's order (a superset of the
+    pairs `contacts` keeps: each is read again exactly)."""
+    if not ta.planes or not tb.planes:
+        return []
+    if ta.void or tb.void:
+        return [(i, j) for i in range(len(ta.planes)) for j in range(len(tb.planes))]
+    keep = ta.n @ tb.n.T <= -0.9999 + _SLACK
+    gap = np.einsum("ijk,ik->ij", tb.c[None, :, :] - ta.c[:, None, :], ta.n)
+    keep &= np.abs(gap) <= FLUSH + _SLACK
+    keep &= np.all(ta.lo[:, None, :] <= tb.hi[None, :, :] + _SLACK, axis=2)
+    keep &= np.all(tb.lo[None, :, :] <= ta.hi[:, None, :] + _SLACK, axis=2)
+    return zip(*(map(int, x) for x in np.nonzero(keep)))
+
+
+def contacts(a: Built, b: Built, tables: tuple | None = None) -> list[Contact]:
+    """`a`'s and `b`'s planar faces that face each other flush, as `Contact`s (normal out of a). `tables`: their
+    `_PlaneTable`s, made once by a caller that reads a part against many (`Graph`)."""
     out = []
-    pb = _planes(b.shape)
-    for fa, na, ca, ba in _planes(a.shape):
-        for fb, nb, cb, bb in pb:
-            gap = float((cb - ca) @ na)
-            if na @ nb > -0.9999 or ba.IsOut(bb) or abs(gap) > FLUSH:
-                continue
-            if abs(gap) > 1e-9:  # within FLUSH, not coplanar: b's face carried onto a's plane (Common needs it)
-                shift = gp_Trsf()
-                shift.SetTranslation(gp_Vec(*(-gap * na)))
-                fb = BRepBuilderAPI_Transform(fb, shift, True).Shape()
-            common = faces_of(nd_common(fa, fb).Shape())
-            if not common:
-                continue
-            parts = [props(c) for c in common]
-            area = sum(p[0] for p in parts)
-            if area < LEAST:
-                continue
-            centre = sum(p[0] * p[1] for p in parts) / area
-            out.append(Contact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
+    ta, tb = tables if tables is not None else (_PlaneTable(a.shape), _PlaneTable(b.shape))
+    for i, j in _candidates(ta, tb):
+        (fa, na, ca, ba), (fb, nb, cb, bb) = ta.planes[i], tb.planes[j]
+        gap = float((cb - ca) @ na)
+        if na @ nb > -0.9999 or ba.IsOut(bb) or abs(gap) > FLUSH:
+            continue
+        if abs(gap) > 1e-9:  # within FLUSH, not coplanar: b's face carried onto a's plane (Common needs it)
+            shift = gp_Trsf()
+            shift.SetTranslation(gp_Vec(*(-gap * na)))
+            fb = BRepBuilderAPI_Transform(fb, shift, True).Shape()
+        common = faces_of(nd_common(fa, fb).Shape())
+        if not common:
+            continue
+        parts = [props(c) for c in common]
+        area = sum(p[0] for p in parts)
+        if area < LEAST:
+            continue
+        centre = sum(p[0] * p[1] for p in parts) / area
+        out.append(Contact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
     return out
 
 
@@ -589,6 +637,9 @@ class Graph:
                      if c.part.kind != "tool" and c.solids() and not is_wiring(c.part) and not is_clip(c.part)}
         self.boxes = {name: _box(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
+        self._tables: dict = {}  # each child's `_PlaneTable`, made once (`contacts`)
+        self._sorted: tuple | None = None
+        self._placed = None  # `measure.PlacedPairs` of the contacts read, made on first use
         self._joints = _joined(node)
         self._screws: list | None = None
 
@@ -613,7 +664,7 @@ class Graph:
                 found = Link(sc, [], None, None)
             else:
                 t = touch(x, y)
-                found = Link(sc, contacts(x, y), t, None, [] if t is not None else _slides(x, y))
+                found = Link(sc, self._contacts(key), t, None, [] if t is not None else _slides(x, y))
                 if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
                     found.touch, found.slides = None, [_slid(x, y, found.touch)]
                 slot = _in_slot(x, y)
@@ -623,6 +674,46 @@ class Graph:
                 found.jointed = Jointed(key[0], key[1], self._joints[key])
             self._links[key] = found
         return self._links[key]
+
+    def _contacts(self, key: tuple) -> list[Contact]:
+        """`contacts` of children `key`, read once for each pair of bodies in one relative place (`PlacedPairs`: a
+        1 x 4 brick on another two studs on, the Lego example's hundreds) and carried to where the pair stands."""
+        from aicad.kernel.measure import PlacedPairs
+
+        if self._placed is None:
+            self._placed = PlacedPairs()
+        x, y = self.kids[key[0]], self.kids[key[1]]
+        bodies = [c.body.shape if not c.children and c.body is not None else None for c in (x, y)]
+        place = None if None in bodies else self._placed.key(*bodies)
+        if place is None:
+            return contacts(x, y, (self._table(key[0]), self._table(key[1])))
+        at = bodies[0].Location().Transformation()
+        if place not in self._placed.values:  # kept in x's own axes
+            back = at.Inverted()
+            loc = TopLoc_Location(back)
+            self._placed.values[place] = [
+                (_point(c.centre, back), _direction(c.normal, back), c.area,
+                 tuple(TopoDS.Face(f.Moved(loc)) for f in c.faces))
+                for c in contacts(x, y, (self._table(key[0]), self._table(key[1])))]
+        loc = TopLoc_Location(at)
+        return [Contact(uname(x), uname(y), _point(centre, at), _direction(normal, at), area,
+                        tuple(TopoDS.Face(f.Moved(loc)) for f in faces))
+                for centre, normal, area, faces in self._placed.values[place]]
+
+    def sorted_boxes(self) -> tuple:
+        """`(names, boxes, arrays)`: the children sorted, their boxes and `boxes.bnd_arrays` of them, made once."""
+        if self._sorted is None:
+            from aicad.kernel.boxes import bnd_arrays
+
+            names = sorted(self.kids)
+            boxes = [self.boxes[n] for n in names]
+            self._sorted = (names, boxes, bnd_arrays(boxes))
+        return self._sorted
+
+    def _table(self, name: str) -> _PlaneTable:
+        if name not in self._tables:
+            self._tables[name] = _PlaneTable(self.kids[name].shape)
+        return self._tables[name]
 
     def joined(self, a: str, b: str) -> bool:
         """Whether a `joint()` joins children `a` and `b`, whatever their link reads it as (faces that touch: a

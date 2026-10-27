@@ -633,8 +633,12 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
                 freed.add(b)
         return replace(r, blockers=blk)
 
+    under: dict = {}  # each stander's supports, read once: `tie` runs for every part left at every step
+    for s, t in stands:
+        under.setdefault(t, []).append(s)
+
     def tie(k, remaining):
-        support = any(s in remaining and s != k and (s not in riders or s in freed) for s, t in stands if t == k)
+        support = any(s in remaining and s != k and (s not in riders or s in freed) for s in under.get(k, ()))
         return (support, vols[k])
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))

@@ -37,7 +37,7 @@ MIN_VOLUME = 1e-3  # mm³: a smaller common is the boolean's noise at a contact
 
 def lint(built) -> list[Diagnostic]:
     from aicad.kernel.boxes import bnd_meeting
-    from aicad.kernel.measure import _loose_box, _overlap, _volume
+    from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume
 
     units = [(node, body) for node, body in built.bodies() if not _left_out(node.part)]
     if len(units) < 2:
@@ -48,6 +48,7 @@ def lint(built) -> list[Diagnostic]:
         return []
     lo, hi = _tight([body.shape for _, body in units])
     held = _held(built)
+    clear = PlacedPairs()  # pairs found clear, by shape and relative place: a pattern's like pairs measured once
     out = []
     for i, j in pairs:
         if (np.minimum(hi[i], hi[j]) - np.maximum(lo[i], lo[j])).min() <= TOUCH:
@@ -55,8 +56,13 @@ def lint(built) -> list[Diagnostic]:
         (a, sa), (b, sb) = units[i], units[j]
         if _exempt(built, a.part, b.part, held):
             continue
+        key = clear.key(sa.shape, sb.shape)
+        if key is not None and key in clear.values:
+            continue
         volume, point, where, _ = _overlap(built, a, b, sa.shape, sb.shape)
         if volume <= MIN_VOLUME:
+            if key is not None:
+                clear.values[key] = volume
             continue
         common = _common_path(a.part.path, b.part.path)
         message = (f"{a.part.path} and {b.part.path} overlap by {_volume(volume)}{where}: move one clear of the "

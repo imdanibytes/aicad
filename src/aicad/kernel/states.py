@@ -240,6 +240,20 @@ def _near_pairs(front: list, back: list, trsf, corners: tuple | None):
     return cut, xs, ys
 
 
+def _behind(corners: tuple, d) -> bool:
+    """Whether every box of the obstacle's faces facing back (`corners[1]`) lies wholly behind every box of the
+    mover's faces facing ahead (`corners[0]`) along `d`, by more than `TOUCH`: moving along `d` only parts them, so
+    the walk (`_Travel.run`) would find each gap over `TOUCH` to the end and go clear. The Lego example: a brick
+    lifted beside its neighbour 0.2mm off, whose faces facing down all sit below its top, without a distance read."""
+    if corners[0] is None or corners[1] is None:
+        return False
+    (fl, fh), (bl, bh) = corners
+    v = np.asarray(d, dtype=float)
+    front = np.minimum(fl * v, fh * v).sum(axis=1).min()  # the least any front box reaches along d
+    back = np.maximum(bl * v, bh * v).sum(axis=1).max()  # the most any back box reaches
+    return bool(back + TOUCH + _ULP < front)
+
+
 def _overlap(a, b) -> float:
     op = nd_common(a, b)
     if not op.IsDone():
@@ -277,6 +291,8 @@ class _Travel:
             self.done = True
             return
         self.corners = (_corners(self.front), _corners(self.back))  # B3: read once per sweep (`_gap`)
+        if _behind(self.corners, d):  # its faces ahead can never reach the other's: the walk would go clear
+            self.done = True
 
     def run(self, beyond: float = math.inf):
         if self.done:
@@ -411,8 +427,9 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     its BallScrew (jointed, or the screw in its bore), each either way round (a rail drawn out of a carriage that
     stays slides along it too), their lines parallel; a `Link.slides` pair (the slide's own axis)."""
     out = []
-    ms, rs = sorted(k for k in movers if k in g.kids), sorted(g.kids)
-    for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):  # M6c: the pairs not IsOut
+    ms = sorted(k for k in movers if k in g.kids)
+    rs, boxes, arrays = g.sorted_boxes()
+    for mi, ri in bnd_meeting([g.boxes[m] for m in ms], boxes, arrays):  # M6c: the pairs not IsOut
         m, r = ms[mi], rs[ri]
         if r in movers or r in left:
             continue

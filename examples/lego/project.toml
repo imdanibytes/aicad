@@ -1,0 +1,4 @@
+# LEGO bricks: bought parts (process "none"), ABS.
+[project]
+process = "none"
+material = "abs"

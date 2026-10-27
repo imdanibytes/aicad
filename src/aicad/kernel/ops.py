@@ -400,17 +400,87 @@ def _boxes_meet(a, b, eps: float = 1e-7) -> bool:
     return all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3))
 
 
-def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable, what: str) -> float:
+def _earlier_meeting(tools: list[TaggedShape]) -> list[list[int]]:
+    """For each of `tools`, the earlier ones whose bounds meet its own (within 1e-7mm), in order: by the box sweep
+    (`kernel.boxes`), so a pattern of a thousand studs is not a thousand-squared box test (the Lego example)."""
+    from aicad.kernel.boxes import overlapping_pairs
+
+    earlier: list[list[int]] = [[] for _ in tools]
+    if len(tools) > 1:
+        for i, j in overlapping_pairs([bounds(t.shape) for t in tools], tol=1e-7):
+            earlier[j].append(i)
+    return [sorted(e) for e in earlier]
+
+
+def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable, what: str,
+                     earlier: list[list[int]] | None = None) -> float:
     """What instance `n` of `tools` adds (a fuse: vol(Tn − B)) or removes (a
     cut: vol(B ∩ Tn)) applied after the instances before it, as one at a
     time applies it (spec §5.2): less what earlier instances whose bounds
-    meet its own already took. Tool-sized: each boolean has Tn in it."""
+    meet its own already took. Tool-sized: each boolean has Tn in it.
+    `earlier` is `_earlier_meeting(tools)`, made once by a caller that asks
+    for every instance."""
     op = BRepAlgoAPI_Cut(tools[n].shape, before) if what == "fuse" else BRepAlgoAPI_Common(before, tools[n].shape)
-    box = bounds(tools[n].shape)
-    for earlier in tools[:n]:
-        if _boxes_meet(box, bounds(earlier.shape)):
-            op = BRepAlgoAPI_Cut(_done(op, feature, what), earlier.shape)
+    if earlier is None:
+        box = bounds(tools[n].shape)
+        meeting = [m for m in range(n) if _boxes_meet(box, bounds(tools[m].shape))]
+    else:
+        meeting = earlier[n]
+    for m in meeting:
+        op = BRepAlgoAPI_Cut(_done(op, feature, what), tools[m].shape)
     return _measured(op, feature, what)
+
+
+def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
+    """Each tool's `_guard_volume`, read once per underlying shape: a pattern's instances are often one shape placed
+    many times (a rigid placement keeps the volume)."""
+    seen: dict = {}
+    out = []
+    for tool in tools:
+        shape = tool.shape
+        rigid = abs(shape.Location().Transformation().ScaleFactor() - 1.0) < 1e-12
+        key = (shape.TShape(), shape.Orientation()) if rigid else None
+        if key is None or key not in seen:
+            volume = _guard_volume(shape)
+            if key is None:
+                out.append(volume)
+                continue
+            seen[key] = volume
+        out.append(seen[key])
+    return out
+
+
+def _instance_effects(before, tools: list[TaggedShape], feature: Hashable, what: str,
+                      volumes: list[float] | None = None) -> list[float]:
+    """`_instance_effect` of every instance of `tools`. The instances whose bounds meet no earlier one's are read
+    together, in one multi-argument boolean (each tool an argument, `before` the tool: a fuse's Tn − B, a cut's
+    Tn ∩ B, every argument apart): its history gives each instance's own pieces, summed. The rest are read one by one,
+    as before. A thousand studs on a baseplate (the Lego example) were a thousand booleans. `volumes` are
+    `_tool_volumes(tools)`, where the caller has them: an instance the boolean left whole adds or removes all of
+    itself."""
+    earlier = _earlier_meeting(tools)
+    volumes = _tool_volumes(tools) if volumes is None else volumes
+    effects: list[float | None] = [None] * len(tools)
+    apart = [n for n in range(len(tools)) if not earlier[n]]
+    if len(apart) > 1:
+        arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+        for n in apart:
+            arguments.Append(tools[n].shape)
+        others.Append(before)
+        op = BRepAlgoAPI_Cut() if what == "fuse" else BRepAlgoAPI_Common()
+        op.SetArguments(arguments)
+        op.SetTools(others)
+        op.Build()
+        if op.IsDone():
+            for n in apart:
+                shape = tools[n].shape
+                if op.IsDeleted(shape):
+                    effects[n] = 0.0
+                    continue
+                images = list(op.Modified(shape))
+                effects[n] = sum(_guard_volume(i) for i in images) if images else volumes[n]
+    return [e if e is not None else _instance_effect(before, tools, n, feature, what, earlier)
+            for n, e in enumerate(effects)]
 
 
 def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
@@ -423,10 +493,12 @@ def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], 
     where its tool lies relative to the body `before` (a fuse's "lies
     inside the body", a cut's "does not reach the body")."""
     present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
+    volumes = _tool_volumes(tools)
+    effects = _instance_effects(before, tools, feature, what, volumes)
     for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
         missing = sorted(indices - present)
-        if not missing and _instance_effect(before, tools, n, feature, what) > _noise(_guard_volume(tool.shape)):
+        if not missing and effects[n] > _noise(volumes[n]):
             continue
         i = missing[0] if missing else min(indices, default=None)
         err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
@@ -583,7 +655,6 @@ def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
     """`tools` split into groups whose bounding boxes overlap, transitively
     (connected components), each in input order; groups in order of their
     first tool. Only a group of several tools needs fusing."""
-    boxes = [bounds(t.shape) for t in tools]
     parent = list(range(len(tools)))
 
     def root(i: int) -> int:
@@ -592,12 +663,9 @@ def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
             i = parent[i]
         return i
 
-    eps = 1e-7
-    for i in range(len(tools)):
-        for j in range(i + 1, len(tools)):
-            a, b = boxes[i], boxes[j]
-            if all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3)):
-                parent[root(j)] = root(i)
+    for j, earlier in enumerate(_earlier_meeting(tools)):  # the box sweep's pairs, not a double loop (the Lego)
+        for i in earlier:
+            parent[root(j)] = root(i)
     groups: dict[int, list[TaggedShape]] = {}
     for i, tool in enumerate(tools):
         groups.setdefault(root(i), []).append(tool)
@@ -1952,8 +2020,10 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
     tools = [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
     before = body.shape
     with _kernel_errors(feature, "boolean cut failed"):
+        volumes = _tool_volumes(tools)
+        effects = _instance_effects(before, tools, feature, "cut", volumes)
         for n, tool in enumerate(tools):  # each tool removes something, as applied in list order
-            if _instance_effect(before, tools, n, feature, "cut") <= _noise(_guard_volume(tool.shape)):
+            if effects[n] <= _noise(volumes[n]):
                 err = KernelOpError(feature, "cut had no effect", code="no-effect")
                 err.tool_index = n
                 err.overlap = _common_volume(before, tool.shape, feature, "cut") > _noise(_guard_volume(tool.shape))

@@ -53,7 +53,7 @@ def drawing_text() -> str:
         "  tapped hole's 3/4 circle at the major diameter end on, two thin lines side on.",
         "  The title block (ISO 7200): the BOM row's designation and the part's class (left (upright)), the number",
         "  <root>-<id>, the part and its instances, material, process, mass (3 figures), the general tolerance (a cnc",
-        "  part's [cnc] tolerance), scale, size, sheet, mm, the projection symbol, the revision (the project's git",
+        "  or turned part's [cnc] tolerance), scale, size, sheet, mm, the projection symbol, the revision (the project's git",
         "  sha, +dirty for changes under the project root) and the aicad version.",
         "",
         "Views (--views front,top,right,left,back,bottom,iso; default front, top, right and iso)",

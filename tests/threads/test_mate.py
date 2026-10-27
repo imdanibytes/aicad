@@ -245,13 +245,35 @@ def machined():
     return {c.name: c for c in result.checks if c.name.startswith("threads_mate")}
 
 
-def test_a_machined_pair_is_never_told_to_change_fits_thread(machined):
+def test_a_machined_pair_mates_by_class_never_by_fits_thread(machined):
+    """The vise's gap: two basic profiles always touch, so a machined pair is checked by class (6g/6H), not by a turn."""
     check = machined["threads_mate(cnc_screw.thread, cnc_nut.tapped)"]
-    assert check.status == "fail" and check.code == "threads-interfere"
-    assert ("the modelled basic profiles touch: machined threads are toleranced by class (6g/6H on the drawing), "
-            "not by [fits] thread") in check.message
-    assert "hole.tapped(...) without modelled=True" in check.message and "process='fdm'" in check.message
-    assert "add about" not in check.message
+    assert check.status == "pass", check.message
+    assert "machined, mating by class 6g/6H" in check.message and "[fits] thread" not in check.message
+    assert "the least clearance 32µm on the pitch diameter" in check.message  # ISO 965-1: 15 + 11·1.5
+
+
+def test_a_machined_screw_mates_a_cosmetic_nut_by_class():
+    """A machined nut is drawn cosmetic (its tap drill): it mates by class as a modelled one does."""
+    class Pair(Clamp):
+        def build(self):
+            self.screw = _screw(M10, "cnc")().at(0 * mm, 0 * mm, -2 * mm)
+            self.nut = _nut(M10, "cnc")().at(0 * mm, 0 * mm, self.nut_at)
+
+    check = _check(build(Pair(), Profile(process="fdm")))
+    assert check.status == "pass" and "by class 6g/6H" in check.message, check.message
+
+    check = _check(build(Pair(nut_at=12 * mm), Profile(process="fdm")))  # 6mm of thread in the nut
+    assert check.status == "fail" and check.code == "threads-misfit"
+    assert "under 8mm (0.8·d, typical)" in check.message and "printed" not in check.message
+
+
+def test_the_class_clearance_is_iso_965s_fundamental_deviation():
+    from aicad.kernel.thread_checks import class_clearance
+
+    assert class_clearance(thread.metric("M6")) == ("6g", "6H", 0.026)  # 15 + 11·1
+    s, n, c = class_clearance(thread.trapezoidal("Tr16x4"))
+    assert (s, n) == ("7e", "7H") and abs(c - 0.094) < 1e-9  # 50 + 11·4
 
 
 def test_a_printed_screw_in_a_machined_nut_takes_the_clearance_on_its_own_side(machined):

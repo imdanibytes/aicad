@@ -77,14 +77,22 @@ def brep_holes(shape) -> list[BrepHole]:
         origin, direction = (o.X(), o.Y(), o.Z()), (d.X(), d.Y(), d.Z())
         um, vm = (u0 + u1) / 2, (v0 + v1) / 2
         p = s.Value(um, vm)
-        pt = (p.X(), p.Y(), p.Z())
-        dist, t = _off_axis(pt, origin, direction)
-        foot = tuple(oo + t * dd for oo, dd in zip(origin, direction))
-        radial = tuple((a - b) / dist for a, b in zip(pt, foot)) if dist > 1e-9 else (0, 0, 0)
-        probe = tuple(a - min(0.05, dist / 4) * b for a, b in zip(pt, radial))  # just toward the axis
-        classifier.Perform(gp_Pnt(*probe), 1e-7)
-        if classifier.State() == TopAbs_IN:
-            continue  # material on the axis side: a boss, a shaft
+        dist = _off_axis((p.X(), p.Y(), p.Z()), origin, direction)[0]
+
+        def solid_inside(u, v) -> bool:  # just toward the axis from (u, v): material there, a boss or a shaft
+            q = s.Value(u, v)
+            pt = (q.X(), q.Y(), q.Z())
+            r, t = _off_axis(pt, origin, direction)
+            foot = tuple(oo + t * dd for oo, dd in zip(origin, direction))
+            radial = tuple((a - b) / r for a, b in zip(pt, foot)) if r > 1e-9 else (0, 0, 0)
+            classifier.Perform(gp_Pnt(*(a - min(0.05, r / 4) * b for a, b in zip(pt, radial))), 1e-7)
+            return classifier.State() == TopAbs_IN
+
+        # probed at 4 x 3 points, not one: a cross hole through a shaft's head (the vise's handle bar) leaves air
+        # just inside it at some of them, which read alone made the head a Ø30 hole
+        if any(solid_inside(u0 + (u1 - u0) * (i + 0.5) / 4, v0 + (v1 - v0) * (j + 0.5) / 3)
+               for i in range(4) for j in range(3)):
+            continue
         ends = []
         for v in (v0, v1):
             q = s.Value(um, v)
@@ -360,10 +368,25 @@ def _unlisted(node, frame, axes) -> list[Diagnostic]:
     shape = node.local_body.shape
     classifier = BRepClass3d_SolidClassifier(shape)
     out = []
+    def crossed(p, d, gap) -> bool:  # from the mouth `p` along `d` to `gap` mm, air all along (a bore between)
+        n = max(2, int(gap / 0.5))
+        for k in range(1, n):
+            q = tuple(c + gap * k / n * e for c, e in zip(p, d))
+            classifier.Perform(gp_Pnt(*q), 1e-7)
+            if classifier.State() == TopAbs_IN:
+                return False
+        return True
+
     for g in brep_holes(shape):
         def listed(p, d):
             off, t = _off_axis(p, g.origin, g.dir)
-            return abs(abs(_dot(d, g.dir)) - 1) < 1e-6 and off < TOL and g.lo - TOL <= t <= g.hi + TOL
+            if abs(abs(_dot(d, g.dir)) - 1) >= 1e-6 or off >= TOL:
+                return False
+            if g.lo - TOL <= t <= g.hi + TOL:
+                return True
+            # the far side of a hole drilled across a bore (the vise collar's pin hole): ahead of the mouth, on its line
+            ahead = [(e - t) * _dot(d, g.dir) for e in (g.lo, g.hi)]
+            return min(ahead) > -TOL and crossed(p, d, min(ahead))
 
         if any(listed(p, d) for p, d in axes):
             continue

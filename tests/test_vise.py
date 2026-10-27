@@ -37,3 +37,18 @@ def test_its_castings_read_no_casting_lint(result):
 def test_the_jaw_slides_its_range(result):
     [turns] = [c for c in result.checks if c.name.startswith("turns")]
     assert turns.passed, turns.message
+
+
+def test_the_screw_mates_its_nut_by_class(result):
+    """The machined Tr16x4 pair: checked by its class (7e/7H), with no overlap left to allow."""
+    [mate] = [c for c in result.checks if c.name.startswith("threads_mate")]
+    assert mate.passed and "by class 7e/7H" in mate.message, mate.message
+    assert not [d for d in result.diagnostics if d.code == "parts-overlap"]
+
+
+def test_the_turned_parts_read_their_bar(result):
+    bars = {d.path: d.expected for d in result.diagnostics if d.code == "turn-stock"}
+    assert bars == {"vise.screw": "Ø32mm bar", "vise.collar": "Ø30mm bar", "vise.bar": "Ø14mm bar",
+                    "vise.knob_a": "Ø22mm bar", "vise.knob_b": "Ø22mm bar"}, bars
+    found = {d.code for d in result.diagnostics if d.path in bars}
+    assert not found & {"cnc-undercut", "cnc-inside-corner", "cnc-stock"}, found

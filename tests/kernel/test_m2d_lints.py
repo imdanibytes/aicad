@@ -436,7 +436,9 @@ def test_each_registered_lint_matches_its_implementation():
             # the vise example: the casting lints
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
             # the tire example: the moulding lints
-            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner"} == set(LINTS)
+            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+            # the vise's gaps: the turning lints
+            "turn-stock", "turn-off-axis"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

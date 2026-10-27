@@ -203,7 +203,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, none)"
+    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, none)"
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 
@@ -393,7 +393,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 
 def test_every_process_has_a_settings_section_or_none():
-    assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould",
+    assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None,
                                                                      "none": None}
 
 

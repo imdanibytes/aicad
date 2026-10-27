@@ -177,10 +177,11 @@ for _info in (
     register(_info)
 
 _CNC = ("cnc",)
+_DRILLED = ("cnc", "turn")  # the drilled-hole and wall lints: a turned part's holes and walls too
 
 for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
     LintInfo(
-        "cnc-hole-depth", "error", _CNC,
+        "cnc-hole-depth", "error", _DRILLED,
         "a drilled hole's depth below its seat over its nominal diameter (a tapped hole's thread's, not its tap "
         "drill's), per Holes feature (its worst hole): a blind hole's floor down its axis, a through hole's material "
         "beside its bore (one with none beside it is said as not read); 4 to 10 x an info (Hubs' typical; aicad's "
@@ -191,20 +192,20 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "reason=...) (an error fails the build until allowed)",
     ),
     LintInfo(
-        "cnc-small-hole", "warning", _CNC,
+        "cnc-small-hole", "warning", _DRILLED,
         "a bore under Hubs' recommended 2.5mm (a tapped hole's tap drill); no feasible line is published (an error "
         "under shop \"self\")",
         "a larger hole, or allow('cnc-small-hole', on=self.holes, reason=...)",
     ),
     LintInfo(
-        "cnc-tap-depth", "warning", _CNC,
+        "cnc-tap-depth", "warning", _DRILLED,
         "a blind tapped hole drilled less than 0.5·D past its thread (Hubs), the thread its hole.tapped(..., "
         "thread_length=) or else the hole's whole depth (an error under shop \"self\")",
         "drill it 0.5·D past its thread, Holes(hole.tapped(M3, thread_length=8*mm), 9.5*mm, ...), or a shorter "
         "thread; or allow('cnc-tap-depth', on=self.taps, reason=...)",
     ),
     LintInfo(
-        "cnc-thread", "info", _CNC,
+        "cnc-thread", "info", _DRILLED,
         "a tapped thread under M6 (Hubs recommends M6 or larger; M1 feasible)",
         "an M6 where the part allows it, or a thread insert",
     ),
@@ -237,7 +238,7 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "a shallower pocket, or wider where it is narrowest; or allow('cnc-pocket-depth', on=..., reason=...)",
     ),
     LintInfo(
-        "cnc-thin-wall", "error", _CNC,
+        "cnc-thin-wall", "error", _DRILLED,
         "the double-normal chords through material between faces, a tapped hole grown to its thread's major diameter; "
         "metal warns under 0.8mm and errs under 0.5mm, plastic (wood and MDF too, assumed) 1.5 and 1.0mm (Hubs)",
         "move the features apart or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)",
@@ -288,8 +289,8 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
     ),
     LintInfo(
         "cast-thin-wall", "warning", _CAST,
-        "the double-normal chords through material between two cast faces, under [cast] min_wall (4mm; grey iron 3 to "
-        "6mm, Bowmanville Foundry)",
+        "a cast wall under [cast] min_wall (4mm; grey iron 3 to 6mm, Bowmanville Foundry), read by rays from each "
+        "cast face into the material to the cast face facing back that they leave by (drafted walls too)",
         "thicken the wall, or allow('cast-thin-wall', on=..., reason=...) with the foundry's figure",
     ),
     LintInfo(
@@ -297,6 +298,13 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
         "a concave edge between two cast faces (sharp), or a concave fillet between them under half a turn whose "
         "radius is under [cast] fillet (3mm, aicad's choice: the sources ask for fillets proportional to the wall)",
         "Fillet(r, edges_between=(a, b)), or allow('cast-inside-corner', on=..., reason=...)",
+    ),
+    LintInfo(
+        "cast-hole-tilt", "warning", _CAST,
+        "a Holes feature on a cast part drilled a little off the part's axes (over 0.01deg, under 10deg): drilled "
+        "through a drafted face, it takes the face's normal, the draft's angle off square",
+        "drill it through a Datum.frame(at=..., normal=\"+x\") square to the axis, or allow('cast-hole-tilt', on=..., "
+        "reason=...) where the tilt is meant",
     ),
 ):
     register(_info)
@@ -333,8 +341,26 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
 ):
     register(_info)
 
+_TURN = ("turn",)
+
+for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rules`)
+    LintInfo(
+        "turn-stock", "info", _TURN,
+        "the round bar a turned part is cut from: its diameter about its turn axis and its length, the next bar a "
+        "stockist carries 2mm over the diameter, 5mm over the length, and the part's mass against its blank's",
+        "turn it smaller to fit a smaller bar, or allow('turn-stock', reason=...) naming the stock",
+    ),
+    LintInfo(
+        "turn-off-axis", "info", _TURN,
+        "the faces a lathe does not turn about the part's turn axis: a plane not square to it, a cylinder, cone, sphere "
+        "or torus off it, any other surface but a modelled Thread's (a cross hole, a flat, a keyway)",
+        "allow('turn-off-axis', on=..., reason=...) naming the second setup (a drill press, a mill, live tooling)",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
-    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "none"),
+    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "none"),
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "

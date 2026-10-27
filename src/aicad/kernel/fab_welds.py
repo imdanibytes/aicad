@@ -73,23 +73,23 @@ def svg(points_x, depth, od: float, title: str) -> str:
             f'</text>\n</svg>\n')
 
 
-def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
-    """`(files, welds.md text, gaps)`: nothing when `root` has no weld joint."""
-    from aicad.kernel.tube_lints import describe, stock_text
+def cut_ends(root, bom) -> tuple[dict, list, list]:
+    """`(ends, templates, schedule)` of `root`'s weld kit joints: `ends` maps each tube part to how its ends are cut
+    (`{0: words, 1: words, "vents": [...]}`, a coped end's words naming its template), `templates` each coped end's
+    `(relative path, svg text)` and `schedule` the weld schedule's rows. Empty when `root` has no joint."""
     from aicad.kernel.welds import cope_ends, joint_facts, template
-    from aicad.kits.weld import Tube
 
+    memo = root.__dict__.get("_weld_cut_ends")
+    if memo is not None and memo[0] is bom:  # the fab pack's drawings and welds.md read it once
+        return memo[1]
     found = joints(root)
     if not found:
-        return [], "", []
+        return {}, [], []
     built = _built_of(root)
     root_path = root.part.path
 
     def short(p) -> str:
         return p.path[len(root_path) + 1:] if p.path.startswith(root_path + ".") else p.path
-
-    def row(p):
-        return bom.row_of.get(p.path)
 
     ends: dict = {}  # tube part -> {end: words}
     runs: dict = {}  # tube part -> [run parts it is coped onto]
@@ -110,10 +110,10 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
                                                 f"in {short(onto[0])}'s socket")
         if vent:
             ends.setdefault(onto[0], {}).setdefault("vents", []).append(short(branch))
-    files, gaps = [], []
+    templates = []
     for branch, rs in runs.items():
         b = built[branch]
-        r = row(branch)
+        r = bom.row_of.get(branch.path)
         stem = f"{r.id}-{branch.name}" if r is not None else branch.name
         uniq = list(dict.fromkeys(rs))
         for end, data in cope_ends(b, [built[x] for x in uniq]).items():
@@ -123,11 +123,67 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
             onto = ", ".join(short(uniq[i]) for i in data["runs"])
             title = (f"{r.id + ' ' if r is not None else ''}{short(branch)}, {which}: coped onto {onto}; "
                      f"Ø{branch.od.value:.4g}mm, {math.pi * branch.od.value:.1f}mm round")
-            path = tmp / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(svg(x, depth, branch.od.value, title))
-            files.append(rel)
+            templates.append((rel, svg(x, depth, branch.od.value, title)))
             ends.setdefault(branch, {})[end] = f"coped onto {onto} (`{rel}`, {float(max(depth)):.1f}mm deep)"
+    root.__dict__["_weld_cut_ends"] = (bom, (ends, templates, schedule))
+    return ends, templates, schedule
+
+
+def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
+    """A welded tube's notes on its drawing (bike finding 9: its bore and copes are cuts no view dimensions; the cope
+    templates are its real shop drawing) and the feature paths they give: `(notes, covered)`. `TUBE:` its stock and
+    the length to cut; `START:` and `END:` how each end is cut, a coped one by its 1:1 template in `welds/`; a note on
+    wrapping the templates. `covered`: its own bore (the stock's) and each cope `Cut` of it in `parent` (its tools
+    the weld kit's envelopes), which the `undimensioned-feature` lint then does not ask of. A slot, a socket and a
+    vent drilled into it are named but not covered. Nothing for any other part."""
+    from aicad.core.boolean import Cut
+    from aicad.kernel.tube_lints import describe, stock_text
+    from aicad.kits.weld import Tube, TubeEnvelope
+    from aicad.process import MATERIALS, material_of
+
+    part = node.part
+    if not isinstance(part, Tube) or node.local_body is None:
+        return [], set()
+    ends = cut_ends(root, bom)[0].get(part, {})
+    name = material_of(part, profile).value
+    d = describe(part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    words = [ends.get(i, d["ends"][i]).replace("`", "") for i in (0, 1)]
+    out = [f"TUBE: {stock_text(d)}, cut {d['cut']:g} long (its longest generator {d['generator']:.1f} and an "
+           f"allowance to dress the ends)", f"START: {words[0]}", f"END: {words[1]}"]
+    if ends.get("vents"):
+        out.append(f"VENTS: drilled into from {', '.join(ends['vents'])} on assembly")
+    covered = {part.bore.path} if getattr(part, "bore", None) is not None else set()
+    copes = [f for f in (parent.part.features if parent is not None else ()) if isinstance(f, Cut) and
+             f.target is part and f.tools and all(isinstance(t, TubeEnvelope) for t in f.tools)]
+    if copes:
+        out.append("COPES: print each template at 100% (check its 10mm square), wrap it round the tube with its 0deg "
+                   "line on a line scribed along the tube's +x, trace and grind to the line")
+        covered |= {f.path for f in copes}
+    return out, covered
+
+
+def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
+    """`(files, welds.md text, gaps)`: nothing when `root` has no weld joint."""
+    from aicad.kernel.tube_lints import describe, stock_text
+    from aicad.kits.weld import Tube
+
+    ends, templates, schedule = cut_ends(root, bom)
+    if not ends and not schedule:
+        return [], "", []
+    root_path = root.part.path
+
+    def short(p) -> str:
+        return p.path[len(root_path) + 1:] if p.path.startswith(root_path + ".") else p.path
+
+    def row(p):
+        return bom.row_of.get(p.path)
+
+    files, gaps = [], []
+    for rel, text in templates:
+        path = tmp / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        files.append(rel)
     tubes = [n for n in _walk(root) if isinstance(n.part, Tube) and n.local_body is not None]
     lines = [f"# Welds of {root_path}", "",
              "The welded tubes' cut list, the cope templates and the weld schedule, read from the checked model "

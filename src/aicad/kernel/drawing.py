@@ -17,8 +17,13 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   before the given ones, its `Dim`s are measured and drawn on their views (`Sheet.dims` holds their records), and its
   `Note`s are printed left of the title block.
 - **The automatic dimensions** (M9b, spec §8; `kernel.drawing_auto`): overall sizes, the holes' ordinates, ids and
-  callouts, pockets, fillets and chamfers, drawn before the declared ones (`Sheet.auto` holds their records) unless
-  `drawing()` yields `Auto(False)`; what could not be placed, and a fit's gap, go in the notes.
+  callouts, pockets, fillets and chamfers, the solids' walls and steps, external threads, drawn before the declared
+  ones (`Sheet.auto` holds their records) unless `drawing()` yields `Auto(False)`; what could not be placed, and a
+  fit's gap, go in the notes.
+- **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
+  1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
+- **A sheet-metal part** (`process = "sheet"`) is drawn with its flat pattern as well, out of projection, its bend
+  lines and notes, overall sizes and bend lines' ordinates (`kernel.drawing_flat`).
 - **The `undimensioned-feature` lint** (M9b, spec §10; `drawing.lint`): each manufacturing feature not located or not
   sized by the placed records is an info on `Sheet.findings`; a declared dimension covers what
   `drawing_auto.declared_covers` says (the holes and instances it names, along its own direction: its `covers`).
@@ -39,8 +44,19 @@ from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
 from aicad.drawing.lint import undimensioned, undimensioned_body
 from aicad.errors import AicadError
-from aicad.kernel.drawing_auto import auto_dims, cut_items, declared_covers, features, guests
+from aicad.process import process_of
+from aicad.kernel.drawing_auto import (
+    auto_dims,
+    body_needs,
+    cut_items,
+    declared_covers,
+    features,
+    guests,
+    solid_items,
+)
 from aicad.kernel.drawing_dims import mark as dim_mark
+from aicad.kernel.drawing_flat import KEY as FLAT
+from aicad.kernel.drawing_flat import flat_dims, flat_view
 from aicad.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.kernel.drawing_section import section, section_annotations, to_shop
 from aicad.kernel.drawing_views import (
@@ -266,6 +282,8 @@ def _cause(what: str):
 def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, details, views, sheet, scale,
              projection, band):
     from aicad.kernel.fab_holes import hole_rows
+    from aicad.kernel.fab_welds import drawing_notes as tube_notes_of
+    from aicad.kits.weld import Tube
 
     where = node.part.path
     shape = shop_body(node, profile, frame)
@@ -341,15 +359,31 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             extra.append((d.label, view, None, sheets.scale_value(s)))
             marks[d.label] = []
             marks[d.view].append(DetailMark(d.label, c, r))
+    flat = None
+    if process_of(node.part, profile).value == "sheet":  # sheet metal: its flat pattern too (drawing_flat)
+        view, flat = flat_view(node, profile)
+        if view is None:
+            notes.append(flat)
+            flat = None
+        else:
+            extra.append((FLAT, view, None, None))
+            views2d[FLAT], marks[FLAT] = view, []
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
     cuts = cut_items(result, node, frame)
+    bore = node.part.bore if isinstance(node.part, Tube) else None
+    if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket
+        cuts = ([c for c in cuts[0] if c["feature"] != bore.path], [n for n in cuts[1] if bore.path not in n])
+    bodies = solid_items(result, node, frame)
     mounts, guest_paths = guests(node, parent)
     with _cause("dims"):
         dims = resolve_dims(result, node, frame, [x for x in decls if isinstance(x, Dim)], names, guest_paths)
     full, full_marks = [], {}
     if all(x.on for x in decls if isinstance(x, Auto)):  # spec §8: before the declared ones, unless Auto(False)
-        full, full_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts)
+        full, full_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts, bodies)
         notes += auto_notes
+        if flat is not None:
+            recs, got, flat_notes = flat_dims(views2d[FLAT], flat, len(full))
+            full, full_marks, notes = full + recs, {**full_marks, FLAT: got}, notes + flat_notes
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
     covers = [declared_covers(rec, rows, cuts[0], mounts, others) for rec in dims]  # the lint's (fix batch 6)
@@ -357,6 +391,9 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     from aicad.kernel.fab_cast import drawing_notes as _cast_notes
 
     cast_notes = _cast_notes(node, profile)  # a cast part: what is machined, and the rest as cast
+    tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
+    if templated:
+        feats = [f for f in feats if f.path not in templated]
 
     def assemble(skip):
         """The sheet with the automatic sizes a declared distance in `dims` (but those in `skip`) repeats left out."""
@@ -380,8 +417,8 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             items.append(Item(key, v, slot, s, band, v.label, tuple(mine[key])))
         got = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
                              scale=scale, notes=notes, largest=max(frame.size),
-                             drawn_notes=[*cast_notes, *(x.text for x in decls if isinstance(x, Note))], dims=recs,
-                             auto=auto)
+                             drawn_notes=[*cast_notes, *tube_notes, *(x.text for x in decls if isinstance(x, Note))],
+                             dims=recs, auto=auto)
         return got, set(inherited)
 
     skip: set = set()
@@ -400,6 +437,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         setattr(err, CAUSE, "sections")
         raise err
     lint = undimensioned(where, feats, sheet_out.auto, sheet_out.dims)
-    lint += undimensioned_body(where, solids(node), sheet_out.dims, node.part._source)
+    lint += undimensioned_body(where, solids(node), sheet_out.dims, node.part._source, sheet_out.auto,
+                               body_needs(bodies[0]))
     return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

@@ -197,7 +197,9 @@ def swept(root):
     return out
 
 
-BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", "P20", "P22", "P25"}  # joined solids (crossings: P26, the cable bridge, gone)
+# joined solids whose steps are not dimensioned: before the automatic step dimensions (2026-10-27) P01, P02, P04, P07,
+# P09, P10, P12, P15, P16, P19, P20, P22 and P25; now none
+BODIES: set = set()
 
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
@@ -206,7 +208,7 @@ def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     assert len(sheets) == 27
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
-    # fix batch 8: a body joined from solids no Dim names says its steps are not dimensioned automatically
+    # fix batch 8: a body joined from solids whose steps nothing dimensions says so
     body = {i for i, (_, _, _, s) in sheets.items() if any(d.code == "undimensioned-body" for d in s.findings)}
     assert body == BODIES
 

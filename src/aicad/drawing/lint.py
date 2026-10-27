@@ -18,11 +18,12 @@ build lint, since only a drawing knows. Pure.
 - **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`, at
   the part's path and the feature's line, in feature order. A feature with no automatic dimensions that nothing
   covers is `<path>: not checked (<kind>): ...`, so a clean lint never claims coverage it did not check.
-- **`undimensioned-body`** (fix batch 8, an info; `undimensioned_body`): only holes, pockets, fillets and chamfers
-  and the overall size are dimensioned automatically, so a body joined from several solids (`solids`: a floor and
-  its ribs, a slab and its boss; a pattern's instances each count) has walls and steps no automatic dimension gives.
-  One finding per such part unless a declared `Dim` names each of its solids: `the body joins <n> solids (<names>):
-  ...`, naming those no `Dim` names, at the part's line. No automatic step dimensions yet (a carry-over).
+- **`undimensioned-body`** (fix batch 8, an info; `undimensioned_body`): a body joined from several solids
+  (`solids`: a floor and its ribs, a slab and its boss; a pattern's instances each count) has walls and steps, which
+  the automatic step dimensions give (`kernel.drawing_auto._steps`: each solid's faces by ordinates, a cylinder's
+  diameter and axis). One finding per part with a solid neither a declared `Dim` names nor its placed automatic
+  records cover (`kernel.drawing_auto.body_needs`): `the body joins <n> solids (<names>): the walls and steps of
+  <those> are not dimensioned ...`, at the part's line.
 - **`drawing-tolerance`** (spec §11, a warning; `out_of_tolerance`): a declared dimension whose measured value lies
   outside the limits it is drawn with (`tolerance.bounds`: a modelled press fit drawn H7): `<expr> measures <v>,
   outside <low> to <high> (<its text>)`, at the `Dim`'s line. The dimension is drawn as declared, never moved to
@@ -83,27 +84,30 @@ def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
     return out
 
 
-def undimensioned_body(part: str, solids, dims, source=None) -> list[Diagnostic]:
+def undimensioned_body(part: str, solids, dims, source=None, auto=(), needs=None) -> list[Diagnostic]:
     """The `undimensioned-body` info of the made part at `part` (the module docstring): `solids` its body's solid
-    features as `(path, instances)`, `dims` the sheet's declared records (their `located`, `sized`, `placed`)."""
+    features as `(path, instances)`, `dims` the sheet's declared records (their `located`, `sized`, `placed`),
+    `auto` its automatic ones and `needs` (`{path: needs}`, `kernel.drawing_auto.body_needs`) what each solid's
+    automatic step dimensions must cover; a solid a `Dim` names, or whose needs the placed records meet, is
+    dimensioned."""
     n = sum(k for _, k in solids)
     if n < 2:
         return []
     named = {f for r in dims if r.get("placed", "drawn") != "not placed" for f in (*r.get("located", ()),
                                                                                   *r.get("sized", ()))}
-    left = [p for p, _ in solids if p not in named]
+    keys = covered(list(auto) + list(dims))
+    needs = needs or {}
+    left = [p for p, _ in solids if p not in named and not (p in needs and _met(needs[p], keys))]
     if not left:
         return []
 
     def name(p, k):
         short = p.rsplit(".", 1)[-1]
         return f"{short} x{k}" if k > 1 else short
-    every = len(left) == len(solids)
     return [Diagnostic(INFO, BODY_CODE, part,
-                       f"the body joins {n} solids ({', '.join(name(p, k) for p, k in solids)}): its walls and steps "
-                       f"are not dimensioned automatically (only holes, pockets and the overall size are); declare "
-                       f"them as Dims in drawing()" +
-                       ("" if every else f" (none names {', '.join(p.rsplit('.', 1)[-1] for p in left)})"),
+                       f"the body joins {n} solids ({', '.join(name(p, k) for p, k in solids)}): the walls and steps "
+                       f"of {', '.join(p.rsplit('.', 1)[-1] for p in left)} are not dimensioned (their automatic "
+                       f"ordinates were not all placed); declare them as Dims in drawing()",
                        source=source)]
 
 

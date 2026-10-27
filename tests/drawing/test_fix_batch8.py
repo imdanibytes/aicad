@@ -6,7 +6,7 @@ what is dimensioned automatically."""
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from aicad import Box, Dim, Holes, Part, build, mm, xyz
+from aicad import Auto, Box, Dim, Holes, Part, build, mm, xyz
 from aicad.drawing import sheet as sheets
 from aicad.drawing.dimension import LabelMark
 from aicad.drawing.lint import BODY_CODE, undimensioned_body
@@ -167,20 +167,27 @@ class Ribbed(Part):
         self.rib = Box(10 * mm, 60 * mm, 20 * mm).at(40 * mm, 0 * mm, 10 * mm)
 
 
-class RibbedDeclared(Ribbed):
+class RibbedBare(Ribbed):  # no automatic dimensions: the steps only a Dim gives
     def drawing(self):
+        yield Auto(False)
+
+
+class RibbedDeclared(RibbedBare):
+    def drawing(self):
+        yield Auto(False)
         yield Dim.distance(self.floor.top, self.floor.bottom)
         yield Dim.distance(self.rib.left, self.rib.right)
 
 
-def test_a_body_of_joined_solids_no_dim_names_is_an_undimensioned_body_info():
-    r = build(Ribbed(), checks=False)
-    sheet, _ = part_drawing(r, "ribbed", r.profile)
+def test_a_body_of_joined_solids_whose_steps_nothing_dimensions_is_an_undimensioned_body_info():
+    r = build(RibbedBare(), checks=False)
+    sheet, _ = part_drawing(r, "ribbed_bare", r.profile)
     (f,) = [d for d in sheet.findings if d.code == BODY_CODE]
     assert "joins 2 solids (floor, rib)" in f.message and "drawing()" in f.message and f.level == "info"
-    r = build(RibbedDeclared(), checks=False)
-    sheet, _ = part_drawing(r, "ribbed_declared", r.profile)
-    assert not [d for d in sheet.findings if d.code == BODY_CODE]
+    for cls in (RibbedDeclared, Ribbed):  # a Dim naming each solid; the automatic step dimensions (2026-10-27)
+        r = build(cls(), checks=False)
+        sheet, _ = part_drawing(r, r.built.part.path, r.profile)
+        assert not [d for d in sheet.findings if d.code == BODY_CODE], cls
     r = build(Slab(), checks=False)  # one solid: nothing to say
     assert not [d for d in part_drawing(r, "slab", r.profile)[0].findings if d.code == BODY_CODE]
 
@@ -188,7 +195,7 @@ def test_a_body_of_joined_solids_no_dim_names_is_an_undimensioned_body_info():
 def test_undimensioned_body_names_the_solids_no_dim_names():
     solids = [("p.floor", 1), ("p.ribs", 2)]
     (d,) = undimensioned_body("p", solids, [{"located": ("p.floor",), "sized": (), "placed": "drawn"}])
-    assert "joins 3 solids (floor, ribs x2)" in d.message and d.message.endswith("(none names ribs)")
+    assert "joins 3 solids (floor, ribs x2)" in d.message and "walls and steps of ribs are not dimensioned" in d.message
     assert undimensioned_body("p", solids, [{"located": ("p.floor", "p.ribs"), "sized": (), "placed": "drawn"}]) == []
     assert undimensioned_body("p", solids, [{"located": ("p.floor", "p.ribs"), "sized": (),
                                              "placed": "not placed"}])  # a Dim not placed names nothing

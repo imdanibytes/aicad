@@ -214,7 +214,7 @@ class Collar(Part):
         self.body = Cylinder(14 * mm, 6 * mm)
         self.bore = Holes(hole.bore(16 * mm, fit="slide")).through(self.body.bottom)
         self.pin_at = Datum.frame(at=(0 * mm, 14 * mm, 3 * mm), normal="+y")
-        self.pin_hole = Holes(4 * mm, depth=28 * mm).through(self.pin_at)
+        self.pin_hole = Holes(4 * mm, until="all").through(self.pin_at)  # through both sides of the ring
         self.allow("hole-edge", on=self.bore, reason="the pin's cross hole meets the bore by design")
         self.allow("turn-off-axis", on=self.pin_hole, reason="cross-drilled on a drill press, in a vee block")
 

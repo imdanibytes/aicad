@@ -107,7 +107,7 @@ Closed 2026-10-26 on branch `claude/project-thread-wen2yd`. No OCCT IDs used (12
   `electrics_ok`: the inlet gives 7.44A of its T10A's 75% (74%); pole 1 3.18A (the LRS-350 at 77% of its load, the
   LRS-50 at rated load: its draw unknown), pole 2 4.25A (the governor's assumed 600W input at 83%). `earthed` passes on
   the three supplies and the stud, the plastic parts `class_ii`. `estop_ok`: the stop cuts all three outputs, through
-  the contactor's poles and its hold-in, and opens positively. 999 checks pass (731 before), 42 warnings allowed (six
+  the contactor's poles and its hold-in, and opens positively. 999 checks pass (731 before; 1001 once merged with the controller settings), 42 warnings allowed (six
   more cable-apart: the box's wires and two cords converging on the contactor's shared terminals), 54.7kg (52.5
   before) on six feet, 31 cables, 27 catalogue clips.
 - **A sixth foot.** The box's 2.2kg on the right put the front right foot at 13.2kg at the docstring's moved pose, over

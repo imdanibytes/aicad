@@ -140,7 +140,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (999 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (1001 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -265,7 +265,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 999 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 1001 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot; W4's mains box took a sixth), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals

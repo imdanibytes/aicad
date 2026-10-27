@@ -40,6 +40,27 @@ def test_every_feature_kind_is_located_and_sized(turned):
     assert CODE not in {d.code for d in turned.diagnostics}  # never a build lint
 
 
+class Walled(Part):
+    """W4: a window cut its wall's depth from a datum frame on the wall's face (the mains case's inlet cut-out)."""
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        from aicad import Datum, Extrude, Sketch
+
+        self.body = Box(60 * mm, 40 * mm, 6 * mm)
+        self.face = Datum.frame(at=(0 * mm, 0 * mm, 3 * mm), normal="+z")
+        self.window = Extrude(Sketch.rect(20 * mm, 10 * mm).on(self.face, offset=xyz(x=10 * mm, y=5 * mm)), 6 * mm,
+                              cut=True)
+
+
+def test_a_cut_its_walls_depth_from_a_datum_is_a_cut_out_located_and_sized():
+    r = build(Walled(), checks=False)
+    sheet, notes = part_drawing(r, "walled", r.profile)
+    assert sheet.findings == (), [d.message for d in sheet.findings]
+    assert not [n for n in notes if "window" in n], notes
+
+
 class Bare(Plate):
     def drawing(self):
         yield Auto(False)

@@ -125,6 +125,14 @@ def _walls(result, shop, item: str, k: int) -> list:
         planar = planar or "error" not in got
         if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
             out.append(float(shop.point(got["location"])[k]))
+    if planar and len(out) < 2:  # W4: a slot's round ends along k (the base's cord ways): each end's axis ± radius
+        for key in ("+u", "-u", "+v", "-v"):
+            got = measure(result, f"{item}.side[{key}].diameter")
+            if "error" not in got:
+                axis = _measure(result, f"{item}.side[{key}].axis")["value"]
+                if abs(float(shop.direction(axis["direction"])[k])) < 1e-9:
+                    c, r = float(shop.point(_vec(axis["point"]))[k]), float(got["value"]["value"]) / 2
+                    out += [c - r, c + r]
     if not planar:  # W4: a path sketch's pocket (the mains case's rounded one): its sides by number, the fillets apart
         i = 0
         while "error" not in (got := measure(result, f"{item}.side[{i}].normal")):

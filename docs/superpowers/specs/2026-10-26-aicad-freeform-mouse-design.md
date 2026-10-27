@@ -120,3 +120,26 @@ allowed with the reading), the moulding lints clean, the sizes measured.
 
 Path sweeps (a section along a 3D curve), curve-network surfaces (Gordon, N-sided fill), true G2 blends (OCCT's
 fillets are rolling-ball, G1), variable-radius fillets, a modelled parting surface, mould shrinkage, snap-fits.
+
+## Outcome
+
+Done 2026-10-27 (branch `claude/project-thread-pywtvk`, merged straight to `master`: no PR, Daniel 2026-10-26).
+Findings: `docs/superpowers/practice/2026-10-26-mouse-freeform-findings.md`. Renders: `/mnt/project-files/renders/mouse/`.
+
+Built as planned: §1 to §3, and the mouse with all 7 checks passing and no moulding lint. Departures from §4:
+
+- The tongues press their switches at x 44, not further forward: with no extrude up to a face, a post's top must sit
+  inside the sloping 1.8mm wall over its whole top, which only the flatter crown allows.
+- The base's edge is a loft to an inset outline (OCCT-161: a spline prism's side cannot be drafted); no feet
+  recesses or screw bosses. The wheel is a plain drafted disc parted at its middle, without ribs, yoke or encoder.
+- No G2 check is kept failing in the example: `continuity()` reads the jump (0.18 and 0.19 per mm) and the
+  docstring says so, so the build stays clean.
+
+Added beyond the plan: the smooth shell's rim cut back to a flat opening's plane (OCCT-162 when the cut fails, noted);
+the undercut rays ignore a grazing hit on a face's boundary; a tapered spline outline's inradius read on its first
+offset, and its refusal naming OCCT-161; freeform inside corners read to 2%; smooth shading in `aicad render`.
+OCCT IDs used: 160, 161, 162 (163 to 169 free).
+
+Carry-overs: an extrude up to a face (or "into" a wall); G2 and variable-radius blends; draft on curved faces and a
+tapered spline extrude; a closed periodic spline; path sweeps and curve networks; a parting surface, side actions,
+shrinkage and sink marks; a button-flex (plastic cantilever) check; the base's fixing, the wheel's yoke.

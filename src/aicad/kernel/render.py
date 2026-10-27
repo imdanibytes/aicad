@@ -939,11 +939,15 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         shaded[stripes] = HATCH_LINE
         image[covered] = shaded
 
-    # outlines: body against background or another body, and depth jumps
+    # outlines: body against background or another body, and depth jumps from one face to another (within a face a
+    # steep but smooth surface, a freeform side seen edge on, changes depth fast without an edge)
     body = np.full(h * w, -1)
+    face_of = np.full(h * w, -1)
     if covered.any():
-        body[covered] = np.array([f.body for f in scene.faces])[scene.tri_face[tri[covered]]]
+        face_of[covered] = scene.tri_face[tri[covered]]
+        body[covered] = np.array([f.body for f in scene.faces])[face_of[covered]]
     body2 = body.reshape(h, w)
+    face2 = face_of.reshape(h, w)
     z2 = np.where(covered, zbuf, np.inf).reshape(h, w)
     jump = 6.0 / scale
     outline = np.zeros((h, w), dtype=bool)
@@ -951,8 +955,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         for step in (1, -1):
             nb = np.roll(body2, step, axis=axis)
             nz = np.roll(z2, step, axis=axis)
+            nf = np.roll(face2, step, axis=axis)
             with np.errstate(invalid="ignore"):  # inf - inf between two background pixels
-                edge = (body2 >= 0) & ((nb != body2) | (nz - z2 > jump))
+                edge = (body2 >= 0) & ((nb != body2) | ((nz - z2 > jump) & (nf != face2)))
             if axis == 0:
                 edge[0 if step == 1 else -1, :] = body2[0 if step == 1 else -1, :] >= 0
             else:

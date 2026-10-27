@@ -842,7 +842,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** OCCT-160's loft with its first section leaning 10deg back, the cap edges filleted 6mm, shelled 2mm by the simple offset: its leaning nose's inner face reaches 0.347mm under the floor, a valid solid whose points there classify IN. Cut by a box under the floor, it loses 0.4mm3 and still reaches 0.347mm under (fuzzy values 1e-6 to 1e-3 and `ShapeFix_Shape` too); its common with the box over the floor is the whole solid loft's 163421mm3 for a 23117mm3 hollow; the splitter by the floor's plane makes a 163421mm3 piece and a negative one. Without the fillet the cut adds volume. The mouse's own shell, its nose leaning 8deg with a 6mm round, is cut back to its floor.
 - **Trigger:** `tests/kernel/test_shell_smooth.py`'s leaning dome (`Leaning`), 2026-10-26.
 - **Cause:** unknown; the solid builder seems to classify the hollow's faces as the outer loft's.
-- **aicad's handling:** `_trim_to_openings` measures how far the cut result still reaches past each opening's plane (`_beyond`, a distance to a plane face set far beyond it); over 1e-3mm it keeps the shell untrimmed and the `shell-smooth-offset` note says how far its rim reaches past the plane, where, and why.
+- **aicad's handling:** `_trim_to_openings` measures how far the cut result still reaches past each opening's plane (`_beyond`, read at its vertices and 9 x 9 samples of each face); over 1e-3mm it keeps the shell untrimmed and the `shell-smooth-offset` note says how far its rim reaches past the plane, where, and why.
 - **Status:** handled (detected and reported, not mended).
 - **Found:** freeform mouse, 2026-10-26.
 - **Upstream:** candidate (a minimal repro exists).

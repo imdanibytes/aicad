@@ -1599,21 +1599,23 @@ TRIM_TOL = 1e-3  # mm: how far past an opening's plane a trimmed shell may still
 
 def _beyond(shape, origin, out) -> tuple[float, tuple]:
     """How far `shape` reaches past the plane through `origin` facing `out` (mm, 0 when it does not), and the point
-    that does: the distance to a plane face set well beyond it."""
+    that does: read at its vertices and at 9 x 9 samples of each face (an exact distance to a plane face took
+    minutes on some hollows)."""
     import numpy as np
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-    from OCP.gp import gp_Pln
 
-    far = 1000.0
-    p = origin + far * out
-    face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*map(float, p)), gp_Dir(*map(float, out))), -1e5, 1e5, -1e5,
-                                   1e5).Face()
-    dist = BRepExtrema_DistShapeShape(shape, face)
-    if not dist.IsDone() or dist.NbSolution() == 0:
-        return 0.0, tuple(origin)
-    q = dist.PointOnShape1(1)
-    return max(0.0, far - dist.Value()), (q.X(), q.Y(), q.Z())
+    from aicad.kernel import surfaces
+
+    best, where = 0.0, tuple(origin)
+    points = [np.array(BRep_Tool.Pnt_s(v).Coord()) for v in vertices_of(shape)]
+    for face in faces_of(shape):
+        for u, v in surfaces.samples_uv(face, 9):
+            p, _ = surfaces.normal(face, u, v)
+            points.append(np.asarray(p, float))
+    for p in points:
+        d = float((p - origin) @ out)
+        if d > best:
+            best, where = d, tuple(p)
+    return best, where
 
 
 def _cut_images(cut, face) -> list:

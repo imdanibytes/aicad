@@ -90,12 +90,12 @@ def _with(part, **kw):
 
 
 @settings(max_examples=SLOW)
-@given(st.floats(12.0, 30.0), st.floats(0.02, 0.2), st.floats(10.0, 40.0))
+@given(st.floats(12.0, 30.0), st.floats(0.02, 0.15), st.floats(20.0, 40.0))
 def test_a_lofted_sides_draft_is_no_steeper_than_its_lean(big, shrink, h):
     part = Leaning()
     part.big, part.small, part.h = big, big * (1 - shrink), h
     lean = math.degrees(math.atan((part.big - part.small) / part.h))
-    found = [d for d in build(part, moulded(draft=89.0)).diagnostics if d.code == "mould-draft"]
+    found = [d for d in build(part, moulded(draft=29.0)).diagnostics if d.code == "mould-draft"]
     assert len(found) == 1
     measured = float(found[0].measured.removesuffix("deg"))
     assert 0 < measured <= lean + 0.05

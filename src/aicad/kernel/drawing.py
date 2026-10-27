@@ -140,7 +140,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.cnc_tolerance if row.process == "cnc" else "",
+        "tolerance": profile.cnc_tolerance if row.process in ("cnc", "turn") else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }

@@ -51,3 +51,15 @@ def test_the_turn_axis_is_the_parts_own():
 def test_no_milling_lint_reads_a_turned_part():
     found = {d.code for d in build(CrossDrilled(), TURN).diagnostics}
     assert not found & {"cnc-undercut", "cnc-inside-corner", "cnc-setups", "cnc-stock"}, found
+
+
+def test_a_turned_parts_drawing_carries_the_general_tolerance():
+    from aicad.kernel.drawing import fields, find_made
+    from aicad.kernel.fab_bom import bom_build
+
+    result = build(Spindle(), TURN)
+    bom = bom_build(result, TURN)
+    node, _, row = find_made(result, result.built.part.path, bom)
+    got = fields(result, node, row, bom, TURN)
+    assert got["process"] == "turn" and got["tolerance"] == TURN.cnc_tolerance == "ISO 2768-m"
+    assert "turned from Ø32mm round bar" in row.stock

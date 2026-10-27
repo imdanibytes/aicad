@@ -904,7 +904,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     if len(placed) > 1 and BATCH_PATTERNS:
         started = time.perf_counter()
         try:
-            return _apply_batch(feature, body, datums, roles, placed)
+            return _apply_batch(feature, body, datums, roles, placed, notes)
         except AicadError as err:
             fell = (err, time.perf_counter() - started, time.perf_counter())
             # The batch meets every instance's faults at once: several solids, or a later
@@ -914,13 +914,14 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
             # a time, the first fault in index order is reported, as the reference reports it
             # (only on this failing route; M2b Task 2, fix round 1).
             pass
+    said: list = []  # a cut's notes, one per code (`extrude_cut`)
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
                 body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper,
-                                   twist=feature.twist)
+                                   twist=feature.twist, through=feature.through, notes=said)
                 continue
             new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
                                          twist=feature.twist, herringbone=feature.herringbone), feature, frame,
@@ -934,6 +935,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
             if err.code == "no-effect" and feature.cut:
                 _cut_missed(err, feature, frame, body, placement)
             raise
+    if notes is not None:
+        notes.extend({code: (f, code, message) for f, code, message in reversed(said)}.values())
     _note_fallback(feature, fell, len(placed), notes)
     return body
 
@@ -949,6 +952,8 @@ def _until_faces(feature: Extrude, body: TaggedShape, roles: dict) -> list:
 
 
 def _until_label(feature: Extrude) -> str:
+    if feature.until == "next":
+        return "the faces it meets first" + (f" moved {feature.offset:g}mm" if feature.offset else "")
     refs = feature.until if isinstance(feature.until, tuple) else (feature.until,)
     return " and ".join(map(str, refs)) + (f" moved {feature.offset:g}mm" if feature.offset else "")
 
@@ -964,14 +969,26 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     label = _until_label(feature)
     what = "extrude cut" if feature.cut else "extrude"
     head = f"{what} until {label} failed"
-    targets = _until_faces(feature, body, roles)
-    with _kernel_errors(feature, head):
-        moved = upto.offset_faces(targets, feature.offset, feature, head)
+    following = feature.until == "next"  # an add's: the faces each instance's section meets first (`walls`)
+    if not following:
+        targets = _until_faces(feature, body, roles)
+        with _kernel_errors(feature, head):
+            moved = upto.offset_faces(targets, feature.offset, feature, head)
     before = body
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         direction = -1 if feature.cut else 1
+        if following:
+            from aicad.kernel.walls import next_faces
+
+            with _instance_named(feature, index), _kernel_errors(feature, head):
+                targets = next_faces(before.shape, sf, direction)
+                if not targets:
+                    raise KernelOpError(feature, head).explained(
+                        head, "its section meets no face of the body in front of the sketch: give a depth, or "
+                              "until= the face")
+                moved = upto.offset_faces(targets, feature.offset, feature, head)
         length = upto.needed_length(sf, moved, direction, feature, label, head)
         if feature.cut:
             prism = _cut_tool(sf, length, length, feature.taper, feature, index, head)
@@ -1004,6 +1021,9 @@ def _apply_text(feature: Extrude, body: TaggedShape | None, datums: dict, roles:
     if feature.cut and feature.depth is None and feature.until is None:
         raise ModelError("a lettering cut needs a depth or until= (it is not cut through)", path=feature.path,
                          code="bad-feature-args", source=feature._source)
+    if feature.until == "next":
+        raise ModelError('lettering until="next" is not supported: name the face it rises to (until=body.side)',
+                         path=feature.path, code="bad-feature-args", source=feature._source)
     if body is None and (feature.cut or feature.until is not None):
         raise ModelError("lettering cut into a body, or raised to a face, needs an existing body", path=feature.path,
                          code="needs-body", source=feature._source)
@@ -1044,13 +1064,14 @@ def _apply_text(feature: Extrude, body: TaggedShape | None, datums: dict, roles:
     return first if not rest else fuse(first, rest, feature)
 
 
-def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
+def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list,
+                 notes: list | None = None) -> TaggedShape:
     """The instances `placed` of a pattern joined to `body` in one boolean
     (`_apply_extrude`)."""
     frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
-                           taper=feature.taper, twist=feature.twist)
+                           taper=feature.taper, twist=feature.twist, through=feature.through, notes=notes)
     tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
                                     twist=feature.twist, herringbone=feature.herringbone), feature, f, feature.depth,
                             "start", "end", i, turn=_end_turn(feature)) for i, f in frames]
@@ -1343,8 +1364,9 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile(), notes)
         at = hole_offsets(feature, frames[0])  # L1: an xyz resolved (refused on a pattern when recorded)
         if not feature.pattern:
-            return holes(body, frames[0], feature.r, at, feature, depth=feature.depth)
-        return holes(body, frames, feature.r, at, feature, depth=feature.depth)
+            return holes(body, frames[0], feature.r, at, feature, depth=feature.depth, through=feature.until,
+                         notes=notes)
+        return holes(body, frames, feature.r, at, feature, depth=feature.depth, through=feature.until, notes=notes)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
             around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))

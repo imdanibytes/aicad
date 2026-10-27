@@ -67,6 +67,8 @@ be modelled as a shelled solid, but it had sharp corners, no blank, and nothing 
    lip's nut holes only failed (`no-effect`) because the left lip's through holes had already made them. Every cut
    in the example now gives the thickness as its depth. A sheet part wants "through" to mean through the sheet, or a
    lint for a through cut that makes holes in two walls.
+   *Addressed 2026-10-27 (`kernel.walls`): a through hole or cut now stops at the wall it starts in, `until="all"`
+   goes through everything, and a blind depth that runs into a second wall is the warning `cut-second-wall`.*
 2. **No corner treatment.** A flange can't wrap a corner, so the chassis leaves its four corners open between the
    side lips and the panels. There is no closed or overlapped corner, no corner relief shape, and no weld.
 3. **No bend order.** The table lists bends in the unfold's walk order. Nothing checks that the brake can make them:

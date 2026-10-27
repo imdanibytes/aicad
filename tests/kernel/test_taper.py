@@ -276,11 +276,11 @@ def test_a_tapered_blind_cut_that_closes_is_feature_failed():
     assert exc.value.cause == "taper 45deg closes a 6mm section 3mm from its start; depth is 4mm"
 
 
-def block(taper, thick):
+def block(taper, thick, **kwargs):
     class Block(Part):
         def build(self):
             self.base = Box(40 * mm, 40 * mm, thick * mm)
-            self.bore = Extrude(Sketch.circle(3 * mm).on(self.base.top), taper=taper * deg, cut=True)
+            self.bore = Extrude(Sketch.circle(3 * mm).on(self.base.top), taper=taper * deg, cut=True, **kwargs)
 
     return Block()
 
@@ -858,10 +858,11 @@ def test_a_through_cut_that_stops_short_of_the_far_side_is_refused(monkeypatch):
 
     monkeypatch.setattr(ops, "_footprint_common", _Common)
     with pytest.raises(KernelOpError) as exc:
-        evaluate(block(5, 20))
+        evaluate(block(5, 20, until="all"))  # the footprint's reach: through everything (`kernel.walls` reads rays)
     err = exc.value
     assert (err.code, err.path) == ("feature-failed", "block.bore")
-    assert err.cause == "the tool stops short of the body's far side, leaving its end face inside the body"
+    assert err.cause == ("the tool stops short of the far side of the material it cuts, leaving its end face inside the "
+                         'body: give a depth=, or until="all" to cut through everything')
     assert err.message == f"extrude cut through taper=5deg failed: {err.cause}"
 
 
@@ -914,26 +915,34 @@ def test_a_hexagon_through_cut_at_its_closing_depth_gets_the_narrowing_cause(eps
 
 def test_footprint_reach_conservatively_refuses_material_the_tool_never_touches():
     """Spec §5.2: a 0.4mm wall 40mm deep under the rim of an r=5 hole in a
-    3mm plate sets the reach (43mm, past where 10deg closes, 28.36mm),
-    though the narrowing tool (r=4.47 at the plate's bottom) never
-    reaches it: refused. The blind cut to the depth needed builds."""
+    3mm plate sets the reach through everything (43mm, past where 10deg
+    closes, 28.36mm), though the narrowing tool (r=4.47 at the plate's
+    bottom) never reaches it: refused. The blind cut to the depth needed
+    builds, and so does the through cut to its wall (2026-10-27: the
+    rays inside the section meet the plate alone)."""
 
     class Rim(Part):
         depth = None
+        until = "all"
 
         def build(self):
             self.plate = Box(60 * mm, 60 * mm, 3 * mm)
             self.wall = Box(0.4 * mm, 20 * mm, 40 * mm).on(self.plate.bottom, offset=(4.8 * mm, 0 * mm))
-            self.hole = Extrude(Sketch.circle(5 * mm).on(self.plate.top), self.depth, taper=10 * deg, cut=True)
+            self.hole = Extrude(Sketch.circle(5 * mm).on(self.plate.top), self.depth, taper=10 * deg, cut=True,
+                                until=self.until)
 
     class RimBlind(Rim):
-        depth = 10 * mm
+        depth, until = 10 * mm, None
+
+    class RimWall(Rim):
+        until = None
 
     with pytest.raises(KernelOpError) as exc:
         evaluate(Rim())
     assert exc.value.cause == "taper 10deg closes a 10mm section 28.36mm from its start; a through cut needs 43mm"
     built = evaluate(RimBlind())
     assert volume(built.body.shape) == pytest.approx(60 * 60 * 3 + 0.4 * 20 * 40 - cone_frustum(5, 3, 10), rel=1e-9)
+    assert volume(evaluate(RimWall()).body.shape) == pytest.approx(volume(built.body.shape), rel=1e-9)
 
 
 def test_an_untapered_through_cut_from_a_far_datum_builds():
@@ -994,9 +1003,10 @@ def test_an_untapered_through_tool_that_stops_short_is_still_refused(monkeypatch
         def build(self):
             self.base = Box(20 * mm, 20 * mm, 20 * mm)
             self.above = Datum.offset(self.base.top, 5 * mm)
-            self.hole = Extrude(Sketch.circle(3 * mm).on(self.above), cut=True)
+            self.hole = Extrude(Sketch.circle(3 * mm).on(self.above), cut=True, until="all")
 
     with pytest.raises(KernelOpError) as exc:
         evaluate(Short())
     assert (exc.value.code, exc.value.path) == ("feature-failed", "short.hole")
-    assert exc.value.cause == "the tool stops short of the body's far side, leaving its end face inside the body"
+    assert exc.value.cause == ("the tool stops short of the far side of the material it cuts, leaving its end face inside the "
+                         'body: give a depth=, or until="all" to cut through everything')

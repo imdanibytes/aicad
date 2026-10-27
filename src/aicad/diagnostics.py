@@ -26,6 +26,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
              "draft-reduces",
+             # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
+             "cut-second-wall",
              # the port and assembly lints (M2d Task 3, `aicad.lints`)
              "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small",
              # a stated load on a face that bears on nothing (M2d Task 6, round 2 revisions)
@@ -303,8 +305,11 @@ STOPPING = frozenset({
 # because OCCT's join offset failed on its freeform body (OCCT-160), its walls measured.
 # The small gaps (2026-10-27, `kernel.evaluate._note_fallback`): `batch-fallback`, a pattern whose one boolean
 # failed, joined one instance at a time (its cost grows with the square of the count), with both routes' times.
+# Through cuts stop at their wall (2026-10-27, `kernel.walls`): `hole-stops-at-wall` covers a diameter hole too, and
+# `cut-stops-at-wall` is a through cut Extrude's (give until="all" to go through everything); the warning
+# `cut-second-wall` is a blind hole's or cut's depth running out of its wall and into more material.
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
-                        "batch-fallback"})
+                        "batch-fallback", "cut-stops-at-wall"})
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the

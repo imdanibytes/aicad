@@ -1,7 +1,7 @@
 """A spec hole with no depth stops where it first comes out (M6a final fix P1): it goes through the material it
 starts in, the connected piece of the body round its axis that touches the drilled face, and no further: a panel
-hole in a shelled box's front wall leaves the back wall whole. A diameter hole with no depth still goes through
-everything."""
+hole in a shelled box's front wall leaves the back wall whole. A diameter hole with no depth does too since
+2026-10-27 (`kernel.walls`); `until="all"` goes through everything."""
 import pytest
 
 from aicad import (M3, PANEL_M8, Box, Cylinder, Extrude, Holes, Part, Shell, Sketch, build, hole, mm, xyz)
@@ -10,7 +10,7 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds
 
 
-def case(spec, faces=("front",), process="fdm"):
+def case(spec, faces=("front",), process="fdm", until=None):
     """A 60 x 40 x 30mm box hollowed 2mm, open at its top: its front wall from y=-20 to -18, its back wall from 18
     to 20, its left wall from x=-30 to -28. `spec` is drilled through `faces` (one face, or a pattern of several)."""
 
@@ -19,7 +19,7 @@ def case(spec, faces=("front",), process="fdm"):
             self.body = Box(60 * mm, 40 * mm, 30 * mm)
             self.cavity = Shell(self.body.top, 2 * mm)
             targets = [getattr(self.body, f) for f in faces]
-            self.h = Holes(spec).through(targets if len(targets) > 1 else targets[0])
+            self.h = Holes(spec, until=until).through(targets if len(targets) > 1 else targets[0])
 
     Case.process = process
     return Case()
@@ -43,8 +43,11 @@ def test_a_panel_hole_in_a_shelled_box_cuts_one_wall():
     assert panel.passed, panel.message
 
 
-def test_a_diameter_hole_still_goes_through_every_wall():
+def test_a_diameter_hole_stops_at_its_wall_and_until_all_goes_through_every_wall():
     p = case(3.4 * mm)
+    _, y0, _, _, y1, _ = wall_bounds(evaluate(p), p.h.wall)
+    assert y0 == pytest.approx(-20) and y1 == pytest.approx(-18)
+    p = case(3.4 * mm, until="all")
     _, y0, _, _, y1, _ = wall_bounds(evaluate(p), p.h.wall)
     assert y0 == pytest.approx(-20) and y1 == pytest.approx(20)
 
@@ -130,7 +133,7 @@ def test_a_spec_hole_stopping_short_of_more_material_on_its_axis_says_so():
     assert note.level == "info" and note.path == "fork.pin"
     assert "stops where it first comes out, 4mm in" in note.message
     assert "more material 22mm further on its axis" in note.message
-    assert "give depth= the full span (≥ 30mm) to go through it all, or drill each wall from its own face" \
+    assert 'give until="all" (the full span is 30mm) to go through it all, or drill each wall from its own face' \
         in note.message
     assert note.source is not None and note.source.startswith(__file__)
     _, y0, _, _, y1, _ = wall_bounds(result.built, result.built.part.pin.wall)
@@ -216,7 +219,7 @@ def test_a_spec_hole_stops_at_its_wall_though_a_side_wall_joins_it_to_the_far_wa
     assert "stops where it first comes out, 4mm in" in note.message, note.message
     assert "more material 23mm further on its axis" in note.message, note.message  # the pier, at y = -2
     assert "housing.pier" in note.message and "housing.cavity" in note.message, note.message  # what lies beyond
-    assert "(≥ 50mm)" in note.message, note.message  # the span: to the far wall's outside
+    assert "(the full span is 50mm)" in note.message, note.message  # the span: to the far wall's outside
 
 
 # --- G2a final fixes round 2 (re-review RR-I1): the deepest ray, a cross bore bridged, a note for what runs on ---

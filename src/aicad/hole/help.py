@@ -89,15 +89,16 @@ _LINES = (
     "  fdm / nominal: M3 3.6 / 3.4; M3_FLAT mouth 7.32 / 7.12, 1.86 deep; M3 counterbore 6.2 x 3.2 / 6.0 x 3.2; "
     "M3_HEATSET 4.2 x 6.7 / 4.0 x 6.7; D_SHAFT_6 snug 6.25, flat 4.75 / 6.0, flat 4.5",
     "  depth: an insert's blind, everything else through the material it starts in, stopping where it first comes "
-    "out (a panel hole in a box's front wall leaves the back wall whole; Holes(3.4*mm) still goes through every "
-    "wall); depth= is the whole hole's, seat included; faces wall, "
+    "out (a panel hole in a box's front wall leaves the back wall whole, as Holes(3.4*mm) does; until=\"all\" goes "
+    "through every wall); depth= is the whole hole's, seat included; faces wall, "
     "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
-    "    to go through several walls (a fork, a clevis, a housing's two bearing walls), give depth= the full span, or "
-    "drill each wall's face; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
+    "    to go through several walls (a fork, a clevis, a housing's two bearing walls), give until=\"all\", or "
+    "drill each wall's face; a blind depth= that runs out of its wall and into more material is the warning "
+    "cut-second-wall; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
     "with the span and the faces it meets there); it comes out where all of its section has (a rib under part of it "
     "is cut, a cross bore inside it does not end it), and a side wall grazing only its edge does not carry it on "
     "(the note says that material runs on)",
-    "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
+    "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks; with no depth it stops at its wall too",
     "",
     "Checks: a spec-made Holes adds its own to its part's checks, named <feature>: <kind> (inserts: insert wall); a "
     "failure names the hole and its fix: by its path, then, of several at= on one face, its place and offset "

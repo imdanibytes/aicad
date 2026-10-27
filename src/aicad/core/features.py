@@ -77,6 +77,21 @@ def _face_on(placement: Placement | None) -> Ref | None:
     return placement.ref if isinstance(placement.ref, Ref) else None
 
 
+def _through_mode(what: str, until, depth, src) -> str:
+    """A through cut's `until=` (2026-10-27): "next" (the default: through the material it starts in, stopping
+    where it first comes out) or "all" (through everything on its axis)."""
+    if until is None:
+        return "next"
+    if until not in ("next", "all"):
+        raise ModelError(f'{what} until= takes "next" (through the wall it starts in, the default) or "all" '
+                         f"(through everything on its axis), got {value_text(until)}", code="bad-feature-args",
+                         source=src)
+    if depth is not None:
+        raise ModelError(f'{what} takes a depth or until="{until}", not both: a depth stops it there',
+                         code="bad-feature-args", source=src)
+    return until
+
+
 def _hole_offset(item, src) -> tuple[float, float]:
     """One `Holes(at=)` item, `(u, v)` or a `Pose` (from `polar()` or
     `grid()`: its u and v; a round hole has no turn), as (u, v) in mm. An
@@ -127,7 +142,11 @@ class Holes(Feature):
     """Holes drilled into a planar face, at `at` offsets (u, v) from the face
     centre in the face frame, along the face's inward normal.
 
-    With `depth=None` they go through the body. With a `depth` they are
+    With `depth=None` they go through the material they start in and stop
+    where they first come out (2026-10-27): a hole in a box's rear panel
+    leaves the front panel whole. `until="all"` goes on through everything
+    on the axis (a pin through a fork's two cheeks, or drill each cheek);
+    `until="next"` says the default outright. With a `depth` they are
     blind: each ends `depth` below the face in a flat `bottom`. A depth that
     reaches the far side of the body (or beyond) drills through there, and
     that hole has no bottom face. `depth` comes second so that
@@ -162,9 +181,10 @@ class Holes(Feature):
     ROLES = ("wall", "bottom", "start", "seat", "pocket", "slot", "clamp", "teeth")
 
     def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
-                 at: list[Offset] | None = None, *, teardrop: bool | None = None):
+                 at: list[Offset] | None = None, *, teardrop: bool | None = None, until: str | None = None):
         super().__init__()
         src = self._source
+        self.until = _through_mode("Holes", until, depth, src)
         from aicad.hole.spec import HoleError, HoleSpec, note_profile_reads  # aicad.hole imports the catalog
 
         if isinstance(diameter, HoleSpec):
@@ -288,7 +308,8 @@ class Extrude(Feature):
 
     An add (`cut=False`, the default) is a prism `depth` along +n, fused
     to the body. A cut (`cut=True`) pockets the sketch into the body along
-    -n, `depth` deep, or through everything with `depth=None`. The sketch's
+    -n, `depth` deep, or through the wall it starts in with `depth=None`
+    (through everything with `until="all"`, below). The sketch's
     placement is the extrude's.
 
     `taper` (strictly between -90deg and 90deg) tilts every side: a
@@ -326,7 +347,18 @@ class Extrude(Feature):
     `offset=-0.3*mm`). The sketch must lie on the near side of the faces
     and the faces must stop it over its whole section. `end` is then the
     curved face it stops at (no nominal frame). With a `taper`; not with a
-    twist (`aicad.kernel.until`)."""
+    twist (`aicad.kernel.until`). `until="next"` on an add runs it to the
+    faces its section meets first (a boss grown from a parting plane to
+    the wall above it, none named).
+
+    A through cut (`depth=None`) goes through the material its sketch
+    starts in and stops where it first comes out (2026-10-27): a vent
+    through a housing's shell leaves the boss behind it whole, a hole in a
+    box's rear panel the front panel (where the sketch lies off the body,
+    the material each part of it first meets). `until="all"` cuts through
+    everything on its axis; `until="next"` says the default outright.
+    A blind cut whose depth runs out of its wall and into more material is
+    the warning `cut-second-wall`."""
 
     ROLES = ("start", "end", "side")
 
@@ -371,6 +403,16 @@ class Extrude(Feature):
         if sketch.kind == "text" and angle:
             raise ModelError("lettering cannot be tapered: OCCT's draft fails on font outlines (OCCT-200); raise or "
                              "sink it square to the face", code="bad-feature-args", source=src)
+        mode = until if isinstance(until, str) else None
+        if mode is not None:
+            _through_mode("Extrude", until, depth, src)
+            if until == "all" and not cut:
+                raise ModelError('Extrude until="all" is a cut\'s, through everything on its axis: an add grows '
+                                 'until="next" (to the faces it meets first), or to a depth',
+                                 code="bad-feature-args", source=src)
+            if to_mm(offset, "Extrude offset", src) and cut:
+                raise ModelError(f'Extrude offset= moves the faces an until= names; a cut until="{until}" names none',
+                                 code="bad-feature-args", source=src)
         if until is not None and depth is not None:
             raise ModelError("Extrude takes a depth or until=, not both: until= runs it to the face",
                              code="bad-feature-args", source=src)
@@ -394,7 +436,11 @@ class Extrude(Feature):
         self.herringbone = herringbone  # twist over the first half, back over the second
         self.until = until  # a face ref (or set) the extrude runs to, None: `depth` (or through)
         self.offset = shift  # mm, the `until` faces moved out of their material
-        if until is not None:
+        # a cut's "next" is its default, through the wall it starts in; "all" through everything (`through`)
+        self.through = "all" if mode == "all" else "next"
+        if mode is not None:
+            self.until = None if cut else mode  # an add's "next": the faces its section meets first
+        elif until is not None:
             self.until = tuple(until) if isinstance(until, (list, tuple)) else until
             for ref in self.until if isinstance(self.until, tuple) else (self.until,):
                 _face_refs(self, ref)  # a face ref, refused early otherwise
@@ -460,7 +506,7 @@ class Extrude(Feature):
         return ["start", "end", *sides]
 
     def inputs(self) -> list[Ref]:
-        until = [] if self.until is None else [r for ref in (self.until if isinstance(self.until, tuple)
+        until = [] if self.until is None or isinstance(self.until, str) else [r for ref in (self.until if isinstance(self.until, tuple)
                                                            else (self.until,)) for r in _face_refs(self, ref)]
         return _targets(self, self.sketch.placement) + until
 

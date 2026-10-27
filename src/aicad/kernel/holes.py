@@ -33,6 +33,9 @@ from aicad.kernel.ops import _ceiling, _fuse_tools, _note_tool, _overlapping_gro
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.walls import (
+    EXIT_MARGIN, NAMED_BEYOND, RAY_STEP, SECOND_WALL_CODE, AxialRays, faces_named, ring_starts, second_wall,
+)
 from aicad.parts.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
@@ -169,9 +172,13 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
             said.setdefault(FLAT_CODE, turned)
         for u, v in hole_offsets(feature, f):
             centre = f.point(u, v)
-            if not blind:
-                if rays is None:
-                    rays = AxialRays(target.shape)
+            if rays is None:
+                rays = AxialRays(target.shape)
+            if blind:
+                _second_wall(rays, target, f, centre, resolved.segments, feature, said)
+            elif feature.until == "all":  # through everything on its axis, as asked
+                length = everything
+            else:
                 length, note = _through_length(target, f, centre, resolved.segments, everything, feature, rays)
                 if note is not None:
                     said.setdefault(*note)
@@ -233,72 +240,10 @@ def _turned_flat(f: Frame, outline: "Outline", feature) -> str | None:
             f"shaft (or panel part) to match, or Holes(..., teardrop=False) keeps the flat on +v")
 
 
-EXIT_MARGIN = 0.5  # mm: how far a through hole's tool runs past where it comes out (less in a narrower gap)
-RAY_RING = 0.5  # share of the bore's radius: the ring of axial rays round the centre ray (inside a D's flat)
-RAY_COUNT = 8  # rays on that ring
-RAY_STEP = 1e-3  # mm: how far inside the drilled face a ray starts, so it starts in the material
-NAMED_BEYOND = 3  # how many faces of the material beyond a note names
-
-
-class AxialRays:
-    """Rays along a hole's axis through one body (`IntCurvesFace_ShapeIntersector`, loaded once per `Holes`): where
-    each leaves the material it starts in and where it next meets material, with that face."""
-
-    def __init__(self, shape):
-        from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
-
-        self.shape = shape
-        self.hits = IntCurvesFace_ShapeIntersector()
-        self.hits.Load(shape, 1e-6)
-
-    def _inside(self, point) -> bool:
-        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-        from OCP.TopAbs import TopAbs_IN
-        from OCP.gp import gp_Pnt
-
-        return BRepClass3d_SolidClassifier(self.shape, gp_Pnt(*point), 1e-6).State() == TopAbs_IN
-
-    def runs(self, start: Vec, direction: Vec) -> list | None:
-        """The runs of material along the ray from `start` (mm along it), in order: `[(lo, hi, face), ...]`, the
-        first from 0 (where it starts), each later one entered on `face`; None when `start` is outside the body.
-        Each stretch between two crossings is classified at its middle: a ray grazing a face is not taken for a way
-        out."""
-        from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
-
-        if not self._inside(start):
-            return None
-        self.hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 1e-9, 1e7)
-        found = sorted(((self.hits.WParameter(k), k) for k in range(1, self.hits.NbPnt() + 1)), key=lambda h: h[0])
-        crossings = []
-        for t, k in found:
-            if not crossings or t - crossings[-1][0] > 1e-7:
-                crossings.append((t, self.hits.Face(k)))
-        out, lo, face = [], 0.0, None  # the run being read: from lo, entered on face
-        for j, (t, hit) in enumerate(crossings):
-            if j + 1 == len(crossings):
-                inside = False
-            else:
-                mid = (t + crossings[j + 1][0]) / 2
-                inside = self._inside(tuple(s + mid * d for s, d in zip(start, direction)))
-            if lo is not None and not inside:
-                out.append((lo, t, face))
-                lo = None
-            elif lo is None and inside:
-                lo, face = t, hit
-        if lo is not None:  # never left (no crossing found): the material runs to the start alone
-            out.append((lo, lo, face))
-        return out
-
-
 def _ray_starts(f: Frame, centre: Vec, axis: Vec, r: float) -> list[Vec]:
     """Where the axial rays start: the centre and `RAY_COUNT` points on a ring `RAY_RING`·r round it, each
     `RAY_STEP` inside the drilled face."""
-    out = []
-    for k in range(RAY_COUNT + 1):
-        a, b = (0.0, 0.0) if k == 0 else (RAY_RING * r * math.cos(2 * math.pi * k / RAY_COUNT),
-                                           RAY_RING * r * math.sin(2 * math.pi * k / RAY_COUNT))
-        out.append(tuple(c + a * u + b * v + RAY_STEP * n for c, u, v, n in zip(centre, f.u, f.v, axis)))
-    return out
+    return ring_starts(f, centre, axis, r)
 
 
 def _axis_pieces(shape, centre: Vec, axis: Vec, radius: float, length: float) -> list[tuple[float, float]]:
@@ -430,11 +375,11 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
                        else "has material joined to that wall running on beside the bore along its axis (a wall or "
                             "rib grazing it)")
             note = (STOPS_CODE, f"{feature.spec} stops where it first comes out, {round(thick, 2):g}mm in; the part "
-                                f"{further}: give depth= the full span (≥ {round(span, 2):g}mm) to go through it "
-                                f"all, or drill each wall from its own face")
+                                f'{further}: give until="all" (the full span is {round(span, 2):g}mm) to go through '
+                                f"it all, or drill each wall from its own face")
     else:
         note = (THROUGH_CODE, f"{feature.spec}: aicad could not measure the material it starts in, so it goes "
-                              f"through everything on its axis, as Holes(diameter) does; give depth= to stop it")
+                              f'through everything on its axis, as until="all" does; give depth= to stop it')
     if seat and thick <= seat + 1e-9:
         seam = _seam_plate(feature)
         if feature.spec.purpose == "nut_trap":  # D1: its pocket (and any inset) where a seat would be
@@ -448,6 +393,22 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
                        f"(a counterbore)"),
             path=feature.path, source=feature._source)
     return length, note
+
+
+def _second_wall(rays: AxialRays, target: TaggedShape, f: Frame, centre: Vec, segments, feature, said: dict) -> None:
+    """`cut-second-wall` in `said` when a blind spec hole's depth runs out of the material it starts in and into
+    more material (`walls.second_wall`, its bore's rays)."""
+    from aicad.kernel.explain import face_name
+
+    axis = tuple(-c for c in f.n)
+    bore = segments[-1].d
+    met = second_wall(rays, ring_starts(f, centre, axis, bore / 2), axis, bore, feature.depth)
+    if met is not None:
+        what = faces_named(target.table, (face for _, face in met), face_name)
+        said.setdefault(SECOND_WALL_CODE, (
+            f"{feature.spec} (depth={feature.depth:g}mm) runs out of the material it starts in and into more "
+            f"material {round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
+            f'until="all" if it is meant to go through both, or drill each wall from its own face'))
 
 
 def _seam_plate(feature) -> str | None:

@@ -34,9 +34,9 @@ from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel import edge_retry, explain, tighten
+from aicad.kernel import edge_retry, explain, tighten, walls
 from aicad.kernel.faces import (
-    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
+    FaceKey, bounds, centroid, edges_of, extent_along, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
     vertices_of, volume, volume_props,
 )
 from aicad.kernel.frames import Frame, face_frame
@@ -569,13 +569,15 @@ def cylinder(
 
 def holes(
     target: TaggedShape, frame: "Frame | list[Frame]", r: float, at: list[tuple[float, float]], feature: Hashable,
-    depth: float | None = None, *, index: int | None = None,
+    depth: float | None = None, *, index: int | None = None, through: str = "next", notes: list | None = None,
 ) -> TaggedShape:
     """Drill holes of radius `r` into `target` along `-frame.n`, at the
     offsets `at` (u, v) from `frame`'s origin. Each tool starts on the
     face's plane itself, not above it, so material standing on the face
-    (a boss over part of a hole) is never cut. With `depth=None` it runs
-    past the whole body (through holes); with a `depth` it is `depth` long,
+    (a boss over part of a hole) is never cut. With `depth=None` it goes
+    through the material it starts in and stops where it first comes out
+    (`walls.wall_reach`, 2026-10-27), or, `through="all"`, runs past the
+    whole body; with a `depth` it is `depth` long,
     so each hole ends `depth` below the face in a flat face tagged
     `bottom`. Faces: `wall`, `bottom`.
 
@@ -588,21 +590,31 @@ def holes(
     (`Holes.through()` of several faces, spec §3.5) the offsets are drilled
     on each, the holes of frame i tagged `index=i`, all in one cut: tools
     that overlap, of one frame or of several, are fused first, so they
-    merge."""
+    merge.
+
+    Its notes go in `notes` as `(feature, code, message)`, one per code: a
+    through hole that stopped short of more material on its axis
+    (`hole-stops-at-wall`, info), a blind one whose depth runs out of its
+    wall and into more material (`cut-second-wall`, warning)."""
     if isinstance(frame, (list, tuple)):
         drilled = [(f, i) for i, f in enumerate(frame)]
     else:
         drilled = [(frame, index)]
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-        length, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
+        everything, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
     else:
         _require_positive(feature, depth=depth)
-        length, end_role = depth, "bottom"
-    tools = []
+        everything, end_role = depth, "bottom"
+    tools, said, rays = [], {}, None
     for f, i in drilled:
         minus_n = tuple(-c for c in f.n)
         for u, v in at:
+            length = everything
+            if depth is not None or through != "all":
+                if rays is None:
+                    rays = walls.AxialRays(target.shape)
+                length = _hole_length(rays, target, f, f.point(u, v), r, depth, everything, said)
             tool = cylinder(feature, r, length, at=f.point(u, v), axis=minus_n, side_role="wall",
                             bottom_role="start", top_role=end_role)
             # A hole's faces are derived: no nominal frame (the tool's end-face frame
@@ -613,7 +625,41 @@ def holes(
     result = cut(target, tool, feature)
     for f, i in drilled:
         result = _ceiling(result, Tag(feature, "start", index=i), f)
+    if notes is not None:
+        notes.extend((feature, code, message) for code, message in said.items())
     return result
+
+
+HOLE_STOPS_CODE = "hole-stops-at-wall"  # info: a through hole stopped short of more material on its axis
+HOLE_RINGS = (walls.RAY_RING, 0.9)  # a diameter hole's rays: the centre, and rings at these shares of its radius
+
+
+def _hole_length(rays, target: TaggedShape, f: Frame, centre, r: float, depth: float | None, everything: float,
+                 said: dict) -> float:
+    """A diameter hole's tool length at `centre`: `depth` (blind: noting `cut-second-wall` in `said` when it runs
+    out of its wall into more material), else through the material it starts in (`walls.wall_reach`; noting
+    `hole-stops-at-wall` when more material lies further on its axis), or `everything` when its rays meet none."""
+    axis = tuple(-c for c in f.n)
+    starts = walls.ring_starts(f, centre, axis, r, HOLE_RINGS)
+    if depth is not None:
+        met = walls.second_wall(rays, starts, axis, 2 * r, depth)
+        if met is not None:
+            what = walls.faces_named(target.table, (face for _, face in met), explain.face_name)
+            said.setdefault(walls.SECOND_WALL_CODE, (
+                f"the hole (Ø{2 * r:g}mm, depth={depth:g}mm) runs out of the material it starts in and into more "
+                f"material {round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
+                f'until="all" if it is meant to go through both, or drill each wall from its own face'))
+        return depth
+    wall = walls.wall_reach(rays, starts, axis, 2 * r)
+    if wall is None:
+        return everything
+    if wall.beyond:
+        what = walls.faces_named(target.table, (face for _, face in wall.beyond), explain.face_name)
+        said.setdefault(HOLE_STOPS_CODE, (
+            f"the hole (Ø{2 * r:g}mm) stops where it first comes out, {round(wall.depth, 2):g}mm in; the part has "
+            f"more material {round(wall.beyond[0][0] - wall.depth, 2):g}mm further on its axis{what}: give "
+            f'until="all" to go through it all, or drill each wall from its own face'))
+    return wall.length
 
 
 def _indexed(table: TagTable, index: int | None) -> TagTable:
@@ -921,11 +967,11 @@ def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature:
         return _reach_below(under, face.frame)
 
 
-def _through_length(face: SketchFace, taper: float, reach: float) -> float:
-    """A tapered through tool's length: `reach` and a little more
-    (`_cut_tool`)."""
+def _through_length(face: SketchFace, taper: float, reach: float, margin: float = 1.0) -> float:
+    """A tapered through tool's length: `reach` and a little more, at most
+    `margin` (`_cut_tool`)."""
     closes = closing_depth(face, taper)
-    return reach + (1.0 if closes is None else min(1.0, THROUGH_OVERSHOOT * (closes - reach)))
+    return reach + (margin if closes is None else min(margin, THROUGH_OVERSHOOT * (closes - reach)))
 
 
 def _untapered_length(target: TaggedShape, face: SketchFace, depth: float | None) -> float:
@@ -940,7 +986,8 @@ def _untapered_length(target: TaggedShape, face: SketchFace, depth: float | None
 
 
 def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper: float, feature: Hashable,
-              index: int | None, head: str, reach: float | None = None, twist: float = 0.0) -> TaggedShape:
+              index: int | None, head: str, reach: float | None = None, twist: float = 0.0,
+              margin: float = 1.0) -> TaggedShape:
     """One pocket's tool: `face` swept along −n from its own plane, tagged
     as `extrude` tags (no frames: its walls are derived faces). Untapered,
     `length` long (`extrude_cut`). Tapered (`sweeps.tapered_prism`,
@@ -966,7 +1013,7 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
         from aicad.kernel import sweeps  # sweeps builds on this module
 
         if depth is None:
-            length = _through_length(face, taper, reach)
+            length = _through_length(face, taper, reach, margin)
             tool_head = f"extrude cut through taper={taper:g}deg failed"
         else:
             length = depth
@@ -984,14 +1031,20 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
 
 def extrude_cut(
     target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *,
-    index: int | None = None, taper: float = 0.0, twist: float = 0.0,
+    index: int | None = None, taper: float = 0.0, twist: float = 0.0, through: str = "next",
+    notes: list | None = None,
 ) -> TaggedShape:
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
-    deep, or through everything with `depth=None` (spec §3.4).
+    deep, or through with `depth=None` (spec §3.4): through the material it
+    starts in, stopping where it first comes out (`walls`, 2026-10-27: a
+    hole in a box's rear panel leaves the front panel whole), or, with
+    `through="all"`, through everything.
 
     The tool is the sketch swept along −n from its own plane (`depth` long,
-    or, through, to 1mm past the target's far side below that plane,
-    `_untapered_length`), so the cut only ever removes material below the
+    or, through its wall, to `walls.EXIT_MARGIN` past where the wall ends
+    (`walls.wall_reach`; a pocket whose rays meet no material, and every
+    pocket of `through="all"`, to 1mm past the target's far side below that
+    plane, `_untapered_length`), so the cut only ever removes material below the
     sketch plane; it is tagged as
     `extrude` tags: its `start` is the sketch face, its `end` the floor.
     After the cut, the tool's
@@ -1024,37 +1077,42 @@ def extrude_cut(
     With a `twist` (degrees; the tire example) every tool turns its section uniformly by `twist` about n, right-handed,
     over its length (`depth`, or a through tool's, `_untapered_length`): `sweeps.twisted_prism` along −n. Its walls
     and floor are tagged and framed as above; a twisted floor's frame is the sketch frame moved `depth` down and turned
-    by `twist`."""
+    by `twist`.
+
+    A through pocket's wall is read by rays from points inside its section
+    (`walls.section_starts`); one whose wall runs deeper between them (a
+    window through a tube's curved wall) leaves a floor, and is measured
+    again by a boolean (`walls.piece_reach`) and cut once more. Its notes
+    go in `notes` as `(feature, code, message)`, one per code: a through
+    pocket that stopped short of more material on its axis
+    (`cut-stops-at-wall`, info), a blind one whose depth runs out of its
+    wall into more material (`cut-second-wall`, warning)."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
     if depth is not None:
         _require_positive(feature, depth=depth)
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
-    reaches: dict = {}
-    if taper and depth is not None:
-        for face, i in pockets:
-            _require_open(feature, face, depth, taper)
-    if taper and depth is None:  # each through tool's reach depends on where it stands: check all before building
-        for n, (face, i) in enumerate(pockets):
-            with _instance_named(feature, i):
-                reaches[n] = _through_reach(target, face, taper, feature)
-            _require_open(feature, face, reaches[n], taper, through=True, index=i)
-    tools = [_cut_tool(face, depth, None if taper else _untapered_length(target, face, depth), taper, feature, i,
-                       head, reaches.get(n), twist)
-             for n, (face, i) in enumerate(pockets)]
-    for (_, i), t in zip(pockets, tools):
-        _note_tool(feature, i, t.shape)
-    if len(tools) == 1:
-        tool = tools[0]
-    else:
-        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    said: dict = {}
+    walled: dict = {}  # n -> the wall a through pocket starts in (`walls.Wall`), None: its rays met no material
+    if depth is None and through != "all":
+        rays = walls.AxialRays(target.shape)
+        for n, (face, _) in enumerate(pockets):
+            walled[n] = walls.wall_reach(rays, walls.section_starts(face, _down(face)), _down(face), _bridge(face))
+    elif depth is not None:
+        _second_wall(target, pockets, depth, said)
     through_head = f"extrude cut through taper={taper:g}deg failed" if taper else head
-    with _through_narrowed(pockets, depth, taper, reaches, through_head):
-        result = cut(target, tool, feature)
-    if batch:
-        _require_each_effect(result, target.shape, tools, feature, "cut")
+    for attempt in range(2):
+        result = _cut_pockets(target, pockets, depth, feature, taper, twist, walled, head, through_head, batch)
+        floors = _floors(result, pockets, feature) if depth is None else []
+        deeper = _deeper(target, pockets, feature, walled, floors) if attempt == 0 else {}
+        if not deeper:
+            break
+        walled.update(deeper)
     if depth is None:
         _require_through(result, pockets, feature, through_head)
+        _note_stops(target, pockets, walled, said)
+    if notes is not None:
+        notes.extend((feature, code, message) for code, message in said.items())
     for face, i in pockets:
         result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
@@ -1136,6 +1194,121 @@ def loft_cut(target: TaggedShape, sections: list[SketchFace], ruled: bool, featu
     return result
 
 
+def _down(face: SketchFace) -> Vec:
+    return tuple(-c for c in face.frame.n)
+
+
+def _bridge(face: SketchFace) -> float:
+    """How far a through pocket's ray may run through air and still be in the wall it starts in (a cross bore, a
+    channel): the section's narrower side, across its box."""
+    f = face.frame
+    return min(_span(extent_along(face.face, f.origin, f.u)), _span(extent_along(face.face, f.origin, f.v)))
+
+
+def _span(lo_hi) -> float:
+    return lo_hi[1] - lo_hi[0]
+
+
+def _cut_pockets(target: TaggedShape, pockets, depth, feature: Hashable, taper: float, twist: float, walled: dict,
+                 head: str, through_head: str, batch: bool) -> TaggedShape:
+    """`target` less every pocket's tool (`extrude_cut`), a through pocket's to the wall `walled` holds for it."""
+    reaches: dict = {}
+    margins: dict = {}
+    if taper and depth is not None:
+        for face, i in pockets:
+            _require_open(feature, face, depth, taper)
+    if taper and depth is None:  # each through tool's reach depends on where it stands: check all before building
+        for n, (face, i) in enumerate(pockets):
+            wall = walled.get(n)
+            if wall is not None:
+                reaches[n], margins[n] = wall.depth, wall.length - wall.depth
+            else:
+                with _instance_named(feature, i):
+                    reaches[n] = _through_reach(target, face, taper, feature)
+            _require_open(feature, face, reaches[n], taper, through=True, index=i)
+
+    def length(n, face):
+        if taper:
+            return None
+        wall = walled.get(n)
+        return wall.length if depth is None and wall is not None else _untapered_length(target, face, depth)
+
+    tools = [_cut_tool(face, depth, length(n, face), taper, feature, i, head, reaches.get(n), twist,
+                       margins.get(n, 1.0))
+             for n, (face, i) in enumerate(pockets)]
+    for (_, i), t in zip(pockets, tools):
+        _note_tool(feature, i, t.shape)
+    if len(tools) == 1:
+        tool = tools[0]
+    else:
+        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    with _through_narrowed(pockets, depth, taper, reaches, through_head):
+        result = cut(target, tool, feature)
+    if batch:
+        _require_each_effect(result, target.shape, tools, feature, "cut")
+    return result
+
+
+def _floors(result: TaggedShape, pockets, feature: Hashable) -> list[int]:
+    """The through pockets (by their place in `pockets`) whose `end` still has a face: their tool stopped inside the
+    body."""
+    return [n for n, (_, i) in enumerate(pockets) if result.table.count(Tag(feature, "end", index=i))]
+
+
+def _deeper(target: TaggedShape, pockets, feature: Hashable, walled: dict, floors: list[int]) -> dict:
+    """For each through pocket in `floors` that its rays measured (`walled`), its wall measured again by a boolean
+    (`walls.piece_reach`), where that reaches deeper: n -> `walls.Wall`."""
+    out = {}
+    for n in floors:
+        wall = walled.get(n)
+        if wall is None:
+            continue
+        face, i = pockets[n]
+        down = _down(face)
+        long = _reach_below(target.shape, face.frame) + 1.0
+        with _instance_named(feature, i), _kernel_errors(feature, "extrude cut through failed"):
+            prism, _ = _prism(feature, face, tuple(long * c for c in down), None, "extrude cut through failed")
+        far = walls.piece_reach(target.shape, prism, face.frame.origin, down, wall.depth)
+        if far is None or far <= wall.depth + 1e-6:
+            continue
+        beyond = [m for m in wall.beyond if m[0] > far + 1e-6]
+        margin = walls.EXIT_MARGIN if not beyond else min(walls.EXIT_MARGIN, (beyond[0][0] - far) / 2)
+        out[n] = walls.Wall(far, far + margin, beyond)
+    return out
+
+
+def _second_wall(target: TaggedShape, pockets, depth: float, said: dict) -> None:
+    """`cut-second-wall` in `said` for the first blind pocket whose depth runs out of the material it starts in and
+    into more material (`walls.second_wall`)."""
+    rays = None
+    for face, _ in pockets:
+        if rays is None:
+            rays = walls.AxialRays(target.shape)
+        down = _down(face)
+        met = walls.second_wall(rays, walls.section_starts(face, down), down, _bridge(face), depth)
+        if met is not None:
+            what = walls.faces_named(target.table, (f for _, f in met), explain.face_name)
+            said[walls.SECOND_WALL_CODE] = (
+                f"the cut (depth={depth:g}mm) runs out of the material it starts in and into more material "
+                f"{round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
+                f'until="all" if it is meant to go through both, or cut each wall from its own face')
+            return
+
+
+def _note_stops(target: TaggedShape, pockets, walled: dict, said: dict) -> None:
+    """`cut-stops-at-wall` in `said` for the first through pocket that stopped short of more material on its
+    axis."""
+    for n in range(len(pockets)):
+        wall = walled.get(n)
+        if wall is not None and wall.beyond:
+            what = walls.faces_named(target.table, (f for _, f in wall.beyond), explain.face_name)
+            said[walls.STOPS_CODE] = (
+                f"the cut stops where it first comes out, {round(wall.depth, 2):g}mm in; the part has more material "
+                f"{round(wall.beyond[0][0] - wall.depth, 2):g}mm further on its axis{what}: give until=\"all\" to "
+                f"go through it all, or cut each wall from its own face")
+            return
+
+
 @contextmanager
 def _through_narrowed(pockets, depth, taper, reaches: dict, head: str):
     """A tapered through cut whose boolean fails with some instance's tool
@@ -1164,7 +1337,8 @@ def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str)
     reaches past the body's far side below its sketch plane (a tapered
     one's reach came back short in fix round 2), so this guards against a
     reach OCCT measured wrong."""
-    cause = "the tool stops short of the body's far side, leaving its end face inside the body"
+    cause = ("the tool stops short of the far side of the material it cuts, leaving its end face inside the body: "
+             "give a depth=, or until=\"all\" to cut through everything")
     for _, i in pockets:
         if result.table.count(Tag(feature, "end", index=i)):
             err = KernelOpError(feature, head).explained(head, cause)

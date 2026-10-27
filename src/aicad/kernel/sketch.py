@@ -25,7 +25,7 @@ from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.TopAbs import TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
 from OCP.collections import Array1_gp_Vec, HArray1_bool, HArray1_gp_Pnt
-from OCP.gp import gp_Circ, gp_Pln, gp_Pnt, gp_Vec
+from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pln, gp_Pnt, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
 
@@ -254,6 +254,12 @@ def _edges(
         return [(k, _line(frame, *ends)) for k, ends in corners.items()]
     if kind == "circle":
         return [(None, BRepBuilderAPI_MakeEdge(gp_Circ(frame.ax2(), float(dims["r"]))).Edge())]
+    if kind == "ellipse":  # gp_Elips's major axis is its x: along v when dv is the longer, then trimmed to start on +u
+        a, b = float(dims["du"]) / 2, float(dims["dv"]) / 2
+        if a >= b:
+            return [(None, BRepBuilderAPI_MakeEdge(gp_Elips(frame.ax2(), a, b)).Edge())]
+        ax = gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*frame.n), gp_Dir(*frame.v))
+        return [(None, BRepBuilderAPI_MakeEdge(gp_Elips(ax, b, a), -math.pi / 2, 3 * math.pi / 2).Edge())]
     if kind == "slot":
         r = float(dims["width"]) / 2
         a = float(dims["length"]) / 2 - r
@@ -282,6 +288,15 @@ def _edges(
         ]
     if kind == "path":
         return [(entry[0], _path_edge(frame, entry, owner)) for entry in dims["segments"]]
+    if kind == "spline":  # a closed periodic spline: one edge, no seam
+        pts = HArray1_gp_Pnt(1, len(dims["points"]))
+        for i, p in enumerate(dims["points"]):
+            pts.SetValue(i + 1, _pnt(frame, p))
+        interp = GeomAPI_Interpolate(pts, True, _INTERPOLATE_TOL)
+        interp.Perform()
+        if not interp.IsDone():
+            raise AicadError(f"{owner}: the kernel could not interpolate its closed spline", code="feature-failed")
+        return [(None, BRepBuilderAPI_MakeEdge(interp.Curve()).Edge())]
     raise AicadError(f"unknown sketch kind {kind!r}", code="feature-failed")
 
 
@@ -313,7 +328,7 @@ def _check_far(kind: str, dims: Mapping[str, object], frame: Frame, owner: str) 
 
 def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch") -> SketchFace:
     """The face of a `kind` sketch (`rect`, `circle`, `slot`, `polygon`,
-    `d_shape`, `path`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
+    `d_shape`, `path`, `ellipse`, `spline`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
     plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
     names a segment the kernel cannot make (`plate.rail.side[crown]`). A sketch farther out than
     `parts.data.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face

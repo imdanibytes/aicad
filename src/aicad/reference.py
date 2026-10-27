@@ -21,7 +21,7 @@ import inspect
 from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import (
-    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split,
+    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
 )
 from aicad.core.sheet import Flange, Louvres
 from aicad.core.graph import Feature
@@ -33,8 +33,8 @@ from aicad.thread.feature import Thread
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, HelicalSweep, Thread, Holes, Fillet,
-                                        Chamfer, Shell, Split, Draft, Flange, Louvres)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, HelicalSweep, Thread, Holes,
+                                        Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -96,6 +96,15 @@ METHODS = {
            "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
            "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
            "bin above them) comes after that feature"),
+    Sweep: ("along: a Spine in the owner's axes: Spine.lines([p0, p1, ...], bend=r) (straight legs, each corner a "
+            "tangent arc of centreline radius r: a bent tube) or Spine.spline([p0, ...], start_tangent=, "
+            "end_tangent=, closed=False) (closed=True: a periodic ring, no start or end); the profile lies square to "
+            "the spine at its start (v toward +z, or +y when the spine starts along z; up=(x, y, z) sets v), moves "
+            ".at(u, v, turn=) in that plane, and is carried by the least rotation (no twist); sections=[(at, "
+            "sketch), ...] changes the section along the way (at: a length along the spine; the same number of "
+            "edges each: circle to ellipse); guide=<Spine> scales the profile about the spine to reach the rail "
+            "(scale=\"uniform\", \"u\" or \"v\"); a profile reaching past a bend's radius is refused; "
+            "side[key] when every section has the same keys; never a pattern"),
     HelicalSweep: ("profile: a Sketch in the axial half-plane (u the radius > 0, v along the axis; .at(u, v) moves it "
                    "there); placed .on(face) or .at(x, y, z, turn=): the axis is the frame's n through its origin, the "
                    "profile's half-plane at its +u; pitch per turn, right or left hand, starts copies; length along +n "
@@ -227,6 +236,11 @@ _KEY_NOTES = {
     "circle": "none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, "
               "offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm)",
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
+    "ellipse": ("none (its one side is side); du across along u, dv along v, centred on the sketch origin: "
+                "Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section"),
+    "spline": ("none (its one side is side): one closed periodic spline through the points, smooth all round "
+               "(no corner where it closes), e.g. Sketch.spline([(0, 0), (20*mm, 4*mm), (24*mm, 18*mm), "
+               "(2*mm, 14*mm)])"),
     "text": ("none: Sketch.text(\"AICAD\", 8*mm, font=\"sans-bold\") (fonts sans-bold, sans, serif, mono: DejaVu) is "
              "one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, "
              "sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's "
@@ -330,7 +344,7 @@ def _roles(cls: type[Feature]) -> list[str]:
     sketch is fixed (a Box), `side[key]` where it is not (an Extrude)."""
     if cls in _SAMPLES:
         return _sample(cls).role_names()
-    return [f"{r}[key]" if r == "side" and issubclass(cls, (Extrude, Revolve, Loft)) else r for r in cls.ROLES]
+    return [f"{r}[key]" if r == "side" and issubclass(cls, (Extrude, Revolve, Loft, Sweep)) else r for r in cls.ROLES]
 
 
 def _aliases(cls: type[Feature]) -> list[tuple[str, str]]:

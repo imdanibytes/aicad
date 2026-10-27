@@ -125,8 +125,11 @@ def cut_ends(root, bom) -> tuple[dict, list, list]:
             which = ("start", "end")[end]
             rel = f"{DIR}/{stem}-{which}.svg"
             onto = ", ".join(short(uniq[i]) for i in data["runs"])
+            a, b = data["ab"]
+            shape = (f"Ø{branch.od.value:.4g}mm" if abs(a - b) < 1e-9 else
+                     f"ovalised {2 * a:.4g} x {2 * b:.4g}mm (along x the 0deg line)")
             title = (f"{r.id + ' ' if r is not None else ''}{short(branch)}, {which}: coped onto {onto}; "
-                     f"Ø{branch.od.value:.4g}mm, {math.pi * branch.od.value:.1f}mm round")
+                     f"{shape}, {float(x[-1] + (x[1] - x[0])):.1f}mm round")
             templates.append((rel, svg(x, depth, branch.od.value, title)))
             ends.setdefault(branch, {})[end] = f"coped onto {onto} (`{rel}`, {float(max(depth)):.1f}mm deep)"
     root.__dict__["_weld_cut_ends"] = (bom, (ends, templates, schedule))
@@ -141,7 +144,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     the weld kit's envelopes), which the `undimensioned-feature` lint then does not ask of. A slot, a socket and a
     vent drilled into it are named but not covered. Nothing for any other part."""
     from aicad.core.boolean import Cut
-    from aicad.kernel.tube_lints import describe, stock_text
+    from aicad.kernel.tube_lints import describe, shape_text, stock_text
     from aicad.kits.weld import Tube, TubeEnvelope
     from aicad.process import MATERIALS, material_of
 
@@ -152,8 +155,9 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     name = material_of(part, profile).value
     d = describe(part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
     words = [ends.get(i, d["ends"][i]).replace("`", "") for i in (0, 1)]
+    shaped = shape_text(d).rstrip("; ")
     out = [f"TUBE: {stock_text(d)}, cut {d['cut']:g} long (its longest generator {d['generator']:.1f} and an "
-           f"allowance to dress the ends)", f"START: {words[0]}", f"END: {words[1]}"]
+           f"allowance to dress the ends){'; ' + shaped if shaped else ''}", f"START: {words[0]}", f"END: {words[1]}"]
     if ends.get("vents"):
         out.append(f"VENTS: drilled into from {', '.join(ends['vents'])} on assembly")
     covered = {part.bore.path} if getattr(part, "bore", None) is not None else set()
@@ -168,7 +172,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
 
 def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
     """`(files, welds.md text, gaps)`: nothing when `root` has no weld joint."""
-    from aicad.kernel.tube_lints import describe, stock_text
+    from aicad.kernel.tube_lints import describe, shape_text, stock_text
     from aicad.kits.weld import Tube
 
     ends, templates, schedule = cut_ends(root, bom)
@@ -208,7 +212,9 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
             words[0] += f"; vented into from {', '.join(e['vents'])}"
         r = row(p)
         mass = f"{d['mass']:.0f}" if d["mass"] is not None else ""
-        lines.append(f"| {r.id if r else ''} | `{short(p)}` | {stock_text(d)} | {d['cut']:g} | {words[0]} | "
+        shaped = shape_text(d).rstrip("; ")
+        lines.append(f"| {r.id if r else ''} | `{short(p)}` | {stock_text(d)}{'; ' + shaped if shaped else ''} | "
+                     f"{d['cut']:g} | {words[0]} | "
                      f"{words[1]} | {mass} |")
         key = stock_text(d)
         buy[key] = buy.get(key, 0.0) + d["cut"]
@@ -216,7 +222,10 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
             gaps.append(Gap(short(p), f"{short(p)}: Ø{d['od']:.4g} x {d['wall']:.3g}mm is not a listed tube size",
                             "name its stock (a bought shell, a machined bar) or pick a listed size"))
     lines += ["", "A tube's own +x is its 0deg line (`weld.tube` lays it toward `up`, the world's +z by default): "
-              "scribe it along the tube before cutting; both ends' templates start on it.", "",
+              "scribe it along the tube before cutting; both ends' templates start on it. A bent tube is cut to its "
+              "centreline's length and bent first, the scribed line carried round each bend with the tube "
+              "(its end leg's 0deg line is that line where it reaches the end), then coped; an ovalised end is "
+              "squashed before its cope is marked.", "",
               "## Weld schedule", "",
               "| joint | tube | kind | onto | weld (mm) | dihedral (deg) | leg (mm) | problem |",
               "|---|---|---|---|---|---|---|---|"]

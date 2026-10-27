@@ -14,6 +14,8 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
 | `Sketch.path(start=(u, v))…close()` (lines, arcs, `spline_through`) | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 | `Sketch.text(text, size, font="sans-bold")` (lettering: an Extrude only) | none: its sides are plain `side` |
+| `Sketch.ellipse(du, dv)` (centred, its seam on +u) | none: its one side is plain `side` |
+| `Sketch.spline([(u, v), …])` (a closed periodic spline: one smooth edge, no seam) | none: its one side is plain `side` |
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
@@ -120,6 +122,8 @@ def inradius_of(kind: str, dims) -> float | None:
         return min(dims["du"], dims["dv"]) / 2
     if kind == "circle":
         return dims["r"]
+    if kind == "ellipse":
+        return min(dims["du"], dims["dv"]) / 2
     if kind == "slot":
         return dims["width"] / 2
     if kind == "d_shape":
@@ -155,6 +159,9 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
         return -half, half
     if kind == "circle":
         return -dims["r"], dims["r"]
+    if kind == "ellipse":
+        half = (dims["du"], dims["dv"])[k] / 2
+        return -half, half
     if kind == "slot":
         sizes = (dims["length"], dims["width"])
         half = (sizes[::-1] if dims.get("along") == "v" else sizes)[k] / 2
@@ -171,6 +178,9 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
         return min(values), max(values)
     if kind == "text":
         raise ModelError("a text sketch has no span: it is for an Extrude only", code="bad-feature-args")
+    if kind == "spline":  # its points (the curve between them may bulge a little past them)
+        values = [p[k] for p in dims["points"]]
+        return min(values), max(values)
     if kind == "path":
         lo, hi = math.inf, -math.inf
         for entry in dims["segments"]:
@@ -337,6 +347,45 @@ class Sketch(Placeable):
             raise ModelError(f"Sketch.text font must be one of {', '.join(map(repr, TEXT_FONTS))}, got "
                              f"{value_text(font)}", code="bad-feature-args", source=source)
         return cls("text", {"text": text, "size": size_mm, "font": font}, (), source=source)
+
+    @classmethod
+    def ellipse(cls, du: Quantity, dv: Quantity) -> "Sketch":
+        """An ellipse `du` across u and `dv` across v, centred: one edge, its seam on +u whichever axis is the
+        longer (so a sweep blends it from a circle with no twist). No keys: its one side is plain `side`."""
+        source = caller_source()
+        du_mm, dv_mm = to_mm(du, "Sketch.ellipse du", source), to_mm(dv, "Sketch.ellipse dv", source)
+        _positive(du_mm, "ellipse du", source)
+        _positive(dv_mm, "ellipse dv", source)
+        return cls("ellipse", {"du": du_mm, "dv": dv_mm}, (), source=source)
+
+    @classmethod
+    def spline(cls, points: list) -> "Sketch":
+        """A closed periodic spline through `points` [(u, v), ...], at least 3, back to the first with no seam
+        and no corner: one smooth edge (`GeomAPI_Interpolate`, periodic), so an oval or a mouse's outline needs
+        no second spline meeting the first tangent. The points are kept counterclockwise (a clockwise list is
+        reversed); the curve is checked as its closed polyline, which may not cross itself (the curve can bulge
+        a little past its points). No keys: its one side is plain `side`."""
+        source = caller_source()
+        if not isinstance(points, (list, tuple)) or not all(
+                isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
+            raise ModelError(f"Sketch.spline points must be a list of (u, v) pairs of lengths, got {value_text(points)}",
+                             code="bad-feature-args", source=source)
+        pts = tuple((to_mm(u, f"Sketch.spline point {i} u", source) + 0.0, to_mm(v, f"Sketch.spline point {i} v",
+                                                                                 source) + 0.0)
+                    for i, (u, v) in enumerate(points))
+        if len(pts) < 3:
+            raise InvalidSketchError(f"a closed spline needs at least 3 points, got {len(pts)}", source=source)
+        if math.dist(pts[0], pts[-1]) <= 1e-6:
+            raise InvalidSketchError("Sketch.spline returns to its first point by itself: leave the repeated last "
+                                     "point out", source=source)
+        area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1])) / 2
+        ordered = pts if area >= 0 else tuple(reversed(pts))
+        try:
+            _check_points(ordered, source)
+        except InvalidSketchError as err:
+            raise InvalidSketchError(f"Sketch.spline: its points, joined in order, {err.message.removeprefix('polygon points ')}"
+                                     .replace("polygon points", "points"), source=source) from None
+        return cls("spline", {"points": ordered}, (), source=source)
 
     @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":

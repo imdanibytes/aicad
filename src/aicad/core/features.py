@@ -1,10 +1,13 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
+import math
+
 from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, PieceRef, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
 from aicad.core.sketch_path import SketchPath
+from aicad.core.spine import Spine, _direction
 from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.errors import ADDRESSING, UnknownRoleError, caller_source
@@ -826,6 +829,171 @@ def _one_placement(section: Sketch, source: str | None) -> None:
             "a Loft section is one placed sketch; to repeat a loft, put it in a Part and pattern the part "
             "(Part(...).at_each(poses))", code="bad-feature-args", source=source,
         )
+
+
+SCALES = ("uniform", "u", "v")
+
+
+class Sweep(Feature):
+    """A profile carried along a 3D `Spine` (`aicad.core.spine`): a bent tube, a handle, a rail, a ring.
+
+    `profile` is a closed `Sketch` in the plane square to the spine where it starts: its origin on the spine's first
+    point, its n along the spine's first tangent, and its u and v by the face-frame rule (v toward the owner's +z,
+    or +y when the spine starts along z), or with `up=(x, y, z)` its v toward that direction. `.at(u, v, turn=)`
+    may move it off the spine within that plane. The profile keeps its attitude as it goes: turned through each
+    bend by the least rotation (no twist), as a tube bender carries a tube's seam.
+
+    - `sections=[(at, sketch), ...]`: the section changes along the way, each sketch the section `at` that far
+      along the spine (a length, increasing, past 0); the profile is the section at 0, and between two the section
+      blends from one to the next. Every section needs the same number of edges (a circle to an ellipse, a rect to
+      a rect). A chainstay ovalised at the shell is a circle at 0 and 300mm and an ellipse at 340mm and on.
+    - `guide=<Spine>`: a rail the profile follows: at each place along the spine the profile is scaled about the
+      spine so it reaches the rail, measured in the profile's plane from the spine, against the rail's reach where
+      the sweep starts; `scale="uniform"` scales it all, `"u"` or `"v"` only across that axis (a side curve, a top
+      curve). The rail must cross every plane square to the spine along its length.
+    - a closed spine (`Spine.spline(..., closed=True)`) makes a ring: no start or end, no sections or guide.
+
+    An add (`cut=False`) is fused to the body; a cut removes the sweep from it (its faces are the pocket's,
+    derived). Faces: `start` (the profile where the sweep begins), `end`, and `side` (`side[key]` when every
+    section has the same keys: the faces that key's edge sweeps, one per spine edge). Refused before building
+    (`bad-feature-args`): a profile wider than a bend's radius (the inside of the bend would fold over itself).
+    Never a pattern: pattern a part holding it."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, profile: Sketch, along: Spine, *, up=None, sections: list | tuple = (), guide=None,
+                 scale: str = "uniform", cut: bool = False):
+        super().__init__()
+        src = self._source
+        self.sections = tuple(self._section(i, s, src) for i, s in enumerate([(0 * mm, profile), *sections]))
+        if not isinstance(along, Spine):
+            raise ModelError(f"Sweep along= is a Spine (Spine.lines(...), Spine.spline(...)), got "
+                             f"{value_text(along)}", code="bad-feature-args", source=src)
+        ats = [at for at, _ in self.sections]
+        for i, (a, b) in enumerate(zip(ats, ats[1:])):
+            if not b > a:
+                raise ModelError(f"Sweep sections run along the spine in order, each past the last: section {i + 1} "
+                                 f"is at {_mm(b)}, after {_mm(a)}", code="bad-feature-args", source=src)
+        if along.kind == "lines" and ats[-1] > along.length + 1e-6:
+            raise ModelError(f"Sweep section {len(ats) - 1} is at {_mm(ats[-1])}, past the spine's end "
+                             f"({_mm(along.length)} along it)", code="bad-feature-args", source=src)
+        if guide is not None and not isinstance(guide, Spine):
+            raise ModelError(f"Sweep guide= is a Spine the profile follows, got {value_text(guide)}",
+                             code="bad-feature-args", source=src)
+        if guide is not None and len(self.sections) > 1:
+            raise ModelError("a Sweep takes sections= or guide=, not both: the guide sets the section's size",
+                             code="bad-feature-args", source=src)
+        if scale not in SCALES:
+            raise ModelError(f"Sweep scale= is \"uniform\", \"u\" or \"v\", got {value_text(scale)}",
+                             code="bad-feature-args", source=src)
+        if along.closed and (guide is not None or len(self.sections) > 1):
+            raise ModelError("a Sweep along a closed spine (a ring) takes no sections= or guide=",
+                             code="bad-feature-args", source=src)
+        if guide is not None and guide.closed:
+            raise ModelError("a Sweep's guide is an open spine, from where the sweep starts to where it ends",
+                             code="bad-feature-args", source=src)
+        if not isinstance(cut, bool):
+            raise ModelError(f"Sweep cut= must be True or False, got {value_text(cut)}", code="bad-feature-args",
+                             source=src)
+        self.along, self.guide, self.scale, self.cut = along, guide, scale, cut
+        self.up = _direction(up, "Sweep up", src)
+        if along.kind == "lines":
+            for b in along.bends():
+                reach = max(self._reach(sk) for _, sk in self.sections)
+                if reach >= b.radius - 1e-9:
+                    raise ModelError(f"the Sweep's profile reaches {_mm(reach)} from the spine, as far as or past its "
+                                     f"bends' radius ({_mm(b.radius)}): the inside of each bend would fold over "
+                                     f"itself; a larger bend= or a smaller profile", code="bad-feature-args",
+                                     source=src)
+
+    @staticmethod
+    def _section(i: int, entry, src) -> tuple:
+        what = "profile" if i == 0 else f"section {i}"
+        if i > 0 and not (isinstance(entry, (tuple, list)) and len(entry) == 2):
+            raise ModelError(f"Sweep sections= is a list of (at, sketch) pairs, at a length along the spine; "
+                             f"{what} is {value_text(entry)}", code="bad-feature-args", source=src)
+        at, sketch = entry
+        if isinstance(sketch, SketchPath):
+            raise sketch.not_closed(src)
+        if not isinstance(sketch, Sketch) or sketch.kind == "text":
+            raise ModelError(f"Sweep {what} must be a closed Sketch, got {value_text(sketch)}",
+                             code="bad-feature-args", source=src)
+        placed = sketch.placement
+        if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
+                                   or placed.lift or placed.point is not None or placed.axes is not None):
+            raise ModelError(f"a Sweep {what} may only move .at(u, v, turn=) within its plane, no lift, axis=, .on() "
+                             f"or pattern: it lies square to the spine", code="bad-feature-args", source=src)
+        at_mm = to_mm(at, f"Sweep {what} at", src)
+        if i > 0 and not at_mm > 0:
+            raise ModelError(f"Sweep {what} is at {_mm(at_mm)}: a section is a length past the start along the spine "
+                             f"(the profile is the section at 0)", code="bad-feature-args", source=src)
+        return at_mm, sketch
+
+    @staticmethod
+    def _reach(sketch: Sketch) -> float:
+        """How far the sketch, as placed in its plane, reaches from the spine (mm, its box's farthest corner)."""
+        du, dv = sketch.placement.offset if sketch.placement is not None else (0.0, 0.0)
+        u0, u1 = (x + du for x in sketch.span("v"))
+        v0, v1 = (x + dv for x in sketch.span("u"))
+        if sketch.kind == "circle" and (du, dv) == (0.0, 0.0):
+            return sketch.dims["r"]
+        return max(math.hypot(u, v) for u in (u0, u1) for v in (v0, v1))
+
+    @property
+    def profile(self) -> Sketch:
+        return self.sections[0][1]
+
+    @property
+    def keyed(self) -> bool:
+        """Whether every section has the same edge keys, so its sides are named by key."""
+        first = self.profile.keys
+        return all(_same_keys(first, s.keys) for _, s in self.sections[1:])
+
+    @property
+    def keys(self) -> tuple:
+        return tuple(self.profile.keys) if self.keyed else ()
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        return super().__getattr__(name)
+
+    def _misplaced(self, method: str):
+        raise ModelError(f"a Sweep has no .{method}(): its spine's points are in the owner's axes (and its profile "
+                         f"moves .at(u, v) in its plane); to repeat a sweep, pattern a part holding it",
+                         path=self.path, code="bad-feature-args", source=caller_source())
+
+    def on(self, *args, **kwargs):
+        """Not for a Sweep: its spine's points place it."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Sweep: its spine's points place it."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Sweep: pattern a part holding it."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        if not self.keyed:
+            raise UnknownRoleError(f"{self.path}.side has no key {value_text(key)}: its sections have different keys, "
+                                   "so its sides are only side", source=caller_source())
+        keys = self.keys
+        if not keys:
+            raise UnknownRoleError(f"{self.path}.side has no key {value_text(key)}: its profile has one edge (a circle "
+                                   f"or a closed spline): use side", source=caller_source())
+        if not any(type(k) is type(key) and k == key for k in keys):
+            raise UnknownRoleError(f"{self.path}.side has no key {value_text(key)} (keys: {', '.join(map(str, keys))})",
+                                   source=caller_source())
+        return Ref(self, "side", key=key, index=index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.keys] or ["side"]
+        return (["start", "end"] if not self.along.closed else []) + sides
+
+    def inputs(self) -> list[Ref]:
+        return []
 
 
 HANDS = ("right", "left")

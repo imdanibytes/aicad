@@ -37,7 +37,9 @@ It builds with all 7 checks passing and no warning. The top shell, the base and 
 2. **Fillets are rolling-ball, so G1 only.** The nose and tail rounds pass `smooth(..., "G1")`, but their curvature jumps 0.18 and 0.19 per mm, which shows as a highlight break on a glossy shell. There is no G2 blend (curvature-continuous fillet) and no variable-radius fillet.
 3. **Draft only on planar faces, and taper not on spline outlines.** `Draft` refuses curved faces, and a tapered `Extrude` of a spline outline fails in OCCT (OCCT-161). The base's drafted edge is a loft to a hand-inset outline, so its draft is approximate (the lint reads it over the 1deg minimum).
 4. **No closed periodic spline.** A closed smooth outline needs two splines that meet tangent, so every oval has two seams.
+   *Since (path sweeps, 2026-10-27):* `Sketch.spline(points)` is one closed periodic spline, and `Spine.spline(points, closed=True)` sweeps a ring. The mouse itself is not yet remodelled with it.
 5. **No path sweep, curve network or Gordon surface.** The shell is a loft through cross-sections only. Shapes defined by side curves, or by a top curve and a plan curve, can't be modelled directly.
+   *Since (path sweeps, 2026-10-27):* `Sweep(profile, along, guide=rail, scale="uniform"|"u"|"v")` carries a profile along a spine with its size set by a guide rail (24 stations, swept smooth: OCCT's own guide modes fail, OCCT-270), and `sections=[(s, sketch), ...]` changes the profile along the way. That is the first step towards side-curve surfaces; a curve network or Gordon surface is still missing.
 6. **The moulding model is basic:**
    - The mould is still read as two halves parted between up-facing and down-facing faces.
    - There is no modelled parting surface, no side actions or lifters, no shrinkage, and no sink-mark check for the posts on a thin wall.

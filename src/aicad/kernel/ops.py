@@ -75,6 +75,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     # the walls, floor and ceiling a revolved or lofted cut tool leaves (M2b, as `extrude_cut`'s)
     "revolve_cut": frozenset({"side", "start", "end"}),
     "loft_cut": frozenset({"side", "start", "end"}),
+    "sweep_cut": frozenset({"side", "start", "end"}),  # a cut Sweep's groove or bore, as a loft cut's
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
     "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
@@ -1307,6 +1308,17 @@ def _note_stops(target: TaggedShape, pockets, walled: dict, said: dict) -> None:
                 f"{round(wall.beyond[0][0] - wall.depth, 2):g}mm further on its axis{what}: give until=\"all\" to "
                 f"go through it all, or cut each wall from its own face")
             return
+
+
+def sweep_cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
+    """A swept groove or bore: the sweep `tool` (`sweeps.sweep`, built as an add is) cut from `target`. Its faces
+    become the pocket's where they lie in material, derived (`DERIVED_ROLES["sweep_cut"]`); a cap left with no face
+    is dropped from the history (`_unmade`): never produced."""
+    _note_tool(feature, None, tool.shape)
+    result = cut(target, TaggedShape(tool.shape, tool.table), feature)
+    for role in ("start", "end"):
+        result = _unmade(result, Tag(feature, role))
+    return result
 
 
 @contextmanager

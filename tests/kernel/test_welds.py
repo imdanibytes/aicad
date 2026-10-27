@@ -264,3 +264,102 @@ def test_a_copes_cutter_has_no_build_step_and_no_bom_row():
     assert c.passed and "ta_" not in c.message and "tb_" not in c.message, c.message
     names = {n for row in bom_build(r, STEEL).rows for n in row.used_on.split(", ") if n}
     assert names == {"a", "b", "t"}, names
+
+
+# --- bent and ovalised tubes -------------------------------------------------------------------------------------
+
+def _tee_at_end(bent: bool, oval=None):
+    """A branch coped at its end onto a run along x: straight down z from 200mm, or bent: along -x from x 150 at z
+    250, round a 50mm bend, then down z, its last leg the straight branch's line."""
+
+    class Tee(Assembly):
+        def build(self):
+            self.run = weld.tube((-150 * mm, 0 * mm, 0 * mm), (150 * mm, 0 * mm, 0 * mm), od=2 * R * mm,
+                                 wall=1.65 * mm)
+            if bent:
+                self.branch = weld.tube((150 * mm, 0 * mm, 250 * mm), (0 * mm, 0 * mm, 0 * mm),
+                                        via=[(0 * mm, 0 * mm, 250 * mm)], bend=50 * mm, od=19.05 * mm,
+                                        wall=0.889 * mm, oval=oval)
+            else:
+                self.branch = weld.tube((0 * mm, 0 * mm, 200 * mm), (0 * mm, 0 * mm, 0 * mm), od=19.05 * mm,
+                                        wall=0.889 * mm, oval=oval)
+            self.j = weld.cope(self.branch, onto=self.run)
+
+        def checks(self):
+            yield from weld.checks(self)
+
+    return build(Tee(), STEEL)
+
+
+def test_a_bent_tubes_end_is_coped_on_its_last_leg_as_a_straight_ones():
+    from aicad.kernel.welds import cope_ends, weld_lengths
+
+    straight, bent = _tee_at_end(False), _tee_at_end(True)
+    for r in (straight, bent):
+        assert joint(r).passed, joint(r).message
+    ds = [cope_ends(r.built.children["branch"], [r.built.children["run"]]) for r in (straight, bent)]
+    assert list(ds[0]) == list(ds[1]) == [1]  # the end, on the run
+    a, b = ds[0][1], ds[1][1]
+    assert weld_lengths(a)[0] == pytest.approx(weld_lengths(b)[0], abs=1e-6)
+    assert (a["s"].max() - a["s"].min()) == pytest.approx(b["s"].max() - b["s"].min(), abs=1e-6)
+    assert joint(straight).measured == joint(bent).measured  # the least dihedral, 90deg
+
+
+def test_a_bent_tube_reads_its_bend_and_its_square_start():
+    r = _tee_at_end(True)
+    [d] = [d for d in r.diagnostics if d.code == "tube-stock" and d.path.endswith("branch")]
+    assert "bent once at 50mm centreline radius" in d.message and "its start square, its end coped" in d.message
+    spine = weld.tube_spine(r.built.children["branch"].part)
+    assert r.built.children["branch"].part.length.value == pytest.approx(spine.length)
+
+
+def test_an_ovalised_end_keeps_its_girth_and_its_template_unrolls_round_it():
+    from aicad.kernel.welds import cope_ends, template
+
+    oval = weld.Oval(14 * mm, length=20 * mm, blend=30 * mm, end="end")
+    r = _tee_at_end(False, oval)
+    assert joint(r).passed, joint(r).message
+    part = r.built.children["branch"].part
+    [(end, a, b, held, blend)] = part.ovals
+    assert end == 1 and b == 7 and a > 19.05 / 2
+    girth = math.pi * (3 * (a + b) - math.sqrt((3 * a + b) * (a + 3 * b)))
+    assert girth == pytest.approx(math.pi * 19.05, rel=1e-9)
+    data = cope_ends(r.built.children["branch"], [r.built.children["run"]])[1]
+    pts = data["points"]
+    assert np.allclose((pts[:, 0] / a) ** 2 + (pts[:, 1] / b) ** 2, 1)
+    x, _ = template(1, data)
+    assert x[-1] + (x[1] - x[0]) == pytest.approx(girth, rel=1e-4)
+    [d] = [d for d in r.diagnostics if d.code == "tube-stock" and d.path.endswith("branch")]
+    assert "its end ovalised" in d.message
+
+
+def test_a_cope_onto_a_bent_runs_leg():
+    class Tee(Assembly):
+        def build(self):
+            self.run = weld.tube((-150 * mm, 0 * mm, 100 * mm), (150 * mm, 0 * mm, 0 * mm),
+                                 via=[(-50 * mm, 0 * mm, 0 * mm)], bend=80 * mm, od=2 * R * mm, wall=1.65 * mm)
+            self.branch = weld.tube((80 * mm, 0 * mm, 0 * mm), (80 * mm, 0 * mm, 200 * mm), od=19.05 * mm,
+                                    wall=0.889 * mm)
+            self.j = weld.cope(self.branch, onto=self.run)
+
+        def checks(self):
+            yield from weld.checks(self)
+
+    c = joint(build(Tee(), STEEL))
+    straight = joint(run_at(90, beta=19.05 / (2 * R)))
+    assert c.passed and c.measured == straight.measured == "90.0deg", c.message
+    assert c.message.split("weld ")[2].split("mm")[0] == straight.message.split("weld ")[2].split("mm")[0]
+
+
+def test_a_bent_tube_needs_a_bend_radius_wider_than_itself():
+    from aicad.core.graph import ModelError
+
+    with pytest.raises(ModelError, match="give bend="):
+        weld.tube((0 * mm, 0 * mm, 0 * mm), (100 * mm, 0 * mm, 100 * mm), via=[(0 * mm, 0 * mm, 100 * mm)],
+                  od=20 * mm, wall=1 * mm)
+    with pytest.raises(ModelError, match="fold over"):
+        weld.tube((0 * mm, 0 * mm, 0 * mm), (100 * mm, 0 * mm, 100 * mm), via=[(0 * mm, 0 * mm, 100 * mm)],
+                  bend=8 * mm, od=20 * mm, wall=1 * mm)
+    with pytest.raises(ModelError, match="squashes"):
+        weld.tube((0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 100 * mm), od=20 * mm, wall=1 * mm,
+                  oval=weld.Oval(25 * mm, length=10 * mm, blend=10 * mm))

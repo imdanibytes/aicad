@@ -142,12 +142,14 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
         text += (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
                  if bar is not None else ", turned from a forged blank")
     if process == "tube":  # the tube it is cut from and how its ends are cut (`kernel.tube_lints`, welds.md)
-        from aicad.kernel.tube_lints import describe, stock_text
+        from aicad.kernel.tube_lints import describe, shape_text, stock_text
         from aicad.kits.weld import Tube
 
         if isinstance(node.part, Tube):
             d = describe(node.part, node.local_body.shape)
-            text += f", cut from {stock_text(d)} tube, {d['cut']:g}mm, ends {d['ends'][0]} and {d['ends'][1]} (welds.md)"
+            shaped = shape_text(d).rstrip("; ")
+            text += (f", cut from {stock_text(d)} tube, {d['cut']:g}mm, {shaped + ', ' if shaped else ''}ends "
+                     f"{d['ends'][0]} and {d['ends'][1]} (welds.md)")
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else

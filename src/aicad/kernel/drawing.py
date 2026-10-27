@@ -202,12 +202,12 @@ def part_drawing(result, path: str, profile, *, views=None, sections=(), details
 
 def solids(node) -> list:
     """`(path, instances)` of each feature of `node`'s part that adds material (a non-cutting `Extrude`, `Box`,
-    `Cylinder`, `Revolve` or `Loft`), in feature order: what `lint.undimensioned_body` asks of."""
-    from aicad.core.features import Extrude, Holes, Loft, Revolve
+    `Cylinder`, `Revolve`, `Loft` or `Sweep`), in feature order: what `lint.undimensioned_body` asks of."""
+    from aicad.core.features import Extrude, Holes, Loft, Revolve, Sweep
 
     out = []
     for f in node.part.features:
-        if isinstance(f, (Extrude, Revolve, Loft)) and not isinstance(f, Holes) and not getattr(f, "cut", False):
+        if isinstance(f, (Extrude, Revolve, Loft, Sweep)) and not isinstance(f, Holes) and not getattr(f, "cut", False):
             out.append((f.path, getattr(f, "pattern_count", None) or 1))
     return out
 

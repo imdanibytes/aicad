@@ -10,8 +10,9 @@ Intake:
 - Process: every tube is straight-gauge 4130 cut from a stockist's sizes (given: "welds"; assumed: TIG, chromoly);
   the dropouts are 5mm 4130 plate and the fork crown a 4130 block, machined; the wheels are bought (envelopes only).
 - Tubes (OD x wall): top and seat tube 1-1/8 x .035in, down tube 1-1/4 x .035in, head tube 1-1/2 x .083in (reamed
-  for a 34mm external-cup headset, assumed), chainstays 7/8 x .035in, seat stays 1/2 x .035in, steerer 1-1/8 x .065in,
-  fork blades 7/8 x .049in. The bottom bracket shell is Ø40 x 2.6mm (a BSA shell, its threads not modelled), not a
+  for a 34mm external-cup headset, assumed), chainstays 7/8 x .035in ovalised to 16mm across at the shell, seat stays
+  5/8 x .035in ovalised to 11mm across at the seat tube (so they sit side by side on it), steerer 1-1/8 x .065in,
+  fork blades 7/8 x .049in, raked: straight from the crown and bent forward 30mm over their lower part. The bottom bracket shell is Ø40 x 2.6mm (a BSA shell, its threads not modelled), not a
   listed tube: the tube-stock lint says so.
 - Spacing: 130mm at the rear, 100mm at the front (rim-brake road hubs, assumed).
 
@@ -21,9 +22,9 @@ Options considered:
    check (the weld kit), and it is how most steel frames are built now.
 2. A lugged, brazed frame: tubes mitred into cast lugs. Lugs are castings with sockets; aicad has no brazing joint or
    lug catalogue, and a lug's shape is a freeform casting (the mouse's findings).
-3. Bent, ovalised stays (most modern steel frames): aicad has no tube bending (no sweep along a path), so the stays are
-   straight; the 1/2in seat stays are slimmer than usual so they sit side by side on the seat tube, and the
-   chainstays leave the tire 4mm or more (`apart`).
+3. Bent, ovalised stays and raked blades (most steel frames), with `weld.tube(via=, bend=, oval=)`. Chosen in part:
+   the chainstays and seat stays are ovalised at their front ends, as most are, and the fork blades are raked by a
+   bend; the stays stay straight, since the chainstays leave the tire 4mm or more (`apart`) without an S-bend.
 
 Pieces: the frame (head, top, seat and down tubes, the bottom bracket shell, two chainstays, two seat stays, two
 rear dropouts); the fork (steerer, crown, two blades, two dropouts); two wheels (bought). Joints: 13 in the frame and
@@ -32,7 +33,7 @@ rear dropouts); the fork (steerer, crown, two blades, two dropouts); two wheels 
 How it is made: the tubes are cut to the cut list and coped to the templates in the fab pack (`welds.md`, `welds/`),
 tacked in a jig and TIG welded; the down tube, seat tube and chainstays are vented into the bottom bracket shell, the
 top tube and seat stays into the seat tube, and the fork's blades carry a 2mm vent each. What aicad checks: every
-joint touches and leaves no stub, each cope's dihedral angle (the narrowest, 44deg, at the seat stays' toe), every
+joint touches and leaves no stub, each cope's dihedral angle (the narrowest, 45deg, at the seat stays' toe), every
 tube has a vent, the tires clear the stays, the fork crown and the down tube, and the fork turns in the head tube.
 What it does not check: the frame's stiffness and fatigue under riding loads, the welds' strength, the alignment
 after welding, the headset, bottom bracket and seat post fits, and brake reach."""
@@ -67,7 +68,10 @@ AC, RAKE, LOWER = 370.0, 45.0, 13.0  # fork axle to crown, rake, the lower heads
 STACK = DROP + (HT + LOWER + AC) * math.sin(math.radians(HA)) - RAKE * math.cos(math.radians(HA))
 REAR_OLD, FRONT_OLD, PLATE = 130.0, 100.0, 5.0  # hub spacings, dropout plate thickness
 TT_DROP, DT_RISE = 25.0, 40.0  # the top tube below the head tube's top, the down tube above its bottom
-SS_DROP, SS_OFF = 45.0, 7.6  # the seat stays below the top tube on the seat tube, and each side of its axis
+SS_DROP, SS_OFF = 45.0, 6.2  # the seat stays below the top tube on the seat tube, and each side of its axis
+CS_MINOR, SS_MINOR = 16.0, 11.0  # the chainstays' and seat stays' ovalised front ends, across (mm)
+CROWN_OFF, BEND_UP, BLADE_BEND = 15.0, 170.0, 450.0  # the blades' offset at the crown, their bend's corner above the
+# axle along the steering axis, and its centreline radius: the rest of the rake is the bend
 CS_Y = 21.5  # the chainstays on the shell, each side of the middle
 TAB = 28.0  # a stay's end, from the axle along its tab
 TIRE_R, TIRE_W, RIM_R = 337.0, 28.0, 311.0  # a 700 x 28c tire's outside radius and width; ISO 622's bead seat
@@ -77,7 +81,7 @@ TT = ST = (28.575, 0.889)  # 1-1/8 x .035
 DT = (31.75, 0.889)  # 1-1/4 x .035
 HEAD = (38.1, 2.108)  # 1-1/2 x .083
 CHAIN = (22.225, 0.889)  # 7/8 x .035
-SEATSTAY = (12.7, 0.889)  # 1/2 x .035
+SEATSTAY = (15.875, 0.889)  # 5/8 x .035
 STEERER = (28.575, 1.651)  # 1-1/8 x .065
 BLADE = (22.225, 1.245)  # 7/8 x .049
 SHELL = (40.0, 2.6)  # a BSA bottom bracket shell, 68mm wide
@@ -123,7 +127,9 @@ def angle_to(frm, to) -> float:
 
 
 CS_ANGLE, SS_ANGLE = angle_to(REAR, BB), angle_to(REAR, SS_TOP)
-BLADE_ANGLE = math.degrees(math.atan2(-DOWN[2], -DOWN[0]))  # up the steering axis, in the side view
+BLADE_TOP = _add(_add(CROWN, DOWN, 8), FWD, CROWN_OFF)  # the blades' axis at the crown, in the side view
+BLADE_KNEE = _add(BLADE_TOP, DOWN, AC - 8 - BEND_UP)  # the corner the bend rounds, on the blade's upper line
+BLADE_ANGLE = angle_to(FRONT, BLADE_KNEE)  # the blade's lower leg, up from the axle, in the side view
 
 
 def tab_end(axle, angle, y):
@@ -180,12 +186,14 @@ class SeatTube(weld.Tube):
 
 
 class Blade(weld.Tube):
-    """A fork blade with a 2mm vent near its crown end, on its inside."""
+    """A raked fork blade with a 2mm vent near its crown end, on its 0deg line, 30mm from the end of its upper leg
+    (`weld.tube_ends`: the leg past its bend)."""
 
     def build(self):
         super().build()
-        r = self.od.value / 2
-        self.vent_at = Datum.frame(at=(r * mm, 0 * mm, self.length - 30 * mm), normal="+x")
+        end = weld.tube_ends(self)[1]
+        at = end.own(end.length - 30, x=end.a)
+        self.vent_at = Datum.frame(at=tuple(c * mm for c in at), normal=end.x)
         self.vent = Holes(2 * mm, depth=2 * mm).through(self.vent_at)
 
 
@@ -203,14 +211,18 @@ class Frame(Assembly):
         self.drop_r = Dropout(a=CS_ANGLE * deg, b=SS_ANGLE * deg).at(REAR[0] * mm, -REAR_OLD / 2 * mm, REAR[2] * mm,
                                                                    axis="-y")
         mid = REAR_OLD / 2 + PLATE / 2
+        # ovalised at the front: tall at the shell (its major axis on the 0deg line, toward the sky), narrow at the
+        # seat tube, so the two seat stays sit side by side on it
+        cs_oval = weld.Oval(CS_MINOR * mm, length=30 * mm, blend=60 * mm, end="start")
+        ss_oval = weld.Oval(SS_MINOR * mm, length=25 * mm, blend=50 * mm, end="start")
         self.chain_l = weld.tube(mm3(_v(0, CS_Y, 0)), mm3(tab_end(REAR, CS_ANGLE, mid)), od=CHAIN[0] * mm,
-                                 wall=CHAIN[1] * mm)
+                                 wall=CHAIN[1] * mm, oval=cs_oval)
         self.chain_r = weld.tube(mm3(_v(0, -CS_Y, 0)), mm3(tab_end(REAR, CS_ANGLE, -mid)), od=CHAIN[0] * mm,
-                                 wall=CHAIN[1] * mm)
+                                 wall=CHAIN[1] * mm, oval=cs_oval)
         self.stay_l = weld.tube(mm3(_v(SS_TOP[0], SS_OFF, SS_TOP[2])), mm3(tab_end(REAR, SS_ANGLE, mid)),
-                                od=SEATSTAY[0] * mm, wall=SEATSTAY[1] * mm)
+                                od=SEATSTAY[0] * mm, wall=SEATSTAY[1] * mm, oval=ss_oval)
         self.stay_r = weld.tube(mm3(_v(SS_TOP[0], -SS_OFF, SS_TOP[2])), mm3(tab_end(REAR, SS_ANGLE, -mid)),
-                                od=SEATSTAY[0] * mm, wall=SEATSTAY[1] * mm)
+                                od=SEATSTAY[0] * mm, wall=SEATSTAY[1] * mm, oval=ss_oval)
         # the main triangle
         self.st = weld.cope(self.seat, onto=self.shell, vent=True, reason="vented into the shell")
         self.dt = weld.cope(self.down, onto=[self.shell, self.seat], vent=True)
@@ -263,11 +275,12 @@ class Fork(Assembly):
             FRONT[0] * mm, (FRONT_OLD / 2 + PLATE) * mm, FRONT[2] * mm, axis="-y")
         self.drop_r = Dropout(a=BLADE_ANGLE * deg, b=BLADE_ANGLE * deg).at(
             FRONT[0] * mm, -FRONT_OLD / 2 * mm, FRONT[2] * mm, axis="-y")
-        top = _add(_add(CROWN, DOWN, 8), FWD, RAKE)
-        self.blade_l = weld.tube(mm3(tab_end(FRONT, BLADE_ANGLE, mid)), mm3(_v(top[0], 32, top[2])),
-                                 od=BLADE[0] * mm, wall=BLADE[1] * mm, cls=Blade)
-        self.blade_r = weld.tube(mm3(tab_end(FRONT, BLADE_ANGLE, -mid)), mm3(_v(top[0], -32, top[2])),
-                                 od=BLADE[0] * mm, wall=BLADE[1] * mm, cls=Blade)
+        # raked: up from the dropout, bent at the knee, then straight up the steering axis's line into the crown
+        for name, side in (("blade_l", 1), ("blade_r", -1)):
+            low = tab_end(FRONT, BLADE_ANGLE, side * mid)
+            knee = _v(BLADE_KNEE[0], side * (32 + (mid - 32) * BEND_UP / (AC - 8)), BLADE_KNEE[2])
+            setattr(self, name, weld.tube(mm3(low), mm3(_v(BLADE_TOP[0], side * 32, BLADE_TOP[2])), via=[mm3(knee)],
+                                          bend=BLADE_BEND * mm, od=BLADE[0] * mm, wall=BLADE[1] * mm, cls=Blade))
         self.sc = weld.socket(self.steerer, into=self.crown)
         self.bl = weld.socket(self.blade_l, into=self.crown)
         self.br = weld.socket(self.blade_r, into=self.crown)

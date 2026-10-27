@@ -10,7 +10,7 @@ registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
-from aicad.core.features import Draft, Extrude, HelicalSweep, Holes, Loft, Revolve, Split
+from aicad.core.features import Draft, Extrude, HelicalSweep, Holes, Loft, Revolve, Split, Sweep
 from aicad.core.graph import Feature
 from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child, source_of
 from aicad.core.placement import Placement
@@ -132,7 +132,8 @@ def feature_args(feature: Feature) -> dict:
     (a two-section loft is always built ruled, so it reads true); a `Split`'s
     plane `at` and a `Draft`'s `angle` and `neutral` (paths); a
     `HelicalSweep`'s `pitch`, `length` and `hand`, its `starts` when above 1
-    and `cut` when true (G2a); a `Thread`'s `thread` (its label), `length`
+    and `cut` when true (G2a); a `Sweep`'s spine (`along`, described), its `sections` count when
+    more than one, its `guide` and `scale`, and `cut` when true; a `Thread`'s `thread` (its label), `length`
     and `bevel` when true (G2a). Angles and
     lengths are quantities; `{}` for any other feature. An `Extrude` or
     `Revolve` whose sketch a kit drew (`Sketch.kit`: `mech.gear_sketch`,
@@ -153,6 +154,16 @@ def feature_args(feature: Feature) -> dict:
         return _with_kit(out, feature.sketch)
     if isinstance(feature, Loft):
         return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
+    if isinstance(feature, Sweep):
+        out = {"along": feature.along.describe()}
+        if len(feature.sections) > 1:
+            out["sections"] = len(feature.sections)
+        if feature.guide is not None:
+            out["guide"] = feature.guide.describe()
+            out["scale"] = feature.scale
+        if feature.cut:
+            out["cut"] = True
+        return out
     if isinstance(feature, HelicalSweep):
         out = {"pitch": _q(feature.pitch), "length": _q(feature.length), "hand": feature.hand}
         if feature.starts > 1:

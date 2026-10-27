@@ -1215,3 +1215,133 @@ def _require_on_plane(feature, head: str, face, plane: gp_Pln) -> None:
         for k in range(9):
             if plane.Distance(curve.Value(t0 + (t1 - t0) * k / 8)) > PLANAR:
                 raise KernelOpError(feature, f"{head}: a side OCCT reports planar strays from its plane")
+
+
+# --- sweeps along a spine ----------------------------------------------------------------------------------------
+
+def scaled_section(sf: SketchFace, frame, ku: float, kv: float) -> SketchFace:
+    """`sf` scaled about `frame`'s origin by `ku` along its u and `kv` along its v (both 1: itself), each keyed edge
+    mapped to its image, so a guided sweep's sections keep their keys."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform
+    from OCP.gp import gp_GTrsf
+
+    if abs(ku - 1) < 1e-12 and abs(kv - 1) < 1e-12:
+        return sf
+    if abs(ku - kv) < 1e-12:
+        trsf = gp_Trsf()
+        trsf.SetScale(gp_Pnt(*frame.origin), ku)
+        op = BRepBuilderAPI_Transform(sf.face, trsf, True)
+    else:
+        g = gp_GTrsf()
+        for axis, k in ((frame.u, ku), (frame.v, kv)):
+            step = gp_GTrsf()
+            step.SetAffinity(gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*axis)), k)
+            g = step.Multiplied(g)
+        op = BRepBuilderAPI_GTransform(sf.face, g, True)
+    face = TopoDS.Face(op.Shape())
+    edges = {}
+    for key, edge in sf.edges.items():
+        images = shapes_of(op.Modified(edge))
+        edges[key] = TopoDS.Edge(images[0]) if images else edge
+    return SketchFace(face, edges, sf.frame)
+
+
+def _pipe(spine_wire: TopoDS_Wire, sections: list, track, at_vertices: bool):
+    """`BRepOffsetAPI_MakePipeShell` along `spine_wire` (corrected Frenet), built and closed into a solid: each
+    section's outer wire added where it lies (`at_vertices`: at the place `track` gives its `at`), else the one
+    profile at the start."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+
+    op = BRepOffsetAPI_MakePipeShell(spine_wire)
+    op.SetMode(False)
+    for at, sf in sections:
+        w = BRepTools.OuterWire_s(sf.face)
+        if at_vertices:
+            p, _ = track.at(at)
+            op.Add(w, BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex(), False, False)
+        else:
+            op.Add(w, False, False)
+    op.Build()
+    return op
+
+
+def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float, SketchFace]], *, closed: bool,
+          keyed: bool, track=None, smooth: bool = False) -> TaggedShape:
+    """A solid swept along `spine_wire` (`BRepOffsetAPI_MakePipeShell`, corrected Frenet: the profile carried by
+    the least rotation). One section: the profile, at the start. Several, each `(at, face)` placed where it lies
+    along the spine (`at` mm from its start; `track` reads the place): with `smooth`, one sweep through them all
+    (OCCT blends a smooth law through every section: a guide's stations); else the spine is cut at each section
+    and each piece swept from its section to the next (OCCT's smooth law overshoots a section held constant: 11mm
+    circles at 0 and 200mm and 9mm ones at 260 and 300 bulged to 14.7mm between the first two), the last section
+    held to the end, and the pieces sewn into one solid with no face between them. A closed spine makes a ring.
+
+    Faces: `start` and `end` unless closed, and the sides: each face `Generated` by its piece's first section's
+    edges, `side[key]` when `keyed`, else plain `side`. Frames: `start` and `end` by the cap-frame rule with the first
+    and last section's frames. A result that is not one valid solid of positive volume is `feature-failed`."""
+    head = "sweep failed"
+    counts = {len(s.edges) for _, s in sections}
+    if len(counts) > 1:
+        listed = ", ".join(f"{len(s.edges)} at {at:g}mm" for at, s in sections)
+        raise KernelOpError(feature, f"{head}: its sections have different numbers of edges ({listed}): a sweep "
+                                     f"blends each section's edges into the next's, one to one")
+    with _kernel_errors(feature, head):
+        if len(sections) == 1 or smooth:
+            pieces = [(_pipe(spine_wire, sections, track, len(sections) > 1), sections[0][1])]
+        else:
+            stops = [at for at, _ in sections] + ([track.length] if sections[-1][0] < track.length - 1e-6 else [])
+            pieces = []
+            for i, (a, b) in enumerate(zip(stops, stops[1:])):
+                part = sections[i:i + 2] if i + 1 < len(sections) else sections[i:i + 1]
+                pieces.append((_pipe(track.piece(a, b), part, track, len(part) > 1), sections[i][1]))
+        for op, _ in pieces:
+            if not op.IsDone():
+                raise KernelOpError(feature, f"{head}: OpenCascade could not sweep the profile along the spine")
+            if not op.MakeSolid():
+                raise KernelOpError(feature, f"{head}: the swept profile does not close into a solid")
+        if len(pieces) == 1:
+            op = pieces[0][0]
+            shape = _shape_or_raise(op, feature, head, build=False)
+
+            def image(face):
+                return face
+        else:
+            inner = {FaceKey(TopoDS.Face(op.LastShape())) for op, _ in pieces[:-1]}
+            inner |= {FaceKey(TopoDS.Face(op.FirstShape())) for op, _ in pieces[1:]}
+            sewing = BRepBuilderAPI_Sewing(SEW_TOL)
+            for op, _ in pieces:
+                for face in faces_of(op.Shape()):
+                    if FaceKey(face) not in inner:
+                        sewing.Add(face)
+            sewing.Perform()
+            shells = shells_of(sewing.SewedShape())
+            if len(shells) != 1 or sewing.NbFreeEdges() or sewing.NbMultipleEdges():
+                raise KernelOpError(feature, f"{head}: its pieces, section to section, did not sew into one closed "
+                                             f"shell")
+            fixer = ShapeFix_Solid()
+            shape = fixer.SolidFromShell(shells[0])
+            expected = sum(volume(op.Shape()) for op, _ in pieces)
+            if not is_valid(shape) or abs(volume(shape) - expected) > 1e-6 * expected:
+                raise KernelOpError(feature, f"{head}: its sewn pieces are not one valid solid of their volume")
+
+            def image(face):
+                return sewing.Modified(face) if sewing.IsModified(face) else face
+        names = _Names(feature, head, "sweep")
+        if not closed:
+            names.name(image(pieces[0][0].FirstShape()), Tag(feature, "start"))
+            names.name(image(pieces[-1][0].LastShape()), Tag(feature, "end"))
+        for op, first in pieces:
+            for key, edge in first.edges.items():
+                for face in _faces(op.Generated(edge)):
+                    face = TopoDS.Face(image(face))
+                    if FaceKey(face) not in names.roles:
+                        names.name(face, Tag(feature, "side", key=key) if keyed and key is not None
+                                   else Tag(feature, "side"))
+        tagged = names.tagged(shape)
+        frames = dict(tagged.frames)
+        if not closed:
+            for tag, cap, (_, section) in ((Tag(feature, "start"), pieces[0][0].FirstShape(), sections[0]),
+                                           (Tag(feature, "end"), pieces[-1][0].LastShape(), sections[-1])):
+                outward = plane_normal(TopoDS.Face(image(cap)))
+                solid_on_plus_n = sum(a * b for a, b in zip(outward, section.frame.n)) < 0
+                frames[tag] = cap_frame(section.frame, solid_on_plus_n)
+        return TaggedShape(tagged.shape, tagged.table, frames)

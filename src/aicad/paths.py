@@ -45,7 +45,7 @@ import re
 
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -200,7 +200,9 @@ def _role_names(feature: Feature) -> set[str]:
 
 def _absent(feature: Feature) -> set[str]:
     """Declared roles `feature` does not have: a full (360deg) `Revolve`'s
-    `start` and `end`."""
+    `start` and `end`, and a `Sweep`'s along a closed spine (a ring)."""
+    if isinstance(feature, Sweep) and feature.along.closed:
+        return {"start", "end"}
     return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
 
 
@@ -257,6 +259,8 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         if len(sources) != derived or not all(isinstance(r, Ref) for r in sources):
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
+    if name in _absent(feature) and isinstance(feature, Sweep):
+        raise _NotThere(f"{owner} has no face '{name}': a Sweep along a closed spine is a ring, with no start or end")
     if name in _absent(feature):
         raise _NotThere(f"{owner} has no face '{name}': a full (360deg) Revolve has no start or end; name a segment "
                         f"with key= in the profile and use its side, {owner}.side[key]")
@@ -264,12 +268,12 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
         return getattr(feature, name) if isinstance(feature, Split) else Ref(feature, name, index=index)
-    if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft)):
+    if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft, Sweep)):
         raise _NotThere(f"{owner}.{name} takes no [...]: only an operation's side takes a key, as in side[+u]")
-    if isinstance(feature, Loft) and not feature.keyed:
+    if isinstance(feature, (Loft, Sweep)) and not feature.keyed:
         raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections have different keys, so its sides are "
                         "only side")
-    keys = feature.keys if isinstance(feature, Loft) else feature.sketch.keys
+    keys = feature.keys if isinstance(feature, (Loft, Sweep)) else feature.sketch.keys
     if isinstance(feature, Loft) and not keys:
         raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections are circles, with one side: use side")
     if not keys:

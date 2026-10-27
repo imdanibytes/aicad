@@ -2418,12 +2418,12 @@ def _is_tool(value: object) -> bool:
 def _body_features() -> tuple[type, ...]:
     """The feature types that make or change a body (spec §3.1): an
     `Assembly` records none of them. M2b adds `Revolve`, `Loft`, `Split`
-    and `Draft`; G2a `HelicalSweep`."""
+    and `Draft`; G2a `HelicalSweep`; path sweeps `Sweep`."""
     from aicad.core.features import (  # features imports this module
-        Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split,
+        Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
     )
 
-    return (Extrude, Revolve, Loft, HelicalSweep, Holes, Fillet, Chamfer, Shell, Split, Draft)  # Box and Cylinder are Extrudes
+    return (Extrude, Revolve, Loft, HelicalSweep, Sweep, Holes, Fillet, Chamfer, Shell, Split, Draft)  # Box and Cylinder are Extrudes
 
 
 def __getattr__(name: str):

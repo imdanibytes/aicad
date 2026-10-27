@@ -9,7 +9,8 @@ import pytest
 from aicad.core.features import Box, Chamfer, Cylinder, Fillet, HelicalSweep, Holes, Shell
 from aicad.core.part import Part
 from aicad.core.units import mm
-from aicad.kernel import faceops, helix, ops, sweeps
+from aicad.core.spine import Spine
+from aicad.kernel import faceops, helix, ops, spines, sweeps
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
@@ -22,7 +23,7 @@ from aicad.refs.tags import Tag
 PRIMITIVE_ROLES = {
     "box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES), "extrude": {"start", "end", "side"},
     "tapered_prism": {"start", "end", "side"}, "revolve": {"start", "end", "side"}, "loft": {"start", "end", "side"},
-    "twisted_prism": {"start", "end", "side"},
+    "twisted_prism": {"start", "end", "side"}, "sweep": {"start", "end", "side"},
 }
 
 
@@ -73,6 +74,15 @@ def _every_op():
     runs.append(("twisted_prism", "twisted", sweeps.twisted_prism("twisted", sketch_face("rect", {"du": 4, "dv": 3}, WORLD), 5, 30)))
     tooth = sketch_face("rect", {"du": 1, "dv": 0.5}, helix.meridian(WORLD).placed((5.0, 0.0)))
     runs.append(("helical", "thread", helix.swept_tool("thread", tooth, WORLD, 2.0, True, 0.0, 5.0, per_turn=True)))
+    line = Spine.lines([(0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 8 * mm)])
+    rod = sweeps.sweep("rod", spines.wire(line), [(0.0, sketch_face("circle", {"r": 2}, WORLD))], closed=False,
+                       keyed=False)
+    runs.append(("sweep", "rod", rod))
+    across = Frame((-20.0, 0.0, 10.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+    rail = Spine.lines([(-20 * mm, 0 * mm, 10 * mm), (50 * mm, 0 * mm, 10 * mm)])
+    tool = sweeps.sweep("gutter", spines.wire(rail), [(0.0, sketch_face("circle", {"r": 2}, across))], closed=False,
+                        keyed=False)
+    runs.append(("sweep_cut", "gutter", ops.sweep_cut(base, tool, "gutter")))
     return runs
 
 
@@ -85,6 +95,8 @@ FACEOPS_NAMES = {"split_faces": "split", "draft": "draft"}
 # the public op of `helix`, by its registry name (G2a); its other public functions make no faces of their own:
 # curves, frames and numbers, and `join`, which joins `swept_tool`'s tool to a body as `fuse` and `cut` do
 HELIX_NAMES = {"swept_tool": "helical"}
+# the public functions of `sweeps` that make no faces of their own: a sketch face scaled in place (a guide's station)
+SWEEP_HELPERS = {"scaled_section"}
 HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pappus", "axial_range", "join"}
 
 
@@ -93,7 +105,7 @@ def test_every_public_op_is_exercised():
         {**FACEOPS_NAMES, **HELIX_NAMES}.get(name, name) for module in (ops, sweeps, faceops, helix)
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if fn.__module__ == module.__name__ and not name.startswith("_")
-        and not (module is helix and name in HELIX_HELPERS)
+        and not (module is helix and name in HELIX_HELPERS) and not (module is sweeps and name in SWEEP_HELPERS)
     }
     assert public == {name for name, _, _ in _every_op()}
 

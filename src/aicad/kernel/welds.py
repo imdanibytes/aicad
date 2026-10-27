@@ -54,30 +54,63 @@ def _trsf_point(trsf, p) -> np.ndarray:
     return np.array((q.X(), q.Y(), q.Z()))
 
 
-def axis_in(branch, run) -> tuple:
-    """`(point, direction, length)`: `run`'s axis (its own origin and +z, a Tube's length) in `branch`'s own axes,
-    both read from their placements."""
-    def world(built, p):
-        return _trsf_point(built.placement, p)
+def _own_legs(part) -> list:
+    """A tube's straight legs in its own axes, `(start, end)` each: a straight tube's one, a bent tube's each."""
+    from aicad.kits.weld import tube_spine
 
+    if not getattr(part, "centreline", ()):
+        return [((0.0, 0.0, 0.0), (0.0, 0.0, float(part.length.value)))]
+    return [leg for leg in tube_spine(part).legs() if math.dist(*leg) > 1e-9]
+
+
+def _in_end(end, q) -> np.ndarray:
+    """A point of the branch's own axes in its end's frame (`weld.End`: x, y across, s along)."""
+    w = np.array(q, float) - np.array(end.origin)
+    return np.array((w @ np.array(end.x), w @ np.array(end.y), w @ np.array(end.z)))
+
+
+def _run_axis(branch, run, end, tip) -> tuple:
+    """`(point, direction, length)`: the leg of `run` nearest the branch's `tip` (its own axes), as an axis in the
+    branch end `end`'s frame."""
     inv = None if branch.placement is None else branch.placement.Inverted()
-    o = _trsf_point(inv, world(run, (0, 0, 0)))
-    z = _trsf_point(inv, world(run, (0, 0, 1)))
-    d = z - o
-    return o, d / np.linalg.norm(d), float(run.part.length.value)
+
+    def own(p):
+        return _trsf_point(inv, _trsf_point(run.placement, p))
+
+    best = None
+    for a, b in _own_legs(run.part):
+        pa, pb = own(a), own(b)
+        d = pb - pa
+        n = float(d @ d)
+        t = 0.0 if n < 1e-18 else max(0.0, min(1.0, float((np.array(tip) - pa) @ d) / n))
+        gap = float(np.linalg.norm(np.array(tip) - (pa + t * d)))
+        if best is None or gap < best[0]:
+            best = (gap, pa, pb)
+    _, pa, pb = best
+    p, q = _in_end(end, pa), _in_end(end, pb)
+    d = q - p
+    return p, d / np.linalg.norm(d), float(np.linalg.norm(q - p))
 
 
-def _intervals(rb: float, phi: np.ndarray, run: tuple, radius: float) -> tuple[np.ndarray, np.ndarray]:
-    """`(lo, hi)` per generator: where the generator at each φ lies inside the run's finite outside (nan: never)."""
+def tips(part) -> list:
+    """The two end points of a tube on its centreline, in its own axes."""
+    from aicad.kits.weld import tube_ends
+
+    e0, e1 = tube_ends(part)
+    return [e0.own(0.0), e1.own(e1.length)]
+
+
+def _intervals(g0: np.ndarray, run: tuple, radius: float) -> tuple[np.ndarray, np.ndarray]:
+    """`(lo, hi)` per generator (each from its point `g0` at s 0, along +s): where it lies inside the run's finite
+    outside (nan: never)."""
     p, d, length = run
-    g0 = np.stack([rb * np.cos(phi), rb * np.sin(phi), np.zeros_like(phi)], axis=1)
     e = np.array((0.0, 0.0, 1.0))
     w = g0 - p
     w_perp = w - np.outer(w @ d, d)
     e_perp = e - (e @ d) * d
     a = float(e_perp @ e_perp)
     if a < 1e-12:  # parallel to the run: no cope
-        return np.full_like(phi, np.nan), np.full_like(phi, np.nan)
+        return np.full(len(g0), np.nan), np.full(len(g0), np.nan)
     b = w_perp @ e_perp
     c = np.einsum("ij,ij->i", w_perp, w_perp) - radius ** 2
     disc = b * b - a * c
@@ -104,22 +137,30 @@ def _off_axis(run: tuple, point) -> float:
 
 def cope_ends(branch, runs: list, samples: int = SAMPLES) -> dict:
     """`{0: end, 1: end}` for the ends of `branch` (a built `Tube`) coped onto `runs` (built tubes, each with its
-    `part.od`), an end with no run absent. Each end: `phi` (radians, own +x 0), `s` (the cope line along the axis,
-    where the material starts at the start end, ends at the other), `on` (the index in `runs` of the run each point
-    lies on, -1 where the end is square), `points` (the cope line, own axes), `runs` (the indices of its runs)."""
-    from aicad.kits.weld import FIT
+    `part.od`), an end with no run absent. Each end is read in its own leg's frame (`weld.tube_ends`: a straight
+    tube's own axes; a bent tube's first or last leg, its 0deg line carried round the bends), its outside there an
+    ellipse of semi-axes `ab` (a circle when round). Each end: `phi` (radians, the 0deg line 0; a generator at
+    (a cos φ, b sin φ)), `s` (the cope line along the leg, where the material starts at the start end, ends at the
+    other), `on` (the index in `runs` of the run each point lies on, -1 where the end is square), `points` (the cope
+    line, in the end's frame), `runs` (the indices of its runs), `axes` (each run's nearest leg in that frame)."""
+    from aicad.kits.weld import FIT, tube_ends
 
     part = branch.part
-    rb, length = part.od.value / 2, part.length.value
+    ends = tube_ends(part)
+    ends_at = tips(part)
     phi = np.linspace(0.0, 2 * math.pi, samples, endpoint=False)
-    axes = [axis_in(branch, r) for r in runs]
-    which = [0 if _off_axis(a, (0, 0, 0)) <= _off_axis(a, (0, 0, length)) else 1 for a in axes]
+    near = [[_run_axis(branch, r, ends[e], ends_at[e]) for r in runs] for e in (0, 1)]
+    tip = [_in_end(ends[0], ends_at[0]), _in_end(ends[1], ends_at[1])]
+    which = [0 if _off_axis(near[0][i], tip[0]) <= _off_axis(near[1][i], tip[1]) else 1 for i in range(len(runs))]
     out = {}
     for end in (0, 1):
         mine = [i for i, w in enumerate(which) if w == end]
         if not mine:
             continue
-        spans = [_intervals(rb, phi, axes[i], runs[i].part.od.value / 2 + FIT) for i in mine]  # the cut's envelope
+        frame, axes = ends[end], near[end]
+        length = frame.length
+        g0 = np.stack([frame.a * np.cos(phi), frame.b * np.sin(phi), np.zeros_like(phi)], axis=1)
+        spans = [_intervals(g0, axes[i], runs[i].part.od.value / 2 + FIT) for i in mine]  # the cut's envelope
         s = np.full(samples, 0.0 if end == 0 else length)
         on = np.full(samples, -1)
         for k in range(samples):
@@ -131,8 +172,9 @@ def cope_ends(branch, runs: list, samples: int = SAMPLES) -> dict:
                     cur, by = hi, i
             s[k] = cur if end == 0 else length - cur
             on[k] = by
-        points = np.stack([rb * np.cos(phi), rb * np.sin(phi), s], axis=1)
-        out[end] = {"phi": phi, "s": s, "on": on, "points": points, "runs": mine, "axes": axes}
+        points = np.stack([g0[:, 0], g0[:, 1], s], axis=1)
+        out[end] = {"phi": phi, "s": s, "on": on, "points": points, "runs": mine, "axes": axes,
+                    "ab": (frame.a, frame.b)}
     return out
 
 
@@ -154,7 +196,9 @@ def dihedrals(end: int, data: dict) -> np.ndarray:
         q = pts[k] - p
         nr = q - (q @ d) * d
         nr = nr / np.linalg.norm(nr)
-        nb = np.array((math.cos(data["phi"][k]), math.sin(data["phi"][k]), 0.0))
+        a, b = data.get("ab", (1.0, 1.0))
+        nb = np.array((math.cos(data["phi"][k]) / a, math.sin(data["phi"][k]) / b, 0.0))
+        nb = nb / np.linalg.norm(nb)
         tb = inward - (inward @ t) * t
         tr = np.cross(t, nr)
         if np.linalg.norm(tb) < 1e-9 or np.linalg.norm(tr) < 1e-9:
@@ -179,12 +223,16 @@ def weld_lengths(data: dict) -> dict:
 
 
 def template(end: int, data: dict) -> tuple[np.ndarray, np.ndarray]:
-    """`(x, depth)` of a cope's template: x = r·φ round the outside from the 0deg line, depth how far back from the
-    stock's square end the cope runs (0 at its tip)."""
+    """`(x, depth)` of a cope's template: x the arc round the outside from the 0deg line (r·φ; round an ovalised
+    end's ellipse), depth how far back from the stock's square end the cope runs (0 at its tip)."""
     s = data["s"]
     depth = s - s.min() if end == 0 else s.max() - s
-    rb = float(np.linalg.norm(data["points"][0][:2]))
-    return rb * data["phi"], depth
+    a, b = data.get("ab", (float(np.linalg.norm(data["points"][0][:2])),) * 2)
+    phi = data["phi"]
+    speed = np.hypot(a * np.sin(phi), b * np.cos(phi))
+    step = np.diff(phi)
+    x = np.concatenate([[0.0], np.cumsum((speed[1:] + speed[:-1]) / 2 * step)])
+    return x, depth
 
 
 # --- as built -----------------------------------------------------------------------------------------------------
@@ -210,8 +258,12 @@ def _cut_faces(built, call: str) -> list:
     return out
 
 
-def _outside_edges(faces, axis_r: float) -> float:
-    """The length of `faces`' edges lying on the tube's outside (every point `axis_r` from its own z axis)."""
+def _outside_edges(faces, part) -> float:
+    """The length of `faces`' edges lying on the tube's outside near an end (every point on that end's leg's
+    outside: `axis_r` from its axis, or on its ellipse)."""
+    from aicad.kits.weld import tube_ends
+
+    ends = tube_ends(part)
     total, seen = 0.0, []
     for f in faces:
         for e in edges_of(f):
@@ -220,8 +272,13 @@ def _outside_edges(faces, axis_r: float) -> float:
             seen.append(e)
             c = BRepAdaptor_Curve(e)
             ts = np.linspace(c.FirstParameter(), c.LastParameter(), 5)
-            if all(abs(math.hypot((p := c.Value(t)).X(), p.Y()) - axis_r) < 1e-3 for t in ts):
-                total += _edge_length(e)
+            pts = [(p.X(), p.Y(), p.Z()) for p in (c.Value(t) for t in ts)]
+            for end in ends:
+                local = [_in_end(end, q) for q in pts]
+                if all(abs(math.hypot(x / end.a, y / end.b) - 1) * min(end.a, end.b) < 1e-3
+                       and -1e-6 <= z <= end.length + 1e-6 for x, y, z in local):
+                    total += _edge_length(e)
+                    break
     return total
 
 
@@ -278,7 +335,7 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
             problems.append(f"the {kind} cuts nothing from {target.part.name}: "
                             + ("the plate does not reach into the tube's end" if kind == "slot" else
                                "the tube's end does not reach into the block"))
-        length = (_outside_edges(_cut_faces(branch, call), branch.part.od.value / 2) if kind == "slot" else
+        length = (_outside_edges(_cut_faces(branch, call), branch.part) if kind == "slot" else
                   _mouth(target, call))
         welds.append({"onto": names[0], "length": length, "end": _sealed_end(branch, onto[0]), "psi": None,
                       "beta": None})
@@ -322,8 +379,8 @@ def run_joint(node, decl, call) -> CheckResult:
 def _sealed_end(built, other) -> int:
     """The end of tube `built` (0 its start, 1 its end) nearer `other`'s body: the one the joint seals."""
     best = []
-    for z in (0.0, built.part.length.value):
-        v = BRepBuilderAPI_MakeVertex(gp_Pnt(*built.to_world((0.0, 0.0, z)))).Vertex()
+    for tip in tips(built.part):
+        v = BRepBuilderAPI_MakeVertex(gp_Pnt(*built.to_world(tip))).Vertex()
         best.append(_distance(v, other.body.shape))
     return 0 if best[0] <= best[1] else 1
 

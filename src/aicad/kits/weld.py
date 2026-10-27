@@ -20,6 +20,16 @@ world's +z, made square to the tube; +x when the tube is upright), which is wher
 `cls=` a subclass of `Tube` adds its own features (bottle-boss holes) after `super().build()`. A tube that ends on
 another runs to that tube's axis: the cope takes the rest away.
 
+**Bent and ovalised tubes.** `via=[p, ...]` bends the tube through those points on its way from a to b, each corner
+a bend of centreline radius `bend=` (a bender's die: often 2 to 3 times the OD), swept along a `Spine.lines`: its own
++z runs along its first leg, its 0deg line carried round each bend as the bender carries the tube's seam.
+`oval=weld.Oval(minor, length=, blend=, end="end")` squashes one end to an ellipse `minor` across, its major axis
+along the 0deg line (`major="y"`: square to it) and as wide as keeps the tube's girth (ovalising round stock keeps
+its circumference: Ramanujan's perimeter), held for `length` and blended back to round over `blend`; `oval=` takes a
+list for both ends. The bore is the ellipse a wall in from each axis (its wall within a few percent elsewhere). A
+cope at a bent tube's end is read on its end leg, which must hold the cope (the copes and templates as on a straight
+tube); an ovalised end's template unrolls round the ellipse.
+
 **Joints**, each recorded as core nodes only, a `Tool` and a `Cut` (`aicad.kits`):
 - `cope(branch, onto=run)`: the branch's end is cut by the run's outside (a `TubeEnvelope`, the run's solid
   cylinder): the fish-mouth a notcher or a template and a grinder makes. `onto=[a, b]` copes one end onto two tubes
@@ -41,7 +51,8 @@ warns `weld-vent` (the air in it blows through the closing weld).
 each end's cope; the weld schedule; the tube to buy) and `welds/<id>-<tube>-<end>.svg`, each cope's template at 1:1
 to print, wrap round the tube on its 0deg line and grind to.
 
-Not modelled: butted walls, bent or ovalised tubes, the weld beads' own metal, lugs, mitres between tubes of one OD
+Not modelled: butted walls, a cope onto a run's bend or ovalised stretch (read as its straight round leg), the weld
+beads' own metal, lugs, mitres between tubes of one OD
 (a saddle at beta 1 is a knife edge), and the frame's distortion as it cools (alignment).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -50,52 +61,165 @@ import math
 
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.boolean import Cut, Tool
-from aicad.core.features import Cylinder, Extrude
+from aicad.core.features import Cylinder, Extrude, Sweep
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
+from aicad.core.spine import Spine, cross, dot, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
 
-__all__ = ["Tube", "TubeEnvelope", "Vent", "WeldJoint", "WeldVents", "checks", "cope", "slot", "socket", "tube"]
+__all__ = ["End", "Oval", "Tube", "TubeEnvelope", "Vent", "WeldJoint", "WeldVents", "checks", "cope", "slot",
+           "socket", "tube", "tube_ends", "tube_spine"]
 
 KINDS = ("cope", "slot", "socket")
 FIT = 0.01  # mm: a cope's and a socket's fit-up gap, each side: a branch as wide as its run (beta 1) cuts clean,
 # where a cope to the run's exact outside leaves zero-volume slivers at its flanks
 
 
+@dataclasses.dataclass(frozen=True)
+class End:
+    """One end of a tube in its own axes: the straight leg it lies on, as a straight tube of its own (`origin` and
+    unit `x`, `y`, `z`, z along the tube toward the end at 1 and from it at 0; `length` mm, end 0 at s = 0 and end 1
+    at s = `length`), and the outside's semi-axes there, `a` along x and `b` along y (both the radius when round)."""
+
+    origin: tuple
+    x: tuple
+    y: tuple
+    z: tuple
+    length: float
+    a: float
+    b: float
+
+    def own(self, s: float, x: float = 0.0, y: float = 0.0) -> tuple:
+        """The point (x, y, s) of this end's frame in the tube's own axes."""
+        return tuple(o + x * i + y * j + s * k for o, i, j, k in zip(self.origin, self.x, self.y, self.z))
+
+
+def _major(r: float, minor: float) -> float:
+    """The semi-major axis of the ellipse of semi-minor `minor` whose perimeter (Ramanujan's) is a circle's of
+    radius `r`: a round tube squashed to `minor` keeps its girth."""
+    def perimeter(a, b):
+        return math.pi * (3 * (a + b) - math.sqrt((3 * a + b) * (a + 3 * b)))
+
+    lo, hi = r, 2 * r
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if perimeter(mid, minor) < 2 * math.pi * r else (lo, mid)
+    return (lo + hi) / 2
+
+
+@dataclasses.dataclass(frozen=True)
+class Oval:
+    """An ovalised end of a `weld.tube`: squashed to `minor` across (a length), its major axis along the tube's 0deg
+    line (`major="x"`) or square to it (`"y"`), as wide as keeps the round tube's girth; held for `length` from the
+    end and blended back to round over `blend`. `end` is "start" (a) or "end" (b)."""
+
+    minor: Quantity
+    length: Quantity
+    blend: Quantity
+    end: str = "end"
+    major: str = "x"
+
+
 class Tube(Part):
     """A round tube cut from stock, `od` x `wall`, `length` long along its own +z from its origin (its own +x the
     0deg line of its copes' templates). `process = "tube"`: the `tube-stock` lint names the stock size and the cut
-    length; a weld kit joint copes, slots or sockets it in its assembly. Place it with `weld.tube(a, b, ...)`."""
+    length; a weld kit joint copes, slots or sockets it in its assembly. Place it with `weld.tube(a, b, ...)`.
+
+    A bent or ovalised tube (`weld.tube(..., via=, bend=, oval=)`) carries its `centreline` (its points in its own
+    axes, mm), its bends' radius `bend` (mm) and its `ovals` (`(end, a, b, length, blend)` each, mm: `a` along the
+    0deg line), set by `weld.tube`; its `length` is then the centreline's, along its legs and bends."""
 
     process = "tube"
     od: Length = 25.4 * mm
     wall: Length = 0.889 * mm
     length: Length = 100 * mm
+    centreline: tuple = ()
+    bend: float = 0.0
+    ovals: tuple = ()
 
     def build(self):
         r = self.od / 2
         if not 0 < self.wall.value < r.value:
             raise ModelError(f"a Tube's wall is more than 0mm and less than its radius ({r}), got {self.wall}",
                              path=self.path, code="bad-feature-args", source=self._call_source)
-        self.outer = Extrude(Sketch.circle(r), self.length)
-        self.bore = Extrude(Sketch.circle(r - self.wall).at(0 * mm, 0 * mm, self.length), self.length, cut=True)
+        if not self.centreline and not self.ovals:
+            self.outer = Extrude(Sketch.circle(r), self.length)
+            self.bore = Extrude(Sketch.circle(r - self.wall).at(0 * mm, 0 * mm, self.length), self.length, cut=True)
+            return
+        spine = tube_spine(self)
+        outer, inner = _sections(self, 0.0), _sections(self, self.wall.value)
+        self.outer = Sweep(outer[0][1], spine, sections=outer[1:])
+        self.bore = Sweep(inner[0][1], spine, sections=inner[1:], cut=True)
+
+
+def tube_spine(part) -> Spine:
+    """A tube's centreline as a `Spine` in its own axes (a straight tube's from its origin `length` along +z)."""
+    pts = part.centreline or ((0.0, 0.0, 0.0), (0.0, 0.0, part.length.value))
+    return Spine.lines([tuple(c * mm for c in p) for p in pts], bend=part.bend * mm if len(pts) > 2 else None)
+
+
+def _sections(part, inset: float, grow: float = 0.0) -> list:
+    """`[(at, sketch), ...]` of a tube's outside (`inset` 0) or bore (`inset` its wall), `grow` mm proud (an
+    envelope's fit-up): round, and each oval held at its end and blended to round."""
+    r = part.od.value / 2 - inset + grow
+    length = tube_spine(part).length
+    round_ = Sketch.circle(r * mm)
+    marks = []
+    for end, a, b, held, blend in part.ovals:
+        oval = Sketch.ellipse(2 * (a - inset + grow) * mm, 2 * (b - inset + grow) * mm)
+        if end == 0:
+            marks += [(0.0, oval), (held, oval), (held + blend, round_)]
+        else:
+            marks += [(length - held - blend, round_), (length - held, oval), (length, oval)]
+    marks.sort(key=lambda m: m[0])
+    if not marks or marks[0][0] > 1e-9:
+        marks.insert(0, (0.0, round_))
+    return [(at * mm, sk) for at, sk in marks]
+
+
+def tube_ends(part) -> tuple:
+    """`(End, End)`: each end of a `Tube` on its own leg, in its own axes (`End`). A straight tube's two ends share
+    its own frame and length; a bent tube's start lies on its first leg and its end on its last, its 0deg line
+    carried round the bends (`Spine.frames`)."""
+    r = part.od.value / 2
+    ab = {end: (a, b) for end, a, b, _, _ in part.ovals}
+    if not part.centreline:
+        frame = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), part.length.value)
+        return tuple(End(*frame, *ab.get(e, (r, r))) for e in (0, 1))
+    spine = tube_spine(part)
+    legs, frames = spine.legs(), spine.frames((1.0, 0.0, 0.0))
+    out = []
+    for e, (leg, (z, x)) in ((0, (legs[0], frames[0])), (1, (legs[-1], frames[-1]))):
+        start = spine.points[0] if e == 0 else leg[0]
+        n = norm(tuple(q - p for p, q in zip(leg[0], leg[1])))
+        out.append(End(start, x, cross(z, x), z, n, *ab.get(e, (r, r))))
+    return tuple(out)
 
 
 class TubeEnvelope(Tool):
     """A tube's outside as a solid cylinder, `od` x `length` along its own +z: what a cope cuts a branch with and a
-    socket bores a block with. The weld kit places it where the tube is."""
+    socket bores a block with. The weld kit places it where the tube is; a bent or ovalised tube's follows its
+    `centreline`, `bend` and `ovals`, `grow` mm proud of them."""
 
     bought = False
 
     od: Length = 25.4 * mm
     length: Length = 100 * mm
+    centreline: tuple = ()
+    bend: float = 0.0
+    ovals: tuple = ()
+    grow: float = 0.0
 
     def build(self):
-        self.body = Cylinder(self.od / 2, self.length)
+        if not self.centreline and not self.ovals:
+            self.body = Cylinder(self.od / 2, self.length)
+            return
+        sections = _sections(self, 0.0, self.grow)
+        self.body = Sweep(sections[0][1], tube_spine(self), sections=sections[1:])
 
 
 class Vent(Tool):
@@ -146,29 +270,94 @@ def _turn_for(axis: tuple, up: tuple) -> float:
     return math.degrees(math.atan2(_dot(want, v), _dot(want, u)))
 
 
-def tube(a, b, *, od: Quantity, wall: Quantity, cls: type = Tube, up=(0, 0, 1), **params) -> Tube:
-    """A `cls` (a `Tube`), `od` x `wall`, from point `a` to point `b` of the assembly: its own +z along a to b and
-    its own +x toward `up` (made square to it). `params`: `cls`'s own parameters. Assign it in an Assembly's
-    `build()`: `self.top = weld.tube((x0, y0, z0), (x1, y1, z1), od=28.6*mm, wall=0.9*mm)`."""
+def tube(a, b, *, od: Quantity, wall: Quantity, cls: type = Tube, up=(0, 0, 1), via=(), bend: Quantity | None = None,
+         oval=None, **params) -> Tube:
+    """A `cls` (a `Tube`), `od` x `wall`, from point `a` to point `b` of the assembly: its own +z along a to b (along
+    its first leg, bent through `via`) and its own +x toward `up` (made square to it). `via=[p, ...]`: points it is
+    bent through, each corner a bend of centreline radius `bend`. `oval=Oval(...)` (or a list, one an end) squashes an
+    end. `params`: `cls`'s own parameters. Assign it in an Assembly's `build()`:
+    `self.top = weld.tube((x0, y0, z0), (x1, y1, z1), od=28.6*mm, wall=0.9*mm)`."""
     source = caller_source()
     if not (isinstance(cls, type) and issubclass(cls, Tube)):
         raise ModelError(f"weld.tube cls= is Tube or a subclass of it, got {value_text(cls)}",
                          code="bad-feature-args", source=source)
-    p0, p1 = _point(a, "a", source), _point(b, "b", source)
-    d = tuple(y - x for x, y in zip(p0, p1))
-    length = math.sqrt(_dot(d, d))
-    if length < 1e-6:
-        raise ModelError(f"weld.tube a and b are the same point {value_text(a)}: a tube runs between two points",
+    if not isinstance(via, (list, tuple)):
+        raise ModelError(f"weld.tube via= is a list of points the tube is bent through, got {value_text(via)}",
                          code="bad-feature-args", source=source)
+    pts = [_point(a, "a", source)] + [_point(p, f"via[{i}]", source) for i, p in enumerate(via)] + [
+        _point(b, "b", source)]
+    p0, p1 = pts[0], pts[-1]
+    d = tuple(y - x for x, y in zip(p0, pts[1]))
+    if math.sqrt(_dot(d, d)) < 1e-6:
+        raise ModelError(f"weld.tube a and {'b' if not via else 'via[0]'} are the same point {value_text(a)}: a tube "
+                         f"runs between two points", code="bad-feature-args", source=source)
     if not (isinstance(up, (tuple, list)) and len(up) == 3 and math.sqrt(_dot(up, up)) > 1e-9):
         raise ModelError(f"weld.tube up= is a direction (x, y, z), got {value_text(up)}", code="bad-feature-args",
                          source=source)
+    if via and bend is None:
+        raise ModelError("weld.tube via= bends the tube: give bend= the bends' centreline radius (a bender's die, "
+                         "often 2 to 3 times the OD)", code="bad-feature-args", source=source)
+    if bend is not None and not via:
+        raise ModelError("weld.tube bend= is the radius of the bends through via=; a tube with no via= is straight",
+                         code="bad-feature-args", source=source)
     axis = _unit(d)
     turn = _turn_for(axis, _unit(tuple(float(c) for c in up)))
+    x = square_to(_unit(tuple(float(c) for c in up)), axis) or square_to((1.0, 0.0, 0.0), axis)
+    frame = (x, cross(axis, x), axis)
+    own = tuple(tuple(round(_dot(tuple(c - o for c, o in zip(p, p0)), e), 9) + 0.0 for e in frame) for p in pts)
+    r = to_mm(od, "weld.tube od", source) / 2
+    ovals = []
+    for o in ([] if oval is None else oval if isinstance(oval, (list, tuple)) else [oval]):
+        if not isinstance(o, Oval):
+            raise ModelError(f"weld.tube oval= is a weld.Oval(minor, length=, blend=, end=), got {value_text(o)}",
+                             code="bad-feature-args", source=source)
+        if o.end not in ("start", "end") or o.major not in ("x", "y"):
+            raise ModelError(f'weld.Oval end= is "start" or "end" and major= "x" or "y", got {value_text(o.end)}, '
+                             f'{value_text(o.major)}', code="bad-feature-args", source=source)
+        minor = to_mm(o.minor, "weld.Oval minor", source) / 2
+        if not 0 < minor < r:
+            raise ModelError(f"weld.Oval minor {value_text(o.minor)} squashes the tube: it is more than 0 and less "
+                             f"than its OD ({value_text(od)})", code="bad-feature-args", source=source)
+        major = _major(r, minor)
+        held, blend = to_mm(o.length, "weld.Oval length", source), to_mm(o.blend, "weld.Oval blend", source)
+        if held < 0 or not blend > 0:
+            raise ModelError("weld.Oval length= is at least 0 and blend= more than 0", code="bad-feature-args",
+                             source=source)
+        a_, b_ = (major, minor) if o.major == "x" else (minor, major)
+        ovals.append((0 if o.end == "start" else 1, a_, b_, held, blend))
+    if len({o[0] for o in ovals}) < len(ovals):
+        raise ModelError("weld.tube oval= ovalises each end once", code="bad-feature-args", source=source)
+    if via:
+        bend_mm = to_mm(bend, "weld.tube bend", source)
+        spine = Spine.lines([tuple(c * mm for c in p) for p in own], bend=bend)  # its checks: legs, folds
+        length = spine.length
+        if any(max(a_, b_) >= bend_mm for _, a_, b_, _, _ in ovals) or r >= bend_mm:
+            raise ModelError(f"weld.tube bend {value_text(bend)} is no larger than the tube's radius: the bend's "
+                             f"inside would fold over itself", code="bad-feature-args", source=source)
+    else:
+        length = math.sqrt(_dot(d, d))
+    if sum(held + blend for _, _, _, held, blend in ovals) > length + 1e-9:
+        raise ModelError(f"weld.tube's ovals take more than its length ({length:.4g}mm)", code="bad-feature-args",
+                         source=source)
     part = cls(od=od, wall=wall, length=length * mm, **params)
     part.at(p0[0] * mm, p0[1] * mm, p0[2] * mm, turn=turn * deg, axis=axis)
+    if via:
+        part.centreline = own
+        part.bend = bend_mm
+    if ovals:
+        part.ovals = tuple(sorted(ovals))
     object.__setattr__(part, "_weld_line", (p0, p1))
+    object.__setattr__(part, "_weld_legs", _world_legs(pts, bend_mm if via else 0.0))
     return part
+
+
+def _world_legs(pts: list, bend: float) -> tuple:
+    """The straight legs of a tube through `pts` (world, mm), each `(start, end)`, its bends' tangent lengths cut
+    off."""
+    if len(pts) == 2:
+        return ((pts[0], pts[1]),)
+    spine = Spine.lines([tuple(c * mm for c in p) for p in pts], bend=bend * mm)
+    return tuple(spine.legs())
 
 
 # --- the joints ---------------------------------------------------------------------------------------------------
@@ -182,9 +371,29 @@ def _line(part: Part, call: str, source) -> tuple:
     return line
 
 
+def _legs(part: Part) -> tuple:
+    """The straight legs of a tube placed by `weld.tube`, world `(start, end)` each, in order."""
+    return part.__dict__.get("_weld_legs") or (part.__dict__["_weld_line"],)
+
+
+def _leg_near(part: Part, p: tuple) -> tuple:
+    """The leg of `part` whose segment passes nearest `p`."""
+    def gap(leg):
+        a, b = leg
+        d = tuple(y - x for x, y in zip(a, b))
+        n = _dot(d, d)
+        t = 0.0 if n < 1e-18 else max(0.0, min(1.0, _dot(tuple(c - x for c, x in zip(p, a)), d) / n))
+        q = tuple(x + t * c for x, c in zip(a, d))
+        return math.dist(p, q)
+
+    return min(_legs(part), key=gap)
+
+
 def _envelope(of: Tube) -> TubeEnvelope:
-    """A `TubeEnvelope` placed where `of` is (its placement, copied)."""
+    """A `TubeEnvelope` placed where `of` is (its placement, copied), following its bends and ovals."""
     tool = TubeEnvelope(od=of.od + 2 * FIT * mm, length=of.length)
+    if of.centreline or of.ovals:
+        tool.centreline, tool.bend, tool.ovals, tool.grow = of.centreline, of.bend, of.ovals, FIT
     object.__setattr__(tool, "_placement", dataclasses.replace(of._placement))
     object.__setattr__(tool, "_placed_by", of._placed_by)
     tool.record()
@@ -239,10 +448,12 @@ def cope(branch: Part, *, onto, vent: bool = False, reason: str | None = None) -
     nodes[role_of(branch)] = lambda: Cut(branch, by=tools)
     if vent:
         run = runs[0]
-        r_line = _line(run, "weld.cope", source)
-        end = min((0, 1), key=lambda i: _off_axis(r_line, b_line[i]))
+        _line(run, "weld.cope", source)
+        end = min((0, 1), key=lambda i: _off_axis(_leg_near(run, b_line[i]), b_line[i]))
+        r_line = _leg_near(run, b_line[end])
         tip = b_line[end]
-        inward = _unit(tuple(y - x for x, y in zip(b_line[end], b_line[1 - end])))
+        leg = _legs(branch)[0 if end == 0 else -1]
+        inward = _unit(tuple(y - x for x, y in zip(leg[end], leg[1 - end])))
         r_axis = _unit(tuple(y - x for x, y in zip(*r_line)))
         sin = math.sqrt(max(1 - _dot(inward, r_axis) ** 2, 1e-6))
         reach = (run.od.value / 2 + 1.0) / sin + _off_axis(r_line, tip)

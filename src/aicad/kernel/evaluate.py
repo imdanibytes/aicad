@@ -24,7 +24,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
-    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, _EdgeFeature,
+    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature,
 )
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
@@ -39,7 +39,7 @@ from aicad.kernel.frames import (
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.ops import (
     DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _kernel_errors, _note_tool, _overlapping_groups, chamfer,
-    compound, cut as cut_body, extrude, extrude_cut, fillet, fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
+    compound, cut as cut_body, extrude, extrude_cut, fillet, fuse, holes, loft_cut, moved, revolve_cut, shell, sweep_cut, tool_boxes,
 )
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
@@ -303,8 +303,10 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (a cut Extrude's start is its opening, which has no face)"
         if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the groove's opening, which has no face)"
-        if isinstance(feature, Loft) and feature.cut and role in ("start", "end"):
+        if isinstance(feature, (Loft, Sweep)) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the pocket's opening, which has no face)"
+        if isinstance(feature, Sweep) and feature.along.closed and role in ("start", "end"):
+            return "never produced (a sweep along a closed spine is a ring, with no start or end)"
         if isinstance(feature, Split) and ref.source is not None:
             return (f"never produced ({feature} splits {_listed(str(r) for r in feature.faces)}; {ref.source} is not "
                     "among them)")
@@ -579,7 +581,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body",
+                Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
                 HelicalSweep: "helical", Thread: "thread", Louvres: "louvres"}
 
 
@@ -587,7 +589,7 @@ def _derived_op(feature) -> str | None:
     """The derived op that evaluates `feature`, or None: an add `Extrude`,
     `Revolve` or `Loft` makes primitive faces, a cut one derived faces
     (`extrude_cut`, `revolve_cut`, `loft_cut`)."""
-    if isinstance(feature, (Extrude, Revolve, Loft)) and not feature.cut:
+    if isinstance(feature, (Extrude, Revolve, Loft, Sweep)) and not feature.cut:
         return None
     return _DERIVED_OPS.get(type(feature))
 
@@ -1176,6 +1178,85 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
     return new if body is None else fuse(body, new, feature)
 
 
+GUIDE_STATIONS = 24  # sections a guided sweep places along its spine, evenly by length, ends included
+
+
+def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Sweep`: its spine's wire (`spines.wire`), each section's face in the profile's frame where it lies along
+    the spine (its origin there, n the tangent, u carried from the start by the least rotation; `.at(u, v, turn=)`
+    within it), swept (`sweeps.sweep`); with a guide, `GUIDE_STATIONS` sections of the profile, each scaled about
+    the spine to reach the rail. An add is fused to the body, a cut cut from it (`ops.sweep_cut`)."""
+    from aicad.core.spine import cross, norm
+    from aicad.kernel import spines
+    if feature.cut and body is None:
+        raise ModelError("a cut Sweep needs an existing body to cut into", path=feature.path, code="needs-body",
+                         source=feature._source)
+    owner = str(feature)
+    try:
+        track = spines.Track(feature.along, spines.wire(feature.along, owner))
+        _, n0 = track.at(0.0)
+        u0 = spines.start_u(n0, feature.up)
+        rail = None if feature.guide is None else spines.Track(feature.guide, spines.wire(feature.guide, owner))
+    except AicadError as err:
+        raise KernelOpError(feature, err.message, code=err.code) from err
+    head = "sweep failed"
+    last = feature.sections[-1][0]
+    if last > track.length + 1e-6:
+        raise KernelOpError(feature, f"{head}: its section {len(feature.sections) - 1} is at {last:g}mm, past the "
+                                     f"spine's end ({track.length:.4g}mm along it)")
+    if feature.along.kind == "spline":
+        reach = max(feature._reach(sk) for _, sk in feature.sections)
+        tight = spines.turning_radius(track)
+        if reach >= tight:
+            raise KernelOpError(feature, f"{head}: its profile reaches {reach:.4g}mm from the spine, past the spine's "
+                                         f"tightest radius of curvature ({tight:.4g}mm): the inside of that turn "
+                                         f"would fold over itself; smooth the spine or shrink the profile")
+    if rail is None:
+        places = [(at, sk, 1.0, 1.0) for at, sk in feature.sections]
+    else:
+        sk = feature.profile
+        ss = [track.length * k / (GUIDE_STATIONS - 1) for k in range(GUIDE_STATIONS)]
+        reads, after = [], rail.t0
+        for p, u, n in spines.frames_at(track, ss, u0):
+            try:
+                after = spines.crossing(rail, p, n, after, owner)
+            except AicadError as err:
+                raise KernelOpError(feature, err.message, code=err.code) from err
+            g, _ = rail.at_param(after)
+            d = tuple(a - b for a, b in zip(g, p))
+            v = cross(n, u)
+            reads.append((norm(d), sum(a * b for a, b in zip(d, u)), sum(a * b for a, b in zip(d, v))))
+        r0, du0, dv0 = reads[0]
+        base = {"uniform": r0, "u": du0, "v": dv0}[feature.scale]
+        if abs(base) < 1e-6:
+            raise KernelOpError(feature, f"{head}: its guide starts on the spine"
+                                + ("" if feature.scale == "uniform" else f" along {feature.scale}")
+                                + ": the guide sets the profile's size by its reach from the spine, so it starts off "
+                                  "it, where the profile's edge is")
+        places = []
+        for s, (r, du, dv) in zip(ss, reads):
+            k = {"uniform": r, "u": du, "v": dv}[feature.scale] / base
+            if not k > 1e-6:
+                raise KernelOpError(feature, f"{head}: at {s:.4g}mm along the spine its guide crosses to the other "
+                                             f"side of the spine (or onto it): the profile would shrink to nothing")
+            places.append((s, sk, k if feature.scale != "v" else 1.0, k if feature.scale != "u" else 1.0))
+    frames = spines.frames_at(track, [at for at, *_ in places], u0)
+    sections = []
+    for (at, sk, ku, kv), (p, u, n) in zip(places, frames):
+        frame = Frame(p, u, cross(n, u), n)
+        placed = sk.placement
+        drawn = frame.placed(placed.offset, 0.0, placed.turn) if placed is not None else frame
+        sf = _sketch_face_of(sk.kind, sk.dims, drawn, feature)
+        sections.append((at, sweeps.scaled_section(sf, frame, ku, kv)))
+    new = sweeps.sweep(feature, track.wire, sections, closed=feature.along.closed, keyed=feature.keyed, track=track,
+                       smooth=rail is not None)
+    if feature.cut:
+        return sweep_cut(body, new, feature)
+    _note_tool(feature, None, new.shape)
+    record_roles(roles, new, feature)
+    return new if body is None else fuse(body, new, feature)
+
+
 def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
     (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
@@ -1347,6 +1428,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, HelicalSweep):
         return _apply_helical(feature, body, datums, roles)
+    if isinstance(feature, Sweep):
+        return _apply_sweep(feature, body, datums, roles)
     if isinstance(feature, Thread):
         return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):

@@ -799,6 +799,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate for upstream report (one line and a circle).
 - **Repro test:** `tests/occt/test_occt_051.py`: the pipe along a 1e-5mm line and along a 2.75e-5mm arc is invalid and 0.333 of πr²L; along 1e-3mm valid and whole (the control). aicad's guard: `tests/mech/test_w1_body_fixes.py`.
 
+### OCCT-270: `MakePipeShell`'s guide modes throw or misplace the profile on a straight spine and a simple rail
+
+- **Operation / API:** `BRepOffsetAPI_MakePipeShell(spine).SetMode(guide, CurvilinearEquivalence, KeepContact)` with one profile `Add(profile, WithContact, WithCorrection=False)`: a 100mm straight spine along z, an r10 circle at its start, a rail through (10, 0, 0), (16, 0, 40), (20, 0, 100) (`GeomAPI_Interpolate`).
+- **Class:** misleading error, and wrong geometry (silent).
+- **Symptom:** `BRepFill_ContactOnBorder` (the rail as a boundary of the swept surface: the mode that should scale the profile to it) throws `gp_Trsf::SetScaleFactor` without curvilinear equivalence and is not made into a solid with it (`MakeSolid` raises); `BRepFill_Contact` with curvilinear equivalence the same. `BRepFill_NoContact` with curvilinear equivalence builds a valid solid of 27534mm³ where the unscaled circle swept 100mm is 31416 (the profile twisted and tipped off the plane square to the spine); `Contact` without it moves the circle to touch the rail (x 0 to 22) instead of scaling it.
+- **Trigger:** the path sweeps' guide rail (`Sweep(guide=)`, 2026-10-27).
+- **Cause:** unknown (not investigated).
+- **aicad's handling:** a guided `Sweep` never uses the guide modes: `kernel/evaluate.py` `_apply_sweep` reads where the rail crosses the plane square to the spine at `GUIDE_STATIONS` places (`kernel/spines.py` `crossing`), scales the profile about the spine to reach it, and sweeps those sections in the plain corrected-Frenet mode (one smooth law through them, `sweeps.sweep`). The quadratic rail's horn reads its exact volume to 3e-6.
+- **Status:** handled (avoided).
+- **Found:** path sweeps, 2026-10-27.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_270.py`: the three contact modes on the spine and rail above: ContactOnBorder throws, NoContact with curvilinear equivalence is valid at 27534mm³ (not 31416).
+
+### OCCT-271: `MakePipeShell` through several sections bulges between two equal sections
+
+- **Operation / API:** `BRepOffsetAPI_MakePipeShell(spine)`, corrected Frenet, four circle sections each `Add(wire, vertex, False, False)` at its place on a 300mm straight spine: r11 at 0 and 200mm, r9 at 260 and 300mm (a chainstay round, then ovalising toward the shell).
+- **Class:** wrong geometry (silent, by design of its law).
+- **Symptom:** the solid is valid and passes every section, but between the two r11 sections its radius reads 14.4mm at 50mm and 14.7mm at 100mm: 143649mm³, where holding r11 and blending linearly to r9 is 105118. One edge or one per section, the same.
+- **Trigger:** the path sweeps' `Sweep(sections=)` and the weld kit's ovalised tube ends, 2026-10-27.
+- **Cause:** documented behaviour, unwelcome: the sections are interpolated by one smooth law along the spine (`BRepFill_NSections`), so a section held constant overshoots like any interpolating spline through a step.
+- **aicad's handling:** `kernel/sweeps.py` `sweep` cuts the spine at each section (`spines.Track.piece`) and sweeps each piece from its section to the next (two sections blend linearly: r11 to r9 over 60mm reads 10.5, 10.0, 9.5 at its quarters), holds the last to the end, and sews the pieces into one solid with no face between them, checked against the pieces' volume. A guide's stations, which change smoothly, are swept as one.
+- **Status:** handled (avoided).
+- **Found:** path sweeps, 2026-10-27.
+- **Upstream:** not a defect (its law interpolates); note only.
+- **Repro test:** `tests/occt/test_occt_271.py`: the four sections above read 14.7mm at 100mm and 143649mm³; the two-section piece 200 to 260mm reads 10.0mm at 230mm (linear).
+
 ### OCCT-052: `BRepExtrema_DistShapeShape(...).InnerSolution()` is never set for a compound holding a solid, against a vertex inside that solid
 
 - **Operation / API:** `BRepExtrema_DistShapeShape(shape, vertex)` (either order), `InnerSolution()` and `Value()`, where `shape` is a `TopoDS_Compound` holding a solid: aicad's placed body.
@@ -1249,3 +1275,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-162 | A cut of a simple-offset hollow by a box past a plane leaves material past the plane; its common is the whole outer loft | wrong geometry (silent) | handled (detected) | `test_occt_162.py` (aicad's check: `kernel/ops.py` `_trim_to_openings`; `tests/kernel/test_shell_smooth.py`) |
 | OCCT-190 | `BRepExtrema_ShapeProximity::IsDone()` is false when the shapes are apart ("not done" means no overlap) | misleading error | handled (avoided) | `test_occt_190.py` (aicad reads a sampled bound instead: `kernel/cnc_brep.py` `_near`) |
 | OCCT-200 | `MakeDraft` raises `Standard_OutOfRange` drafting a font's "C" (and a 2D offset fails on "S", "D") | misleading error | worked around | `test_occt_200.py` (aicad's refusal: `kernel/lettering.py` `glyph_prism`, `Extrude`; undrafted letters read by the mould-draft lint) |
+| OCCT-270 | `MakePipeShell`'s guide modes throw (`ContactOnBorder`: `gp_Trsf::SetScaleFactor`) or misplace the profile on a straight spine and a simple rail | misleading error | handled (avoided) | `test_occt_270.py` (aicad's guide: `kernel/evaluate.py` `_apply_sweep`, `kernel/spines.py` `crossing`) |
+| OCCT-271 | `MakePipeShell` through several sections bulges between two equal ones (r11 held reads 14.7) | wrong geometry (silent) | handled (avoided) | `test_occt_271.py` (aicad's guard: `kernel/sweeps.py` `sweep`, piece by piece; `tests/core/test_sweep.py`) |

@@ -615,6 +615,7 @@ class Part(Node):
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
+        object.__setattr__(self, "_cored", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
@@ -1105,6 +1106,7 @@ class Part(Node):
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
+        object.__setattr__(self, "_cored", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
@@ -1626,6 +1628,36 @@ class Part(Node):
     def machined_faces(self) -> list:
         """`[(target, source)]`: every `machined()` target of this part's `build()`, in order."""
         return list(self.record()._machined)
+
+    def cored(self, *on: object, core: str = "core") -> None:
+        """Inside `build()` of a cast or moulded part: the faces a core forms, not the mould's outer pieces (a tire's
+        inside, formed by its curing bladder; a casting's cored passage), each a feature, a feature-pattern instance or
+        a face ref of this part, as `allow(on=)` names them. `core` names it (`"bladder"`). The casting and moulding
+        lints read no draft or way out for these faces: the core is collapsed, pulled or broken out. Anything not of
+        this part is `bad-allow`."""
+        source = caller_source()
+        if _recording.get() is not self:
+            raise ModelError("cored() can only be called inside build(), on the part being built "
+                             "(self.cored(self.body.side[\"inner\"], core=\"bladder\"))", path=self.path,
+                             code="bad-allow", source=source)
+        if not on:
+            raise ModelError("cored() names at least one feature, instance or face of this part: "
+                             "self.cored(self.body.side[\"inner\"], core=\"bladder\")", path=self.path,
+                             code="bad-allow", source=source)
+        if not isinstance(core, str) or not core.strip():
+            raise ModelError(f"cored() core= names the core, like \"bladder\", got {value_text(core)}", path=self.path,
+                             code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, Part):
+                raise ModelError("cored() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target("cored", target, source)
+            self._cored.append((target, core.strip(), source))
+
+    @property
+    def cored_faces(self) -> list:
+        """`[(target, core, source)]`: every `cored()` target of this part's `build()`, in order."""
+        return list(self.record()._cored)
 
     def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
         """`allow(on=on)` names a feature, an instance, a face ref, a port or

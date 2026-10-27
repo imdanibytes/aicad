@@ -809,6 +809,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (documented behaviour).
 - **Repro test:** `tests/occt/test_occt_082.py`: the screw and washer, moved 90mm along x: a default `Common` adds one 2D curve to the screw (13 to 14) and changes its bytes, overlap 0; a non-destructive one leaves its bytes as they were, overlap 0.
 
+### OCCT-150: the default-accuracy volume of a solid revolved from a thin band between interpolated B-splines reads negative
+
+- **Operation / API:** `BRepGProp::VolumeProperties(shape, props)` (no eps: OCCT's default Gauss integration), as `kernel/ops.py` `volume` reads it, on a `BRepPrimAPI_MakeRevol` of a face bounded by two `GeomAPI_Interpolate` splines and two segments.
+- **Class:** precision (detected: the solid is valid, and the eps form reads it right).
+- **Symptom:** a tire's body ply in section (a 1mm band along a 45-point line from one turn-up end, round under the bead, up the sidewall, over the crown and down to the other, r 204 to 316mm) revolved 360deg reads -3.2e5mm3 where it is 7.35e5mm3 (`VolumeProperties(shape, props, 1e-6)`, and its area times its centroid's circumference). The same band densified (185 and 369 points, as `Layup` draws it) reads -1.1e5 and -5.7e4: never right. Without the turn-ups (down to the bead only) it reads 5% high; the crown's run alone reads right.
+- **Trigger:** the tire example (`examples/tire`), its ply's `Revolve(layup().band("ply"))`: refused as "not a valid solid" by `_shape_or_raise`'s `volume(shape) <= 0` test.
+- **Cause:** unknown: the default integration's fixed number of Gauss points per span is too few for a face whose spline has many spans folding back on itself (the turn-ups); the error grows with the line's bends, not its length.
+- **aicad's handling:** `ops._signed_volume` reads the default volume and, where it reads none or less, rereads it exactly (`volume_props(shape, exact=True)`); `_shape_or_raise` refuses only a solid that is inside out by that reading. Every other reading of such a solid's volume (`mass()`, the boolean guards' `_guard_volume` at 1e-7) is already exact.
+- **Status:** handled.
+- **Found:** tire example, 2026-10-26.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_150.py`: the ply band revolved: valid, 7.3e5 to 7.4e5mm3 at eps 1e-6 and negative at the default; down to the bead, more than 1% high; the crown alone, within 1e-4.
+
+### OCCT-151: `BRepAlgoAPI_Common` of a revolved many-point spline body with a prism whose section has arcs returns nothing
+
+- **Operation / API:** `BRepAlgoAPI_Common` (and `Cut`, as the extrude cut's `ops.extrude_cut` runs it) of a `BRepPrimAPI_MakeRevol` of a face whose outer edge is one `GeomAPI_Interpolate` spline through 18 points, with a `BRepPrimAPI_MakePrism` of a section of lines and `GC_MakeArcOfCircle` arcs.
+- **Class:** wrong geometry (detected: OCCT returns an empty result with no error; aicad's cut guard reads it as `no-effect`).
+- **Symptom:** a tire's casing in section (the crown's 700mm arc from r 316 at z 0 to z 78 and down the shoulder to r 280 at z 102, sampled at 18 points and interpolated, closed by lines to r 250) revolved, and a shoulder slot (a section at z 115 from r 304.7 to 319, 4mm wide at its floor and 9mm at its top, extruded 55mm down -z): their common is 1060mm3 with sharp floor corners, 0 with the corners rounded by two three-point arcs. The same rounded slot meets the contour drawn as one arc of a circle, or as a three-point spline, at 833mm3.
+- **Trigger:** the tire example's first casing, its outer contour a `spline_through` the crown's and shoulder's points: every filleted tread slot was a `no-effect` cut.
+- **Cause:** unknown: the intersection of the arcs' cylindrical faces with the many-knot surface of revolution is lost (no section edges), so the classifier puts the whole prism outside.
+- **aicad's handling:** none in the kernel (the cut's guard reads the missing overlap as `no-effect`, a refusal naming the feature, not a silent miss). The tire example works around it: its casing's outer contour is drawn as tangent arcs (`examples/tire/parts/tire.py`, `Casing.build`), as a tire's mould contour is specified anyway.
+- **Status:** worked around (in the example).
+- **Found:** tire example, 2026-10-26.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_151.py`: the spline body against the sharp slot 1000 to 1100mm3, against the rounded slot 0; the arc and three-point spline bodies against the rounded slot 800 to 870mm3.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -1149,3 +1175,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-081 | `STEPCAFControl_Writer` names two components of one product at the empty location, in two assemblies, as one (the second NAUO unnamed) | wrong result (silent) | handled | `test_occt_081.py` (aicad's guard: `kernel/xcaf.py` `build_doc`'s own-body `TopLoc_Location(gp_Trsf())`; `tests/test_m6c_step.py`) |
 | OCCT-082 | A boolean in its default (destructive) mode adds pcurves (on the other argument's faces) to its arguments' edges: a check's `Common` changes the shapes it reads | misleading behaviour | handled | `test_occt_082.py` (aicad's guard: `kernel/nondestructive.py` at every measuring boolean; `tests/test_m6c_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place`) |
 | OCCT-140 | `MakeFillet` of a concave edge ending on a sharp concave vertical corner (a lug's parting edge) is done but invalid; with the corner rounded, not done | wrong geometry (detected) | worked around | `test_occt_140.py` (aicad's refusal: `kernel/ops.py` `_shape_or_raise`, `kernel/edge_retry.py`; the workaround: `examples/vise/parts/vise.py`'s full-length flange) |
+| OCCT-150 | The default-accuracy volume of a solid revolved from a thin band between interpolated B-splines (a tire's ply) reads negative | precision | handled | `test_occt_150.py` (aicad's guard: `kernel/ops.py` `_signed_volume`) |
+| OCCT-151 | `Common` of a revolved many-point spline body with a prism whose section has arcs returns nothing (a filleted tread slot misses the casing) | wrong geometry (detected) | worked around | `test_occt_151.py` (the workaround: `examples/tire/parts/tire.py`'s casing contour in tangent arcs) |

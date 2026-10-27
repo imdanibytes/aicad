@@ -11,7 +11,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
 
-from aicad import Extrude, Sketch, build, deg, mm
+from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, is_planar, is_valid, solids_of, volume
@@ -175,7 +175,6 @@ def test_an_untwisted_extrudes_args_have_no_twist():
 @pytest.mark.parametrize("kwargs, words", [
     (dict(twist=361 * deg), "a twist of at most 360deg over the depth"),
     (dict(twist=10 * deg, taper=2 * deg), "twist and taper together"),
-    (dict(twist=10 * deg, cut=True), "a twisted cut"),
     (dict(herringbone=True), "herringbone=True needs a twist"),
     (dict(twist=10 * deg, herringbone=True, cut=True), "a herringbone cut"),
     (dict(twist=10 * deg, herringbone=True, taper=2 * deg), "herringbone and taper together"),
@@ -190,3 +189,42 @@ def test_the_refusals_are_bad_feature_args(kwargs, words):
 def test_twist_zero_is_todays_extrude():
     e = Extrude(Sketch.rect(10 * mm, 4 * mm), 20 * mm)
     assert e.twist == 0.0 and e.herringbone is False
+
+
+class TwistedSlot(Part):
+    """A 30 x 30 x 10 block (z 0 to 10) with a 4 x 12 slot cut 6mm down from its top, turning `twist` as it goes (a
+    tire's slanted tread slot)."""
+
+    twist = 30.0
+
+    def build(self):
+        self.block = Box(30 * mm, 30 * mm, 10 * mm)
+        self.slot = Extrude(Sketch.rect(4 * mm, 12 * mm).at(0 * mm, 0 * mm, 10 * mm), 6 * mm, cut=True,
+                            twist=self.twist * deg)
+
+
+def _void(shape, p) -> bool:
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_OUT
+
+    return BRepClass3d_SolidClassifier(shape, gp_Pnt(*p), 1e-7).State() == TopAbs_OUT
+
+
+@pytest.mark.parametrize("twist", [30.0, -30.0])
+def test_a_twisted_cut_removes_the_section_turned_down_its_depth(twist):
+    p = type("T", (TwistedSlot,), {"twist": twist})()
+    shape = evaluate(p).body.shape
+    assert is_valid(shape) and len(solids_of(shape)) == 1
+    assert volume(shape) == pytest.approx(30 * 30 * 10 - 4 * 12 * 6, rel=1e-5)
+    assert _void(shape, (0, 5.5, 9.9))  # at the top, the section as drawn
+    a = math.radians(twist)  # at the floor it has turned `twist` about the top face's normal (+z)
+    assert _void(shape, (-5.5 * math.sin(a), 5.5 * math.cos(a), 4.1))
+    assert not _void(shape, (0, 5.5, 4.1))
+
+
+def test_a_twisted_cut_s_floor_frame_is_turned():
+    p = TwistedSlot()
+    frame = evaluate(p).body.frames[Tag(p.slot, "end")]
+    assert frame.origin == pytest.approx((0.0, 0.0, 4.0), abs=1e-9)
+    assert frame.u == pytest.approx((math.cos(math.radians(30)), math.sin(math.radians(30)), 0.0), abs=1e-9)
+    assert build(p).ok

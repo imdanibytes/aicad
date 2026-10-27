@@ -19,7 +19,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # a hole's wall to its body's edge, on every process; two parts sharing volume
          "hole-edge", "parts-overlap",
          # the vise example: the casting lints
-         "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner")
+         "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+         # the tire example: the moulding lints
+         "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

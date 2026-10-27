@@ -134,3 +134,50 @@ def polar(n: int, radius: Quantity, start: Quantity = 0 * deg) -> list[Pose]:
         rad = math.radians(a)
         out.append(Pose(r * math.cos(rad) * mm, r * math.sin(rad) * mm, turn=a * deg))
     return out
+
+
+def pitched(sequence, lengths: dict, radius: Quantity = 0 * mm, start: Quantity = 0 * deg) -> list[Pose]:
+    """Poses round a circle at uneven pitches (the tire example: a tread's pitch sequence, which spreads its noise over
+    many tones; a fan's uneven blade spacing): one pose per item of `sequence` (a string, or a list of keys of
+    `lengths`), pose i at the start of pitch i, each pitch's share of the turn in proportion to `lengths[key]` (plain
+    positive numbers or lengths, all one kind), so the pitches fill exactly one turn from `start`. Each pose is at
+    `radius` about the placement point, turned so its +u faces out, as `polar`'s are; `radius=0` (the default) turns
+    each instance about the placement point itself, as a pattern of cuts round a tire's axis wants."""
+    source = caller_source()
+    items = list(sequence) if isinstance(sequence, (str, list, tuple)) else None
+    if not items:
+        raise _bad(f"pitched sequence must be a non-empty string or list of pitch keys, like \"SMLML\", got "
+                   f"{value_text(sequence)}", source)
+    if not isinstance(lengths, dict) or not lengths:
+        raise _bad(f"pitched lengths must be a dict of each pitch key's length, like {{\"S\": 26*mm, \"M\": 30*mm}}, "
+                   f"got {value_text(lengths)}", source)
+    sizes = {}
+    kinds = set()
+    for key, value in lengths.items():
+        if isinstance(value, Quantity):
+            kinds.add(value.dim)
+            size = float(require(value, "length", f"pitched length {value_text(key)}", source).value)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            kinds.add("number")
+            size = float(value)
+        else:
+            raise _bad(f"pitched length {value_text(key)} must be a positive number or length, got {value_text(value)}", source)
+        if not (size > 0 and math.isfinite(size)):
+            raise _bad(f"pitched length {value_text(key)} must be more than 0, got {value_text(value)}", source)
+        sizes[key] = size
+    if len(kinds) > 1:
+        raise _bad("pitched lengths must be all lengths or all plain numbers, not both", source)
+    for i, key in enumerate(items):
+        if key not in sizes:
+            raise _bad(f"pitched sequence item {i} is {value_text(key)}, not a key of lengths "
+                       f"({', '.join(map(str, sizes))})", source)
+    r = require(radius, "length", "pitched radius", source).value
+    a0 = require(start, "angle", "pitched start", source).value
+    total = sum(sizes[k] for k in items)
+    out, at = [], 0.0
+    for key in items:
+        a = a0 + 360.0 * at / total
+        rad = math.radians(a)
+        out.append(Pose(r * math.cos(rad) * mm, r * math.sin(rad) * mm, turn=a * deg))
+        at += sizes[key]
+    return out

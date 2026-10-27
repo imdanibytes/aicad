@@ -138,7 +138,7 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
         failed = KernelOpError(feature, message)
         failed.builder_status = _builder_status(op)
         raise failed from err
-    if check and (not is_valid(shape) or volume(shape) <= 0):
+    if check and (not is_valid(shape) or _signed_volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
     n = len(solids_of(shape)) if check else 1
@@ -218,6 +218,14 @@ GUARD_EPS = 1e-7
 TOOL_NOISE = 1e-6
 ABS_NOISE = 1e-9  # mm3
 BOUNDS_GAP = 1e-6  # mm, beyond the result's own tolerance
+
+
+def _signed_volume(shape) -> float:
+    """The volume the inside-out check reads: OCCT's default accuracy, and where that reads none or less on a freeform
+    shape, again to `volume_props`' exact accuracy: the default integration read a revolved B-spline band (the tire's
+    ply, 7.35e5mm3) as -5.7e4mm3 (OCCT-150)."""
+    v = volume(shape)
+    return v if v > 0 else volume_props(shape, exact=True).Mass()
 
 
 def _guard_volume(shape) -> float:
@@ -861,7 +869,7 @@ def _untapered_length(target: TaggedShape, face: SketchFace, depth: float | None
 
 
 def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper: float, feature: Hashable,
-              index: int | None, head: str, reach: float | None = None) -> TaggedShape:
+              index: int | None, head: str, reach: float | None = None, twist: float = 0.0) -> TaggedShape:
     """One pocket's tool: `face` swept along −n from its own plane, tagged
     as `extrude` tags (no frames: its walls are derived faces). Untapered,
     `length` long (`extrude_cut`). Tapered (`sweeps.tapered_prism`,
@@ -873,8 +881,13 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
     the far side (fix round 2: a quarter failed a nearly circular slot 3%
     short of closing, whose blind cut built). A tool that fails to build
     names its instance; a through tool's failure names no depth (the user
-    wrote none)."""
+    wrote none). Twisted (`sweeps.twisted_prism`, `direction=-1`): `length` long, turning `twist` about n."""
     with _instance_named(feature, index):
+        if twist:
+            from aicad.kernel import sweeps  # sweeps builds on this module
+
+            return sweeps.twisted_prism(feature, face, length, twist, index=index, direction=-1,
+                                        head=f"{head} (twist={twist:g}deg)")
         if not taper:
             with _kernel_errors(feature, head):
                 shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), index, head)
@@ -900,7 +913,7 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
 
 def extrude_cut(
     target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *,
-    index: int | None = None, taper: float = 0.0,
+    index: int | None = None, taper: float = 0.0, twist: float = 0.0,
 ) -> TaggedShape:
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
     deep, or through everything with `depth=None` (spec §3.4).
@@ -935,7 +948,12 @@ def extrude_cut(
     boxes overlap are fused first (as `holes` does), and all are cut from
     `target` in one boolean with one history pass, so the cost stays linear
     in the number of pockets; each pocket's ceiling and floor are then
-    resolved as above."""
+    resolved as above.
+
+    With a `twist` (degrees; the tire example) every tool turns its section uniformly by `twist` about n, right-handed,
+    over its length (`depth`, or a through tool's, `_untapered_length`): `sweeps.twisted_prism` along −n. Its walls
+    and floor are tagged and framed as above; a twisted floor's frame is the sketch frame moved `depth` down and turned
+    by `twist`."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
     if depth is not None:
@@ -951,7 +969,7 @@ def extrude_cut(
                 reaches[n] = _through_reach(target, face, taper, feature)
             _require_open(feature, face, reaches[n], taper, through=True, index=i)
     tools = [_cut_tool(face, depth, None if taper else _untapered_length(target, face, depth), taper, feature, i,
-                       head, reaches.get(n))
+                       head, reaches.get(n), twist)
              for n, (face, i) in enumerate(pockets)]
     for (_, i), t in zip(pockets, tools):
         _note_tool(feature, i, t.shape)
@@ -972,7 +990,7 @@ def extrude_cut(
     for face, i in pockets:
         floor = Tag(feature, "end", index=i)
         if depth is not None and table.count(floor):
-            f = face.frame
+            f = face.frame.turned(twist) if twist else face.frame
             frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
     return TaggedShape(result.shape, table, frames)
 

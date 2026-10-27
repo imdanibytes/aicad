@@ -110,3 +110,10 @@ def test_pitched_refusals(args, words):
     with pytest.raises(ModelError) as err:
         pitched(*args)
     assert words in str(err.value)
+
+
+@pytest.mark.parametrize("layer, kw", [(("a", 1 * mm, float("nan") * mm), {}), (("a", float("inf") * mm), {}),
+                                        (("a", 1 * mm), dict(gap=float("nan") * mm))])
+def test_nan_and_infinite_sizes_are_refused(layer, kw):
+    with pytest.raises(ModelError):
+        Layup(ARC, [layer], **kw)

@@ -173,7 +173,8 @@ def tapered_prism(
 
 
 def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float, *,
-                  index: int | None = None, herringbone: bool = False, direction: int = 1) -> TaggedShape:
+                  index: int | None = None, herringbone: bool = False, direction: int = 1,
+                  head: str | None = None) -> TaggedShape:
     """The sketch `sf` swept `depth` along its frame's n while turning uniformly by `twist` degrees about n
     through the frame's origin (right-handed for a positive twist): `BRepOffsetAPI_MakePipeShell` along a straight
     spine, its trihedron set by an auxiliary helix of lead depth·360/|twist| (`SetMode(aux, False,
@@ -186,10 +187,10 @@ def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float,
     (`_herringbone`), so `end` is the section unturned and each `side[key]` is two faces, one per half.
 
     `direction=-1` (a twisted cut's tool, `ops._cut_tool`): swept along −n instead, still turning `twist` right-handed
-    about n (so left-handed about the way it goes)."""
-    cut = direction < 0
-    head = (f"extrude cut depth={depth:g}mm twist={twist:g}deg failed" if cut else
-            f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed")
+    about n (so left-handed about the way it goes); its failure is worded `head` (the cut's own, which names no depth
+    for a through cut)."""
+    if head is None:
+        head = f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed"
     with _kernel_errors(feature, head):
         if herringbone:
             return _herringbone(feature, sf, depth, twist, index, head)

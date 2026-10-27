@@ -10,7 +10,10 @@ read each moulded face against the piece that draws it (`Mould.piece`).
   the part's origin), the tread is formed by `segments` sectors that open radially outward, each along its own centre
   line (sector i spans `start + i·360deg/segments` to the next), and everything within `split` of the axis by two side
   plates drawn up and down the axis. `segments=None` reads the idealised mould of very many segments: each face is
-  drawn out along its own radial line.
+  drawn out along its own radial line. Angles are read right-handed about `axis` from the part's +x made square to it
+  (+y for an axis along x): with `axis="-z"`, `start=10*deg` turns clockwise seen from +z. Beyond `split` every face is
+  a segment's, whatever way it faces: a face there facing in (a tire's crown inside) reads a back draft unless a core
+  forms it (`Part.cored()`).
 
 Faces a core forms (a tire's bladder, a collapsible or lost core) are named with `Part.cored(...)`: no draft or way out
 is read for them.
@@ -48,6 +51,11 @@ class Mould:
     segments: int | None = None
     start: float = 0.0
     source: str | None = None
+
+    def __post_init__(self):
+        if self.kind not in ("two_plate", "segmented"):
+            raise ModelError(f"a Mould is Mould.two_plate(...) or Mould.segmented(...), got kind "
+                             f"{value_text(self.kind)}", code="bad-feature-args", source=self.source)
 
     @classmethod
     def two_plate(cls, pull: object = "+z") -> "Mould":

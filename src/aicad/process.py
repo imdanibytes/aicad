@@ -359,12 +359,20 @@ def pull_direction_of(part, profile) -> Resolved:
 
 
 def mould_of(part, profile) -> Resolved:
-    """`part`'s mould (`aicad.mould.Mould`): its class's `mould`, else its nearest ancestor's, else a two-plate mould
-    drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line that
-    set it."""
+    """`part`'s mould (`aicad.mould.Mould`): its class's `mould`, else its nearest ancestor's class's, else a two-plate
+    mould drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line
+    that set it. Read only for a `mould` part (`check_parts`), so a casting assembly's child named `mould` is no
+    concern."""
     from aicad.mould import Mould, mould_problem
 
-    value, where = _declared(part, "mould")
+    value, where = None, None
+    node = part
+    while node is not None:  # the class's own (a child or feature named `mould`, an instance's, is not a mould)
+        found = getattr(type(node), "mould", None)
+        if found is not None:
+            value, where = found, node
+            break
+        node = node.__dict__.get("_owner")
     if where is None:
         return Resolved(Mould("two_plate", pull=_unit3(profile.mould_pull)), "project")
     problem = mould_problem(value)
@@ -445,6 +453,7 @@ def check_parts(root, profile) -> None:
     print_direction_of(root, profile)
     service_temp_of(root, profile)
     shop_of(root, profile)
-    mould_of(root, profile)
+    if process_of(root, profile).value == "mould":
+        mould_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

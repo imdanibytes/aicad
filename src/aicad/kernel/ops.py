@@ -886,7 +886,8 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
         if twist:
             from aicad.kernel import sweeps  # sweeps builds on this module
 
-            return sweeps.twisted_prism(feature, face, length, twist, index=index, direction=-1)
+            return sweeps.twisted_prism(feature, face, length, twist, index=index, direction=-1,
+                                        head=f"{head} (twist={twist:g}deg)")
         if not taper:
             with _kernel_errors(feature, head):
                 shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), index, head)
@@ -951,7 +952,8 @@ def extrude_cut(
 
     With a `twist` (degrees; the tire example) every tool turns its section uniformly by `twist` about n, right-handed,
     over its length (`depth`, or a through tool's, `_untapered_length`): `sweeps.twisted_prism` along −n. Its walls
-    and floor are tagged and framed as above; a twisted floor's frame is the sketch frame moved `depth` down, unturned."""
+    and floor are tagged and framed as above; a twisted floor's frame is the sketch frame moved `depth` down and turned
+    by `twist`."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
     if depth is not None:

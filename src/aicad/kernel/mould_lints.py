@@ -1,6 +1,6 @@
 """The moulding lints, on each `mould` part's body: the faces it moulds are every face but those its `Holes` drill and
-those an assembly's `Cut` made, where a part set into it (a tire's belts and plies, an insert moulded in) meets it. The rules are `[mould]`'s
-(`aicad.profile`), each typical, on its source in `aicad.mould_rules`; the mould is the part's own (`aicad.process.
+those an assembly's `Cut` made by a part set into it (a tire's belts and plies, an insert moulded in), where it meets
+that part. The rules are `[mould]`'s (`aicad.profile`), each typical, on its source in `aicad.mould_rules`; the mould is the part's own (`aicad.process.
 mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould] pull_direction`).
 Each face sample (3 x 3) is read against the piece that draws it there (`Mould.piece`): a two-plate mould's half it
 faces, a segmented mould's tread segment beyond the split radius (out along the segment's centre line) or its side
@@ -45,12 +45,16 @@ def findings(node, profile) -> list[Diagnostic]:
 def readings(body, faces, mould, brep) -> dict:
     """`{face index: (draft, blocked, piece)}`: each face's least draft (deg) over its samples to the piece that draws
     it there, whether some sample cannot be drawn (leans back from every piece it may be, or its rays meet the part),
-    and the piece named at its worst sample."""
+    and the piece named at its worst sample. A curved face drawn by both halves (or both side plates), a cylinder
+    lying across the pull, parts at its silhouette: its draft is None there, as `cast-draft` reads none, so the
+    reading does not hang on where its samples fall."""
     out = {}
     for f in faces:
-        least, blocked, name = None, False, None
+        least, blocked, name, sides = None, False, None, set()
         for p, n in brep.samples(f.face):
             ways, piece = mould.piece(tuple(float(c) for c in p), tuple(float(c) for c in n))
+            if len(ways) == 1 and ("along" in piece or "against" in piece):
+                sides.add("along" if "along" in piece else "against")
             best, drawn = None, False
             for d in ways:
                 d = np.array(d, float)
@@ -65,6 +69,8 @@ def readings(body, faces, mould, brep) -> dict:
             if least is None or best < least:
                 least, name = best, piece
         if least is not None:
+            if f.kind != "plane" and sides == {"along", "against"}:
+                least = None
             out[f.index] = (least, blocked, name)
     return out
 
@@ -108,7 +114,7 @@ def _made(node, profile) -> list[Diagnostic]:
     least = float(profile.mould_draft.value)
     # mould-draft
     found = [(flags_of([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
-             if d < least - 1e-6]
+             if d is not None and d < least - 1e-6]
     for group in grouped(found):
         draft, f, piece = min(group, key=lambda g: g[0])
         faces = [g[1].face for g in group]
@@ -162,15 +168,25 @@ def _made(node, profile) -> list[Diagnostic]:
 
 
 def _inserted_test(node):
-    """`face -> bool`: whether the face is one an assembly's `Cut` made: where a part set into this one (a tire's
-    belts and plies, an insert moulded in) meets it, inside the moulding, so no piece of the mould forms it."""
-    from aicad.core.boolean import Cut
+    """`face -> bool`: whether the face is one an assembly's `Cut` made by a part it sets in (a tire's belts and plies,
+    an insert moulded in): where that part meets the moulding, inside it, so no piece of the mould forms it. A Cut by
+    a `Tool` (a clearance pocket), a meeting's region or a clip's mount makes faces the mould forms: read as any."""
+    from aicad.core.boolean import Cut, Tool
+    from aicad.core.part import Part
     from aicad.kernel.faces import FaceKey
+    from aicad.parts.clips import is_clip
 
     table = node.local_body.table.faces
 
+    def insert(tag) -> bool:  # the Cut's tool behind the face is a part set in (not a Tool's envelope, a region or a
+        # clip's mount, whose faces the mould forms)
+        if not isinstance(tag.feature, Cut):
+            return False
+        tool = next((t for t in tag.feature.tools if getattr(t, "name", None) == tag.key), None)
+        return isinstance(tool, Part) and not isinstance(tool, Tool) and not is_clip(tool)
+
     def inserted(face) -> bool:
-        return any(isinstance(tag.feature, Cut) for tag in table.get(FaceKey(face), ()))
+        return any(insert(tag) for tag in table.get(FaceKey(face), ()))
 
     return inserted
 

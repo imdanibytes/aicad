@@ -27,7 +27,7 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **Pattern instances share shapes** within a build: never run a destructive boolean on a part's body; use `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`) or copy first (OCCT-082).
 - **Never leave code failing.** Fix a regression the milestone caused; don't loosen a test to pass it.
 - **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
-- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069; M9 used 070 (071–079 unused); M6c used 080–082, so the next free ID is 083.
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. F1 used 064–069; M9 used 070 (071–079 unused); M6c used 080–082; since then each thread takes a block of ten (the vise 140–149, the tire 150–159, using 150–151), so ask for the next block.
 - **Research and probe agents** use plain HTTP fetches, not browser tools.
 - **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
 - **Build time:** the router's cold build is about 117s on theaiserver (about 78s on the Mac before W3), and a milestone may add at most what its plan budgets. Speed work in general is deferred.

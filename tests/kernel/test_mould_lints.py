@@ -242,3 +242,46 @@ def test_a_slot_s_walls_are_read_against_its_segment_s_centre_line():
     [d] = codes(back, "mould-draft")
     assert float(d.measured.removesuffix("deg")) == pytest.approx(-5.0, abs=0.05)
     assert codes(back, "mould-undercut")
+
+
+def test_a_child_named_mould_is_no_concern_outside_the_mould_process():
+    class Casting(Part):  # a printed jig whose feature is named `mould`
+        def build(self):
+            self.mould = Extrude(Sketch.rect(10 * mm, 10 * mm), 5 * mm)
+
+    assert build(Casting(), Profile()).ok
+
+
+def test_a_mould_of_no_known_kind_is_refused():
+    with pytest.raises(AicadError):
+        Mould("two-plate")
+
+
+def test_a_round_bar_across_the_pull_reads_no_draft_on_its_side():
+    """Its side parts at its silhouette, as a casting's does: no draft is read for it, wherever its seam falls."""
+    for pull in ("+x", "+y"):
+        class Rod(Part):
+            mould = Mould.two_plate(pull=pull)
+
+            def build(self):
+                self.rod = Extrude(Sketch.circle(10 * mm), 40 * mm, taper=3 * deg)
+
+        found = codes(Rod(), "mould-draft")
+        assert not any("rod.side" in d.message for d in found), (pull, [d.message[:80] for d in found])
+
+
+def test_a_clearance_pocket_an_assembly_cuts_is_moulded():
+    from aicad import Assembly, Cut, Tool
+
+    class Pocket(Tool):
+        def build(self):
+            self.body = Extrude(Sketch.rect(10 * mm, 10 * mm), 5 * mm)
+
+    class Jig(Assembly):
+        def build(self):
+            self.block = Upright().at(0 * mm, 0 * mm, 0 * mm)
+            self.pocket = Pocket().at(0 * mm, 0 * mm, 17 * mm)
+            self.cut = Cut(self.block, by=[self.pocket])
+
+    found = codes(Jig(), "mould-draft")
+    assert any("cut_by" in d.message for d in found), [d.message[:80] for d in found]

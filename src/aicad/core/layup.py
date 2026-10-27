@@ -135,7 +135,7 @@ class Layup:
                              source=source)
         at = to_mm(start, "Layup start", source)
         apart = to_mm(gap, "Layup gap", source)
-        if apart < 0:
+        if not apart >= 0:  # NaN too
             raise InvalidSketchError(f"Layup gap {apart:g}mm must be 0 or more", source=source)
         out: list[Layer] = []
         for i, layer in enumerate(layers):
@@ -147,10 +147,10 @@ class Layup:
                 raise ModelError(f"Layup layer {i}: the name {name!r} is used twice", code="bad-feature-args",
                                  source=source)
             t = to_mm(layer[1], f"Layup layer {name!r} thickness", source)
-            if not t > 0:
+            if not (t > 0 and math.isfinite(t)):
                 raise InvalidSketchError(f"Layup layer {name!r}: thickness {t:g}mm must be > 0", source=source)
             trim = to_mm(layer[2], f"Layup layer {name!r} trim", source) if len(layer) == 3 else 0.0
-            if trim < 0:
+            if not trim >= 0:  # NaN too
                 raise InvalidSketchError(f"Layup layer {name!r}: trim {trim:g}mm must be 0 or more", source=source)
             out.append(Layer(name, t, trim, at, at + t))
             at += t + apart

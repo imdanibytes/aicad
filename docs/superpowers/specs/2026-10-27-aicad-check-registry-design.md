@@ -64,4 +64,14 @@ run by `contextvars.copy_context()` or by being handed the object.
 
 ## Outcome
 
-(Filled in at the close.)
+Done 2026-10-27, pushed straight to master. Every one of the 32 declaration types names its measurer; `_run_one` is
+resolve, name, measure; `check_cache._siblings` is gone (the cache keys on `depends_on`); `aicad.check_run.CheckRun`
+holds the run's memos. `tests/test_check_registry.py` holds the invariants, fuzzed, and an oracle test of
+`depends_on` against the old table. An independent review found no behaviour change. The affected suite (15,255
+tests) passed but for `test_worker_actions.py::test_export_to_an_unwritable_out_dir_is_an_export_failed_action_error`,
+which fails on master too in a root container (the directory is writable to root).
+
+Carry-overs: `check_cache._operands` (the narrowed checks' operands) and `_records` still dispatch on type, and could
+become declaration methods; `kernel.controller`, `trips`, `tip` and `electrics` still pick sibling declarations
+by type name inside their measurements; per-part state (`_CHECKING`) stays its own ContextVar. Parallel checks (perf
+track C) builds on `CheckRun` and `Call`.

@@ -26,7 +26,7 @@ import numpy as np
 
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kernel.cast_lints import _corners, _walls, cored_test
-from aicad.mould_rules import AICAD_FILLET, AICAD_PIECES, AICAD_WALL, PROTOLABS_LSR
+from aicad.mould_rules import AICAD_PIECES, cited
 
 CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner")
 BACK = -math.sin(math.radians(0.5))  # a sample leaning back past this from its piece's way out is not drawn by it
@@ -78,12 +78,13 @@ def readings(body, faces, mould, brep) -> dict:
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint import _face_names, _face_sources
-    from aicad.process import mould_of
+    from aicad.process import material_of, mould_of
 
     part = node.part
     names, source = _face_names(node), _face_sources(node)
     body = brep.read(node)
     mould = mould_of(part, profile).value
+    cite = cited(material_of(part, profile, strict=False).value)
     inserted = _inserted_test(node)
     moulded = [f for f in body.faces if not f.hole and not inserted(f.face)]
     moulded_ids = {f.index for f in moulded}
@@ -121,7 +122,7 @@ def _made(node, profile) -> list[Diagnostic]:
         many = f" ({len(group)} faces)" if len(group) > 1 else ""
         out.append(diag("mould-draft",
                         f"{faces_text(faces)}{many}: {draft:.3g}deg of draft to {piece} of {mould.describe()}, under "
-                        f"[mould] draft {least:g}deg ({PROTOLABS_LSR.title}: 0.5deg the least, 2deg in most "
+                        f"[mould] draft {least:g}deg ({cite['draft']}: 0.5deg the least, 2deg in most "
                         f"situations); fix: draft the face toward the piece's way out (a taper=, a drafted sketch), "
                         f"or name the core that forms it (self.cored(...))",
                         faces, measured=f"{draft:.3g}deg", expected=f">= {least:g}deg", location=_point(brep, f)))
@@ -147,7 +148,7 @@ def _made(node, profile) -> list[Diagnostic]:
         faces = [fa.face, fb.face]
         out.append(diag("mould-thin-wall",
                         f"{faces_text(faces)}: a {t:.3g}mm moulded wall, under [mould] min_wall {limit:g}mm "
-                        f"({AICAD_WALL.title}); fix: thicken it, or allow('mould-thin-wall', on=..., reason=...) with "
+                        f"({cite['wall']}); fix: thicken it, or allow('mould-thin-wall', on=..., reason=...) with "
                         f"the moulder's own figure",
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
     # mould-inside-corner
@@ -159,8 +160,8 @@ def _made(node, profile) -> list[Diagnostic]:
         many = f" ({len(group)} corners)" if len(group) > 1 else ""
         what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
         out.append(diag("mould-inside-corner",
-                        f"{faces_text(faces)}{many}: {what}, under [mould] fillet {fillet:g}mm ({AICAD_FILLET.title}; "
-                        f"{PROTOLABS_LSR.title}: fillets about the wall's thickness): rubber tears from it; fix: "
+                        f"{faces_text(faces)}{many}: {what}, under [mould] fillet {fillet:g}mm ({cite['fillet']}): "
+                        f"{cite['tears']}; fix: "
                         f"round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., "
                         f"reason=...)",
                         list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))

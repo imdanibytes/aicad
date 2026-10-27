@@ -35,5 +35,25 @@ FABCON_IM = Source("Fabcon, DFM Principles for Injection Molded Plastic Enclosur
                    "every internal corner needs a radius of at least 0.5 times nominal wall; 1 to 2 degrees of draft "
                    "on smooth surfaces, 3 to 5 on textured", "public", url="https://fabcon.com/articles/?p=309")
 
+# the materials read as elastomers (aicad.process.MATERIALS): the lints cite rubber's sources for them, and the plastic
+# injection moulding's (PROTOLABS_IM, FABCON_IM) for every other material (the drill housing, 2026-10-27: its ABS
+# halves' findings had cited liquid silicone and said rubber tears)
+ELASTOMERS = frozenset({"rubber", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
+                        "skim_compound"})
+
+
+def cited(material: str | None) -> dict:
+    """The sources the moulding lints cite for `material` (a name, or None for the project's anonymous one: read as
+    rubber, the defaults' own), each finding's: `draft`, `wall`, `fillet` (the titles) and `tears` (what a sharp
+    inside corner does)."""
+    if material is None or material in ELASTOMERS:
+        return {"draft": PROTOLABS_LSR.title, "wall": AICAD_WALL.title,
+                "fillet": f"{AICAD_FILLET.title}; {PROTOLABS_LSR.title}: fillets about the wall's thickness",
+                "tears": "rubber tears from it"}
+    return {"draft": PROTOLABS_IM.title, "wall": PROTOLABS_IM.title,
+            "fillet": f"{FABCON_IM.title}: at least half the nominal wall",
+            "tears": "stress gathers there and the melt flows badly round it"}
+
+
 # the [mould] defaults (`aicad.profile.Profile.mould_*`) and the source each is read from
 DEFAULTS = {"min_wall": AICAD_WALL, "draft": PROTOLABS_LSR, "fillet": AICAD_FILLET}

@@ -1,0 +1,11 @@
+# A 12V cordless drill-driver's housing: two clamshell halves injection moulded in ABS, parted at the drill's middle
+# plane; the motor, gearbox, chuck, switch and battery are bought.
+[project]
+process = "mould"
+material = "abs"
+
+# An ABS injection moulding's rules, not [mould]'s rubber defaults (sources: aicad.mould_rules PROTOLABS_IM, FABCON_IM)
+[mould]
+min_wall = "1.1mm"  # Protolabs: ABS 1.14 to 3.56mm
+draft = "1deg"  # Fabcon: 1 to 2deg on a smooth face
+fillet = "1mm"  # Fabcon: an inside corner at least half the nominal wall (2mm)

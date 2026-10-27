@@ -13,6 +13,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
 | `Sketch.path(start=(u, v))…close()` (lines, arcs, `spline_through`) | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
+| `Sketch.text(text, size, font="sans-bold")` (lettering: an Extrude only) | none: its sides are plain `side` |
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
@@ -31,6 +32,7 @@ from aicad.errors import caller_source
 Point = tuple[float, float]
 
 _SIDE_KEYS = ("+u", "-u", "+v", "-v")
+TEXT_FONTS = ("sans-bold", "sans", "serif", "mono")  # `Sketch.text` fonts: DejaVu, shipped with matplotlib
 
 
 class InvalidSketchError(ModelError):
@@ -167,6 +169,8 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
     if kind == "polygon":
         values = [p[k] for p in dims["points"]]
         return min(values), max(values)
+    if kind == "text":
+        raise ModelError("a text sketch has no span: it is for an Extrude only", code="bad-feature-args")
     if kind == "path":
         lo, hi = math.inf, -math.inf
         for entry in dims["segments"]:
@@ -317,6 +321,22 @@ class Sketch(Placeable):
         _check_points(pts, source)
         return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
 
+
+    @classmethod
+    def text(cls, text: str, size: Quantity, *, font: str = "sans-bold") -> "Sketch":
+        """Lettering: `text` (one line) whose capitals stand `size` high (the font's em size), centred on the sketch
+        origin and reading along +u. `font` is `"sans-bold"` (the default), `"sans"`, `"serif"` or `"mono"` (DejaVu,
+        which ships with aicad's dependencies, so a build reads the same everywhere). Each glyph is its own face, and an `Extrude` of it raises or sinks every letter at once:
+        `Extrude(Sketch.text("18V", 6*mm).on(frame), until=wall, offset=0.4*mm)`. No keys: its sides are plain
+        `side`. For an Extrude only (with a depth or until=; a taper drafts every letter's sides)."""
+        source = caller_source()
+        if not isinstance(text, str) or not text.strip() or "\n" in text:
+            raise InvalidSketchError(f"Sketch.text needs one line of text, got {value_text(text)}", source=source)
+        size_mm = _positive(to_mm(size, "Sketch.text size", source), "text size", source)
+        if font not in TEXT_FONTS:
+            raise ModelError(f"Sketch.text font must be one of {', '.join(map(repr, TEXT_FONTS))}, got "
+                             f"{value_text(font)}", code="bad-feature-args", source=source)
+        return cls("text", {"text": text, "size": size_mm, "font": font}, (), source=source)
 
     @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":

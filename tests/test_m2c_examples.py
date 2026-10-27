@@ -99,8 +99,9 @@ def test_the_examples_are_exactly_these():
                     "machine_scale",  # M6c Task 1: the scale fixture (tests/test_m6c_fixture.py, tests/budgets)
                     "vise",  # the cast-iron vise: the casting process (tests/test_vise.py)
                     "tire",  # the car tire: the moulding process and layups (tests/test_tire.py)
-                    "mouse"}  # the freeform mouse: spline-loft shells and smooth() (tests/test_mouse.py)
-    for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse"]:
+                    "mouse",  # the freeform mouse: spline-loft shells and smooth() (tests/test_mouse.py)
+                    "drill"}  # the drill housing: G2 rims, until=, lettering (tests/test_drill.py)
+    for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "drill"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

@@ -34,7 +34,7 @@ def test_help_features_lists_each_feature_with_its_roles_and_aliases(capsys):
     text = capsys.readouterr().out
     assert text == reference.features_text() + "\n"
     extrude = _block(text, "Extrude(")
-    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False)"
+    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)"
     assert "roles  start, end, side[key]" in extrude
     box = _block(text, "Box(")
     assert box.splitlines()[0].strip() == "Box(dx, dy, dz)  = Extrude(Sketch.rect(dx, dy), dz)"
@@ -106,7 +106,7 @@ def test_help_features_lists_the_m2b_features(capsys):
                                   aicad.HelicalSweep, aicad.Thread, aicad.Holes, aicad.Fillet, aicad.Chamfer,
                                   aicad.Shell, aicad.Split, aicad.Draft)
     extrude = _block(text, "Extrude(")
-    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False)"
+    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)"
     assert "taper > 0 narrows toward end" in extrude
     revolve = _block(text, "Revolve(")
     assert revolve.splitlines()[0].strip() == 'Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)'

@@ -1296,13 +1296,15 @@ def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set
 
 
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
-           trial: bool = False) -> TaggedShape | None:
+           trial: bool = False, g2: bool = False) -> TaggedShape | None:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`). A failure
     names its failing edges and the radius that works on all of them (L1,
     `_retried`); `trial` is one such retry's build: it checks the
-    result and returns None, skipping the tagging, the slow part."""
+    result and returns None, skipping the tagging, the slow part. `g2`:
+    each rolling-ball face is then replaced by a curvature-continuous blend
+    between its spring lines (`blends.g2_blend`), with its tags."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
     head = f"fillet r={r:g}mm failed"
@@ -1316,7 +1318,13 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
         if trial:
             return None
         extra = _edge_faces(op, target, feature)
-        return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+        rolled = TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+    if not g2:
+        return rolled
+    from aicad.kernel.blends import fillet_faces_of, g2_blend  # blends builds on this module's neighbours
+
+    with _kernel_errors(feature, f"fillet r={r:g}mm G2 failed"):
+        return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r)
 
 
 def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable, *,

@@ -1,0 +1,53 @@
+"""The drill housing example (`examples/drill`): it builds, its two halves not interfering; the rims are G2 (their
+curvature continuous: `continuity` reads no jump); the bosses meet the wall's inside; the letters stand and sink
+0.4mm; the moulding lints report what is true of the model (undrafted letters, OCCT-200; sharp feet) and nothing
+else; its size is the docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+from aicad.kernel.faces import extent_along
+from aicad.kernel.measure_expr import measure
+
+DRILL = Path(__file__).parent.parent / "examples" / "drill"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+
+pytestmark = pytest.mark.slow
+
+
+@pytest.fixture(scope="module")
+def result(tmp_path_factory):
+    root = Path(shutil.copytree(DRILL, tmp_path_factory.mktemp("d") / "drill", ignore=IGNORE))
+    return build_file("parts/drill.py", root=root)
+
+
+def test_it_builds_its_halves_apart(result):
+    assert result.built is not None
+    assert not [d for d in result.diagnostics if d.level == "error"]
+    assert all(c.passed for c in result.checks) and len(result.checks) == 1
+
+
+def test_the_lints_report_the_letters_and_the_sharp_feet_only(result):
+    warned = [d for d in result.diagnostics if d.level == "warning"]
+    assert {d.code for d in warned} == {"mould-draft", "mould-inside-corner"}
+    drafts = [d for d in warned if d.code == "mould-draft"]
+    assert len(drafts) == 2  # the letters' sides, one finding a half (OCCT-200)
+    for d in drafts:
+        assert (".logo.side" in d.message or ".rating.side" in d.message) and "Plastic Injection Molding" in d.message
+
+
+def test_its_rims_are_g2(result):
+    for half in ("right", "left"):
+        out = measure(result, f"continuity({half}.body.end, {half}.round.faces)")["value"]
+        assert out["level"] == "G2", out
+
+
+def test_its_size(result):
+    right, left = (result.built.children[h].local_body.shape for h in ("right", "left"))
+    for shape in (right, left):
+        assert extent_along(shape, (0, 0, 0), (1, 0, 0)) == pytest.approx((22.72, 151.19), abs=0.05)  # the outline's fillets
+        assert extent_along(shape, (0, 0, 0), (0, 0, 1)) == pytest.approx((0.0, 177.39), abs=0.05)
+    assert extent_along(right, (0, 0, 0), (0, 1, 0)) == pytest.approx((0.0, 23.4), abs=0.01)  # "AICAD" 0.4mm proud
+    assert extent_along(left, (0, 0, 0), (0, -1, 0)) == pytest.approx((0.0, 23.0), abs=0.01)

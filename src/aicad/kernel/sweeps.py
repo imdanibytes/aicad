@@ -31,8 +31,8 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
 from OCP.BRepBuilderAPI import (
-    BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing,
-    BRepBuilderAPI_Transform,
+    BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepFill import BRepFill_TypeOfContact
@@ -45,7 +45,7 @@ from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cylinder, GeomAbs_Line, 
 from OCP.GeomLProp import GeomLProp_SLProps
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.ShapeFix import ShapeFix_Shape
+from OCP.ShapeFix import ShapeFix_Shape, ShapeFix_Solid
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Iterator, TopoDS_Wire
@@ -153,15 +153,17 @@ def tapered_prism(
             return names.tagged(prism)
         op = BRepOffsetAPI_DraftAngle(prism)
         sides = [f for f in faces_of(prism) if roles[FaceKey(f)].role == "side"]
+        if any(BRepAdaptor_Surface(face).GetType() == GeomAbs_SurfaceOfExtrusion for face in sides):
+            # OCCT's DraftAngle cannot tilt a spline's side (OCCT-161): ruled sides to the offset outline when the
+            # outline is smooth (tangent at every corner), else the draft sweep
+            if _smooth_outline(sf):
+                return _ruled_draft(feature, sf, depth, taper, n, index, head)
+            return _drafted_sweep(feature, sf, depth, taper, n, index, head)
         for face in sides:
             op.Add(face, gp_Dir(*n), math.radians(taper), gp_Pln(sf.frame.ax3()))
             if not op.AddDone():
-                why = ""
-                if BRepAdaptor_Surface(face).GetType() == GeomAbs_SurfaceOfExtrusion:
-                    why = ("; OCCT's draft cannot tilt a spline's side (OCCT-161): loft the outline to an inset copy of "
-                           "it instead, Loft([outline, inset.on(top)])")
                 raise KernelOpError(feature, f"{head}: {roles[FaceKey(face)]} cannot be tapered "
-                                             f"({op.Status().name}){why}")
+                                             f"({op.Status().name})")
         drafted = _shape_or_raise(op, feature, head, check=False)
         tilted = {FaceKey(image) for face in sides for image in _faces(op.Generated(face)) + _faces(op.Modified(face))}
         shape, image_of = _repaired(drafted, tilted)
@@ -175,6 +177,172 @@ def tapered_prism(
                 raise KernelOpError(feature, f"{head}: {tag} has {len(images)} images after tapering, expected 1")
             names.name(image_of(images[0]), tag)
         return names.tagged(shape)
+
+
+def _smooth_outline(sf: SketchFace) -> bool:
+    """Whether `sf` is one outline, tangent at every corner (to 1e-6 rad): each edge's offset then meets the next's."""
+    from OCP.BRepTools import BRepTools_WireExplorer  # noqa: PLC0415
+
+    if len(_wires(sf.face)) != 1:
+        return False
+    tangents = []
+    explorer = BRepTools_WireExplorer(BRepTools.OuterWire_s(sf.face), sf.face)
+    while explorer.More():
+        edge = explorer.Current()
+        c = BRepAdaptor_Curve(edge)
+        a, b = (c.FirstParameter(), c.LastParameter())
+        if edge.Orientation() == TopAbs_REVERSED:
+            a, b = b, a
+        sign = 1.0 if b > a else -1.0
+        ends = []
+        for t in (a, b):
+            p, d = gp_Pnt(), gp_Vec()
+            c.D1(t, p, d)
+            ends.append(d.Multiplied(sign).Normalized())
+        tangents.append(ends)
+        explorer.Next()
+    return all(tangents[i][1].Angle(tangents[(i + 1) % len(tangents)][0]) < 1e-6 for i in range(len(tangents)))
+
+
+def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, n: tuple, index: int | None,
+                 head: str) -> TaggedShape:
+    """A tapered prism of a smooth outline with a spline (`tapered_prism`'s route, OCCT-161): each sketch edge's side
+    is the ruled face from the edge to its offset, `depth·tan(taper)` inward (outward for a negative taper) in the
+    sketch plane, moved `depth` along `n`: every ruling stands exactly `taper` off `n`. A line's side is a plane, an
+    arc's a cone, a spline's a ruled B-spline; the offsets of tangent edges meet, so the far edges close the far cap.
+    Tags: `side[key]` each edge's ruled face, `start` the sketch face, `end` the far cap.
+
+    Not OCCT's draft sweep of the whole outline (`_drafted_sweep`), which leaves its start and end 0.016mm apart on a
+    drill housing's 20-edge outline, so the sweep does not close."""
+    from OCP.BRepClass import BRepClass_FaceClassifier  # noqa: PLC0415
+    from OCP.BRepFill import BRepFill  # noqa: PLC0415
+    from OCP.Geom import Geom_OffsetCurve  # noqa: PLC0415
+    from OCP.TopAbs import TopAbs_IN  # noqa: PLC0415
+
+    d = depth * math.tan(math.radians(taper))  # inward
+    normal = gp_Dir(*sf.frame.n)
+    shift = gp_Trsf()
+    shift.SetTranslation(gp_Vec(*(depth * c for c in n)))
+    sides, fars = {}, []
+    for key, edge in sf.edges.items():
+        curve = BRep_Tool.Curve_s(edge, 0.0, 0.0)
+        first, last = BRepAdaptor_Curve(edge).FirstParameter(), BRepAdaptor_Curve(edge).LastParameter()
+        mid = (first + last) / 2
+        offset = None
+        for sign in (1.0, -1.0):  # the side of the edge the face lies on: inward
+            trial = Geom_OffsetCurve(curve, sign * 1e-3 * max(1.0, abs(d)), normal)
+            if BRepClass_FaceClassifier(sf.face, trial.Value(mid), 1e-9).State() == TopAbs_IN:
+                offset = Geom_OffsetCurve(curve, sign * d, normal) if d else curve
+                break
+        if offset is None:
+            raise KernelOpError(feature, f"{head}: sketch edge {key!r} has no inside to taper toward")
+        far = BRepBuilderAPI_MakeEdge(offset, first, last).Edge()
+        far = TopoDS.Edge(BRepBuilderAPI_Transform(far, shift, True).Shape())
+        try:
+            side = BRepFill.Face_s(edge, far)
+        except Exception as err:
+            raise KernelOpError(feature, f"{head}: sketch edge {key!r}'s ruled side failed") from err
+        sides[FaceKey(side)] = key
+        fars.append(far)
+    wire = BRepBuilderAPI_MakeWire()
+    for far in fars:
+        wire.Add(far)
+    if not wire.IsDone():
+        raise KernelOpError(feature, f"{head}: the offset outline does not close")
+    far_point = gp_Pnt(*(o + depth * c for o, c in zip(sf.frame.origin, n)))
+    cap_op = BRepBuilderAPI_MakeFace(gp_Pln(far_point, gp_Dir(*n)), wire.Wire(), True)
+    if not cap_op.IsDone():
+        raise KernelOpError(feature, f"{head}: the offset outline bounds no face")
+    cap = cap_op.Face()
+    sewing = BRepBuilderAPI_Sewing(1e-6)
+    for face in [sf.face, cap, *(k.face for k in sides)]:
+        sewing.Add(face)
+    sewing.Perform()
+    shells = shells_of(sewing.SewedShape())
+    if len(shells) != 1 or sewing.NbFreeEdges():
+        raise KernelOpError(feature, f"{head}: the ruled sides did not close into a solid ({sewing.NbFreeEdges()} free "
+                                     "edges)")
+    solid = ShapeFix_Solid().SolidFromShell(shells[0])
+    if not is_valid(solid) or volume(solid) <= 0:
+        raise KernelOpError(feature, f"{head}: the ruled draft is not one valid solid", code="invalid-solid")
+
+    def sewn(face):
+        return sewing.Modified(face) if sewing.IsModified(face) else face
+
+    names = _Names(feature, head, "ruled draft")
+    names.name(sewn(sf.face), Tag(feature, "start", index=index))
+    names.name(sewn(cap), Tag(feature, "end", index=index))
+    for key_face, key in sides.items():
+        names.name(sewn(key_face.face), Tag(feature, "side", key=key, index=index))
+    return names.tagged(solid)
+
+
+def _drafted_sweep(feature: Hashable, sf: SketchFace, depth: float, taper: float, n: tuple, index: int | None,
+                   head: str) -> TaggedShape:
+    """A tapered prism whose outline has a spline (`tapered_prism`'s route where `DraftAngle` cannot tilt a spline's
+    side, OCCT-161): `BRepOffsetAPI_MakeDraft` sweeps the outline along `n` at `taper` from it, inward for a positive
+    taper (`SetDraft`), up to the plane `depth` along `n`, which it trims as the far cap; each side is the face it
+    `Generated` from its sketch edge, `start` the sketch face, `end` the trimmed plane. The sides are ruled surfaces
+    standing exactly `taper` off `n` (B-splines). An outline with holes, or whose sharp corner a widening taper would
+    round (the sweep adds a face there no key names), is refused: give the outline rounded corners, or no spline."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_TransitionMode  # noqa: PLC0415
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeDraft  # noqa: PLC0415
+
+    wires = _wires(sf.face)
+    if len(wires) != 1:
+        raise KernelOpError(feature, head).explained(
+            head, "a tapered outline with a spline cannot have holes yet (OCCT-161's way round sweeps one outline): "
+                  "cut the holes with their own tapered Extrude")
+    op = BRepOffsetAPI_MakeDraft(wires[0], gp_Dir(*n), math.radians(abs(taper)))
+    op.SetOptions(BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner, 1.0, 1.0)
+    op.SetDraft(taper > 0)
+    far = gp_Pnt(*(o + depth * c for o, c in zip(sf.frame.origin, n)))
+    op.Perform(Geom_Plane(gp_Pln(far, gp_Dir(*n))), True)
+    if not op.IsDone():
+        raise KernelOpError(feature, f"{head}: the draft sweep of the spline outline failed")
+    swept = op.Shape()
+    names = _Names(feature, head, "draft sweep")
+    sides = {}
+    for key, edge in sf.edges.items():
+        images = _faces(op.Generated(edge))
+        if len(images) != 1:
+            raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
+        sides[FaceKey(images[0])] = key
+    shell_faces = faces_of(swept)
+    caps = [f for f in shell_faces if FaceKey(f) not in sides]
+    if len(caps) != 1 or not is_planar(caps[0]):
+        why = ("a widening taper rounds the outline's sharp corners, faces no sketch edge names: round the corners "
+               "in the sketch" if taper < 0 else "the sweep did not end in one flat cap")
+        raise KernelOpError(feature, head).explained(head, why)
+    sewing = BRepBuilderAPI_Sewing(1e-6)
+    for face in [sf.face, *shell_faces]:
+        sewing.Add(face)
+    sewing.Perform()
+    shells = shells_of(sewing.SewedShape())
+    if len(shells) != 1 or sewing.NbFreeEdges():
+        raise KernelOpError(feature, f"{head}: the draft sweep did not close into a solid")
+    solid = ShapeFix_Solid().SolidFromShell(shells[0])  # oriented outward (a bare MakeSolid's fillets fail BRepCheck)
+    if not is_valid(solid) or volume(solid) <= 0:
+        raise KernelOpError(feature, f"{head}: the draft sweep is not one valid solid", code="invalid-solid")
+
+    def sewn(face):
+        return sewing.Modified(face) if sewing.IsModified(face) else face
+
+    names.name(sewn(sf.face), Tag(feature, "start", index=index))
+    names.name(sewn(caps[0]), Tag(feature, "end", index=index))
+    for face in shell_faces:
+        if FaceKey(face) in sides:
+            names.name(sewn(face), Tag(feature, "side", key=sides[FaceKey(face)], index=index))
+    return names.tagged(solid)
+
+
+def _wires(face) -> list:
+    out, it = [], TopoDS_Iterator(face)
+    while it.More():
+        if it.Value().ShapeType().name == "TopAbs_WIRE":
+            out.append(TopoDS.Wire(it.Value()))
+        it.Next()
+    return out
 
 
 def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float, *,

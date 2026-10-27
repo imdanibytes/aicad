@@ -9,7 +9,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 
 | feature | roles | aliases |
 |---|---|---|
-| `Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False)` | `start`, `end`, `side[key]` |  |
+| `Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
 | `Box(dx, dy, dz)` | `start`, `end`, `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` | `top` = `end`, `bottom` = `start`, `front` = `side[-v]`, `back` = `side[+v]`, `left` = `side[-u]`, `right` = `side[+u]` |
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
@@ -17,7 +17,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
 | `Holes(diameter, depth=None, at=None, *, teardrop=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |
-| `Fillet(r, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
+| `Fillet(r, edges_of=None, edges_between=None, continuity="G1")` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
@@ -65,6 +65,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `Sketch.circle(r)` | none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm) |
 | `Sketch.slot(length, width, *, along="u")` | +u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; along="v" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along="v") |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
+| `Sketch.text(text, size, *, font="sans-bold")` | none: Sketch.text("AICAD", 8*mm, font="sans-bold") (fonts sans-bold, sans, serif, mono: DejaVu) is one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's outline: OCCT-200) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
 | `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or .arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes the short arc, ccw= picks its side), .tangent_arc_to(p), .fillet(r), .spline_through(points, start_tangent=None, end_tangent=None, key=) (a smooth curve through at least 2 points; tangents are (u, v) plain numbers; a spline is one smooth face; no fillet next to it), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 

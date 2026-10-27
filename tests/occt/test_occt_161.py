@@ -29,8 +29,8 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-161"
-GUARD = ("kernel/sweeps.py `tapered_prism` (names OCCT-161 and the loft to an inset outline); the mouse's base is "
-         "such a loft")
+GUARD = ("kernel/sweeps.py `tapered_prism` (its way round, `_ruled_draft` and `_drafted_sweep`, could go back to "
+         "DraftAngle)")
 TAPER = 1.5
 
 

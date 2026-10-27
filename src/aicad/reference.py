@@ -51,7 +51,17 @@ METHODS = {
               "cut=True runs against its plane's n, into the face it sits on (from a datum: "
               "Datum.frame(at=(0*mm, -10*mm, 5*mm), normal=\"-y\") on a box's front cuts along +y, into the box); "
               "a sketch with no .on() lies on the part's origin (z=0, n +z) and cuts down; inspect says which way "
-              "each cut runs"),
+              "each cut runs; "
+              "until=face (or [faces]) in place of depth runs it from its sketch to those faces of the body (a boss to "
+              "a curved wall's inside, a cut to a floor), offset= moves them out of their material (negative: in), so "
+              "Extrude(Sketch.text(\"12V\", 8*mm).on(inside), until=shell.end, offset=0.4*mm) stands 0.4mm proud of "
+              "a curved face; its end is where the faces left it (no frame); a section the faces do not stop over its "
+              "whole area is feature-failed, naming where it runs past; no twist with until; "
+              "a tapered spline outline gets ruled sides (smooth) or a drafted sweep (with corners; no holes yet)"),
+    Fillet: ("continuity=\"G2\" (curvature continuous, a moulding's or a casting's smooth rim) in place of the "
+             "rolling ball's G1, whose curvature jumps 1/r at each edge: each round face between two kept faces is "
+             "rebuilt as one B-spline blend; it must close its loop (a rim all round, edges_between=(body.end, "
+             "body.side)); a corner where three rounds meet is refused; smooth(a, b, \"G2\") checks it"),
     Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "
             "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle from +u; "
             "polar(n, r, start=180*deg/n) turns it half a pitch, so the holes straddle the centre lines, as a "
@@ -202,6 +212,10 @@ _KEY_NOTES = {
     "circle": "none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, "
               "offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm)",
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
+    "text": ("none: Sketch.text(\"AICAD\", 8*mm, font=\"sans-bold\") (fonts sans-bold, sans, serif, mono: DejaVu) is "
+             "one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, "
+             "sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's "
+             "outline: OCCT-200)"),
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
              "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or "

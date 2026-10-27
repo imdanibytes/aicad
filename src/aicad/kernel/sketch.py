@@ -319,6 +319,9 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str 
     `parts.data.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face
     1e200mm out segfaults it (OCCT-050, batch 10)."""
     _check_far(kind, dims, frame, owner)
+    if kind == "text":
+        raise AicadError(f"{owner}: a text sketch is lettering, for an Extrude only (each glyph its own face)",
+                         code="bad-feature-args")
     try:
         wire = BRepBuilderAPI_MakeWire()
         edges: dict[Key, TopoDS_Edge] = {}

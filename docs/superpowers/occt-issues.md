@@ -502,11 +502,26 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** `AddDone()` is False with `Draft_FaceRecomputation`, though the face is upright and the neutral plane crosses it at its foot; the prism's plane sides draft. A tapered `Extrude` of a `Sketch.path` with a spline segment cannot be built.
 - **Trigger:** the mouse example's base plate (`examples/mouse`, `Base.plate`), 2026-10-26.
 - **Cause:** unknown; DraftAngle recomputes a drafted face as a plane, cylinder or cone.
-- **aicad's handling:** the refusal names OCCT-161 and the way round: a loft from the outline to an inset copy of it (the mouse's base). Before this, aicad read the spline outline's taper as closing at 0mm, because OCCT's 2D offset of a spline splits it into more edges at any distance; `sketch._offset_inradius` now counts edges on its first offset.
-- **Status:** worked around (refused with the way round).
+- **aicad's handling:** worked round since the drill housing (2026-10-27): `tapered_prism` builds a spline outline's tapered prism without DraftAngle. A smooth outline (its edges meeting tangent) gets ruled sides (`_ruled_draft`: each edge to its offset curve, `Geom_OffsetCurve`, at the far end, sewn); an outline with corners is swept by `BRepOffsetAPI_MakeDraft` (`_drafted_sweep`; no holes yet). `MakeDraft` alone leaves a 0.016mm gap closing the drill's 20-edge smooth outline, so it is not used there. Until then the refusal named the way round: a loft from the outline to an inset copy of it (the mouse's base). Before this, aicad read the spline outline's taper as closing at 0mm, because OCCT's 2D offset of a spline splits it into more edges at any distance; `sketch._offset_inradius` now counts edges on its first offset.
+- **Status:** worked around (the ruled or swept draft; refused with the way round until 2026-10-27).
 - **Found:** freeform mouse, 2026-10-26.
 - **Upstream:** candidate (a minimal repro exists).
 - **Repro test:** `tests/occt/test_occt_161.py`: a 5mm prism of a straight edge and one interpolated spline: the spline side's `Add` is not done (`Draft_FaceRecomputation`); the straight side drafts and builds.
+
+---
+
+### OCCT-200: `MakeDraft` raises `Standard_OutOfRange` drafting a font's "C"
+
+- **Operation / API:** `BRepOffsetAPI_MakeDraft::Perform` on a glyph's outer wire (DejaVu Sans Bold through `StdPrs_BRepFont`), at a tapered lettering `Extrude`.
+- **Class:** misleading error (refused).
+- **Symptom:** `Perform` raises `Standard_OutOfRange` ("NCollection_Array1::Value") on the "C"; the "I", "O", "S" and "D" of the same font draft. The other routes fail too: `DraftAngle` cannot tilt the glyphs' B-spline sides (OCCT-161); a 2D offset of the outline (the ruled route, `_ruled_draft`) fails on the "S" and "D"; `BRepAlgo::ConvertFace` (to lines and arcs) and then `MakeDraft` crashed the process.
+- **Trigger:** the drill housing's lettering, drafted for its mould (`examples/drill`), 2026-10-27.
+- **Cause:** unknown.
+- **aicad's handling:** a tapered `Sketch.text` extrude is refused naming OCCT-200 (`Extrude` at the DSL, `lettering.glyph_prism` in the kernel). Letters stand square to their face, and the mould-draft lint reports their sides (the drill's "AICAD" and "12V").
+- **Status:** worked around (refused; undrafted letters reported).
+- **Found:** drill housing, 2026-10-27.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_200.py`: the "C" of DejaVu Sans Bold at 10mm, its outer wire drafted 2deg up to z = 1, raises `Standard_OutOfRange`; "I", "O", "S" and "D" are done.
 
 ## F. Split and merge
 
@@ -1217,5 +1232,6 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-150 | The default-accuracy volume of a solid revolved from a thin band between interpolated B-splines (a tire's ply) reads negative | precision | handled | `test_occt_150.py` (aicad's guard: `kernel/ops.py` `_signed_volume`) |
 | OCCT-151 | `Common` of a revolved many-point spline body with a prism whose section has arcs returns nothing (a filleted tread slot misses the casing) | wrong geometry (detected) | worked around | `test_occt_151.py` (the workaround: `examples/tire/parts/tire.py`'s casing contour in tangent arcs) |
 | OCCT-160 | `MakeThickSolidByJoin` of a smooth loft through spline sections is done and unhollowed, or throws | wrong geometry (silent) | handled | `test_occt_160.py` (aicad's fallback: `kernel/ops.py` `_smooth_shell`; `tests/kernel/test_shell_smooth.py`) |
-| OCCT-161 | `DraftAngle` cannot tilt a prism's side swept from a B-spline (`Draft_FaceRecomputation`) | misleading error | worked around | `test_occt_161.py` (aicad's refusal names it: `kernel/sweeps.py` `tapered_prism`; the way round: `examples/mouse`'s lofted base) |
+| OCCT-161 | `DraftAngle` cannot tilt a prism's side swept from a B-spline (`Draft_FaceRecomputation`) | misleading error | worked around | `test_occt_161.py` (aicad's way round: `kernel/sweeps.py` `tapered_prism`, `_ruled_draft` and `_drafted_sweep`; `examples/drill`) |
 | OCCT-162 | A cut of a simple-offset hollow by a box past a plane leaves material past the plane; its common is the whole outer loft | wrong geometry (silent) | handled (detected) | `test_occt_162.py` (aicad's check: `kernel/ops.py` `_trim_to_openings`; `tests/kernel/test_shell_smooth.py`) |
+| OCCT-200 | `MakeDraft` raises `Standard_OutOfRange` drafting a font's "C" (and a 2D offset fails on "S", "D") | misleading error | worked around | `test_occt_200.py` (aicad's refusal: `kernel/lettering.py` `glyph_prism`, `Extrude`; undrafted letters read by the mould-draft lint) |

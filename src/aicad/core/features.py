@@ -315,12 +315,24 @@ class Extrude(Feature):
     that wind about that axis. `herringbone=True` (with a twist)
     turns the section by `twist` over the first half of `depth` and back
     over the second, one solid with no middle face: `end`'s frame is
-    unturned, and each `side[key]` is two faces, one per half."""
+    unturned, and each `side[key]` is two faces, one per half.
+
+    `until=` (in place of `depth`) runs the extrude from its sketch until
+    it meets a face (a face ref, a set of faces such as a shell's
+    `inner(...)`, or a list of them), moved `offset` out of its material (negative: into it):
+    a boss grown to a curved wall's inside (`until=shell.inner(top)`), a
+    raised letter standing `offset` proud of a curved face
+    (`until=body.side, offset=0.3*mm`), a debossed one sunk into it (a cut,
+    `offset=-0.3*mm`). The sketch must lie on the near side of the faces
+    and the faces must stop it over its whole section. `end` is then the
+    curved face it stops at (no nominal frame). With a `taper`; not with a
+    twist (`aicad.kernel.until`)."""
 
     ROLES = ("start", "end", "side")
 
     def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False,
-                 twist: Quantity = 0 * deg, herringbone: bool = False):
+                 twist: Quantity = 0 * deg, herringbone: bool = False, until: "Ref | None" = None,
+                 offset: Quantity = 0 * mm):
         super().__init__()
         src = self._source
         if isinstance(sketch, SketchPath):
@@ -356,9 +368,22 @@ class Extrude(Feature):
         if turned and angle:
             raise ModelError("Extrude twist and taper together are not supported: give one of them",
                              code="bad-feature-args", source=src)
-        if depth is None and not cut:
+        if sketch.kind == "text" and angle:
+            raise ModelError("lettering cannot be tapered: OCCT's draft fails on font outlines (OCCT-200); raise or "
+                             "sink it square to the face", code="bad-feature-args", source=src)
+        if until is not None and depth is not None:
+            raise ModelError("Extrude takes a depth or until=, not both: until= runs it to the face",
+                             code="bad-feature-args", source=src)
+        if until is not None and turned:
+            raise ModelError("Extrude until= and twist together are not supported: give one of them",
+                             code="bad-feature-args", source=src)
+        shift = to_mm(offset, "Extrude offset", src)
+        if shift and until is None:
+            raise ModelError("Extrude offset= moves the face given by until=, so it needs one: "
+                             "Extrude(sketch, until=wall, offset=0.3*mm)", code="bad-feature-args", source=src)
+        if depth is None and not cut and until is None:
             raise ModelError(
-                "an add Extrude needs a depth (only a cut, cut=True, goes through with depth=None)",
+                "an add Extrude needs a depth, or until= a face (only a cut, cut=True, goes through with depth=None)",
                 code="bad-feature-args", source=src,
             )
         self.sketch = sketch
@@ -367,6 +392,12 @@ class Extrude(Feature):
         self.taper = angle  # degrees; > 0 narrows toward `end` (a cut's floor)
         self.twist = turned  # degrees; > 0 turns the section right-handed about n over depth
         self.herringbone = herringbone  # twist over the first half, back over the second
+        self.until = until  # a face ref (or set) the extrude runs to, None: `depth` (or through)
+        self.offset = shift  # mm, the `until` faces moved out of their material
+        if until is not None:
+            self.until = tuple(until) if isinstance(until, (list, tuple)) else until
+            for ref in self.until if isinstance(self.until, tuple) else (self.until,):
+                _face_refs(self, ref)  # a face ref, refused early otherwise
 
     @property
     def placement(self) -> Placement | None:
@@ -429,7 +460,9 @@ class Extrude(Feature):
         return ["start", "end", *sides]
 
     def inputs(self) -> list[Ref]:
-        return _targets(self, self.sketch.placement)
+        until = [] if self.until is None else [r for ref in (self.until if isinstance(self.until, tuple)
+                                                           else (self.until,)) for r in _face_refs(self, ref)]
+        return _targets(self, self.sketch.placement) + until
 
 
 def _straight_edges(sketch: Sketch) -> dict:
@@ -959,11 +992,25 @@ class _EdgeFeature(Feature):
 class Fillet(_EdgeFeature):
     """Round edges: every edge of `edges_of`, or the edges shared by the two
     face refs in `edges_between`. Faces: `faces` (all new faces);
-    `between(a, b)` is the rounded face that replaced the a|b edge."""
+    `between(a, b)` is the rounded face that replaced the a|b edge.
 
-    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+    `continuity="G1"` (the default) is a rolling ball of radius `r`: a
+    circular section, tangent to both faces, its curvature jumping from
+    1/r to theirs (a highlight break on a glossy face). `continuity="G2"`
+    keeps the rolling ball's spring lines but makes each section a curve
+    whose curvature matches both faces where it meets them
+    (curvature-continuous, `aicad.kernel.blends`): fuller in the middle,
+    no jump. A G2 fillet goes round closed loops of edges (a cap's rim);
+    a run of edges that ends on a third face is refused."""
+
+    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None,
+                 continuity: str = "G1"):
         super().__init__(edges_of, edges_between)
         self.r = positive(r, "Fillet r", self._source)
+        if continuity not in ("G1", "G2"):
+            raise ModelError(f"Fillet continuity must be \"G1\" (a rolling ball) or \"G2\" (curvature-continuous), "
+                             f"got {value_text(continuity)}", code="bad-feature-args", source=self._source)
+        self.continuity = continuity
 
 
 class Chamfer(_EdgeFeature):

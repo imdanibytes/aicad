@@ -37,8 +37,8 @@ from aicad.kernel.frames import (
 )
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _instance_named, _note_tool, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet,
-    fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
+    DERIVED_ROLES, _ceiling, _cut_tool, _instance_named, _kernel_errors, _note_tool, _overlapping_groups, chamfer,
+    compound, cut as cut_body, extrude, extrude_cut, fillet, fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
@@ -868,6 +868,10 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         )
     placed = instances(feature.placement)
     before = body
+    if feature.sketch.kind == "text":
+        return _apply_text(feature, body, datums, roles, placed)
+    if feature.until is not None:
+        return _apply_until(feature, body, datums, roles, placed)
     if len(placed) > 1 and BATCH_PATTERNS:
         try:
             return _apply_batch(feature, body, datums, roles, placed)
@@ -900,6 +904,112 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
                 _cut_missed(err, feature, frame, body, placement)
             raise
     return body
+
+
+def _until_faces(feature: Extrude, body: TaggedShape, roles: dict) -> list:
+    """The faces an `Extrude(until=...)` runs to: each ref's, in order, once each."""
+    refs = feature.until if isinstance(feature.until, tuple) else (feature.until,)
+    out: dict = {}
+    for ref in refs:
+        for key in _nonempty(_face(body, ref, feature, roles)):
+            out.setdefault(key, key.face)
+    return list(out.values())
+
+
+def _until_label(feature: Extrude) -> str:
+    refs = feature.until if isinstance(feature.until, tuple) else (feature.until,)
+    return " and ".join(map(str, refs)) + (f" moved {feature.offset:g}mm" if feature.offset else "")
+
+
+def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
+    """An `Extrude(..., until=faces, offset=...)`: each instance swept from its sketch to the faces as the body is
+    before the feature (`aicad.kernel.until`), then fused to the body, or cut from it."""
+    from aicad.kernel import until as upto
+
+    if body is None:
+        raise ModelError(f"Extrude until={feature.until} needs an existing body holding that face", path=feature.path,
+                         code="needs-body", source=feature._source)
+    label = _until_label(feature)
+    what = "extrude cut" if feature.cut else "extrude"
+    head = f"{what} until {label} failed"
+    targets = _until_faces(feature, body, roles)
+    with _kernel_errors(feature, head):
+        moved = upto.offset_faces(targets, feature.offset, feature, head)
+    before = body
+    for index, placement in placed:
+        frame = _instance_frame(before, datums, placement, feature, roles)
+        sf = _sketch_face(feature, frame)
+        direction = -1 if feature.cut else 1
+        length = upto.needed_length(sf, moved, direction, feature, label, head)
+        if feature.cut:
+            prism = _cut_tool(sf, length, length, feature.taper, feature, index, head)
+        else:
+            prism = extrude(feature, sf, length, index=index, taper=feature.taper)
+        with _instance_named(feature, index), _kernel_errors(feature, head):
+            tool = upto.until_tool(feature, prism, sf, moved, feature.offset, direction, length, index, label, head)
+        _note_tool(feature, index, tool.shape)
+        if feature.cut:
+            body = cut_body(body, tool, feature)
+            body = _ceiling(body, Tag(feature, "start", index=index), frame)
+            continue
+        start = Tag(feature, "start", index=index)
+        tool = TaggedShape(tool.shape, tool.table, {start: frame.flipped()})
+        record_roles(roles, tool, feature)
+        body = fuse(body, tool, feature)
+    return body
+
+
+def _apply_text(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
+    """An `Extrude` of a `Sketch.text` (lettering, `aicad.kernel.lettering`): each instance's glyphs swept `depth`
+    (or until the `until` faces, `aicad.kernel.until`), all joined to the body, or cut from it, in one boolean."""
+    from types import SimpleNamespace
+
+    from aicad.kernel import lettering, until as upto
+
+    if feature.twist or feature.herringbone:
+        raise ModelError("lettering cannot be twisted", path=feature.path, code="bad-feature-args",
+                         source=feature._source)
+    if feature.cut and feature.depth is None and feature.until is None:
+        raise ModelError("a lettering cut needs a depth or until= (it is not cut through)", path=feature.path,
+                         code="bad-feature-args", source=feature._source)
+    if body is None and (feature.cut or feature.until is not None):
+        raise ModelError("lettering cut into a body, or raised to a face, needs an existing body", path=feature.path,
+                         code="needs-body", source=feature._source)
+    dims = feature.sketch.dims
+    what = "lettering cut" if feature.cut else "lettering"
+    label = None if feature.until is None else _until_label(feature)
+    head = f"{what} {dims['text']!r} failed" if label is None else f"{what} {dims['text']!r} until {label} failed"
+    direction = -1 if feature.cut else 1
+    moved = None
+    if feature.until is not None:
+        targets = _until_faces(feature, body, roles)
+        with _kernel_errors(feature, head):
+            moved = upto.offset_faces(targets, feature.offset, feature, head)
+    tools = []
+    before = body
+    for index, placement in placed:
+        frame = _instance_frame(before, datums, placement, feature, roles)
+        with _kernel_errors(feature, head):
+            glyphs = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], frame)
+        here = SimpleNamespace(frame=frame)
+        length = feature.depth if moved is None else upto.needed_length(here, moved, direction, feature, label, head)
+        mine = len(tools)
+        for glyph in glyphs:
+            with _kernel_errors(feature, head):
+                prism = lettering.glyph_prism(feature, glyph, frame, length, feature.taper, direction, index, head)
+                tool = prism if moved is None else upto.until_tool(feature, prism, here, moved, feature.offset,
+                                                                   direction, length, index, label, head)
+            tools.append(tool)
+        _note_tool(feature, index, compound(tools[mine:]).shape)
+        if not feature.cut:
+            start = Tag(feature, "start", index=index)
+            for t in tools[mine:]:
+                record_roles(roles, TaggedShape(t.shape, t.table, {start: frame.flipped()}), feature)
+    if feature.cut:
+        joined = tools[0] if len(tools) == 1 else compound(tools)
+        return cut_body(body, joined, feature)
+    first, rest = (tools[0], tools[1:]) if body is None else (body, tools)
+    return first if not rest else fuse(first, rest, feature)
 
 
 def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
@@ -1222,7 +1332,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                              "until one is drafted, or tangent), so the edge between them is no corner to round")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
-        return fillet(body, edges, feature.r, feature)
+        return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2")
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
     if isinstance(feature, Split):

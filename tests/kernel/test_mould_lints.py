@@ -340,16 +340,19 @@ def _spline_outline(r):
             .spline_through([*upper, (-r * mm, 0 * mm), (r * mm, -1 * mm)], key="round").close())
 
 
-def test_a_tapered_spline_outline_names_occt_161():
-    """Its taper is not read as closing at 0mm (OCCT's offset of a spline splits it into more edges); the draft
-    itself fails on the spline's side, and the refusal says so and how to loft it instead."""
+def test_a_tapered_spline_outline_drafts_its_spline_side():
+    """OCCT's DraftAngle cannot tilt a spline's side (OCCT-161); the drill housing (2026-10-27) builds the tapered
+    prism another way (`sweeps._drafted_sweep` for an outline with corners, as this one), and the draft lint reads
+    every side at the taper: clean under it, flagged over it."""
     class Tapered(Part):
         def build(self):
             self.plate = Extrude(_spline_outline(20), 3 * mm, taper=1.5 * deg)
 
-    [err] = [d for d in build(Tapered(), Profile(process="none")).diagnostics if d.level == "error"]
-    assert "closes" not in err.message
-    assert "OCCT-161" in err.message and "Loft" in err.message
+    result = build(Tapered(), plastic(draft=1.0))
+    assert not [d for d in result.diagnostics if d.level == "error"]
+    assert not [d for d in result.diagnostics if d.code == "mould-draft"]
+    [over] = codes(Tapered(), "mould-draft", plastic(draft=2.0))
+    assert float(over.measured.removesuffix("deg")) == pytest.approx(1.5, abs=0.05)
 
 
 class Slitted(Part):
@@ -377,3 +380,12 @@ def test_a_drafted_slit_through_a_freeform_shell_is_no_undercut():
     hundredths of a mm at the rim that a ray down meets, a true (if tiny) undercut of the fixture's own."""
     found = codes(Slitted(), "mould-undercut", plastic())
     assert not [d for d in found if "slitted.slit" in d.message], [d.message[:200] for d in found]
+
+
+def test_a_plastic_moulding_cites_plastic_sources_and_rubber_rubbers():
+    """The drill housing (2026-10-27): an ABS part's findings cite the plastic injection moulding's sources, a rubber
+    part's the elastomer's (`mould_rules.cited`)."""
+    [plastic_draft] = codes(Upright(), "mould-draft", plastic())
+    assert "Plastic Injection Molding" in plastic_draft.message and "Silicone" not in plastic_draft.message
+    [rubber_draft] = codes(Upright(), "mould-draft")
+    assert "Liquid Silicone Rubber" in rubber_draft.message

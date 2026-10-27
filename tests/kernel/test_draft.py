@@ -639,9 +639,9 @@ def test_edges_of_a_split_face_leave_out_the_crease_until_a_draft_makes_it_a_cor
     seen = []
     real = evaluate_module.fillet
 
-    def spy(body, edges, r, feature):
+    def spy(body, edges, r, feature, **kw):
         seen.append(len(edges))
-        return real(body, edges, r, feature)
+        return real(body, edges, r, feature, **kw)
 
     monkeypatch.setattr(evaluate_module, "fillet", spy)
 

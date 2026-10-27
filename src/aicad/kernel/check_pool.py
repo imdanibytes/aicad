@@ -100,7 +100,8 @@ RECIPE: ContextVar = ContextVar("aicad_check_recipe", default=None)  # set by bu
 PARALLEL: ContextVar = ContextVar("aicad_check_parallel", default=None)  # the Recipe this run may spread over
 WORK: ContextVar = ContextVar("aicad_check_work", default=None)  # in a worker: `(tasks, out file)`
 SPLIT: ContextVar = ContextVar("aicad_check_split", default=None)  # the `Split` being measured
-CALLED_FROM: ContextVar = ContextVar("aicad_check_called_from", default=None)  # in a worker: `Recipe.call_source`
+ORDER: ContextVar = ContextVar("aicad_check_order", default=None)  # in a worker: `(tasks, out file, root's line)`,
+# taken by the worker's own `build_file` (never one its model code calls while loading)
 
 
 def wanted() -> int:
@@ -186,11 +187,16 @@ class Pool:
 
     def __init__(self, recipe: Recipe, shares: list[list[Task]]):
         self.workers: list[tuple[subprocess.Popen, Path, list[Task]]] = []
-        self._dir = tempfile.mkdtemp(prefix="aicad-checks-")
+        self.failed: list[Task] = []  # the tasks of workers that never started: the parent's
+        try:
+            self._dir = tempfile.mkdtemp(prefix="aicad-checks-")
+        except OSError:  # no temporary directory (full, unwritable): every share the parent's
+            self._dir = None
+            self.failed = [t for share in shares for t in share]
+            return
         env = dict(os.environ)  # BLAS as this process runs it: a reading's rounding is a serial run's
         env[ENV] = "1"  # a worker never spreads again
         env[PARENT_ENV] = str(os.getpid())
-        self.failed: list[Task] = []  # the tasks of workers that never started: the parent's
         for k, tasks in enumerate(shares):
             out = Path(self._dir) / f"worker-{k}.pickle"
             log = os.environ.get(LOG_ENV)
@@ -260,10 +266,11 @@ def _read(out: Path) -> dict[int, Done]:
     return got
 
 
-def _remove(path: str) -> None:
+def _remove(path: str | None) -> None:
     import shutil
 
-    shutil.rmtree(path, ignore_errors=True)
+    if path is not None:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 # --- the worker's side ----------------------------------------------------------------------------------------------
@@ -322,10 +329,9 @@ def worker_main() -> None:
 
     quiet_fatal_signals()
     writer = Writer(out)
-    token = WORK.set((tasks, writer))
+    token = ORDER.set((tasks, writer, recipe.call_source))
     try:
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
-        CALLED_FROM.set(recipe.call_source)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,
                             cache=cache, deferred=recipe.deferred, only=recipe.only, skip=recipe.skip,
                             refuse_unknown=recipe.refuse_unknown)
@@ -339,7 +345,7 @@ def worker_main() -> None:
         sys.stderr.flush()
         os._exit(5)
     finally:
-        WORK.reset(token)
+        ORDER.reset(token)
     print(result, file=sys.stderr, flush=True)
     os._exit(7)  # the build never reached its checks (`measure._work` ends the worker there)
 

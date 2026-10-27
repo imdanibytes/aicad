@@ -126,8 +126,8 @@ def test_a_spread_build_stores_every_check_and_the_next_replays_them(machine, sp
     assert measured and not first.check_cache["uncached"]
     _write(machine, {**START, "gap": 1})  # one check's argument: the whole verdicts miss, every other check replays
     again = _build(machine, BuildCache.for_root(machine))
-    assert set(again.check_cache["misses"]) == {"machine: gap(car.top, base.top)"}
-    assert set(again.check_cache["hits"]) == measured - {"machine: gap(car.top, base.top)"}
+    assert set(again.check_cache["misses"]) == {"machine: gap(x.car.top, base.top)"}
+    assert set(again.check_cache["hits"]) == measured - {"machine: gap(x.car.top, base.top)"}
     assert _results(again) == _serial(machine)
 
 
@@ -205,6 +205,29 @@ def test_only_and_skip_spread_as_the_parent_declares(machine, spread):
     got = build(skip=["turns"])
     assert "turns" not in {c.name.split("(")[0] for c in got.checks}
     assert _results(got) == _results(build_file("parts/machine.py", root=machine, skip=["turns"]))
+
+
+def test_a_filter_reads_a_default_label_as_the_serial_build_does(machine, spread):
+    """A default label names a part below a direct child by its path (`no_interference(x.car, base)`, A1): `--only`
+    and `--skip` read it so when the checks spread, as a serial build reads it."""
+    def build(**kw):
+        return build_file("parts/machine.py", root=machine, cache=BuildCache.for_root(machine), spread=True, **kw)
+
+    got = build(only=["no_interference(x.car"])
+    assert [c.name for c in got.checks] == ["no_interference(x.car, base)"]
+    got = build(skip=["no_interference(x.car"])
+    assert "no_interference(x.car, base)" not in [c.name for c in got.checks]
+    assert _results(got) == _results(build_file("parts/machine.py", root=machine, skip=["no_interference(x.car"]))
+
+
+def test_no_temporary_directory_leaves_every_share_to_the_parent(machine, spread, monkeypatch):
+    def refuse(*a, **kw):
+        raise OSError("no space")
+
+    monkeypatch.setattr(check_pool.tempfile, "mkdtemp", refuse)
+    got = _build(machine, BuildCache.for_root(machine))
+    assert spread and spread[0][0] == 0 and spread[0][1] > 0
+    assert _results(got) == _serial(machine)
 
 
 def test_a_build_inside_a_checks_run_never_spreads(machine, spread, monkeypatch):

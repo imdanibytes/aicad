@@ -704,6 +704,9 @@ def build_file(
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
     )
+    order = check_pool.ORDER.get()  # a check worker's build: its tasks, taken here alone (spec §2.1)
+    if order is not None:
+        check_pool.ORDER.set(None)
     given_root = root
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
@@ -715,8 +718,8 @@ def build_file(
                 cls = _load(file, name, path, root)
                 plan = Overrides(overrides, _snake(cls.__name__))
                 part = _construct(plan, cls, call_source)
-                if check_pool.WORK.get() is not None:  # a check worker: the root made where the parent's was (keyed)
-                    object.__setattr__(part, "_call_source", check_pool.CALLED_FROM.get())
+                if order is not None:  # a check worker: the root made where the parent's was (keyed)
+                    object.__setattr__(part, "_call_source", order[2])
         except (Exception, SystemExit) as err:  # not KeyboardInterrupt: Ctrl-C still stops it
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
@@ -733,10 +736,12 @@ def build_file(
                 str(directory), getattr(cache, "max_size", None), deferred, str(root), only, skip, refuse_unknown,
                 part.__dict__.get("_call_source"))
         token = check_pool.RECIPE.set(recipe)
+        work = check_pool.WORK.set(None if order is None else order[:2])
         try:
             result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,
                            skip=skip, refuse_unknown=refuse_unknown, deferred=deferred)
         finally:
+            check_pool.WORK.reset(work)
             check_pool.RECIPE.reset(token)
         result.root = root
         return result

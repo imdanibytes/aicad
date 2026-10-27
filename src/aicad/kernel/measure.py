@@ -221,6 +221,19 @@ def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool
     return result, reads, clean
 
 
+def _label(node: Built, decl: Declaration, own: bool = False) -> str:
+    """`label_of(node, decl)` (`own`: `decl.label`) read under `_CHECKING` as the serial run reads it (A1: a default
+    label names a part below a direct child by its path from `node`)."""
+    from aicad.check_cache import label_of
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)
+    try:
+        return decl.label if own else label_of(node, decl)
+    finally:
+        _CHECKING.reset(token)
+
+
 def _measure_split(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
                    split) -> CheckResult:
     """`decl` measured as `_run_declared` measures it, `split` (a `check_pool.Split`) installed: one piece of it
@@ -241,7 +254,7 @@ def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: O
     or stopped before it (a refusal: the whole check measures that)."""
     from aicad.kernel.check_pool import Piece, Split
 
-    split = Split(decl.label, k)
+    split = Split(_label(node, decl, own=True), k)
 
     def run():
         try:
@@ -264,13 +277,12 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: lis
     import pickle
 
     from aicad import verdicts
-    from aicad.check_cache import label_of
     from aicad.kernel.check_pool import Done
 
     mates: dict = {}
     for k, task in enumerate(tasks):
         node, (found, _), _ = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
-        if node is None or task.index >= len(found) or label_of(node, found[task.index]) != task.label:
+        if node is None or task.index >= len(found) or _label(node, found[task.index]) != task.label:
             writer.close()
             os._exit(6)
         decl = found[task.index]
@@ -302,7 +314,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     import pickle
 
     from aicad import verdicts
-    from aicad.check_cache import label_of
     from aicad.kernel import check_pool
 
     deferred, named, skipped = run
@@ -310,7 +321,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     errors: list = []
     todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
     keys: dict[tuple[int, int], str | None] = {}
-    for n, (node, (found, error), _) in enumerate(declared):
+    for n, (node, (found, error), names) in enumerate(declared):
         part = node.part
         pairs = memo("pairs")
         if pairs is not None:
@@ -318,13 +329,14 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
         row: list = []
         for i, decl in enumerate(found):
-            if wants is not None and not wants(decl.label, decl.function):
+            name = names[i]  # as `_declared` read it, under `_CHECKING` as the serial run reads it (A1)
+            if wants is not None and not wants(name, decl.function):
                 continue
-            if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(decl.label))):
+            if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(name))):
                 if skipped is not None:
-                    skipped.append(f"{part.path}: {decl.label}")
+                    skipped.append(f"{part.path}: {name}")
                 continue
-            label, hit = label_of(node, decl), None
+            label, hit = _label(node, decl), None
             if store is not None:
                 with span("check.key"):
                     keys[n, i] = key = store.key(node, decl, found)
@@ -342,7 +354,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
 
     times = check_pool.read_times(recipe.root_dir)
     costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times) for n, i, label in todo]
-    processes = min(check_pool.wanted(), len(todo))
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
     mates_of: dict[int, dict] = {}
@@ -375,7 +386,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         measured[n, i] = result
         seconds[label] = result.seconds or 0.0
 
-    if processes < 2 or sum(costs) < check_pool.minimum():
+    if check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum():
         for n, i, label in todo:
             whole(n, i, label)
         return _assembled(declared, slots, errors, measured)
@@ -393,6 +404,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         else:
             tasks.append(check_pool.Task(n, i, label, None, keys.get((n, i))))
             task_costs.append(cost)
+    processes = min(check_pool.wanted(), len(tasks))
     pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
 
     def own(task) -> None:
@@ -440,8 +452,8 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         own(task)
     for (n, i), got in pieces.items():  # each split check whole, over its pieces
         node, (found, _), _ = declared[n]
-        decl, label = found[i], label_of(node, found[i])
-        split = check_pool.Split(decl.label, None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
+        decl, label = found[i], _label(node, found[i])
+        split = check_pool.Split(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
         _stage("checks", node.part)
         started = time.perf_counter()
         result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
@@ -457,7 +469,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         measured[n, i] = result
         seconds[label] = spent
         seconds.update({check_pool.piece_label(label, k): s for k, (_, _, _, s) in got.items()})
-    check_pool.write_times(recipe.root_dir, seconds, {label_of(declared[n][0], declared[n][1][0][i])
+    check_pool.write_times(recipe.root_dir, seconds, {_label(declared[n][0], declared[n][1][0][i])
                                                       for n, row in enumerate(slots) for i, _ in row})
     return _assembled(declared, slots, errors, measured)
 

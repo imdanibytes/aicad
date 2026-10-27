@@ -22,8 +22,9 @@ checks it is given. Results are byte-for-byte those of a serial run (§6).
 ### 2.1 Workers are spawned, not forked
 
 The CLI forks only before the kernel loads (`supervise.fork_hazard`): OCCT's native state does not survive a fork on
-macOS. So a worker is a fresh `python -m aicad.check_worker`, given the build's recipe on stdin: the target, root,
-overrides, the profile (pickled), the cache directory and the deferred flag, and its tasks. It builds the target
+macOS. So a worker is a fresh `python -m aicad.kernel.check_pool`, given the build's recipe on stdin: the target, root,
+overrides, the profile (pickled), the cache directory, the deferred flag, `--only`/`--skip`, and the line that made
+the root part (its `_call_source`, which the check cache keys), and its tasks. It builds the target
 through `project.build_file` (no lints: `check_pool.WORK` set), which hits the build cache the parent just filled (every body was
 written to disk by `BuildCache.put`), declares every node's checks as `run_checks` does, and measures its tasks.
 A warm rebuild of the router costs a few seconds, paid on another core while the parent measures its own share.
@@ -31,7 +32,8 @@ A warm rebuild of the router costs a few seconds, paid on another core while the
 ### 2.2 When
 
 Parallel only when all hold, else serial as today:
-- the build was given a recipe (`build_file` sets one; `aicad.build(part)` called directly has none);
+- the build was given a recipe: `build_file(spread=True)`, which only the CLI passes, and no check run is current
+  (a build inside another build's checks stays serial); `aicad.build(part)` called directly has none;
 - the build cache has a directory and every part hit or was stored (`_uncacheable` empty), so a worker's rebuild is
   warm;
 - `workers > 1`: `$AICAD_CHECK_WORKERS` (an integer; `1` turns it off), else `auto` = min(4, the cores this
@@ -46,7 +48,8 @@ out again; the parallel path has its own tests (`tests/test_check_pool.py`).
 A task is one declaration to measure: `(node path, index in that node's declared list, label)`. The worker's own
 declaration must give the same label at that index; a mismatch (a build that declares differently in another
 process: user code reading time or randomness) fails the worker's whole share, which the parent then measures
-itself (§5). Keys, replays, `skipped`, `pairs` and the deferred filter stay in the parent: only the misses and the
+itself (§5). A keyed task carries its key, and the worker's own key must match it (a source saved between the
+parent's load and the worker's: another tree). Keys, replays, `skipped`, `pairs` and the deferred filter stay in the parent: only the misses and the
 unkeyed checks are sent.
 
 ### 2.4 Results back
@@ -87,7 +90,14 @@ parent, which raises as today).
 - The check cache after a parallel run holds what a serial run stores (the same keys and entries).
 - Any partition and any worker failure leave the results unchanged.
 
-## 7. Later (not in C1)
+## 7. Splitting a check (C2)
 
-- C2: split the two long checks: a `Swept` over several slides into one task per sweep, `tip_ok`'s poses.
+A `Swept` of two or more sweeps estimated at `SPLIT_MIN` (10s) or more is one task per sweep (`Task.part`): each
+piece measures its sweep alone (`check_pool.SPLIT`, `Piece`), and the parent joins them in sweep order through
+`_swept` itself, so the result and its first failure are a serial run's. The router's root `turns` splits in three;
+the results are identical, with no gain yet (147.7s against 142s): `tip_ok` of the wood is now the critical path.
+
+## 8. Later
+
+- `tip_ok`'s poses, one task each.
 - Pose builds: track D's pose-invariant reuse.

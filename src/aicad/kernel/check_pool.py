@@ -31,6 +31,7 @@ MIN_PARALLEL = 20.0  # s: the estimated checks to measure below which a run stay
 STARTUP = 5.0  # s: a worker's planned start (Python, aicad, the warm rebuild), on another core
 DEFAULTS = {"Swept": 30.0, "TipOk": 20.0, "Reach": 3.0}  # s: a check's estimate by type, never measured
 DEFAULT = 0.2  # s: any other type's
+SPLIT_MIN = 10.0  # s: a `Swept` estimated at this or more is spread one task per sweep (spec §7)
 TIMES = "check-times.json"  # under the project's .aicad: the last seconds of each check, by label
 
 
@@ -49,6 +50,10 @@ class Recipe:
     max_size: int | None
     deferred: bool
     root_dir: str  # the project root as resolved: its .aicad holds the check times
+    only: object = None  # `--only`, `--skip` and whether an unknown name refuses: a worker declares as the parent did
+    skip: object = None
+    refuse_unknown: bool = True
+    call_source: str | None = None  # the line that made the root part (its `_call_source`, keyed: `CheckStore._key`)
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,8 @@ class Task:
     node: int
     index: int
     label: str
+    part: int | None = None  # a piece of it (`Split`): sweep `part` of a `Swept`
+    key: str | None = None  # its check-cache key in the parent: a worker's own must be the same (the same tree)
 
 
 @dataclass
@@ -74,9 +81,26 @@ class Done:
     pickled: bytes | None = None
 
 
+@dataclass
+class Split:
+    """A check measured in pieces (spec §7, C2): a `Swept`'s sweeps, each its own task. `only` set: measure sweep
+    `only` alone, into `got`, and stop (`Piece`); `only` None: the whole check, each sweep in `got` taken as
+    measured. `label`: the check's (only its own sweeps are pieces)."""
+
+    label: str
+    only: int | None = None
+    got: dict = field(default_factory=dict)
+
+
+class Piece(BaseException):
+    """A piece measured (`Split.only`): not an error, so no measurer's guard catches it."""
+
+
 RECIPE: ContextVar = ContextVar("aicad_check_recipe", default=None)  # set by build_file, taken by _build
 PARALLEL: ContextVar = ContextVar("aicad_check_parallel", default=None)  # the Recipe this run may spread over
 WORK: ContextVar = ContextVar("aicad_check_work", default=None)  # in a worker: `(tasks, out file)`
+SPLIT: ContextVar = ContextVar("aicad_check_split", default=None)  # the `Split` being measured
+CALLED_FROM: ContextVar = ContextVar("aicad_check_called_from", default=None)  # in a worker: `Recipe.call_source`
 
 
 def wanted() -> int:
@@ -103,10 +127,17 @@ def minimum() -> float:
         return MIN_PARALLEL
 
 
-def estimate(label: str, kind: str, times: dict) -> float:
-    """A check's seconds: its last measured (`times`, by label), else its type's default."""
+def estimate(label: str, kind: str, times: dict, default: float | None = None) -> float:
+    """A check's seconds: its last measured (`times`, by label), else `default`, else its type's."""
     got = times.get(label)
-    return float(got) if isinstance(got, (int, float)) and got >= 0 else DEFAULTS.get(kind, DEFAULT)
+    if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
+        return float(got)
+    return DEFAULTS.get(kind, DEFAULT) if default is None else default
+
+
+def piece_label(label: str, k: int) -> str:
+    """A piece's label in the check times: its check's and its index."""
+    return f"{label} #{k}"
 
 
 def plan(costs: list[float], processes: int, startup: float | None = None) -> list[list[int]]:
@@ -131,12 +162,13 @@ def read_times(root) -> dict:
         return {}
 
 
-def write_times(root, measured: dict) -> None:
-    """`measured` (label -> seconds) laid over the project's record, written atomically; a failed write is ignored."""
+def write_times(root, measured: dict, declared: set) -> None:
+    """`measured` (label -> seconds) laid over the project's record, less the checks (and their pieces) no longer
+    `declared` (labels), written atomically; a failed write is ignored."""
     if not measured:
         return
     path = Path(root) / ".aicad" / TIMES
-    times = read_times(root)
+    times = {k: v for k, v in read_times(root).items() if k.rsplit(" #", 1)[0] in declared or k in declared}
     times.update({k: round(v, 3) for k, v in measured.items()})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -158,25 +190,28 @@ class Pool:
         env = dict(os.environ)  # BLAS as this process runs it: a reading's rounding is a serial run's
         env[ENV] = "1"  # a worker never spreads again
         env[PARENT_ENV] = str(os.getpid())
+        self.failed: list[Task] = []  # the tasks of workers that never started: the parent's
         for k, tasks in enumerate(shares):
             out = Path(self._dir) / f"worker-{k}.pickle"
             log = os.environ.get(LOG_ENV)
-            err = open(f"{log}.{k}", "wb") if log else subprocess.DEVNULL
-            proc = subprocess.Popen([sys.executable, "-m", "aicad.kernel.check_pool"], stdin=subprocess.PIPE,
-                                    stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
-            if log:
-                err.close()
+            proc = None
             try:
+                with open(f"{log}.{k}", "wb") if log else open(os.devnull, "wb") as err:
+                    proc = subprocess.Popen([sys.executable, "-m", "aicad.kernel.check_pool"], stdin=subprocess.PIPE,
+                                            stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
                 pickle.dump((recipe, tasks, str(out)), proc.stdin)
                 proc.stdin.flush()  # kept open: the worker ends when it closes
-            except (OSError, pickle.PicklingError):
-                proc.kill()
+            except Exception:  # builtin-ok: no worker (no process, a recipe that does not pickle): the parent's share
+                if proc is not None:
+                    _end(proc)
+                self.failed += tasks
+                continue
             self.workers.append((proc, out, tasks))
 
     def collect(self) -> tuple[dict[Task, Done], list[Task]]:
         """`(done, left)`: each worker waited for, its file read; the tasks no worker finished."""
         done: dict[Task, Done] = {}
-        left: list[Task] = []
+        left: list[Task] = list(self.failed)
         for proc, out, tasks in self.workers:
             proc.wait()  # it ends itself once its share is written; its stdin stays open till then
             try:
@@ -195,10 +230,18 @@ class Pool:
 
     def kill(self) -> None:
         for proc, _, _ in self.workers:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+            _end(proc)
         _remove(self._dir)
+
+
+def _end(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
+    try:
+        proc.stdin.close()
+    except (OSError, AttributeError):
+        pass
 
 
 def _read(out: Path) -> dict[int, Done]:
@@ -212,7 +255,7 @@ def _read(out: Path) -> dict[int, Done]:
                 except EOFError:
                     break
                 got[d.task] = d
-    except (OSError, pickle.UnpicklingError, AttributeError, ValueError):
+    except Exception:  # builtin-ok: a truncated or corrupt tail: the tasks after it are the parent's
         pass
     return got
 
@@ -282,8 +325,10 @@ def worker_main() -> None:
     token = WORK.set((tasks, writer))
     try:
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
+        CALLED_FROM.set(recipe.call_source)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,
-                            cache=cache, deferred=recipe.deferred)
+                            cache=cache, deferred=recipe.deferred, only=recipe.only, skip=recipe.skip,
+                            refuse_unknown=recipe.refuse_unknown)
         if result.built is None:
             print(result, file=sys.stderr, flush=True)
             os._exit(4)

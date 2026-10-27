@@ -324,16 +324,18 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
            checking: bool = True, chosen: CheckFilter | None = None, deferred: bool = False) -> BuildResult:
     from aicad.kernel import check_pool
 
-    recipe = check_pool.RECIPE.get()  # this build's alone: one inside its checks has its own, or none
-    token = check_pool.RECIPE.set(None)
+    # this build's alone: one inside it (a model's import, a lint, a check) has its own, or none
+    recipe, work = check_pool.RECIPE.get(), check_pool.WORK.get()
+    tokens = check_pool.RECIPE.set(None), check_pool.WORK.set(None)
     try:
-        return _built(part, profile, overrides, cache, debug, checking, chosen, deferred, recipe)
+        return _built(part, profile, overrides, cache, debug, checking, chosen, deferred, recipe, work)
     finally:
-        check_pool.RECIPE.reset(token)
+        check_pool.RECIPE.reset(tokens[0])
+        check_pool.WORK.reset(tokens[1])
 
 
 def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking: bool, chosen, deferred: bool,
-           recipe) -> BuildResult:
+           recipe, work) -> BuildResult:
     from aicad.kernel import check_pool
 
     stats = {"hits": [], "misses": []} if cache is not None else None
@@ -375,10 +377,12 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         token = verdicts._reads.set(reads)
         # track C: checks spread over workers only where each rebuilds warm (every part cached)
         spread = check_pool.PARALLEL.set(recipe if recipe is not None and not uncacheable else None)
+        worker = check_pool.WORK.set(work)  # a check worker's own build (`check_pool.worker_main`)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
                                                              stats, deferred, skipped)
         finally:
+            check_pool.WORK.reset(worker)
             check_pool.PARALLEL.reset(spread)
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)

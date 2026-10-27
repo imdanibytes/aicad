@@ -21,7 +21,7 @@ from tests.test_check_cache import EDITS, START, _budget, _results, _write
 
 
 def _build(root: Path, cache=None):
-    return build_file("parts/machine.py", root=root, cache=cache)
+    return build_file("parts/machine.py", root=root, cache=cache, spread=True)  # as the CLI builds
 
 
 @pytest.fixture
@@ -142,6 +142,78 @@ def test_a_failed_worker_leaves_its_share_to_the_parent(machine, spread, monkeyp
     got = _build(machine, BuildCache.for_root(machine))
     assert spread and spread[0][0] == 0 and spread[0][1] > 0
     assert _results(got) == _serial(machine)
+
+
+def _edit(root: Path, old: str, new: str) -> None:
+    machine = root / "parts" / "machine.py"
+    text = machine.read_text()
+    assert old in text
+    machine.write_text(text.replace(old, new, 1))
+
+
+def _sent(monkeypatch) -> list:
+    """`(label, piece)` of each task the build's pools were given."""
+    sent = []
+    real = check_pool.Pool.__init__
+
+    def init(self, recipe, shares):
+        sent.extend((t.label, t.part) for share in shares for t in share)
+        real(self, recipe, shares)
+
+    monkeypatch.setattr(check_pool.Pool, "__init__", init)
+    return sent
+
+
+def test_a_swept_of_several_slides_spreads_one_task_per_sweep(machine, spread, monkeypatch):
+    """Spec §7 (C2): a `turns` over the x and y slides is three sweeps (along x, along y, the rectangle), each a task
+    of its own; joined, the check's result is the serial one."""
+    _edit(machine, "class Machine(Assembly):", 'class AxisY(Axis):\n    along = "+y"\n\n\nclass Machine(Assembly):')
+    _edit(machine, 'along="+x"', "along=self.along")
+    _edit(machine, "class Axis(Assembly):\n", 'class Axis(Assembly):\n    along = "+x"\n\n')
+    _edit(machine, "self.y = Axis()", "self.y = AxisY()")
+    _edit(machine, "        yield reach(", '        yield mech.turns(self, [self.x.travel, self.y.travel], name="both")\n'
+                                           "        yield reach(")
+    monkeypatch.setattr(check_pool, "SPLIT_MIN", 0.0)
+    sent = _sent(monkeypatch)
+    got = _build(machine, BuildCache.for_root(machine))
+    assert got.ok, str(got)
+    assert len({k for label, k in sent if label == "machine: both" and k is not None}) >= 2, sent
+    assert _results(got) == _serial(machine)
+
+
+def test_a_worker_that_declares_otherwise_leaves_its_share_to_the_parent(machine, spread):
+    """Spec §2.3: user code that declares differently in a worker (here: reading the worker's environment) gives
+    another label at a task's index; the worker measures nothing, and the parent measures its share."""
+    _edit(machine, "from aicad import", "import os\n\nfrom aicad import")
+    _edit(machine, "        yield no_interference(", f"        if os.environ.get({check_pool.PARENT_ENV!r}):\n"
+                                                    "            yield gap(self.y.car.top, self.base.top)\n"
+                                                    "        yield no_interference(")
+    got = _build(machine, BuildCache.for_root(machine))
+    assert spread and spread[0][0] == 0 and spread[0][1] > 0
+    assert _results(got) == _serial(machine)
+
+
+def test_only_and_skip_spread_as_the_parent_declares(machine, spread):
+    """The recipe carries `--only`/`--skip`: a worker declares what the parent did."""
+    def build(**kw):
+        return build_file("parts/machine.py", root=machine, cache=BuildCache.for_root(machine), spread=True, **kw)
+
+    got = build(only=["turns"])
+    assert spread and spread[-1][0] > 0 and spread[-1][1] == 0
+    assert {c.name.split("(")[0] for c in got.checks} == {"turns"}
+    assert _results(got) == _results(build_file("parts/machine.py", root=machine, only=["turns"]))
+    got = build(skip=["turns"])
+    assert "turns" not in {c.name.split("(")[0] for c in got.checks}
+    assert _results(got) == _results(build_file("parts/machine.py", root=machine, skip=["turns"]))
+
+
+def test_a_build_inside_a_checks_run_never_spreads(machine, spread, monkeypatch):
+    """A build a check makes (inside another build's checks: a run is current) measures its own checks serially."""
+    from aicad.check_run import CheckRun, running
+
+    monkeypatch.setattr(check_pool, "Pool", None)
+    with running(CheckRun()):
+        assert _build(machine, BuildCache.for_root(machine)).ok
 
 
 def test_one_worker_wanted_never_spawns(machine, monkeypatch):

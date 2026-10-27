@@ -678,6 +678,7 @@ def build_file(
     skip=None,
     refuse_unknown: bool = True,
     deferred: bool = False,
+    spread: bool = False,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -692,8 +693,13 @@ def build_file(
     `aicad.build()`; with `debug` a loading error carries a `detail` too, and
     with `checks=False` its result's `checked` is False. `deferred` (F1)
     runs the deferred checks too (`build_order`), as the fab pack does.
+    `spread` (the CLI's, track C): the checks may spread over check workers
+    (`kernel.check_pool`), each building this target again from `cache`'s
+    directory; never for a build inside another's checks.
     The result's `root` is the project root, so its text form (`str()`)
     shows sources relative to it."""
+    from aicad.kernel import check_pool
+
     caller = sys._getframe(1)
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
@@ -709,19 +715,23 @@ def build_file(
                 cls = _load(file, name, path, root)
                 plan = Overrides(overrides, _snake(cls.__name__))
                 part = _construct(plan, cls, call_source)
+                if check_pool.WORK.get() is not None:  # a check worker: the root made where the parent's was (keyed)
+                    object.__setattr__(part, "_call_source", check_pool.CALLED_FROM.get())
         except (Exception, SystemExit) as err:  # not KeyboardInterrupt: Ctrl-C still stops it
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
                 raise
             return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
                                root=root, checked=checks)
-        from aicad.kernel import check_pool
+        from aicad.check_run import current
 
         # track C: how a check worker builds this tree again, from the build cache's directory (none without one)
         directory = getattr(cache, "dir", None)
-        recipe = None if directory is None or not checks else check_pool.Recipe(
-            target, None if given_root is None else str(given_root), os.getcwd(), overrides, profile, str(directory),
-            getattr(cache, "max_size", None), deferred, str(root))
+        recipe = None if not spread or directory is None or not checks or current() is not None or \
+            check_pool.wanted() < 2 else check_pool.Recipe(
+                target, None if given_root is None else str(given_root), os.getcwd(), overrides, profile,
+                str(directory), getattr(cache, "max_size", None), deferred, str(root), only, skip, refuse_unknown,
+                part.__dict__.get("_call_source"))
         token = check_pool.RECIPE.set(recipe)
         try:
             result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,

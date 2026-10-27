@@ -194,7 +194,7 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             wants = None if select is None else select([label for _, _, labels in declared for label in labels],
                                                        [d.function for _, (found, _), _ in declared for d in found])
             if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
-                _work(declared, profile, on_error, *work)
+                _work(declared, profile, on_error, store, *work)
             if parallel is not None:
                 return _spread(declared, profile, on_error, wants, store, run, parallel)
             for node, found, _ in declared:
@@ -203,28 +203,62 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     return results
 
 
-def _watched(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list,
-              mates: dict) -> tuple[CheckResult, list, bool]:
-    """`(result, reads, clean)`: `decl` measured as `CheckStore.measure` measures a keyed check (the project files it
-    read; whether no user code ran inside it), under `_CHECKING` as `_run_part` sets it, and stored nowhere."""
+def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool]:
+    """`(run(), reads, clean)`: a measurement of a check of `node`, as `CheckStore.measure` watches a keyed one (the
+    project files it read; whether no user code ran inside it), under `_CHECKING` as `_run_part` sets it, stored
+    nowhere."""
     from aicad import verdicts
     from aicad.check_cache import _WATCH
     from aicad.checks import _CHECKING
 
-    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     reads: list = []
     token, checking = verdicts._reads.set(reads), _CHECKING.set(node.part)
     try:
-        result, clean = _WATCH.watch(lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
+        result, clean = _WATCH.watch(run)
     finally:
         _CHECKING.reset(checking)
         verdicts._reads.reset(token)
     return result, reads, clean
 
 
-def _work(declared: list, profile: Profile, on_error: OnError, tasks: list, writer) -> None:
+def _measure_split(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
+                   split) -> CheckResult:
+    """`decl` measured as `_run_declared` measures it, `split` (a `check_pool.Split`) installed: one piece of it
+    (`split.only`; `check_pool.Piece` raised once measured), or the whole, its pieces measured taken as they are."""
+    from aicad.kernel.check_pool import SPLIT
+
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    token = SPLIT.set(split)
+    try:
+        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
+    finally:
+        SPLIT.reset(token)
+
+
+def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
+                   k: int) -> tuple[CheckResult | None, list, bool, float]:
+    """`(result, reads, clean, seconds)` of piece `k` of `decl` (`check_pool.Split`): None when it has no such piece,
+    or stopped before it (a refusal: the whole check measures that)."""
+    from aicad.kernel.check_pool import Piece, Split
+
+    split = Split(decl.label, k)
+
+    def run():
+        try:
+            _measure_split(node, decl, profile, on_error, declared, mates, split)
+        except Piece:
+            pass
+        return split.got.get(k)
+
+    started = time.perf_counter()
+    result, reads, clean = _watched(node, run)
+    return result, reads, clean, time.perf_counter() - started
+
+
+def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: list, writer) -> None:
     """A check worker's share (`check_pool`): each task's declaration found as the parent found it (the same label
-    at the same place, else the worker ends: the parent measures its share), measured, and written as a
+    at the same place and, keyed, the same check-cache key: the same tree, declaration and siblings; else the worker
+    ends and the parent measures its share), measured (a piece of it, for a task that names one), and written as a
     `check_pool.Done`; then the worker ends (nothing after the checks is its to do)."""
     import os
     import pickle
@@ -235,13 +269,22 @@ def _work(declared: list, profile: Profile, on_error: OnError, tasks: list, writ
 
     mates: dict = {}
     for k, task in enumerate(tasks):
-        node, (found, _), labels = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
+        node, (found, _), _ = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
         if node is None or task.index >= len(found) or label_of(node, found[task.index]) != task.label:
             writer.close()
             os._exit(6)
         decl = found[task.index]
+        if task.key is not None and (store is None or store.key(node, decl, found) != task.key):
+            writer.close()  # another tree than the parent's (a source saved since it loaded): not this worker's
+            os._exit(6)
         node_mates = mates.setdefault(task.node, {d: None for d in found if isinstance(d, ThreadsMate)})
-        result, reads, clean = _watched(node, decl, profile, on_error, found, node_mates)
+        if task.part is not None:
+            piece, reads, clean, seconds = _measure_piece(node, decl, profile, on_error, found, node_mates, task.part)
+            writer.write(Done(k, seconds, reads, clean, None, pickle.dumps(piece)))
+            continue
+        result, reads, clean = _watched(node, lambda: _run_declared(
+            node, decl, profile, on_error, [d for d in found if isinstance(d, MinWall) and d.on is not None],
+            node_mates, found))
         entry = verdicts.dump_check(result, reads)
         writer.write(Done(k, result.seconds or 0.0, reads, clean, entry,
                           None if entry is not None else pickle.dumps(result)))
@@ -251,10 +294,11 @@ def _work(declared: list, profile: Profile, on_error: OnError, tasks: list, writ
 
 def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe) -> list[CheckResult]:
     """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
-    keeps it, replayed where `store` holds it, and the rest planned longest first over the processes; this process
-    measures its share while the workers measure theirs, then takes their results (stored as `store.measure` stores
-    them) and measures what no worker finished. The results in `_run_part_checks`' order. Serial (each node's checks
-    measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
+    keeps it, replayed where `store` holds it, and the rest planned longest first over the processes, a long `Swept`
+    as one task per sweep (`check_pool.Split`, spec §7); this process measures its share while the workers measure
+    theirs, then takes their results (stored as `store.measure` stores them), measures what no worker finished, and
+    measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
+    checks measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
     import pickle
 
     from aicad import verdicts
@@ -262,7 +306,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     from aicad.kernel import check_pool
 
     deferred, named, skipped = run
-    slots: list[list] = []  # per node: its results in order, None where one is still to measure
+    slots: list[list] = []  # per node: (index, replayed result or None), in order
     errors: list = []
     todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
     keys: dict[tuple[int, int], str | None] = {}
@@ -280,9 +324,8 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                 if skipped is not None:
                     skipped.append(f"{part.path}: {decl.label}")
                 continue
-            hit = None
+            label, hit = label_of(node, decl), None
             if store is not None:
-                label = label_of(node, decl)
                 with span("check.key"):
                     keys[n, i] = key = store.key(node, decl, found)
                 if key is not None:
@@ -290,76 +333,138 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                         hit = store.load(key, label)
             row.append((i, hit))
             if hit is None:
-                todo.append((n, i, label_of(node, decl)))
+                todo.append((n, i, label))
         slots.append(row)
         errors.append(error)
 
+    def decl_of(n: int, i: int) -> Declaration:
+        return declared[n][1][0][i]
+
     times = check_pool.read_times(recipe.root_dir)
-    costs = [check_pool.estimate(label, type(declared[n][1][0][i]).__name__, times) for n, i, label in todo]
+    costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times) for n, i, label in todo]
     processes = min(check_pool.wanted(), len(todo))
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
+    mates_of: dict[int, dict] = {}
 
-    def own(n: int, i: int, mates: dict) -> None:
+    def mates(n: int) -> dict:
+        return mates_of.setdefault(n, {d: None for d in declared[n][1][0] if isinstance(d, ThreadsMate)})
+
+    def narrow(n: int) -> list:
+        return [d for d in declared[n][1][0] if isinstance(d, MinWall) and d.on is not None]
+
+    def whole(n: int, i: int, label: str) -> None:
         node, (found, _), _ = declared[n]
         decl = found[i]
         _stage("checks", node.part)
-        label = label_of(node, decl)
         if store is None:
-            result, reads, clean = _watched(node, decl, profile, on_error, found, mates)
+            result, reads, _ = _watched(node, lambda: _run_declared(node, decl, profile, on_error, narrow(n),
+                                                                    mates(n), found))
             outer = verdicts._reads.get()
             if outer is not None:
                 outer.extend(reads)
         else:
             from aicad.checks import _CHECKING
 
-            narrow = [d for d in found if isinstance(d, MinWall) and d.on is not None]
             token = _CHECKING.set(node.part)
             try:
                 result = store.measure(keys.get((n, i)), label, lambda: _run_declared(
-                    node, decl, profile, on_error, narrow, mates, found))
+                    node, decl, profile, on_error, narrow(n), mates(n), found))
             finally:
                 _CHECKING.reset(token)
         measured[n, i] = result
         seconds[label] = result.seconds or 0.0
 
-    mates_of: dict[int, dict] = {}
-
-    def mates(n: int) -> dict:
-        return mates_of.setdefault(n, {d: None for d in declared[n][1][0] if isinstance(d, ThreadsMate)})
-
     if processes < 2 or sum(costs) < check_pool.minimum():
-        for n, i, _ in todo:
-            own(n, i, mates(n))
-    else:
-        shares = check_pool.plan(costs, processes)
-        tasks = [[check_pool.Task(*todo[k]) for k in share] for share in shares[1:] if share]
-        pool = check_pool.Pool(recipe, tasks)  # none when the plan left every task here: nothing is spawned
-        try:
-            for k in shares[0]:
-                own(todo[k][0], todo[k][1], mates(todo[k][0]))
-            done, left = pool.collect()
-        except BaseException:
-            pool.kill()
-            raise
-        for task, d in done.items():
-            got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
-            if got is None:  # its entry does not read back: measured here
-                left.append(task)
-                continue
-            result = dataclasses.replace(got[0], seconds=d.seconds)
-            outer = verdicts._reads.get()
-            if outer is not None:
-                outer.extend(d.reads)
-            key = keys.get((task.node, task.index))
-            if store is not None:
-                store.record(key, task.label, result, d.reads, d.clean)
-            measured[task.node, task.index] = result
-            seconds[task.label] = d.seconds
-        for task in left:  # a worker that failed: its share measured here
-            own(task.node, task.index, mates(task.node))
-    check_pool.write_times(recipe.root_dir, seconds)
+        for n, i, label in todo:
+            whole(n, i, label)
+        return _assembled(declared, slots, errors, measured)
 
+    # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
+    tasks: list = []
+    task_costs: list[float] = []
+    for (n, i, label), cost in zip(todo, costs):
+        decl = decl_of(n, i)
+        count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
+        if count > 1 and cost >= check_pool.SPLIT_MIN:
+            for k in range(count):
+                tasks.append(check_pool.Task(n, i, label, k, keys.get((n, i))))
+                task_costs.append(check_pool.estimate(check_pool.piece_label(label, k), "", times, cost / count))
+        else:
+            tasks.append(check_pool.Task(n, i, label, None, keys.get((n, i))))
+            task_costs.append(cost)
+    pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
+
+    def own(task) -> None:
+        if task.part is None:
+            whole(task.node, task.index, task.label)
+            return
+        node, (found, _), _ = declared[task.node]
+        _stage("checks", node.part)
+        pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
+            node, found[task.index], profile, on_error, found, mates(task.node), task.part)
+
+    shares = check_pool.plan(task_costs, processes)
+    pool = check_pool.Pool(recipe, [[tasks[k] for k in share] for share in shares[1:] if share])
+    try:
+        for k in shares[0]:
+            own(tasks[k])
+        done, left = pool.collect()
+    except BaseException:
+        pool.kill()
+        raise
+    outer = verdicts._reads.get()
+    for task, d in done.items():
+        try:
+            if task.part is not None:
+                piece = (pickle.loads(d.pickled), d.reads, d.clean, d.seconds)
+            else:
+                got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
+        except Exception:  # builtin-ok: an outcome that does not read back: measured here
+            left.append(task)
+            continue
+        if task.part is not None:
+            pieces.setdefault((task.node, task.index), {})[task.part] = piece
+            continue
+        if got is None:  # its entry does not read back: measured here
+            left.append(task)
+            continue
+        result = dataclasses.replace(got[0], seconds=d.seconds)
+        if outer is not None:
+            outer.extend(d.reads)
+        if store is not None:
+            store.record(keys.get((task.node, task.index)), task.label, result, d.reads, d.clean)
+        measured[task.node, task.index] = result
+        seconds[task.label] = d.seconds
+    for task in left:  # a worker that failed: its share measured here
+        own(task)
+    for (n, i), got in pieces.items():  # each split check whole, over its pieces
+        node, (found, _), _ = declared[n]
+        decl, label = found[i], label_of(node, found[i])
+        split = check_pool.Split(decl.label, None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
+        _stage("checks", node.part)
+        started = time.perf_counter()
+        result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
+                                                                     split))
+        reads = [*reads, *(r for _, (_, rs, _, _) in sorted(got.items()) for r in rs)]
+        clean = clean and all(c for _, _, c, _ in got.values())
+        spent = time.perf_counter() - started + sum(s for _, _, _, s in got.values())
+        result = dataclasses.replace(result, seconds=spent)
+        if outer is not None:
+            outer.extend(reads)
+        if store is not None:
+            store.record(keys.get((n, i)), label, result, reads, clean)
+        measured[n, i] = result
+        seconds[label] = spent
+        seconds.update({check_pool.piece_label(label, k): s for k, (_, _, _, s) in got.items()})
+    check_pool.write_times(recipe.root_dir, seconds, {label_of(declared[n][0], declared[n][1][0][i])
+                                                      for n, row in enumerate(slots) for i, _ in row})
+    return _assembled(declared, slots, errors, measured)
+
+
+def _assembled(declared: list, slots: list, errors: list, measured: dict) -> list[CheckResult]:
+    """`_spread`'s results in `_run_part_checks`' order: each node's kept checks (replayed or measured), flagged, then
+    its `checks()`' failure."""
     results: list[CheckResult] = []
     for n, (row, error) in enumerate(zip(slots, errors)):
         node, (found, _), _ = declared[n]
@@ -4940,17 +5045,29 @@ def _allow_note(result: CheckResult, allow) -> CheckResult:
 def _swept(node: Built, decl: Swept) -> CheckResult:
     """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
     slides not square to each other is refused first (`_square`)."""
+    from aicad.kernel.check_pool import SPLIT, Piece
+
     _square(node, decl)
     _once(node, decl)
     _lined(node, decl)
+    split = SPLIT.get()
+    split = split if split is not None and split.label == decl.label else None
     passes = []
-    for sweep, words in zip(decl.sweeps, decl.what):
+    for k, (sweep, words) in enumerate(zip(decl.sweeps, decl.what)):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):
             words = f"over {_listed_names([short_name(x.part) for x in sweep.grid.slides])}"  # batch 7: no rectangle
-        result = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
+        if split is not None and split.only is not None:  # a piece of a spread check (`check_pool`): sweep k alone
+            if k == split.only:
+                split.got[k] = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
+                raise Piece
+            continue
+        given = split.got.get(k) if split is not None else None  # measured as a piece, in a worker or here
+        result = given if given is not None else _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
         if not result.passed:
             return result
         passes.append(f"{words}: {result.message}")
+    if split is not None and split.only is not None:
+        raise Piece  # no sweep k: the whole check measures it
     return _result(node, decl, PASS, " | ".join(passes))
 
 

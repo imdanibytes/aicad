@@ -39,10 +39,14 @@ placement. The print lints,
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
 
-**Pull direction** (casting, moulding): a `cast` or `moulded` part's class may set `pull_direction`, the way its
-pattern is drawn from the mould (the mould opens), in its own axes: its own, else an ancestor's, else `[cast]
-pull_direction` (`[moulded]`'s for a moulded part; `pull_direction_of`). A casting's faces `machined()` marks, and
-its `Holes`, are machined after casting; a moulding's `Holes` are formed by core pins: the mould lints leave them out.
+**Pull direction** (casting): a `cast` part's class may set `pull_direction`, the way its pattern is drawn from the
+mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction` (`pull_direction_of`). Its faces
+`machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
+
+**Mould** (moulding, the tire example): a `mould` part's class may set `mould = Mould.segmented(...)` or
+`Mould.two_plate(...)` (`aicad.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
+mould drawn along `[mould] pull_direction` (`mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
+the moulding lints read no draft or way out for them.
 
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
 error line (`aicad.cnc_rules`).
@@ -79,9 +83,11 @@ PROCESSES = {
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                     ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
-    # injection moulded (the mouse): the mould lints on every face but its Holes (core pins) (`aicad.kernel.cast_lints`)
-    "moulded": Process("moulded", "injection moulding (its holes formed by core pins)", "moulded",
-                       ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
+    # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
+    # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
+    "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
+                              "cured in its press)", "mould",
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -100,8 +106,6 @@ MATERIALS = {
     "aluminium_6061": 2.70,
     # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
     "grey_iron": 7.20,
-    # typical: ABS as moulded, 1.04g/cm³ (1.03 to 1.06 across grades; the mouse)
-    "abs": 1.04,
     "steel": 7.85,
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
@@ -123,6 +127,17 @@ MATERIALS = {
     "servo_mg90s": 1.60,
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
+    # the tire example's elastomers, each typical: carbon-black filled compounds run 1.10 to 1.20g/cm³ (a tread's
+    # SBR/BR about 1.15, a sidewall's NR/BR about 1.12, a bead apex's hard filler about 1.20, a halobutyl inner liner
+    # about 1.12; assumed: the makers' compound sheets are not open, so these are typical, not read)
+    "tread_compound": 1.15,
+    "sidewall_compound": 1.12,
+    "apex_compound": 1.20,
+    "liner_compound": 1.12,
+    "skim_compound": 1.15,  # the rubber a ply's cords are calendered into (typical, as the compounds above)
+    # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
+    "polyester": 1.38,
+    "pa66": 1.14,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
     # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
     # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the
@@ -330,19 +345,45 @@ def print_direction_of(part, profile) -> Resolved:
 
 
 def pull_direction_of(part, profile) -> Resolved:
-    """`part`'s effective pull direction (a casting's or a moulding's): its class's `pull_direction`, else its nearest
-    ancestor's, else the profile's `[cast] pull_direction` (`[moulded]`'s for a moulded part), as three floats in the
-    part's own axes, read as `print_direction_of` reads a print direction; a bad value is `bad-profile` at the class
-    line that set it."""
+    """`part`'s effective pull direction (a casting's): its class's `pull_direction`, else its nearest ancestor's, else
+    the profile's `[cast] pull_direction`, as three floats in the part's own axes, read as `print_direction_of` reads
+    a print direction; a bad value is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        pull = profile.moulded_pull if process_of(part, profile).value == "moulded" else profile.cast_pull
-        return Resolved(tuple(float(c) for c in pull), "project")
+        return Resolved(tuple(float(c) for c in profile.cast_pull), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
                          source=_setter_source(where, "pull_direction"), code="bad-profile")
     return Resolved(tuple(float(c) for c in value), _origin(part, where))
+
+
+def mould_of(part, profile) -> Resolved:
+    """`part`'s mould (`aicad.mould.Mould`): its class's `mould`, else its nearest ancestor's class's, else a two-plate
+    mould drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line
+    that set it. Read only for a `mould` part (`check_parts`), so a casting assembly's child named `mould` is no
+    concern."""
+    from aicad.mould import Mould, mould_problem
+
+    value, where = None, None
+    node = part
+    while node is not None:  # the class's own (a child or feature named `mould`, an instance's, is not a mould)
+        found = getattr(type(node), "mould", None)
+        if found is not None:
+            value, where = found, node
+            break
+        node = node.__dict__.get("_owner")
+    if where is None:
+        return Resolved(Mould("two_plate", pull=_unit3(profile.mould_pull)), "project")
+    problem = mould_problem(value)
+    if problem is not None:
+        raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")
+    return Resolved(value, _origin(part, where))
+
+
+def _unit3(v) -> tuple:
+    n = math.sqrt(sum(float(c) * float(c) for c in v))
+    return tuple(float(c) / n for c in v)
 
 
 def mechanical_of(part, profile):
@@ -389,14 +430,14 @@ def shop_of(part, profile) -> Resolved:
 
 def machined(part, profile) -> bool:
     """Whether `part` is cut on a machine: its effective process is `cnc` or `cast` (a casting's holes and marked faces
-    are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed one (`fdm`, `sls`) and
+    are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed or moulded one (`fdm`, `sls`, `mould`) and
     a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is declared on it or an owner.
     The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the cnc parts, not which parts
     are (F1: the fab pack's files and hole tables)."""
     process = process_of(part, profile).value
     if process in ("cnc", "cast"):
         return True
-    if process in ("fdm", "sls", "moulded"):
+    if process in ("fdm", "sls", "mould"):
         return False
     value, where = _declared(part, "shop")
     return where is not None and value == "self"
@@ -412,5 +453,7 @@ def check_parts(root, profile) -> None:
     print_direction_of(root, profile)
     service_temp_of(root, profile)
     shop_of(root, profile)
+    if process_of(root, profile).value == "mould":
+        mould_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

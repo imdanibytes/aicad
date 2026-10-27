@@ -3,8 +3,9 @@ checked build and the circuit walk, never typed in:
 
 - `electrics_gaps`: one `GAPS.md` line for each link `electrics_ok` couldn't rate (`kernel.electrics.unrated`), each
   source whose derating at the ambient was not read, each load whose draw is not published (nobody counted it), each
-  link whose fit nobody read (`unread_fits`) and each mains input ("not checked: mains": its wiring is out of aicad's
-  scope, spec §9);
+  link whose fit nobody read (`unread_fits`) and each mains input no cable reaches ("not checked: mains": its wiring
+  is out of aicad's scope, spec §9); W4: a machine with a cabled mains input has one line for what of its mains
+  side aicad still does not hold (`MAINS_CABLED`: the neutral, the coil's return, the commissioning tests);
 - `adjusted_notes`: the build-order note for each switch set at assembly (`LimitSwitch(adjusted=True)` with a passing
   `mech.trips`: Decision 25, t takes no mount tolerance, so the switch is slid to trip where the record says);
 - `seek_only_notes`, `seek_only_gaps` (W3 fix batch 14): for each switch whose `mech.trips` passed with
@@ -19,6 +20,13 @@ from aicad.parts.electrics import power_of, powered_ports, subject_name
 
 MAINS_FIX = ("wire and protect the mains side to your local code (inlet, fuse, switch, earth bonding): aicad checks "
              "none of it")
+# W4: a cabled mains side is walked (volts, current, fuse, earth, the e-stop's cut); what is still not modelled
+MAINS_CABLED = ("the mains side: its line conductors, fuse, earth bonds and e-stop are checked; its neutral, the "
+                "contactor coil's return (A2) and the frame's bonding through its screws are not modelled",
+                "wire the neutral and A2 beside each line to the circuit as built and your local code; at commissioning "
+                "test the protective bonding's continuity from the inlet's earth pin to each bonded part and to the "
+                "frame (IEC 60204-1 18.2), and the e-stop: pressed, each cut supply dead; released, nothing restarts "
+                "until start is pressed")
 
 
 def _walk(node):
@@ -58,6 +66,7 @@ def _gap(what: str, fix: str) -> Gap:
 def electrics_gaps(result) -> list:
     """The `GAPS.md` lines for `result`'s electrics (see the module)."""
     from aicad.kernel.electrics import unrated, unread_fits
+    from aicad.parts.cables import _same, model_cables
 
     gaps, seen = [], set()
     for node, ambient in machines(result):
@@ -67,13 +76,20 @@ def electrics_gaps(result) -> list:
             if what not in seen:
                 seen.add(what)
                 gaps.append(_gap(what, fix))
+        ends = [e for c in model_cables(machine) for e in c.ends]
+        cabled = False
         for port in powered_ports(machine):
-            if power_of(port).ac:
+            if power_of(port).ac and any(_same(port, e) for e in ends):
+                cabled = True
+            elif power_of(port).ac:
                 name = subject_name(machine, port)
                 what = f"{name}: not checked: mains (its window and its wiring are out of aicad's scope)"
                 if what not in seen:
                     seen.add(what)
                     gaps.append(_gap(what, MAINS_FIX))
+        if cabled and (machine.path, MAINS_CABLED[0]) not in seen:
+            seen.add((machine.path, MAINS_CABLED[0]))
+            gaps.append(Gap(machine.path, *MAINS_CABLED))
     return gaps
 
 

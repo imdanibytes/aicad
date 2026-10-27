@@ -6,8 +6,8 @@ Intake:
   118mm long, 63mm wide, 39mm high (assumed: Logitech's M100 is 113 x 62 x 38).
 - Pieces and process: the top shell, the base and the wheel are injection moulded in ABS (assumed: the usual
   choice); the main board (FR-4, 1.6mm) and two Omron D2F switches (`LimitSwitch("D2F")`) are bought.
-- Moulding rules: `[moulded]`'s defaults (min wall 1.1mm, draft 1deg, inside radius 1mm, pulled along +z; sources in
-  `aicad.cast_rules`). The shell's wall is 1.8mm (assumed: inside Protolabs' ABS range, 1.14 to 3.56mm).
+- Moulding rules: `project.toml`'s `[mould]`, an ABS injection moulding's (min wall 1.1mm, draft 1deg, inside radius
+  1mm, a two-plate mould pulled along +z; sources in `aicad.mould_rules`). The shell's wall is 1.8mm (assumed: inside Protolabs' ABS range, 1.14 to 3.56mm).
 - Plain, not fancy: no side buttons, no rubber grips, no cable strain relief modelled.
 
 Options considered:

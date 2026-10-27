@@ -140,6 +140,14 @@ the undercut rays ignore a grazing hit on a face's boundary; a tapered spline ou
 offset, and its refusal naming OCCT-161; freeform inside corners read to 2%; smooth shading in `aicad render`.
 OCCT IDs used: 160, 161, 162 (163 to 169 free).
 
+At the merge the tire (merged first) had its own moulding process, `mould`, with the same four lint codes, read per
+mould piece (two-plate or segmented). The mouse's `moulded` process was folded into it rather than kept beside it:
+the mouse is `process = "mould"` with `[mould]` set to the ABS figures in its `project.toml` (sources in
+`aicad.mould_rules`), and the mouse's generic fixes went into the shared machinery (grazing rays, freeform inside
+corners in `cast_lints._corners`). The tire's lints already read freeform draft from samples. Dropped with
+`moulded`: the "parting across a freeform face" draft warning (the tire's review chose no draft reading there) and
+the 7 x 7 freeform draft reading for `cast` parts.
+
 Carry-overs: an extrude up to a face (or "into" a wall); G2 and variable-radius blends; draft on curved faces and a
 tapered spline extrude; a closed periodic spline; path sweeps and curve networks; a parting surface, side actions,
 shrinkage and sink marks; a button-flex (plastic cantilever) check; the base's fixing, the wheel's yoke.

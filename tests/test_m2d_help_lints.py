@@ -20,7 +20,7 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "hole-edge", "parts-overlap",
          # the vise example: the casting lints
          "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
-         # the mouse: the moulding lints
+         # the tire example: the moulding lints
          "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner")
 
 

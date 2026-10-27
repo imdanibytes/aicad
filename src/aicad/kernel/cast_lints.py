@@ -1,11 +1,4 @@
-"""The mould lints: the casting lints on each `cast` part and, with their own codes and rules, the moulding lints on
-each `moulded` part (the mouse, 2026-10-26: `mould-draft`, `mould-undercut`, `mould-thin-wall`, `mould-inside-corner`,
-read from `[moulded]`, a moulding's `Holes` left out as core pins; `machined()` is a casting's only). A freeform face
-(not a plane, cylinder or cone) reads its draft from 7 x 7 samples: the least over them, and one whose normal turns
-through square to the pull direction (some samples face up it, some down) is a parting line across the face. A
-concave freeform face reads its least concave radius (`surfaces.curvature`) as a corner's. The rest is as cast:
-
-The casting lints, on each `cast` part's body as modelled (`local_body`, the part as machined): the faces it casts
+"""The casting lints, on each `cast` part's body as modelled (`local_body`, the part as machined): the faces it casts
 are every face but those `Part.machined()` marks and those its `Holes` drill, and those are what the lints read.
 The rules are `[cast]`'s (`aicad.profile`), each typical, on its source in `aicad.cast_rules`; the pull direction is
 the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by default, +z).
@@ -23,7 +16,7 @@ the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by de
   machinist's.
 - `cast-inside-corner` (warning): a concave edge between two cast faces that meet at an angle (a sharp inside corner,
   r = 0: a hot spot that shrinks and cracks), or a concave cylinder between them spanning under half a turn (a fillet)
-  whose radius is under `[cast] fillet`.
+  whose radius is under `[cast] fillet`, or a cast freeform face dishing in tighter than it (a fillet on a curved face).
 
 Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
 points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
@@ -36,52 +29,16 @@ from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-from aicad.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMANVILLE, ENGINEERS_EDGE, FABCON_IM, PROTOLABS_IM
+from aicad.cast_rules import AICAD_FILLET, AICAD_UNDERCUT, BOWMANVILLE, ENGINEERS_EDGE
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class Family:
-    """A mould process's lints: its codes' prefix, its `project.toml` section, the words its messages use and where
-    its rules come from (each a `Profile` field's prefix)."""
-
-    process: str
-    prefix: str  # "cast" -> cast-draft, ...
-    section: str  # the profile fields' prefix and the project.toml section
-    made: str  # "cast", "moulded": what the faces it reads are
-    mould: str  # how the mould is described in an undercut
-    corner_why: str  # why a sharp inside corner matters
-    draft_source: str
-    wall_source: str
-    corner_source: str
-    machined: bool  # whether machined() marks faces it leaves out
-
-    def code(self, what: str) -> str:
-        return f"{self.prefix}-{what}"
-
-    def rule(self, profile, what: str):
-        return getattr(profile, f"{self.section}_{what}")
-
-
-CAST = Family("cast", "cast", "cast", "cast", "a two-part mould", "the metal shrinks and cracks there",
-              f"{ENGINEERS_EDGE.title}: 2deg standard, about 1deg the least", f"{BOWMANVILLE.title}: grey iron 3 to 6mm",
-              f"{AICAD_FILLET.title}; {BOWMANVILLE.title}: fillets proportional to the wall", True)
-MOULDED = Family("moulded", "mould", "moulded", "moulded", "a two-plate mould (cavity and core)",
-                 "the plastic sinks and stresses there, and the corner cracks under load",
-                 f"{FABCON_IM.title}: 1 to 2deg on a smooth face; {PROTOLABS_IM.title}: 0.5deg the least",
-                 f"{PROTOLABS_IM.title}: ABS 1.14 to 3.56mm", f"{FABCON_IM.title}: at least half the nominal wall",
-                 False)
-FAMILIES = {f.process: f for f in (CAST, MOULDED)}
-CODES = tuple(f.code(w) for f in (CAST, MOULDED) for w in ("draft", "undercut", "thin-wall", "inside-corner"))
-FREEFORM_GRID = 7  # samples a side when reading a freeform face's draft
+CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner")
+LEVELS = {"warning": WARNING, "info": INFO}
+ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
 FREEFORM_RADIUS = 0.02
-LEVELS = {"warning": WARNING, "info": INFO}
-ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
 
 
 def machined_test(node):
@@ -97,6 +54,20 @@ def machined_test(node):
     return machined
 
 
+def cored_test(node):
+    """`face -> bool`: whether `node`'s part names the face a core's (`Part.cored()`): no draft or way out is read for
+    it (the tire example)."""
+    from aicad.core.part import allow_covers
+
+    targets = [t for t, _, _ in node.part.cored_faces]
+    table = node.local_body.table.faces
+
+    def cored(face) -> bool:
+        return bool(targets) and any(allow_covers(t, tag) for tag in table.get(FaceKey(face), ()) for t in targets)
+
+    return cored
+
+
 def findings(node, profile) -> list[Diagnostic]:
     """Every casting finding on `node`'s body, made once per node and profile."""
     memo = node.__dict__.get("_cast_findings")
@@ -110,17 +81,18 @@ def findings(node, profile) -> list[Diagnostic]:
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint import _face_names, _face_sources
-    from aicad.process import process_of, pull_direction_of
+    from aicad.process import pull_direction_of
 
     part = node.part
-    family = FAMILIES.get(process_of(part, profile).value, CAST)
     names, source = _face_names(node), _face_sources(node)
     body = brep.read(node)
     pull = np.array(pull_direction_of(part, profile).value, float)
     pull = pull / float(np.linalg.norm(pull))
-    is_machined = machined_test(node) if family.machined else (lambda face: False)
+    is_machined = machined_test(node)
     cast = [f for f in body.faces if not f.hole and not is_machined(f.face)]
     cast_ids = {f.index for f in cast}
+    is_cored = cored_test(node)
+    shaped = [f for f in cast if not is_cored(f.face)]  # the faces the mould's own pieces form: draft and way out
     out = []
 
     def faces_text(faces) -> str:
@@ -141,69 +113,55 @@ def _made(node, profile) -> list[Diagnostic]:
             groups.setdefault(key, []).append(reading)
         return list(groups.values())
 
-    least = float(family.rule(profile, "draft").value)
-    made = family.made
-    fix = (f"Draft(faces, {max(least, 1.0):g}*deg, neutral=...) on the faces the mould forms" +
-           (", or self.machined(...) on those machined after casting" if family.machined else
-            "; a freeform face: lean its sections or its spline's tangents that much off the pull direction"))
-    # draft
-    found, parting = [], []
-    for f in cast:
+    least = float(profile.cast_draft.value)
+    # cast-draft
+    found = []
+    for f in shaped:
         draft = _draft(f, pull)
-        if draft == "parting":
-            parting.append((flags_of([f.face]), f))
-        elif draft is not None and draft < least - 1e-6:
+        if draft is not None and draft < least - 1e-6:
             found.append((flags_of([f.face]), (draft, f)))
     for group in grouped(found):
         draft, f = min(group, key=lambda g: g[0])
         faces = [g[1].face for g in group]
         many = f" ({len(group)} faces)" if len(group) > 1 else ""
-        out.append(diag("warning", family.code("draft"),
+        out.append(diag("warning", "cast-draft",
                         f"{faces_text(faces)}{many}: {draft:.3g}deg of draft to the pull direction "
-                        f"{_direction(pull)}, under [{family.section}] draft {least:g}deg ({family.draft_source}); "
-                        f"fix: {fix}",
+                        f"{_direction(pull)}, under [cast] draft {least:g}deg ({ENGINEERS_EDGE.title}: 2deg standard, "
+                        f"about 1deg the least); fix: Draft(faces, {max(least, 1.0):g}*deg, neutral=...) on the "
+                        f"faces the mould forms, or self.machined(...) on those machined after casting",
                         faces, measured=f"{draft:.3g}deg", expected=f">= {least:g}deg",
                         location=_point(brep, f)))
-    for group in grouped(parting):
-        faces = [f.face for f in group]
-        out.append(diag("warning", family.code("draft"),
-                        f"{faces_text(faces)}: the face turns through square to the pull direction {_direction(pull)} "
-                        f"(some of it faces up the pull, some down): the mould parts across it, at 0deg of draft; "
-                        f"fix: split it where it turns (Split) and draft each side, or turn the pull direction",
-                        faces, measured="0deg (parts across the face)", expected=f">= {least:g}deg",
-                        location=_point(brep, group[0])))
-    # undercut
+    # cast-undercut
     found = []
-    for f in cast:
+    for f in shaped:
         if _undercut(body, f, pull, brep):
             found.append((flags_of([f.face]), f))
     for group in grouped(found):
         faces = [f.face for f in group]
         many = f"these {len(group)} faces" if len(group) > 1 else "it"
-        machine = "machine it (self.machined(...)), " if family.machined else ""
-        piece = "the core or loose piece" if family.machined else "the side action or lifter"
-        out.append(diag("warning", family.code("undercut"),
-                        f"{faces_text(faces)}: {family.mould} drawn along {_direction(pull)} cannot form {many}: "
+        out.append(diag("warning", "cast-undercut",
+                        f"{faces_text(faces)}: a two-part mould drawn along {_direction(pull)} cannot form {many}: "
                         f"rays from it along its way out of the mould meet the part ({AICAD_UNDERCUT.title}); fix: "
-                        f"open it to the pull direction, {machine}or allow('{family.code('undercut')}', "
-                        f"on=..., reason=...) naming {piece} that forms it",
+                        f"open it to the pull direction, machine it (self.machined(...)), name the core that forms it "
+                        f"(self.cored(..., core=\"sand core\")), or allow('cast-undercut', on=..., reason=...) naming "
+                        f"the loose piece",
                         faces, measured="blocked", expected="drawn with the cope or the drag",
                         location=_point(brep, group[0])))
-    # thin wall
-    limit = float(family.rule(profile, "min_wall").value)
+    # cast-thin-wall
+    limit = float(profile.cast_min_wall.value)
     found = []
     for t, fa, fb, mid in _walls(body, cast, cast_ids, limit, brep):
         found.append((flags_of([fa.face, fb.face]), (t, fa, fb, mid)))
     for group in grouped(found):
         t, fa, fb, mid = min(group, key=lambda g: g[0])
         faces = [fa.face, fb.face]
-        out.append(diag("warning", family.code("thin-wall"),
-                        f"{faces_text(faces)}: a {t:.3g}mm {made} wall, under [{family.section}] min_wall {limit:g}mm "
-                        f"({family.wall_source}); fix: thicken it, or allow('{family.code('thin-wall')}', "
-                        f"on=..., reason=...) with the {'foundry' if family.machined else 'moulder'}'s own figure",
+        out.append(diag("warning", "cast-thin-wall",
+                        f"{faces_text(faces)}: a {t:.3g}mm cast wall, under [cast] min_wall {limit:g}mm "
+                        f"({BOWMANVILLE.title}: grey iron 3 to 6mm); fix: thicken it, or allow('cast-thin-wall', "
+                        f"on=..., reason=...) with the foundry's own figure",
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
-    # inside corner
-    fillet = float(family.rule(profile, "fillet").value)
+    # cast-inside-corner
+    fillet = float(profile.cast_fillet.value)
     found = []
     for r, faces, point in _corners(body, cast_ids, brep, fillet):
         if r < fillet - 1e-6:
@@ -212,10 +170,11 @@ def _made(node, profile) -> list[Diagnostic]:
         r, faces, point = min(group, key=lambda g: g[0])
         many = f" ({len(group)} corners)" if len(group) > 1 else ""
         what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
-        out.append(diag("warning", family.code("inside-corner"),
-                        f"{faces_text(faces)}{many}: {what}, under [{family.section}] fillet {fillet:g}mm "
-                        f"({family.corner_source}): {family.corner_why}; fix: Fillet({fillet:g}*mm, "
-                        f"edges_between=(a, b)), or allow('{family.code('inside-corner')}', on=..., reason=...)",
+        out.append(diag("warning", "cast-inside-corner",
+                        f"{faces_text(faces)}{many}: {what}, under [cast] fillet {fillet:g}mm ({AICAD_FILLET.title}; "
+                        f"{BOWMANVILLE.title}: fillets proportional to the wall): the metal shrinks and cracks "
+                        f"there; fix: Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', "
+                        f"on=..., reason=...)",
                         list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
     return out
 
@@ -228,13 +187,10 @@ def _direction(pull) -> str:
     return "(" + ", ".join(f"{c:g}" for c in pull) + ")"
 
 
-def _draft(f, pull) -> "float | str | None":
+def _draft(f, pull) -> float | None:
     """The draft (deg) of cast face record `f` to `pull`, where it has one to read: a plane's angle to the pull
     direction (0 for an upright wall; a plane facing along it, 90deg, reads none), a cylinder's or a cone's on an axis
-    along it (0, and a cone's half angle); None for a cylinder or cone across the pull (it parts at its equator). A
-    freeform face (anything else, the mouse) reads the least angle over 7 x 7 samples, "parting" when its normal turns
-    through square to the pull (samples facing up it and down it: the mould parts across the face), None when every
-    sample faces along it."""
+    along it (0, and a cone's half angle); None for anything else (a cylinder across the pull parts at its equator)."""
     if f.kind == "plane":
         s = abs(float(f.n @ pull))
         return None if s > 1 - 1e-9 else math.degrees(math.asin(min(1.0, s)))
@@ -246,23 +202,7 @@ def _draft(f, pull) -> "float | str | None":
         d = cone.Axis().Direction()
         if abs(float(np.array((d.X(), d.Y(), d.Z())) @ pull)) > ALONG:
             return abs(math.degrees(cone.SemiAngle()))
-        return None
-    if s.GetType() in (GeomAbs_Plane, GeomAbs_Cylinder):
-        return None
-    from aicad.kernel import surfaces
-
-    dots = []
-    for u, v in surfaces.samples_uv(f.face, FREEFORM_GRID):
-        _, n = surfaces.normal(f.face, u, v)
-        if n is not None:
-            dots.append(float(n @ pull))
-    if not dots:
-        return None
-    eps = math.sin(math.radians(0.01))
-    if max(dots) > eps and min(dots) < -eps:
-        return "parting"
-    least = min(abs(d) for d in dots)
-    return None if least > 1 - 1e-9 else math.degrees(math.asin(min(1.0, least)))
+    return None
 
 
 def _undercut(body, f, pull, brep) -> bool:

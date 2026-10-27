@@ -23,6 +23,7 @@ KIND_QUERIES = {
     "clip": "tie mount", "tie": "cable tie",  # W2
     "socket": "terminal block", "limit_switch": "limit switch", "power_supply": "psu",
     "stepper_driver": "stepper driver", "speed_controller": "speed controller",  # W3
+    "inlet": "iec inlet", "fuse": "fuse", "pushbutton": "e-stop", "contactor": "contactor",  # W4
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '

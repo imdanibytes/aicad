@@ -20,9 +20,10 @@ FDM printer's settings, the fit allowances and the materials.
   (the least inside-corner radius, aicad's choice), `allowance = "3mm"` (the machining stock on a machined face, 2 to
   4mm) and `pull_direction = [0, 0, 1]`, the direction the pattern is drawn from the mould, in each part's own axes
   (a part's class `pull_direction` overrides it, as `print_direction` does for FDM).
-- `[moulded]` (the mouse): an injection moulding's design rules, each typical (`aicad.cast_rules` gives the sources):
-  `min_wall = "1.1mm"` (ABS 1.14 to 3.56mm), `draft = "1deg"` (1 to 2deg on a smooth face), `fillet = "1mm"` (an
-  inside corner's least radius: half a 2mm nominal wall) and `pull_direction = [0, 0, 1]`, the way the mould opens.
+- `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.mould_rules` gives the sources):
+  `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
+  inside-corner radius) and `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
+  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`).
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -142,12 +143,12 @@ class Profile:
     cast_fillet: Quantity = 3 * mm
     cast_allowance: Quantity = 3 * mm
     cast_pull: tuple = (0, 0, 1)
-    # `[moulded]` (the mouse): the moulding lints' minimum wall, least draft, least inside-corner radius and the way the
-    # mould opens (`aicad.cast_rules`)
-    moulded_min_wall: Quantity = 1.1 * mm
-    moulded_draft: Quantity = 1 * deg
-    moulded_fillet: Quantity = 1 * mm
-    moulded_pull: tuple = (0, 0, 1)
+    # `[mould]`: the moulding lints' least wall, least draft, least inside-corner radius and a two-plate mould's pull
+    # direction (`aicad.mould_rules`)
+    mould_min_wall: Quantity = 1 * mm
+    mould_draft: Quantity = 0.5 * deg
+    mould_fillet: Quantity = 0.5 * mm
+    mould_pull: tuple = (0, 0, 1)
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -193,11 +194,11 @@ class Profile:
                              ("allowance", _bad_positive(get("cast_allowance"), zero=True))):
             if problem is not None:
                 raise ProfileError(problem, path=f"cast.{key}")
-        for key, problem in (("min_wall", _bad_positive(get("moulded_min_wall"))),
-                             ("draft", _bad_draft(get("moulded_draft"))),
-                             ("fillet", _bad_positive(get("moulded_fillet"), zero=True))):
+        for key, problem in (("min_wall", _bad_positive(get("mould_min_wall"))),
+                             ("draft", _bad_draft(get("mould_draft"))),
+                             ("fillet", _bad_positive(get("mould_fillet"), zero=True))):
             if problem is not None:
-                raise ProfileError(problem, path=f"moulded.{key}")
+                raise ProfileError(problem, path=f"mould.{key}")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
@@ -268,17 +269,17 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cnc_tolerance", "drawing_projection", "drawing_sheet",
                                                             "drawing_formats", "cast_min_wall", "cast_draft",
                                                             "cast_fillet", "cast_allowance", "cast_pull",
-                                                            "moulded_min_wall", "moulded_draft", "moulded_fillet",
-                                                            "moulded_pull"}
+                                                            "mould_min_wall", "mould_draft", "mould_fillet",
+                                                            "mould_pull"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "pull_direction")
-_MOULDED_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "moulded", "drawing", "fits", "materials", "material", "cache")
+_MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "mould", "drawing", "fits", "materials", "material", "cache")
 _CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
@@ -449,7 +450,7 @@ def thread_clearance_for(profile: "Profile | None" = None) -> Quantity:
 
 
 def _bad_positive(value, zero: bool = False) -> str | None:
-    """Why a `[cast]` length is not one: more than 0mm (0mm allowed with `zero`)."""
+    """Why a `[cast]` or `[mould]` length is not one: more than 0mm (0mm allowed with `zero`)."""
     if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
             value.value < 0 or (value.value == 0 and not zero):
         return f"expected a length {'of 0mm or more' if zero else 'more than 0mm'}, like \"4mm\""
@@ -457,7 +458,7 @@ def _bad_positive(value, zero: bool = False) -> str | None:
 
 
 def _bad_draft(value) -> str | None:
-    """Why a `[cast] draft` is not one: an angle from 0 to 30deg."""
+    """Why a `[cast]` or `[mould]` draft is not one: an angle from 0 to 30deg."""
     if not isinstance(value, Quantity) or value.dim != "angle" or not math.isfinite(value.value) or \
             not 0 <= value.value <= 30:
         return "expected an angle from 0deg to 30deg, like \"1deg\""
@@ -628,17 +629,17 @@ def load_profile(path: Path | None) -> Profile:
             raise _bad(filename, f"cast.{key}", problem)
         kwargs[f"cast_{key}"] = value
 
-    for key, raw in data.get("moulded", {}).items():
-        if key not in _MOULDED_KEYS:
-            raise _bad(filename, f"moulded.{key}", f"unknown key (keys: {', '.join(_MOULDED_KEYS)})")
+    for key, raw in data.get("mould", {}).items():
+        if key not in _MOULD_KEYS:
+            raise _bad(filename, f"mould.{key}", f"unknown key (keys: {', '.join(_MOULD_KEYS)})")
         if key == "pull_direction":
-            kwargs["moulded_pull"] = _parse_direction(raw, filename, "moulded.pull_direction")
+            kwargs["mould_pull"] = _parse_direction(raw, filename, "mould.pull_direction")
             continue
-        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"moulded.{key}")
+        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"mould.{key}")
         problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
         if problem is not None:
-            raise _bad(filename, f"moulded.{key}", problem)
-        kwargs[f"moulded_{key}"] = value
+            raise _bad(filename, f"mould.{key}", problem)
+        kwargs[f"mould_{key}"] = value
 
     for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
         if key not in _CACHE_KEYS:

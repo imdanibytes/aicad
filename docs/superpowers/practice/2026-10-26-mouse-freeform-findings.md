@@ -15,17 +15,12 @@ It builds with all 7 checks passing and no warning. The top shell, the base and 
   - `aicad measure 'curvature(face)'` gives the tightest convex and concave radii.
   - `aicad measure 'continuity(a, b)'` gives the gap, the normal angle and the curvature jump across the shared edge, and a level: G2, G1, G0 or apart.
 - **The `smooth(a, b, "G1" | "G2")` check.** It reports a failure as the angle, or as the jump with the radii it comes from.
-- **An injection-moulding process.**
-  - `process = "moulded"`, the `abs` material, and a `[moulded]` section: min wall 1.1mm, draft 1deg, inside radius 1mm, pull direction. The defaults are sourced from Protolabs and Fabcon.
-  - Four lints: `mould-draft`, `mould-undercut`, `mould-thin-wall` and `mould-inside-corner`. They share the casting lints' machinery.
-- **Draft, undercut and inside corners read on freeform faces.**
-  - A B-spline face's draft is read from 7 x 7 sampled normals.
-  - A face whose normal turns through square to the pull is reported as a parting line.
-  - A freeform face that dishes in tighter than the inside radius counts as an inside corner.
-  These apply to cast parts too.
+- **Moulding read on freeform faces.** The mouse first had its own `moulded` process; the tire, merged first, brought `process = "mould"` with the same four `mould-*` lints, so the mouse was folded into it. Its `project.toml` sets `[mould]` to an ABS injection moulding's figures: min wall 1.1mm, draft 1deg, inside radius 1mm (Protolabs and Fabcon, in `aicad.mould_rules`). What the mouse added to the shared lints:
+  - A freeform face that dishes in tighter than the inside radius counts as an inside corner (cast parts too).
+  - A `mould` part's fab-pack blank reads "moulded", not "printed", and is not a machined part.
 - **Smooth shading in `aicad render`.** Each pixel is shaded by its triangle's surface normals, interpolated. Before, a freeform face rendered as lumpy facets.
 - **Fixes found on the way:**
-  - The undercut reading no longer counts a ray that grazes a face's boundary. This is a drafted slit's own edge, whose tolerance OCCT grows to 0.13mm.
+  - The undercut reading (casting and moulding) no longer counts a ray that grazes a face's boundary. This is a drafted slit's own edge, whose tolerance OCCT grows to 0.13mm.
   - A tapered spline outline's closing depth was read as 0mm, because OCCT's 2D offset splits a spline into more edges.
   - A tapered spline outline's refusal now names OCCT-161 and the way round (a loft to an inset copy).
   - Freeform inside-corner radii are read to 2%, the error of OCCT's B-spline fillet approximation.

@@ -178,7 +178,8 @@ def tapered_prism(
 
 
 def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float, *,
-                  index: int | None = None, herringbone: bool = False) -> TaggedShape:
+                  index: int | None = None, herringbone: bool = False, direction: int = 1,
+                  head: str | None = None) -> TaggedShape:
     """The sketch `sf` swept `depth` along its frame's n while turning uniformly by `twist` degrees about n
     through the frame's origin (right-handed for a positive twist): `BRepOffsetAPI_MakePipeShell` along a straight
     spine, its trihedron set by an auxiliary helix of lead depth·360/|twist| (`SetMode(aux, False,
@@ -188,12 +189,17 @@ def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float,
     keyed sketch edge (a circle's: `side`).
 
     `herringbone`: the section turns `twist` over the first half of `depth` and back over the second
-    (`_herringbone`), so `end` is the section unturned and each `side[key]` is two faces, one per half."""
-    head = f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed"
+    (`_herringbone`), so `end` is the section unturned and each `side[key]` is two faces, one per half.
+
+    `direction=-1` (a twisted cut's tool, `ops._cut_tool`): swept along −n instead, still turning `twist` right-handed
+    about n (so left-handed about the way it goes); its failure is worded `head` (the cut's own, which names no depth
+    for a through cut)."""
+    if head is None:
+        head = f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed"
     with _kernel_errors(feature, head):
         if herringbone:
             return _herringbone(feature, sf, depth, twist, index, head)
-        op = _twist_sweep(feature, sf, depth, twist, head)
+        op = _twist_sweep(feature, sf, depth, twist, head, direction)
         shape = _shape_or_raise(op, feature, head, build=False)
         names = _Names(feature, head, "twisted extrude")
         names.name(op.FirstShape(), Tag(feature, "start", index=index))
@@ -203,14 +209,17 @@ def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float,
         return names.tagged(shape)
 
 
-def _twist_sweep(feature: Hashable, sf: SketchFace, depth: float, twist: float, head: str):
-    """`twisted_prism`'s built and closed `MakePipeShell`."""
+def _twist_sweep(feature: Hashable, sf: SketchFace, depth: float, twist: float, head: str, direction: int = 1):
+    """`twisted_prism`'s built and closed `MakePipeShell`, swept along `direction`·n."""
     from aicad.kernel.helix import helix_wire, straight_wire  # helix builds on this module's neighbours
 
     f = sf.frame
-    op = BRepOffsetAPI_MakePipeShell(straight_wire(f.origin, f.n, depth))
-    # the auxiliary helix only sets each section's angle about n: any fixed radius does (1mm)
-    op.SetMode(helix_wire(f.origin, f.n, f.u, 1.0, depth * 360.0 / abs(twist), 0.0, depth, right=twist > 0),
+    axis = tuple(direction * c for c in f.n)
+    op = BRepOffsetAPI_MakePipeShell(straight_wire(f.origin, axis, depth))
+    # the auxiliary helix only sets each section's angle about n: any fixed radius does (1mm); right-handed about n
+    # is left-handed about −n
+    op.SetMode(helix_wire(f.origin, axis, f.u, 1.0, depth * 360.0 / abs(twist), 0.0, depth,
+                          right=(twist > 0) == (direction > 0)),
                False, BRepFill_TypeOfContact.BRepFill_NoContact)
     op.Add(BRepTools.OuterWire_s(sf.face), False, False)
     op.Build()

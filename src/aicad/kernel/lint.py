@@ -69,6 +69,7 @@ from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel import cast_lints as _cast
 from aicad.kernel import cnc_lints as _cnc
+from aicad.kernel import mould_lints as _mould
 from aicad.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
@@ -1324,6 +1325,8 @@ BODY_LINTS = {
     **{code: _cnc.feature_lint(code) for code in (*_cnc.FEATURE_CODES, *_cnc.BREP_CODES)},
     # the casting lints (`kernel.cast_lints`), each the part's findings of its code, made once per part
     **{code: _cast.lint(code) for code in _cast.CODES},
+    # the moulding lints (`kernel.mould_lints`), likewise
+    **{code: _mould.lint(code) for code in _mould.CODES},
     # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
     "hole-edge": _hole_edge.lint,
 }

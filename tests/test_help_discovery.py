@@ -12,7 +12,7 @@ from aicad import Assembly, any_of, build, mm, reach
 from aicad.cli import main, parser
 from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
-from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _MOULDED_KEYS, _PROJECT_KEYS,
+from aicad.profile import (_CACHE_KEYS, _CAST_KEYS, _MOULD_KEYS, _DRAWING_KEYS, _FITS_ALLOWANCES, _KNOWN_PRINTER_KEYS, _MATERIAL_KEYS, _PROJECT_KEYS,
                            _SECTIONS, Profile, gear_backlash_for, load_profile)
 from aicad.structure import data
 from tests.reach.test_g2b_reach import Block, Roof
@@ -79,7 +79,7 @@ def _page_keys(text: str) -> dict[str, dict[str, str]]:
 def _parser_keys() -> dict[str, set[str]]:
     """Every key load_profile accepts, by section, from the parser's own tables ([printer] is [fdm]'s old name)."""
     return {"project": set(_PROJECT_KEYS), "fdm": set(_KNOWN_PRINTER_KEYS), "sls": set(), "cnc": set(),
-            "cast": set(_CAST_KEYS), "moulded": set(_MOULDED_KEYS), "drawing": set(_DRAWING_KEYS),
+            "cast": set(_CAST_KEYS), "mould": set(_MOULD_KEYS), "drawing": set(_DRAWING_KEYS),
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": set(_MATERIAL_KEYS),
             "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS)}
 

@@ -146,7 +146,8 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
                                       for i in brackets), [i.name for i in weak.inputs]
     # low-first-mode: R3 Task 7, the lumped mode under 30Hz (was "even the upper bound of its first mode is ")
-    assert "the first mode is 6.28 to 6.98Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
+    # W4: 6.99 (6.98 on five feet: the router's sixth foot, the mains box's mass)
+    assert "the first mode is 6.28 to 6.99Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
     assert "x3.05" not in weak.message and "x1.02 (1 flute;" in weak.message  # the router's wood check, its cut
 
 

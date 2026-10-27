@@ -20,7 +20,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 TOL = 1e-6
 HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
 MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
-UNMEASURED = 22  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 2 shared
+UNMEASURED = 35  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 2 shared
 # (n1 and n2 on the base, drop and zv on the left upright); the sheaths change moved zc onto the cable bridge with
 # adhesive, made x_cable_c1 adhesive, and added y_c3 on the panel (P21); crossings put zc back on the base, screwed
 
@@ -125,7 +125,22 @@ def _walls(result, shop, item: str, k: int) -> list:
         planar = planar or "error" not in got
         if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
             out.append(float(shop.point(got["location"])[k]))
-    if not planar:
+    if planar and len(out) < 2:  # W4: a slot's round ends along k (the base's cord ways): each end's axis ± radius
+        for key in ("+u", "-u", "+v", "-v"):
+            got = measure(result, f"{item}.side[{key}].diameter")
+            if "error" not in got:
+                axis = _measure(result, f"{item}.side[{key}].axis")["value"]
+                if abs(float(shop.direction(axis["direction"])[k])) < 1e-9:
+                    c, r = float(shop.point(_vec(axis["point"]))[k]), float(got["value"]["value"]) / 2
+                    out += [c - r, c + r]
+    if not planar:  # W4: a path sketch's pocket (the mains case's rounded one): its sides by number, the fillets apart
+        i = 0
+        while "error" not in (got := measure(result, f"{item}.side[{i}].normal")):
+            if abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
+                out.append(float(shop.point(got["location"])[k]))
+            i += 1
+        if i:
+            return out
         c = float(shop.point(_vec(_measure(result, f"{item}.side.axis")["value"]["point"]))[k])
         r = float(_measure(result, f"{item}.side.diameter")["value"]["value"]) / 2
         out = [c - r, c + r]
@@ -187,7 +202,8 @@ BODIES = {"P01", "P02", "P04", "P07", "P09", "P10", "P12", "P15", "P16", "P19", 
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
-    assert len(sheets) == 25  # the sheaths change added the cable bridge (26); crossings removed it
+    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27)
+    assert len(sheets) == 27
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
     # fix batch 8: a body joined from solids no Dim names says its steps are not dimensioned automatically

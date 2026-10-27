@@ -8,6 +8,7 @@ from aicad.cards import Source, sourced
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
+from lib.mains_box import CASE_SCREWS
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
 Y_DOG_Y = 164 * mm          # the Y dog's middle across Y (world x -164: on the table's overhang, beside the bed)
@@ -354,10 +355,13 @@ class PsuPanel(Part):
     end against its inner face (-x), its terminal strip down, 70mm over the base (`PSU_LIFT`), held by four M4
     counterbored from the panel's outer face into the supply's base threads (its 150 x 50 pattern, Mean Well's),
     the panel by two M5 up through the base into its bottom edge. Origin at its bottom edge's middle, its outer face
-    at x = +6."""
+    at x = +6. W4: the mains box on its outer face, four M5 tapped through (`mains_at`: their world (y, z); `at_y`
+    the panel's own world y)."""
 
     process = "cnc"
     material = "aluminium_6061"
+    at_y: Length = 0 * mm
+    mains_at = CASE_SCREWS
 
     def build(self):
         t, w, h = PSU_PANEL
@@ -366,6 +370,9 @@ class PsuPanel(Part):
         self.psu_screws = Holes(hole.clearance(M4, cbore=(8 * mm, 4.5 * mm)),  # an M4x10 engages 2.5 of its 3mm
                                 at=[xyz(y=y, z=z) for y, z in PSU_HOLES]).through(self.outer)
         self.base_taps = Holes(*tap(M5, 14 * mm), at=[xyz(x=0 * mm, y=y) for y in PANEL_FIX]).through(self.body.bottom)
+        # W4: the mains box's four M5, tapped through from its outer face (the box's world y, z less the panel's y)
+        self.mains_taps = Holes(hole.tapped(M5), at=[xyz(y=y - self.at_y, z=z) for y, z in self.mains_at]
+                                ).through(self.outer)
 
 
 GOV_W, GOV_H = 91 * mm, 41 * mm   # the governor's width and height (KIT_GOVERNOR_500W's assumed box: GOVERNOR_SIZE)

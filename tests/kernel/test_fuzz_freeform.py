@@ -15,7 +15,7 @@ from aicad.kernel import surfaces
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, is_valid, volume
 from aicad.profile import Profile
-from tests.kernel.test_mould_lints import Leaning, moulded
+from tests.kernel.test_mould_lints import Leaning, plastic
 from tests.kernel.test_shell_smooth import Dome, _area, _on_floor
 from tests.kernel.test_surfaces import Rounded
 
@@ -95,7 +95,7 @@ def test_a_lofted_sides_draft_is_no_steeper_than_its_lean(big, shrink, h):
     part = Leaning()
     part.big, part.small, part.h = big, big * (1 - shrink), h
     lean = math.degrees(math.atan((part.big - part.small) / part.h))
-    found = [d for d in build(part, moulded(draft=29.0)).diagnostics if d.code == "mould-draft"]
+    found = [d for d in build(part, plastic(draft=29.0)).diagnostics if d.code == "mould-draft"]
     assert len(found) == 1
     measured = float(found[0].measured.removesuffix("deg"))
     assert 0 < measured <= lean + 0.05

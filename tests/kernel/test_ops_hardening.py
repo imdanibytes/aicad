@@ -88,6 +88,8 @@ def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
     """Found by fuzzing: BRepCheck passes an inside-out solid (negative volume)."""
     monkeypatch.setattr(ops, "is_valid", lambda shape: True)
     monkeypatch.setattr(ops, "volume", lambda shape: -433.0)
+    # read again exactly (OCCT-150), it is still inside out
+    monkeypatch.setattr(ops, "volume_props", lambda shape, exact: type("P", (), {"Mass": lambda self: -433.0})())
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
         _shape_or_raise(FakeOp(), "f", "msg")
 

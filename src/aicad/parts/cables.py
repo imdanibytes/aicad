@@ -150,7 +150,8 @@ class Cable(Part):
     lies on (under it, where it runs below). `terminals` (W3, Decision 10) what
     each end is crimped with where its port is a `Socket` (a device's block or header): a `Terminal`, its catalogue name,
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
-    hardware is a `Terminal` (W1's form) only None or that terminal. A child part (`process = "none"`); its body is the
+    hardware is a `Terminal` (W1's form) only None or that terminal. `pe` (W4) a cord's green-yellow core, `(a, b)`:
+    the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). A child part (`process = "none"`); its body is the
     kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
@@ -168,7 +169,7 @@ class Cable(Part):
         return alongside(self)
 
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
-                 terminals=(None, None), over=()):
+                 terminals=(None, None), over=(), pe=None):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -231,9 +232,17 @@ class Cable(Part):
             span = span.value
         terminals = _terminals(terminals, ends, source)
         over = _over(over, source)
+        if pe is not None:  # W4: a cord's green-yellow core, from one earth terminal to another beside its ends
+            if not (isinstance(pe, (list, tuple)) and len(pe) == 2 and all(isinstance(p, Port) for p in pe)):
+                raise CableError(f"pe is (a, b): the two earth ports its green-yellow core runs between, beside its "
+                                 f"ends (pe=(self.stud.pe, self.psu.fg)), got {value_text(pe)}", source=source)
+            if not getattr(spec, "earth", False) or (spec.cores or 0) < 2:
+                raise CableError(f"pe= is a cord's green-yellow core: {spec.name} has none beside its lines (a "
+                                 f"CableSpec with earth=True and two cores or more: H05VV_F_3G1)", source=source)
+            pe = tuple(pe)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
-                            ("_span", span), ("_terminals", terminals), ("_over", over)):
+                            ("_span", span), ("_terminals", terminals), ("_over", over), ("_pe", pe)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -303,6 +312,11 @@ class Cable(Part):
     def over(self) -> tuple:
         """Crossings spec §1: `over=` as `((cable, side or None), ...)`."""
         return self.__dict__.get("_over", ())
+
+    @property
+    def pe(self) -> tuple | None:
+        """W4: `pe=`, the two earth ports its green-yellow core runs between, or None."""
+        return self.__dict__.get("_pe")
 
     @property
     def terminals(self) -> tuple:

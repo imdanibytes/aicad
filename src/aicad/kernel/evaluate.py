@@ -883,7 +883,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
-                body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper)
+                body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper,
+                                   twist=feature.twist)
                 continue
             new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
                                          twist=feature.twist, herringbone=feature.herringbone), feature, frame,
@@ -906,7 +907,7 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
-                           taper=feature.taper)
+                           taper=feature.taper, twist=feature.twist)
     tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
                                     twist=feature.twist, herringbone=feature.herringbone), feature, f, feature.depth,
                             "start", "end", i, turn=_end_turn(feature)) for i, f in frames]

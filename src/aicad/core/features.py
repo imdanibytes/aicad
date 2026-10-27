@@ -302,11 +302,17 @@ class Extrude(Feature):
     only), and `side` (every side face), `side[key]` the one swept by the
     sketch edge `key` (`pocket.side["+u"]`; a circle has only `side`).
 
-    `twist` (at most 360deg, an add only, no taper) turns the section
-    uniformly about the sketch's n through its origin over `depth`,
-    right-handed for a positive twist: exact helicoid sides (a helical
-    gear's teeth); `end`'s frame is turned with it, so a sketch
-    `.on(x.end)` continues the section. `herringbone=True` (with a twist)
+    `twist` (at most 360deg, no taper) turns the section uniformly about
+    the sketch's n through its origin over `depth`, right-handed about n
+    for a positive twist: exact helicoid sides (a helical gear's teeth);
+    `end`'s frame is turned with it, so a sketch `.on(x.end)` continues
+    the section. A twisted cut (the tire example: a tread's slanted
+    grooves, a helical flute) turns its section the same way about n as
+    it goes down along -n, `depth` deep (a through cut, `depth=None`, to
+    1mm past the body, turning at the rate of that length); a pattern's
+    instances each turn about their own origin, so poses turned about
+    the sketch frame's origin (`Pose(0*mm, 0*mm, turn=a)`) cut grooves
+    that wind about that axis. `herringbone=True` (with a twist)
     turns the section by `twist` over the first half of `depth` and back
     over the second, one solid with no middle face: `end`'s frame is
     unturned, and each `side[key]` is two faces, one per half."""
@@ -350,9 +356,6 @@ class Extrude(Feature):
         if turned and angle:
             raise ModelError("Extrude twist and taper together are not supported: give one of them",
                              code="bad-feature-args", source=src)
-        if turned and cut:
-            raise ModelError("a twisted cut is not supported: twist an add Extrude (a helical gear's teeth), or cut a "
-                             "Loft", code="bad-feature-args", source=src)
         if depth is None and not cut:
             raise ModelError(
                 "an add Extrude needs a depth (only a cut, cut=True, goes through with depth=None)",

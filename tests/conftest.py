@@ -15,7 +15,11 @@ default, which every other profile then inherits (e.g. derandomize=True).
 
 The solve store (`aicad.kernel.solve_store`, R3 plan Decision 2) points at a
 fresh temp dir for the session, before any test runs: the suite never reads or
-writes the user's cache, and its first solve of each section is cold.
+writes the user's cache, and the run's first solve of each section is cold.
+Under `-n` the run's xdist workers share the one store their controller made
+(a section one worker solved, the others read; the store's writes are atomic):
+a worker takes the controller's store when `STORE_OWNER` names its parent, so
+a pytest a test starts makes its own.
 """
 import atexit
 import os
@@ -32,8 +36,14 @@ from aicad.worker import quiet_fatal_signals
 # crash report or the "report a problem" dialog.
 quiet_fatal_signals()
 
-os.environ["AICAD_CACHE_DIR"] = _store = tempfile.mkdtemp(prefix="aicad-test-store-")
-atexit.register(shutil.rmtree, _store, ignore_errors=True)
+STORE, STORE_OWNER = "AICAD_TEST_STORE", "AICAD_TEST_STORE_OWNER"
+if os.environ.get(STORE_OWNER) == str(os.getppid()) and os.path.isdir(os.environ.get(STORE, "")):
+    _store = os.environ[STORE]  # an xdist worker: its controller's store
+else:
+    _store = tempfile.mkdtemp(prefix="aicad-test-store-")
+    os.environ[STORE], os.environ[STORE_OWNER] = _store, str(os.getpid())
+    atexit.register(shutil.rmtree, _store, ignore_errors=True)
+os.environ["AICAD_CACHE_DIR"] = _store
 
 settings.register_profile(
     "ci", max_examples=25, deadline=None, derandomize=True,

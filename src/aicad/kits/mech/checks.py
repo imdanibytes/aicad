@@ -541,6 +541,7 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
     chained += tuple((c, r) for c in slide.chains for r in ridden)
     sweep = _stroke(assembly, (*slide.moving, *slide.chains), (), at, n, abs(p1 - p0), extra + chained, slide.rides,
                     name if name is not None else f"turns({short_name(slide.part)})", source, slide=slide)
+    sweep = dataclasses.replace(sweep, straight=True)  # B1: one slide's shifts, affine in t
     sweep = dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
     return dataclasses.replace(sweep, allow=allow, named=sweep.named + _allowed_parts(allow)) if allow else sweep
 
@@ -1095,7 +1096,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         bent = tuple(b for b in belts_here if not _is_cable(b) or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
-                                 pressed=pressed, slide=slides[k]))
+                                 pressed=pressed, slide=slides[k], straight=True))
         what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)

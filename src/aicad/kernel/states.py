@@ -53,9 +53,10 @@ declaration, so a `reach` with `without=` is keyed on the node's subtree like an
 import math
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
 from OCP.TopLoc import TopLoc_Location
@@ -70,7 +71,7 @@ from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _d
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
-from aicad.kernel.measure import _BandBroken, _child, _leaf_keys, _result
+from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
@@ -158,31 +159,84 @@ def _compound(shapes):
     return out
 
 
-def _gap(front: list, back: list, d, t: float) -> float:
+def _gap(front: list, back: list, d, t: float, corners: tuple | None = None) -> float:
     """The distance between the faces `front` moved `t` along `d` and the faces `back` (each `(face, box)`), the
-    pairs whose boxes are further apart than the nearest boxes' distance plus the largest box left out first."""
+    pairs whose boxes are further apart than the nearest boxes' distance plus the largest box left out first.
+    `corners` (B3, sweep speed): `(_corners(front), _corners(back))`, made once per sweep, from which the pairs near
+    enough to matter are found at once (`_near_pairs`)."""
     trsf = _shift(d, t)
-    moved = [(f, b.Transformed(trsf)) for f, b in front]
-    lows = sorted((bx.Distance(by), i, j) for i, (_, bx) in enumerate(moved) for j, (_, by) in enumerate(back))
-    if not lows:
+    found = _near_pairs(front, back, trsf, corners)
+    if found is None:
+        moved = [(f, b.Transformed(trsf)) for f, b in front]
+        lows = sorted((bx.Distance(by), i, j) for i, (_, bx) in enumerate(moved) for j, (_, by) in enumerate(back))
+        if not lows:
+            return math.inf
+        near = lows[0][0]
+        # every pair within the nearest pair's box distance plus a margin: the true nearest pair is among them unless
+        # a face is far larger than its neighbours, and the distance below is then measured again without the cut-off
+        cut = near + 10.0
+        xs = {i for low, i, _ in lows if low <= cut}
+        ys = {j for low, _, j in lows if low <= cut}
+    elif found is math.inf:
         return math.inf
-    near = lows[0][0]
-    # every pair within the nearest pair's box distance plus a margin: the true nearest pair is among them unless a
-    # face is far larger than its neighbours, and the distance below is then measured again without the cut-off
-    cut = near + 10.0
-    xs = {i for low, i, _ in lows if low <= cut}
-    ys = {j for low, _, j in lows if low <= cut}
+    else:
+        cut, xs, ys = found
     loc = TopLoc_Location(trsf)
     a = _compound(front[i][0].Moved(loc) for i in sorted(xs))
     b = _compound(back[j][0] for j in sorted(ys))
-    dist = BRepExtrema_DistShapeShape(a, b)
+    dist = _extrema(a, b)  # B2: over OCCT's threads
     if not dist.IsDone():
         return 0.0  # unmeasured: step and cut instead
     value = dist.Value()
     if value > cut:  # a pair left out may be nearer: measure them all
-        dist = BRepExtrema_DistShapeShape(_compound(f.Moved(loc) for f, _ in front), _compound(f for f, _ in back))
+        dist = _extrema(_compound(f.Moved(loc) for f, _ in front), _compound(f for f, _ in back))
         value = dist.Value() if dist.IsDone() else 0.0
     return value
+
+
+_ULP = 1e-6  # mm: far more than two box distances, worked out two ways from the same corners, ever differ by
+
+
+def _corners(boxed: list) -> tuple | None:
+    """`(lo, hi)`, (n, 3) arrays of the corners of the boxes of `boxed` (`(face, box)` items), None when one is void."""
+    if any(b.IsVoid() for _, b in boxed):
+        return None
+    lo, hi = [b.CornerMin() for _, b in boxed], [b.CornerMax() for _, b in boxed]
+    return (np.array([[p.X(), p.Y(), p.Z()] for p in lo]).reshape(-1, 3),
+            np.array([[p.X(), p.Y(), p.Z()] for p in hi]).reshape(-1, 3))
+
+
+def _near_pairs(front: list, back: list, trsf, corners: tuple | None):
+    """`_gap`'s `(cut, xs, ys)` without reading every pair's boxes one by one (B3): the boxes' distances worked out at
+    once from their corners (`corners`; the front's shifted by `trsf`, a translation), which differ from each box's
+    own `Bnd_Box.Distance` by rounding alone; then the pairs within `_ULP` of the nearest, and of the cut-off, read
+    as `_gap` reads them (`Bnd_Box.Transformed`, `Distance`), so `cut`, `xs` and `ys` are its own. `math.inf` when
+    either side has no faces; None when `corners` is None (or holds a void box): read them one by one."""
+    if not front or not back:
+        return math.inf
+    if corners is None or corners[0] is None or corners[1] is None:
+        return None
+    (fl, fh), (bl, bh) = corners
+    v = trsf.TranslationPart()
+    v = np.array([v.X(), v.Y(), v.Z()])
+    gap = np.maximum(np.maximum(bl[None, :, :] - (fh + v)[:, None, :], (fl + v)[:, None, :] - bh[None, :, :]), 0.0)
+    approx = np.sqrt((gap * gap).sum(axis=2))
+    moved: dict = {}
+
+    def exact(i: int, j: int) -> float:
+        if i not in moved:
+            moved[i] = front[i][1].Transformed(trsf)
+        return moved[i].Distance(back[j][1])
+
+    near = min(exact(i, j) for i, j in zip(*np.nonzero(approx <= approx.min() + _ULP)))
+    cut = near + 10.0
+    xs, ys = set(), set()
+    for i, j in zip(*np.nonzero(approx <= cut + _ULP)):
+        i, j = int(i), int(j)
+        if (i not in xs or j not in ys) and exact(i, j) <= cut:
+            xs.add(i)
+            ys.add(j)
+    return cut, xs, ys
 
 
 def _overlap(a, b) -> float:
@@ -220,6 +274,8 @@ class _Travel:
         self.front, self.back = mover.facing(d, 1), other.facing(d, -1)
         if not self.front or not self.back:
             self.done = True
+            return
+        self.corners = (_corners(self.front), _corners(self.back))  # B3: read once per sweep (`_gap`)
 
     def run(self, beyond: float = math.inf):
         if self.done:
@@ -238,7 +294,7 @@ class _Travel:
                 return None
             if self.t > beyond:
                 return _PAUSED
-            gap = _gap(self.front, self.back, self.d, self.t)
+            gap = _gap(self.front, self.back, self.d, self.t, self.corners)
             if gap > TOUCH:
                 self.t += gap
                 continue

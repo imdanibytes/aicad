@@ -1065,6 +1065,19 @@ def _unit_name(node: Built, unit: Built) -> str:
     return path.removeprefix(f"{node.part.path}.") if path.startswith(f"{node.part.path}.") else path
 
 
+def _extrema(a, b) -> BRepExtrema_DistShapeShape:
+    """`BRepExtrema_DistShapeShape` of `a` and `b`, performed over OCCT's threads (B2, sweep speed), for a reader of
+    its value alone (`IsDone`, `Value`): the same sub-shape pairs measured, so the same value as a single thread's
+    (`tests/kernel/test_fuzz_b_sweep_speed.py`). Its solutions are not: where the shapes touch, the threads can
+    report more of them than one thread does, so `_solutions`, whose pairs a check reads, stays single-threaded."""
+    dist = BRepExtrema_DistShapeShape()
+    dist.SetMultiThread(True)
+    dist.LoadS1(a)
+    dist.LoadS2(b)
+    dist.Perform()
+    return dist
+
+
 @timed("check.distance")
 def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
     """`(distance, [(point on a, point on b), ...])` for every closest pair.
@@ -2688,6 +2701,13 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     follows = {rel(node, p) for f in decl.followers for p in f.moving}
     lifted = units is not None and (kx in follows or ky in follows)
 
+    def rigid(moves) -> tuple:
+        # each unit's world transform at a t's moves, both rigid units (no band)
+        tx, ty = moves.get(kx), moves.get(ky)
+        if bands is not None:
+            tx, ty = _allowed(bands, x, y, tx, ty)  # R1: a cutter entering its sacrificial part
+        return tx, ty
+
     def at(t: float):
         label, moves = _between(node, decl, bands, t)
         if lifted:
@@ -2695,9 +2715,7 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
         if bands is not None and (kx in bands or ky in bands):
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
         else:
-            vx, vy, tx, ty = ux, uy, moves.get(kx), moves.get(ky)
-            if bands is not None:
-                tx, ty = _allowed(bands, x, y, tx, ty)  # R1: a cutter entering its sacrificial part
+            vx, vy, (tx, ty) = ux, uy, rigid(moves)
         held: list = []
         value, pairs = vx.distance(vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
@@ -2706,7 +2724,83 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
         recheck = functools.partial(_second_reading, vx, vy, tx, ty, clear) if held else None
         return value, Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), recheck=recheck)
 
+    # B1 (sweep speed): a straight sweep's rigid pair, neither unit a band nor a follower, may be proved apart over
+    # an interval by its faces' boxes swept between the interval's ends (`_swept_gap`), where `_refine` would bisect
+    if (decl.straight and not lifted and not fresh() and ux is not None and uy is not None
+            and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces)):
+        at.swept = lambda t0, t1, d0, d1: _swept_gap(ux, uy, *rigid(_between(node, decl, bands, t0)[1]),
+                                                     *rigid(_between(node, decl, bands, t1)[1]), d0, d1)
     return at
+
+
+SWEPT_MARGIN = 1e-3  # mm: a swept bound (`_swept_gap`) proves an interval apart only this far past `clear`
+
+
+def _face_boxes(unit: _Unit) -> tuple | None:
+    """`(lo, hi)`, (n, 3) arrays of the corners of a unit's faces' boxes as placed (each holds its face), made once;
+    None when it has no faces, or a face with a void box (no box holds it)."""
+    if not hasattr(unit, "_face_boxes"):
+        boxes = [b for _, b in unit.faces]
+        if not boxes or any(b.IsVoid() for b in boxes):  # a void box has no corners (OCCT raises)
+            unit._face_boxes = None
+        else:
+            corners = [(b.CornerMin(), b.CornerMax()) for b in boxes]
+            unit._face_boxes = (np.array([[p.X(), p.Y(), p.Z()] for p, _ in corners]),
+                                np.array([[q.X(), q.Y(), q.Z()] for _, q in corners]))
+    return unit._face_boxes
+
+
+def _swept_gap(ux: _Unit, uy: _Unit, tx0, ty0, tx1, ty1, d0: float, d1: float) -> float | None:
+    """A lower bound on two units' distance over a straight sweep's interval (B1, sweep speed), `d0` and `d1` its
+    readings (or lower bounds) at the ends: each unit moved by a translation at either end (`tx0`, `ty0` at the start,
+    `tx1`, `ty1` at the end; None: as placed) and, the motion being affine in t (`RigidSweep.straight`), by the
+    translation between them in between. The larger of two bounds:
+
+    - by the pair's own motion: their distance is 1-Lipschitz in the one's shift relative to the other, which moves
+      no farther than the difference of their shifts between the ends;
+    - by the faces' boxes: each face lies inside its box swept between the two ends' (their union, a box too)
+      throughout, so the least distance between two such boxes, one of each unit's, bounds every face reading in the
+      interval from below; and neither unit's points (on its faces) then cross the other's faces, so whether one lies
+      inside the other (`_Unit.holds`) stays as at the interval's ends, where the pair is apart.
+
+    Each less `SWEPT_MARGIN` (OCCT's own error, and the motion's rounding off affine): `_refine` takes it as proof that
+    no reading in the interval touches when it is past `clear`, so its walk finds the touch it found without it. Unless
+    OCCT misread a probe the bound skips as touching (OCCT-045's classifier, or a distance short by over the margin):
+    the walk then went on past that false touch to a real one, if any, where it used to stop there. None when either unit turns at an end (a transform not
+    a translation); the first bound alone when a unit has a face no box holds."""
+    moves = [_shift(t) for t in (tx0, ty0, tx1, ty1)]
+    if any(m is None for m in moves):
+        return None
+    a0, b0, a1, b1 = (np.array(m) for m in moves)
+    # the pair's own motion: one moved relative to the other no farther than this over the interval, so their
+    # distance, at least d0 and d1 at its ends, is at least their mean less half of it anywhere in it (two parts
+    # carried alike: never closer than at the ends)
+    least = (d0 + d1 - float(np.linalg.norm((a1 - a0) - (b1 - b0)))) / 2 - SWEPT_MARGIN
+    fx, fy = _face_boxes(ux), _face_boxes(uy)
+    if fx is None or fy is None:
+        return least
+    (lx, hx), (ly, hy) = fx, fy
+    lx, hx = lx + np.minimum(a0, a1), hx + np.maximum(a0, a1)
+    ly, hy = ly + np.minimum(b0, b1), hy + np.maximum(b0, b1)
+    # the faces of each near the other's whole swept box first (most of a long rail's are far from a carriage): a face
+    # left out is farther than `reach` from every face of the other, so the bound is at most `reach`
+    near_x = _box_gaps(lx, hx, ly.min(axis=0), hy.max(axis=0))
+    near_y = _box_gaps(ly, hy, lx.min(axis=0), hx.max(axis=0))
+    reach = max(near_x.min(), near_y.min()) + 1.0
+    kx, ky = near_x <= reach, near_y <= reach
+    lx, hx, ly, hy = lx[kx], hx[kx], ly[ky], hy[ky]
+    best = reach
+    for i in range(0, len(lx), 256):  # in blocks: a spoilboard's thousands of faces against a cutter's
+        gap = np.maximum(np.maximum(ly[None, :, :] - hx[i:i + 256, None, :], lx[i:i + 256, None, :] - hy[None, :, :]),
+                         0.0)
+        best = min(best, float(np.sqrt((gap * gap).sum(axis=2)).min()))
+    return max(least, best - SWEPT_MARGIN)  # past `clear` (and `_EPS`, which a reading under rounds to 0) by the margin
+
+
+def _box_gaps(lo, hi, low, high):
+    """Each box's (`lo`, `hi`: (n, 3)) distance to the box `low`..`high`."""
+    gap = np.maximum(np.maximum(low - hi, lo - high), 0.0)
+    return np.sqrt((gap * gap).sum(axis=1))
 
 
 def _between(node: Built, decl: RigidSweep, bands: "_Bands | None", t: float) -> tuple:
@@ -2858,7 +2952,7 @@ def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample |
 
 
 def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
-            both: bool = False, motion=None, apart=None) -> tuple[int, Sample] | None:
+            both: bool = False, motion=None, apart=None, swept=None) -> tuple[int, Sample] | None:
     """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
     as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
     lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
@@ -2882,6 +2976,10 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
             return None
         if apart is not None:
             least = apart(t0, t1)
+            if least is not None and least > clear:
+                return None
+        if swept is not None:  # B1: a straight sweep's rigid pair, by its own motion and its faces' swept boxes
+            least = swept(t0, t1, d0, d1)
             if least is not None and least > clear:
                 return None
         tm = (t0 + t1) / 2
@@ -3193,7 +3291,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 both = _both_move(node, x, y, moving, bands)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
                                 _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units),
-                                _chain_bound(node, decl, bands, x, y, units))
+                                _chain_bound(node, decl, bands, x, y, units), getattr(probe, "swept", None))
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
@@ -4223,7 +4321,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         if uo.holds([gp_Pnt(*piece.start)], to):
             value = 0.0
         else:
-            found = BRepExtrema_DistShapeShape(_edge(piece), other)
+            found = _extrema(_edge(piece), other)
             value = max(found.Value() - r, 0.0) if found.IsDone() else 0.0
         gaps[key] = (uo, value)
         while len(gaps) > READINGS:
@@ -4437,7 +4535,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 swept[k][0] += 1
                 at, ts, span = grid.line(k, ps)
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
-                                  fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow)
+                                  fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow,
+                                  straight=True)  # B1: one slide's shifts on the others' fixed lines
                 result = _rigid_sweep(node, line, shared)
                 if not result.passed:
                     return result

@@ -1941,6 +1941,8 @@ The router: a 6061 mains box on the LRS-350's panel (inlet, stop, start, contact
 
 **Check registry and run context: done** (2026-10-27, branch `claude/project-thread-l7j84d`, pushed straight to master; spec `docs/superpowers/specs/2026-10-27-aicad-check-registry-design.md`, its "Outcome"). From the design review of 2026-10-26 (findings 1 and 5): each check declaration type names where the kernel measures it (`Declaration.measured_by`, a `Measured` of "module:function" strings) and which declarations of the same `checks()` it depends on (`depends_on`, which the check cache keys on), in place of `kernel.measure._run_one`'s isinstance and class-name chain and `check_cache`'s by-name table; a check run's memos are one `aicad.check_run.CheckRun`. No behaviour change. Next from the review: part roles.
 
+**Part traits: done** (2026-10-27, branch `claude/project-thread-l7j84d`, pushed straight to master; spec `docs/superpowers/specs/2026-10-27-aicad-part-traits-design.md`, its "Outcome"). From the design review (finding 2): a part says what it is to the engineering checks with `Part.traits` (a frozenset of names from `aicad.traits.TRAITS`: rail, carriage, rod, bushing, foot, cable-carrier, ...), and the kernel reads `has(part, ...)` in place of 65 isinstance tests of 17 catalogue classes. A part made another way takes a catalogue part's treatment by declaring the trait; `aicad help traits` lists them. Kit types stay isinstance. No behaviour change.
+
 ## 11. Vision: from parts to machines
 
 The long-term aim is that an agent given an ambitious brief, such as "design a small CNC router", can produce a buildable design. That means:

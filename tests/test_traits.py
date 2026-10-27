@@ -1,0 +1,156 @@
+"""Part traits (part traits spec): the kernel reads what a part is from `Part.traits` (`aicad.traits.has`), never by
+asking which catalogue class it is, so a part of your own that declares a trait gets the catalogue part's
+treatment."""
+import ast
+import inspect
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+import aicad.parts as parts_pkg
+from aicad.core.part import Part
+from aicad.traits import TRAITS, has, traits_text
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
+
+
+def _catalogue_classes() -> dict:
+    """Every aicad.parts class that declares traits of its own, by name."""
+    import importlib
+    import pkgutil
+
+    out = {}
+    for m in pkgutil.iter_modules(parts_pkg.__path__):
+        mod = importlib.import_module(f"aicad.parts.{m.name}")
+        for name, cls in inspect.getmembers(mod, inspect.isclass):
+            if issubclass(cls, Part) and cls.__module__ == mod.__name__ and "traits" in vars(cls):
+                out[name] = cls
+    return out
+
+
+CATALOGUE = _catalogue_classes()
+
+
+def test_the_catalogue_declares_traits():
+    assert {"Rod", "LinearBearing", "Rail", "Carriage", "BallScrew", "BallNut", "EndSupport", "Nema", "Coupler",
+            "Extrusion", "TNut", "Bracket", "DragChain", "FlangeNut", "Spindle", "EndMill", "Foot"} <= set(CATALOGUE)
+
+
+def test_every_declared_trait_is_known():
+    for name, cls in CATALOGUE.items():
+        assert isinstance(cls.traits, frozenset), name
+        assert cls.traits <= set(TRAITS), (name, cls.traits - set(TRAITS))
+
+
+def test_every_trait_names_its_catalogue_classes():
+    for t in TRAITS.values():
+        named = {c.strip() for c in t.catalogue.split(",")}
+        declaring = {n for n, cls in CATALOGUE.items() if t.name in cls.traits}
+        assert named == declaring, t.name
+
+
+def test_every_trait_is_read_by_the_kernel():
+    text = "\n".join(p.read_text() for p in (SRC / "kernel").rglob("*.py"))
+    for name in TRAITS:
+        assert f'"{name}"' in text, name
+
+
+def test_the_kernel_never_asks_for_a_trait_declaring_class():
+    """No isinstance (or issubclass) of a catalogue class that declares traits is left in aicad.kernel."""
+    hits = []
+    for path in (SRC / "kernel").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("isinstance", "issubclass") \
+                    and len(node.args) == 2:
+                arg = node.args[1]
+                for el in arg.elts if isinstance(arg, ast.Tuple) else [arg]:
+                    name = el.id if isinstance(el, ast.Name) else getattr(el, "attr", None)
+                    if name in CATALOGUE:
+                        hits.append(f"{path.relative_to(SRC)}:{node.lineno} {name}")
+    assert hits == []
+
+
+def test_has():
+    class Mine(Part):
+        traits = frozenset({"rail", "section"})
+
+    assert has(Mine, "rail") and has(Mine, "carriage", "section") and not has(Mine, "carriage")
+    assert not has(None, "rail") and not has(object(), "rail")
+    with pytest.raises(KeyError):
+        has(Mine, "rails")
+
+
+def test_traits_are_inherited():
+    from aicad.parts.linear import Carriage
+
+    class MyCarriage(Carriage):
+        pass
+
+    assert has(MyCarriage, "carriage")
+
+
+def test_help_topic():
+    from aicad.help_pages import TOPICS
+
+    assert "traits" in {t[0] for t in TOPICS}
+    text = traits_text()
+    for name in TRAITS:
+        assert f"\n{name}\n" in text + "\n"
+    assert max(len(line) for line in text.splitlines()) <= 120
+
+
+# --- a part of your own gets the treatment ---------------------------------------------------------------------------
+
+
+def _part(traits) -> Part:
+    """A hand-made part (no catalogue class) with `traits`, never built."""
+    cls = type("Mine", (Part,), {"traits": frozenset(traits), "build": lambda self: None})
+    return cls()
+
+
+def _tip_reference(t: frozenset) -> str:
+    """tip `_kind` as the catalogue classes it replaced read it (the order of its tests)."""
+    if t & {"cable-carrier", "foot"}:
+        return "skip"
+    for trait, kind in (("carriage", "carriage"), ("rail", "rail"), ("cutter", "tool"), ("drive", "drive"),
+                        ("section", "member"), ("tool-holder", "block")):
+        if trait in t:
+            return kind
+    return "member"
+
+
+SUBSETS = st.frozensets(st.sampled_from(sorted(TRAITS)), max_size=4)
+
+
+@given(SUBSETS)
+def test_fuzz_tip_kind(t):
+    from aicad.kernel.tip import _kind
+
+    assert _kind(_part(t)) == _tip_reference(t)
+
+
+@given(SUBSETS, SUBSETS)
+def test_fuzz_guide_kind(a, b):
+    from aicad.kernel.states import _guide_kind
+
+    def pair(x, y):
+        return ("carriage" in x and "rail" in y) or ("rail" in x and "carriage" in y)
+
+    def screw(x, y):
+        return ("ball-nut" in x and "ball-screw" in y) or ("ball-screw" in x and "ball-nut" in y)
+
+    want = "rail" if pair(a, b) else "screw" if screw(a, b) else None
+    assert _guide_kind(_part(a), _part(b)) == want
+    assert _guide_kind(_part(b), _part(a)) == want
+
+
+@given(SUBSETS, SUBSETS)
+def test_fuzz_rides(a, b):
+    from types import SimpleNamespace
+
+    from aicad.kernel.connections import _rides
+
+    want = ("bushing" in a and "rod" in b) or ("bushing" in b and "rod" in a)
+    assert _rides(SimpleNamespace(part=_part(a)), SimpleNamespace(part=_part(b))) == want

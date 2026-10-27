@@ -24,6 +24,7 @@ from aicad.kernel.cable_common import _obstacles, _span_text, _stop_motions, _st
 from aicad.kernel.units import _below, rel
 from aicad.parts import clip_rules as clr
 from aicad.parts.cable_path import Line, Way, span
+from aicad.traits import has
 
 BASES = ("adhesive_base", "screw_base", "tie_slot")  # Decision 25: the rows a proposal falls back to, a base
 
@@ -376,10 +377,9 @@ def _hosts(node, ask) -> tuple:
     those one clip on can be pasted for its members (`_reachable`) and the rest."""
     from aicad.kits.mech.belt import Belt
     from aicad.parts.clips import is_clip
-    from aicad.parts.frame import DragChain
 
     found = [u for u, how in _obstacles(node) if how == ask.motions and not is_clip(u.part)
-             and not isinstance(u.part, (DragChain, Belt))]
+             and not has(u.part, "cable-carrier") and not isinstance(u.part, Belt)]
     return [u for u in found if _reachable(u.part, ask.members)], [u for u in found if not
                                                                    _reachable(u.part, ask.members)]
 
@@ -559,7 +559,6 @@ def _case(node, ask, host_built, seat, width: float):
     either side, at most) and whether the span below it hangs from it."""
     from aicad.kernel.clips import face_extent, footprint_off
     from aicad.kernel.connections import Graph, service_temp
-    from aicad.parts.frame import Extrusion
     from aicad.process import material_of, print_direction_of, process_of
     from aicad.profile import active_profile
 
@@ -573,7 +572,7 @@ def _case(node, ask, host_built, seat, width: float):
     material = material_of(host, profile, strict=False).value
     grams = sum(m.spec.g_per_m.value for m in ask.members if m.spec.g_per_m is not None) * (width + ask.spacing) / 1000
     return clr.Case(process_of(host, profile).value, seat.wall,
-                    host.spec.slot.value if isinstance(host, Extrusion) else None, profile.hole_allowance.value,
+                    host.spec.slot.value if has(host, "slotted") else None, profile.hole_allowance.value,
                     abs(float(np.dot(seat.n, up))) / norm > clr.UPRIGHT.value, ask.D, edge=across, temp=temp,
                         load=grams, edge_along=along, off_face=lambda a, b: footprint_off(seat, a, b),
                     hangs=ask.vertical, material=material if material is not None else "unknown",

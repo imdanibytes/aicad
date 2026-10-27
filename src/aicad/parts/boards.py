@@ -58,6 +58,8 @@ class Foot(Part):
     d x h cylinder, an envelope: its volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g
     against about 0.6g)."""
 
+    traits = frozenset({"foot"})  # `aicad.traits`
+
     process = "none"
     material = "rubber"
     spec: FootSpec = foot("SJ5003")

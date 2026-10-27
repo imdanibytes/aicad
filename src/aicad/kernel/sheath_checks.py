@@ -27,6 +27,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
 from aicad.parts import clip_rules as clr
+from aicad.traits import has
 
 SPLIT_MAX = 12  # cables: a bundle of more is not split by trying every two-way split (2^11 of them)
 
@@ -89,9 +90,8 @@ def _touching(cables) -> dict:
 
 
 def _is_chain(item) -> bool:
-    from aicad.parts.frame import DragChain
 
-    return isinstance(item, DragChain)
+    return has(item, "cable-carrier")
 
 
 def gathers(cables) -> dict:

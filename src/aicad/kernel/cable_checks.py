@@ -26,6 +26,7 @@ from aicad.parts import cable_rules as cr
 from aicad.parts.cable_data import KABELSCHLEPP_10D, TERMINALS
 from aicad.parts.cable_checks import chain_cables
 from aicad.parts.cable_path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
+from aicad.traits import has
 
 ROOM_POSES = 32  # a span broken over many sampled poses: the room it needs is read at this many of them, spread
 
@@ -847,13 +848,11 @@ def _joined(cable) -> tuple:
 
 def _motors(cable) -> list:
     """The steppers at an end of `cable` or of a cable joined to it, once each, with their torque data."""
-    from aicad.parts.motors import Nema
-
     found = {}
     for c in _joined(cable):
         for p in c.ends:
             part = port_origin(p).owner
-            if isinstance(part, Nema) and part.spec.torque is not None:
+            if has(part, "motor") and part.spec.torque is not None:
                 found[id(part)] = part
     return list(found.values())
 

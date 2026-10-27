@@ -8,15 +8,15 @@ import math
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, mm
 from aicad.kernel.evaluate import Built, _own_body
+from aicad.traits import has
 
 PARALLEL = 1e-6  # |sin| between a chain's runs and its slide's travel under which they run along each other
 RANGE_TOL = 1e-6  # mm: a moving end this far past ±stroke/2 is at its end (a sweep's rounding)
 
 
 def is_chain(part) -> bool:
-    from aicad.parts.frame import DragChain
 
-    return isinstance(part, DragChain)
+    return has(part, "cable-carrier")
 
 
 def runs_along(built: Built) -> tuple:

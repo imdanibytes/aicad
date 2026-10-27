@@ -548,6 +548,9 @@ class Part(Node):
     # also constructor keywords, as above
     bought_source: object = None
     not_checked: tuple = ()
+    # what the part is to the engineering checks (`aicad.traits`: "carriage", "foot", ...), a class attribute;
+    # inherited, so a catalogue subclass keeps its class's
+    traits: frozenset = frozenset()
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.

@@ -146,6 +146,7 @@ from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
+from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
@@ -996,6 +997,7 @@ THREADS_URI = "aicad://reference/threads"  # aicad help threads (G2a)
 ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
+TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
@@ -1151,6 +1153,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="aicad's exported names by area (aicad help api)")(api_text)
     server.resource(MATERIALS_URI, name="materials", mime_type="text/plain",
                     description="the built-in materials and their densities (aicad help materials)")(materials_text)
+    server.resource(TRAITS_URI, name="traits", mime_type="text/plain",
+                    description="part traits: what a part is to the engineering checks (rail, carriage, foot, ...), "
+                                "for parts of your own (aicad help traits)")(traits_text)
     server.resource(BELTS_URI, name="belts", mime_type="text/plain",
                     description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
                                 "drives, sag and lifts (the text of aicad help belts)")(belts_text)

@@ -686,6 +686,10 @@ class RigidSweep(Declaration):
     # W3 fix batch 9: the one `mech.Slide` (or slides moved as one axis) the sweep moves along, None for a grid of
     # several or a motion that is no slide's: a `trips` owns a pressed pair only on a sweep along its own slide
     slide: object = field(default=None, compare=False)
+    # B1 (sweep speed): every unit's motion between two of `ts` is a translation affine in t (a slide's stroke, a
+    # box's line), so the kernel may prove a rigid pair apart over an interval by its faces' boxes swept between the
+    # ends (`kernel.measure._swept_gap`) before bisecting it
+    straight: bool = False
 
     def default_name(self) -> str:
         return "sweep"

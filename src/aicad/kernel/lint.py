@@ -81,6 +81,7 @@ from aicad.profile import Profile
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, face_label
 from aicad.timing import span
+from aicad.traits import has
 
 Vec = tuple[float, float, float]
 
@@ -124,15 +125,14 @@ def _rail_datums(built: Built, profile: Profile) -> list[Diagnostic]:
     plane. At the part's line, its world point the contact's centre."""
     from aicad import cnc_rules as rules
     from aicad.kernel.connections import contacts
-    from aicad.parts.linear import Rail
 
     out = []
     for node in _walk(built):
-        rails = [(k, c) for k, c in node.children.items() if isinstance(c.part, Rail) and c.solids()]
+        rails = [(k, c) for k, c in node.children.items() if has(c.part, "rail") and c.solids()]
         if not rails:
             continue
         for kid in node.children.values():
-            if kid.local_body is None or isinstance(kid.part, Rail) or kid.part.kind == "tool":
+            if kid.local_body is None or has(kid.part, "rail") or kid.part.kind == "tool":
                 continue
             if process_of(kid.part, profile).value != "cnc":
                 continue
@@ -171,13 +171,11 @@ _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of d
 def _nut_flange_loads(built: Built) -> list[Diagnostic]:
     """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `aicad.parts.FlangeNut`'s `flange` port
     whose face, as placed, looks down: the part on the other end hangs from the nut's screws."""
-    from aicad.parts.screws import FlangeNut
-
     diags = []
     for node in _walk(built):
         for j in node.part.joints:
             for nut, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
-                if not (isinstance(nut, Port) and nut.name == "flange" and isinstance(nut.owner, FlangeNut)):
+                if not (isinstance(nut, Port) and nut.name == "flange" and has(nut.owner, "flange-nut")):
                     continue
                 n = port_frame(built, nut).n
                 if n[2] > -_HANGS:

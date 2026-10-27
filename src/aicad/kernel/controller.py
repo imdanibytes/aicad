@@ -15,6 +15,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
 from aicad.parts import controller as ct
+from aicad.traits import has
 
 LETTER_AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
@@ -46,9 +47,10 @@ def declared_below(node) -> list:
 
 
 def _owner_of(port, kind):
-    """The part of class `kind` that holds `port` (its own part, or the nearest one above it), None for none."""
+    """The part `kind` (a class, or a trait's name: `aicad.traits`) that holds `port` (its own part, or the nearest
+    one above it), None for none."""
     part = port_origin(port).owner
-    while part is not None and not isinstance(part, kind):
+    while part is not None and not (has(part, kind) if isinstance(kind, str) else isinstance(part, kind)):
         part = part.owner
     return part
 
@@ -63,12 +65,10 @@ def _circuit_from(circuits, port):
 
 def _carries_tool(slide, tool=None) -> bool:
     """Whether `slide` moves the `tool` (a part), or with none an `EndMill` or a `Spindle`."""
-    from aicad.parts.tools import EndMill, Spindle
-
     stack = list(slide.moving)
     while stack:
         part = stack.pop()
-        if part is tool or (tool is None and isinstance(part, (EndMill, Spindle))):
+        if part is tool or (tool is None and has(part, "cutter", "tool-holder")):
             return True
         stack.extend(part.children.values())
     return False
@@ -87,7 +87,6 @@ def measure_controller(node, decl, declared):
     tr = importlib.import_module("aicad.kits.mech.trips")  # the module (`aicad.kits.mech.trips` the function names it)
     from aicad.kits.mech.belt import Belt
     from aicad.parts.elec import LimitSwitch, StepperDriver
-    from aicad.parts.motors import Nema
 
     machine, board = decl.machine, decl.board
     if machine is not node.part:
@@ -112,7 +111,7 @@ def measure_controller(node, decl, declared):
             continue
         driver = drivers[0]
         power = _circuit_from(circuits, driver._ports["motor"])
-        motors = [] if power is None else [m for m in (_owner_of(ld.port, Nema) for ld in power.loads) if m is not None]
+        motors = [] if power is None else [m for m in (_owner_of(ld.port, "motor") for ld in power.loads) if m is not None]
         if len(motors) != 1:
             fails.append(f"{short_name(driver)}'s motor output reaches {len(motors)} motors: cable it to one Nema's "
                          f"lead (through any junctions)")

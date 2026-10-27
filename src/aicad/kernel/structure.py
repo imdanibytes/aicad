@@ -18,6 +18,7 @@ from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default
                                 holder_at, neighbour_supports, units_of, user_force, weight_forces)
 from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned, Unsolved, _axes, solve
+from aicad.traits import has
 
 
 @dataclass(eq=False)
@@ -187,7 +188,6 @@ def _supports(node, decl, g, path: list) -> list:
     from aicad.core.part import Port
     from aicad.kernel.loads import Held, entry, held_at
     from aicad.kernel.evaluate import port_frame
-    from aicad.parts import Foot
     from aicad.structure.holds import LoadError
 
     on = set(path)
@@ -209,13 +209,13 @@ def _supports(node, decl, g, path: list) -> list:
             # A1: a sub-assembly the flat view replaced by its units holds the path where they do: with "feet" its
             # units on the path that feet touch, else its units off the path that join it
             if s.kind == "feet":
-                names = [n for n in names if n in on and any(isinstance(g.kids[nb].part, Foot)
+                names = [n for n in names if n in on and any(has(g.kids[nb].part, "foot")
                                                              for nb in g.neighbours(n))] or names
             else:
                 names = [n for n in names if n not in on and any(g.link(p, n) for p in path)] or names
         for name in names:
             if s.kind == "feet":
-                feet = [nb for nb in g.neighbours(name) if isinstance(g.kids[nb].part, Foot)]
+                feet = [nb for nb in g.neighbours(name) if has(g.kids[nb].part, "foot")]
                 if name not in on or not feet:
                     raise LoadError(f"Support({name}, 'feet'): {'no Foot touches it' if name in on else 'it is not on the path'}"
                                     f": give the feet under a part on the path", source=s.source)
@@ -872,7 +872,6 @@ def _drives_off(node, g, path: list) -> str:
     between the bed and the plate; with the nut, the screw and the BK10 on the path it held, and the agent found them
     by trial)."""
     from aicad.kernel.springs import pairs_under
-    from aicad.parts import EndSupport
 
     on = set(path)
     out = []
@@ -880,7 +879,7 @@ def _drives_off(node, g, path: list) -> str:
         if pair._nut_part is None or pair._screw_part is None:
             continue
         nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for sup in pair.supports if isinstance(sup, EndSupport) and sup.spec.style == "fixed"
+        fixed = [u for sup in pair.supports if has(sup, "screw-support") and sup.spec.style == "fixed"
                  for u in units_of(node, sup)]
         if len(nut) != 1 or len(screw) != 1 or not fixed:
             continue
@@ -948,11 +947,10 @@ def _through_bearings(g, path: list, links: dict) -> dict:
     from dataclasses import replace
 
     from aicad.kernel.connections import Link
-    from aicad.parts import LinearBearing
 
     out: dict = {}
     for name, kid in g.kids.items():
-        if name in path or not isinstance(kid.part, LinearBearing):
+        if name in path or not has(kid.part, "bushing"):
             continue
         # its rods: the path parts it rides (an LM8UU on its rod); its holders: those it is pressed in, or sits in a
         # pocket of with a sliding fit (a snug pocket, +0.25mm: held in it as pressed, the Task 8 review's minor 5)
@@ -1043,13 +1041,12 @@ def _route(g, start: str, path) -> tuple:
     from collections import deque
 
     from aicad.kernel.loads import _structural
-    from aicad.parts import Foot
 
     seen, queue = {start: (start,)}, deque([start])
     while queue:
         cur = queue.popleft()
         for nb in g.neighbours(cur):
-            if nb in seen or not _structural(g, nb) or isinstance(g.kids[nb].part, Foot):
+            if nb in seen or not _structural(g, nb) or has(g.kids[nb].part, "foot"):
                 continue
             if nb in path:
                 return seen[cur]
@@ -1074,10 +1071,8 @@ def _t_slot(g, members: list, links: dict) -> list:
     joint() between them: a contact at most) while T-slot hardware off them joins them (`TNut`s in their slots,
     `Bracket`s, screwed to each other): `[(a, b, touching, hardware)]` in members' order. Batch 8 reads such a joint
     only with its hardware on the path; off it, b's and c's frames passed "4 parts, 0 joints" on their contacts."""
-    from aicad.parts import Bracket, TNut
-
     on = set(members)
-    hardware = [n for n, k in g.kids.items() if n not in on and isinstance(k.part, (TNut, Bracket))]
+    hardware = [n for n, k in g.kids.items() if n not in on and has(k.part, "slot-nut", "bracket")]
     out, seen = [], set()
     for start in hardware:
         if start in seen:
@@ -1540,7 +1535,6 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     parts carry their load rigidly to the frame) and the wraps' own parts. `(path, "", the holds or None)`, or `([], why, None)` when it cannot
     be modelled."""
     from aicad.kernel.loads import _structural, child_of
-    from aicad.parts import Foot
     from aicad.process import mechanical_of
     from aicad.structure.holds import Holds
 
@@ -1563,7 +1557,7 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
             if c > best.get(cur, math.inf):
                 continue
             for nb in g.neighbours(cur):
-                if not _structural(g, nb) or isinstance(g.kids[nb].part, Foot):
+                if not _structural(g, nb) or has(g.kids[nb].part, "foot"):
                     continue
                 nc = c + cost(g.link(cur, nb))
                 if nc < best.get(nb, math.inf):

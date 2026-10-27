@@ -18,6 +18,8 @@ class Rod(Part):
     """A hardened guide rod (`Rod(8*mm, length=173*mm)`), z 0 to `length`. Ports `bottom`, `top`, `centre` (a frame on
     its axis halfway along, n +z: a bearing's place partway along it)."""
 
+    traits = frozenset({"rod", "section"})  # `aicad.traits`
+
     process = "none"
     material = "steel"
     spec: RodSpec = rod(8 * mm)
@@ -43,6 +45,8 @@ class LinearBearing(Part):
     Ports `bottom`, `top`, `groove_a`, `groove_b` (frames at its grooves' centres, n +z: a clip's place). Its
     material is `rolling_bearing`, an effective density: the solid ring weighs what the bushing does (about 14g for
     an LM8UU, typical)."""
+
+    traits = frozenset({"bushing"})
 
     process = "none"
     material = "rolling_bearing"
@@ -140,6 +144,8 @@ class Rail(Part):
     counterbore for the rail table's M3, `hole.clearance(M3, d=3.5*mm, cbore=(6*mm, 4.5*mm))` (R1), so
     `screw_fits(through=rail.holes)` reads them)."""
 
+    traits = frozenset({"rail"})
+
     process = "none"
     material = "steel"
     spec: RailSpec = rail("MGN12")
@@ -175,6 +181,8 @@ class Carriage(Part):
     rail's top meets it, n −z: `joint(self.rail.top, self.block.rail)` seats it on the rail's middle, along it), `top`
     (n +z), `screws` (the four taps in its top). R2: `preload=` its preload class ("Z0", Hiwin's default; "Z1"), or
     "unbranded" (a clone: Hiwin Z0's stiffness, no measured data), for its guide spring in `holds` and `tip_ok`."""
+
+    traits = frozenset({"carriage"})
 
     process = "none"
     material = "steel"

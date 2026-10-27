@@ -48,6 +48,8 @@ class FlangeNut(Part):
     `screws` (its holes, the spec's `hole_d` for its `screw` (R1: `hole.clearance(M3, d=3.5*mm)` on a T8), so
     `screw_fits(through=nut.holes)` reads them)."""
 
+    traits = frozenset({"flange-nut"})  # `aicad.traits`
+
     process = "none"
     material = "brass"
     spec: FlangeNutSpec = flange_nut("T8")

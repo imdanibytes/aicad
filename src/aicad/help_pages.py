@@ -396,6 +396,8 @@ TOPICS = (
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),
     ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
+    ("traits", "aicad.traits:traits_text",
+     "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own"),
     ("fdm", "aicad.kits.fdm:fdm_text",
      "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"),
     ("structure", "aicad.structure:structure_text",

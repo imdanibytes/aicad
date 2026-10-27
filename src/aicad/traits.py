@@ -1,0 +1,75 @@
+"""Part traits (part traits spec): what a part is to the kernel's engineering checks, declared by the part's class
+(`Part.traits`, a frozenset of the names below, inherited) and read with `has(part, ...)`, never by asking which
+catalogue class it is. The catalogue's parts declare theirs; a part of your own takes a trait by declaring it and
+providing what the trait lists, and gets the same treatment.
+
+`aicad help traits` prints `traits_text()`. Pure Python: never imports OCP or the kernel."""
+import textwrap
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Trait:
+    name: str
+    means: str  # what the kernel does with a part that has it
+    provides: str  # what the part must provide, as the kernel reads it ("" for nothing)
+    catalogue: str  # the catalogue classes that declare it
+
+
+TRAITS = {t.name: t for t in (
+    Trait("rod", "a round guide: a bushing touching it slides along it (holds, tip_ok, part states); its riders' "
+          "friction in drives; a member read by its section", "spec.d", "Rod"),
+    Trait("bushing", "a linear bearing: slides on a rod (a sliding joint in holds and tip_ok; a rod's load in its "
+          "path); its friction in drives", "spec.length, spec.bore", "LinearBearing"),
+    Trait("rail", "a profile rail: a carriage on it is a guide spring (tip_ok); its riders' friction; a guide "
+          "pair in part states; cut to length in the fab pack; not a cnc-stock part's guide face", "spec",
+          "Rail"),
+    Trait("carriage", "rides a rail: a guide spring with its preload's band (tip_ok); its friction in drives; a "
+          "guide pair in part states", "spec, preload", "Carriage"),
+    Trait("ball-screw", "a ball screw: with its ball nut a guide pair in part states; cut to length", "spec",
+          "BallScrew"),
+    Trait("ball-nut", "a ball screw's nut: with its screw a guide pair in part states", "spec", "BallNut"),
+    Trait("screw-support", "a screw's end support: a fixed one holds the screw's thrust (holds, tip_ok)",
+          "spec.style", "EndSupport"),
+    Trait("drive", "a drive train's part: on the stiffness loop as the drive (tip_ok)", "", "BallScrew, BallNut, "
+          "EndSupport, Coupler, Nema"),
+    Trait("motor", "a stepper motor: its holding stiffness (tip_ok), its torque against a cable's drag, its case "
+          "temperature beside it (holds)", "spec.torque, holding", "Nema"),
+    Trait("section", "a member read by its catalogue section, never sliced (tip_ok)", "spec (a section)",
+          "Extrusion, Rod"),
+    Trait("slotted", "a T-slot a slot nut clamps in (holds' connections); its slot width under a clip; cut to "
+          "length", "spec.slot, spec.w, spec.h, length", "Extrusion"),
+    Trait("slot-nut", "clamps in a slotted part's slot: a joint, never a contact (holds, tip_ok); a single-hole "
+          "joint's turn hint", "", "TNut"),
+    Trait("bracket", "joining hardware, never a load-path member (holds, tip_ok)", "", "Bracket"),
+    Trait("flange-nut", "a flange nut: a load on its flange that hangs is a load-path note (lint)", "a flange port",
+          "FlangeNut"),
+    Trait("cutter", "the tool at a tip: the stiffness loop's tool (tip_ok), the controller's tool", "spec",
+          "EndMill"),
+    Trait("tool-holder", "holds the cutter: a rigid block on the loop (tip_ok), the controller's tool when no cutter "
+          "is named", "", "Spindle"),
+    Trait("foot", "what the machine stands on: feet_ok, holds' supports, reach's desk", "spec", "Foot"),
+    Trait("cable-carrier", "carries cables (a drag chain): never a structural member; sheath, span and chain rules",
+          "its chain spec", "DragChain"),
+)}
+
+
+def has(part, *names: str) -> bool:
+    """Whether `part` (a part, or None) has any of the traits `names` (each one of `TRAITS`)."""
+    for n in names:
+        if n not in TRAITS:
+            raise KeyError(f"unknown trait {n!r}")  # builtin-ok: a kernel bug, never the user's
+    own = getattr(part, "traits", None)
+    return bool(own) and any(n in own for n in names)
+
+
+def traits_text() -> str:
+    """`aicad help traits`."""
+    lines = ["aicad part traits: what a part is to the engineering checks. A class declares its own, e.g.",
+             '  traits = frozenset({"carriage"})', "and provides what the trait lists; the catalogue's parts declare "
+             "theirs.", ""]
+    for t in TRAITS.values():
+        lines.append(t.name)
+        for text in (t.means, *((f"provides: {t.provides}",) if t.provides else ()), f"catalogue: {t.catalogue}"):
+            lines += textwrap.wrap(text, 116, initial_indent="    ", subsequent_indent="      ")
+    return "\n".join(lines)

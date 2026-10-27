@@ -73,6 +73,7 @@ from aicad.kernel.connections import graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
+from aicad.traits import has
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
 STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
@@ -389,11 +390,10 @@ class Guide:
 
 
 def _guide_kind(a, b) -> str | None:
-    """"rail" for a Carriage and a Rail, "screw" for a BallNut and a BallScrew (either way round), else None."""
-    from aicad.parts import BallNut, BallScrew, Carriage, Rail
-
-    for one, two, kind in ((Carriage, Rail, "rail"), (BallNut, BallScrew, "screw")):
-        if (isinstance(a, one) and isinstance(b, two)) or (isinstance(a, two) and isinstance(b, one)):
+    """"rail" for a carriage and a rail, "screw" for a ball nut and a ball screw (either way round; `aicad.traits`),
+    else None."""
+    for one, two, kind in (("carriage", "rail", "rail"), ("ball-nut", "ball-screw", "screw")):
+        if (has(a, one) and has(b, two)) or (has(a, two) and has(b, one)):
             return kind
     return None
 
@@ -512,9 +512,7 @@ def _through(mover, guide) -> bool:
     """Whether `guide` is the same all along a slide's line where `mover` runs (so no obstacle along it): a `Rod`,
     or a `LinearBearing` on its rod. Any other part a slide joins (a slide bore, a pilot boss's hole) may be blind or
     stand across the line past its bore, so it stays an obstacle (its clearance over `TOUCH`: nothing touches)."""
-    from aicad.parts import LinearBearing, Rod
-
-    return isinstance(guide, Rod) or (isinstance(guide, LinearBearing) and isinstance(mover, Rod))
+    return has(guide, "rod") or (has(guide, "bushing") and has(mover, "rod"))
 
 
 def supports(node, g, keys: frozenset) -> frozenset:

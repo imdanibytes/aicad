@@ -649,7 +649,7 @@ def _stiffness(k, tag) -> np.ndarray:
     return got
 
 
-def _equilibrium(K, F, Z, Kref):
+def _equilibrium(K, F, Z, Kref, base=None):
     """The displacements on the constrained space `Z` (columns): `(u, None)`, or `(None, motion)` when a free motion
     there is one the loads drive (the loads' projection on the free motions, mapped back: unit largest component).
     R2: a free motion is driven when the load's work on it is over `DRIVEN` of the load's own size (|F|), not of the
@@ -658,22 +658,27 @@ def _equilibrium(K, F, Z, Kref):
     cut, so a soft member or spring is never read as a mechanism, and where K is too soft to read there (`_read`) the
     frame is refused (`_TooSoft`, its response on the frame's dofs, for `solve` to name). R2 fix A4: the drive judged
     per free motion at the loaded nodes (`_Free.scale`). (R3 review: a frame with no springs too, where E1's relative
-    cut on K called a welded 1000 x 1.2mm wire's loads across it mechanisms.)"""
+    cut on K called a welded 1000 x 1.2mm wire's loads across it mechanisms.) With `base` (B, the frame's dofs by
+    columns), `K` and `Kref` are already on it (BᵀKB, reduced once for every state `solve`'s active set visits) and
+    `Z` is a space within its columns; `F`, the answers and the refusals' motions stay on the frame's dofs."""
+    out = (lambda v: v) if base is None else (lambda v: base @ v)
     if Z.shape[1] == 0:  # every dof held: nothing moves
-        return np.zeros(K.shape[0]), None
+        return np.zeros(len(F)), None
     Kr = Z.T @ K @ Z
-    Fr = Z.T @ F
+    Fr = Z.T @ (F if base is None else base.T @ F)
     size = max(float(np.linalg.norm(F)), 1e-300)
+    loaded = _loaded(F, len(F) // 6)
+    at = Z[loaded] if base is None else base[loaded] @ Z
     try:
-        x, motion = _referenced(Kr, Z.T @ Kref @ Z, Fr, size, Z[_loaded(F, K.shape[0] // 6)])
+        x, motion = _referenced(Kr, Z.T @ Kref @ Z, Fr, size, at)
     except _Ambiguous as err:  # its motions on the frame's dofs, for `solve` to name
-        raise _Ambiguous(Z @ err.motions, err.low, err.high) from None
+        raise _Ambiguous(out(Z @ err.motions), err.low, err.high) from None
     except _TooSoft as err:  # its response on the frame's dofs, for `solve` to name
-        raise _TooSoft(err.condition, Z @ err.response.reshape(Z.shape[1], -1), err.why) from None
+        raise _TooSoft(err.condition, out(Z @ err.response.reshape(Z.shape[1], -1)), err.why) from None
     if motion is not None:
-        motion = Z @ motion
+        motion = out(Z @ motion)
         return None, motion / np.abs(motion).max()
-    return Z @ x, None
+    return out(Z @ x), None
 
 
 def _relative(Kr, Fr, size):
@@ -1152,11 +1157,15 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     scale = max(1.0, float(np.abs(F).max()) if F.size else 0.0)
     engaged = set(one)
 
+    # the stiffnesses reduced onto Z0 once; each state the active set visits is a space within it (its columns), so
+    # a state costs products of Z0's width, not the frame's 6n
+    K0, Kref0 = Z0.T @ K @ Z0, Z0.T @ Kref @ Z0
+
     def space(active):
         if not active:
-            return Z0
+            return np.eye(Z0.shape[1])
         rows = np.array([one[k] for k in sorted(active)])
-        return Z0 @ _null(rows @ Z0, Z0.shape[1], float(np.abs(rows).max()))
+        return _null(rows @ Z0, Z0.shape[1], float(np.abs(rows).max()))
 
     # the arms condensed out (E1 Fix B: the probe's least squares over every row took most of its time): the other
     # rows' forces from the kept nodes' equilibrium, then each arm, leaves first, takes what is left at its slave node
@@ -1187,7 +1196,7 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         """`(u, motion)`: free motions classified on the kinematic reference (R3); no clear gap there, or a stiffness
         too soft to read, refused, naming what it bends."""
         try:
-            return _equilibrium(K, F, Z, Kref)
+            return _equilibrium(K0, F, Z, Kref0, Z0)
         except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference
             raise _ill(err, frame.beams, kept, supers) from None
         except _TooSoft as err:  # R3: the true stiffness too soft to read under the load

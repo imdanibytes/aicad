@@ -101,3 +101,14 @@ the results are identical, with no gain yet (147.7s against 142s): `tip_ok` of t
 
 - `tip_ok`'s poses, one task each.
 - Pose builds: track D's pose-invariant reuse.
+
+## Outcome
+
+Merged to master 2026-10-27. Router cold build in the cloud box (4 cores, master 2b0f6669 merged): serial 259s,
+spread (`auto`, 4 processes) 138s; all 1001 check results identical to the serial run's (`--json`, less timings).
+Full suite green (`-n 3`, 15,591 tests), bar one test that fails on master too when run as root
+(`test_export_to_an_unwritable_out_dir_is_an_export_failed_action_error`). OCCT IDs 170-179 unused.
+
+Carry-overs: split `tip_ok` by pose (the wood's, about 75s cold, is now the critical path); pose builds
+(track D's pose-invariant reuse); the suite runs checks serially (`AICAD_CHECK_WORKERS=1`), so only
+`tests/test_check_pool.py` exercises the spread path.

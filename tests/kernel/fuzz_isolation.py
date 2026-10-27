@@ -99,7 +99,10 @@ KNOWN_CRASHES = {
 KNOWN_SITES = {
     "fillet": [(("aicad/kernel/ops.py", "_shape_or_raise", r"\bop\.Build\(\)"),
                 ("aicad/kernel/ops.py", "fillet", r"\b_shape_or_raise\(op,"))],
-    "shell": [(("aicad/kernel/ops.py", "shell", r"\bop\.MakeThickSolidByJoin\("),)],
+    # `ops.shell` runs the join in `_join_shell` (the mouse: the smooth offset is its fallback)
+    "shell": [(("aicad/kernel/ops.py", "_join_shell", r"\bop\.MakeThickSolidByJoin\("),
+               ("aicad/kernel/ops.py", "shell", r"\b_join_shell\(")),
+              (("aicad/kernel/ops.py", "shell", r"\bop\.MakeThickSolidByJoin\("),)],
     "draft": [(("aicad/kernel/faceops.py", "draft", r"^\s*op\.Build\(\)\s*$"),)],
 }
 

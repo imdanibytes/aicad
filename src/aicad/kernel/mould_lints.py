@@ -62,7 +62,7 @@ def readings(body, faces, mould, brep) -> dict:
                 draft = math.degrees(math.asin(max(-1.0, min(1.0, s))))
                 if best is None or draft > best:
                     best = draft
-                if s >= BACK and body.leaves(p, d, n):
+                if s >= BACK and body.leaves(p, d, n, grazing=False):
                     drawn = True
             if not drawn:
                 blocked = True
@@ -152,7 +152,7 @@ def _made(node, profile) -> list[Diagnostic]:
                         faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
     # mould-inside-corner
     fillet = float(profile.mould_fillet.value)
-    found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep)
+    found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep, fillet)
              if r < fillet - 1e-6]
     for group in grouped(found):
         r, faces, point = min(group, key=lambda g: g[0])

@@ -16,7 +16,7 @@ the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by de
   machinist's.
 - `cast-inside-corner` (warning): a concave edge between two cast faces that meet at an angle (a sharp inside corner,
   r = 0: a hot spot that shrinks and cracks), or a concave cylinder between them spanning under half a turn (a fillet)
-  whose radius is under `[cast] fillet`.
+  whose radius is under `[cast] fillet`, or a cast freeform face dishing in tighter than it (a fillet on a curved face).
 - `cast-hole-tilt` (warning): a `Holes` feature whose holes run a little off the part's axes, more than 0.01deg and
   under 10deg: drilled through a drafted face, a hole takes the face's normal (the vise's nut, first drilled 1.5deg off
   its screw). A larger tilt is taken as meant; drill square through a `Datum.frame`.
@@ -28,7 +28,7 @@ import math
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
-from OCP.GeomAbs import GeomAbs_Cone
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
@@ -40,6 +40,9 @@ CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", 
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
 LEVELS = {"warning": WARNING, "info": INFO}
 ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
+# OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
+# fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
+FREEFORM_RADIUS = 0.02
 
 
 def machined_test(node):
@@ -175,7 +178,7 @@ def _made(node, profile) -> list[Diagnostic]:
     # cast-inside-corner
     fillet = float(profile.cast_fillet.value)
     found = []
-    for r, faces, point in _corners(body, cast_ids, brep):
+    for r, faces, point in _corners(body, cast_ids, brep, fillet):
         if r < fillet - 1e-6:
             found.append((flags_of(list(faces)), (r, faces, point)))
     for group in grouped(found):
@@ -236,16 +239,17 @@ def _draft(f, pull) -> float | None:
 
 
 def _undercut(body, f, pull, brep) -> bool:
-    """Whether a two-part mould cannot draw face record `f`: some sample's ray along its way out meets the part."""
+    """Whether a two-part mould cannot draw face record `f`: some sample's ray along its way out meets the part (inside
+    a face, not grazing its boundary: a drafted slit's ray runs a hundredth of a mm from the wall's own edges)."""
     eps = math.sin(math.radians(0.5))
     for p, n in brep.samples(f.face):
         s = float(n @ pull)
         if s > eps:
-            ok = body.leaves(p, pull, n)
+            ok = body.leaves(p, pull, n, grazing=False)
         elif s < -eps:
-            ok = body.leaves(p, -pull, n)
+            ok = body.leaves(p, -pull, n, grazing=False)
         else:
-            ok = body.leaves(p, pull, n) or body.leaves(p, -pull, n)
+            ok = body.leaves(p, pull, n, grazing=False) or body.leaves(p, -pull, n, grazing=False)
         if not ok:
             return True
     return False
@@ -288,10 +292,22 @@ def _point(brep, f):
     return tuple(found[0][0]) if found else None
 
 
-def _corners(body, cast_ids: set, brep) -> list:
+def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
     """`[(r, faces, point)]`: each inside corner between cast faces: a concave edge whose faces meet at an angle (r 0),
-    and a concave cylinder under half a turn (a fillet) with cast faces on both its sides (its radius)."""
+    a concave cylinder under half a turn (a fillet) with cast faces on both its sides (its radius), and a cast freeform
+    face (not a plane, cylinder or cone) that dishes in tighter than `fillet` somewhere (its least concave radius,
+    `surfaces.curvature`: a rolling-ball fillet on a curved face, which OCCT makes a B-spline)."""
+    from aicad.kernel import surfaces
+
     out = []
+    for f in body.faces:
+        if f.kind != "other" or f.index not in cast_ids:
+            continue
+        if BRepAdaptor_Surface(f.face).GetType() in (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone):
+            continue
+        concave = surfaces.curvature(f.face).concave
+        if concave is not None and concave[0] < fillet * (1 - FREEFORM_RADIUS):
+            out.append((concave[0], (f.face,), np.array(concave[1])))
     for f in body.faces:
         if f.kind != "cyl" or not f.concave or f.index not in cast_ids:
             continue

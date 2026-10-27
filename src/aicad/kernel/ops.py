@@ -12,8 +12,10 @@ from contextvars import ContextVar
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepTools import BRepTools
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
@@ -1340,8 +1342,45 @@ def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Ha
         return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
 
 
-def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable) -> TaggedShape:
-    """Hollow inward by `thickness`, removing `openings`.
+def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable,
+          notes: list | None = None) -> TaggedShape:
+    """Hollow inward by `thickness`, removing `openings`: OCCT's join offset (`_join_shell`), else, on a freeform
+    body whose kept faces all meet tangent, the smooth (simple) offset (`_smooth_shell`, OCCT-160: the join offset
+    leaves a lofted B-spline body unhollowed or throws), which adds a `shell-smooth-offset` info note to `notes`.
+    A join failure on a body with no freeform face, or one the fallback refuses, is the join's error (the
+    fallback's reason added when the join's has none)."""
+    if not openings:
+        # With no faces removed OCCT does not raise: it returns a closed
+        # offset (a skin or a sealed void) that is not the requested shell.
+        raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
+    _require_whole_faces(target.table, openings, feature)
+    head = f"shell thickness={thickness:g}mm failed"
+    freeform = _freeform_kept(target, openings)
+    if freeform:
+        _require_unfolded(target, openings, thickness, feature, head)
+    try:
+        return _join_shell(target, openings, thickness, feature, head)
+    except KernelOpError as err:
+        if err.code not in ("feature-failed", "no-effect") or not freeform:
+            raise
+        joined = err
+    result, why = _smooth_shell(target, openings, thickness, feature, head)
+    if result is None:
+        if joined.cause is None:
+            joined.explained(head, f"OCCT's join offset fails on this freeform body (OCCT-160), and {why}")
+            joined.code = "feature-failed"
+        raise joined
+    if notes is not None:
+        notes.append((feature, "shell-smooth-offset",
+                      f"shell thickness={thickness:g}mm built by the smooth (simple) offset: OCCT's join offset "
+                      f"failed on this freeform body (OCCT-160); its walls were measured {thickness:g}mm within "
+                      f"{SMOOTH_THICKNESS:.0%}" + (f"; {why}" if why else "")))
+    return result
+
+
+def _join_shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable,
+                head: str) -> TaggedShape:
+    """Hollow inward by `thickness`, removing `openings`, with OCCT's join offset.
 
     Each new inner face is tagged `<feature>.inner[<tag>]` for every tag on the
     outer face it offsets from. At a concave outer edge OCCT inserts a rounded
@@ -1353,12 +1392,6 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     end here and resolve empty, attributed to `feature`. Inner faces offset
     from a face with a nominal frame get one too (`_inner_frames`).
     """
-    if not openings:
-        # With no faces removed OCCT does not raise: it returns a closed
-        # offset (a skin or a sealed void) that is not the requested shell.
-        raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
-    _require_whole_faces(target.table, openings, feature)
-    head = f"shell thickness={thickness:g}mm failed"
     with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness, openings),
           _kernel_errors(feature, head)):
         removed = List_TopoDS_Shape()
@@ -1389,6 +1422,261 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
 # The tolerance the thick solid is built to (mm); its sound results stay
 # within it.
 SHELL_TOL = 1e-3
+
+# The smooth fallback (OCCT-160): the kept faces must meet within this angle (deg) along every edge between them,
+# and each inner face's samples must lie the thickness from the outer faces within this fraction of it.
+SMOOTH_ANGLE = 1.0
+SMOOTH_THICKNESS = 0.02
+_ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+
+
+def _freeform_kept(target: TaggedShape, openings: FaceSet) -> bool:
+    """Whether a face the shell keeps is freeform (not a plane, cylinder, cone, sphere or torus)."""
+    opened = set(openings)
+    return any(FaceKey(f) not in opened and BRepAdaptor_Surface(f).GetType() not in _ANALYTIC
+               for f in faces_of(target.shape))
+
+
+def _require_unfolded(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable,
+                      head: str) -> None:
+    """A freeform body whose kept faces bulge to a convex radius under the wall cannot be shelled: the inward offset
+    folds over itself there. Refused before OCCT is asked (its join offset can run for minutes on such a body),
+    `feature-failed` naming the face, its radius and where. Each freeform face is read by `surfaces.curvature`; an
+    analytic face's radius is left to `explain_shell`, as before."""
+    from aicad.kernel import surfaces
+
+    opened = set(openings)
+    worst = None
+    for f in faces_of(target.shape):
+        if FaceKey(f) in opened or BRepAdaptor_Surface(f).GetType() in _ANALYTIC:
+            continue
+        convex = surfaces.curvature(f, 7).convex
+        if convex is not None and convex[0] < thickness and (worst is None or convex[0] < worst[0]):
+            worst = (convex[0], f, convex[1])
+    if worst is not None:
+        r, face, point = worst
+        name = explain.face_name(target.table, face) or "a face"
+        raise KernelOpError(feature, head).explained(
+            head, f"{name} bulges to a convex radius of {r:.3g}mm near ({_xyz(point)}), under the {thickness:g}mm "
+                  f"wall: its inner offset would fold over itself; a thinner wall, or a larger radius there")
+
+
+def _smooth_shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable,
+                  head: str) -> tuple[TaggedShape | None, str | None]:
+    """The shell by OCCT's simple offset of the open shell (the body's faces less the openings): `(result, None)`, or
+    `(None, why)` when it does not apply or its result is refused. It applies when every edge between two kept faces
+    is tangent (within `SMOOTH_ANGLE`): the simple offset never trims one offset face against another, so at a sharp
+    edge it is wrong. Its result must be one valid solid, smaller than the body, and each inner face's samples (7 x 7)
+    must lie `thickness` from the outer faces within `SMOOTH_THICKNESS`: a convex radius under the wall folds the
+    offset, and the fold lies nearer the outer faces (OCCT's self-intersection check, `BRepAlgoAPI_Check`, read the
+    same and took 7s on the mouse's shell). History: the outer faces are kept as they were, `Generated(face)` is a face's inner
+    offset (`inner[<tag>]`), and every other face is a wall it stood on an opening's edge (`rim`; `Generated(edge)` is
+    that wall's inner edge, not the wall)."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.TopoDS import TopoDS_Shell
+
+    from aicad.kernel import surfaces
+
+    opened = set(openings)
+    kept = [f for f in faces_of(target.shape) if FaceKey(f) not in opened]
+    sharp = surfaces.sharpest_edge(target.shape, lambda f: FaceKey(f) not in opened)
+    if sharp is not None and sharp[0] > SMOOTH_ANGLE:
+        angle, fa, fb, point = sharp
+        names = " and ".join(explain.face_name(target.table, f) or "a face" for f in (fa, fb))
+        return None, (f"the smooth offset aicad falls back to needs every edge between the faces it keeps tangent: "
+                      f"{names} meet at {angle:.3g}deg near ({_xyz(point)}); round that edge first (Fillet) or open "
+                      f"one of its faces")
+    builder, open_shell = BRep_Builder(), TopoDS_Shell()
+    builder.MakeShell(open_shell)
+    for f in kept:
+        builder.Add(open_shell, f)
+    op = BRepOffsetAPI_MakeThickSolid()
+    try:
+        op.MakeThickSolidBySimple(open_shell, -thickness)
+        op.Build()
+        if not op.IsDone():
+            return None, "the smooth offset failed too"
+        shape = op.Shape()
+    except Exception:
+        return None, "the smooth offset failed too"
+    solids = solids_of(shape)
+    if len(solids) != 1 or not is_valid(shape) or volume(shape) <= 0:
+        return None, "the smooth offset made no valid solid"
+    if volume(shape) >= volume(target.shape):
+        return None, "the smooth offset did not hollow the solid"
+    outer = TopoDS_Compound()
+    builder.MakeCompound(outer)
+    for f in kept:
+        builder.Add(outer, f)
+    extra: dict[FaceKey, set[Tag]] = {}
+    worst = None
+    for f in kept:
+        tags = target.table.faces.get(FaceKey(f), frozenset())
+        for image in shapes_of(op.Generated(f)):
+            if image.ShapeType() != TopAbs_FACE:
+                continue
+            inner = TopoDS.Face(image)
+            extra.setdefault(FaceKey(inner), set()).update({Tag(feature, "inner", t) for t in tags})
+            for u, v in surfaces.samples_uv(inner, 7):
+                p, _ = surfaces.normal(inner, u, v)
+                dist = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex(), outer)
+                if not dist.IsDone():
+                    continue
+                off = abs(dist.Value() - thickness)
+                if worst is None or off > worst[0]:
+                    worst = (off, dist.Value(), p)
+    if worst is None:
+        return None, "the smooth offset's inner faces could not be measured"
+    if worst[0] > SMOOTH_THICKNESS * thickness:
+        return None, (f"the smooth offset left a wall {worst[1]:.3g}mm thick near ({_xyz(worst[2])}), not "
+                      f"{thickness:g}mm (a convex radius under the thickness folds the offset)")
+    history, remark = _KeptHistory(), None
+    trimmed = _trim_to_openings(target, shape, openings)
+    if trimmed is not None and isinstance(trimmed[0], float):  # OCCT's boolean could not trim it: kept as it is
+        dip, point = trimmed
+        remark = (f"its rim reaches {dip:.3g}mm past its opening's plane near ({_xyz(point)}), where the inner faces "
+                  f"meet the opening at a slant; OCCT's boolean could not cut it back (OCCT-162)")
+        trimmed = None
+    if trimmed is not None:
+        cut, shape = trimmed
+        if len(solids_of(shape)) != 1 or not is_valid(shape):
+            return None, "the smooth offset could not be trimmed to its openings' planes"
+        history = _TrimHistory(cut)
+        extra = {FaceKey(image): set(tags) for key, tags in extra.items() for image in _cut_images(cut, key.face)}
+    kept_keys = {FaceKey(image) for f in kept for image in _cut_images(trimmed and trimmed[0], f)}
+    for face in faces_of(shape):  # the rest are the walls OCCT stood on the openings' edges (cut to their planes)
+        key = FaceKey(face)
+        if key not in kept_keys and key not in extra:
+            extra[key] = {Tag(feature, "rim")}
+    table = propagate(target.table, history, shape, feature, extra, consumed=opened)
+    return (TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)}),
+            remark)
+
+
+def _trim_to_openings(target: TaggedShape, shape, openings: FaceSet):
+    """`(cut, shape)`: the simple offset `shape` with whatever it put beyond a flat opening's plane cut away, or None
+    when nothing lies beyond one, or `(reach, point)` (mm) when OCCT's cut left it beyond (OCCT-162: its boolean
+    misreads some simple-offset solids, the dome with a leaning nose in `test_shell_smooth`). The simple offset stands its rim walls along the inner faces' normals, so where a
+    face meets a flat opening at a slant the wall's inner edge lies beyond the opening's plane (the mouse's nose,
+    0.31mm below its floor); the join offset ends every wall on the plane, and so does this."""
+    import numpy as np
+    from OCP.BRepLib import BRepLib_FindSurface
+    from OCP.GeomAdaptor import GeomAdaptor_Surface
+
+    from aicad.kernel import surfaces
+
+    tools, planes = [], []
+    for key in openings:
+        face = key.face
+        found = BRepLib_FindSurface(face, 1e-6, True)
+        if not found.Found():
+            continue
+        pln = GeomAdaptor_Surface(found.Surface()).Plane()
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+        _, n = surfaces.normal(face, (u0 + u1) / 2, (v0 + v1) / 2)  # outward
+        d = pln.Axis().Direction()
+        out = np.array((d.X(), d.Y(), d.Z()))
+        if n is None:
+            continue
+        if float(out @ np.asarray(n, float)) < 0:
+            out = -out
+        o = pln.Location()
+        origin = np.array((o.X(), o.Y(), o.Z()))
+        x0, y0, z0, x1, y1, z1 = bounds(shape)
+        corners = [np.array((x, y, z)) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        if max(float((c - origin) @ out) for c in corners) <= 1e-7:
+            continue
+        # a box standing on the plane, outward, larger than the body (a half-space solid left a sliver: tried)
+        big = 2.0 * max(float(np.linalg.norm(c - origin)) for c in corners) + 1.0
+        x = pln.XAxis().Direction()
+        u = np.array((x.X(), x.Y(), x.Z()))
+        v = np.cross(out, u)
+        corner = origin - big * u - big * v
+        frame = gp_Ax2(gp_Pnt(*map(float, corner)), gp_Dir(*map(float, out)), gp_Dir(*map(float, u)))
+        tools.append(BRepPrimAPI_MakeBox(frame, 2 * big, 2 * big, big).Solid())
+        planes.append((origin, out))
+    if not tools:
+        return None
+    args, tool_list = List_TopoDS_Shape(), List_TopoDS_Shape()
+    args.Append(shape)
+    for t in tools:
+        tool_list.Append(t)
+    cut = BRepAlgoAPI_Cut()
+    cut.SetArguments(args)
+    cut.SetTools(tool_list)
+    cut.Build()
+    beyond = max((_beyond(cut.Shape() if cut.IsDone() else shape, o, d) for o, d in planes), key=lambda b: b[0])
+    if not cut.IsDone() or beyond[0] > TRIM_TOL:
+        return max((_beyond(shape, o, d) for o, d in planes), key=lambda b: b[0])
+    return cut, cut.Shape()
+
+
+TRIM_TOL = 1e-3  # mm: how far past an opening's plane a trimmed shell may still reach
+
+
+def _beyond(shape, origin, out) -> tuple[float, tuple]:
+    """How far `shape` reaches past the plane through `origin` facing `out` (mm, 0 when it does not), and the point
+    that does: read at its vertices and at 9 x 9 samples of each face (an exact distance to a plane face took
+    minutes on some hollows)."""
+    import numpy as np
+
+    from aicad.kernel import surfaces
+
+    best, where = 0.0, tuple(origin)
+    points = [np.array(BRep_Tool.Pnt_s(v).Coord()) for v in vertices_of(shape)]
+    for face in faces_of(shape):
+        for u, v in surfaces.samples_uv(face, 9):
+            p, _ = surfaces.normal(face, u, v)
+            points.append(np.asarray(p, float))
+    for p in points:
+        d = float((p - origin) @ out)
+        if d > best:
+            best, where = d, tuple(p)
+    return best, where
+
+
+def _cut_images(cut, face) -> list:
+    """`face`'s images in the trim `cut` (itself when there is no trim or the cut left it as it was)."""
+    if not cut:
+        return [face]
+    if cut.IsDeleted(face):
+        return []
+    images = [TopoDS.Face(s) for s in shapes_of(cut.Modified(face))]
+    return images or [face]
+
+
+class _TrimHistory:
+    """The simple offset's history through the trim to the openings' planes: a kept face is its own image, or the
+    trim's images of it."""
+
+    def __init__(self, cut):
+        self.cut = cut
+
+    def Modified(self, face):
+        return self.cut.Modified(face)
+
+    def IsDeleted(self, face) -> bool:
+        return self.cut.IsDeleted(face)
+
+
+class _KeptHistory:
+    """The simple offset's history for `propagate`: every kept face stays as it was (its own image); OCCT's own
+    `Modified` raises on an opening face, which `propagate` never asks about (`consumed`)."""
+
+    @staticmethod
+    def Modified(face):
+        return List_TopoDS_Shape()
+
+    @staticmethod
+    def IsDeleted(face) -> bool:
+        return False
+
+
+def _xyz(p) -> str:
+    return ", ".join(f"{round(float(c), 6) + 0.0:.3g}" for c in p)
+
+
 
 # How loose an edge a shell may leave (mm). OCCT can also hand back a valid
 # solid whose edge curve stops short of its vertices, the gap covered by an

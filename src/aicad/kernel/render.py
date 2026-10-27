@@ -110,6 +110,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepLib import BRepLib_ToolTriangulatedShape
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
@@ -261,6 +262,7 @@ class _Scene:
     body_units: list = field(default_factory=list)  # each body's index into `steps` (-1: none)
     numbering: bool = False  # X1 `steps=True`: with no step to number, the legend says so (`NO_STEPS`)
     step_note: str | None = None  # X1: the legend's first line when the steps are not build-order.md's numbers
+    normals: np.ndarray | None = None  # (N, 3) each vertex's surface normal (zeros: that face shades flat)
 
 
 def _unit(v) -> np.ndarray:
@@ -399,6 +401,28 @@ def _triangles(face):
     return np.array(nodes, dtype=float), idx
 
 
+def _normals(face, count: int) -> np.ndarray:
+    """The outward unit normal of the surface at each of a meshed face's `count` nodes (`(count, 3)`, in the order
+    `_triangles` gives them), for smooth shading; zeros where OCCT gives none (the face is then shaded flat)."""
+    loc = TopLoc_Location()
+    tri = BRep_Tool.Triangulation_s(face, loc)
+    out = np.zeros((count, 3))
+    if tri is None or tri.NbNodes() != count:
+        return out
+    try:
+        BRepLib_ToolTriangulatedShape.ComputeNormals_s(face, tri)
+    except Exception:  # a face OCCT cannot evaluate: flat
+        return out
+    if not tri.HasNormals():
+        return out
+    trsf = loc.Transformation()
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    for i in range(1, count + 1):
+        d = tri.Normal(i).Transformed(trsf)
+        out[i - 1] = (sign * d.X(), sign * d.Y(), sign * d.Z())
+    return out
+
+
 @timed("render.edges")
 def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
     """Polyline segments `(k, 2, 3)` of every edge of `shape` that bounds two
@@ -436,10 +460,12 @@ class _Mesh:
     """A body's tessellation: `nodes` (n, 3), `faces` `(source, triangles)`
     per meshed face (`source` the body's original face index, or
     `_FLAT_CUT`; `triangles` (m, 3) indices into `nodes`), and the edge
-    `segments` (s, 2, 3). In the body's local frame, unless section-cut."""
+    `segments` (s, 2, 3), and each node's surface `normals` (n, 3; zeros: shade
+    flat). In the body's local frame, unless section-cut."""
     nodes: np.ndarray
     faces: list
     segments: np.ndarray
+    normals: np.ndarray
 
 
 def _placed(points: np.ndarray, trsf) -> np.ndarray:
@@ -495,7 +521,7 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
             remember(cf, j)
 
     BRepMesh_IncrementalMesh(copied, deflection, False, 0.35, False)
-    nodes, faces = [], []
+    nodes, faces, normals = [], [], []
     base = 0
     for face in faces_of(copied):
         mesh = _triangles(face)
@@ -504,11 +530,13 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
         k = source.FindIndex(face)
         pts, idx = mesh
         nodes.append(pts)
+        normals.append(_normals(face, len(pts)))
         faces.append((source_index[k - 1] if k else _FLAT_CUT, idx + base))
         base += len(pts)
     segments = _edge_segments(copied, deflection)
     return _Mesh(np.concatenate(nodes) if nodes else np.zeros((0, 3)), faces,
-                 np.concatenate(segments) if segments else np.zeros((0, 2, 3)))
+                 np.concatenate(segments) if segments else np.zeros((0, 2, 3)),
+                 np.concatenate(normals) if normals else np.zeros((0, 3)))
 
 
 def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
@@ -527,6 +555,15 @@ def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
     return "shape", shared.Add(local), local.Orientation()
 
 
+def _turned(normals: np.ndarray, trsf) -> np.ndarray:
+    """Directions `normals` (n, 3) turned by `trsf`'s rotation (None: as they are)."""
+    if trsf is None or trsf.Form() in (gp_Identity, gp_Translation) or not len(normals):
+        return normals
+    m = trsf.HVectorialPart()
+    rot = np.array([[m.Value(i, j) for j in (1, 2, 3)] for i in (1, 2, 3)]) / trsf.ScaleFactor()
+    return normals @ rot.T
+
+
 @timed("render.scene")
 def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
     shapes = [body.shape for _, body in bodies]
@@ -538,7 +575,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
         axis, offset, plus = section
         half = _half_space(axis, offset, not plus, box)
 
-    vertices, triangles, tri_face, faces, segments = [], [], [], [], []
+    vertices, triangles, tri_face, faces, segments, normals = [], [], [], [], [], []
     shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
     meshes: dict = {}  # `_mesh_key` -> its _Mesh, in the body's own frame
     base = 0
@@ -566,6 +603,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
             tri_face.append(np.full(len(idx), len(faces)))
             faces.append(record)
         vertices.append(_placed(mesh.nodes, trsf))
+        normals.append(_turned(mesh.normals, trsf))
         segments.append(_placed(mesh.segments, trsf))
         base += len(mesh.nodes)
 
@@ -576,6 +614,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
         faces,
         np.concatenate(segments) if segments else np.zeros((0, 2, 3)),
         [],
+        normals=np.concatenate(normals) if normals else np.zeros((0, 3)),
     )
 
 
@@ -750,6 +789,35 @@ def _expand(counts: np.ndarray):
 
 
 @timed("render.rasterise")
+def _smooth_normals(scene: _Scene, t: np.ndarray, pix: np.ndarray, px, py, w: int, flat: np.ndarray) -> np.ndarray:
+    """Each covered pixel's shading normal: its triangle's vertex normals (the surface's, `_normals`) interpolated at
+    the pixel's centre, so a freeform face shades smoothly rather than facet by facet; the triangle's own normal
+    (`flat`) where a vertex has none or the interpolation turns away from it (a sliver at a silhouette)."""
+    out = flat[t]
+    vn = scene.normals
+    if vn is None or not len(vn):
+        return out
+    tri = scene.triangles[t]
+    n0, n1, n2 = vn[tri[:, 0]], vn[tri[:, 1]], vn[tri[:, 2]]
+    have = (np.abs(n0).sum(1) > 0) & (np.abs(n1).sum(1) > 0) & (np.abs(n2).sum(1) > 0)
+    if not have.any():
+        return out
+    xc, yc = pix % w + 0.5, pix // w + 0.5
+    x0, x1, x2 = px[tri[:, 0]], px[tri[:, 1]], px[tri[:, 2]]
+    y0, y1, y2 = py[tri[:, 0]], py[tri[:, 1]], py[tri[:, 2]]
+    det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    ok = have & (np.abs(det) > 1e-12)
+    safe = np.where(ok, det, 1.0)
+    l0 = ((y1 - y2) * (xc - x2) + (x2 - x1) * (yc - y2)) / safe
+    l1 = ((y2 - y0) * (xc - x2) + (x0 - x2) * (yc - y2)) / safe
+    l2 = 1.0 - l0 - l1
+    n = l0[:, None] * n0 + l1[:, None] * n1 + l2[:, None] * n2
+    length = np.linalg.norm(n, axis=1)
+    ok &= (length > 1e-9) & ((n * out).sum(1) > 0)
+    n = n / np.where(length > 1e-9, length, 1.0)[:, None]
+    return np.where(ok[:, None], n, out)
+
+
 def _rasterise(px, py, pz, tris, w: int, h: int):
     """Z-buffer: `(depth, triangle)` per pixel (inf / -1 where empty). Each
     triangle covers the pixels whose centres lie in it; ties go to the lower
@@ -862,7 +930,8 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         colours = np.array([f.colour for f in scene.faces], dtype=float)[face]
         flat = np.array([f.flat for f in scene.faces])[face]
         lit = np.array([f.colour == HIGHLIGHT for f in scene.faces])[face]
-        diffuse = np.clip(normals[t] @ light, 0.0, 1.0)
+        shading_normals = _smooth_normals(scene, t, np.nonzero(covered)[0], px, py, w, normals)
+        diffuse = np.clip(shading_normals @ light, 0.0, 1.0)
         shade = np.where(lit, 0.8 + 0.2 * diffuse, AMBIENT + (1 - AMBIENT) * diffuse)
         shaded = colours * np.where(flat, 1.0, shade)[:, None]
         pix = np.nonzero(covered)[0]
@@ -870,11 +939,15 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         shaded[stripes] = HATCH_LINE
         image[covered] = shaded
 
-    # outlines: body against background or another body, and depth jumps
+    # outlines: body against background or another body, and depth jumps from one face to another (within a face a
+    # steep but smooth surface, a freeform side seen edge on, changes depth fast without an edge)
     body = np.full(h * w, -1)
+    face_of = np.full(h * w, -1)
     if covered.any():
-        body[covered] = np.array([f.body for f in scene.faces])[scene.tri_face[tri[covered]]]
+        face_of[covered] = scene.tri_face[tri[covered]]
+        body[covered] = np.array([f.body for f in scene.faces])[face_of[covered]]
     body2 = body.reshape(h, w)
+    face2 = face_of.reshape(h, w)
     z2 = np.where(covered, zbuf, np.inf).reshape(h, w)
     jump = 6.0 / scale
     outline = np.zeros((h, w), dtype=bool)
@@ -882,8 +955,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         for step in (1, -1):
             nb = np.roll(body2, step, axis=axis)
             nz = np.roll(z2, step, axis=axis)
+            nf = np.roll(face2, step, axis=axis)
             with np.errstate(invalid="ignore"):  # inf - inf between two background pixels
-                edge = (body2 >= 0) & ((nb != body2) | (nz - z2 > jump))
+                edge = (body2 >= 0) & ((nb != body2) | ((nz - z2 > jump) & (nf != face2)))
             if axis == 0:
                 edge[0 if step == 1 else -1, :] = body2[0 if step == 1 else -1, :] >= 0
             else:

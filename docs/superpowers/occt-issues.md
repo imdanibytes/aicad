@@ -295,6 +295,19 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 
 ---
 
+### OCCT-160: `MakeThickSolidByJoin` leaves a smooth loft through spline sections unhollowed, or throws
+
+- **Operation / API:** `BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin` (`BRepOffset_Skin`, `GeomAbs_Arc` or `GeomAbs_Intersection`), at `ops.shell`'s join offset.
+- **Class:** wrong geometry (silent: done, valid, the input's volume) or a bare failure.
+- **Symptom:** a smooth `ThruSections` loft through four sections (each a straight foot on z = 0 and one interpolated B-spline over the top), its flat bottom removed, offset -2mm: the result is the input solid, nothing hollowed, or `Standard_Failure` from the offset's intersection. Filleting the caps' top edges first (every kept edge tangent) does not help: `BRep_Tool:: no parameter on edge` (Arc) or a bare failure (Intersection). A wall thicker than the convex radius somewhere (7mm over a 6mm fillet) runs for minutes. The simple offset of the open shell (`MakeThickSolidBySimple`) builds a valid hollow at once.
+- **Trigger:** the mouse example's first probe (`examples/mouse`, a 7-section loft), 2026-10-26.
+- **Cause:** unknown; the join offset's face-face intersections on B-spline offsets.
+- **aicad's handling:** `ops.shell` falls back to `_smooth_shell` on a body with a freeform kept face when the join fails: the simple offset of the open shell, applied only when every edge between kept faces is tangent (1deg; a sharp one is refused naming it), its walls measured at 7 x 7 samples of each inner face (within 2%), its rim cut back to a flat opening's plane (OCCT-162 when the cut cannot); a `shell-smooth-offset` info note says so. A convex radius under the wall is refused before OCCT is asked (`_require_unfolded`), which also stops the hang.
+- **Status:** handled.
+- **Found:** freeform mouse, 2026-10-26.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_160.py`: the join (Arc and Intersection) leaves the loft unhollowed or throws; the simple offset of the open shell hollows it to between 0.8 and 1.0 of its area times the wall, each kept face `Generated` into one inner face.
+
 ## C. `BRepOffsetAPI_ThruSections` (loft)
 
 Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`.
@@ -481,6 +494,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Repro test:** `tests/occt/test_occt_026.py`: `LocOpe_DPrism` of a 30 x 20 rectangle at -5deg gives 6 planes and 4 cones, 6445.459 against the frustum's 6447.649; an r10 circle at +5deg gives 3 cones.
 
 ---
+
+### OCCT-161: `DraftAngle` cannot tilt a prism's side swept from a B-spline
+
+- **Operation / API:** `BRepOffsetAPI_DraftAngle::Add` on a face of linear extrusion of a B-spline (`GeomAbs_SurfaceOfExtrusion`), at `sweeps.tapered_prism`.
+- **Class:** misleading error (refused).
+- **Symptom:** `AddDone()` is False with `Draft_FaceRecomputation`, though the face is upright and the neutral plane crosses it at its foot; the prism's plane sides draft. A tapered `Extrude` of a `Sketch.path` with a spline segment cannot be built.
+- **Trigger:** the mouse example's base plate (`examples/mouse`, `Base.plate`), 2026-10-26.
+- **Cause:** unknown; DraftAngle recomputes a drafted face as a plane, cylinder or cone.
+- **aicad's handling:** the refusal names OCCT-161 and the way round: a loft from the outline to an inset copy of it (the mouse's base). Before this, aicad read the spline outline's taper as closing at 0mm, because OCCT's 2D offset of a spline splits it into more edges at any distance; `sketch._offset_inradius` now counts edges on its first offset.
+- **Status:** worked around (refused with the way round).
+- **Found:** freeform mouse, 2026-10-26.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_161.py`: a 5mm prism of a straight edge and one interpolated spline: the spline side's `Add` is not done (`Draft_FaceRecomputation`); the straight side drafts and builds.
 
 ## F. Split and merge
 
@@ -835,6 +861,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal repro exists).
 - **Repro test:** `tests/occt/test_occt_151.py`: the spline body against the sharp slot 1000 to 1100mm3, against the rounded slot 0; the arc and three-point spline bodies against the rounded slot 800 to 870mm3.
 
+### OCCT-162: Booleans misread a simple-offset hollow: a cut leaves material past the cutting plane
+
+- **Operation / API:** `BRepAlgoAPI_Cut` and `BRepAlgoAPI_Common` (and `BRepAlgoAPI_Splitter`) with a solid from `MakeThickSolidBySimple`, at `ops._trim_to_openings`.
+- **Class:** wrong geometry (silent).
+- **Symptom:** OCCT-160's loft with its first section leaning 10deg back, the cap edges filleted 6mm, shelled 2mm by the simple offset: its leaning nose's inner face reaches 0.347mm under the floor, a valid solid whose points there classify IN. Cut by a box under the floor, it loses 0.4mm3 and still reaches 0.347mm under (fuzzy values 1e-6 to 1e-3 and `ShapeFix_Shape` too); its common with the box over the floor is the whole solid loft's 163421mm3 for a 23117mm3 hollow; the splitter by the floor's plane makes a 163421mm3 piece and a negative one. Without the fillet the cut adds volume. The mouse's own shell, its nose leaning 8deg with a 6mm round, is cut back to its floor.
+- **Trigger:** `tests/kernel/test_shell_smooth.py`'s leaning dome (`Leaning`), 2026-10-26.
+- **Cause:** unknown; the solid builder seems to classify the hollow's faces as the outer loft's.
+- **aicad's handling:** `_trim_to_openings` measures how far the cut result still reaches past each opening's plane (`_beyond`, read at its vertices and 9 x 9 samples of each face); over 1e-3mm it keeps the shell untrimmed and the `shell-smooth-offset` note says how far its rim reaches past the plane, where, and why.
+- **Status:** handled (detected and reported, not mended).
+- **Found:** freeform mouse, 2026-10-26.
+- **Upstream:** candidate (a minimal repro exists).
+- **Repro test:** `tests/occt/test_occt_162.py`: the hollow is valid, reaches 2 sin 10deg under the floor and holds (1.5, 0, -0.1); cut by the box under the floor it still reaches under -0.3; its common with the box over the floor is more than 5x the hollow's volume.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -1177,3 +1216,6 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-140 | `MakeFillet` of a concave edge ending on a sharp concave vertical corner (a lug's parting edge) is done but invalid; with the corner rounded, not done | wrong geometry (detected) | worked around | `test_occt_140.py` (aicad's refusal: `kernel/ops.py` `_shape_or_raise`, `kernel/edge_retry.py`; the workaround: `examples/vise/parts/vise.py`'s full-length flange) |
 | OCCT-150 | The default-accuracy volume of a solid revolved from a thin band between interpolated B-splines (a tire's ply) reads negative | precision | handled | `test_occt_150.py` (aicad's guard: `kernel/ops.py` `_signed_volume`) |
 | OCCT-151 | `Common` of a revolved many-point spline body with a prism whose section has arcs returns nothing (a filleted tread slot misses the casing) | wrong geometry (detected) | worked around | `test_occt_151.py` (the workaround: `examples/tire/parts/tire.py`'s casing contour in tangent arcs) |
+| OCCT-160 | `MakeThickSolidByJoin` of a smooth loft through spline sections is done and unhollowed, or throws | wrong geometry (silent) | handled | `test_occt_160.py` (aicad's fallback: `kernel/ops.py` `_smooth_shell`; `tests/kernel/test_shell_smooth.py`) |
+| OCCT-161 | `DraftAngle` cannot tilt a prism's side swept from a B-spline (`Draft_FaceRecomputation`) | misleading error | worked around | `test_occt_161.py` (aicad's refusal names it: `kernel/sweeps.py` `tapered_prism`; the way round: `examples/mouse`'s lofted base) |
+| OCCT-162 | A cut of a simple-offset hollow by a box past a plane leaves material past the plane; its common is the whole outer loft | wrong geometry (silent) | handled (detected) | `test_occt_162.py` (aicad's check: `kernel/ops.py` `_trim_to_openings`; `tests/kernel/test_shell_smooth.py`) |

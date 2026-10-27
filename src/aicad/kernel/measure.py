@@ -81,7 +81,7 @@ from OCP.TopoDS import TopoDS_Compound
 from aicad.kernel.nondestructive import nd_common
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
                           MaxOverhang, MinWall, NoInterference, PartDistance, Reach, Refused, RigidSweep, Roll,
-                          Rotate, ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
+                          Rotate, ScrewFits, Shift, Smooth, Spin, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -486,6 +486,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return _fits(node, decl, *placed)
         if isinstance(decl, Gap):
             return _gap(node, decl)
+        if isinstance(decl, Smooth):
+            return _smooth(node, decl)
         if isinstance(decl, PartDistance):
             return _part_distance(node, decl, *placed)
         if isinstance(decl, StackCheck):
@@ -1442,6 +1444,49 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
         return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}; {where}", measured,
                        expected, location=location, said=True)
     return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
+
+
+def _smooth(node: Built, decl: Smooth) -> CheckResult:
+    """How the two face sets meet along the edges they share (`surfaces.continuity`, the mouse): the largest angle
+    between their normals against `angle` and, at G2, the largest curvature jump against `jump`; located at the
+    worse reading. Faces that share no edge fail `not-measurable`."""
+    from aicad.kernel import surfaces
+
+    a, b = (_gap_faces(node, end, decl) for end in (decl.a, decl.b))
+    found = [c for fa in a for fb in b if (c := surfaces.continuity(fa, fb)) is not None]
+    if not found:
+        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} share no edge, so there is no seam to "
+                       "read; name two faces that meet (aicad measure continuity(a, b))", code="not-measurable")
+    angle = max(found, key=lambda c: c.angle[0]).angle
+    jumps = [c.jump for c in found if c.jump is not None]
+    jump = max(jumps, key=lambda j: j[0]) if jumps else None
+    limit = float(decl.angle.value)
+    problems, where = [], None
+    if not angle[0] <= limit + 1e-9:
+        problems.append(f"their normals meet at {angle[0]:.3g}deg (expected <= {limit:g}deg: not tangent) near "
+                        f"{_local_text(node, angle[1])}")
+        where = angle[1]
+    if decl.level == "G2":
+        if jump is None:
+            problems.append("its curvature could not be read along the seam")
+        elif jump[0] > decl.jump + 1e-12:
+            radius = f"; radii {_radii(jump[0])}" if jump[0] > 0 else ""
+            problems.append(f"the curvature jumps {jump[0]:.3g}/mm across the seam (expected <= {decl.jump:g}/mm{radius}) "
+                            f"near {_local_text(node, jump[1])}")
+            where = where or jump[1]
+    shown = f"{angle[0]:.3g}deg" + (f", jump {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else "")
+    expected = f"<= {limit:g}deg" + (f", jump <= {decl.jump:g}/mm" if decl.level == "G2" else "")
+    if problems:
+        return _result(node, decl, FAIL, f"{decl.label}: not {decl.level}: {'; and '.join(problems)}", shown,
+                       expected, location=where, said=True)
+    return _result(node, decl, PASS, f"{decl.label} is {decl.level}: normals within {angle[0]:.3g}deg"
+                   + (f", curvature within {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else ""),
+                   shown, expected, location=angle[1])
+
+
+def _radii(jump: float) -> str:
+    """A curvature jump in words: the radius a fillet of that curvature has against a flat face (1/jump)."""
+    return f"as a {1 / jump:.3g}mm round meets a flat face"
 
 
 def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:

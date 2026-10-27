@@ -141,8 +141,13 @@ def _offset_inradius(face: TopoDS_Face, tol: float = 1e-4) -> float:
     pinch the section in two (an L's arms vanish at their half-width, a
     dumbbell pinches at its neck's), and where the taper is taken to close
     (M2b Task 2, fix round 1). The value returned is the largest offset
-    seen to keep the shape."""
+    seen to keep the shape. The edges are counted on the offset at `tol`,
+    not on the face: OCCT's offset of a spline splits it into several
+    edges at any distance (the mouse's base outline: 4 edges, 7 offset)."""
     edges = len(edges_of(face))
+    first = _wires_and_edges(face, tol, GeomAbs_Intersection)
+    if first is not None and first[0] == 1:
+        edges = first[1]
     x0, y0, z0, x1, y1, z1 = bounds(face)
     lo, hi = 0.0, max(x1 - x0, y1 - y0, z1 - z0) / 2
     while hi - lo > tol:

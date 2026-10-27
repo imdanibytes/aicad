@@ -173,17 +173,22 @@ class Body:
         self.classifier.Perform(gp_Pnt(*map(float, p)), 1e-6)
         return self.classifier.State()
 
-    def first(self, p, d) -> float | None:
+    def first(self, p, d, grazing: bool = True) -> float | None:
+        """The distance along the ray from `p` along `d` to the first face it meets; `grazing=False` leaves out a
+        meeting on a face's boundary (OCCT's `TopAbs_ON`: within its edges' tolerance, which a boolean's section edge
+        on a B-spline grows to a tenth of a mm: the mouse's slits)."""
         self.rays.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, d))), 1e-7, 1e9)
         if not self.rays.IsDone() or self.rays.NbPnt() == 0:
             return None
-        return min(self.rays.WParameter(i) for i in range(1, self.rays.NbPnt() + 1))
+        found = [self.rays.WParameter(i) for i in range(1, self.rays.NbPnt() + 1)
+                 if grazing or self.rays.State(i) != TopAbs_ON]
+        return min(found) if found else None
 
-    def leaves(self, p, d, n=None) -> bool:
+    def leaves(self, p, d, n=None, grazing: bool = True) -> bool:
         q = np.asarray(p, float) + NUDGE * np.asarray(d, float)
         if n is not None:
             q = q + NUDGE * np.asarray(n, float)
-        return self.first(q, d) is None
+        return self.first(q, d, grazing) is None
 
 
 def read(node) -> Body:

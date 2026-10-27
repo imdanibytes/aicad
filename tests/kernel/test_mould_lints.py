@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import Box, Extrude, Mould, Part, Revolve, Sketch, Datum, build, deg, mm
+from aicad import Box, Datum, Extrude, Fillet, Loft, Mould, Part, Revolve, Shell, Sketch, build, deg, mm
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -295,3 +295,85 @@ def test_a_clearance_pocket_an_assembly_cuts_is_moulded():
 
     found = codes(Jig(), "mould-draft")
     assert any("cut_by" in d.message for d in found), [d.message[:80] for d in found]
+
+
+# The mouse (2026-10-26): moulding read on freeform faces, an injection moulding's rules in `[mould]`.
+
+def plastic(draft=1.0, wall=1.1, fillet=1.0):
+    return Profile(process="mould", material="abs", mould_draft=draft * deg, mould_min_wall=wall * mm,
+                   mould_fillet=fillet * mm)
+
+
+class Leaning(Part):
+    """A loft between two oval outlines (each two splines meeting tangent at the ends of the long axis), the top one
+    smaller: its freeform sides lean in by atan((big - small) / h) at the ends of the long axis, less along the
+    short one (0.7 of it)."""
+    big, small, h = 20.0, 18.0, 20.0
+
+    def build(self):
+        def outline(r):
+            upper = [(r * math.cos(t) * mm, 0.7 * r * math.sin(t) * mm) for t in (math.pi / 4, math.pi / 2, 3 * math.pi / 4)]
+            lower = [(-u, -v) for u, v in upper]
+            return (Sketch.path(start=(r * mm, 0 * mm))
+                    .spline_through([*upper, (-r * mm, 0 * mm)], start_tangent=(0, 1), end_tangent=(0, -1), key="a")
+                    .spline_through([*lower, (r * mm, 0 * mm)], start_tangent=(0, -1), end_tangent=(0, 1), key="b")
+                    .close())
+
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, self.h * mm), normal="+z")
+        self.body = Loft([outline(self.big), outline(self.small).on(self.top)])
+
+
+def test_a_freeform_side_reads_its_lean():
+    part = Leaning()
+    lean = math.degrees(math.atan((part.big - part.small) / part.h))  # at the ends of the long axis
+    found = codes(part, "mould-draft", plastic(draft=20.0))
+    assert len(found) == 1 and "(2 faces)" in found[0].message
+    measured = float(found[0].measured.removesuffix("deg"))
+    # the least over the samples: no steeper than the long axis' lean, and well over 0 (it leans everywhere)
+    assert 0.5 * lean * 0.7 < measured <= lean + 0.05
+    assert not codes(part, "mould-draft", plastic(draft=0.5 * lean * 0.7))
+
+
+def _spline_outline(r):
+    upper = [(r * math.cos(t) * mm, 0.7 * r * math.sin(t) * mm) for t in (math.pi / 4, math.pi / 2, 3 * math.pi / 4)]
+    return (Sketch.path(start=(r * mm, -1 * mm)).line_to((r * mm, 1 * mm), key="end")
+            .spline_through([*upper, (-r * mm, 0 * mm), (r * mm, -1 * mm)], key="round").close())
+
+
+def test_a_tapered_spline_outline_names_occt_161():
+    """Its taper is not read as closing at 0mm (OCCT's offset of a spline splits it into more edges); the draft
+    itself fails on the spline's side, and the refusal says so and how to loft it instead."""
+    class Tapered(Part):
+        def build(self):
+            self.plate = Extrude(_spline_outline(20), 3 * mm, taper=1.5 * deg)
+
+    [err] = [d for d in build(Tapered(), Profile(process="none")).diagnostics if d.level == "error"]
+    assert "closes" not in err.message
+    assert "OCCT-161" in err.message and "Loft" in err.message
+
+
+class Slitted(Part):
+    """A shelled dome with a drafted slit down through its top: the slit's walls lean 1.5deg, and a ray down from one
+    runs a hundredth of a mm from the wall's own edge on the inner face (inside OCCT's tolerance there)."""
+
+    def build(self):
+        from tests.kernel.test_shell_smooth import STATIONS, _section
+
+        sections = []
+        for i, (x, hw, h) in enumerate(STATIONS):
+            station = Datum.frame(at=(x * mm, 0 * mm, 0 * mm), normal="+x")
+            setattr(self, f"st{i}", station)
+            sections.append(_section(hw, h).on(station))
+        self.body = Loft(sections)
+        self.nose = Fillet(6 * mm, edges_between=(self.body.start, self.body.side["top"]))
+        self.tail = Fillet(6 * mm, edges_between=(self.body.end, self.body.side["top"]))
+        self.shell = Shell(self.body.side["bottom"], 2 * mm)
+        self.slit = Extrude(Sketch.slot(40 * mm, 1.2 * mm).at(50 * mm, 0 * mm, 45 * mm), 46 * mm, cut=True,
+                            taper=-1.5 * deg)
+
+
+def test_a_drafted_slit_through_a_freeform_shell_is_no_undercut():
+    """Only the slit's walls are asked about: the fixture's tail, rounded down to its floor, leaves a lip of a few
+    hundredths of a mm at the rim that a ray down meets, a true (if tiny) undercut of the fixture's own."""
+    found = codes(Slitted(), "mould-undercut", plastic())
+    assert not [d for d in found if "slitted.slit" in d.message], [d.message[:200] for d in found]

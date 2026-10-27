@@ -223,6 +223,16 @@ def test_a_mould_lint_is_allowed_on_its_feature():
     assert d.suppressed_reason == "the rubber strips off"
 
 
+def test_an_inside_corner_is_allowed_on_either_feature_that_forms_it():
+    class Allowed(Step):  # the corners are the boss's foot on the plate: an allow on the boss covers them
+        def build(self):
+            super().build()
+            self.allow("mould-inside-corner", on=self.boss, reason="left square")
+
+    [d] = codes(Allowed(), "mould-inside-corner")
+    assert d.suppressed_reason == "left square"
+
+
 # --- the lints, segmented ------------------------------------------------------------------------------------------
 
 

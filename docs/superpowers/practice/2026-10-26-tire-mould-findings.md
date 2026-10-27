@@ -2,7 +2,7 @@
 
 The third object after the router and the vise: a 205/55 R16 91H passenger car tire, modelled on the Goodyear Assurance ComforTred of that size (`examples/tire`). Its rubber is one moulded part, cured in a segmented tire mould round a bladder. Its layers are parts of their own set into it: an inner liner, two polyester body plies turned up round the beads, two steel belts, a nylon cap ply, two steel bead bundles and two apexes. The tread has four grooves with wear bars, and 64 pitches of three lengths, each with a slanted slot across each middle rib and a slot out through each shoulder.
 
-It builds with every warning fixed or allowed with its reason. Every check passes but one: the tire weighs about 20% more than Goodyear's 21lb. That miss is kept as a failed check (see finding 1).
+It builds with every warning fixed or allowed with its reason. Every check passes but one: the tire weighs 18% more than Goodyear's 21lb (11.27kg with all 64 pitches). That miss is kept as a failed check (see finding 1).
 
 ## What aicad gained for it
 
@@ -22,14 +22,14 @@ The tread pattern and the mould are ordinary CAD: the pattern is drawn as a pitc
 
 ## Where aicad fell short (findings)
 
-1. **The mass is about 20% over Goodyear's figure.** The listed weight is 21lb (9.53kg). The model weighs about 11.5kg at the coarse test pitch, a little less with all 64 pitches. The steel share (TRB: about 15%) and the other cords' share (about 5%) read 10 to 20% and 2 to 8% as checked. The construction's gauges are typical, not Goodyear's (which are not open). The rubber outside the plies at the shoulders (about 2.4kg) and in the lower sidewalls is where the model is likely heavy. The check stays failed; no gauge was tuned to make it pass.
+1. **The mass is about 20% over Goodyear's figure.** The listed weight is 21lb (9.53kg). The model weighs 11.46kg at the coarse test pitch and 11.27kg (+18%) with all 64 pitches. The steel share (TRB: about 15%) and the other cords' share (about 5%) read 10 to 20% and 2 to 8% as checked. The construction's gauges are typical, not Goodyear's (which are not open). The rubber outside the plies at the shoulders (about 2.4kg) and in the lower sidewalls is where the model is likely heavy. The check stays failed; no gauge was tuned to make it pass.
 2. **No rubber mechanics.** There is no hyperelastic material, no cord angles (the belts' ±22deg, the plies' 90deg), and no footprint, inflation, load at 44psi, rolling resistance or stiffness. aicad's structure kit is linear and isotropic.
 3. **No text or lettering.** The sidewall's size code, brand, DOT code and load marks can't be moulded on.
 4. **No wrapping onto a surface.** The tread is cut by patterned extrusions round the axis. There is no way to draw a pattern flat and wrap it, so sipes, curved slots and a variable-pitch sidewall pattern are out of reach.
 5. **No sipes and no reading of the rubber's give.** Thin blades in the tread blocks, and the small undercuts rubber strips out of a mould, are not read.
 6. **Wear-bar roots are square.** A mould's bar pockets are cut with a small radius. Filleting them in the model was not tried; the inside-corner lint is allowed on the bars with that reason.
 7. **No mould output in the fab pack.** There are no mould segments, no parting surface and no vents, and a moulded part is not yet listed among the pack's made parts (`kernel/fab_bom.py` lists machined and printed ones).
-8. **The tread is slow to build.** At 13 pitches the extrusions take about 80s, the layer cut 150s and the lints 100s. With all 64 pitches its extrusions, the cut of the layers, and the overlap and draft lints together take many minutes on the cloud box. The test builds at 13 pitches.
+8. **The tread is slow to build.** At 13 pitches the extrusions take about 80s, the layer cut 150s and the lints 100s. With all 64 pitches a cold build takes about 22 minutes on the 4-CPU cloud box: 15 minutes evaluating the features and the layer cut, 6 minutes of lints. The test builds at 13 pitches.
 9. **Layers are separate bodies with a 0.05mm gap.** Layers that touch only nearly share their faces, and OpenCascade's booleans handled that badly, so each stands 0.05mm off the next and the casing's rubber fills the gap. A first-class layup would cut the casing into regions instead.
 10. **OCCT-150.** OpenCascade's default volume reads a revolved spline band (the ply) as negative. aicad rereads it exactly. Bands are drawn as straight segments, which also made the layer cut about three times faster than splines (494s against 150s at 13 pitches).
 11. **OCCT-151.** A filleted slot cut into a body whose outer contour is a many-point spline had no effect. The casing's contour is drawn as tangent arcs instead.

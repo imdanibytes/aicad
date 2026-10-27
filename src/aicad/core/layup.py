@@ -144,14 +144,14 @@ class Layup:
                                  f"{value_text(layer)}", code="bad-feature-args", source=source)
             name = layer[0]
             if any(other.name == name for other in out):
-                raise ModelError(f"Layup layer {i}: the name {name!r} is used twice", code="bad-feature-args",
+                raise ModelError(f"Layup layer {i}: the name {value_text(name)} is used twice", code="bad-feature-args",
                                  source=source)
-            t = to_mm(layer[1], f"Layup layer {name!r} thickness", source)
+            t = to_mm(layer[1], f"Layup layer {value_text(name)} thickness", source)
             if not (t > 0 and math.isfinite(t)):
-                raise InvalidSketchError(f"Layup layer {name!r}: thickness {t:g}mm must be > 0", source=source)
-            trim = to_mm(layer[2], f"Layup layer {name!r} trim", source) if len(layer) == 3 else 0.0
+                raise InvalidSketchError(f"Layup layer {value_text(name)}: thickness {t:g}mm must be > 0", source=source)
+            trim = to_mm(layer[2], f"Layup layer {value_text(name)} trim", source) if len(layer) == 3 else 0.0
             if not trim >= 0:  # NaN too
-                raise InvalidSketchError(f"Layup layer {name!r}: trim {trim:g}mm must be 0 or more", source=source)
+                raise InvalidSketchError(f"Layup layer {value_text(name)}: trim {trim:g}mm must be 0 or more", source=source)
             out.append(Layer(name, t, trim, at, at + t))
             at += t + apart
         if not isinstance(lines, bool):
@@ -165,7 +165,7 @@ class Layup:
         self.layers = tuple(out)
         for layer in out:
             if 2 * layer.trim >= self.lengths[-1]:
-                raise InvalidSketchError(f"Layup layer {layer.name!r}: trimming {layer.trim:g}mm off each end leaves "
+                raise InvalidSketchError(f"Layup layer {value_text(layer.name)}: trimming {layer.trim:g}mm off each end leaves "
                                          f"nothing of the line's {self.lengths[-1]:.4g}mm", source=source)
             for d in (layer.lo, layer.hi):
                 self._check_fold(layer, d)
@@ -188,7 +188,7 @@ class Layup:
         for layer in self.layers:
             if layer.name == name:
                 return layer
-        raise ModelError(f"Layup has no layer {name!r} (layers: {', '.join(x.name for x in self.layers)})",
+        raise ModelError(f"Layup has no layer {value_text(name)} (layers: {', '.join(x.name for x in self.layers)})",
                          code="bad-feature-args", source=caller_source())
 
     def offset(self, d: float, trim: float = 0.0) -> list[Point]:
@@ -221,7 +221,7 @@ class Layup:
             p, q = line[i], line[i + 1]
             if (b[0] - a[0]) * (q[0] - p[0]) + (b[1] - a[1]) * (q[1] - p[1]) <= 0:
                 raise InvalidSketchError(
-                    f"Layup layer {layer.name!r}: its edge {d:g}mm off the line folds near ({p[0]:.4g}, {p[1]:.4g})mm, "
+                    f"Layup layer {value_text(layer.name)}: its edge {d:g}mm off the line folds near ({p[0]:.4g}, {p[1]:.4g})mm, "
                     f"where the line bends tighter than {abs(d):g}mm; ease the bend or thin the layers",
                     source=self.source)
         segs = list(zip(pts, pts[1:]))
@@ -230,7 +230,7 @@ class Layup:
                 if _segments_meet(*segs[i], *segs[j], 1e-9, 1e-12):
                     p = segs[i][0]
                     raise InvalidSketchError(
-                        f"Layup layer {layer.name!r}: its edge {d:g}mm off the line crosses itself near "
+                        f"Layup layer {value_text(layer.name)}: its edge {d:g}mm off the line crosses itself near "
                         f"({p[0]:.4g}, {p[1]:.4g})mm: the line comes back within {abs(d):g}mm of itself",
                         source=self.source)
 

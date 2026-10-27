@@ -1153,7 +1153,8 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
     (flagging both parts), `on` is a direct child holding either; or, for
     `internal-void` (flagging its cut),
-    `on` is the part the cut cuts."""
+    `on` is the part the cut cuts; or, for `mould-inside-corner` (flagging
+    the features whose faces meet in the corner), `on` is either of them."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
     ports = [f for f in flags if isinstance(f, Port)]
@@ -1166,6 +1167,9 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend (final review B4)
         return any(allow_covers(on, f) for f in ports)
+    if code == "mould-inside-corner":
+        # the corner is where two features meet (a wear bar's root in its groove): the one allowed is the one left square
+        return any(allow_covers(on, f) for f in flags)
     if code == "parts-overlap" and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends
         return any(allow_covers(on, f) for f in flags)

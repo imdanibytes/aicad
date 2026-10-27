@@ -26,7 +26,7 @@ def test_it_builds_clean_but_for_its_mass(result):
     bad = [c for c in result.checks if not c.passed]
     # a pinned miss (no fitting): the model weighs about 20% over Goodyear's 21lb (the findings); it stays a failed
     # check until the model's gauges are Goodyear's
-    assert [c.message.split(":")[0] for c in bad] == ["it weighs Goodyear's 21lb (9.53kg) within 5%"], bad
+    assert [c.name.split(":")[0] for c in bad] == ["it weighs Goodyear's 21lb (9.53kg) within 5%"], bad
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
 
@@ -44,7 +44,7 @@ def test_no_layer_overlaps_another_or_the_casing(result):
 
 
 def test_the_mass_miss_is_reported_and_the_cord_shares_pass(result):
-    [weight] = [c for c in result.checks if "21lb" in c.message]
-    assert "kg (+" in weight.message
-    cords = [c for c in result.checks if "steel" in c.message or "other cord" in c.message]
+    [weight] = [c for c in result.checks if "21lb" in c.name]
+    assert "kg (+" in weight.name
+    cords = [c for c in result.checks if "steel" in c.name or "other cord" in c.name]
     assert len(cords) == 2 and all(c.passed for c in cords)

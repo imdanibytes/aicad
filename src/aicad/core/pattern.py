@@ -156,14 +156,14 @@ def pitched(sequence, lengths: dict, radius: Quantity = 0 * mm, start: Quantity 
     for key, value in lengths.items():
         if isinstance(value, Quantity):
             kinds.add(value.dim)
-            size = float(require(value, "length", f"pitched length {key!r}", source).value)
+            size = float(require(value, "length", f"pitched length {value_text(key)}", source).value)
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             kinds.add("number")
             size = float(value)
         else:
-            raise _bad(f"pitched length {key!r} must be a positive number or length, got {value_text(value)}", source)
+            raise _bad(f"pitched length {value_text(key)} must be a positive number or length, got {value_text(value)}", source)
         if not (size > 0 and math.isfinite(size)):
-            raise _bad(f"pitched length {key!r} must be more than 0, got {value_text(value)}", source)
+            raise _bad(f"pitched length {value_text(key)} must be more than 0, got {value_text(value)}", source)
         sizes[key] = size
     if len(kinds) > 1:
         raise _bad("pitched lengths must be all lengths or all plain numbers, not both", source)

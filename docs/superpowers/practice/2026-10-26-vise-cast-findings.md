@@ -43,6 +43,7 @@ The follow-up (2026-10-27, pushed straight to master) fixed findings 1, 2, 3, 6,
 7. **Drawings:**
    - Fixed: cast parts' drawings say what is machined ("MACHINED: …") and how the part is cast ("CAST: sand cast, pattern 1% over size …").
    - Still open: the slot's and the steps' dimensions (the M9 carry-over). The screw's drawing does not call out its Tr16x4-7e thread, because external threads get no callout yet.
+   - Fixed 2026-10-27 (thread "Dimension steps and walls automatically"): the steps are dimensioned automatically (each solid's faces by ordinates, a turned step by its diameter), and an external thread gets its designation and class (`Tr16×4-7e`) on a leader and its length.
 8. **Still open: vise engineering checks.** Clamping force from screw torque, jaw lift, and the body's stress.
 9. **Fixed: hex keys.** An ISO 10642 flat head takes the smaller key (4mm for M6).
 

@@ -86,6 +86,8 @@ be modelled as a shelled solid, but it had sharp corners, no blank, and nothing 
    moved to 113 x 50mm to clear the rear bend (`sheet-hole-bend`), so it needs checking against a real supply.
 8. **Shop drawings show the formed part only.** `drawings/` dimensions the bent chassis like a machined part. It has
    no flat view with bend lines or ordinate dimensions of the blank: those live only in `sheet/`'s DXF.
+   Fixed 2026-10-27: a sheet part's drawing adds its flat pattern, out of projection (`Flat pattern, 1mm`): the
+   blank, its bend lines and notes, its two sizes and each bend line's ordinate (`kernel.drawing_flat`).
 9. **One flat direction.** The flat is drawn from the largest face's side, so "up" and "down" are relative to that
    side. There is no grain direction, no choice of the drawn side, and no nesting beyond a parts-per-sheet count.
 10. **Only cylindrical bends.** A rolled cylinder, a cone, or a bend with a variable radius is `not-a-sheet`.

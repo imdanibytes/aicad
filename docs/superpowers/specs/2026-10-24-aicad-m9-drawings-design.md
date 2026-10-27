@@ -298,7 +298,7 @@ Each manufacturing feature of a made part must be located and sized on its drawi
   dimensioned automatically, so a body joined from several solids (non-cutting `Extrude`/`Box`/`Cylinder`/`Revolve`/
   `Loft`, a pattern's instances each) gets one finding unless a declared `Dim` names each of its solids; `drawings.md`
   says so in its header and counts it in a `body` column, and `GAPS.md` lists it. Automatic step dimensions are a
-  carry-over. (Chosen over a per-face check of the views' edges against the dimensions' anchors: cheaper, and it
+  carry-over (done 2026-10-27: the lint now asks only of solids neither a `Dim` nor a placed step ordinate gives). (Chosen over a per-face check of the views' edges against the dimensions' anchors: cheaper, and it
   never misreads a hole's or pocket's face as a step.)
 - **As built (Task 10):** `drawing/lint.py` (pure) over `Sheet.auto` and `Sheet.dims`; `kernel.drawing_auto.features`
   lists the features (each `Holes` with its table ids, each clip mount, each cutting `Extrude`/`Box`, each fillet and
@@ -518,7 +518,7 @@ The pack's README lists them. The reply's `counts` gains `drawings`.
 - **Tests:** 41 files in `tests/drawing/`, with fuzz tests for the model, placement, the scale search, dimensions, tolerances and repeats. The full suite at b47c9e8 had 14,897 passed, 0 failed. At the final head 8071286 it had 14,912 passed and 1 failed, under a load of 28–38 from another project: M6c's 2s timing test of a derived-face grid took 2.10s, and it passed 3 of 3 when run alone (1.16–1.37s). Rebased onto master 1cac27b (after hole-edge), at 9b96cab: 14,939 passed, 0 failed.
 
 **Carry-overs:**
-- Automatic step, wall and boss dimensions. `undimensioned-body` flags them; on the router: P01, P02, P04, P07, P09, P10, P12, P15, P16, P19, P20, P22 and P25. The base notch and P04's boss included.
+- Automatic step, wall and boss dimensions. `undimensioned-body` flags them; on the router: P01, P02, P04, P07, P09, P10, P12, P15, P16, P19, P20, P22 and P25. The base notch and P04's boss included. **Done 2026-10-27** (`kernel.drawing_auto._steps`): each solid's faces off the blank's own by ordinates, a cylinder by its diameter and axis; `undimensioned-body` is clear on all 13.
 - Hole tables that run over one sheet.
 - The clip-mount M3 taps drilled only as deep as their thread ("thread 6, drill 6") on P01, P16 and P18. This is a model issue that predates M9.
 - The assembly's top-row leaders are long.

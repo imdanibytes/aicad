@@ -206,7 +206,8 @@ def test_drawings_md_says_what_is_dimensioned_automatically_and_counts_the_body(
     row = {"id": "P01", "number": "x-P01", "designation": "base", "sheet": "A3", "scale": "1:2", "files": [],
            "notes": [], "diagnostics": [{"code": "undimensioned-body", "message": "m"}]}
     md = index_md("x", [row], None)
-    assert "Only holes, pockets, fillets and chamfers and the overall size are dimensioned automatically" in md
+    assert "Dimensioned automatically: the overall size, holes, pockets, fillets and chamfers, a body's walls and " \
+        "steps" in md
     assert "| undimensioned | body | tolerance |" in md
     assert "| none (see GAPS.md) | 0 | 1 | 0 |" in md
 

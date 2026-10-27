@@ -107,10 +107,28 @@ def rederive(result, node, frame, rec: dict) -> float | None:
         if not pockets:
             return None
         walls = _walls(result, shop, pockets[0], k)
+        for item in pockets:  # a step ordinate locates each solid whose face lies there (one's face may be consumed)
+            walls += _ends(result, shop, item, k) + (_walls(result, shop, item, k) if item != pockets[0] else [])
         if len(walls) < 2:  # one side runs out of the part (a step at its edge): that end is the blank's face
             walls += [0.0, float(frame.size[k])]
         return min(walls, key=lambda v: abs(v - rec["value"]))
     return None
+
+
+def _ends(result, shop, item: str, k: int) -> list:
+    """A solid's (the automatic step dimensions, 2026-10-27) start and end faces along shop axis `k`, from their own
+    `.normal` replies, and a round one's axis: what its step ordinates locate besides its sides."""
+    from aicad.kernel.measure_expr import measure
+
+    out = []
+    for role in ("start", "end"):
+        got = measure(result, f"{item}.{role}.normal")
+        if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
+            out.append(float(shop.point(got["location"])[k]))
+    got = measure(result, f"{item}.side.axis")
+    if "error" not in got and abs(float(shop.direction(got["value"]["direction"])[k])) < 1e-9:
+        out.append(float(shop.point(_vec(got["value"]["point"]))[k]))
+    return out
 
 
 def _walls(result, shop, item: str, k: int) -> list:

@@ -354,10 +354,11 @@ def index_md(root_path: str, drawings: list, assembly: dict | None, assembly_gap
     lines = [f"# Drawings of {root_path}", "",
              "One drawing per made part (a BOM P row, drawn from its first instance), named like its file in "
              "`parts/`: its views in its shop frame, its dimensions and callouts, the title block (`aicad help "
-             f"drawing`). {formats_line} Only holes, pockets, fillets and chamfers and the overall size are "
-             "dimensioned automatically: a body's walls and steps (ribs, bosses, legs) are dimensioned only where the "
-             "part's `drawing()` declares them. `undimensioned` counts the features the sheet neither locates nor "
-             "sizes, `body` is 1 where the body joins solids no `Dim` names (its steps undimensioned), `tolerance` "
+             f"drawing`). {formats_line} Dimensioned automatically: the overall size, holes, pockets, fillets and "
+             "chamfers, a body's walls and steps (each solid's faces by ordinates, a cylinder by its diameter), "
+             "external threads; a sheet part adds its flat pattern, a welded tube names its cope templates. "
+             "`undimensioned` counts the features the sheet neither locates nor sizes, `body` is 1 where the body "
+             "joins solids whose steps neither a `Dim` nor a placed ordinate gives, `tolerance` "
              "counts the dimensions that measure outside their own limits; each is a line in `GAPS.md`.", "",
              "| drawing | number | title | sheet | scale | files | undimensioned | body | tolerance | notes |",
              "|---|---|---|---|---|---|---|---|---|---|"]

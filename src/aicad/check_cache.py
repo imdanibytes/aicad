@@ -907,6 +907,12 @@ class CheckStore:
             verdicts._reads.reset(token)
         if outer is not None:
             outer.extend(reads)
+        return self.record(key, label, result, reads, clean)
+
+    def record(self, key: str | None, label: str, result: CheckResult, reads: list, clean: bool) -> CheckResult:
+        """`result`, measured with `reads` (`clean`: no user code ran inside it), stored under `key` as `measure`
+        stores it: in this process, or by a check worker (`kernel.check_pool`), whose reads the caller adds to the
+        build's."""
         if key is None:
             return result
         data = verdicts.dump_check(result, reads) if clean else None

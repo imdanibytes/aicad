@@ -331,7 +331,7 @@ def _build(args, name: str, **extra):
     cache = _cache(root)
     result = build_file(target, overrides=params["overrides"], root=root, cache=cache, debug=args.debug,
                         checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"),
-                        deferred=runs_deferred(name, params))
+                        deferred=runs_deferred(name, params), spread=True)
     token = ACTION_CACHE.set(cache)  # X1: an exploded render's build orders replay from it
     try:
         out = run(action, result, params)

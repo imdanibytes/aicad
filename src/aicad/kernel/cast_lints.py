@@ -77,6 +77,9 @@ MOULDED = Family("moulded", "mould", "moulded", "moulded", "a two-plate mould (c
 FAMILIES = {f.process: f for f in (CAST, MOULDED)}
 CODES = tuple(f.code(w) for f in (CAST, MOULDED) for w in ("draft", "undercut", "thin-wall", "inside-corner"))
 FREEFORM_GRID = 7  # samples a side when reading a freeform face's draft
+# OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
+# fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
+FREEFORM_RADIUS = 0.02
 LEVELS = {"warning": WARNING, "info": INFO}
 ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction runs along it
 
@@ -263,16 +266,17 @@ def _draft(f, pull) -> "float | str | None":
 
 
 def _undercut(body, f, pull, brep) -> bool:
-    """Whether a two-part mould cannot draw face record `f`: some sample's ray along its way out meets the part."""
+    """Whether a two-part mould cannot draw face record `f`: some sample's ray along its way out meets the part (inside
+    a face, not grazing its boundary: a drafted slit's ray runs a hundredth of a mm from the wall's own edges)."""
     eps = math.sin(math.radians(0.5))
     for p, n in brep.samples(f.face):
         s = float(n @ pull)
         if s > eps:
-            ok = body.leaves(p, pull, n)
+            ok = body.leaves(p, pull, n, grazing=False)
         elif s < -eps:
-            ok = body.leaves(p, -pull, n)
+            ok = body.leaves(p, -pull, n, grazing=False)
         else:
-            ok = body.leaves(p, pull, n) or body.leaves(p, -pull, n)
+            ok = body.leaves(p, pull, n, grazing=False) or body.leaves(p, -pull, n, grazing=False)
         if not ok:
             return True
     return False
@@ -329,7 +333,7 @@ def _corners(body, cast_ids: set, brep, fillet: float = 0.0) -> list:
         if BRepAdaptor_Surface(f.face).GetType() in (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone):
             continue
         concave = surfaces.curvature(f.face).concave
-        if concave is not None and concave[0] < fillet - 1e-6:
+        if concave is not None and concave[0] < fillet * (1 - FREEFORM_RADIUS):
             out.append((concave[0], (f.face,), np.array(concave[1])))
     for f in body.faces:
         if f.kind != "cyl" or not f.concave or f.index not in cast_ids:

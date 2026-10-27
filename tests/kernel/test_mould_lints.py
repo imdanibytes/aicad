@@ -109,3 +109,48 @@ def test_the_moulded_section_parses(tmp_path):
     path.write_text('[moulded]\nallowance = "3mm"\n')
     with pytest.raises(ProfileError, match=r"moulded.allowance.*unknown key"):
         load_profile(path)
+
+
+def _spline_outline(r):
+    upper = [(r * math.cos(t) * mm, 0.7 * r * math.sin(t) * mm) for t in (math.pi / 4, math.pi / 2, 3 * math.pi / 4)]
+    return (Sketch.path(start=(r * mm, -1 * mm)).line_to((r * mm, 1 * mm), key="end")
+            .spline_through([*upper, (-r * mm, 0 * mm), (r * mm, -1 * mm)], key="round").close())
+
+
+def test_a_tapered_spline_outline_names_occt_161():
+    """Its taper is not read as closing at 0mm (OCCT's offset of a spline splits it into more edges); the draft
+    itself fails on the spline's side, and the refusal says so and how to loft it instead."""
+    class Tapered(Part):
+        def build(self):
+            self.plate = Extrude(_spline_outline(20), 3 * mm, taper=1.5 * deg)
+
+    [err] = [d for d in build(Tapered(), Profile(process="none")).diagnostics if d.level == "error"]
+    assert "closes" not in err.message
+    assert "OCCT-161" in err.message and "Loft" in err.message
+
+
+class Slitted(Part):
+    """A shelled dome with a drafted slit down through its top: the slit's walls lean 1.5deg, and a ray down from one
+    runs a hundredth of a mm from the wall's own edge on the inner face (inside OCCT's tolerance there)."""
+
+    def build(self):
+        from tests.kernel.test_shell_smooth import STATIONS, _section
+
+        sections = []
+        for i, (x, hw, h) in enumerate(STATIONS):
+            station = Datum.frame(at=(x * mm, 0 * mm, 0 * mm), normal="+x")
+            setattr(self, f"st{i}", station)
+            sections.append(_section(hw, h).on(station))
+        self.body = Loft(sections)
+        self.nose = Fillet(6 * mm, edges_between=(self.body.start, self.body.side["top"]))
+        self.tail = Fillet(6 * mm, edges_between=(self.body.end, self.body.side["top"]))
+        from aicad import Shell
+
+        self.shell = Shell(self.body.side["bottom"], 2 * mm)
+        self.slit = Extrude(Sketch.slot(40 * mm, 1.2 * mm).at(50 * mm, 0 * mm, 45 * mm), 46 * mm, cut=True,
+                            taper=-1.5 * deg)
+
+
+def test_a_drafted_slit_through_a_freeform_shell_is_no_undercut():
+    found = _codes(Slitted(), moulded(), "mould-undercut")
+    assert not [d for d in found if "slit" in d.message], [d.message[:200] for d in found]

@@ -41,7 +41,7 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_MakePipeSh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.Geom import Geom_Plane
-from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
 from OCP.GeomLProp import GeomLProp_SLProps
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
@@ -156,7 +156,12 @@ def tapered_prism(
         for face in sides:
             op.Add(face, gp_Dir(*n), math.radians(taper), gp_Pln(sf.frame.ax3()))
             if not op.AddDone():
-                raise KernelOpError(feature, f"{head}: {roles[FaceKey(face)]} cannot be tapered ({op.Status().name})")
+                why = ""
+                if BRepAdaptor_Surface(face).GetType() == GeomAbs_SurfaceOfExtrusion:
+                    why = ("; OCCT's draft cannot tilt a spline's side (OCCT-161): loft the outline to an inset copy of "
+                           "it instead, Loft([outline, inset.on(top)])")
+                raise KernelOpError(feature, f"{head}: {roles[FaceKey(face)]} cannot be tapered "
+                                             f"({op.Status().name}){why}")
         drafted = _shape_or_raise(op, feature, head, check=False)
         tilted = {FaceKey(image) for face in sides for image in _faces(op.Generated(face)) + _faces(op.Modified(face))}
         shape, image_of = _repaired(drafted, tilted)

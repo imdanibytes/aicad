@@ -15,6 +15,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepTools import BRepTools
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
@@ -1355,7 +1356,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         notes.append((feature, "shell-smooth-offset",
                       f"shell thickness={thickness:g}mm built by the smooth (simple) offset: OCCT's join offset "
                       f"failed on this freeform body (OCCT-160); its walls were measured {thickness:g}mm within "
-                      f"{SMOOTH_THICKNESS:.0%}"))
+                      f"{SMOOTH_THICKNESS:.0%}" + (f"; {why}" if why else "")))
     return result
 
 
@@ -1512,13 +1513,131 @@ def _smooth_shell(target: TaggedShape, openings: FaceSet, thickness: float, feat
     if worst[0] > SMOOTH_THICKNESS * thickness:
         return None, (f"the smooth offset left a wall {worst[1]:.3g}mm thick near ({_xyz(worst[2])}), not "
                       f"{thickness:g}mm (a convex radius under the thickness folds the offset)")
-    kept_keys = {FaceKey(f) for f in kept}
-    for face in faces_of(shape):  # the rest are the walls OCCT stood on the openings' edges
+    history, remark = _KeptHistory(), None
+    trimmed = _trim_to_openings(target, shape, openings)
+    if trimmed is not None and isinstance(trimmed[0], float):  # OCCT's boolean could not trim it: kept as it is
+        dip, point = trimmed
+        remark = (f"its rim reaches {dip:.3g}mm past its opening's plane near ({_xyz(point)}), where the inner faces "
+                  f"meet the opening at a slant; OCCT's boolean could not cut it back (OCCT-162)")
+        trimmed = None
+    if trimmed is not None:
+        cut, shape = trimmed
+        if len(solids_of(shape)) != 1 or not is_valid(shape):
+            return None, "the smooth offset could not be trimmed to its openings' planes"
+        history = _TrimHistory(cut)
+        extra = {FaceKey(image): set(tags) for key, tags in extra.items() for image in _cut_images(cut, key.face)}
+    kept_keys = {FaceKey(image) for f in kept for image in _cut_images(trimmed and trimmed[0], f)}
+    for face in faces_of(shape):  # the rest are the walls OCCT stood on the openings' edges (cut to their planes)
         key = FaceKey(face)
         if key not in kept_keys and key not in extra:
             extra[key] = {Tag(feature, "rim")}
-    table = propagate(target.table, _KeptHistory(), shape, feature, extra, consumed=opened)
-    return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)}), None
+    table = propagate(target.table, history, shape, feature, extra, consumed=opened)
+    return (TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)}),
+            remark)
+
+
+def _trim_to_openings(target: TaggedShape, shape, openings: FaceSet):
+    """`(cut, shape)`: the simple offset `shape` with whatever it put beyond a flat opening's plane cut away, or None
+    when nothing lies beyond one, or `(reach, point)` (mm) when OCCT's cut left it beyond (OCCT-162: its boolean
+    misreads some simple-offset solids, the dome with a leaning nose in `test_shell_smooth`). The simple offset stands its rim walls along the inner faces' normals, so where a
+    face meets a flat opening at a slant the wall's inner edge lies beyond the opening's plane (the mouse's nose,
+    0.31mm below its floor); the join offset ends every wall on the plane, and so does this."""
+    import numpy as np
+    from OCP.BRepLib import BRepLib_FindSurface
+    from OCP.GeomAdaptor import GeomAdaptor_Surface
+
+    from aicad.kernel import surfaces
+
+    tools, planes = [], []
+    for key in openings:
+        face = key.face
+        found = BRepLib_FindSurface(face, 1e-6, True)
+        if not found.Found():
+            continue
+        pln = GeomAdaptor_Surface(found.Surface()).Plane()
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+        _, n = surfaces.normal(face, (u0 + u1) / 2, (v0 + v1) / 2)  # outward
+        d = pln.Axis().Direction()
+        out = np.array((d.X(), d.Y(), d.Z()))
+        if n is None:
+            continue
+        if float(out @ np.asarray(n, float)) < 0:
+            out = -out
+        o = pln.Location()
+        origin = np.array((o.X(), o.Y(), o.Z()))
+        x0, y0, z0, x1, y1, z1 = bounds(shape)
+        corners = [np.array((x, y, z)) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        if max(float((c - origin) @ out) for c in corners) <= 1e-7:
+            continue
+        # a box standing on the plane, outward, larger than the body (a half-space solid left a sliver: tried)
+        big = 2.0 * max(float(np.linalg.norm(c - origin)) for c in corners) + 1.0
+        x = pln.XAxis().Direction()
+        u = np.array((x.X(), x.Y(), x.Z()))
+        v = np.cross(out, u)
+        corner = origin - big * u - big * v
+        frame = gp_Ax2(gp_Pnt(*map(float, corner)), gp_Dir(*map(float, out)), gp_Dir(*map(float, u)))
+        tools.append(BRepPrimAPI_MakeBox(frame, 2 * big, 2 * big, big).Solid())
+        planes.append((origin, out))
+    if not tools:
+        return None
+    args, tool_list = List_TopoDS_Shape(), List_TopoDS_Shape()
+    args.Append(shape)
+    for t in tools:
+        tool_list.Append(t)
+    cut = BRepAlgoAPI_Cut()
+    cut.SetArguments(args)
+    cut.SetTools(tool_list)
+    cut.Build()
+    beyond = max((_beyond(cut.Shape() if cut.IsDone() else shape, o, d) for o, d in planes), key=lambda b: b[0])
+    if not cut.IsDone() or beyond[0] > TRIM_TOL:
+        return max((_beyond(shape, o, d) for o, d in planes), key=lambda b: b[0])
+    return cut, cut.Shape()
+
+
+TRIM_TOL = 1e-3  # mm: how far past an opening's plane a trimmed shell may still reach
+
+
+def _beyond(shape, origin, out) -> tuple[float, tuple]:
+    """How far `shape` reaches past the plane through `origin` facing `out` (mm, 0 when it does not), and the point
+    that does: the distance to a plane face set well beyond it."""
+    import numpy as np
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pln
+
+    far = 1000.0
+    p = origin + far * out
+    face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*map(float, p)), gp_Dir(*map(float, out))), -1e5, 1e5, -1e5,
+                                   1e5).Face()
+    dist = BRepExtrema_DistShapeShape(shape, face)
+    if not dist.IsDone() or dist.NbSolution() == 0:
+        return 0.0, tuple(origin)
+    q = dist.PointOnShape1(1)
+    return max(0.0, far - dist.Value()), (q.X(), q.Y(), q.Z())
+
+
+def _cut_images(cut, face) -> list:
+    """`face`'s images in the trim `cut` (itself when there is no trim or the cut left it as it was)."""
+    if not cut:
+        return [face]
+    if cut.IsDeleted(face):
+        return []
+    images = [TopoDS.Face(s) for s in shapes_of(cut.Modified(face))]
+    return images or [face]
+
+
+class _TrimHistory:
+    """The simple offset's history through the trim to the openings' planes: a kept face is its own image, or the
+    trim's images of it."""
+
+    def __init__(self, cut):
+        self.cut = cut
+
+    def Modified(self, face):
+        return self.cut.Modified(face)
+
+    def IsDeleted(self, face) -> bool:
+        return self.cut.IsDeleted(face)
 
 
 class _KeptHistory:

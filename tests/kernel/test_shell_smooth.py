@@ -130,3 +130,42 @@ def test_an_analytic_body_keeps_the_join_offset():
     assert not _diags(Tray(), "shell-smooth-offset")
     shape = evaluate(Tray()).body.shape
     assert volume(shape) == pytest.approx(60 * 40 * 20 - 56 * 36 * 18, rel=1e-6)
+
+
+class Leaning(Dome):
+    """The dome with its nose section leaning 10deg back: the simple offset's rim wall there leans under the floor."""
+
+    def build(self):
+        import math
+
+        a = math.radians(10)
+        sections = []
+        for i, (x, hw, h) in enumerate(STATIONS):
+            normal = (math.cos(a), 0, -math.sin(a)) if i == 0 else "+x"
+            station = Datum.frame(at=(x * mm, 0 * mm, 0 * mm), normal=normal)
+            setattr(self, f"st{i}", station)
+            sections.append(_section(hw, h).on(station))
+        self.body = Loft(sections)
+        self.nose = Fillet(self.ends * mm, edges_between=(self.body.start, self.body.side["top"]))
+        self.tail = Fillet(self.ends * mm, edges_between=(self.body.end, self.body.side["top"]))
+        self.shell = Shell(self.body.side["bottom"], self.wall * mm)
+
+
+def test_a_rim_that_occt_cannot_cut_back_is_noted():
+    """The simple offset stands the leaning nose's rim 2 sin 10deg = 0.347mm under the floor; OCCT's cut leaves it there
+    (OCCT-162), so the shell keeps it and its note says how far and why (the mouse's own rim is cut back:
+    `tests/test_mouse.py`)."""
+    import math
+
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    part = Leaning()
+    built = evaluate(part)
+    assert is_valid(built.body.shape)
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(built.body.shape, box, False, False)
+    reach = 2 * math.sin(math.radians(10))
+    assert box.CornerMin().Z() == pytest.approx(-reach, abs=1e-3)
+    [note] = _diags(part, "shell-smooth-offset")
+    assert "OCCT-162" in note.message and f"{reach:.3g}mm past its opening's plane" in note.message

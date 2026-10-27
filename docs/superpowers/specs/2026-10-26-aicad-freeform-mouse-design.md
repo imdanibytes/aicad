@@ -83,9 +83,9 @@ A new process `moulded` (injection moulding), the casting lints' machinery with 
 |---|---|---|
 | codes | cast-draft, -undercut, -thin-wall, -inside-corner | mould-draft, -undercut, -thin-wall, -inside-corner |
 | section | `[cast]` | `[moulded]` |
-| min_wall | 4mm | 1mm (Protolabs: ABS 1.1 to 3.6mm; aicad's lint line 1mm) |
+| min_wall | 4mm | 1.1mm (Protolabs: ABS 1.143 to 3.556mm, its least) |
 | draft | 1deg | 1deg (Protolabs: 0.5deg least, 1 to 2deg typical) |
-| fillet | 3mm | 0.5mm (Protolabs: inside radius at least half the wall) |
+| fillet | 3mm | 1mm (Fabcon: inside radius at least half the nominal wall, about 2mm) |
 | pull_direction | +z | +z |
 
 Material `abs` (1.04 g/cm3, typical). `machined()` is not read for a moulded part (nothing is machined).

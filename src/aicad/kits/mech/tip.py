@@ -20,7 +20,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, check_part, declares, short_name
+from aicad.checks import Declaration, Measured, check_part, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Port, export_target
 from aicad.core.units import Quantity, force_text, require, value_text
@@ -50,6 +50,8 @@ class TipOk(Declaration):
     and `runout` its runout (mm), which the cutter's fix reads (R2 fix H1, the final review's I3: a higher feed or a
     lower-runout collet is offered only where it lowers the peak), None with no cut."""
 
+    measured_by = Measured("aicad.kernel.tip:run_tip_ok")
+
     tip: object = None
     work: object = None
     loads: tuple = ()
@@ -68,6 +70,12 @@ class TipOk(Declaration):
 
     def default_name(self) -> str:
         return f"tip_ok({short_name(self.tip.owner)}.{self.tip.name}, {short_name(self.work)})"
+
+    def depends_on(self, declared: list) -> list:
+        """The `screw_fits(torque=)` of the same checks(): the joints' preloads (`kernel.tip._torques`)."""
+        from aicad.checks import ScrewFits
+
+        return [d for d in declared if isinstance(d, ScrewFits) and d.torque is not None]
 
     @property
     def force(self) -> float:

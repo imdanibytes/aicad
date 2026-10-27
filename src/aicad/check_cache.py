@@ -27,11 +27,10 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
   points, `holds`' weight and `reach`'s desk are along the world's z), how it placed its children
   (`Built.placed_by`), and each child's placement record and digest, by name (not its meetings, which no check
   reads);
-- the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
-  narrowed `min_wall` (its `on=`) the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
-  `drives`, `belt_ok`'s frame rule the `holds` and the `drives`, `tip_ok` the `screw_fits(torque=)` (its joints'
-  preload), F1's `build_order` the `reach`es (its default `at=` and `empty=`) and the `step_note` records it
-  prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
+- the declaration, by value (`_canon`), and the declarations of the same `checks()` it depends on, as its type
+  says (`Declaration.depends_on`: a narrowed `min_wall` the other narrowed ones, `no_interference` the
+  `threads_mate`s, `holds` the `drives`, `tip_ok` the `screw_fits(torque=)`, ...), and the `step_note` records
+  `build_order` prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
   the next such run of an unchanged subtree.
   R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
   resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
@@ -652,40 +651,13 @@ _WATCH = _Watch()
 # The declarations of the same checks() a check reads (`kernel.measure._run_part_checks`): a narrowed min_wall the
 # other narrowed ones, no_interference the threads_mates (its phase hint), holds the drives (`kernel.structure._cases`),
 # belt_ok's frame rule the holds and the drives (`frame_path`, `belt_frame`). By type name, as the kernel tells them.
-def _siblings(decl: Declaration, declared: list) -> list:
-    name = type(decl).__name__
-    if isinstance(decl, MinWall):
-        return [d for d in declared if isinstance(d, MinWall) and d.on is not None]
-    if isinstance(decl, NoInterference):
-        return [d for d in declared if isinstance(d, ThreadsMate)]
-    if name == "Holds":
-        return [d for d in declared if type(d).__name__ == "Drives"]
-    if name == "BeltRule":
-        return [d for d in declared if type(d).__name__ in ("Holds", "Drives")]
-    if name == "TipOk":  # R2: the joints' torques stated beside it (`kernel.tip._torques`)
-        return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
-    if name == "BuildOrder":  # F1: the reach declarations its default at= and empty= read (`kernel.build_order`)
-        return [d for d in declared if isinstance(d, Reach)]
-    if name in ("RigidSweep", "Swept"):  # W3: turns' pressed pairs pass only where a trips names their switch
-        return [d for d in declared if type(d).__name__ == "Trips"]
-    if name == "ElectricsRule" and getattr(decl, "rule", None) == "rated":  # W3 fix batch 16 (I5): the cables_ok
-        # current rules whose ambient it holds its own to (`kernel.electrics.ambient_clash`)
-        return [d for d in declared if type(d).__name__ == "CableRule" and d.rule == "current"]
-    if name == "ControllerOk":  # the controller's settings: the drives and trips of its own checks() (the ones below
-        # it are read again as it measures, user code, so it is never stored)
-        return [d for d in declared if type(d).__name__ in ("Drives", "Trips")]
-    if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`); fix batches 13
-        # and 15: the turns whose allow= its hard stop sweeps with, and whose sweeps judge a contact present at the end
-        return [d for d in declared if type(d).__name__ in ("Drives", "RigidSweep", "Swept")]
-    return []
-
-
 def _records(node, decl: Declaration) -> list:
     """The records of the same checks() a check reads: `build_order` its `step_note`s, which its message prints
     (F1); none for any other."""
-    if type(decl).__name__ != "BuildOrder":
+    from aicad.fab.declare import BuildOrder, StepNote
+
+    if not isinstance(decl, BuildOrder):
         return []
-    from aicad.fab.declare import StepNote
     from aicad.kernel.measure import records_of
 
     return [r for r in records_of(node) if isinstance(r, StepNote)]
@@ -833,7 +805,7 @@ class CheckStore:
             relation = [[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION]
             reads = self._narrowed(node, decl)
             material = [*self._base, part.path, made, relation, subtree.digest if reads is None else reads,
-                        _canon(decl, ctx), [_canon(d, ctx) for d in _siblings(decl, declared)]]
+                        _canon(decl, ctx), [_canon(d, ctx) for d in decl.depends_on(declared)]]
             records = _records(node, decl)
             if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
                 material.append([_canon(r, ctx) for r in records])

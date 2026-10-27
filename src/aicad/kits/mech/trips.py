@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.checks import Declaration, declares, short_name
+from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, mm, value_text
@@ -97,6 +97,8 @@ class Trips(Declaration):
     `end` "low" or "high", `striker` the parts that press it (None: the slide's part and carried), `speed` and
     `accel` (Quantities, or None: the `drives` on the slide, `seek_only` grbl's seek), `pull_off` (mm), `seek_only`."""
 
+    measured_by = Measured("aicad.kernel.trips:run_trips")
+
     switch: object = None
     slide: object = None
     end: str = "high"
@@ -108,6 +110,14 @@ class Trips(Declaration):
 
     def default_name(self) -> str:
         return f"trips({short_name(self.switch)})"
+
+    def depends_on(self, declared: list) -> list:
+        """The `drives` (its speed and accel, `kernel.trips.speeds`) and the `turns` (the allow= its hard stop sweeps
+        with, and the sweeps that judge a contact present at the end) of the same checks()."""
+        from aicad.checks import RigidSweep, Swept
+        from aicad.kits.mech.sizing import Drives
+
+        return [d for d in declared if isinstance(d, (Drives, RigidSweep, Swept))]
 
 
 def _bad(message: str, source) -> ModelError:

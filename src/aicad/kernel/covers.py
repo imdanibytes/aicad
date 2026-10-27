@@ -253,3 +253,19 @@ def _name(slide) -> str:
     from aicad.checks import short_name
 
     return short_name(slide.part)
+
+
+def run_covers(node, decl, call):
+    """`mech.covers`' measurer (`aicad.checks.Measured`): the tip's, the area's and on='s parts named, each exported
+    (A1), then measured."""
+    from aicad.core.part import Port
+    from aicad.kernel.measure import _child, _exported
+
+    _child(node, decl.tip.owner, decl)
+    if isinstance(decl.area, Port):
+        _child(node, decl.area.owner, decl)
+    if decl.on is not None:
+        _child(node, decl.on, decl)
+    for slide in decl.slides:
+        _exported(node, slide, decl)
+    return measure_covers(node, decl)

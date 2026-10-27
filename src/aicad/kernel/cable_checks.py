@@ -1649,3 +1649,13 @@ def measure_chain_rule(node: Built, decl):
                    f" against the {cr.FILL_TYPICAL.value:g}kg/m fill its body counts ({cr.CHAIN_FILL_TYPICAL.title}: "
                    f"R1's envelope): {twice}")
     return _result(node, decl, status, message, warns=warns, inputs=inputs)
+
+
+def run_cable_rule(node, decl, call):
+    """`cables_ok`'s cable rules' measurer (`aicad.checks.Measured`)."""
+    return measure_cable_rule(node, decl)
+
+
+def run_chain_rule(node, decl, call):
+    """`cables_ok`'s chain rules' measurer (`aicad.checks.Measured`)."""
+    return measure_chain_rule(node, decl)

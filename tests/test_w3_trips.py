@@ -229,9 +229,9 @@ def test_turns_sets_the_actuators_pairs_apart():
 
 def test_the_check_cache_keys_turns_on_trips():
     """The Bed built twice, `trips` removed the second time: turns' key changes, so it is measured again, never
-    replayed (Decision 24: `_siblings` keys RigidSweep and Swept on the Trips they read; Trips on the drives)."""
+    replayed (Decision 24: `depends_on` keys RigidSweep and Swept on the Trips they read; Trips on the drives)."""
     from aicad.cache import BuildCache
-    from aicad.check_cache import CheckStore, _siblings
+    from aicad.check_cache import CheckStore
     from aicad.kits.mech.sizing import Drives
     from aicad.profile import Profile
 
@@ -240,12 +240,12 @@ def test_the_check_cache_keys_turns_on_trips():
     declared = list(built.part.checks())
     sweep = next(d for d in declared if type(d).__name__ == "RigidSweep")
     tripped = next(d for d in declared if type(d).__name__ == "Trips")
-    assert _siblings(sweep, declared) == [tripped]
-    assert _siblings(sweep, [sweep]) == []
+    assert sweep.depends_on(declared) == [tripped]
+    assert sweep.depends_on([sweep]) == []
     drives = Drives(slide=built.part.slide, speed=100 * mm / s, accel=1000 * mm / s**2)
     # fix batches 13 and 15: trips reads the turns beside it too (their allow=, and whether one judges a contact
     # present at the end), so the turns is keyed with the drives
-    assert _siblings(tripped, [tripped, drives, sweep]) == [drives, sweep]
+    assert tripped.depends_on([tripped, drives, sweep]) == [drives, sweep]
     store = CheckStore(cache, Profile())
     with_trips, without = store.key(built, sweep, declared), store.key(built, sweep, [sweep])
     assert with_trips is not None and without is not None and with_trips != without, store.uncached

@@ -895,3 +895,8 @@ def measure_electrics(node, decl, declared=None):
             status, message, code = FAIL, clash + (f"; {message}" if message else ""), None
     return _result(node, decl, status, message, code=code if status == FAIL else None,
                    warns=None if status == FAIL else code, inputs=inputs)
+
+
+def run_electrics(node, decl, call):
+    """`electrics_ok`'s rules' measurer (`aicad.checks.Measured`)."""
+    return measure_electrics(node, decl, call.declared)

@@ -10,7 +10,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, check_part, short_name
+from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Port, export_target
 from aicad.core.units import value_text
@@ -31,6 +31,8 @@ class Covers(Declaration):
     """`covers(...)`'s declaration: `tip` a frame port (a cutter's or a pen's tip), `area` a face port or two
     `xyz` corners in the checking assembly's axes, `slides` the motions it reaches over, `on` the part a corner
     area moves with (None: fixed)."""
+
+    measured_by = Measured("aicad.kernel.covers:run_covers")
 
     tip: object = None
     area: object = None

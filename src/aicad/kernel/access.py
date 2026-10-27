@@ -705,3 +705,13 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
+
+
+def name_reach(node, decl, call) -> None:
+    """A1 final fixes: the motions a `reach`'s position comes from, exported as turns' are (`positions_named`)."""
+    positions_named(node, decl)
+
+
+def run_reach(node, decl, call):
+    """`Reach`'s measurer (`aicad.checks.Measured`)."""
+    return measure_reach(node, decl, call.profile)

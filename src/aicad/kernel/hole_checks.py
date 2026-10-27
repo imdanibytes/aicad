@@ -1247,3 +1247,20 @@ def _move(node: Built, tp: tuple, td: tuple, ip: tuple) -> tuple:
 
 def _shown(p: tuple) -> str:
     return "(" + ", ".join(f"{round(c, 3) + 0.0:g}" for c in p) + ")mm"  # + 0.0: never -0
+
+
+def run_hole_check(node, decl, call):
+    """`HoleCheck`'s measurer (`aicad.checks.Measured`)."""
+    from aicad.kernel.measure import _result
+
+    o = measure_hole_check(node, decl, call.profile)
+    return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+
+
+def run_screw_fits(node, decl, call):
+    """`ScrewFits`' measurer (`aicad.checks.Measured`)."""
+    from aicad.kernel.measure import _result
+
+    o = measure_screw_fits(node, decl, call.profile)
+    return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location, warns=o.warns,
+                   inputs=o.inputs)

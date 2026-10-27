@@ -3,7 +3,7 @@
 (`kernel.measure.records_of`). Pure Python."""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration
+from aicad.checks import Declaration, Measured
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 
@@ -89,6 +89,8 @@ class BuildOrder(Declaration):
     build_order. Deferred: a plain build declares it and does not run it; `aicad export --format fab` and `aicad build
     --only build_order` do."""
 
+    measured_by = Measured("aicad.kernel.build_order:run_build_order")
+
     order: tuple = ()
     at: object = None
     default: bool = False
@@ -96,6 +98,12 @@ class BuildOrder(Declaration):
 
     def default_name(self) -> str:
         return "build_order"
+
+    def depends_on(self, declared: list) -> list:
+        """The `reach`es of the same checks(): its default `at=` and `empty=` (`kernel.build_order`)."""
+        from aicad.checks import Reach
+
+        return [d for d in declared if isinstance(d, Reach)]
 
 
 def build_order(self, *, order=None, at=None, name: str | None = None):

@@ -914,3 +914,8 @@ def measure_build_order(node, decl, profile, declared=None) -> CheckResult:
 
 __all__ = ["DEFERRED_TEXT", "Greedy", "Plan", "Step", "Try", "default_at", "measure_build_order", "orders_of",
            "plan_greedy", "plan_order", "try_off"]
+
+
+def run_build_order(node, decl, call) -> CheckResult:
+    """`build_order`'s measurer (`aicad.checks.Measured`)."""
+    return measure_build_order(node, decl, call.profile, call.declared)

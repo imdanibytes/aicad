@@ -1673,3 +1673,16 @@ def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | Non
 def free_at(readings: list, direction: int, end: str) -> Reading | None:
     """The first pose's reading along `direction` at `end` that is a mechanism, or None."""
     return next((r for r in readings if r.direction == direction and r.end == end and r.free), None)
+
+
+def run_tip_ok(node, decl, call):
+    """`tip_ok`'s measurer (`aicad.checks.Measured`): the tip's and the work's parts named, the slides exported (A1),
+    then measured on the checking node's flat view."""
+    from aicad.kernel.measure import _child, _exported
+    from aicad.kernel.units import view
+
+    _child(node, decl.tip.owner, decl)
+    _child(node, decl.work, decl)
+    for slide in decl.slides:
+        _exported(node, slide, decl)
+    return measure_tip_ok(view(node), decl, call.profile, call.declared)

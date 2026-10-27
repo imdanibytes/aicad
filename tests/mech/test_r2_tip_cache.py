@@ -1,6 +1,6 @@
 """R2 fix D (Task 6 review, focus 4; fix-B2-rereview m3): `tip_ok` and the check cache. The router's Z stage with its
 cutter, built, edited and built again with one cache: a `screw_fits(torque=)` beside it (the joints' preload,
-`check_cache._siblings`) and the cut's runout (the cutter's peak factor, a field of the declaration) each re-run
+`TipOk.depends_on`) and the cut's runout (the cutter's peak factor, a field of the declaration) each re-run
 `tip_ok`, and an unchanged rebuild replays it; every cached result equals an uncached build's."""
 import shutil
 from pathlib import Path

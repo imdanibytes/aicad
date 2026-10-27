@@ -258,3 +258,8 @@ def cycles(letters: list) -> list:
     """The homing passes: Z alone first (it lifts the tool clear), then the others together."""
     rest = [k for k in letters if k != "z"]
     return ([["z"]] if "z" in letters else []) + ([rest] if rest else [])
+
+
+def run_controller(node, decl, call):
+    """`controller_ok`'s measurer (`aicad.checks.Measured`)."""
+    return measure_controller(node, decl, call.declared)

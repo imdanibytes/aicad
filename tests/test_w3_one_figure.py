@@ -190,16 +190,14 @@ def test_two_ambients_on_one_machine_fail_rated_naming_both():
 
 def test_the_check_cache_keys_rated_on_the_cables_ok_current_rules():
     """`rated` reads the sibling `cables_ok`'s ambient, so the cache keys it on those declarations."""
-    from aicad.check_cache import _siblings
-
     a = TwoAirs()
     a.record()
     declared = list(a.checks())
     (rated,) = [d for d in declared if type(d).__name__ == "ElectricsRule" and d.rule == "rated"]
-    sib = _siblings(rated, declared)
+    sib = rated.depends_on(declared)
     assert sib and all(type(d).__name__ == "CableRule" and d.rule == "current" for d in sib), sib
     (supply,) = [d for d in declared if type(d).__name__ == "ElectricsRule" and d.rule == "supply"]
-    assert _siblings(supply, declared) == []
+    assert supply.depends_on(declared) == []
 
 
 # --- M4 and M5: numbers on the records -------------------------------------------------------------------------------

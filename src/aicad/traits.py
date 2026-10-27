@@ -49,6 +49,11 @@ TRAITS = {t.name: t for t in (
     Trait("tool-holder", "holds the cutter: a rigid block on the loop (tip_ok), the controller's tool when no cutter "
           "is named", "", "Spindle"),
     Trait("foot", "what the machine stands on: feet_ok, holds' supports, reach's desk", "spec", "Foot"),
+    Trait("gear", "a gear about its own +z: meshed with another (axes parallel, at their centre distance), it slides "
+          "along its axis out of mesh, turning if helical, a herringbone never (part states, build order)",
+          "spec (a mech.GearSpec)", "SpurGear, RingGear"),
+    Trait("key", "a shaft key: jointed into its shaft's keyseat, it comes off with the shaft through the hub it "
+          "also touches (build order)", "", "Key"),
     Trait("cable-carrier", "carries cables (a drag chain): never a structural member; sheath, span and chain rules",
           "its chain spec", "DragChain"),
 )}

@@ -1,0 +1,116 @@
+# Helical speed reducer: status and findings
+
+The fifth object after the router, the vise, the tire and the mouse: a two-stage helical speed reducer
+(`examples/reducer`), 12.4:1, for a 0.75kW four-pole motor driving a conveyor. Daniel asked for "all of" the
+coordinator's list of devices aicad would struggle with; this is the gearbox. It was picked to test meshing under
+load, tolerances on shafts and bores, and a mechanism that turns, in steel and cast iron rather than printed plastic.
+
+It builds with all 60 checks passing and no warning, in about 4 minutes cold on the cloud box. Its build order
+(`aicad build --only build_order`) plans and verifies 22 steps in about 4 minutes more: the housing; the second wheel
+dropped in from above and the output shaft pushed through it with its key; the spacer, bearing and cap at wall A; the
+coupling key; the first wheel; the cover; the intermediate and input shafts pushed in through the walls, their
+pinions turning into mesh; then each remaining bearing and its cap. Before this thread's two build-order changes it
+did not finish in 10 minutes, and then could not free the meshed gears or the keyed shafts.
+
+## The device
+
+- Two helical stages of 19/67 teeth, normal modules 1.5 and 2mm, 15deg helix, 20deg pressure angle, faces 20 and
+  26mm. 42CrMo4 through hardened, hobbed (Q_v 8). The pinions are cut on their shafts; the wheels are keyed (DIN
+  6885-1) and held between a shoulder and a spacer.
+- Hands chosen so the intermediate shaft's two thrusts oppose (144N net, not 324N).
+- Three shafts on 6202, 6204 and 6205 deep-groove bearings, cross-located: each of the six turned steel caps holds
+  its bearing's outer ring outward, four M5 screws each. The input and output caps carry lip-seal bores.
+- A sand-cast EN-GJL-250 housing, an open-top box drafted 1.5deg, machined on its rim, base and the two bearing walls'
+  outer faces, the six bearing seats bored H7 in line; a milled 6061 cover on twelve M6; four M8 foot holes.
+
+Every choice is in the part file's docstring with why (the duty, the ratio split, the hands, the housing option).
+
+## What aicad gained for it
+
+- **Gear load capacity, `mech.Rating`.** ISO 6336 method B for an external pair: the mesh forces (Ft, Fr, Fa at the
+  reference circle), the contact stress (Z_H, Z_E, Z_epsilon, Z_beta, K_A, K_v from AGMA's formula, K_Hbeta), each
+  gear's root stress (Y_F and Y_S computed from the rack's geometry, Y_beta, K_Fbeta from K_Hbeta), and the safeties
+  against S_H 1.0 and S_F 1.4. `torque_b` and `speed_b` chain into the next stage. Its `checks()` are pitting, each
+  gear's root bending and the overlap ratio (a warning note under 1: the reducer's first faces, 16 and 22mm, had
+  0.88 and widened to 20 and 26). Gear steels in `mech.GEAR_MATERIALS` from ISO 6336-5's MQ lines. The reducer
+  reads S_H 1.81 and 1.52, S_F 8.9 to 13 (bending is never the limit for 19 teeth at this duty).
+- **Shaft statics and bearing life, `mech.Shaft`.** One shaft's gears (from their Ratings: which gear, where along
+  the shaft, toward which mate), two bearings, its speed and turning sense: the two bearings' radial reactions, the
+  net thrust and which bearing takes it (cross-located, or a named locating bearing), each bearing's L10 life (ISO
+  281, X and Y from Shigley's table) and static safety (ISO 76). The reducer's six bearings live 106000 to 9.1M hours
+  against 20000.
+- **Load ratings on the deep-groove bearings.** `ball_bearing("6204")` and B6202 to B6206 (SKF 62xx) carry C and C0
+  (`BallBearingSpec.dynamic_load`, `static_load`); the miniature bearings have none yet, and `mech.Shaft` refuses a
+  bearing without them.
+- **DIN 6885-1 keys.** `mech.parallel_key(d)` (6 to 65mm) and `mech.key_checks(d, torque, length, hub=)`: the hub
+  side's pressure against 100MPa on steel, 50 on cast iron. The reducer's three keys read 57, 94 and 98MPa.
+  `mech.Key(d, length)` is the key as a part, its `seat` port jointed to the keyseat's floor; its "key" trait takes
+  it off with its shaft in the build order, through the hub's keyway it also touches (`kernel.states._companions`:
+  before, a key touching its hub stayed behind and locked both). A coupling's key, fitted last, is built in its
+  shaft's own axes (`middle=`) and placed, not jointed, so it comes off first.
+- **A "gear" trait and a mesh guide in the build order.** Two gears in mesh (axes parallel, at their centre
+  distance) slide out of mesh along their axis, a helical pair turning as it goes (`kernel.states._meshed`, a
+  `Guide` of kind "mesh"). `SpurGear` and `RingGear` declare the trait; a shaft with its pinion cut on it declares
+  `traits = frozenset({"gear"})` and `spec = P1`. Before, a gear coming off its mate was swept straight against the
+  mate's twisted teeth, a distance on B-spline faces at every step: a test pair took 39s, the reducer did not finish
+  in 10 minutes. A herringbone gets no guide (its halves lock it in mesh).
+- **The thin-wall lint 5x faster on helical teeth.** The cnc and turn lints' `thin_walls` measured every pair of
+  faces whose boxes came within the line with `BRepExtrema_DistShapeShape`, about 40ms a pair on twisted tooth flanks:
+  a 67-tooth wheel had 2487 pairs, 116s. A sampled lower bound (`cnc_brep._near`: each freeform face's surface
+  sampled about every 0.5mm, the nearest samples less both cells' radii) drops a pair only when it cannot come within
+  the line. The wheel now takes 24s, its pinion shaft 18s; on the wheel it kept all 67 pairs within the line.
+  OpenCascade's own prefilter, `BRepExtrema_ShapeProximity`, reports "not done" for shapes simply apart (OCCT-190).
+- **Tests:** `tests/mech/test_rating.py` (the closed forms, the textbook factors, refusals, shaft equilibrium and
+  thrust, L10, keys), Hypothesis fuzz in `tests/mech/test_fuzz_rating.py` (stress scaling with torque, a shaft's
+  equilibrium for any gear, hand and direction) and `tests/kernel/test_fuzz_near.py` (`_near` never drops a pair
+  the exact distance puts within reach), `tests/mech/test_gear_mesh_guide.py`, `tests/mech/test_key_companion.py`,
+  the OCCT-190 repro and `tests/test_reducer.py`.
+
+## Where aicad fell short (findings)
+
+1. **No gear-cutting process.** Hobbing, shaping and grinding are not processes: the wheels and the pinion shafts are
+   `process = "turn"`, and each allows `turn-off-axis` on its teeth and keyways with a reason. Nothing checks hob
+   run-out room beside a pinion cut on its shaft, or that a keyway can be broached or slotted.
+2. **No fits on turned diameters.** The bearing seats should be k6 and the wheel seats a transition fit. `hole.bore`
+   gives the housing's bores and the wheels' H7, but a turned shaft step is a plain diameter: the shaft half of every
+   fit is unchecked, and the drawings can't call it out.
+3. **The loads are typed, not read from the model.** `mech.Shaft` takes each gear's and bearing's position along the
+   shaft and the direction to each mate as numbers beside the layout, and its turning sense by hand. A moved bearing
+   or swapped stage leaves the rating silently stale. The positions are in the assembly already (the Train's poses,
+   the bearings' placements); a `Shaft` should read them.
+4. **No shaft strength or deflection.** Nothing checks DIN 743 fatigue at the keyways and shoulders, the shafts'
+   bending under the mesh forces (the mesh's misalignment, which K_Hbeta assumes at 1.3), or torsional stiffness.
+5. **Missing catalogue parts.** No lip seals (DIN 3760: only their bores in the caps), circlips (DIN 471/472), shims,
+   oil plugs, breathers or sight glasses. The cap and cover screws are `screw_fits` checks, not parts. The keyseat
+   is the reducer's own helper (a slot cut and a floor frame); aicad has no keyseat or keyway feature.
+6. **No lubrication or heat.** No oil level against the wheels' dip, churning loss, thermal rating (the 0.98 per
+   stage efficiency is a typed number), or breather.
+7. **Backlash by process, not by module.** `gear_backlash` comes from the project's `[fits]` (0.05mm for cnc), the
+   same for m1.5 and m2. DIN 3967's or AGMA's backlash by module and centre distance, and the centre distance
+   tolerance of the bored housing, are not modelled; the meshes are checked at the nominal centre distance only.
+8. **No split housing.** The usual industrial reducer is split at the shafts' plane, its half-bores bored with both
+   halves bolted together. aicad's `Holes` can't express a bore shared by two parts, so the reducer is a one-piece
+   open-top box: its wheels go in from above and its shafts are pushed through the walls and the wheels.
+9. **Build-order moves are straight.** A real fitter turns a helical gear into mesh while sliding it; the planner now
+   allows that along the gears' axis (the mesh guide), but no other compound move: a wheel lifted out of mesh
+   radially then up, or a shaft that must be tilted in. The plan also assumes the mate turns freely. Its order is
+   valid but not a fitter's: it closes the cover before pushing the last two shafts in, and nothing in it says that
+   the bearings are pressed on (no press fit, no heating) or that the caps' shims set the bearings' end play.
+10. **The rating is ISO 6336 from memory.** The cloud network blocks ISO, DIN and maker sites, so the formulas and the
+    tables (ISO 6336-5's MQ lines, Shigley's X/Y table, DIN 6885's key sizes, SKF's 62xx ratings) are transcribed
+    from memory; each `Source` says so. Spot checks against textbook values pass (Z_E 189.8, Z_H 2.495, Y_F·Y_S about
+    2.9 for 20 teeth), but they need a read against the standards on a host that can fetch them.
+11. **Rating covers external pairs only.** A ring (planetary) or rack pair is refused; no worm rating (efficiency,
+    heat, wear), no bevel or crossed-helical gears at all.
+12. **Helical teeth are slow in the kernel.** A pinion cut on its shaft fuses its twisted teeth to the shaft in about
+    35s (`guard.sound` after the fuse); `BRepExtrema_DistShapeShape` on tooth flanks is about 40ms a pair. The
+    cold build is about 4 minutes, almost all on the three toothed parts.
+13. **Train poses assume the input at the origin along z.** The reducer's shafts run along y at z 100mm, so a `put`
+    helper maps each `Pose` (u, v, n, turn) to `.at(-u, n, H + v, turn=, axis="+y")`. A `Train` placed by a frame
+    would remove it.
+
+## Not modelled (what the reducer still lacks)
+
+- The seals, circlips, oil, plugs, breather, sight glass, nameplate and lifting eye.
+- The motor and its coupling, the output's coupling or sprocket, and a torque arm or feet bolted to a frame.
+- Paint, the casting's machining allowances and datums (the fab pack's casting drawing is the finished part).

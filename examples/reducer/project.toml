@@ -1,0 +1,5 @@
+# A two-stage helical speed reducer: a sand-cast grey-iron housing, steel shafts and gears (turned, the teeth hobbed),
+# deep-groove ball bearings in bored seats, bolted bearing caps and cover.
+[project]
+process = "cast"
+material = "grey_iron"

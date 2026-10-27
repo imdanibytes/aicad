@@ -86,6 +86,29 @@ _LINES = (
     "  printing: up to 30deg on FDM (a passing check notes more), 45deg as a herringbone (each half prints from the "
     "middle out)",
     "",
+    "Load capacity, steel gears on bearings (examples/reducer)",
+    "  R = mech.Rating(STAGE, torque=4.97*N*m, speed=1440*rpm, width=20*mm, material=\"42CrMo4\")   ISO 6336 method "
+    "B: R.ft/fr/fa (the mesh forces), contact_stress/contact_safety, bending_stress/bending_safety (a, b), "
+    "torque_b/speed_b (the next stage's input); yield from R.checks(): pitting (S_H >= 1), each gear's root bending "
+    "(S_F >= 1.4), a helical pair's overlap ratio (a warning note under 1); external pairs only (a ring or rack "
+    "refused)",
+    "  materials: mech.GEAR_MATERIALS (42CrMo4, 34CrNiMo6 through hardened; 18CrNiMo7-6 case hardened) or "
+    "mech.GearMaterial(...); application K_A 1.25, accuracy Q_v 8, face_load K_Hbeta 1.3 by default",
+    "  yield from mech.Shaft(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], "
+    "speed=..., turning=\"ccw\", thrust=\"cross\").checks(life=20000*3600*s)   one shaft's statics in its own axes "
+    "(+z along it, toward the mate's axis): each bearing's radial and axial load, L10 life (ISO 281) and static "
+    "safety; thrust=\"cross\" (each held by a cap: thrust to the bearing it points at) or the locating bearing's "
+    "index; the 62xx bearings carry their load ratings",
+    "  mech.parallel_key(25*mm) is DIN 6885-1's 8x7 (t1 4, t2 3.3); yield from mech.key_checks(d, torque, length, "
+    "hub=\"steel\")   the hub-side pressure against 100MPa (50 on cast iron)",
+    "  self.key = mech.Key(d=25*mm, length=16*mm); joint(self.shaft.key_seat, self.key.seat, flip=True)   the key "
+    "as a part, its seat on the keyseat's floor (a port of your shaft); its trait \"key\" takes it off with its shaft "
+    "in the build order; mech.Key(..., middle=z) builds it in its shaft's own axes instead (a coupling's key, fitted "
+    "last and taken off first)",
+    "  build order: two gears in mesh (trait \"gear\": SpurGear, RingGear, or your part with traits = "
+    "frozenset({\"gear\"}) and spec = its GearSpec, its teeth about its own +z) slide out of mesh along their axis, "
+    "a helical pair turning; a herringbone does not",
+    "",
     "Worm and wheel (G2a)",
     "  DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)   module is the worm's axial "
     "module (KHK); or lead_angle= in place of worm_d",

@@ -184,6 +184,17 @@ and the pull-off clears its release band. `turns` leaves the switch's actuator t
 
     yield mech.trips(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel)
 
+Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
+6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for
+the next stage); `mech.Shaft(gears=[(rating, "a", z, toward)], bearings=[(z, spec), (z, spec)], speed=)` solves a
+shaft's bearing reactions, thrust included, and checks each bearing's L10 life (ISO 281) and static safety; and
+`mech.parallel_key(d)` is DIN 6885-1's key for a shaft, `mech.key_checks(d, torque, length)` its pressure:
+
+    R1 = mech.Rating(STAGE1, torque=4.97 * N * m, speed=1440 * rpm, width=20 * mm)
+    yield from R1.checks()
+    yield from mech.Shaft(gears=[(R1, "a", 10 * mm, 0 * deg)], bearings=[(-44 * mm, B6203), (32 * mm, B6203)],
+                          speed=1440 * rpm).checks()
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -200,6 +211,8 @@ from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, Rating,
+                                     Shaft, key_checks, parallel_key)
 from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
@@ -209,8 +222,10 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GearError", "GearSpec", "Idler",
-           "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide",
+__all__ = ["BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
+           "parallel_key", "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec",
+           "Rejected", "RingGear", "Slide",
            "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "tip_ok", "trips", "Trips",

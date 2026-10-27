@@ -148,6 +148,8 @@ class SpurGear(Part):
     Sketch placed other than by `.at(x, y)`), is `bad-gear` at the
     constructing line."""
 
+    traits = frozenset({"gear"})  # `aicad.traits`: slides out of mesh along its axis
+
     spec: GearSpec = GearSpec(20, 1.5 * mm)
     width: Length = 8 * mm
 
@@ -210,6 +212,8 @@ class RingGear(Part):
     `min_wall`. An external spec (use `SpurGear`), or a `rim_d` that is not
     a length above the root diameter, is `bad-gear` at the constructing
     line."""
+
+    traits = frozenset({"gear"})  # `aicad.traits`: slides out of mesh along its axis
 
     spec: GearSpec = GearSpec(60, 1.5 * mm, internal=True)
     width: Length = 8 * mm

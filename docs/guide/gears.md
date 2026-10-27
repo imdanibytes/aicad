@@ -169,3 +169,20 @@ A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mec
 | `mech.turns` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
 
 Each "not yet" refuses a Swing at the call, naming what it takes. `mech.planar_motion(p0, p1)` returns `(turn deg, du mm, dv mm)`, the rigid motion in the plane that takes one `Pose` to another: `turns` of a planetary moves the sun and planets by it. It moves nothing itself and solves no linkage, so place parts at their poses instead (`GB.planet_poses(crank)`, `m.pose_b(...)`).
+
+Steel gears carrying power are rated, not only meshed. [examples/reducer/](../../examples/reducer/) is a two-stage helical reducer (19/67 twice, 12.4:1) in a grey-iron housing, its gears cut on and keyed to three shafts on 62xx ball bearings:
+
+```python fragment
+R1 = mech.Rating(STAGE1, torque=4.97 * N * m, speed=1440 * rpm, width=20 * mm, material="42CrMo4")
+R2 = mech.Rating(STAGE2, torque=R1.torque_b, speed=R1.speed_b, width=26 * mm, material="42CrMo4")
+
+def checks(self):
+    yield from R1.checks()   # pitting, each gear's root bending, the overlap ratio
+    yield from mech.Shaft(gears=[(R1, "b", 10 * mm, 0 * deg), (R2, "a", -19 * mm, 180 * deg)],
+                          bearings=[(-47 * mm, ball_bearing("6204")), (35 * mm, ball_bearing("6204"))],
+                          speed=R1.speed_b, turning="cw").checks(life=20000 * HOUR)
+    yield from mech.key_checks(25 * mm, R1.torque_b, 8 * mm)  # the key's straight length
+```
+
+`mech.Rating` is ISO 6336 method B for an external pair (its forces, contact and root stresses, safeties against S_H 1.0 and S_F 1.4); `mech.Shaft` solves one shaft's two bearing reactions from its gears' forces in the shaft's own axes and reads each bearing's L10 life and static safety; `mech.parallel_key` and `mech.key_checks` are DIN 6885-1's keys and their hub pressure, and `mech.Key` the key as a part, jointed by its `seat` to its keyseat's floor so the build order takes it off with its shaft. In the build order two gears in mesh slide out of mesh along their axis, a helical pair turning as it goes (a herringbone does not): `SpurGear` and `RingGear` say so with their "gear" trait, and a shaft with its pinion cut on it says it with `traits = frozenset({"gear"})` and `spec = P1`. The loads are typed numbers, not read from the model: the shaft's z positions and the `toward` angles are the layout's, so keep them beside it (`aicad help gears`). What the reducer still lacks is in [its findings](../superpowers/practice/2026-10-27-reducer-helical-findings.md).
+

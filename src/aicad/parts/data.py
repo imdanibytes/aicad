@@ -1139,7 +1139,8 @@ class BallBearingSpec(_BoughtIn, Bearing):
     `width`; the shoulders a spacer or a housing lip must keep to (NSK's abutment dimensions): `shaft_shoulder` the
     least diameter of a shaft-side shoulder or spacer, `housing_shoulder` the most of a housing lip, each for an open
     bearing and `_shielded`; `shaft_shoulder_max` where a maker gives one (NTN 608); a flanged one's `flange_d` x
-    `flange_w`."""
+    `flange_w`; the basic load ratings `dynamic_load` (C) and `static_load` (C0) where the catalogue gives them (the
+    62 series: `mech.Shaft` reads them for the bearing's life)."""
 
     kind: str = field(default="bearing", init=False, repr=False)
     shaft_shoulder: Quantity | None = None
@@ -1150,8 +1151,10 @@ class BallBearingSpec(_BoughtIn, Bearing):
     flange_d: Quantity | None = None
     flange_w: Quantity | None = None
     source: str = field(default="", compare=False)
+    dynamic_load: Quantity | None = None
+    static_load: Quantity | None = None
 
-    aliases: ClassVar[tuple[str, ...]] = ("ball bearing", "miniature bearing", "flanged bearing")
+    aliases: ClassVar[tuple[str, ...]] = ("ball bearing", "miniature bearing", "flanged bearing", "deep groove")
 
     def __post_init__(self):
         """Your own's shoulders and flange checked at your line, each refusal naming the field; a plain length
@@ -1213,10 +1216,33 @@ B695 = BallBearingSpec("695", *_s((5, 13, 4), NSK_695))  # G2b: Voron's idler st
 F695 = BallBearingSpec("F695", *_s((5, 13, 4), NSK_695), flange_d=sourced(15 * mm, NSK_695),
                        flange_w=sourced(1.0 * mm, F695_FLANGE))
 MORE_BALL_BEARINGS = {"695": B695, "F695": F695}  # G2b: kept out of BALL_BEARINGS, so D1's order stays
+SKF_62 = Source("SKF deep groove ball bearings, the 62 series (SKF Rolling bearings catalogue)",
+                "d, D, B, the basic load ratings C and C0, the abutments da min and Da max", "maker",
+                url="https://www.skf.com/group/products/rolling-bearings/ball-bearings/deep-groove-ball-bearings",
+                note="transcribed from memory of SKF's tables, not re-read this session (the cloud network blocks "
+                     "maker sites): check against skf.com before ordering")
+_SKF_62 = {  # d, D, B, C kN, C0 kN, da min, Da max (the helical reducer, 2026-10-27)
+    "6202": (15, 35, 11, 8.06, 3.75, 19.2, 30.8), "6203": (17, 40, 12, 9.95, 4.75, 21.2, 35.8),
+    "6204": (20, 47, 14, 13.5, 6.55, 25.6, 41.4), "6205": (25, 52, 15, 14.8, 7.8, 30.6, 46.4),
+    "6206": (30, 62, 16, 20.3, 11.2, 35.6, 56.4),
+}
+
+
+def _deep_groove(name: str) -> BallBearingSpec:
+    d, D, B, c, c0, da, Da = _SKF_62[name]
+    da_q, Da_q = _s((da, Da), SKF_62)
+    return BallBearingSpec(name, *_s((d, D, B), SKF_62), shaft_shoulder=da_q, housing_shoulder=Da_q,
+                           shaft_shoulder_shielded=da_q, housing_shoulder_shielded=Da_q,
+                           dynamic_load=sourced(c * 1000 * N, SKF_62), static_load=sourced(c0 * 1000 * N, SKF_62))
+
+
+DEEP_GROOVE_BEARINGS = {n: _deep_groove(n) for n in _SKF_62}  # kept out of BALL_BEARINGS, so D1's order stays
+B6202, B6203, B6204, B6205, B6206 = DEEP_GROOVE_BEARINGS.values()
 
 
 def ball_bearing(name: str = "608") -> BallBearingSpec:
-    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, 695 (G2b: no shoulders), or F (flanged) before it; a 2Z or 2RS suffix
+    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, 695 (G2b: no shoulders), or F (flanged) before it;
+    6202 to 6206 (SKF's 62 series, with their load ratings; no flanged ones); a 2Z or 2RS suffix
     names the same bearing (use its `_shielded` shoulders), except that a shielded 688 is 5mm wide, not 4: `688ZZ`
     (`B688ZZ`, `F688ZZ`) has that width."""
     key = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", name.strip().upper()) if isinstance(name, str) else None
@@ -1224,8 +1250,11 @@ def ball_bearing(name: str = "608") -> BallBearingSpec:
         return SHIELDED_BALL_BEARINGS[key]
     if key in MORE_BALL_BEARINGS:
         return MORE_BALL_BEARINGS[key]
+    if key in DEEP_GROOVE_BEARINGS:
+        return DEEP_GROOVE_BEARINGS[key]
     if key not in BALL_BEARINGS:
-        _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions, 695 and F695",
+        _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions, 695 and F695, "
+                + ", ".join(_SKF_62),
                 'Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)')
     return BALL_BEARINGS[key]
 
@@ -1426,10 +1455,11 @@ NEMA23_MODEL_ITEMS = (NEMA23_23HS22, NEMA23_23HS30, NEMA23_PKP268, NEMA23_PKP268
 ITEMS = [NEMA14, NEMA17, NEMA23, *NEMA23_MODEL_ITEMS, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEARINGS.values(),
          *SHAFT_SUPPORTS.values(), *BEARING_BLOCKS.values(), *RAILS.values(), *CARRIAGES.values(),
          *BALL_BEARINGS.values(), B688ZZ, F688ZZ,
-         *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2, B695, F695]
+         *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2, B695, F695, *DEEP_GROOVE_BEARINGS.values()]
 
 __all__ = [
-    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8",
+    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "B6202", "B6203", "B6204", "B6205",
+    "B6206", "DEEP_GROOVE_BEARINGS", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8",
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "F608", "F623",

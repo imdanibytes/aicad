@@ -17,13 +17,18 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
 
 
 def _catalogue_classes() -> dict:
-    """Every aicad.parts class that declares traits of its own, by name."""
+    """Every aicad.parts class, and every mech kit part (the reducer: SpurGear, RingGear, Key), that declares traits
+    of its own, by name."""
     import importlib
     import pkgutil
 
+    import aicad.kits.mech as mech_pkg
+
     out = {}
-    for m in pkgutil.iter_modules(parts_pkg.__path__):
-        mod = importlib.import_module(f"aicad.parts.{m.name}")
+    modules = [f"aicad.parts.{m.name}" for m in pkgutil.iter_modules(parts_pkg.__path__)]
+    modules += [f"aicad.kits.mech.{m.name}" for m in pkgutil.iter_modules(mech_pkg.__path__)]
+    for name_ in modules:
+        mod = importlib.import_module(name_)
         for name, cls in inspect.getmembers(mod, inspect.isclass):
             if issubclass(cls, Part) and cls.__module__ == mod.__name__ and "traits" in vars(cls):
                 out[name] = cls

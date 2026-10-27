@@ -373,7 +373,8 @@ def _keys(node, part, decl) -> frozenset:
 
 def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
-    (`g`, the flat graph), to a fixed point; and the clips on any of them."""
+    (`g`, the flat graph), or a key (`aicad.traits` "key": pressed into its shaft, it slides through its hub with it),
+    to a fixed point; and the clips on any of them."""
     from aicad.parts.clips import is_clip
 
     found = set()
@@ -381,7 +382,8 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
         gone = movers | found
         remaining = [k for k in g.kids if k not in gone and k not in left]
         more = {c for c in remaining if any(g.joined(c, m) for m in gone)
-                and not any(g.link(c, r) for r in remaining if r != c)}
+                and ((c in g.kids and has(g.kids[c].part, "key"))  # a key goes with its shaft (the reducer)
+                     or not any(g.link(c, r) for r in remaining if r != c))}
         if not more:
             break
         found |= more
@@ -395,14 +397,48 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
 @dataclass(frozen=True)
 class Guide:
     """F1: a mover's guide (spec §5's guided way out): `kind` "rail" (a Carriage on its Rail), "screw" (a BallNut on
-    its BallScrew), "thread" (a made screw's `Thread` in its tapped hole: unscrewed along it) or "rod" (a graph slide:
-    a bearing or bore on its rod); `axis` the guide's line, in the world."""
+    its BallScrew), "thread" (a made screw's `Thread` in its tapped hole: unscrewed along it), "rod" (a graph slide:
+    a bearing or bore on its rod) or "mesh" (a gear and its mate, `_meshed`: out of mesh along their axes); `axis`
+    the guide's line, in the world."""
 
     mover: str
     guide: str
     axis: tuple
     kind: str
     through: bool = True  # review: no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
+
+
+def _meshed(a, b) -> tuple | None:
+    """The common axis (world) of two gears in mesh (`aicad.traits` "gear", each about its own +z): their axes
+    parallel, at their centre distance within two modules (the pitch radii's sum, or a ring's less its mate's), neither
+    a herringbone (its halves lock it in mesh) nor a rack. Else None. A helical pair turns as it slides; either
+    gear's mate must be free to turn (on its bearings), which the build order assumes."""
+    if not (has(a.part, "gear") and has(b.part, "gear")):
+        return None
+    sa, sb = getattr(a.part, "spec", None), getattr(b.part, "spec", None)
+    if any(getattr(sp, "pitch_d", None) is None or getattr(sp, "herringbone", False) for sp in (sa, sb)):
+        return None
+    za, zb = _line(a, "mesh"), _line(b, "mesh")
+    if abs(_dot(za, zb)) < PARALLEL:
+        return None
+    pa, pb = _origin(a), _origin(b)
+    w = tuple(q - p for p, q in zip(pa, pb))
+    along = _dot(w, za)
+    apart = math.sqrt(max(0.0, _dot(w, w) - along * along))
+    ra, rb = sa.pitch_d.value / 2, sb.pitch_d.value / 2
+    want = abs(ra - rb) if (getattr(sa, "internal", False) or getattr(sb, "internal", False)) else ra + rb
+    if abs(apart - want) > 2 * max(sa.module.value, sb.module.value):
+        return None
+    return za
+
+
+def _origin(unit) -> tuple:
+    """A unit's own origin, in the world."""
+    place = unit.placement
+    if place is None:
+        return (0.0, 0.0, 0.0)
+    t = place.TranslationPart()
+    return (t.X(), t.Y(), t.Z())
 
 
 def _guide_kind(a, b) -> str | None:
@@ -425,7 +461,8 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     """The guides each of `movers` rides that are still in place (not in `movers` or `left`): a Carriage and the Rail
     it is jointed to or seated on (its channel touching it, as the router's are placed by `at_each`), a BallNut and
     its BallScrew (jointed, or the screw in its bore), each either way round (a rail drawn out of a carriage that
-    stays slides along it too), their lines parallel; a `Link.slides` pair (the slide's own axis)."""
+    stays slides along it too), their lines parallel; two gears in mesh (`_meshed`); a `Link.slides` pair (the
+    slide's own axis)."""
     out = []
     ms = sorted(k for k in movers if k in g.kids)
     rs, boxes, arrays = g.sorted_boxes()
@@ -443,6 +480,10 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
             if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
                 continue
             out.append(Guide(m, r, axis, kind))
+            continue
+        axis = _meshed(a, b)
+        if axis is not None:  # a gear slides out of mesh along its axis, turning (the reducer)
+            out.append(Guide(m, r, axis, "mesh"))
             continue
         axis = _threaded(a, b)
         if axis is not None:  # a made screw in the tapped hole of its thread: it unscrews along its axis

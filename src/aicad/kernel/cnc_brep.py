@@ -49,7 +49,11 @@ axes (the machining STEP is in the part's own axes).
   limitation (F2 m3): from both faces its reach halves, which can still be past the rule (a 3mm slot through 40mm is
   6.7 x from each face); a sharp-cornered one gets the corner rule, a round-ended one nothing.
 - **Walls** (`_walls`, `cnc-thin-wall`): the double-normal chords through material between every pair of faces whose
-  boxes lie within the warn line (faces sharing an edge or a vertex skipped), each end in its normal cone; a tapped
+  boxes lie within the warn line (faces sharing an edge or a vertex skipped; a pair with a freeform face, B-spline or
+  swept, only where their sampled surfaces may come within the line (`_near`, a lower bound): a helical gear's
+  twisted tooth faces have boxes that overlap their neighbours' across every tooth space, and `BRepExtrema` takes
+  about 40ms a pair on them, so the reducer's 67-tooth wheel paid 100s for 2500 pairs and found nothing), each end
+  in its normal cone; a tapped
   hole's wall grown to its thread's major diameter (the study's checker: the router base's taps leave 0.076mm), over
   the drill's whole length (conservative: the unthreaded relief below a thread grows too). Metal warns under 0.8mm
   and errs under 0.5mm; plastic (and wood, assumed) 1.5 and 1.0 (Hubs). A drafted wall (two tapered faces, no double
@@ -1168,12 +1172,64 @@ def thin_walls(body: Body, limit: float) -> list:
             fb = faces[i + 1 + int(j)]
             if (fa.index, fb.index) in adjacent:
                 continue
+            if (fa.kind == "other" or fb.kind == "other") and not _near(body, fa, fb, reach):
+                continue
             for length, mid, p, q in _chords(body, fa, fb, -1.0):
                 w = (q - p) / length
                 grown = _grown(fa, w) + _grown(fb, w)
                 if length - grown < limit - 1e-9:
                     out.append((length - grown, fa, fb, mid, grown))
     return out
+
+
+SAMPLE_STEP = 0.5  # mm: the most a freeform face's samples for `_near` lie apart along its surface
+SAMPLE_SLACK = 1.25  # a sample cell's half diagonal, times this, bounds how far its surface lies from its samples
+
+
+def _sampled(body: Body, f: _Face) -> tuple:
+    """`(points, radius)` (made once per face): a grid of points on `f`'s whole underlying surface over its UV
+    bounds, spaced at most about `SAMPLE_STEP` apart, and a radius within which every point of the face lies of one
+    of them (its cells' largest half diagonal, with `SAMPLE_SLACK` for the surface's bulge between samples)."""
+    memo = body.__dict__.setdefault("_sampled", {})
+    if f.index in memo:
+        return memo[f.index]
+    surface = BRepAdaptor_Surface(f.face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(f.face)
+
+    def grid(nu: int, nv: int) -> np.ndarray:
+        return np.array([[_v(surface.Value(u0 + (u1 - u0) * i / (nu - 1), v0 + (v1 - v0) * j / (nv - 1)))
+                          for j in range(nv)] for i in range(nu)])
+
+    coarse = grid(5, 5)
+    along_u = np.linalg.norm(np.diff(coarse, axis=0), axis=2).sum(axis=0).max()
+    along_v = np.linalg.norm(np.diff(coarse, axis=1), axis=2).sum(axis=1).max()
+    nu = min(200, max(2, math.ceil(along_u / SAMPLE_STEP) + 1))
+    nv = min(200, max(2, math.ceil(along_v / SAMPLE_STEP) + 1))
+    pts = grid(nu, nv)
+    diag = max(np.linalg.norm(pts[1:, 1:] - pts[:-1, :-1], axis=2).max(),
+               np.linalg.norm(pts[1:, :-1] - pts[:-1, 1:], axis=2).max())
+    memo[f.index] = (pts.reshape(-1, 3), SAMPLE_SLACK * diag / 2)
+    return memo[f.index]
+
+
+def _near(body: Body, fa: _Face, fb: _Face, reach: float) -> bool:
+    """Whether faces `fa` and `fb` may come within `reach` (mm): the nearest of their samples (`_sampled`) less both
+    radii, a lower bound on their distance, within it. A plane or a cylinder is read exactly by the chords."""
+    if fa.kind != "other" and fb.kind != "other":
+        return True
+    pa, ra = _sampled(body, fa)
+    pb, rb = _sampled(body, fb)
+    lo = np.maximum(pa.min(axis=0), pb.min(axis=0)) - reach - ra - rb  # only the samples near the other's box
+    hi = np.minimum(pa.max(axis=0), pb.max(axis=0)) + reach + ra + rb
+    pa = pa[np.all((pa >= lo) & (pa <= hi), axis=1)]
+    pb = pb[np.all((pb >= lo) & (pb <= hi), axis=1)]
+    if len(pa) == 0 or len(pb) == 0:
+        return False
+    best = math.inf
+    for k in range(0, len(pa), 512):  # in blocks: a 200 x 200 grid against another is 1.6e9 pairs at once
+        d = np.linalg.norm(pa[k:k + 512, None, :] - pb[None, :, :], axis=2).min()
+        best = min(best, float(d))
+    return best - ra - rb <= reach
 
 
 def _grown(f: _Face, w) -> float:

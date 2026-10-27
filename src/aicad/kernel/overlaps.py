@@ -150,9 +150,10 @@ def _holds(parent, part) -> bool:
 
 
 def _toothed(part) -> bool:
-    from aicad.kits.mech.parts import RackPiece, RingGear, SpurGear, Worm, WormWheel
+    from aicad.kits.mech.parts import RackPiece, Worm, WormWheel
+    from aicad.traits import has
 
-    return isinstance(part, (SpurGear, RingGear, Worm, WormWheel, RackPiece))
+    return has(part, "gear") or isinstance(part, (Worm, WormWheel, RackPiece))
 
 
 def _nodes(built):

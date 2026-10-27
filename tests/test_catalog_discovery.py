@@ -105,7 +105,7 @@ def test_a_miss_lists_the_nearest_names_and_their_kinds(capsys):
 
 def test_a_typo_of_a_kind_names_the_kind(capsys):
     _, out, _ = _run(capsys, "catalog", "bering")
-    assert "nearest kinds: bearing (17: aicad catalog 608)" in out
+    assert "nearest kinds: bearing (22: aicad catalog 608)" in out
 
 
 def test_a_bolt_size_aicad_lacks_lists_the_sizes_and_the_bolt_template(capsys):

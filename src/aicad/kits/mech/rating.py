@@ -1,0 +1,558 @@
+"""Gear strength, shaft loads, bearing life and keys (the helical reducer, 2026-10-27): what a gear pair carries, not
+only whether it meshes. Pure Python: analytic, from the specs and the duty, never imports OCP or `aicad.kernel`.
+
+`Rating(mesh, torque=, speed=, width=)` rates an external gear pair to ISO 6336 (method B's tooth form and stress
+factors, the load factors simplified and each one recorded with where it came from): the forces at the mesh, the
+contact stress against pitting and each gear's root stress against bending, as safety factors against the minimums.
+It passes on the torque and speed at b, so a second stage rates from the first:
+
+    R1 = mech.Rating(STAGE1, torque=4.97 * N * m, speed=1440 * rpm, width=16 * mm)
+    R2 = mech.Rating(STAGE2, torque=R1.torque_b, speed=R1.speed_b, width=22 * mm)
+    yield from R1.checks()
+
+`Shaft(...)` is one shaft's statics: the mesh forces of the gears on it (each a `Rating`'s a or b, where it sits along
+the shaft and toward which side its mate is), two bearings, and their reactions; `checks()` holds each bearing's
+L10 life (ISO 281's basic rating life, deep-groove ball bearings' X and Y) and its static safety (ISO 76) and the
+thrust left on the shaft. `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and `key_checks` its bearing
+pressure.
+
+Every figure that is not computed is a `Source`, kind "standard" or "typical", noting where it is from. The
+standards' tables here were transcribed from memory of them, not re-read this session (the cloud network blocks
+the standards' and makers' sites): each Source says so, as aicad's rule for unread values asks."""
+import math
+from dataclasses import dataclass, field
+
+from aicad.cards._core import Source
+from aicad.core.datums import Datum
+from aicad.core.features import Extrude
+from aicad.core.part import Part
+from aicad.core.sketch import Sketch
+from aicad.core.units import Length, N, Quantity, deg, m, mm, require, rpm, s, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.mesh import Mesh
+from aicad.kits.mech.spec import GearError, check_of, inv
+
+__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
+           "parallel_key"]
+
+_UNREAD = "transcribed from memory of the standard, not re-read this session (the cloud network blocks it)"
+
+ISO_6336_2 = Source("ISO 6336-2:2006 Calculation of load capacity of spur and helical gears, surface durability",
+                    "Z_H, Z_E, Z_epsilon, Z_beta and the contact stress sigma_H", "standard", note=_UNREAD)
+ISO_6336_3 = Source("ISO 6336-3:2006 Calculation of load capacity of spur and helical gears, tooth bending strength",
+                    "method B: Y_F and Y_S at the outer point of single tooth contact, Y_beta, Y_ST = 2", "standard",
+                    note=_UNREAD)
+ISO_6336_1 = Source("ISO 6336-1:2006 Basic principles and influence factors", "K_A (Annex B's table: a uniform "
+                    "electric motor driving moderate shocks, 1.25), K_Fbeta = K_Hbeta^N_F", "standard", note=_UNREAD)
+ISO_6336_5 = Source("ISO 6336-5:2016 Strength and quality of materials", "Table 1's MQ lines: through-hardened alloy "
+                    "steel sigma_Hlim = 1.313 HV + 373, sigma_Flim = 0.425 HV + 187; case-hardened MQ 1500 and "
+                    "500MPa", "standard", note=_UNREAD)
+AGMA_KV = Source("AGMA 2001-D04 dynamic factor (as Shigley, 9th ed., eq. 14-27, gives it)",
+                 "K_v = ((A + sqrt(200 V))/A)^B, B = 0.25 (12 - Q_v)^(2/3), A = 50 + 56 (1 - B), V in m/s", "standard",
+                 note="used in place of ISO 6336-1's K_v, whose methods need the gears' mass and stiffness; " + _UNREAD)
+FACE_LOAD = Source("K_Hbeta, the face load factor", "1.3 for gears between two bearings, b/d at most 1, hobbed and "
+                   "not crowned", "typical", note="a judgement in ISO 6336-1 method C's range (1.1 to 1.5); give "
+                   "face_load= from a measured contact pattern")
+MIN_SAFETY = Source("Minimum safety factors", "S_Hmin 1.0, S_Fmin 1.4 (DIN 3990's and ISO 6336's usual minimums for "
+                    "industrial gears)", "typical", note=_UNREAD)
+MESH_EFFICIENCY = Source("Mesh efficiency", "0.98 per external helical stage, its bearings included", "typical",
+                         note="hobbed and ground steel gears run 0.98 to 0.99 (Niemann; KHK)")
+SHIGLEY_X_Y = Source("ISO 281:2007 Table 3 (as Shigley, 9th ed., Table 11-1, gives it with f0 = 12.3)",
+                     "deep-groove ball bearings: e and Y by Fa/C0, X = 0.56 above e", "standard", note=_UNREAD)
+ISO_76 = Source("ISO 76:2006 Static load ratings", "P0 = max(Fr, 0.6 Fr + 0.5 Fa); s0 = C0/P0 at least 1 for quiet "
+                "running under normal loads", "standard", note=_UNREAD)
+LIFE_TARGET = Source("Bearing life targets (Shigley, 9th ed., Table 11-4)", "machines for 8-hour service: 20000 to "
+                     "30000 hours", "typical", note=_UNREAD)
+BEARING_LOAD_FACTOR = Source("Bearing load factor for gearing (Shigley, 9th ed., Table 11-5)",
+                             "1.1 to 1.3 for commercial gearing: 1.2 taken", "typical", note=_UNREAD)
+DIN_6885 = Source("DIN 6885-1:1968 parallel keys, form A", "b x h and the shaft (t1) and hub (t2) depths by shaft "
+                  "diameter", "standard", note=_UNREAD)
+KEY_PRESSURE = Source("Allowable key pressure", "100MPa on a steel hub, 50MPa on cast iron, steady loads "
+                      "(Roloff/Matek's and Decker's ranges, 90 to 150 and 40 to 70MPa)", "typical", note=_UNREAD)
+STEEL_ELASTIC = Source("Steel's elastic constants", "E 206000MPa, Poisson 0.3 (ISO 6336-2's Z_E 189.8 for a steel "
+                       "pair)", "standard", note=_UNREAD)
+
+MPa = N / mm ** 2
+HOUR = 3600 * s
+
+
+@dataclass(frozen=True)
+class GearMaterial:
+    """A gear steel: `contact_limit` (sigma_Hlim, pitting) and `bending_limit` (sigma_Flim, the root's nominal
+    endurance limit), its elastic modulus and Poisson's ratio, how it is treated, and its source."""
+
+    name: str
+    contact_limit: Quantity
+    bending_limit: Quantity
+    treatment: str
+    youngs: Quantity = 206000 * MPa
+    poisson: float = 0.3
+    source: Source = field(default=ISO_6336_5, compare=False)
+
+
+def _through_hardened(hv: float) -> tuple[Quantity, Quantity]:
+    return (1.313 * hv + 373) * MPa, (0.425 * hv + 187) * MPa
+
+
+GEAR_MATERIALS = {
+    "42CrMo4": GearMaterial("42CrMo4", *_through_hardened(300), "quenched and tempered to 300HV, hobbed"),
+    "34CrNiMo6": GearMaterial("34CrNiMo6", *_through_hardened(330), "quenched and tempered to 330HV, hobbed"),
+    "18CrNiMo7-6": GearMaterial("18CrNiMo7-6", 1500 * MPa, 500 * MPa, "case hardened to 58 to 62HRC, ground"),
+}
+
+
+def _material(value, what: str, source) -> GearMaterial:
+    if isinstance(value, GearMaterial):
+        return value
+    if isinstance(value, str) and value in GEAR_MATERIALS:
+        return GEAR_MATERIALS[value]
+    raise GearError(f"{what} is a gear steel, one of {', '.join(GEAR_MATERIALS)}, or a mech.GearMaterial(...) of your "
+                    f"own, got {value_text(value)}", source=source)
+
+
+def _factor(value, what: str, low: float, source) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < low:
+        raise GearError(f"{what} is a number of {low:g} or more, got {value_text(value)}", source=source)
+    return float(value)
+
+
+# --- ISO 6336-3 method B: the tooth form factor and stress correction factor -----------------------------------------
+
+def tooth_form(z: int, x: float, alpha_n: float, beta: float, d: float, da: float, m_n: float, h_fp: float,
+               rho_fp: float, eps_alpha: float) -> tuple[float, float]:
+    """(Y_F, Y_S): ISO 6336-3 method B for an external gear cut by a rack (no protuberance), loaded at the outer point
+    of single tooth contact of its virtual spur gear. Angles in radians, lengths in mm, `h_fp` and `rho_fp` the
+    cutter's addendum (the gear's dedendum) and tip radius."""
+    beta_b = math.asin(math.sin(beta) * math.cos(alpha_n))
+    zn = z / (math.cos(beta_b) ** 2 * math.cos(beta))
+    e = math.pi / 4 * m_n - h_fp * math.tan(alpha_n) - (1 - math.sin(alpha_n)) * rho_fp / math.cos(alpha_n)
+    g = rho_fp / m_n - h_fp / m_n + x
+    h = 2 / zn * (math.pi / 2 - e / m_n) - math.pi / 3
+    theta = math.pi / 6
+    for _ in range(100):
+        nxt = 2 * g / zn * math.tan(theta) - h
+        if abs(nxt - theta) < 1e-12:
+            theta = nxt
+            break
+        theta = nxt
+    s_fn = (zn * math.sin(math.pi / 3 - theta) + math.sqrt(3) * (g / math.cos(theta) - rho_fp / m_n)) * m_n
+    rho_f = (rho_fp / m_n + 2 * g * g / (math.cos(theta) * (zn * math.cos(theta) ** 2 - 2 * g))) * m_n
+    eps_an = eps_alpha / math.cos(beta_b) ** 2
+    dn = d / math.cos(beta_b) ** 2
+    dbn = dn * math.cos(alpha_n)
+    dan = dn + da - d
+    den = 2 * math.sqrt((math.sqrt((dan / 2) ** 2 - (dbn / 2) ** 2)
+                         - math.pi * d * math.cos(beta) * math.cos(alpha_n) / z * (eps_an - 1)) ** 2 + (dbn / 2) ** 2)
+    alpha_en = math.acos(dbn / den)
+    gamma_e = (0.5 * math.pi + 2 * x * math.tan(alpha_n)) / zn + inv(alpha_n) - inv(alpha_en)
+    alpha_fen = alpha_en - gamma_e
+    h_fe = 0.5 * ((math.cos(gamma_e) - math.sin(gamma_e) * math.tan(alpha_fen)) * den
+                  - zn * math.cos(math.pi / 3 - theta) * m_n - (g / math.cos(theta) - rho_fp / m_n) * m_n)
+    y_f = 6 * (h_fe / m_n) * math.cos(alpha_fen) / ((s_fn / m_n) ** 2 * math.cos(alpha_n))
+    big_l = s_fn / h_fe
+    q_s = s_fn / (2 * rho_f)
+    y_s = (1.2 + 0.13 * big_l) * q_s ** (1 / (1.21 + 2.3 / big_l))
+    return y_f, y_s
+
+
+def dynamic_factor(pitch_speed: float, accuracy: int) -> float:
+    """AGMA 2001's K_v at a pitch-line speed in m/s and transmission accuracy Q_v (5 to 11; a hobbed steel gear 8)."""
+    b = 0.25 * (12 - accuracy) ** (2 / 3)
+    a = 50 + 56 * (1 - b)
+    return ((a + math.sqrt(200 * pitch_speed)) / a) ** b
+
+
+class Rating:
+    """An external gear pair `mesh` carrying `torque` on its a at `speed`, over a common face `width` (ISO 6336,
+    method B's tooth factors): `material` (both gears, or `material_b` for b; `GEAR_MATERIALS` or your own
+    `GearMaterial`), `application` K_A (1.25: an electric motor driving moderate shocks), `accuracy` Q_v (8, hobbed),
+    `face_load` K_Hbeta (1.3), `efficiency` (0.98, passed on to b's torque), `life` (hours: its load cycles are
+    reported; the limits are the long-life ones, conservative for fewer cycles) and the minimum safety factors.
+
+    `ft`, `fr`, `fa`: the tangential, radial and axial forces at the mesh (nominal, at the reference circle);
+    `contact_stress` and `contact_safety`; `bending_stress` and `bending_safety`, each an (a, b) pair;
+    `torque_b`, `speed_b`; `inputs` the factors with their sources. A ring or rack pair is not rated yet
+    (`bad-gear`)."""
+
+    def __init__(self, mesh: Mesh, *, torque, speed, width, material="42CrMo4", material_b=None, application=1.25,
+                 accuracy=8, face_load=1.3, efficiency=0.98, life=20000 * HOUR, min_contact=1.0, min_bending=1.4):
+        source = caller_source()
+        if not isinstance(mesh, Mesh):
+            raise GearError(f"Rating takes a mech.Mesh of two external gears, got {value_text(mesh)}", source=source)
+        if mesh.rack or mesh.internal:
+            raise GearError(f"Rating rates an external gear pair; {mesh!r} is a "
+                            f"{'rack' if mesh.rack else 'ring'} pair, not rated yet: write a check() of its stresses",
+                            source=source)
+        self.mesh = mesh
+        self.torque = require(torque, "torque", "Rating torque", source)
+        self.speed = require(speed, "angular speed", "Rating speed", source)
+        self.width = require(width, "length", "Rating width", source)
+        self.life = require(life, "time", "Rating life", source)
+        for q, what in ((self.torque, "torque"), (self.speed, "speed"), (self.width, "width"), (self.life, "life")):
+            if not (math.isfinite(q.value) and q.value > 0):
+                raise GearError(f"Rating {what} is over 0, got {q}", source=source)
+        self.material_a = _material(material, "Rating material", source)
+        self.material_b = _material(material_b if material_b is not None else material, "Rating material_b", source)
+        self.application = _factor(application, "Rating application (K_A)", 1, source)
+        if isinstance(accuracy, bool) or not isinstance(accuracy, int) or not 5 <= accuracy <= 11:
+            raise GearError(f"Rating accuracy is AGMA's Q_v, a whole number from 5 to 11 (8: hobbed), got "
+                            f"{value_text(accuracy)}", source=source)
+        self.accuracy = accuracy
+        self.face_load = _factor(face_load, "Rating face_load (K_Hbeta)", 1, source)
+        self.efficiency = _factor(efficiency, "Rating efficiency", 0, source)
+        if self.efficiency > 1:
+            raise GearError(f"Rating efficiency is at most 1, got {efficiency}", source=source)
+        self.min_contact = _factor(min_contact, "Rating min_contact", 0, source)
+        self.min_bending = _factor(min_bending, "Rating min_bending", 0, source)
+        self._source = source
+        self._rate()
+
+    def __repr__(self) -> str:
+        return f"Rating({self.mesh!r}, {self.torque}, {self.speed})"
+
+    @property
+    def label(self) -> str:
+        return f"{self.mesh.a.teeth}/{self.mesh.b.teeth}T m{self.mesh.a.module.value:g}"
+
+    def _rate(self) -> None:
+        mesh, a, b = self.mesh, self.mesh.a, self.mesh.b
+        m_t, alpha_t, _, _, _ = a._t()
+        m_n = a.module.value
+        alpha_n = math.radians(a.pressure_angle.value)
+        beta = math.radians(a.helix_angle.value)
+        beta_b = math.radians(a.base_helix_angle.value)
+        alpha_wt = math.radians(mesh.working_pressure_angle.value)
+        d1, d2 = a.pitch_d.value, b.pitch_d.value
+        u = b.teeth / a.teeth
+        bw = self.width.value
+        t1 = self.torque.value * 1000  # N·mm
+        ft = 2 * t1 / d1
+        self.ft, self.fr, self.fa = ft * N, ft * math.tan(alpha_wt) * N, ft * math.tan(beta) * N
+        v = math.pi * d1 / 1000 * self.speed.value / 60  # m/s
+        self.pitch_speed = v * 1000 * mm / s
+        eps_a = mesh.contact_ratio
+        eps_b = bw * math.sin(beta) / (math.pi * m_n)
+        self.transverse_ratio, self.overlap_ratio = eps_a, eps_b
+        k_v = dynamic_factor(v, self.accuracy)
+        h = 2.25 * m_n
+        n_f = (bw / h) ** 2 / (1 + bw / h + (bw / h) ** 2)
+        k_fb = self.face_load ** n_f
+        load = self.application * k_v
+        # contact (ISO 6336-2): the pinion's and the wheel's are one figure here (Z_B = Z_D = 1)
+        z_h = math.sqrt(2 * math.cos(beta_b) * math.cos(alpha_wt) / (math.cos(alpha_t) ** 2 * math.sin(alpha_wt)))
+        ea, eb = self.material_a.youngs.value, self.material_b.youngs.value
+        na, nb = self.material_a.poisson, self.material_b.poisson
+        z_e = math.sqrt(1 / (math.pi * ((1 - na ** 2) / ea + (1 - nb ** 2) / eb)))
+        z_eps = (math.sqrt(1 / eps_a) if eps_b >= 1 else
+                 math.sqrt((4 - eps_a) / 3 * (1 - eps_b) + eps_b / eps_a))
+        z_beta = math.sqrt(math.cos(beta))
+        sigma_h0 = z_h * z_e * z_eps * z_beta * math.sqrt(ft / (d1 * bw) * (u + 1) / u)
+        sigma_h = sigma_h0 * math.sqrt(load * self.face_load)
+        limit_h = min(self.material_a.contact_limit.value, self.material_b.contact_limit.value)
+        self.contact_stress = sigma_h * MPa
+        self.contact_safety = limit_h / sigma_h
+        # bending (ISO 6336-3 method B): each gear's own form
+        y_beta = 1 - min(eps_b, 1.0) * min(math.degrees(beta), 30) / 120
+        stresses, safeties, forms = [], [], []
+        for g, mat in ((a, self.material_a), (b, self.material_b)):
+            rho = (g.root_fillet if g.root_fillet is not None else 0.38 * g.module).value
+            _, _, ra, _ = g.radii()
+            y_f, y_s = tooth_form(g.teeth, g.shift, alpha_n, beta, g.pitch_d.value, 2 * ra, m_n, g.dedendum * m_n,
+                                  rho, eps_a)
+            sigma_f = ft / (bw * m_n) * y_f * y_s * y_beta * load * k_fb
+            stresses.append(sigma_f * MPa)
+            safeties.append(mat.bending_limit.value * 2 / sigma_f)
+            forms.append((y_f, y_s))
+        self.bending_stress, self.bending_safety = tuple(stresses), tuple(safeties)
+        self.torque_b = self.torque * u * self.efficiency
+        self.speed_b = self.speed / u
+        self.cycles = (self.speed.value * self.life.value / 60, self.speed_b.value * self.life.value / 60)
+        self.inputs = (
+            ("K_A", self.application, ISO_6336_1), ("K_v", round(k_v, 3), AGMA_KV),
+            ("K_Hbeta", self.face_load, FACE_LOAD), ("K_Fbeta", round(k_fb, 3), ISO_6336_1),
+            ("K_Halpha = K_Falpha", 1.0, Source("K_alpha", "1.0: accurate helical gears", "typical",
+                                                 note="not modelled")),
+            ("Z_H", round(z_h, 3), ISO_6336_2), ("Z_E", round(z_e, 1), STEEL_ELASTIC),
+            ("Z_epsilon", round(z_eps, 3), ISO_6336_2), ("Z_beta", round(z_beta, 3), ISO_6336_2),
+            ("Y_F, Y_S (a)", tuple(round(f, 3) for f in forms[0]), ISO_6336_3),
+            ("Y_F, Y_S (b)", tuple(round(f, 3) for f in forms[1]), ISO_6336_3),
+            ("Y_beta", round(y_beta, 3), ISO_6336_3),
+            ("sigma_Hlim", limit_h, self.material_a.source), ("efficiency", self.efficiency, MESH_EFFICIENCY),
+            ("S_Hmin, S_Fmin", (self.min_contact, self.min_bending), MIN_SAFETY))
+
+    def checks(self, name: str | None = None):
+        """Pitting (the contact safety against `min_contact`), each gear's root bending (against `min_bending`),
+        and a helical pair's overlap ratio (a warning note under 1: the face too narrow for the helix to share the
+        load smoothly)."""
+        label = name or self.label
+        ft = self.ft.value
+        duty = f"{self.torque.to(N * m):.3g}N·m at {self.speed.value:.4g}rpm, Ft {ft:.0f}N"
+        yield check_of(f"{label}: pitting", self.contact_safety >= self.min_contact,
+                       measured=f"S_H {self.contact_safety:.2f} (sigma_H {self.contact_stress.value:.0f}MPa)",
+                       expected=f">= {self.min_contact:g}",
+                       note=f"{duty}: sigma_H {self.contact_stress.value:.0f}MPa, S_H {self.contact_safety:.2f}",
+                       fix=f"sigma_H {self.contact_stress.value:.0f}MPa: widen the face, raise the module or the "
+                           f"centre distance, or a harder steel (case hardened: 18CrNiMo7-6)")
+        for i, (gear, mat) in enumerate(((self.mesh.a, self.material_a), (self.mesh.b, self.material_b))):
+            sf, sigma = self.bending_safety[i], self.bending_stress[i].value
+            yield check_of(f"{label}: {gear.teeth}T root bending", sf >= self.min_bending,
+                           measured=f"S_F {sf:.2f} (sigma_F {sigma:.0f}MPa)", expected=f">= {self.min_bending:g}",
+                           note=f"{duty}: sigma_F {sigma:.0f}MPa against {mat.bending_limit.value:.0f}MPa x 2, "
+                                f"S_F {sf:.2f}",
+                           fix=f"sigma_F {sigma:.0f}MPa: raise the module, widen the face, or a stronger steel")
+        if self.mesh.a.helical:
+            note = None
+            if self.overlap_ratio < 1:
+                wide = math.pi * self.mesh.a.module.value / math.sin(math.radians(self.mesh.a.helix_angle.value))
+                note = (f"warning: overlap ratio {self.overlap_ratio:.2f} under 1: widen the face to {wide:.1f}"
+                        f"mm or raise the helix angle, so the helix shares the load across the face")
+            yield check_of(f"{label}: overlap ratio", True, measured=round(self.overlap_ratio, 3), expected=">= 1",
+                           note=note)
+
+
+# --- shafts and bearings -------------------------------------------------------------------------------------------
+
+# ISO 281 / Shigley Table 11-1: Fa/C0, e, Y (X = 0.56 above e)
+_XY = ((0.014, 0.19, 2.30), (0.021, 0.21, 2.15), (0.028, 0.22, 1.99), (0.042, 0.24, 1.85), (0.056, 0.26, 1.71),
+       (0.070, 0.27, 1.63), (0.084, 0.28, 1.55), (0.110, 0.30, 1.45), (0.17, 0.34, 1.31), (0.28, 0.38, 1.15),
+       (0.42, 0.42, 1.04), (0.56, 0.44, 1.00))
+
+
+def equivalent_load(fr: float, fa: float, c0: float) -> tuple[float, float, float]:
+    """(P, e, Y): a deep-groove ball bearing's dynamic equivalent load (N) for radial `fr` and axial `fa` (N), its
+    static rating `c0` (N); e and Y interpolated on Fa/C0, held at the table's ends."""
+    if fa <= 0:
+        return fr, _XY[0][1], 0.0
+    r = fa / c0
+    if r <= _XY[0][0]:
+        e, y = _XY[0][1:]
+    elif r >= _XY[-1][0]:
+        e, y = _XY[-1][1:]
+    else:
+        lo, hi = next((p, q) for p, q in zip(_XY, _XY[1:]) if p[0] <= r <= q[0])
+        t = (r - lo[0]) / (hi[0] - lo[0])
+        e, y = lo[1] + t * (hi[1] - lo[1]), lo[2] + t * (hi[2] - lo[2])
+    if fr > 0 and fa / fr <= e:
+        return fr, e, 0.0
+    return 0.56 * fr + y * fa, e, y
+
+
+@dataclass(frozen=True)
+class _Gear:
+    rating: Rating
+    role: str
+    z: float
+    toward: float
+
+
+class Shaft:
+    """One shaft's loads (its own axes: the axis along +z): `gears`, each `(rating, "a" or "b", z, toward)` (a
+    `Rating`'s pinion or wheel, its face's middle `z` along the shaft, and `toward` the direction from this shaft's
+    axis to its mate's, an angle about +z); `bearings`, two `(z, spec)` (a `BallBearingSpec` with its load ratings,
+    `mech`'s bearings: `aicad.parts.ball_bearing("6204")`); `speed`; `turning` "ccw" or "cw" about +z; how the
+    bearings take thrust: "cross" (each held outward by a cap: thrust goes to the bearing it points at) or the
+    index of the one locating bearing. Power flows from each Rating's a to its b.
+
+    `reactions`: each bearing's (radial, axial) load in N; `checks(life=)`: each bearing's L10 life (ISO 281,
+    90% reliability, a1 = 1, a_ISO = 1) at the nominal load times `load_factor` (1.2) against `life` (20000 hours),
+    and its static safety (ISO 76) at the peak, K_A times the nominal."""
+
+    def __init__(self, *, gears, bearings, speed, turning="ccw", thrust="cross", load_factor=1.2, application=None,
+                 name: str = "shaft"):
+        source = caller_source()
+        self.name = name
+        self.speed = require(speed, "angular speed", "Shaft speed", source)
+        if turning not in ("ccw", "cw"):
+            raise GearError(f"Shaft turning is 'ccw' or 'cw' about the shaft's +z, got {value_text(turning)}",
+                            source=source)
+        self.turning = turning
+        self.gears = []
+        for item in gears:
+            if not (isinstance(item, tuple) and len(item) == 4 and isinstance(item[0], Rating)
+                    and item[1] in ("a", "b")):
+                raise GearError(f"a Shaft gear is (rating, 'a' or 'b', z, toward), got {value_text(item)}",
+                                source=source)
+            z = require(item[2], "length", "Shaft gear z", source).value
+            toward = math.radians(require(item[3], "angle", "Shaft gear toward", source).value)
+            self.gears.append(_Gear(item[0], item[1], z, toward))
+        if not self.gears:
+            raise GearError("a Shaft carries at least one gear: gears=[(rating, 'a', z, toward)]", source=source)
+        if not (isinstance(bearings, (list, tuple)) and len(bearings) == 2):
+            raise GearError(f"a Shaft has two bearings, [(z, spec), (z, spec)], got {value_text(bearings)}",
+                            source=source)
+        self.bearings = []
+        for z, spec in bearings:
+            z = require(z, "length", "Shaft bearing z", source).value
+            if getattr(spec, "dynamic_load", None) is None or getattr(spec, "static_load", None) is None:
+                raise GearError(f"Shaft bearing {getattr(spec, 'name', value_text(spec))} has no load ratings: give "
+                                f"a bearing with dynamic_load and static_load (ball_bearing('6204'))", source=source)
+            self.bearings.append((z, spec))
+        if abs(self.bearings[0][0] - self.bearings[1][0]) < 1e-9:
+            raise GearError("a Shaft's two bearings sit apart along it", source=source)
+        if thrust != "cross" and thrust not in (0, 1):
+            raise GearError(f"Shaft thrust is 'cross' or the locating bearing's index, 0 or 1, got "
+                            f"{value_text(thrust)}", source=source)
+        self.thrust = thrust
+        self.load_factor = _factor(load_factor, "Shaft load_factor", 1, source)
+        self.application = (max(g.rating.application for g in self.gears) if application is None
+                            else _factor(application, "Shaft application", 1, source))
+        self._solve()
+
+    def _forces(self):
+        """Each gear's force on the shaft and where it acts: ((fx, fy, fz), (px, py, pz)), N and mm."""
+        s = 1.0 if self.turning == "ccw" else -1.0
+        out = []
+        for g in self.gears:
+            r = g.rating
+            spec = r.mesh.a if g.role == "a" else r.mesh.b
+            ft = r.ft.value
+            f = -s * ft if g.role == "a" else s * ft  # along k x e: the driver is held back, the driven pushed on
+            ex, ey = math.cos(g.toward), math.sin(g.toward)
+            tx, ty = -ey, ex  # k x e
+            hand = 1.0 if spec.hand == "right" else -1.0
+            axial = -hand * f * math.tan(math.radians(spec.helix_angle.value)) if spec.helical else 0.0
+            fr = r.fr.value
+            radius = spec.pitch_d.value / 2
+            force = (f * tx - fr * ex, f * ty - fr * ey, axial)
+            out.append((force, (radius * ex, radius * ey, g.z)))
+        return out
+
+    def _solve(self) -> None:
+        (za, _), (zb, _) = self.bearings
+        span = zb - za
+        fx = fy = fz = mx = my = 0.0
+        for (gx, gy, gz), (px, py, pz) in self._forces():
+            fx, fy, fz = fx + gx, fy + gy, fz + gz
+            dz = pz - za  # moments about bearing a's centre
+            mx += py * gz - dz * gy
+            my += dz * gx - px * gz
+        # bearing b's reaction (rbx, rby) at span along z: moment span*k x R_b = (-span*rby, span*rbx, 0)
+        rbx, rby = -my / span, mx / span
+        rax, ray = -fx - rbx, -fy - rby
+        radial = [math.hypot(rax, ray), math.hypot(rbx, rby)]
+        if self.thrust == "cross":
+            # +z thrust on the shaft is held by the bearing at the +z end
+            end = 0 if (fz > 0) == (za > zb) else 1
+        else:
+            end = self.thrust
+        axial = [0.0, 0.0]
+        axial[end] = abs(fz)
+        self.thrust_on = end
+        self.net_thrust = fz * N
+        self.reactions = tuple((radial[i] * N, axial[i] * N) for i in range(2))
+
+    def lives(self) -> list[tuple[float, float, float]]:
+        """Each bearing's (P in N, L10 in hours, s0)."""
+        out = []
+        for (z, spec), (fr, fa) in zip(self.bearings, self.reactions):
+            c, c0 = spec.dynamic_load.value, spec.static_load.value
+            fr_, fa_ = fr.value * self.load_factor, fa.value * self.load_factor
+            p, _, _ = equivalent_load(fr_, fa_, c0)
+            l10 = (c / p) ** 3 * 1e6 / (60 * self.speed.value) if p > 0 else math.inf
+            peak_r, peak_a = fr.value * self.application, fa.value * self.application
+            p0 = max(peak_r, 0.6 * peak_r + 0.5 * peak_a)
+            out.append((p, l10, c0 / p0 if p0 > 0 else math.inf))
+        return out
+
+    def checks(self, life=20000 * HOUR, min_static=1.0):
+        """Each bearing's L10 life against `life` and its static safety s0 against `min_static`; the thrust's
+        size and which bearing takes it is in the life check's note."""
+        source = caller_source()
+        life = require(life, "time", "Shaft.checks life", source)
+        hours = life.value / 3600
+        for i, ((z, spec), (p, l10, s0)) in enumerate(zip(self.bearings, self.lives())):
+            fr, fa = self.reactions[i]
+            where = f"{self.name} bearing {i} ({spec.name} at z {z:g}mm)"
+            loads = f"Fr {fr.value:.0f}N, Fa {fa.value:.0f}N, x{self.load_factor:g}: P {p:.0f}N"
+            l10_text = "unloaded" if math.isinf(l10) else f"{l10:,.0f}h"
+            yield check_of(f"{where}: L10 life", l10 >= hours, measured=l10_text, expected=f">= {hours:,.0f}h",
+                           note=f"{loads}, L10 {l10_text} at {self.speed.value:.4g}rpm",
+                           fix=f"{loads}: a larger bearing (C {spec.dynamic_load.value / 1000:.3g}kN now), or move "
+                               f"it nearer the gear's load")
+            yield check_of(f"{where}: static safety", s0 >= min_static,
+                           measured=f"s0 {s0:.1f}" if s0 < 1e9 else "unloaded",
+                           expected=f">= {min_static:g}", fix="a larger bearing")
+
+
+# --- keys ----------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ParallelKey:
+    """A DIN 6885-1 form A parallel key's section: width `b` x height `h`, the shaft's keyseat depth `t1` and the
+    hub's `t2`, for shafts over `over` up to `up_to`."""
+
+    b: Quantity
+    h: Quantity
+    t1: Quantity
+    t2: Quantity
+    over: Quantity
+    up_to: Quantity
+    source: Source = field(default=DIN_6885, compare=False)
+
+    @property
+    def name(self) -> str:
+        return f"{self.b.value:g}x{self.h.value:g}"
+
+
+PARALLEL_KEYS = tuple(ParallelKey(b * mm, h * mm, t1 * mm, t2 * mm, lo * mm, hi * mm) for lo, hi, b, h, t1, t2 in (
+    (6, 8, 2, 2, 1.2, 1.0), (8, 10, 3, 3, 1.8, 1.4), (10, 12, 4, 4, 2.5, 1.8), (12, 17, 5, 5, 3.0, 2.3),
+    (17, 22, 6, 6, 3.5, 2.8), (22, 30, 8, 7, 4.0, 3.3), (30, 38, 10, 8, 5.0, 3.3), (38, 44, 12, 8, 5.0, 3.3),
+    (44, 50, 14, 9, 5.5, 3.8), (50, 58, 16, 10, 6.0, 4.3), (58, 65, 18, 11, 7.0, 4.4)))
+
+
+def parallel_key(d) -> ParallelKey:
+    """The DIN 6885-1 key for a shaft of diameter `d` (over 6 up to 65mm)."""
+    source = caller_source()
+    d = require(d, "length", "parallel_key d", source).value
+    for k in PARALLEL_KEYS:
+        if k.over.value < d <= k.up_to.value:
+            return k
+    raise GearError(f"parallel_key: DIN 6885-1 here covers shafts over 6 up to 65mm, got {d:g}mm", source=source)
+
+
+def key_checks(d, torque, length, *, hub="steel", name: str | None = None):
+    """The key for shaft `d` carrying `torque`, its straight `length` (a form A key's length less its width):
+    the pressure on the hub's side, 2T / (d (h - t1) l), against 100MPa on steel (50 on cast iron)."""
+    source = caller_source()
+    key = parallel_key(d)
+    d = require(d, "length", "key_checks d", source).value
+    t = require(torque, "torque", "key_checks torque", source).to(N * m) * 1000
+    l = require(length, "length", "key_checks length", source).value
+    if hub not in ("steel", "cast iron"):
+        raise GearError(f"key_checks hub is 'steel' or 'cast iron', got {value_text(hub)}", source=source)
+    allow = 100.0 if hub == "steel" else 50.0
+    p = 2 * t / (d * (key.h.value - key.t1.value) * l)
+    label = name or f"key {key.name} on Ø{d:g}"
+    yield check_of(f"{label}: pressure", p <= allow, measured=f"{p:.0f}MPa", expected=f"<= {allow:g}MPa ({hub} hub)",
+                   note=f"{t / 1000:.3g}N·m over {l:g}mm: {p:.0f}MPa",
+                   fix=f"{p:.0f}MPa: a longer key (or hub), or two keys at 180deg")
+
+
+class Key(Part):
+    """A DIN 6885-1 form A parallel key (round ends) for a shaft of `d`, `length` long overall: `parallel_key(d)`'s
+    b x h along z, its `seat` port the middle of its bottom face (normal +y). Pressed into its shaft: joint the seat
+    to the keyseat's floor with `flip=True` (`joint(self.shaft.key_seat, self.key.seat, flip=True)`); its trait "key"
+    then takes it off with its shaft in the build order, through the hub it also touches. A key fitted last and
+    taken off first (a coupling's, on the shaft's end): `middle=` builds it in its shaft's own axes, its seat at
+    (0, d/2 - t1, middle), to place at the shaft's own placement, not jointed. Bought in, steel."""
+
+    process = "none"
+    material = "steel"
+    traits = frozenset({"key"})  # `aicad.traits`
+    d: Length = 25 * mm
+    length: Length = 16 * mm
+
+    def __init__(self, d=None, length=None, middle=None, **params):
+        if d is not None:
+            params["d"] = d
+        if length is not None:
+            params["length"] = length
+        super().__init__(**params)
+        self.middle = None if middle is None else require(middle, "length", "Key middle", caller_source())
+
+    def build(self):
+        key = parallel_key(self.d)
+        at = (0 * mm, 0 * mm, 0 * mm) if self.middle is None else (0 * mm, self.d / 2 - key.t1, self.middle)
+        self.floor = Datum.frame(at=at, normal="+y")
+        self.body = Extrude(Sketch.slot(self.length, key.b, along="v").on(self.floor), key.h)
+        self.port("seat", self.floor)

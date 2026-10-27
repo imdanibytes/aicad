@@ -154,6 +154,8 @@ STOPPING = frozenset({
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     # a part's `process` or `material` names none aicad or the project knows (`aicad.process`)
     "unknown-process", "unknown-material",
+    # a part's `colour` that is none of `aicad.colour`'s forms (the small gaps, 2026-10-27)
+    "bad-colour",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
     # loading a part file and applying overrides (`aicad.project`), and
     # changing a feature after its part was recorded
@@ -299,7 +301,10 @@ STOPPING = frozenset({
 # FDM D across a horizontal axis turned its flat to the print direction, not the drilled face's +v).
 # The mouse (2026-10-26, `kernel.ops.shell`): `shell-smooth-offset`, a Shell built by the smooth (simple) offset
 # because OCCT's join offset failed on its freeform body (OCCT-160), its walls measured.
-INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset"})
+# The small gaps (2026-10-27, `kernel.evaluate._note_fallback`): `batch-fallback`, a pattern whose one boolean
+# failed, joined one instance at a time (its cost grows with the square of the count), with both routes' times.
+INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
+                        "batch-fallback"})
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the

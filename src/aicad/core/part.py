@@ -517,7 +517,7 @@ def _plain_attribute(cls: type, name: str) -> bool:
     return False
 
 
-_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked")
+_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked", "colour")
 
 
 class Part(Node):
@@ -548,6 +548,10 @@ class Part(Node):
     # also constructor keywords, as above
     bought_source: object = None
     not_checked: tuple = ()
+    # the small gaps (2026-10-27): what the part looks like in the renders, the STEP files and the BOM (`aicad.colour`:
+    # "#RRGGBB", a name, or a name and its value); None defers to the nearest owner's, then none. A class attribute,
+    # also a constructor keyword, as above
+    colour: str | None = None
     # what the part is to the engineering checks (`aicad.traits`: "carriage", "foot", ...), a class attribute;
     # inherited, so a catalogue subclass keeps its class's
     traits: frozenset = frozenset()

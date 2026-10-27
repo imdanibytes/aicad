@@ -310,7 +310,10 @@ def _mount_row(node, frame, assembly, clip, screw_ids):
     elif plan.engagement is not None:
         pitch = mount.screw.pitch.value if getattr(mount.screw, "pitch", None) is not None else None
         thread = f"{name}x{_g(pitch)}" if pitch is not None else name
-        call = HoleCall("tapped", "tapped", mount.drill, depth, thread, depth, feature=feature)
+        # its thread (the plan's engagement) apart from its drill, which runs 0.5·D past it (`clip_rules`); a tap
+        # through all of the wall is threaded through
+        tapped = None if through and plan.engagement >= seat_of(assembly, clip).wall - 1e-9 else plan.engagement
+        call = HoleCall("tapped", "tapped", mount.drill, depth, thread, tapped, feature=feature)
     else:
         call = HoleCall("clearance", "clearance", mount.drill, depth, item=name, feature=feature)
     kind, size, deep, seat, _ = _cells_of(call)

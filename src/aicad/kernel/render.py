@@ -7,8 +7,8 @@ bytes) per view. No display, GPU or OpenGL: the shapes are tessellated with
 
 What a picture shows:
 
-- Each body (the root's own, then each child's, in tree order) in its own
-  muted colour, flat Lambert shading from one key light (fixed relative to
+- Each body (the root's own, then each child's, in tree order) in its
+  part's `colour` (`aicad.colour`), else its own muted colour, flat Lambert shading from one key light (fixed relative to
   the camera) plus ambient light.
 - The BRep edges (seams and degenerate edges left out), projected and
   depth-tested so only visible edges show, plus the outline where a body
@@ -123,6 +123,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from PIL import Image, ImageDraw, ImageFont
 
+from aicad.colour import colour_of, rgb
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port, export_target
@@ -155,6 +156,15 @@ PALETTE = (
     (200, 164, 128),  # clay
     (160, 150, 196),  # lavender
 )
+
+
+def _body_colour(node: Built, b: int) -> tuple:
+    """Body `b`'s colour: its part's `colour` (`aicad.colour`, its own or an owner's), else the palette's, in tree
+    order."""
+    given = colour_of(node.part)
+    return rgb(given) if given is not None else PALETTE[b % len(PALETTE)]
+
+
 AMBIENT = 0.4
 MARGIN = 0.08  # of the image size, each side
 TRIAD = ((1, 0, 0, (200, 60, 60), "X"), (0, 1, 0, (40, 150, 60), "Y"), (0, 0, 1, (50, 90, 210), "Z"))
@@ -580,7 +590,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
     meshes: dict = {}  # `_mesh_key` -> its _Mesh, in the body's own frame
     base = 0
     for b, (node, body) in enumerate(bodies):
-        colour = PALETTE[b % len(PALETTE)]
+        colour = _body_colour(node, b)
         if half is not None:  # a section cuts each body where it stands: a mesh per instance, in the world
             mesh, trsf = _mesh(body.shape, deflection, half, node.part.path), None
         else:  # meshed in its own frame and placed, shared or not (OCCT-080: meshing it placed gives other triangles)

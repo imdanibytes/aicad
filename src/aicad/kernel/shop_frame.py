@@ -132,8 +132,9 @@ def file_label(short: str) -> str:
 def write_parts(root, ids, out: Path, profile) -> list:
     """Each machined part's (`process.machined`: cnc, or a non-printed part's own `shop = "self"`) and each sheet
     part's (its formed shape; its flat is the pack's `sheet/`) local body turned by its frame to
-    `<id>-<short path>.step` (`_step` under `_quiet` and `_step_settings`, named `<id> <designation>`); each fdm
-    part's `.stl` and `.3mf` (`_stl`, `_3mf`, print pose as `--each`). The short path is the path below the root
+    `<id>-<short path>.step` (`_step` under `_quiet` and `_step_settings`, named `<id> <designation>`), and each
+    moulded part's in its own axes; each fdm or sls part's `.stl` and `.3mf` (`_stl`, `_3mf`, print pose as
+    `--each`). The short path is the path below the root
     (`y.bed`). Tree order."""
     from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose
     from aicad.process import machined, print_direction_of, process_of
@@ -148,16 +149,17 @@ def write_parts(root, ids, out: Path, profile) -> list:
         ident, short = ids[path], _short(root, path)
         stem = f"{ident}-{file_label(short)}"
         process = process_of(node.part, profile).value
-        if machined(node.part, profile) or process == "sheet":
-            frame = shop_frame(node, profile)
-            moved = BRepBuilderAPI_Transform(node.local_body.shape, frame.trsf(), True).Shape()
+        if machined(node.part, profile) or process in ("sheet", "mould"):
+            # a moulded part has no shop frame: its STEP is in its own axes, as its mould is drawn
+            moved = node.local_body.shape if process == "mould" else BRepBuilderAPI_Transform(
+                node.local_body.shape, shop_frame(node, profile).trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"
             data = _step([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=moved))],
                          stem)
             file = out / f"{stem}.step"
             _write(file, data)
             written.append((ident, path, file))
-        elif process == "fdm":
+        elif process in ("fdm", "sls"):
             posed = print_pose(node.local_body.shape, print_direction_of(node.part, profile).value)
             bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
             for ext, writer in (("stl", _stl), ("3mf", _3mf)):

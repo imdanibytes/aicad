@@ -16,9 +16,11 @@ bottom). `held_from(base)` lists the bricks no chain of clutches reaches from th
 reached stays together when lifted by its baseplate.
 
 Each part is bought (process "none", ABS at 1.04g/cm³): its `designation` is LEGO's design number and name, so the
-BOM groups by part, as a LEGO parts list does.
+BOM groups by part and colour, as a LEGO parts list does. `Layout.add(..., colour="Red")` gives an element its LEGO
+colour (`LEGO_COLOURS`, Rebrickable's sRGB values), which the renders draw and the BOM's colour column lists.
 
 Pure Python apart from the parts' `build()`: never imports OCP or `aicad.kernel`."""
+import re
 from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
@@ -240,17 +242,37 @@ class Baseplate32(Baseplate):
 
 TURNS = (0, 90, 180, 270)
 
+LEGO_COLOURS_SOURCE = Source("Rebrickable's LEGO colours", "each solid colour's sRGB value, as Rebrickable and LDraw "
+                             "list them", "public", url="https://rebrickable.com/colors/",
+                             note="LEGO publishes no sRGB values: these are the community's, from the moulded parts")
+# LEGO's solid colours by their common (BrickLink) names, sRGB (`LEGO_COLOURS_SOURCE`)
+LEGO_COLOURS = {
+    "White": "#FFFFFF", "Black": "#05131D", "Red": "#C91A09", "Blue": "#0055BF", "Yellow": "#F2CD37",
+    "Green": "#237841", "Bright Green": "#4B9F4A", "Orange": "#FE8A18", "Tan": "#E4CD9E", "Dark Red": "#720E0F",
+    "Reddish Brown": "#582A12", "Light Bluish Gray": "#A0A5A9", "Dark Bluish Gray": "#6C6E68",
+}
+
+
+def lego_colour(name: str | None) -> str | None:
+    """A LEGO colour's `colour` text (`aicad.colour`'s name-and-value form, `"Red #C91A09"`) from its name in
+    `LEGO_COLOURS`; any other colour aicad reads is passed on as it is; None stays None (no colour)."""
+    if name is None:
+        return None
+    return f"{name} {LEGO_COLOURS[name]}" if name in LEGO_COLOURS else name
+
 
 @dataclass(frozen=True)
 class Placed:
     """One element of a `Layout`: `kind` (its class) with its footprint's low corner at stud cell (`i`, `j`), its
-    underside at `level` (plates above the baseplate's top), turned `turn` degrees about +z."""
+    underside at `level` (plates above the baseplate's top), turned `turn` degrees about +z, in `colour` (a name of
+    `LEGO_COLOURS`, or any colour `aicad.colour` reads; None: none)."""
 
     kind: type
     i: int
     j: int
     level: int
     turn: int = 0
+    colour: str | None = None
 
     @property
     def size(self) -> tuple[int, int]:
@@ -295,8 +317,9 @@ class Layout:
 
     base: type = Baseplate32
     items: list = field(default_factory=list)
+    base_colour: str | None = None  # the baseplate's (a name of `LEGO_COLOURS`, or any colour)
 
-    def add(self, kind: type, i: int, j: int, level: int, turn: int = 0) -> Placed:
+    def add(self, kind: type, i: int, j: int, level: int, turn: int = 0, colour: str | None = None) -> Placed:
         if not (isinstance(kind, type) and issubclass(kind, LegoPart)) or issubclass(kind, Baseplate):
             raise LegoError(f"Layout.add places a LEGO element class (Brick2x4, Slope2x2 ...), got {kind!r}")
         if turn not in TURNS:
@@ -304,7 +327,11 @@ class Layout:
         for v, what in ((i, "i"), (j, "j"), (level, "level")):
             if not isinstance(v, int) or isinstance(v, bool):
                 raise LegoError(f"Layout.add {what} is a whole number of studs or plates (the grid), got {v!r}")
-        placed = Placed(kind, i, j, level, turn)
+        if colour is not None:
+            from aicad.colour import parse
+
+            parse(lego_colour(colour))  # bad-colour where it is added, not at the build
+        placed = Placed(kind, i, j, level, turn, colour)
         self.items.append(placed)
         return placed
 
@@ -360,15 +387,24 @@ class Layout:
         return [p for n, p in enumerate(self.items) if n not in seen]
 
     def place(self, assembly: Part, prefix: str = "") -> None:
-        """Make `assembly.<prefix>base` (the baseplate, its corner at the origin) and one pattern per element class,
-        `assembly.<prefix><class name, lower case>s` (`brick1x4s`), each in the order added."""
+        """Make `assembly.<prefix>base` (the baseplate, its corner at the origin) and one pattern per element class and
+        colour, `assembly.<prefix><class name, lower case>s` (`brick1x4s`) where the class comes in one colour, else
+        `..._<colour>` (`brick1x4s_red`), each in the order added."""
         from aicad.core.pattern import Pose
 
         base = self.base
-        setattr(assembly, f"{prefix}base", base().at(base.nx * PITCH / 2 * mm, base.ny * PITCH / 2 * mm, 0 * mm))
+        plate = base(colour=lego_colour(self.base_colour)) if self.base_colour is not None else base()
+        setattr(assembly, f"{prefix}base", plate.at(base.nx * PITCH / 2 * mm, base.ny * PITCH / 2 * mm, 0 * mm))
         groups: dict = {}
         for p in self.items:
-            groups.setdefault(p.kind, []).append(p)
-        for kind, items in groups.items():
+            groups.setdefault((p.kind, p.colour), []).append(p)
+        hues: dict = {}
+        for kind, colour in groups:
+            hues.setdefault(kind, []).append(colour)
+        for (kind, colour), items in groups.items():
             poses = [Pose(x * mm, y * mm, z * mm, p.turn * deg) for p in items for x, y, z in [p.centre()]]
-            setattr(assembly, f"{prefix}{kind.__name__.lower()}s", kind().at_each(poses))
+            name = f"{prefix}{kind.__name__.lower()}s"
+            if len(hues[kind]) > 1:
+                name += "_" + ("_".join(re.findall(r"[a-z0-9]+", colour.lower())) if colour else "plain")
+            one = kind(colour=lego_colour(colour)) if colour is not None else kind()
+            setattr(assembly, name, one.at_each(poses))

@@ -5,7 +5,8 @@
   own frames (`export._same_body`) share a product, so 12 carriages are 12 instances of one product;
 - an instance per placement, named by its path, its location relative to its parent assembly;
 - each part product named `<id> <designation>` (from the BOM's rows, `names`), each assembly `<Class> <short path>`;
-- a colour per process (`COLOURS`), in sRGB both ways (`Quantity_TOC_RGB` is linear).
+- a colour per process (`COLOURS`), or the part's own `colour` (`aicad.colour`), in sRGB both ways (`Quantity_TOC_RGB`
+  is linear).
 
 The file's bytes depend only on the tree: a fixed header time stamp, the NAUO ids numbered again (OCCT-065,
 `aicad.fab.canon.renumber_nauo`) and the colour block written canonically (OCCT-066, `canonical_tail`).
@@ -46,6 +47,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.XCAFApp import XCAFApp_Application
 from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentTool
 
+from aicad.colour import colour_of, parse as parse_colour
 from aicad.fab.canon import canonical_tail, renumber_nauo, share_values
 from aicad.fab.step_count import OWN_BODY, joined, relative
 from aicad.kernel.export import (
@@ -160,21 +162,24 @@ def build_doc(root, names: dict[str, str] | None, profile):
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     shapes.SetAutoNaming_s(False)  # the names are only those set here (study pitfall 9)
-    defs: list = []  # [built, product name, label, instances, own body, process]: one product per part definition
+    defs: list = []  # [built, product name, label, instances, own body, process, colour]: one product per part definition
     subs: list = []  # [class, components, label]: the plain STEP's sub-assembly products (`plain_sub`)
     count = {"assemblies": 0, "instances": 0}
 
     def product_of(b, own=False):
         """The part product of `b`'s body (`own`: a part with children's own body)."""
         process, given = _process(b.part, profile), None if names is None else names.get(b.part.path)
+        painted = colour_of(b.part)
+        hue = parse_colour(painted)[1] if painted is not None else COLOURS.get(process, COLOURS["none"])
         name = given or f"{type(b.part).__name__} {b.part.path if names is None else _short(root, b.part.path)}"
         if own and not given:  # a default name is its assembly's too: tell them apart
             name += " (own body)"
         for d in defs:
             if type(d[0].part) is not type(b.part):
                 continue
-            # the fab pack groups by BOM name; the plain STEP by process (one colour) and own body or not
-            alike = d[1] == name if names is not None else (d[4], d[5]) == (own, process)
+            # the fab pack groups by BOM name (its colour in it); the plain STEP by process and part colour (one
+            # colour) and own body or not
+            alike = d[1] == name if names is not None else (d[4], d[5], d[6]) == (own, process, hue)
             if alike and _same_body(d[0], b):
                 d[3] += 1
                 return d[2]
@@ -182,9 +187,9 @@ def build_doc(root, names: dict[str, str] | None, profile):
         # shared by every instance of its key (M6c Task 3b); the document holds its own
         label = shapes.AddShape(BRepBuilderAPI_Copy(b.local_body.shape, True, False).Shape(), False, False)
         _name(label, name)
-        rgb = _rgb(COLOURS.get(process, COLOURS["none"]))
+        rgb = _rgb(hue)
         colours.SetColor(label, Quantity_Color(*rgb, Quantity_TOC_sRGB), XCAFDoc_ColorGen)
-        defs.append([b, name, label, 1, own, process])
+        defs.append([b, name, label, 1, own, process, hue])
         return label
 
     def plain_sub(b):

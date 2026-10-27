@@ -12,7 +12,8 @@ Intake:
   The defaults, 24 x 12 x 8, make a cottage of about 270 elements. `-o width=240mm -o depth=240mm -o courses=...`
   (a stud is 8mm, a course 9.6mm) scales it: aicad's parameters are lengths.
 - The elements' geometry is `aicad.parts.lego`'s: studs, tubes and pins at the commonly published sizes, 0.1mm of
-  play each side. They are bought (process "none", ABS).
+  play each side. They are bought (process "none", ABS), each in its LEGO colour (red walls, a dark bluish grey
+  roof, a green baseplate: assumed), which the renders draw and the BOM lists.
 
 Options considered:
 1. One house whose size is its parameters, every element placed by `Layout` on the stud grid, a pattern per element
@@ -51,6 +52,8 @@ STOREY = 6  # courses: a storey's height, each with its row of windows
 WALL_BRICKS = {4: Brick1x4, 3: Brick1x3, 2: Brick1x2, 1: Brick1x1}  # by length in studs
 SLOPES = {4: Slope4x2, 2: Slope2x2, 1: Slope1x2}  # by width in studs
 RIDGE = {4: Plate2x4, 2: Plate2x2, 1: Plate1x2}  # by length along the ridge
+# the colours (assumed: a red-brick cottage, its roof grey, on a green baseplate), LEGO's names (`LEGO_COLOURS`)
+WALLS, ROOF, GROUND = "Red", "Dark Bluish Gray", "Green"
 
 
 def _pieces(start: int, end: int, phase: int, sizes) -> list[tuple[int, int]]:
@@ -102,26 +105,26 @@ def house(lay: Layout, x0: int, y0: int, w: int, d: int, courses: int) -> None:
         for side, y in (("front", y0), ("back", y0 + d - 1)):
             for a, b in _runs([x for x in xs if not open_at(side, x, c)]):
                 for at, n in _pieces(a, b, phase - x0, WALL_BRICKS):
-                    lay.add(WALL_BRICKS[n], at, y, level, turn=90)
+                    lay.add(WALL_BRICKS[n], at, y, level, turn=90, colour=WALLS)
         for side, x in (("left", x0), ("right", x0 + w - 1)):
             for a, b in _runs([y for y in ys if not open_at(side, y, c)]):
                 for at, n in _pieces(a, b, phase - y0, WALL_BRICKS):
-                    lay.add(WALL_BRICKS[n], x, at, level)
+                    lay.add(WALL_BRICKS[n], x, at, level, colour=WALLS)
     # the roof: a row of slopes each side a course, stepping in a stud, the gable ends' bricks between them
     eaves = 3 * courses
     rows = (d - 2) // 2
     for r in range(rows):
         level, phase = eaves + 3 * r, 2 * (r % 2) - x0
         for at, n in _pieces(x0, x0 + w, phase, SLOPES):
-            lay.add(SLOPES[n], at, y0 + r, level)  # falls toward -y
-            lay.add(SLOPES[n], at, y0 + d - 2 - r, level, turn=180)  # falls toward +y
+            lay.add(SLOPES[n], at, y0 + r, level, colour=ROOF)  # falls toward -y
+            lay.add(SLOPES[n], at, y0 + d - 2 - r, level, turn=180, colour=ROOF)  # falls toward +y
         lo, hi = y0 + r + 2, y0 + d - 2 - r
         for x in (x0, x0 + w - 1):
             for at, n in _pieces(lo, hi, 2 * (r % 2) - y0, WALL_BRICKS):
-                lay.add(WALL_BRICKS[n], x, at, level)
+                lay.add(WALL_BRICKS[n], x, at, level, colour=WALLS)
     # the ridge: plates across the last two stud rows
     for at, n in _pieces(x0, x0 + w, 0, RIDGE):
-        lay.add(RIDGE[n], at, y0 + rows, eaves + 3 * rows, turn=0 if n == 1 else 90)
+        lay.add(RIDGE[n], at, y0 + rows, eaves + 3 * rows, turn=0 if n == 1 else 90, colour=ROOF)
 
 
 class LegoHouse(Assembly):
@@ -132,7 +135,7 @@ class LegoHouse(Assembly):
     def build(self):
         w, d = round(self.width.value / STUD), round(self.depth.value / STUD)
         courses = round(self.courses.value / COURSE)
-        lay = Layout(base=Baseplate32)
+        lay = Layout(base=Baseplate32, base_colour=GROUND)
         house(lay, (32 - w) // 2, (32 - d) // 2, w, d, courses)
         lay.place(self)
         self._layout = lay

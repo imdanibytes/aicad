@@ -104,7 +104,7 @@ def test_three_formats_hold_the_same_rows(kit):
     rows, _ = bom_rows(kit, kit.profile)
     table = list(csv.DictReader(io.StringIO(bom_csv(rows))))
     assert [t["id"] for t in table] == [r.id for r in rows]
-    assert list(table[0]) == ["id", "designation", "qty", "unit", "process", "material", "stock", "file",
+    assert list(table[0]) == ["id", "designation", "qty", "unit", "process", "material", "colour", "stock", "file",
                               "used on", "source", "note", "comes with"]
     data = json.loads(bom_json(rows, {"sha": "x"}))
     assert [d["id"] for d in data["rows"]] == [r.id for r in rows]

@@ -6,8 +6,8 @@ import json
 from dataclasses import asdict, dataclass, replace
 
 PREFIX = {"made": "P", "bought": "B", "fastener": "F", "stock": "C"}
-COLUMNS = ("id", "designation", "qty", "unit", "process", "material", "stock", "file", "used on", "source", "note",
-           "comes with")
+COLUMNS = ("id", "designation", "qty", "unit", "process", "material", "colour", "stock", "file", "used on", "source",
+           "note", "comes with")
 
 
 @dataclass(frozen=True)
@@ -16,7 +16,8 @@ class Row:
     "m", "ml"); `stock` a made part's blank in its shop frame, or a length of stock's uncut length; `file` a made part's
     file under the pack; `used_on` the instances or joints; `source` where the row comes from ("model", the spec's
     source, "declared", "derived: ...", "screw_fits"); `comes_with` the row a part or screw comes with ("B07 SFU1204");
-    `frame` a made part's shop frame, `{"rotation": 3x3, "shift": 3}`."""
+    `frame` a made part's shop frame, `{"rotation": 3x3, "shift": 3}`; `colour` the part's `colour` as given
+    (`aicad.colour`), empty where it has none: alike parts of two colours are two rows."""
 
     id: str
     kind: str
@@ -32,6 +33,13 @@ class Row:
     note: str = ""
     comes_with: str | None = None
     frame: dict | None = None
+    colour: str = ""
+
+
+def key(r: Row) -> tuple:
+    """A bought or stock row's key among the BOM's writers: its kind and designation, and its colour where it has one
+    (a red and a white brick of one design are two rows)."""
+    return (r.kind, r.designation, r.colour) if r.colour else (r.kind, r.designation)
 
 
 def ids(rows) -> list[Row]:
@@ -50,8 +58,8 @@ def _qty(r: Row) -> str:
 
 
 def _cells(r: Row) -> list[str]:
-    return [r.id, r.designation, _qty(r), r.unit, r.process, r.material, r.stock, r.file, r.used_on, r.source, r.note,
-            r.comes_with or ""]
+    return [r.id, r.designation, _qty(r), r.unit, r.process, r.material, r.colour, r.stock, r.file, r.used_on, r.source,
+            r.note, r.comes_with or ""]
 
 
 def bom_csv(rows) -> str:
@@ -110,6 +118,8 @@ def bom_md(rows, head: dict) -> str:
              ", ".join(s for s in say if s) + (". " if any(say) else "") + "Every row's source is in its last column.",
              ""]
     for title, found, columns in sections:
+        if any(r.colour for r in found):  # a colour column where a row of the table has one
+            columns = [*columns[:2], col("colour", lambda r: r.colour), *columns[2:]]
         lines += [f"## {title}", ""]
         lines += _table(found, columns) if found else ["None."]
         lines.append("")

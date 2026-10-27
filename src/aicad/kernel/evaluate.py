@@ -14,6 +14,7 @@ callback (or None): `on_part(part)` is called before each part is evaluated
 (`aicad.worker`) reports them, so a crash inside OpenCascade can name the
 feature it happened in (spec §5.6)."""
 import math
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -837,6 +838,29 @@ def _end_turn(feature: Extrude) -> float:
 BATCH_PATTERNS = True
 
 
+def _note_fallback(feature: Feature, fell: tuple | None, count: int, notes: list | None) -> None:
+    """The `batch-fallback` info note (LEGO findings 4): a pattern whose one
+    boolean failed (`fell`: the error, the batch's time, when the fallback
+    began), so its `count` instances were joined one at a time, a cost that
+    grows with their square. The fallback's result is the reference's, so
+    the note only says what it cost and why the batch failed."""
+    if fell is None:
+        return
+    err, batch_s, began = fell
+    alone_s = time.perf_counter() - began
+    if notes is not None:
+        why = err.code or type(err).__name__
+        notes.append((feature, "batch-fallback",
+                      f"its {count} instances' one boolean failed ({why}: {_first_line(err)}), so they were "
+                      f"joined one at a time: the batch took {batch_s:.2f}s and the fallback {alone_s:.2f}s, a "
+                      f"cost that grows with the square of the count"))
+
+
+def _first_line(err: Exception) -> str:
+    text = str(getattr(err, "message", None) or err).strip()
+    return text.splitlines()[0][:160] if text else "no message"
+
+
 def _instance_frame(before: TaggedShape | None, datums: dict, placement: Placement | None, feature: Feature,
                     roles: dict) -> Frame:
     """The frame a pattern instance is placed in, read on `before`, the
@@ -851,7 +875,8 @@ def _instance_frame(before: TaggedShape | None, datums: dict, placement: Placeme
     return placement_frame(before, datums, placement, feature, roles)
 
 
-def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict,
+                   notes: list | None = None) -> TaggedShape:
     """An `Extrude` (a `Box`, a `Cylinder`), each pattern instance its own
     application in index order, its faces tagged with its `index` (spec
     §3.5, §5.2), every instance's frame read on the body before the
@@ -861,7 +886,9 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     in any way is applied again one instance at a time, so its diagnostic
     is the one-at-a-time route's (an instance with no effect is not hidden
     by another's apart solid, or by a later instance's tool that fails to
-    build)."""
+    build). A batch that failed where the one-at-a-time route succeeds adds a
+    `batch-fallback` note to `notes`, with both routes' times
+    (`_note_fallback`)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
@@ -873,10 +900,13 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         return _apply_text(feature, body, datums, roles, placed)
     if feature.until is not None:
         return _apply_until(feature, body, datums, roles, placed)
+    fell = None
     if len(placed) > 1 and BATCH_PATTERNS:
+        started = time.perf_counter()
         try:
             return _apply_batch(feature, body, datums, roles, placed)
-        except AicadError:
+        except AicadError as err:
+            fell = (err, time.perf_counter() - started, time.perf_counter())
             # The batch meets every instance's faults at once: several solids, or a later
             # instance's tool failing to build, can hide an instance that alone has no effect,
             # and so can a later instance's frame failing to resolve (reference-cardinality,
@@ -904,6 +934,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
             if err.code == "no-effect" and feature.cut:
                 _cut_missed(err, feature, frame, body, placement)
             raise
+    _note_fallback(feature, fell, len(placed), notes)
     return body
 
 
@@ -1058,7 +1089,8 @@ def _revolved(feature: Revolve, sf, index: int | None) -> TaggedShape:
         return sweeps.revolve(feature, sf, feature.axis, feature.angle, offset=feature.offset, index=index)
 
 
-def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict,
+                   notes: list | None = None) -> TaggedShape:
     """A `Revolve` (spec §3.4), each pattern instance its own application
     in index order, turned about its own placement frame's axis line and
     tagged with its `index`; batched as `_apply_extrude` batches (every
@@ -1072,15 +1104,18 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
         )
     placed = instances(feature.placement)
     before = body
+    fell = None
     if len(placed) > 1 and BATCH_PATTERNS:
+        started = time.perf_counter()
         try:
             frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
             sections = [(_sketch_face(feature, f), i) for i, f in frames]
             if feature.cut:
                 return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
             return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
-        except AicadError:  # a boolean's fault or a frame's (`_apply_extrude`)
-            pass  # applied one at a time below, which reports the first fault in index order
+        except AicadError as err:  # a boolean's fault or a frame's (`_apply_extrude`)
+            # applied one at a time below, which reports the first fault in index order
+            fell = (err, time.perf_counter() - started, time.perf_counter())
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
@@ -1096,6 +1131,7 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
             if err.code == "no-effect" and index is not None:
                 err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
             raise
+    _note_fallback(feature, fell, len(placed), notes)
     return body
 
 
@@ -1283,9 +1319,9 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     datums = {} if datums is None else datums
     roles = {} if roles is None else roles
     if isinstance(feature, Extrude):
-        return _apply_extrude(feature, body, datums, roles)
+        return _apply_extrude(feature, body, datums, roles, notes)
     if isinstance(feature, Revolve):
-        return _apply_revolve(feature, body, datums, roles)
+        return _apply_revolve(feature, body, datums, roles, notes)
     if isinstance(feature, Loft):
         return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, HelicalSweep):

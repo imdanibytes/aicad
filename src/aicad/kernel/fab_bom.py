@@ -1,9 +1,11 @@
 """The fab pack's BOM (F1 spec §1, plan Task 4): the rows of a built tree, every fact read from the build.
 
-- made parts: one row per `_same_body` class across the whole tree (same process and material, `own_row` never
-  merged), each with its blank in the shop frame (`shop_frame`) and its file;
-- bought parts: one row per designation (the spec's name, or its model), and the `buy` records' rows; a part that
-  comes with another (`supplied_with`: a ball nut on its screw) names it in `comes_with`;
+- made parts: one row per `_same_body` class across the whole tree (same process, material and colour, `own_row` never
+  merged), machined, printed, sheet and moulded, each with its blank in the shop frame (`shop_frame`; a printed or
+  moulded part's box) and its file;
+- bought parts: one row per designation (the spec's name, or its model) and colour, with the material the part itself
+  names, and the `buy` records' rows; a part that comes with another (`supplied_with`: a ball nut on its screw) names
+  it in `comes_with`;
 - fasteners: `fab_screws`' rows, a zero row where a kind is absent, what a bought part brings as `comes_with` rows;
 - stock by length: rails, ball screws, chains and extrusions by their length, belts by theirs; cables by the metre (or by their given
   length) from `cables_ok`'s records, a gap where the build ran no checks.
@@ -13,7 +15,8 @@ import re
 from dataclasses import dataclass, field, replace
 
 from aicad.core.units import Quantity
-from aicad.fab.bom import Row, ids
+from aicad.colour import colour_of, parse as parse_colour
+from aicad.fab.bom import Row, ids, key as row_key
 from aicad.fab.gaps import Gap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
@@ -86,6 +89,22 @@ def _material(name: str) -> str:
     return name.removeprefix("aluminium_")
 
 
+def _colour(part) -> str:
+    """A part's colour as the BOM shows it (`aicad.colour.parse`'s name), empty where none is set."""
+    given = colour_of(part)
+    return "" if given is None else parse_colour(given)[0]
+
+
+def _bought_material(part) -> str:
+    """A bought part's material where the part itself (its class or its call) names one (a LEGO brick's ABS, which its
+    mass is read in); empty where it only inherits one from an owner or the project, which says what the made parts
+    are, not what a bought one is."""
+    from aicad.process import _declared
+
+    value, where = _declared(part, "material")
+    return _material(value) if where is part and isinstance(value, str) else ""
+
+
 def _blank(node, frame, process: str, material: str, profile=None) -> str:
     """A made part's blank as `X x Y x Z mm, how` in its shop frame; a part with no shop frame (printed) its box in its
     own axes, "printed" ("moulded" for a `mould` part); a sheet part its flat, `W x H mm flat from T mm sheet`
@@ -136,6 +155,9 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
     return text
 
 
+PRINTED = ("fdm", "sls")  # a made part printed: its file an STL, no shop frame
+
+
 def _made(root, leaves, profile):
     """The made rows: `(rows, the extension each file takes, each group's part paths)`, grouped by `_same_body`."""
     from aicad.kernel.export import _same_body
@@ -145,30 +167,33 @@ def _made(root, leaves, profile):
     groups: list = []
     for node, _ in leaves:
         process = process_of(node.part, profile).value
-        # the profile's [cnc] shop makes none machined; a sheet part is made from its flat (the PC case)
-        if not (machined(node.part, profile) or process in ("fdm", "sheet")):
+        # the profile's [cnc] shop makes none machined; a sheet part is made from its flat (the PC case); a moulded
+        # part is made in its mould (the tire's rubber, the drill's housing)
+        if not (machined(node.part, profile) or process in PRINTED or process in ("sheet", "mould")):
             continue
         material = material_of(node.part, profile).value
+        colour = _colour(node.part)
         own = bool(node.part.own_row)
         for g in groups:
-            if (g["process"], g["material"]) == (process, material) and not own and not g["own"] and \
-                    _same_body(g["nodes"][0], node):
+            if (g["process"], g["material"], g["colour"]) == (process, material, colour) and not own and \
+                    not g["own"] and _same_body(g["nodes"][0], node):
                 g["nodes"].append(node)
                 break
         else:
-            groups.append({"process": process, "material": material, "own": own, "nodes": [node]})
+            groups.append({"process": process, "material": material, "colour": colour, "own": own, "nodes": [node]})
     rows, exts, members = [], [], []
     for g in groups:
         first = g["nodes"][0]
-        printed = g["process"] == "fdm"
-        frame = None if printed else shop_frame(first, profile)
+        printed = g["process"] in PRINTED
+        # a printed or moulded part has no shop frame: its blank is its box in its own axes (`_blank`)
+        frame = None if printed or g["process"] == "mould" else shop_frame(first, profile)
         label = _short(root, first.part.path)
         material = _material(str(g["material"] or ""))
         rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
                         _blank(first, frame, g["process"], str(g["material"] or ""), profile), "",
                         _joined(_label(root, n) for n in g["nodes"]), "model", "", None,
                         None if frame is None else {"rotation": [list(r) for r in frame.rotation],
-                                                    "shift": list(frame.shift)}))
+                                                    "shift": list(frame.shift)}, g["colour"]))
         exts.append((label, "stl" if printed else "step"))
         members.append([n.part.path for n in g["nodes"]])
     return rows, exts, members
@@ -249,23 +274,26 @@ def _bought(root, leaves, result, profile):
             continue
         length = getattr(part, "length", None)
         base = _designation(part)
+        colour = _colour(part)
+        hue = (colour,) if colour else ()  # alike parts of two colours are two rows (`aicad.fab.bom.key`)
         belt = belt_length(node, parent)
         if belt is not None:  # a belt by its length: an open one cut from a reel, a closed loop as one
             loop = node.part.closed
             name = f"{base} {_words(type(part).__name__)} {belt:g}mm{' loop' if loop else ''}"
-            key = ("stock", name)
+            key = ("stock", name, *hue)
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
                                            "note": "" if loop else "open: its path and both clamps' engagement",
                                            "stock": "a closed loop" if loop else "cut to length"})
         elif isinstance(length, Quantity):
             name = f"{base} {_words(type(part).__name__)} {length.value:g}mm"
-            key = ("stock", name)
+            key = ("stock", name, *hue)
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
                                            "note": "", "stock": f"{length.value:g}mm uncut"})
         else:
-            key = ("bought", base)
+            key = ("bought", base, *hue)
             entry = bought.setdefault(key, {"name": base, "unit": "each", "qty": 0, "labels": [], "part": part,
                                             "note": "", "stock": ""})
+        entry["colour"] = colour
         entry["qty"] += 1
         entry["labels"].append(label)
         if entry["qty"] == 1 and _spec_source(part) in (NO_SOURCE, NO_SPEC):  # a row with no source is a gap (Principle 1)
@@ -293,8 +321,8 @@ def _bought(root, leaves, result, profile):
         for key, e in table.items():
             qty = e["qty"] if isinstance(e["qty"], int) or e["unit"] != "each" else int(e["qty"])
             qty = qty if isinstance(qty, int) else round(qty, 3)
-            rows[key] = Row("", kind, e["name"], qty, e["unit"], "none", "", e["stock"], "", _joined(e["labels"]),
-                            _spec_source(e["part"]), e["note"])
+            rows[key] = Row("", kind, e["name"], qty, e["unit"], "none", _bought_material(e["part"]), e["stock"], "",
+                            _joined(e["labels"]), _spec_source(e["part"]), e["note"], colour=e.get("colour", ""))
     return ([rows[k] for k in bought], [rows[k] for k in stock], hosts, at, gaps)
 
 
@@ -400,14 +428,14 @@ def bom_build(result, profile) -> Bom:
     by_key: dict = {}
     for r in done:
         if r.kind in ("bought", "stock") and r.source != "declared":
-            by_key.setdefault((r.kind, r.designation), r)
+            by_key.setdefault(row_key(r), r)
     out = []
     for i, r in enumerate(done):
         if r.kind == "made":
             label, ext = exts[i]
             r = replace(r, file=f"parts/{r.id}-{file_label(label)}.{ext}")
         elif r.kind in ("bought", "stock") and r.source != "declared":
-            keys = hosts.get((r.kind, r.designation))
+            keys = hosts.get(row_key(r))
             if keys:
                 r = replace(r, comes_with=", ".join(dict.fromkeys(
                     f"{by_key[k].id} {by_key[k].designation}" for k in keys if k in by_key)) or None)
@@ -425,7 +453,7 @@ def bom_build(result, profile) -> Bom:
                     continue
         out.append(r)
     final = ids(out)  # fasteners merged above are renumbered; comes_with names B and C ids, unchanged
-    keyed = {(r.kind, r.designation): r for r in final if r.kind in ("bought", "stock") and r.source != "declared"}
+    keyed = {row_key(r): r for r in final if r.kind in ("bought", "stock") and r.source != "declared"}
     row_of, members = {}, {}
     for row, paths in zip(final, member_paths):  # the made rows come first, in the groups' order
         members[row.id] = list(paths)

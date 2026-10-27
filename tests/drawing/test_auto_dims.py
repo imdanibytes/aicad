@@ -147,7 +147,7 @@ def test_every_hole_is_called_out_once(drawn):
         # fix batch 5: `top` sees -Z's holes from the far side, and says so
         ("turned.plate.under", "-Z"): ("2× M4×0.7 ↧8, tap drill ⌀3.3 ↧8, from -Z (far side)", "C1", "top"),
         ("turned.plate.side", "+X"): ("2× M3×0.5 ↧6, tap drill ⌀2.5 ↧6", "D1", "right"),
-        ("turned.c mount", "+Z"): ("M3×0.5 ↧6, tap drill ⌀2.5 ↧6", "E1", "top"),
+        ("turned.c mount", "+Z"): ("M3×0.5 ↧6, tap drill ⌀2.5 ↧7.5", "E1", "top"),
     }
 
 

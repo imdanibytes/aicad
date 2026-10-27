@@ -92,11 +92,11 @@ def test_a_clip_sits_on_its_hosts_face_drawn_as_its_envelope(rig):
 
 
 def test_its_mount_is_cut_by_the_hosts_process(rig):
-    """W2 spec §3, §13: tapped M3 in 6061 (a 2.5mm drill, 6mm of thread: 2·d); in the 6mm printed plate a 6.7mm hole
-    (6.5, the window's middle, + 0.2mm [fits] hole) and a 10.9mm pocket from the back leaving a 3.5mm web; the
+    """W2 spec §3, §13: tapped M3 in 6061 (a 2.5mm drill, 6mm of thread: 2·d, drilled 0.5·D past it: 7.5mm); in
+    the 6mm printed plate a 6.7mm hole (6.5, the window's middle, + 0.2mm [fits] hole) and a 10.9mm pocket from the back leaving a 3.5mm web; the
     adhesive MB3A cuts nothing (no c3_mount)."""
     base = volume(rig.built.children["base"].local_body.shape)
-    assert 400 * 200 * 12 - base == pytest.approx(math.pi * 1.25 ** 2 * 6, rel=1e-6)
+    assert 400 * 200 * 12 - base == pytest.approx(math.pi * 1.25 ** 2 * 7.5, rel=1e-6)
     plate = volume(rig.built.children["plate"].local_body.shape)
     assert 60 * 40 * 6 - plate == pytest.approx(math.pi * 3.35 ** 2 * 3.5 + math.pi * 5.45 ** 2 * 2.5, rel=1e-6)
     root = rig.built.part

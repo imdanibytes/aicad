@@ -3,7 +3,7 @@ sub-assembly, patterned along x on baseplates laid edge to edge. aicad's scale s
 the four cottages are one cottage instanced, 1,028 elements in all.
 
     uv run aicad build parts/street.py --root examples/lego"""
-from parts.house import house
+from parts.house import GROUND, house
 
 from aicad import Assembly, Length, check, mm
 from aicad.parts.lego import PITCH, Baseplate32, Layout
@@ -13,7 +13,7 @@ class Cottage(Assembly):
     """One cottage on its baseplate (`house.house`, 24 x 12 studs, walls 8 courses tall)."""
 
     def build(self):
-        lay = Layout(base=Baseplate32)
+        lay = Layout(base=Baseplate32, base_colour=GROUND)
         house(lay, 4, 10, 24, 12, 8)
         lay.place(self)
         self._layout = lay

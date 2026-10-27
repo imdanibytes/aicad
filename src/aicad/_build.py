@@ -47,6 +47,7 @@ from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ERROR, INFO, PACK_CO
                                display_source, format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
+from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
 from aicad.kernel import cnc_lints, overlaps
@@ -350,6 +351,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         if overrides is not None:
             overrides.check_unused(part)
         check_parts(part, profile)  # unknown-process, -material, a bad print_direction: before any geometry
+        check_colours(part)  # bad-colour, also before any geometry
         with span("build.evaluate"):
             built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)

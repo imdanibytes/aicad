@@ -299,8 +299,8 @@ class Tall(Part):
 
 
 class Printed(Part):
-    process = "sls"  # neither machined nor printed by the profile's shop, nor bought: no BOM row
-    material = "pa12"
+    process = "none"  # neither made nor bought (`bought = False`, as a weld cope's envelope): no BOM row (an SLS part
+    bought = False    # was one until the small gaps, 2026-10-27, listed SLS parts among the made ones)
 
     def build(self):
         self.body = Box(20 * mm, 20 * mm, 20 * mm)

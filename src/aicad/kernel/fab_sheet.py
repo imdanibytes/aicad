@@ -18,6 +18,11 @@ from aicad.drawing.model import Arc, Poly, Seg, Text, View2D
 from aicad.errors import AicadError
 
 DIR = "sheet"
+# the pack's README rows for what `pack` writes
+README = (("sheet/", "each sheet-metal part's flat pattern, named like its file: DXF at 1:1 in mm (VISIBLE the cut, "
+                     "CENTER the bend lines, TEXT their notes, THIN the louvres to form) and SVG"),
+          ("sheet.md", "each flat's thickness, size and area, its bend table (direction, angle, radius, K, developed "
+                       "length) and its louvres"))
 INDEX = "sheet.md"
 FLAT_DIR = "flat"
 
@@ -190,6 +195,14 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
             gaps.append(Gap(path, f"{row.id} flat pattern overlaps itself ({flat.overlap:.3g}mm²)",
                             "inset the flange that lies on another (ends=), or make it a separate part"))
     return files, "\n".join(lines) + "\n", gaps
+
+
+def pack(root, bom, out: Path, profile) -> tuple:
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    `sheet.md`, None: none written; whether the pack's README lists it (a flat written); gaps)`."""
+    made = [r for r in bom.rows if r.kind == "made"]
+    files, text, gaps = write_sheets(root, made, bom.members, out, profile)
+    return (text if files or gaps else None), bool(files), gaps
 
 
 def export_flat(result, part=None, out_dir=None, profile=None) -> dict:

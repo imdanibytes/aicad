@@ -55,7 +55,7 @@ def stock_text(d: dict) -> str:
     return f"{size} ({rules.inch_text(d['stock'][0])} x {rules.inch_text(d['stock'][1])})"
 
 
-def lint(shape, part, names, sources, profile) -> list[Diagnostic]:
+def _stock(shape, part, names, sources, profile) -> list[Diagnostic]:
     from aicad.kits.weld import Tube
     from aicad.process import MATERIALS, material_of
 
@@ -72,3 +72,11 @@ def lint(shape, part, names, sources, profile) -> list[Diagnostic]:
                        f"its start {d['ends'][0]}, its end {d['ends'][1]}{weight}",
                        source=part.__dict__.get("_call_source") or part._source, measured=f"Ø{d['od']:.4g} x {d['wall']:.3g}mm",
                        expected="a listed size" if d["stock"] is None else stock_text(d))]
+
+
+CODES = ("tube-stock",)  # the process registry's interface (`aicad.process.Process.lints_module`)
+
+
+def lint(code: str):
+    """`BODY_LINTS`' entry for `code`: the tube's stock (`tube-stock`)."""
+    return _stock

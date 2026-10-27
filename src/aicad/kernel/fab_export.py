@@ -334,11 +334,21 @@ def _explode_notes(view, root_path: str) -> list:
             + [f"- overlap not checked: {short(a)} / {short(b)}" for a, b in view.overlaps_unchecked])
 
 
+def process_fab_modules() -> list:
+    """The kernel modules that write each process's own folder of the pack (`aicad.process.Process.fab_module`: `INDEX`,
+    `README`, `pack(root, bom, out, profile)`), in the registry's order, each once."""
+    import importlib
+
+    from aicad.process import PROCESSES
+
+    return list(dict.fromkeys(importlib.import_module(p.fab_module) for p in PROCESSES.values()
+                              if p.fab_module is not None))
+
+
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
             drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
-            has_castings: bool = False, has_controller: bool = False, has_welds: bool = False,
-            has_sheets: bool = False) -> str:
+            process_rows=(), has_controller: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -363,19 +373,7 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "with their volts, amps and sources" if power_checked else
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
-             *([("castings/", "each cast part as the foundry pours it (STEP, its own axes): machined faces grown by "
-                              "the [cast] allowance, drilled holes cast solid; and its pattern, scaled up by the "
-                              "[cast] shrinkage"),
-                ("castings.md", "each casting's pull direction, machined faces and allowance")] if has_castings
-               else []),
-             *([("welds/", "each coped tube end's template at 1:1, to print, wrap on the tube's 0deg line and "
-                           "grind to"),
-                ("welds.md", "the welded tubes' cut list (stock, cut length, each end), the weld schedule and the "
-                             "tube to buy")] if has_welds else []),
-             *([("sheet/", "each sheet-metal part's flat pattern, named like its file: DXF at 1:1 in mm (VISIBLE the "
-                           "cut, CENTER the bend lines, TEXT their notes, THIN the louvres to form) and SVG"),
-                ("sheet.md", "each flat's thickness, size and area, its bend table (direction, angle, radius, K, "
-                             "developed length) and its louvres")] if has_sheets else []),
+             *process_rows,  # each process's own folder (`Process.fab_module`'s `README`), where it wrote one
              *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
                                 "(`grbl-settings.txt`), FluidNC's `axes:` block (`fluidnc-axes.yaml`) and the "
                                 "commissioning steps (`README.md`)")] if has_controller else []),
@@ -484,24 +482,17 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
-        # the castings: each cast part's as-cast STEP and castings.md (`kernel.fab_cast`)
-        from aicad.kernel.fab_cast import INDEX as CAST_INDEX, write_castings
-
-        cast_files, cast_text, cast_gaps = write_castings(root, made, bom.members, tmp, profile)
-        if cast_files:
-            _write(tmp / CAST_INDEX, cast_text.encode())
-        # the welded tubes: the cut list, the cope templates and the weld schedule (`kernel.fab_welds`)
-        from aicad.kernel.fab_welds import INDEX as WELD_INDEX, write_welds
-
-        weld_files, weld_text, weld_gaps = write_welds(root, bom, tmp, profile)
-        if weld_text:
-            _write(tmp / WELD_INDEX, weld_text.encode())
-        # the sheet-metal parts: each one's flat pattern (DXF, SVG) and sheet.md (`kernel.fab_sheet`)
-        from aicad.kernel.fab_sheet import INDEX as SHEET_INDEX, write_sheets
-
-        sheet_files, sheet_text, sheet_gaps = write_sheets(root, made, bom.members, tmp, profile)
-        if sheet_files or sheet_gaps:
-            _write(tmp / SHEET_INDEX, sheet_text.encode())
+        # each process's own folder (`Process.fab_module`, in the registry's order): the castings' as-cast STEPs and
+        # castings.md (`kernel.fab_cast`), the welded tubes' cut list, cope templates and weld schedule
+        # (`kernel.fab_welds`), the sheet-metal parts' flat patterns and sheet.md (`kernel.fab_sheet`)
+        process_rows, process_gaps = [], []
+        for module in process_fab_modules():
+            text, listed, got = module.pack(root, bom, tmp, profile)
+            if text is not None:
+                _write(tmp / module.INDEX, text.encode())
+            if listed:
+                process_rows += module.README
+            process_gaps += got
         settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, settings), root).encode())
@@ -549,8 +540,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         # a seek_only switch's settings are a gap until the pack writes them (controller/)
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
                 *(g for g in seek_only_gaps(result) if settings is None or g.where not in
-                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps, *cast_gaps, *weld_gaps,
-                *sheet_gaps]
+                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps,
+                *process_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -565,8 +556,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files, bool(cast_files), settings is not None,
-                                          bool(weld_text), bool(sheet_files)).encode())
+                                          assembly_files, process_rows, settings is not None).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

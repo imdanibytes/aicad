@@ -21,6 +21,10 @@ from aicad.fab.gaps import Gap
 
 DIR = "welds"
 INDEX = "welds.md"
+# the pack's README rows for what `pack` writes
+README = (("welds/", "each coped tube end's template at 1:1, to print, wrap on the tube's 0deg line and grind to"),
+          ("welds.md", "the welded tubes' cut list (stock, cut length, each end), the weld schedule and the tube to "
+                       "buy"))
 
 
 def _walk(node):
@@ -225,3 +229,10 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
     lines += [f"| {k} | {v:g} |" for k, v in buy.items()]
     lines.append("")
     return files, "\n".join(lines), gaps
+
+
+def pack(root, bom, out: Path, profile) -> tuple:
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    `welds.md`, None: none written; whether the pack's README lists it; gaps)`."""
+    _, text, gaps = write_welds(root, bom, out, profile)
+    return (text or None), bool(text), gaps

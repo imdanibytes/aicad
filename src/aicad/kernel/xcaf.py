@@ -60,14 +60,14 @@ from aicad.kernel.export import (
     _write,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.process import PROCESSES
 from aicad.timing import timed
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
 
-# Decision 15: machined steel blue, printed orange, bought grey, cables black
-COLOURS = {"cnc": "#4A78A8", "self": "#4A78A8", "fdm": "#E8892B", "sls": "#E8892B", "none": "#9A9A9A",
-           "cable": "#202020"}
+# Decision 15: machined steel blue, printed orange, bought grey (each process's `colour`, `aicad.process`), cables black
+COLOURS = {**{kind: p.colour for kind, p in PROCESSES.items()}, "self": PROCESSES["cnc"].colour, "cable": "#202020"}
 
 
 @dataclass(frozen=True)

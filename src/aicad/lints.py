@@ -15,6 +15,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
+from aicad.process import PROCESSES
 
 __all__ = ["LINTS", "LintInfo", "lints_text", "register"]
 
@@ -431,7 +432,7 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
     register(_info)
 
 register(LintInfo(
-    "hole-edge", "warning", ("fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "sheet", "none"),
+    "hole-edge", "warning", tuple(PROCESSES),  # every process
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "

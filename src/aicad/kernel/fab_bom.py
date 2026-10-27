@@ -155,21 +155,20 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
     return text
 
 
-PRINTED = ("fdm", "sls")  # a made part printed: its file an STL, no shop frame
-
-
 def _made(root, leaves, profile):
     """The made rows: `(rows, the extension each file takes, each group's part paths)`, grouped by `_same_body`."""
     from aicad.kernel.export import _same_body
     from aicad.kernel.shop_frame import shop_frame
-    from aicad.process import machined, material_of, process_of
+    from aicad.process import PROCESSES, material_of, part_file_of, process_of
 
     groups: list = []
     for node, _ in leaves:
         process = process_of(node.part, profile).value
-        # the profile's [cnc] shop makes none machined; a sheet part is made from its flat (the PC case); a moulded
-        # part is made in its mould (the tire's rubber, the drill's housing)
-        if not (machined(node.part, profile) or process in PRINTED or process in ("sheet", "mould")):
+        # a made row for each part the pack writes a file for (`part_file_of`): the profile's [cnc] shop makes none
+        # machined; a sheet part is made from its flat (the PC case); a moulded part is made in its mould (the tire's
+        # rubber, the drill's housing)
+        ext = part_file_of(node.part, profile)
+        if ext is None:
             continue
         material = material_of(node.part, profile).value
         colour = _colour(node.part)
@@ -180,13 +179,15 @@ def _made(root, leaves, profile):
                 g["nodes"].append(node)
                 break
         else:
-            groups.append({"process": process, "material": material, "colour": colour, "own": own, "nodes": [node]})
+            groups.append({"process": process, "material": material, "colour": colour, "own": own, "nodes": [node],
+                           "ext": ext})
     rows, exts, members = [], [], []
     for g in groups:
         first = g["nodes"][0]
-        printed = g["process"] in PRINTED
-        # a printed or moulded part has no shop frame: its blank is its box in its own axes (`_blank`)
-        frame = None if printed or g["process"] == "mould" else shop_frame(first, profile)
+        printed = g["ext"] == "stl"
+        # a printed part, or one whose process has no shop frame (moulded), has none: its blank is its box in its own
+        # axes (`_blank`)
+        frame = None if printed or PROCESSES[g["process"]].own_axes else shop_frame(first, profile)
         label = _short(root, first.part.path)
         material = _material(str(g["material"] or ""))
         rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
@@ -194,7 +195,7 @@ def _made(root, leaves, profile):
                         _joined(_label(root, n) for n in g["nodes"]), "model", "", None,
                         None if frame is None else {"rotation": [list(r) for r in frame.rotation],
                                                     "shift": list(frame.shift)}, g["colour"]))
-        exts.append((label, "stl" if printed else "step"))
+        exts.append((label, g["ext"]))
         members.append([n.part.path for n in g["nodes"]])
     return rows, exts, members
 

@@ -43,6 +43,7 @@ FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-threa
 # R2 Task 11: read from the B-rep (`kernel.cnc_brep`)
 BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
               "cnc-acute-edge")
+CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
 SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: their pockets are milled
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
@@ -541,7 +542,7 @@ def _count(k: int, n: int) -> str:
     return "its hole" if n == 1 else f"{k} of its {n} holes" if k != n else f"its {n} holes"
 
 
-def feature_lint(code: str):
+def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
     def run(shape, part, names, sources, profile):
         node = getattr(sources, "node", None)

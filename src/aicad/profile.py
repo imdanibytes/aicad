@@ -198,28 +198,10 @@ class Profile:
                              ("safety", _bad_safety(get("safety")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"fdm.{key}")
-        for key, problem in (("shop", _bad_shop(get("cnc_shop"))), ("cutter", _bad_cutter(get("cnc_cutter"))),
-                             ("tolerance", _bad_tolerance(get("cnc_tolerance")))):
-            if problem is not None:
-                raise ProfileError(problem, path=f"cnc.{key}")
-        for key, problem in (("min_wall", _bad_positive(get("cast_min_wall"))),
-                             ("draft", _bad_draft(get("cast_draft"))),
-                             ("fillet", _bad_positive(get("cast_fillet"), zero=True)),
-                             ("allowance", _bad_positive(get("cast_allowance"), zero=True)),
-                             ("shrinkage", _bad_shrinkage(get("cast_shrinkage")))):
-            if problem is not None:
-                raise ProfileError(problem, path=f"cast.{key}")
-        for key, problem in (("min_wall", _bad_positive(get("mould_min_wall"))),
-                             ("draft", _bad_draft(get("mould_draft"))),
-                             ("fillet", _bad_positive(get("mould_fillet"), zero=True))):
-            if problem is not None:
-                raise ProfileError(problem, path=f"mould.{key}")
-        for key, problem in (("radius", None if get("sheet_radius") is None else _bad_positive(get("sheet_radius"))),
-                             ("k_factor", _bad_k_factor(get("sheet_k_factor"))),
-                             ("sheet_size", _bad_sheet_size(get("sheet_size"))),
-                             ("brake_length", _bad_positive(get("sheet_brake")))):
-            if problem is not None:
-                raise ProfileError(problem, path=f"sheet.{key}")
+        for section, problems in _PROCESS_CHECKS.items():  # each process's settings (`aicad.process`)
+            for key, problem in problems(get):
+                if problem is not None:
+                    raise ProfileError(problem, path=f"{section}.{key}")
         for key, problem in (("projection", _bad_projection(get("drawing_projection"))),
                              ("sheet", _bad_sheet(get("drawing_sheet"))),
                              ("formats", _bad_formats(get("drawing_formats")))):
@@ -303,7 +285,10 @@ DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS 
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
-_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "cast", "mould", "sheet", "drawing", "fits", "materials", "material", "cache")
+# the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
+_SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
+                         for s in ((p, "printer") if p == "fdm" else (p,))),
+             "drawing", "fits", "materials", "material", "cache")
 _CACHE_KEYS = ("max_size",)
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
@@ -644,81 +629,8 @@ def load_profile(path: Path | None) -> Profile:
     if problem is not None:
         raise _bad(filename, f"{fdm_section}.layer_height", problem)
 
-    for key in data.get("sls", {}):
-        raise _bad(filename, f"sls.{key}", "unknown key ([sls] has no settings yet)")
-    for key, raw in data.get("cnc", {}).items():  # R2
-        if key not in _CNC_KEYS:
-            raise _bad(filename, f"cnc.{key}", f"unknown key (keys: {', '.join(_CNC_KEYS)})")
-        if key == "shop":
-            problem = _bad_shop(raw)
-            if problem is not None:
-                raise _bad(filename, "cnc.shop", problem)
-            kwargs["cnc_shop"] = raw
-        elif key == "tolerance":
-            problem = _bad_tolerance(raw)
-            if problem is not None:
-                raise _bad(filename, "cnc.tolerance", problem)
-            kwargs["cnc_tolerance"] = raw
-        else:
-            value = _parse_quantity(raw, "length", filename, "cnc.cutter")
-            problem = _bad_cutter(value)
-            if problem is not None:
-                raise _bad(filename, "cnc.cutter", problem)
-            kwargs["cnc_cutter"] = value
-
-    for key, raw in data.get("cast", {}).items():
-        if key not in _CAST_KEYS:
-            raise _bad(filename, f"cast.{key}", f"unknown key (keys: {', '.join(_CAST_KEYS)})")
-        if key == "pull_direction":
-            kwargs["cast_pull"] = _parse_direction(raw, filename, "cast.pull_direction")
-            continue
-        if key == "shrinkage":
-            problem = _bad_shrinkage(raw)
-            if problem is not None:
-                raise _bad(filename, "cast.shrinkage", problem)
-            kwargs["cast_shrinkage"] = float(raw)
-            continue
-        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"cast.{key}")
-        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
-        if problem is not None:
-            raise _bad(filename, f"cast.{key}", problem)
-        kwargs[f"cast_{key}"] = value
-
-    for key, raw in data.get("mould", {}).items():
-        if key not in _MOULD_KEYS:
-            raise _bad(filename, f"mould.{key}", f"unknown key (keys: {', '.join(_MOULD_KEYS)})")
-        if key == "pull_direction":
-            kwargs["mould_pull"] = _parse_direction(raw, filename, "mould.pull_direction")
-            continue
-        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"mould.{key}")
-        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
-        if problem is not None:
-            raise _bad(filename, f"mould.{key}", problem)
-        kwargs[f"mould_{key}"] = value
-
-    for key, raw in data.get("sheet", {}).items():
-        if key not in _SHEET_KEYS:
-            raise _bad(filename, f"sheet.{key}", f"unknown key (keys: {', '.join(_SHEET_KEYS)})")
-        if key == "k_factor":
-            problem = _bad_k_factor(raw)
-            if problem is not None:
-                raise _bad(filename, "sheet.k_factor", problem)
-            kwargs["sheet_k_factor"] = float(raw)
-            continue
-        if key == "sheet_size":
-            if not isinstance(raw, list) or len(raw) != 2:
-                raise _bad(filename, "sheet.sheet_size", "expected two lengths, like [\"1250mm\", \"2500mm\"]")
-            value = tuple(_parse_quantity(r, "length", filename, "sheet.sheet_size") for r in raw)
-            problem = _bad_sheet_size(value)
-            if problem is not None:
-                raise _bad(filename, "sheet.sheet_size", problem)
-            kwargs["sheet_size"] = value
-            continue
-        value = _parse_quantity(raw, "length", filename, f"sheet.{key}")
-        problem = _bad_positive(value)
-        if problem is not None:
-            raise _bad(filename, f"sheet.{key}", problem)
-        kwargs["sheet_radius" if key == "radius" else "sheet_brake"] = value
+    for section, reader in _PROCESS_READERS.items():  # each process's settings (`aicad.process`), [fdm]'s above
+        kwargs.update(reader(data.get(section, {}), filename))
 
     for key, raw in data.get("cache", {}).items():  # M6c: checked here, read by cache_max_size
         if key not in _CACHE_KEYS:
@@ -793,6 +705,143 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["material"] = raw
 
     return Profile(**kwargs)
+
+
+# --- each process's settings section (`aicad.process.Process.settings`) --------------------------------------------
+# A reader takes the section's table (empty when the file has none) and returns the `Profile` fields it sets, refusing
+# a bad key or value as `bad-profile`; a check takes the profile's field getter and returns `(key, problem)` pairs,
+# problem None when the value is good. [fdm] is read and checked with the printer's keys, above.
+
+
+def _read_sls(section: dict, filename: str) -> dict:
+    for key in section:
+        raise _bad(filename, f"sls.{key}", "unknown key ([sls] has no settings yet)")
+    return {}
+
+
+def _read_cnc(section: dict, filename: str) -> dict:  # R2
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _CNC_KEYS:
+            raise _bad(filename, f"cnc.{key}", f"unknown key (keys: {', '.join(_CNC_KEYS)})")
+        if key == "shop":
+            problem = _bad_shop(raw)
+            if problem is not None:
+                raise _bad(filename, "cnc.shop", problem)
+            kwargs["cnc_shop"] = raw
+        elif key == "tolerance":
+            problem = _bad_tolerance(raw)
+            if problem is not None:
+                raise _bad(filename, "cnc.tolerance", problem)
+            kwargs["cnc_tolerance"] = raw
+        else:
+            value = _parse_quantity(raw, "length", filename, "cnc.cutter")
+            problem = _bad_cutter(value)
+            if problem is not None:
+                raise _bad(filename, "cnc.cutter", problem)
+            kwargs["cnc_cutter"] = value
+    return kwargs
+
+
+def _check_cnc(get) -> tuple:
+    return (("shop", _bad_shop(get("cnc_shop"))), ("cutter", _bad_cutter(get("cnc_cutter"))),
+            ("tolerance", _bad_tolerance(get("cnc_tolerance"))))
+
+
+def _read_cast(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _CAST_KEYS:
+            raise _bad(filename, f"cast.{key}", f"unknown key (keys: {', '.join(_CAST_KEYS)})")
+        if key == "pull_direction":
+            kwargs["cast_pull"] = _parse_direction(raw, filename, "cast.pull_direction")
+            continue
+        if key == "shrinkage":
+            problem = _bad_shrinkage(raw)
+            if problem is not None:
+                raise _bad(filename, "cast.shrinkage", problem)
+            kwargs["cast_shrinkage"] = float(raw)
+            continue
+        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"cast.{key}")
+        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
+        if problem is not None:
+            raise _bad(filename, f"cast.{key}", problem)
+        kwargs[f"cast_{key}"] = value
+    return kwargs
+
+
+def _check_cast(get) -> tuple:
+    return (("min_wall", _bad_positive(get("cast_min_wall"))),
+            ("draft", _bad_draft(get("cast_draft"))),
+            ("fillet", _bad_positive(get("cast_fillet"), zero=True)),
+            ("allowance", _bad_positive(get("cast_allowance"), zero=True)),
+            ("shrinkage", _bad_shrinkage(get("cast_shrinkage"))))
+
+
+def _read_mould(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _MOULD_KEYS:
+            raise _bad(filename, f"mould.{key}", f"unknown key (keys: {', '.join(_MOULD_KEYS)})")
+        if key == "pull_direction":
+            kwargs["mould_pull"] = _parse_direction(raw, filename, "mould.pull_direction")
+            continue
+        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"mould.{key}")
+        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
+        if problem is not None:
+            raise _bad(filename, f"mould.{key}", problem)
+        kwargs[f"mould_{key}"] = value
+    return kwargs
+
+
+def _check_mould(get) -> tuple:
+    return (("min_wall", _bad_positive(get("mould_min_wall"))),
+            ("draft", _bad_draft(get("mould_draft"))),
+            ("fillet", _bad_positive(get("mould_fillet"), zero=True)))
+
+
+def _read_sheet(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _SHEET_KEYS:
+            raise _bad(filename, f"sheet.{key}", f"unknown key (keys: {', '.join(_SHEET_KEYS)})")
+        if key == "k_factor":
+            problem = _bad_k_factor(raw)
+            if problem is not None:
+                raise _bad(filename, "sheet.k_factor", problem)
+            kwargs["sheet_k_factor"] = float(raw)
+            continue
+        if key == "sheet_size":
+            if not isinstance(raw, list) or len(raw) != 2:
+                raise _bad(filename, "sheet.sheet_size", "expected two lengths, like [\"1250mm\", \"2500mm\"]")
+            value = tuple(_parse_quantity(r, "length", filename, "sheet.sheet_size") for r in raw)
+            problem = _bad_sheet_size(value)
+            if problem is not None:
+                raise _bad(filename, "sheet.sheet_size", problem)
+            kwargs["sheet_size"] = value
+            continue
+        value = _parse_quantity(raw, "length", filename, f"sheet.{key}")
+        problem = _bad_positive(value)
+        if problem is not None:
+            raise _bad(filename, f"sheet.{key}", problem)
+        kwargs["sheet_radius" if key == "radius" else "sheet_brake"] = value
+    return kwargs
+
+
+def _check_sheet(get) -> tuple:
+    return (("radius", None if get("sheet_radius") is None else _bad_positive(get("sheet_radius"))),
+            ("k_factor", _bad_k_factor(get("sheet_k_factor"))),
+            ("sheet_size", _bad_sheet_size(get("sheet_size"))),
+            ("brake_length", _bad_positive(get("sheet_brake"))))
+
+
+# Each process section's reader and check, by section, in the registry's order (a test holds every section a process
+# names, but [fdm], to a reader here)
+_READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet}
+_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet}
+_PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
+_PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
+_PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}
 
 
 def _parse_safety(raw: object, filename: str, key: str) -> tuple:

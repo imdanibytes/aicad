@@ -440,13 +440,13 @@ def _rows(ask, process: str, case) -> object:
     smallest catalogue base whose window holds the bundle there (`clip_rules.rows_for`, which reads `case`):
     `(spec, fix)` each."""
     from aicad.parts.clip_data import CLIPS
-    from aicad.process import process_of
+    from aicad.process import is_printed, process_of
     from aicad.profile import active_profile
 
     for clip in ask.near:
         if process_of(clip.host, active_profile()).value == process:
             yield clip.spec, clip.fix
-    yield (CLIPS["TIE_SLOT"], None) if process in ("fdm", "sls") else (CLIPS["HT_MB4A"], "screw")
+    yield (CLIPS["TIE_SLOT"], None) if is_printed(process) else (CLIPS["HT_MB4A"], "screw")
     found = [(r, None) for r in clr.rows_for(case, families=BASES, holding=True)]
     found += [(r, "screw") for r in clr.rows_for(case, families=("adhesive_base",), fix="screw", holding=True)]
     yield from sorted(found, key=lambda rf: clr._size(rf[0]))

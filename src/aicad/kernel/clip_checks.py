@@ -165,7 +165,7 @@ def _warned(lines: list, warns: list) -> tuple:
 
 def _mount(node, holder, decl):
     from aicad.kernel.clips import plan_of_mount, seat_of
-    from aicad.process import material_of, print_direction_of, process_of
+    from aicad.process import is_printed, material_of, print_direction_of, process_of
     from aicad.profile import active_profile
 
     clip, s = decl.clip, decl.clip.spec
@@ -198,7 +198,7 @@ def _mount(node, holder, decl):
         else:
             floor = f"unpublished lower limit ({h1.source.title})" if lo is None else _mm(lo.value)
             lines.append(f"the web {_mm(plan.web)} within its {floor} to {_mm(hi.value)} panel; {margins}")
-        if process in ("fdm", "sls") and abs(n_up) < clr.UPRIGHT.value:
+        if is_printed(process) and abs(n_up) < clr.UPRIGHT.value:
             warns.append(("clip-printed", "its hole runs across the print (a teardrop or a squashed ellipse, where "
                                           "barbs seat worse: the research): turn the part so the face prints up or "
                                           "down, or allow('clip-printed', reason=...)"))
@@ -214,7 +214,7 @@ def _mount(node, holder, decl):
                                               f"or allow('short-engagement', reason=...)"))
     if s.family in clr.STUCK and clip.fix in ("adhesive", "both"):
         lines.append("its footprint on the planar face")
-        if process in ("fdm", "sls") and n_up > -clr.ON_BED.value:
+        if is_printed(process) and n_up > -clr.ON_BED.value:
             warns.append(("clip-face", f"its face is not printed on the bed (an adhesive wants a flat, smooth face: "
                                        f"{clr.THREE_M.title}): turn the part so it prints face down, or "
                                        f"allow('clip-face', reason=...)"))

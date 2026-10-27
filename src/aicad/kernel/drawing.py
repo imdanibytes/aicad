@@ -67,6 +67,7 @@ from aicad.kernel.drawing_views import (
     view_annotations,
     view_axes,
 )
+from aicad.process import PROCESSES
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
 PLATE = 5  # a plate's thickness is under 1/PLATE of both its other sides
@@ -156,7 +157,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.cnc_tolerance if row.process in ("cnc", "turn") else "",
+        "tolerance": profile.cnc_tolerance if PROCESSES[row.process].tolerance else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }

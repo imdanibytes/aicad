@@ -32,6 +32,7 @@ printed), and `exceeds-build-volume` measures that same body. Only
 assembly.
 
 All lengths are in mm, all reported points in world coordinates."""
+import importlib
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
@@ -67,12 +68,6 @@ from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
-from aicad.kernel import cast_lints as _cast
-from aicad.kernel import turn_lints as _turn
-from aicad.kernel import tube_lints as _tube
-from aicad.kernel import cnc_lints as _cnc
-from aicad.kernel import mould_lints as _mould
-from aicad.kernel import sheet_lints as _sheet
 from aicad.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
@@ -1317,23 +1312,16 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
 
 
 # The body lints, by code: `(shape, part, names, sources, profile) -> diagnostics`.
-# `aicad.process.PROCESSES` says which process runs which.
+# `aicad.process.PROCESSES` says which process runs which: the FDM lints and hole-edge are here, each process's own
+# come from its `lints_module` (`CODES`, and `lint(code)`, the part's findings of that code, made once per part).
 BODY_LINTS = {
     "thin-wall": _thin_wall,
     "potential-overhang": _overhang,
     "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
-    # R2: the CNC lints (`kernel.cnc_lints`), each the part's findings of its code, made once per part
-    **{code: _cnc.feature_lint(code) for code in (*_cnc.FEATURE_CODES, *_cnc.BREP_CODES)},
-    # the casting lints (`kernel.cast_lints`), each the part's findings of its code, made once per part
-    **{code: _cast.lint(code) for code in _cast.CODES},
-    # the moulding lints (`kernel.mould_lints`), likewise
-    **{code: _mould.lint(code) for code in _mould.CODES},
-    # the turning lints (`kernel.turn_lints`), each the part's findings of its code, made once per part
-    **{code: _turn.lint(code) for code in _turn.CODES},
-    # the tube lint (`kernel.tube_lints`): a welded frame's tube and its stock
-    "tube-stock": _tube.lint,
-    # the sheet-metal lints (`kernel.sheet_lints`), read off the part's flat pattern, made once per part
-    **{code: _sheet.lint(code) for code in _sheet.CODES},
+    **{code: module.lint(code)
+       for module in dict.fromkeys(importlib.import_module(p.lints_module) for p in PROCESSES.values()
+                                   if p.lints_module is not None)
+       for code in module.CODES},
     # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
     "hole-edge": _hole_edge.lint,
 }

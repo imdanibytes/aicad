@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from aicad.cards._core import Source
 from aicad.parts.clip_data import article
 from aicad.parts.drive_data import Factor
+from aicad.process import is_printed
 
 AICAD_MIDDLE = Source("aicad's own mount sizing", "a push mount's hole at its window's middle (a nominal where only "
                       "one is published), the web at the panel's maximum where the wall is thicker", "typical",
@@ -211,8 +212,8 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         return offer(case, *groups, before=before, not_=(spec.name,))
 
     family = spec.family
-    fdm = process in ("fdm", "sls")
-    sheet = process not in ("fdm", "sls") and slot is None and wall <= SHEET_MAX.value + 1e-9
+    fdm = is_printed(process)
+    sheet = not fdm and slot is None and wall <= SHEET_MAX.value + 1e-9
     where = ("a T-slot extrusion" if slot is not None else "a printed part" if fdm else
              f"sheet ({wall:g}mm: 3mm or under)" if sheet else f"a {process} part")
     screwed = family in ("screw_base", "p_clip") or fix in ("screw", "both")
@@ -669,7 +670,7 @@ def warnings_of(spec, fix: str | None, case: Case) -> tuple:
         return tuple(out)
     plan = mount_plan(spec, fix, tie, case.process, case.wall, slot=case.slot, allowance=case.allowance,
                       across_layers=case.across_layers, bundle=case.bundle, suggest=False, case=case)
-    printed = case.process in ("fdm", "sls")
+    printed = is_printed(case.process)
     if spec.family == "push" and printed and not case.across_layers:
         out.append("clip-printed")
     elif plan.screw is not None and plan.engagement is not None and "insert" not in plan.extra:

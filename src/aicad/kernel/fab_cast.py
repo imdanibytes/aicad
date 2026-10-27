@@ -27,6 +27,10 @@ from aicad.kernel.nondestructive import nd_fuse
 
 DIR = "castings"
 INDEX = "castings.md"
+# the pack's README rows for what `pack` writes
+README = (("castings/", "each cast part as the foundry pours it (STEP, its own axes): machined faces grown by the [cast] "
+                        "allowance, drilled holes cast solid; and its pattern, scaled up by the [cast] shrinkage"),
+          ("castings.md", "each casting's pull direction, machined faces and allowance"))
 TINY = 1e-6  # mm: an allowance under this grows nothing (a prism that short is no solid)
 
 
@@ -168,6 +172,14 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
                                   f"{', '.join(skipped)}", "grow them by hand on the pattern drawing, or machine "
                                                             "only planes and holes"))
     return files, "\n".join(lines) + "\n", gaps
+
+
+def pack(root, bom, out: Path, profile) -> tuple:
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    `castings.md`, None: none written; whether the pack's README lists it; gaps)`."""
+    made = [r for r in bom.rows if r.kind == "made"]
+    files, text, gaps = write_castings(root, made, bom.members, out, profile)
+    return (text if files else None), bool(files), gaps
 
 
 def _nodes(node):

@@ -17,9 +17,16 @@ the nearest ancestor's, else the project default (`[project] process` in
 anywhere, the part is the project's anonymous material, `"default"`,
 whose density is `[material] density` (`Profile.density`, default PLA's).
 
-**Processes** are a closed set, `PROCESSES`: each names its settings
-section in `project.toml` and the lints its parts get (`aicad.kernel.lint`
-runs them). Adding a process is one entry here plus its lints there.
+**Processes** are a closed set, `PROCESSES`, the one registry every process
+is wired through: each entry names its settings section in `project.toml`
+(`aicad.profile` reads it), the body lints its parts get and the kernel
+module that implements them (`aicad.kernel.lint` runs them), whether its
+parts are machined or printed, the file the fab pack writes for each part
+and the module that writes the pack's own folder for them
+(`aicad.kernel.fab_export`), whether its drawings carry the general
+tolerance, and its colour in the assembly STEP. Adding a process is one
+entry here, plus its lints in `aicad.lints`, its lint module and (if it has
+one) its settings section's reader in `aicad.profile`.
 
 **Materials** are the built-in `MATERIALS` plus the project's own
 `[materials.<name>] density = "..."` entries (`Profile.materials`), which
@@ -63,48 +70,81 @@ from aicad.errors import AicadError, _plain
 
 @dataclass(frozen=True)
 class Process:
-    """A manufacturing process: `settings` is its `project.toml` section
-    (None: it has none), `lints` the codes of the body lints its parts get."""
+    """A manufacturing process, the registry's entry (`PROCESSES`):
+
+    - `settings`: its `project.toml` section (None: it has none), read by `aicad.profile`.
+    - `lints`: the codes of the body lints its parts get, in the order they run; `lints_module` the kernel module
+      that implements its own (`CODES`, and `lint(code)`, a body lint: `aicad.kernel.lint.BODY_LINTS`).
+    - `machined`: whether its parts are cut on a machine (a STEP in the shop frame, a hole table, a drawing; `machined`
+      below); None: only a part whose own `shop = "self"` is (a bought part's process, `none`).
+    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.parts.clip_rules`).
+    - `part_file`: the fab pack's `parts/` file for a part not machined: `"stl"` (printed, in its print pose, with a
+      3MF), `"step"`, None (no file and no made row: `part_file_of`).
+    - `own_axes`: its parts have no shop frame: a STEP and a blank in the part's own axes (a moulded part, as its mould
+      is drawn).
+    - `fab_module`: the kernel module that writes the fab pack's own folder for its parts (`INDEX`, `README`, `pack`:
+      `aicad.kernel.fab_export`), None: none.
+    - `tolerance`: whether its drawings' title block carries the general tolerance, `[cnc] tolerance`.
+    - `colour`: its parts' colour in the assembly STEP (sRGB hex, `aicad.kernel.xcaf`)."""
 
     kind: str
     description: str
     settings: str | None
     lints: tuple[str, ...] = ()
+    lints_module: str | None = None
+    machined: bool | None = False
+    printed: bool = False
+    part_file: str | None = None
+    own_axes: bool = False
+    fab_module: str | None = None
+    tolerance: bool = False
+    colour: str = "#9A9A9A"  # grey, a bought part's (decision 15: machined blue, printed orange, bought grey)
 
+
+_BLUE, _ORANGE = "#4A78A8", "#E8892B"  # decision 15: machined steel blue, printed orange
 
 PROCESSES = {
     "fdm": Process("fdm", "FDM 3D printing (fused filament)", "fdm",
-                   ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge")),
-    "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",)),
+                   ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge"),
+                   printed=True, part_file="stl", colour=_ORANGE),
+    "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",), printed=True,
+                   part_file="stl", colour=_ORANGE),
     "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc",
                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
                     "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
-                    "hole-edge")),
+                    "hole-edge"),
+                   lints_module="aicad.kernel.cnc_lints", machined=True, tolerance=True, colour=_BLUE),
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                     ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
-                     "hole-edge")),
+                     "hole-edge"),
+                    lints_module="aicad.kernel.cast_lints", machined=True, fab_module="aicad.kernel.fab_cast"),
     # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
-                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
+                     lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
     "turn": Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
                     "holes and flats drilled or milled after", None,
                     ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
-                     "turn-off-axis", "hole-edge")),
+                     "turn-off-axis", "hole-edge"),
+                    lints_module="aicad.kernel.turn_lints", machined=True, tolerance=True),
     # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
-                    None, ("tube-stock", "hole-edge")),
+                    None, ("tube-stock", "hole-edge"),
+                    lints_module="aicad.kernel.tube_lints", machined=True, fab_module="aicad.kernel.fab_welds"),
     # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.kernel.sheet_lints`,
     # `aicad.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge")),
-    "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
+                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge"),
+                     lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet"),
+    "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
+                    machined=None),
 }
 
 # Built-in materials: name -> density in g/cm³ (typical values).
@@ -203,6 +243,12 @@ class UnknownMaterialError(AicadError):
 
 def process_kinds() -> str:
     return ", ".join(PROCESSES)
+
+
+def is_printed(kind: str) -> bool:
+    """Whether a part of process `kind` is built up in layers (`Process.printed`); an unknown kind is not."""
+    entry = PROCESSES.get(kind) if isinstance(kind, str) else None
+    return entry is not None and entry.printed
 
 
 @dataclass(frozen=True)
@@ -461,18 +507,23 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is `cnc`, `turn` or `cast` (a casting's holes and
-    marked faces are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed or moulded
-    one (`fdm`, `sls`, `mould`) and a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is
-    declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the
-    cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""
-    process = process_of(part, profile).value
-    if process in ("cnc", "cast", "turn", "tube"):
-        return True
-    if process in ("fdm", "sls", "mould", "sheet"):
-        return False
+    """Whether `part` is cut on a machine: its effective process is a machined one (`Process.machined`: cnc, turn, tube
+    and cast, whose holes and marked faces are machined: it gets a machined part's STEP, hole table and drawing), or
+    its process is neither machined nor not (`none`: bought in) and a part's own `shop = "self"` (the spoilboard, cut
+    on the machine as its first job) is declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part
+    machined: it says who machines the cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""
+    known = PROCESSES[process_of(part, profile).value].machined
+    if known is not None:
+        return known
     value, where = _declared(part, "shop")
     return where is not None and value == "self"
+
+
+def part_file_of(part, profile) -> str | None:
+    """The fab pack's `parts/` file for `part`: `"step"` (in its shop frame) for a machined part (`machined`), else its
+    process's `part_file` (`"stl"` for a printed part, in its print pose; `"step"` for a sheet or moulded part), else None (no
+    file and no made row)."""
+    return "step" if machined(part, profile) else PROCESSES[process_of(part, profile).value].part_file
 
 
 def check_parts(root, profile) -> None:

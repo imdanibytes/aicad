@@ -207,7 +207,7 @@ def test_far_units_are_measured_on_their_nearest_faces_only(monkeypatch):
     result = build(Bar())
     bar, block = (measure._Unit(result.built.children[name]) for name in ("bar", "block"))
     sizes, solids, real = [], [], measure._solutions
-    monkeypatch.setattr(measure, "_solutions",
+    monkeypatch.setattr(measure.distance, "_solutions",
                         lambda a, b: sizes.append(len(faces_of(a))) or solids.append(len(solids_of(a))) or real(a, b))
     value, pairs = measure._nearest(bar.faces, block.faces)  # no `whole`: the filter alone
     assert value == pytest.approx(8.0, abs=1e-9)
@@ -238,7 +238,7 @@ def _notched(monkeypatch):
     result = build(Notched())
     plate, block = (measure._Unit(result.built.children[name]) for name in ("plate", "block"))
     calls, real = [], measure._solutions
-    monkeypatch.setattr(measure, "_solutions", lambda a, b: calls.append((a, b)) or real(a, b))
+    monkeypatch.setattr(measure.distance, "_solutions", lambda a, b: calls.append((a, b)) or real(a, b))
     return measure, plate, block, calls, real
 
 

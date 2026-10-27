@@ -363,7 +363,7 @@ def test_a_failing_declaration_does_not_hide_the_others():
 
 
 def test_aicad_bug_while_checking_propagates(monkeypatch):
-    monkeypatch.setattr(measure_module, "_check", None)  # _run_one now fails inside aicad: a bug
+    monkeypatch.setattr(measure_module.run, "_check", None)  # _run_one now fails inside aicad: a bug
     with pytest.raises(TypeError):
         build(Passing())
 

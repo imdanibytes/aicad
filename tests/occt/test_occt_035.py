@@ -28,7 +28,7 @@ def _occt_version():
 
 
 FIXED = ("OCCT-035 appears fixed in this OCCT version ({}): re-check the guard at "
-         "src/aicad/kernel/measure.py:_solutions and the catalog entry")
+         "src/aicad/kernel/measure/distance.py:_solutions and the catalog entry")
 
 
 def _face(shape, index):

@@ -25,7 +25,7 @@ from OCP.TopoDS import TopoDS_Compound, TopoDS_CompSolid
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-052 appears fixed in this OCCT version ({OCCT}): re-check the guards at "
          "src/aicad/kernel/cable_checks.py:_gap (it classifies the point against each solid too) and "
-         "src/aicad/kernel/measure.py:_touched_end, and the catalog entry")
+         "src/aicad/kernel/measure/sweep.py:_touched_end, and the catalog entry")
 
 
 def _plate():

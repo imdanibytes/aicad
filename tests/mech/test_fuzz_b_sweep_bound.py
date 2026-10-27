@@ -146,7 +146,7 @@ def test_the_swept_bound_saves_the_rails_probes():
         return probe
 
     spec = {**JUST_OVER, "lift": 40.0}  # the post out of the way
-    measure._probe = counting
+    measure.sweep._probe = counting
     try:
         build(_rig(spec))
         bounded = len(calls)
@@ -155,7 +155,7 @@ def test_the_swept_bound_saves_the_rails_probes():
             build(_rig(spec))
         plain = len(calls)
     finally:
-        measure._probe = original
+        measure.sweep._probe = original
     assert bounded * 10 < plain, (bounded, plain)
 
 

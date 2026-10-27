@@ -625,7 +625,7 @@ def test_a_touch_no_second_reading_can_refute_still_fails(monkeypatch):
     from aicad.kernel import measure
 
     _glitch(monkeypatch)
-    monkeypatch.setattr(measure, "_second_reading", lambda *args: None)  # OCCT cannot say: the first reading stands
+    monkeypatch.setattr(measure.sweep, "_second_reading", lambda *args: None)  # OCCT cannot say: the first reading stands
     check = next(c for c in build(FarStop()).checks if c.name.startswith("turns("))
     assert check.status == "fail" and check.code == "gear-interference", check.message
     assert "far_stop.carriage and far_stop.stop touch or overlap" in check.message
@@ -638,7 +638,7 @@ def test_a_touch_the_faces_distance_found_is_not_read_again(monkeypatch):
     _glitch(monkeypatch, by_classifier=False)
     second = []
     real = measure._second_reading
-    monkeypatch.setattr(measure, "_second_reading", lambda *args: second.append(1) or real(*args))
+    monkeypatch.setattr(measure.sweep, "_second_reading", lambda *args: second.append(1) or real(*args))
     check = next(c for c in build(FarStop()).checks if c.name.startswith("turns("))
     assert check.status == "fail" and check.code == "gear-interference", check.message
     assert not second

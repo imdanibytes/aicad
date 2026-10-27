@@ -20,7 +20,7 @@ from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
 
 OCCT = getattr(OCP, "__version__", "unknown")
 CHANGED = (f"OCCT-045 appears fixed in this OCCT version ({OCCT}): re-check the guards at "
-           "src/aicad/kernel/measure.py:_Unit (_outward, holds) and the catalog entry")
+           "src/aicad/kernel/measure/distance.py:_Unit (_outward, holds) and the catalog entry")
 
 FAR = gp_Pnt(200, 5, 5)
 

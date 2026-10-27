@@ -107,8 +107,8 @@ def _calls(monkeypatch):
         seen.append(("distance", out))
         return out
 
-    monkeypatch.setattr(M, "_overlap", rec_overlap)
-    monkeypatch.setattr(M, "_closest", rec_closest)
+    monkeypatch.setattr(M.static, "_overlap", rec_overlap)
+    monkeypatch.setattr(M.static, "_closest", rec_closest)
     return seen
 
 
@@ -119,7 +119,7 @@ def _as_before(monkeypatch):
         pairs = [(x, y) for i, x in enumerate(xs) for j, y in enumerate(ys) if not same or i < j]
         return [k for k, (x, y) in enumerate(pairs) if not x.IsOut(y)], np.full(len(pairs), -np.inf)
 
-    monkeypatch.setattr(M, "_pair_boxes", pair_boxes)
+    monkeypatch.setattr(M.static, "_pair_boxes", pair_boxes)
 
 
 def _key(result):

@@ -1,0 +1,867 @@
+"""The check runner (`aicad.kernel.measure`): `run_checks` calls `checks()` on every part of an evaluated tree,
+declares and spreads the declarations (over the check pool when it runs), measures each through its `run_*` function
+(`aicad.checks`' `Measured`), and keeps each part's errors to its own results."""
+
+import dataclasses
+import functools
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+from aicad.check_run import CheckRun, memo, running
+from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall, NoInterference,
+                          PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate, short_name)
+from aicad.core.graph import EncapsulationError, ModelError
+from aicad.timing import span
+from aicad.core.part import Assembly, Part, PartPattern, _stage
+from aicad.core.units import Bound, mm
+from aicad.errors import AicadError, _text
+from aicad.kernel.evaluate import Built
+from aicad.kernel.units import rel, resolve
+from aicad.kernel.mass import nodes as _walk
+from aicad.profile import Profile
+from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
+                                       _placed_bodies, _result, _unit_of)
+from aicad.kernel.measure.distance import _part_distance
+from aicad.kernel.measure.static import _fits, _gap, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
+from aicad.kernel.measure.grid import _rigid_sweep, _swept
+
+
+def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
+               select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
+               deferred: bool = False, named: Callable[[str], bool] | None = None,
+               skipped: list | None = None, pairs: list | None = None) -> list[CheckResult]:
+    """Every part's `checks()`, parent before children, in tree order. The
+    checks of one run share their measured units (`_unit`).
+
+    `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
+    part's `checks()` declares first, then `select` is called once with the
+    names of all the declared checks, in order, and their functions (R2 fix
+    H1: `Declaration.function`, None for none), and returns which run (by name
+    and function);
+    the others are not measured. It may raise to refuse them all (none runs).
+    A failed `checks()` is reported whatever it keeps.
+
+    With `store` (an `aicad.check_cache.CheckStore`) a check whose key it holds
+    is replayed, and every other keyed one is stored as it is measured: a check
+    `select` keeps is keyed as in a full run (every check is still declared).
+
+    F1: a deferred declaration (`deferred = True` on its class: `build_order`)
+    is declared and not run, its `"<part>: <label>"` added to `skipped`, unless
+    `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
+    `--only build_order`) says to run it. Such a run declares a default one
+    on every assembly with more than one child that is not a cable and no
+    `build_order` of its own (the plan's Decision 3).
+
+    `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
+    added, declared whether run or not. The run's memos are one `aicad.check_run.CheckRun`."""
+    from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
+
+    # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
+    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs)
+    run = (deferred, named, skipped)
+    defaults = deferred or (named is not None and named("build_order"))
+    from aicad.kernel import check_pool
+
+    work, parallel = check_pool.WORK.get(), check_pool.PARALLEL.get()
+    # taken by this run alone: a build inside a check measures serially, in this process
+    tokens = check_pool.WORK.set(None), check_pool.PARALLEL.set(None)
+    try:
+        return _run_checks(built, profile, on_error, select, store, check_run, run, defaults, work, parallel)
+    finally:
+        check_pool.WORK.reset(tokens[0])
+        check_pool.PARALLEL.reset(tokens[1])
+
+
+def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
+                defaults: bool, work, parallel) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    with running(check_run):
+        if select is None and not defaults and work is None and parallel is None:
+            for node in _walk(built):
+                _stage("checks", node.part)
+                results += _run_part(node, profile, on_error, store=store, run=run)
+        else:
+            declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+            if defaults:
+                _default_orders(declared)
+            # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+            wants = None if select is None else select([label for _, _, labels in declared for label in labels],
+                                                       [d.function for _, (found, _), _ in declared for d in found])
+            if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
+                _work(declared, profile, on_error, store, *work)
+            if parallel is not None:
+                return _spread(declared, profile, on_error, wants, store, run, parallel)
+            for node, found, _ in declared:
+                _stage("checks", node.part)
+                results += _run_part(node, profile, on_error, found, wants, store, run=run)
+    return results
+
+
+def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool]:
+    """`(run(), reads, clean)`: a measurement of a check of `node`, as `CheckStore.measure` watches a keyed one (the
+    project files it read; whether no user code ran inside it), under `_CHECKING` as `_run_part` sets it, stored
+    nowhere."""
+    from aicad import verdicts
+    from aicad.check_cache import _WATCH
+    from aicad.checks import _CHECKING
+
+    reads: list = []
+    token, checking = verdicts._reads.set(reads), _CHECKING.set(node.part)
+    try:
+        result, clean = _WATCH.watch(run)
+    finally:
+        _CHECKING.reset(checking)
+        verdicts._reads.reset(token)
+    return result, reads, clean
+
+
+def _label(node: Built, decl: Declaration, own: bool = False) -> str:
+    """`label_of(node, decl)` (`own`: `decl.label`) read under `_CHECKING` as the serial run reads it (A1: a default
+    label names a part below a direct child by its path from `node`)."""
+    from aicad.check_cache import label_of
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)
+    try:
+        return decl.label if own else label_of(node, decl)
+    finally:
+        _CHECKING.reset(token)
+
+
+def _measure_split(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
+                   split) -> CheckResult:
+    """`decl` measured as `_run_declared` measures it, `split` (a `check_pool.Split`) installed: one piece of it
+    (`split.only`; `check_pool.Piece` raised once measured), or the whole, its pieces measured taken as they are."""
+    from aicad.kernel.check_pool import SPLIT
+
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    token = SPLIT.set(split)
+    try:
+        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
+    finally:
+        SPLIT.reset(token)
+
+
+def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: OnError, declared: list, mates: dict,
+                   k: int) -> tuple[CheckResult | None, list, bool, float]:
+    """`(result, reads, clean, seconds)` of piece `k` of `decl` (`check_pool.Split`): None when it has no such piece,
+    or stopped before it (a refusal: the whole check measures that)."""
+    from aicad.kernel.check_pool import Piece, Split
+
+    split = Split(_label(node, decl, own=True), k)
+
+    def run():
+        try:
+            _measure_split(node, decl, profile, on_error, declared, mates, split)
+        except Piece:
+            pass
+        return split.got.get(k)
+
+    started = time.perf_counter()
+    result, reads, clean = _watched(node, run)
+    return result, reads, clean, time.perf_counter() - started
+
+
+def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: list, writer) -> None:
+    """A check worker's share (`check_pool`): each task's declaration found as the parent found it (the same label
+    at the same place and, keyed, the same check-cache key: the same tree, declaration and siblings; else the worker
+    ends and the parent measures its share), measured (a piece of it, for a task that names one), and written as a
+    `check_pool.Done`; then the worker ends (nothing after the checks is its to do)."""
+    import os
+    import pickle
+
+    from aicad import verdicts
+    from aicad.kernel.check_pool import Done
+
+    mates: dict = {}
+    for k, task in enumerate(tasks):
+        node, (found, _), _ = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
+        if node is None or task.index >= len(found) or _label(node, found[task.index]) != task.label:
+            writer.close()
+            os._exit(6)
+        decl = found[task.index]
+        if task.key is not None and (store is None or store.key(node, decl, found) != task.key):
+            writer.close()  # another tree than the parent's (a source saved since it loaded): not this worker's
+            os._exit(6)
+        node_mates = mates.setdefault(task.node, {d: None for d in found if isinstance(d, ThreadsMate)})
+        if task.part is not None:
+            piece, reads, clean, seconds = _measure_piece(node, decl, profile, on_error, found, node_mates, task.part)
+            writer.write(Done(k, seconds, reads, clean, None, pickle.dumps(piece)))
+            continue
+        result, reads, clean = _watched(node, lambda: _run_declared(
+            node, decl, profile, on_error, [d for d in found if isinstance(d, MinWall) and d.on is not None],
+            node_mates, found))
+        entry = verdicts.dump_check(result, reads)
+        writer.write(Done(k, result.seconds or 0.0, reads, clean, entry,
+                          None if entry is not None else pickle.dumps(result)))
+    writer.close()
+    os._exit(0)
+
+
+def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe) -> list[CheckResult]:
+    """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
+    keeps it, replayed where `store` holds it, and the rest planned longest first over the processes, a long `Swept`
+    as one task per sweep (`check_pool.Split`, spec §7); this process measures its share while the workers measure
+    theirs, then takes their results (stored as `store.measure` stores them), measures what no worker finished, and
+    measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
+    checks measured in turn) when the checks left are estimated under `check_pool.minimum()`."""
+    import pickle
+
+    from aicad import verdicts
+    from aicad.kernel import check_pool
+
+    deferred, named, skipped = run
+    slots: list[list] = []  # per node: (index, replayed result or None), in order
+    errors: list = []
+    todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
+    keys: dict[tuple[int, int], str | None] = {}
+    for n, (node, (found, error), names) in enumerate(declared):
+        part = node.part
+        pairs = memo("pairs")
+        if pairs is not None:
+            pairs += [(d.a, d.b) for d in found if isinstance(d, NoInterference)]
+            pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
+        row: list = []
+        for i, decl in enumerate(found):
+            name = names[i]  # as `_declared` read it, under `_CHECKING` as the serial run reads it (A1)
+            if wants is not None and not wants(name, decl.function):
+                continue
+            if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(name))):
+                if skipped is not None:
+                    skipped.append(f"{part.path}: {name}")
+                continue
+            label, hit = _label(node, decl), None
+            if store is not None:
+                with span("check.key"):
+                    keys[n, i] = key = store.key(node, decl, found)
+                if key is not None:
+                    with span("check.replay"):
+                        hit = store.load(key, label)
+            row.append((i, hit))
+            if hit is None:
+                todo.append((n, i, label))
+        slots.append(row)
+        errors.append(error)
+
+    def decl_of(n: int, i: int) -> Declaration:
+        return declared[n][1][0][i]
+
+    times = check_pool.read_times(recipe.root_dir)
+    costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times) for n, i, label in todo]
+    measured: dict[tuple[int, int], CheckResult] = {}
+    seconds: dict[str, float] = {}
+    mates_of: dict[int, dict] = {}
+
+    def mates(n: int) -> dict:
+        return mates_of.setdefault(n, {d: None for d in declared[n][1][0] if isinstance(d, ThreadsMate)})
+
+    def narrow(n: int) -> list:
+        return [d for d in declared[n][1][0] if isinstance(d, MinWall) and d.on is not None]
+
+    def whole(n: int, i: int, label: str) -> None:
+        node, (found, _), _ = declared[n]
+        decl = found[i]
+        _stage("checks", node.part)
+        if store is None:
+            result, reads, _ = _watched(node, lambda: _run_declared(node, decl, profile, on_error, narrow(n),
+                                                                    mates(n), found))
+            outer = verdicts._reads.get()
+            if outer is not None:
+                outer.extend(reads)
+        else:
+            from aicad.checks import _CHECKING
+
+            token = _CHECKING.set(node.part)
+            try:
+                result = store.measure(keys.get((n, i)), label, lambda: _run_declared(
+                    node, decl, profile, on_error, narrow(n), mates(n), found))
+            finally:
+                _CHECKING.reset(token)
+        measured[n, i] = result
+        seconds[label] = result.seconds or 0.0
+
+    if check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum():
+        for n, i, label in todo:
+            whole(n, i, label)
+        return _assembled(declared, slots, errors, measured)
+
+    # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
+    tasks: list = []
+    task_costs: list[float] = []
+    for (n, i, label), cost in zip(todo, costs):
+        decl = decl_of(n, i)
+        count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
+        if count > 1 and cost >= check_pool.SPLIT_MIN:
+            for k in range(count):
+                tasks.append(check_pool.Task(n, i, label, k, keys.get((n, i))))
+                task_costs.append(check_pool.estimate(check_pool.piece_label(label, k), "", times, cost / count))
+        else:
+            tasks.append(check_pool.Task(n, i, label, None, keys.get((n, i))))
+            task_costs.append(cost)
+    processes = min(check_pool.wanted(), len(tasks))
+    pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
+
+    def own(task) -> None:
+        if task.part is None:
+            whole(task.node, task.index, task.label)
+            return
+        node, (found, _), _ = declared[task.node]
+        _stage("checks", node.part)
+        pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
+            node, found[task.index], profile, on_error, found, mates(task.node), task.part)
+
+    shares = check_pool.plan(task_costs, processes)
+    pool = check_pool.Pool(recipe, [[tasks[k] for k in share] for share in shares[1:] if share])
+    try:
+        for k in shares[0]:
+            own(tasks[k])
+        done, left = pool.collect()
+    except BaseException:
+        pool.kill()
+        raise
+    outer = verdicts._reads.get()
+    for task, d in done.items():
+        try:
+            if task.part is not None:
+                piece = (pickle.loads(d.pickled), d.reads, d.clean, d.seconds)
+            else:
+                got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
+        except Exception:  # builtin-ok: an outcome that does not read back: measured here
+            left.append(task)
+            continue
+        if task.part is not None:
+            pieces.setdefault((task.node, task.index), {})[task.part] = piece
+            continue
+        if got is None:  # its entry does not read back: measured here
+            left.append(task)
+            continue
+        result = dataclasses.replace(got[0], seconds=d.seconds)
+        if outer is not None:
+            outer.extend(d.reads)
+        if store is not None:
+            store.record(keys.get((task.node, task.index)), task.label, result, d.reads, d.clean)
+        measured[task.node, task.index] = result
+        seconds[task.label] = d.seconds
+    for task in left:  # a worker that failed: its share measured here
+        own(task)
+    for (n, i), got in pieces.items():  # each split check whole, over its pieces
+        node, (found, _), _ = declared[n]
+        decl, label = found[i], _label(node, found[i])
+        split = check_pool.Split(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
+        _stage("checks", node.part)
+        started = time.perf_counter()
+        result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
+                                                                     split))
+        reads = [*reads, *(r for _, (_, rs, _, _) in sorted(got.items()) for r in rs)]
+        clean = clean and all(c for _, _, c, _ in got.values())
+        spent = time.perf_counter() - started + sum(s for _, _, _, s in got.values())
+        result = dataclasses.replace(result, seconds=spent)
+        if outer is not None:
+            outer.extend(reads)
+        if store is not None:
+            store.record(keys.get((n, i)), label, result, reads, clean)
+        measured[n, i] = result
+        seconds[label] = spent
+        seconds.update({check_pool.piece_label(label, k): s for k, (_, _, _, s) in got.items()})
+    check_pool.write_times(recipe.root_dir, seconds, {_label(declared[n][0], declared[n][1][0][i])
+                                                      for n, row in enumerate(slots) for i, _ in row})
+    return _assembled(declared, slots, errors, measured)
+
+
+def _assembled(declared: list, slots: list, errors: list, measured: dict) -> list[CheckResult]:
+    """`_spread`'s results in `_run_part_checks`' order: each node's kept checks (replayed or measured), flagged, then
+    its `checks()`' failure."""
+    results: list[CheckResult] = []
+    for n, (row, error) in enumerate(zip(slots, errors)):
+        node, (found, _), _ = declared[n]
+        for i, hit in row:
+            results.append(_flagged(found[i], hit if hit is not None else measured[n, i]))
+        if error is not None:
+            message, source, code = error
+            results.append(CheckResult("checks", node.part.path, FAIL, message, source=source or node.part._source,
+                                       code=code))
+    return results
+
+
+def _default_orders(declared: list) -> None:
+    """F1 (Decision 3): a default `build_order` on every assembly with more than one child that is not a cable and
+    no `build_order` of its own, its label added (`declared`: `run_checks`' `(node, (found, error), labels)` rows).
+    Where none is declared anywhere that is every such assembly; where some are (the root's alone), the rest still
+    get theirs, so no sub-assembly's section is dropped from the pack."""
+    from aicad.fab.declare import BuildOrder
+
+    for node, (found, _), labels in declared:
+        if any(isinstance(d, BuildOrder) for d in found):
+            continue
+        if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
+            decl = BuildOrder(default=True, function="build_order")
+            found.append(decl)
+            labels.append(decl.label)
+
+
+def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[str, str | None, str | None]:
+    """`(message, source, code)` for a failed result, or re-raise `err` if
+    `on_error` does not handle it."""
+    handled = on_error(err)
+    if handled is None:
+        raise err
+    message, source, *rest = handled
+    code = rest[0] if rest else (err.code if isinstance(err, AicadError) else None)
+    if isinstance(err, AicadError):
+        message = _own_message(err, check_path)
+    return message, source, code
+
+
+def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, wants=None,
+              store=None, run=(False, None, None)) -> list[CheckResult]:
+    """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
+    keeps (all without it), through the check cache's `store` (when given); and its `checks()`' failure. `run`:
+    `run_checks`' `(deferred, named, skipped)`."""
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
+    try:
+        declared, error = found if found is not None else _declare(node, on_error)
+        return _run_part_checks(node, profile, on_error, declared, error, wants, store, run)
+    finally:
+        _CHECKING.reset(token)
+
+
+def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], tuple | None], list[str]]:
+    """`(_declare's (declared, error), their labels)`, under `_CHECKING` as the checks run (A1: a label names a part
+    below a direct child by its path from here, `short_name`, as the result's row does), after the `checks` stage (a
+    crash in `checks()` is worded by it; `run_checks` reports the stage again as the kept checks are measured)."""
+    from aicad.checks import _CHECKING
+
+    _stage("checks", node.part)
+    token = _CHECKING.set(node.part)
+    try:
+        found = _declare(node, on_error)
+        return found, [d.label for d in found[0]]
+    finally:
+        _CHECKING.reset(token)
+
+
+def records_of(node: Built) -> list:
+    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
+    that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
+    from aicad.checks import _CHECKING
+    from aicad.fab.declare import Record
+
+    seen = (memo("records") or {}).get(id(node.part))
+    if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
+        return list(seen[1])
+    token = _CHECKING.set(node.part)
+    try:
+        out = []
+        try:
+            declared_by = node.part.checks()
+            for d in () if declared_by is None or isinstance(declared_by, Declaration) else declared_by:
+                if isinstance(d, Record):
+                    out.append(d)
+        except AicadError as err:
+            if getattr(err, "code", None) == "bad-check-args" and str(err).startswith(("buy", "step_note")):
+                raise
+        except (Exception, SystemExit):  # noqa: BLE001 - the build reported it
+            pass
+        return out
+    finally:
+        _CHECKING.reset(token)
+
+
+def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
+    """`(declared, error)`: every check `node`'s part declares (its `checks()`, expanded, and the checks its specs
+    and seams bring), and `(message, source, code)` when its `checks()` failed (what it declared before kept)."""
+    part = node.part
+    declared: list[Declaration] = []
+    error: tuple[str, str | None, str | None] | None = None
+    try:
+        declared_by = part.checks()
+        if isinstance(declared_by, Declaration):
+            declared_by = [declared_by]  # `return min_wall()` instead of `yield`
+        elif declared_by is None:
+            declared_by = []
+        elif not hasattr(declared_by, "__iter__"):
+            raise ModelError(
+                f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
+                source=part._source,
+            )
+        from aicad.fab.declare import Record
+
+        records = []
+        store = memo("records")  # F1: by the part's id, so build_order's step notes are read without running
+        # checks() again (user code, `_Watch`)
+        if store is not None:
+            store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
+        for decl in declared_by:
+            if isinstance(decl, Record):
+                records.append(decl)
+                continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
+            if not isinstance(decl, Declaration):
+                raise ModelError(
+                    f"checks() must yield check declarations like min_wall(), got {decl!r}", code="not-a-check",
+                    source=part._source,
+                )
+            declared.append(decl)
+    except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
+        error = _handled(on_error, err, part.path)
+    # R1: a declaration that gives several results (a screw drive's speed, thrust and holding) stands for them
+    declared = [x for d in declared for x in (d.expanded() if hasattr(d, "expanded") else (d,))]
+    from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
+
+    declared += auto_checks(part)
+    from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
+
+    declared += seam_checks(part)
+    return declared, error
+
+
+def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared: list[Declaration],
+                     error: tuple | None, wants=None, store=None, run=(False, None, None)) -> list[CheckResult]:
+    part = node.part
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
+    deferred, named, skipped = run
+
+    def kept(decl) -> bool:
+        if wants is not None and not wants(decl.label, decl.function):
+            return False
+        if getattr(decl, "deferred", False) and not (deferred or (named is not None and named(decl.label))):
+            if skipped is not None:  # F1: declared, run only by the pack or --only (`BuildResult.deferred`)
+                skipped.append(f"{part.path}: {decl.label}")
+            return False
+        return True
+
+    pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
+    if pairs is not None:
+        pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
+        pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
+    # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
+    results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
+               for decl in declared if kept(decl)]
+    if error is not None:
+        message, source, code = error
+        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
+    return results
+
+
+def _flagged(decl: Declaration, result: CheckResult) -> CheckResult:
+    """`result` with what its warning flags (`CheckResult.flags`, from `decl.warn_flags()`: a screw_fits' into=
+    holes), so `allow(code, on=)` narrows it; set here, after a run or a replay, since the check cache stores none."""
+    if result.warns is None or not hasattr(decl, "warn_flags"):
+        return result
+    from dataclasses import replace
+
+    return replace(result, flags=decl.warn_flags())
+
+
+def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnError, narrow: list,
+                mates: dict, declared: list, store) -> CheckResult:
+    """`decl`'s result: replayed from `store` (the check cache) when it holds its key, else measured
+    (`_run_declared`) and stored."""
+    if store is None:
+        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
+    from aicad.check_cache import label_of
+
+    label = label_of(node, decl)
+    with span("check.key"):
+        key = store.key(node, decl, declared)
+    if key is not None:
+        with span("check.replay"):
+            hit = store.load(key, label)
+        if hit is not None:
+            return hit
+    return store.measure(key, label, lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
+
+
+def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
+                  narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
+    try:
+        with span(f"check.{type(decl).__name__}"):
+            result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
+    except (Exception, SystemExit) as err:
+        message, source, code = _handled(on_error, err, node.part.path)
+        result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+    return dataclasses.replace(result, seconds=time.perf_counter() - started)
+
+
+def _mate(node: Built, decl, mates: dict | None):
+    """`decl`'s (a `ThreadsMate`) outcome, measured once per checks() (`mates`: decl -> Outcome or None)."""
+    from aicad.kernel.thread_checks import measure_threads_mate
+
+    if mates is None:
+        return measure_threads_mate(node, decl)
+    if mates.get(decl) is None:
+        mates[decl] = measure_threads_mate(node, decl)
+    return mates[decl]
+
+
+def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: dict | None) -> CheckResult:
+    """A failing `no_interference` of a screw and its nut whose `threads_mate` (declared in the same checks())
+    passes: the thread is built at a phase where it overlaps, so the message names the turn to build it at (G2a
+    final fixes P2: the after-probe's 29mm³)."""
+    if result.status != FAIL or not mates:
+        return result
+    pair = {decl.a, decl.b}
+    for mate in mates:
+        if {mate.screw.owner, mate.nut.owner} != pair:
+            continue
+        try:
+            o = _mate(node, mate, mates)
+        except Exception:  # builtin-ok: the hint is a courtesy; threads_mate reports its own failure
+            continue
+        if o.status == PASS and o.turn is not None:
+            hint = (f"; {mate.label} passes, so the thread is built at a phase where it overlaps the nut: build it "
+                    f"at Thread(...).on(face, turn={o.turn:g}deg), the middle of its clear window")
+            return dataclasses.replace(result, message=result.message + hint)
+    return result
+
+
+@dataclass
+class Call:
+    """What one measurement is handed (`Measured`'s functions' third argument): what the checks of one `checks()`
+    share (the profile; `declared`, every declaration of it; `narrow`, its narrowed `min_wall`s; `mates`, each
+    `threads_mate` outcome measured once) and `named`, what the declaration type's `names` returned."""
+
+    profile: Profile
+    declared: list
+    narrow: list
+    mates: dict | None
+    named: object = None
+
+    def again(self, node: Built, decl: Declaration) -> CheckResult:
+        """Another declaration of the same `checks()` measured as the run measures it (a `turns`' pressed pairs
+        measure their sweep through it, `kernel.trips.sweep_pressed`)."""
+        return _run_one(node, decl, self.profile, self.narrow, self.mates, self.declared)
+
+
+@functools.cache
+def _resolved(where: str) -> Callable:
+    """A `Measured` function, `"module:function"`, imported on first use."""
+    from importlib import import_module
+
+    module, name = where.split(":")
+    return getattr(import_module(module), name)
+
+
+def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
+             mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    """`decl` measured by its type's `measured_by` (`aicad.checks.Measured`): its `names` unguarded, then its
+    `measure`, guarded unless the type says not."""
+    how = type(decl).measured_by
+    if how is None:
+        raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check",
+                         source=decl.source)
+    call = Call(profile, declared or [], narrow or [], mates)
+    if how.names is not None:
+        call.named = _resolved(how.names)(node, decl, call)
+    measure = _resolved(how.measure)
+    if not how.guarded:
+        return measure(node, decl, call)
+    try:
+        return measure(node, decl, call)
+    except AicadError as err:
+        return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
+    except Exception as err:
+        return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
+
+
+# --- the measurers of `aicad.checks`' own declarations (`Measured`) ---------------------------------------------
+
+
+def run_refused(node: Built, decl: Refused, call: Call) -> CheckResult:
+    """R1 batch 9: refused at its line in checks(): this check's failure alone."""
+    raise decl.error
+
+
+def run_check(node: Built, decl: Check, call: Call) -> CheckResult:
+    return _check(node, decl)
+
+
+def name_pair(node: Built, decl: "NoInterference | PartDistance", call: Call) -> list:
+    """The two parts the check names, each placed (a direct child, or exported up to one)."""
+    return [_child(node, p, decl) for p in (decl.a, decl.b)]
+
+
+def name_fits(node: Built, decl: Fits, call: Call) -> list:
+    placed = [_child(node, p, decl) for p in (decl.x, decl.inside)]
+    if decl.inside is node.part and isinstance(node.part, Assembly):
+        raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
+                         code="needs-body", source=decl.source)
+    return placed
+
+
+def name_stack(node: Built, decl: StackCheck, call: Call) -> list:
+    return [_child(node, decl.part, decl)]
+
+
+def run_no_interference(node: Built, decl: NoInterference, call: Call) -> CheckResult:
+    return _phase_hint(node, decl, _no_interference(node, decl, *call.named), call.mates)
+
+
+def run_fits(node: Built, decl: Fits, call: Call) -> CheckResult:
+    return _fits(node, decl, *call.named)
+
+
+def run_part_distance(node: Built, decl: PartDistance, call: Call) -> CheckResult:
+    return _part_distance(node, decl, *call.named)
+
+
+def run_apart(node: Built, decl, call: Call) -> CheckResult:
+    """`apart(a, b, at_least)`: the smallest distance between every body of `a` and every body of `b`, as
+    placed, against `at_least`, located at the nearest points."""
+    a, b = call.named
+    best = None
+    for _, x in _placed_bodies(a):
+        for _, y in _placed_bodies(b):
+            d = BRepExtrema_DistShapeShape(x.shape, y.shape)
+            d.Perform()
+            if d.IsDone() and (best is None or d.Value() < best[0]):
+                p, q = d.PointOnShape1(1), d.PointOnShape2(1)
+                best = (d.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z()))
+    if best is None:
+        return _result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
+    value, p, q = best
+    limit = float(decl.at_least.value)
+    where = f"nearest at {_local_text(node, p)} on {a.part.path} and {_local_text(node, q)} on {b.part.path}"
+    if value < limit - 1e-9:
+        return _result(node, decl, FAIL, f"{decl.label}: {value:.3g}mm apart, under {limit:g}mm: {where}",
+                       value * mm, Bound(">=", decl.at_least), location=p, said=True)
+    return _result(node, decl, PASS, f"{decl.label}: {value:.3g}mm apart (at least {limit:g}mm), {where}",
+                   value * mm, Bound(">=", decl.at_least), location=p, said=True)
+
+
+def run_stack_check(node: Built, decl: StackCheck, call: Call) -> CheckResult:
+    return _stack_check(node, decl, *call.named)
+
+
+def run_min_wall(node: Built, decl: MinWall, call: Call) -> CheckResult:
+    return _min_wall(node, decl, call.profile, call.narrow)
+
+
+def run_max_overhang(node: Built, decl: MaxOverhang, call: Call) -> CheckResult:
+    return _max_overhang(node, decl, call.profile)
+
+
+def run_gap(node: Built, decl: Gap, call: Call) -> CheckResult:
+    return _gap(node, decl)
+
+
+def run_smooth(node: Built, decl: Smooth, call: Call) -> CheckResult:
+    return _smooth(node, decl)
+
+
+def run_threads_mate(node: Built, decl: ThreadsMate, call: Call) -> CheckResult:
+    o = _mate(node, decl, call.mates)
+    return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
+
+
+def name_sweep(node: Built, decl: "RigidSweep | Swept", call: Call) -> None:
+    """A1 final fixes: the parts the user named (a pair, also=), exported."""
+    for p in decl.named:
+        _child(node, p, decl)
+
+
+def _pressed(decl: "RigidSweep | Swept") -> bool:
+    """W3: whether the sweep carries a switch's actuator's pairs (Decision 24)."""
+    return bool(getattr(decl, "pressed", ())) or any(w.pressed for w in getattr(decl, "sweeps", ()))
+
+
+def run_rigid_sweep(node: Built, decl: RigidSweep, call: Call) -> CheckResult:
+    if _pressed(decl):
+        from aicad.kernel.trips import sweep_pressed
+
+        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
+    return _allow_note(_rigid_sweep(node, decl), decl.allow)
+
+
+def run_swept(node: Built, decl: Swept, call: Call) -> CheckResult:
+    """G2b: two slides, each pair along its own relative motion."""
+    if _pressed(decl):
+        from aicad.kernel.trips import sweep_pressed
+
+        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
+    return _allow_note(_swept(node, decl), decl.allow)
+
+
+def _exported(node: Built, motion, decl: Declaration) -> None:
+    """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
+    holds but does not export (A1 spec §2), naming the export to add (`mech.checks.unexported`)."""
+    from aicad.errors import ADDRESSING
+    from aicad.kits.mech.checks import unexported
+    from aicad.kits.mech.slide import Exported
+
+    fix = unexported(node.part, motion) if isinstance(motion, Exported) else None
+    if fix is not None:
+        raise EncapsulationError(f"{motion!r} moves parts of {rel(node, motion.part.owner)}, which does not export it: "
+                                 f"{fix}" + ADDRESSING, path=node.part.path, source=decl.source)
+
+
+def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
+    """Where a mechanism's check is measured (A1): the lowest assembly holding both `part` (a motor, a rod, a servo, a
+    belt, named directly or through its export: `_child` refuses an unexported one) and `motion` (the slide, swing or
+    follower it measures, when it names one), so the motion's axes, belt and moves are read there. That is the
+    motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
+    export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
+    (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part.
+    `links` (a drives' belt and pulley, A1 batch) are held there too, so the band is solved where it lives."""
+    _child(node, part, decl)
+    chain, p = [], part.owner
+    while p is not None and p is not node.part:
+        chain.append(p)
+        p = p.owner
+    chain.append(node.part)
+    k = 0
+    for q in (motion.frame if motion is not None else None, *(getattr(x, "owner", None) for x in links)):
+        if q is None:
+            continue
+        while q is not None and not any(q is c for c in chain):
+            q = q.owner
+        k = max(k, len(chain) - 1 if q is None else next(i for i, c in enumerate(chain) if c is q))
+    holder = chain[k]
+    return node if holder is node.part else _unit_of(node, holder, decl)
+
+
+def _reported(node: Built, result: CheckResult) -> CheckResult:
+    """A result measured in a sub-assembly (`_home`) reported at the checking part, its location in its frame."""
+    if result.path == node.part.path:
+        return result
+    local = None if result.location is None or result.local_location is None else node.to_local(result.location)
+    return dataclasses.replace(result, path=node.part.path, local_location=local)
+
+
+def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
+    """The placed, evaluated subtree of `part`, a part the check names: the checking part itself (its own body only),
+    a direct child, or a part exported up to one (A1, `kernel.units.resolve`). A part pattern is a group: a `Built`
+    whose `part` is the pattern and whose children are its instances (`_units`)."""
+    return resolve(node, part, decl)
+
+
+def _allow_note(result: CheckResult, allow) -> CheckResult:
+    """A passing sweep with `allow=` (R1) says what it let through: "; z.cutter may enter y.spoilboard up to 2mm
+    (allow=)"."""
+    if not allow or not result.passed:
+        return result
+    note = "; ".join(f"{short_name(c)} may enter {short_name(p)} up to {depth * mm} (allow=)" for c, p, depth in allow)
+    return dataclasses.replace(result, message=f"{result.message}; {note}")
+
+
+# --- check ----------------------------------------------------------------------------------
+
+
+def _check(node: Built, decl: Check) -> CheckResult:
+    if decl.ok:
+        return _result(node, decl, PASS, decl.note or "passed", decl.measured, decl.expected)
+    parts = []
+    if decl.measured is not None:
+        parts.append(f"measured {_text(decl.measured)}")
+    if decl.expected is not None:
+        parts.append(f"expected {_text(decl.expected)}")
+    message = ", ".join(parts) or "failed"
+    return _result(node, decl, FAIL, f"{message}: {decl.fix}" if decl.fix else message, decl.measured,
+                   decl.expected)

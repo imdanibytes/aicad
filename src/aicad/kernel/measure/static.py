@@ -1,0 +1,753 @@
+"""The geometric checks on the parts as placed or modelled (`aicad.kernel.measure`): `StackCheck`, `min_wall`,
+`max_overhang`, `no_interference` (its overlap and the faces bounding it), `gap` (to a face, a datum or a frame port),
+`smooth` and `fits`."""
+
+import math
+
+import numpy as np
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.gp import gp_Pln, gp_Pnt
+from OCP.TopAbs import TopAbs_FACE
+from OCP.TopExp import TopExp
+from OCP.TopLoc import TopLoc_Location
+
+from aicad.kernel.nondestructive import nd_common
+from aicad.checks import FAIL, PASS, CheckResult, Fits, Gap, MaxOverhang, MinWall, NoInterference, Smooth, StackCheck
+from aicad.core.datums import Datum, DatumRef
+from aicad.core.graph import EncapsulationError, ModelError, Ref
+from aicad.core.part import PartPattern, Port
+from aicad.core.units import Bound, Quantity, mm
+from aicad.diagnostics import coord_text
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.units import resolve
+from aicad.kernel.history import shapes_of
+from aicad.kernel.mass import nodes as _walk
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
+from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face,
+                               _tight_bounds, overhangs, thin_walls)
+from aicad.process import print_direction_of
+from aicad.profile import Profile
+from aicad.refs.tags import face_label
+from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _KernelFailure, _local_bodies, _local_text,
+                                       _measured, _mm_text, _placed_bodies, _result, _shape, _units)
+from aicad.kernel.measure.distance import _closest, _common, _compound, _loose_box, _pairs, _solutions
+
+
+def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
+    """Each unit of `placed` (a pattern's instances) spans its level along the stack's axis within `tol` (or,
+    `within`, lies inside it), its tight bounds read in the checking part's frame; a failure names both ends of the first unit off its level,
+    located at the middle of its failing end."""
+    i = "xyz".index(decl.stack.axis)
+    bottom, top = decl.stack[decl.layer]
+    want_lo, want_hi, tol = bottom.value, top.value, decl.tol.value
+    level = f"{_mm_text(want_lo)}..{_mm_text(want_hi)}mm"
+    spans = []
+    for unit in _units(placed):
+        b = _tight_bounds(_in_frame_of(node, _shape(unit)))
+        lo, hi = b[i], b[i + 3]
+        problems = []
+        miss_lo, miss_hi = lo - want_lo, hi - want_hi
+        if lo < want_lo - tol - _EPS:
+            problems.append(f"{_mm_text(want_lo - lo)}mm below its bottom")
+        elif lo > want_lo + tol + _EPS and not decl.within:
+            problems.append(f"{_mm_text(lo - want_lo)}mm above its bottom")
+        if hi > want_hi + tol + _EPS:
+            problems.append(f"{_mm_text(hi - want_hi)}mm proud of its top")
+        elif hi < want_hi - tol - _EPS and not decl.within:
+            problems.append(f"{_mm_text(want_hi - hi)}mm short of its top")
+        centre = [(b[k] + b[k + 3]) / 2 for k in range(3)]
+        if problems:
+            centre[i] = hi if problems[-1].endswith("top") else lo
+        name = unit.part.path.removeprefix(f"{node.part.path}.")
+        fix = ""
+        if problems and decl.within:
+            thick, room = hi - lo, want_hi - want_lo
+            if thick <= room + tol + _EPS:  # it fits: move it in
+                fix = f"; move {name} by {_mm_text(want_lo - lo if lo < want_lo else want_hi - hi)}mm along " \
+                      f"{decl.stack.axis}"
+            else:
+                fix = (f"; its thickness is {_mm_text(thick)}mm, more than the level's {_mm_text(room)}mm: change "
+                       f"the level (levels.with_({decl.layer}={_mm_text(thick)}*mm)) or the part")
+        elif problems:
+            if abs(miss_lo - miss_hi) <= tol + _EPS:  # as thick as its level, only offset: move it
+                fix = f"; move {name} by {_mm_text((miss_lo + miss_hi) / -2)}mm along {decl.stack.axis}"
+            else:
+                thick = _mm_text(hi - lo)
+                fix = (f"; its thickness is {thick}mm, the level's {_mm_text(want_hi - want_lo)}mm: change the "
+                       f"level (levels.with_({decl.layer}={thick}*mm)) or the part")
+        span = f"{name} spans {decl.stack.axis} {_mm_text(lo)}..{_mm_text(hi)}mm"
+        spans.append((span, problems, fix, (lo * mm, hi * mm), node.to_world(tuple(centre))))
+    failing = next((s for s in spans if s[1]), None)
+    span, problems, fix, measured, location = failing if failing is not None else spans[-1]
+    if failing is not None:
+        must = ", and it must lie within it" if decl.within else ""
+        return _result(node, decl, FAIL, f"{span}, its level is {level}{must}: {' and '.join(problems)}{fix}",
+                       measured, (bottom, top), location=location)
+    passed = f"within its level {level}" if decl.within else "its level"
+    return _result(node, decl, PASS, f"{span}, {passed}", measured, (bottom, top), location=location)
+
+
+# --- min_wall / max_overhang ---------------------------------------------------------
+
+
+def _covered(flags, faces, on) -> bool:
+    """Whether the wall between `faces` belongs to `on` (a `min_wall(on=)`
+    target): every face's flag (the tag of the feature latest in the
+    timeline among its tags, `_face_sources`' `flags`; for a face a cut
+    made, the cut's too, either covering, `FlagSets`) is `on` or inside
+    it. It is the reading `allow("thin-wall", on=)` gives the same wall, so
+    the two agree. Both faces must be `on`'s: a lip stood flush on a wall's
+    inner face merges with it, and the wall under it (the body's outer face
+    to that merged face) stays with the plain `min_wall()`."""
+    from aicad.core.part import allow_covers
+
+    found = flags(*faces)
+    return bool(found) and all(allow_covers(on, tag) for tag in found)
+
+
+def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None = None) -> CheckResult:
+    """The thinnest wall of every body in the subtree, as modelled (any
+    thickness, so a passing check still reports it). No wall found (no
+    opposite flat faces) passes with nothing measured; with `on`, it fails
+    (nothing was measured on it, final review B-M3). With `on`, only the
+    walls both of whose faces are its (`_covered`); without, the walls a
+    sibling `min_wall(on=)` covers are left to it (M2d Task 8)."""
+    limit = decl.t if decl.t is not None else profile.min_wall
+    expected = Bound(">=", limit)
+    thinnest: tuple[float, Built, tuple] | None = None
+    others = [] if decl.on is not None else [d.on for d in narrow or ()]
+    for built, shape in _local_bodies(node):
+        source = _face_sources(built)
+        flags = source.flags
+        for thickness, a, b, mid in thin_walls(shape, math.inf):
+            if _is_bridge_layer(source, a, b) or _is_clamp_tooth(source, a, b):
+                continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a belt clamp's ridge
+            if decl.on is not None and not _covered(flags, (a, b), decl.on):
+                continue
+            if any(_covered(flags, (a, b), on) for on in others):
+                continue
+            if thinnest is None or thickness < thinnest[0]:
+                thinnest = (thickness, built, mid)
+    if thinnest is None:
+        if decl.on is not None:  # a check that measured nothing proves nothing (final review B-M3)
+            return _result(node, decl, FAIL,
+                           f"nothing was measured on {decl.on}: no wall of its own between opposite flat faces "
+                           f"(both faces must be {decl.on}'s; a wall it only stands on is its base's); name the "
+                           f"feature that makes the wall", None, expected)
+        return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
+    thickness, built, mid = thinnest
+    measured, location = thickness * mm, built.to_world(mid)
+    if thickness < limit.value - _EPS:
+        return _result(node, decl, FAIL, f"thinnest wall is {measured} (in {built.part.path}), expected {expected}",
+                       measured, expected, location=location)
+    return _result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected, location=location)
+
+
+def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResult:
+    """The steepest downward face off the plate, over every body in the
+    subtree, each as modelled and on its own plate, leaving out a round that
+    prints (`max_round_top`): the lint's own `overhangs` reading against the
+    check's limit, so the two agree face for face (a teardrop's clip, a
+    short bridge, left out by both, M6a). No downward face measures 0deg.
+    Each body is read along its own part's print direction (L1:
+    `print_direction_of`)."""
+    limit = decl.a if decl.a is not None else profile.max_overhang
+    expected = Bound("<=", limit)
+    steepest, where, location = 0.0, None, None
+    for built, shape in _local_bodies(node):
+        source = _face_sources(built)
+        direction = print_direction_of(built.part, profile).value
+        for found in overhangs(shape, direction, limit.value, profile.max_round_top.value,
+                               everything=True, plate=profile.layer_height.value):
+            if _is_clip_face(source, found.face):
+                continue  # M6a: a teardrop's clip is a short bridge (Decision 13), as the lint reads it
+            if found.angle > steepest:
+                steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
+    measured = Quantity(steepest, "angle")
+    if steepest > limit.value + OVERHANG_MARGIN:
+        return _result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "
+                       "(heuristic: ignores bridges/supports)", measured, expected, location=location)
+    return _result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected, location=location)
+
+
+# --- no_interference / fits ------------------------------------------------------------
+
+_FACES_SHOWN = 4  # an overlap names at most this many faces of each part, then "and N more"
+
+
+def _bounding(op, unit: Built, result) -> tuple[list[str], list[tuple]]:
+    """The faces of `unit`'s placed bodies that bound the overlap `result` of `op` (a `BRepAlgoAPI_Common`): each
+    one the boolean split into faces of the result (`Modified`) or kept whole, named by its tags; and a world
+    point on each of its images (its centroid: every piece of an overlap in pieces), for `render --highlight
+    diagnostics`."""
+    kept = ShapeMap()
+    TopExp.MapShapes_s(result, TopAbs_FACE, kept)
+    names, marks = [], []
+    for built, body in _placed_bodies(unit):
+        for face, name in _named_faces(built, body):
+            images = shapes_of(op.Modified(face))
+            if images or kept.Contains(face):
+                if name not in names:
+                    names.append(name)
+                marks += [centroid(image) for image in images or [face]]
+    return names, marks
+
+
+_PIECES_SHOWN = 3  # an overlap in pieces names at most this many, largest first, then "and N more pieces"
+
+
+def _faces_text(names: list[str]) -> str:
+    shown = ", ".join(names[:_FACES_SHOWN])
+    return shown + (f" and {len(names) - _FACES_SHOWN} more" if len(names) > _FACES_SHOWN else "")
+
+
+def _box_text(node: Built, shape) -> str:
+    """`x 2..5, y -2..5, z 4..10mm`: `shape`'s tight box in `node`'s frame, to 0.01mm."""
+    b = _tight_bounds(_in_frame_of(node, shape))
+    return ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz")) + "mm"
+
+
+class PlacedPairs:
+    """A memo of what a pair of placed shapes measures, keyed by what makes it the same pair: each shape's own
+    geometry (its `TShape`, shared within a build by every part of one cache key, M6c Task 3b) and where the second
+    sits relative to the first. A rigid placement keeps a volume or a distance, so a pair met again in the same
+    relative place (a 1 x 4 brick on another, two studs on: the Lego example's hundreds of them) is read from the
+    memo, not measured again. Shapes that are not one shape placed (compounds made per unit) never share a key with
+    another pair, so the memo changes no reading."""
+
+    _ROUND = 1e6  # the relative placement's entries to 1e-6 (mm, and unitless for the rotation)
+
+    def __init__(self):
+        self._kinds: dict = {}  # hash of the unlocated shape -> [(unlocated shape, kind)]
+        self.values: dict = {}
+
+    def _kind(self, shape) -> int:
+        bare = shape.Located(TopLoc_Location())
+        bucket = self._kinds.setdefault(hash(bare), [])
+        for other, kind in bucket:
+            if other.IsPartner(bare) and other.Orientation() == bare.Orientation():
+                return kind
+        kind = sum(len(b) for b in self._kinds.values())
+        bucket.append((bare, kind))
+        return kind
+
+    def key(self, a, b) -> tuple | None:
+        """The pair's key, or None when either placement is not rigid."""
+        ta, tb = a.Location().Transformation(), b.Location().Transformation()
+        if abs(ta.ScaleFactor() - 1.0) > 1e-12 or abs(tb.ScaleFactor() - 1.0) > 1e-12:
+            return None
+        rel = ta.Inverted().Multiplied(tb)
+        place = tuple(round(rel.Value(r, c) * self._ROUND) for r in (1, 2, 3) for c in (1, 2, 3, 4))
+        return (self._kind(a), self._kind(b), place)
+
+
+def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | None, str, tuple]:
+    """`(volume, world point, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`): `where`
+    its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4). An overlap in several
+    pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the
+    largest piece's centre: one box round them all would span clear space, its centre perhaps in none."""
+    op = nd_common(sx, sy)
+    if not op.IsDone():
+        raise _KernelFailure("boolean common did not finish")
+    shape = op.Shape()
+    props = volume_props(shape)  # exact on a freeform overlap
+    v = max(props.Mass(), 0.0)
+    if v <= _EPS:
+        return 0.0, None, "", ()
+    pieces = []
+    for solid in solids_of(shape):
+        p = volume_props(solid)
+        if p.Mass() > _EPS:
+            c = p.CentreOfMass()
+            pieces.append((p.Mass(), (c.X(), c.Y(), c.Z()), solid))
+    pieces.sort(key=lambda piece: -piece[0])
+    if len(pieces) > 1:
+        shown = [f"{_volume(pv)} in {_box_text(node, solid)} (centre {_local_text(node, pc)})"
+                 for pv, pc, solid in pieces[:_PIECES_SHOWN]]
+        rest = len(pieces) - _PIECES_SHOWN
+        more = f", and {rest} more piece{'' if rest == 1 else 's'}" if rest > 0 else ""
+        point = pieces[0][1]
+        box = f"in {len(pieces)} pieces: {', and '.join(shown)}{more}"
+    else:
+        c = props.CentreOfMass()
+        point = (c.X(), c.Y(), c.Z())
+        box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
+    names_x, marks_x = _bounding(op, x, shape)
+    names_y, marks_y = _bounding(op, y, shape)
+    centred = _centred_holes(op, x, shape) + _centred_holes(op, y, shape)
+    said = (f" ({', '.join(centred)} has no at=, so it sits at its face's centroid: place it with at=[(u, v)] or "
+            f"at=[xyz(...)])" if centred else "")  # the orrery probe: a D-bore mid-slot showed only as an overlap
+    where = (f"{said} {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
+             f"{_faces_text(names_y)}")
+    return v, point, where, tuple(marks_x + marks_y)
+
+
+def _centred_holes(op, unit: Built, result) -> list[str]:
+    """The paths of the user's `Holes` placed without `at=` (at their face's centroid) whose faces in `unit`'s placed
+    bodies bound the overlap `result` of `op`, once each; a ready-made part's (aicad's own: a T-nut's thread) are
+    centred by design."""
+    from aicad.core.features import Holes
+
+    def centred(feature) -> bool:
+        owner = getattr(feature, "_owner", None)
+        return (isinstance(feature, Holes) and not getattr(feature, "at_given", True)
+                and not type(owner).__module__.startswith("aicad."))
+
+    kept = ShapeMap()
+    TopExp.MapShapes_s(result, TopAbs_FACE, kept)
+    out = []
+    for _, body in _placed_bodies(unit):
+        for key, tags in body.table.faces.items():
+            holes = [t.feature for t in tags if centred(t.feature)]
+            if holes and (kept.Contains(key.face) or shapes_of(op.Modified(key.face))):
+                out += [h.path for h in holes if h.path not in out]
+    return out
+
+
+def _unit_name(node: Built, unit: Built) -> str:
+    """A unit as an overlap's face lists head it: its path below `node` (`a`, `pegs[2]`), else its full path."""
+    path = unit.part.path
+    return path.removeprefix(f"{node.part.path}.") if path.startswith(f"{node.part.path}.") else path
+
+
+def _clearance(shape, faces, mated=()) -> tuple[float, str, tuple] | None:
+    """The smallest distance from `shape` to one of `faces` (`(face, name)`
+    pairs): `(distance, name, closest point on that face)`, or None when
+    every face is a mate face.
+
+    `mated` are the faces `shape` is mated to (the standoff top it rests
+    on): they are skipped. So is a face that `shape` touches only within the
+    plane of a mated face: the tops of other, coplanar supports (a board on
+    four standoffs is mated to one), and their sides, which meet the board
+    along their top edges. Any other contact is 0mm, e.g. a wall the board
+    also touches above that plane. "Only" is judged from OCCT's
+    closest-point solutions."""
+    mated = list(mated)
+    keys = {FaceKey(f) for f in mated}
+    planes = [(centroid(f), plane_normal(f)) for f in mated if is_planar(f)]
+    best = None
+    for face, name in faces:
+        if FaceKey(face) in keys:
+            continue
+        gap, pairs = _solutions(shape, face)
+        if gap <= _EPS and planes and all(_in_plane(p, planes) for p, _ in pairs):
+            continue
+        if best is None or gap < best[0] - _EPS:
+            best = (gap, name, pairs[0][1])
+    return best
+
+
+def _in_plane(point, planes) -> bool:
+    """Whether `point` lies within `_EPS` of one of `planes` (`(origin, normal)`)."""
+    return any(abs(sum((p - o) * n for p, o, n in zip(point, origin, normal))) <= _EPS for origin, normal in planes)
+
+
+def _jointed_faces(node: Built, x: Built, inside: Built) -> list:
+    """The faces of `inside` (placed) that `x` is jointed to: the port face,
+    on `inside`'s side, of every joint (or mate) in `node`'s subtree joining
+    a part of `x`'s subtree to a part of `inside`'s; for a hole-pattern
+    port, every face of its drilled face ref (all the standoff tops), or of
+    its `face=`. Empty when no joint joins them; a datum or frame port has
+    no face."""
+    faces = []
+    for built in _walk(node):
+        for j in built.part.joints:
+            for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                if not (isinstance(mine, Port) and isinstance(other, Port)):
+                    continue  # an assembly datum as the anchor: no face of either part
+                mine_refs, other_refs = _port_faces(mine), _port_faces(other)
+                if not (mine_refs and other_refs):
+                    continue
+                if inside._find_owner(mine_refs[0]) is not None and x._find_owner(other_refs[0]) is not None:
+                    try:
+                        faces += [key.face for ref in mine_refs for key in inside.faces(ref)]
+                    except AicadError:
+                        continue  # the joint already evaluated, so this does not happen
+    return faces
+
+
+def _port_faces(port: Port) -> list[Ref]:
+    """The face refs a port sits on: a face port's face; a hole-pattern
+    port's `face=`, else every face its holes are drilled through; none
+    for a datum or frame port."""
+    if port.kind == "pattern":
+        return [port.face] if port.face is not None else list(port.ref.faces)
+    return [port.ref] if isinstance(port.ref, Ref) else []
+
+
+def _named_faces(built: Built, body):
+    """`(face, name)` for each face of a placed body: its tags
+    (`enc.case.cavity.inner[enc.case.base.left]`), or the part's path."""
+    table = body.table.faces
+    for face in faces_of(body.shape):
+        yield face, face_label(table.get(FaceKey(face), ())) or built.part.path
+
+
+def _volume(v: float) -> Quantity:
+    """An overlap volume in mm³, 0 below `_EPS`."""
+    return Quantity(0.0 if v <= _EPS else float(v), "volume")
+
+
+def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
+    """Every unit of `a` against every unit of `b` (`_units`: a pattern's
+    instances; the pairs of one pattern against itself). The measured
+    volume is the total overlap, the location the first overlap's centroid,
+    else the closest point. Each clash names its overlap's box, centre and
+    bounding faces (`_overlap`, L1); a failure marks the first's faces. A drag chain and a cable it carries (W1) pass
+    unmeasured: the cable's body is idealised on the neutral line, and their fit is `cables_ok`'s slot and width."""
+    from aicad.kernel.chains import is_chain
+
+    for chain, cable in ((a.part, b.part), (b.part, a.part)):
+        if is_chain(chain) and _is_cable(cable) and any(chain is c for c in cable.chains):
+            return _result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
+                           f"width, not a clearance (the cable is drawn on the chain's neutral line)")
+        if _is_cable(cable) and any(chain is c for c in cable.clips):  # W2
+            return _result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
+                           f"not a clearance (the cable is drawn on the clip's axis)")
+    ua, ub = _units(a), _units(b)
+    pairs = _pairs(a, b)
+    if a.part is b.part and not isinstance(a.part, PartPattern):
+        # an assembly against itself: each pair of the parts in it, at any depth (it was one unit, no pair: a pass
+        # that read nothing; the Lego example)
+        ua = ub = [_measured(n) for n, _ in a.bodies()]
+        pairs = [(x, y) for i, x in enumerate(ua) for y in ua[i + 1:]]
+    shapes = {id(u): _shape(u) if u.children or u.body is None else u.body.shape for u in ua + ub}
+    boxes = {key: _loose_box(shape) for key, shape in shapes.items()}
+    meets, lower = _pair_boxes(a.part is b.part, [boxes[id(u)] for u in ua], [boxes[id(u)] for u in ub])
+    clear = PlacedPairs()  # pairs found clear, by shape and relative place: a pattern's like pairs measured once
+    total, clashes, where, closest, first_marks = 0.0, [], None, None, ()
+    # M6c §6: the pairs visited are those the old loop over every pair did work on, in its order: each pair whose
+    # boxes meet (`meets`: the sweep's, exactly `not IsOut`) gets its boolean; until a clash, each pair whose box
+    # distance may be under the closest gap yet gets that test (`lower`, the numpy box distance, picks them with a
+    # slack over its float error from `Bnd_Box.Distance`, which still decides). A pair passed over did nothing.
+    nxt_meet, meet_at, queue, queued_for, k = (meets[0] if meets else len(pairs)), 0, None, None, 0
+    while True:
+        nxt = nxt_meet
+        if not clashes:
+            bound = math.inf if closest is None else closest[0]
+            if bound != queued_for:
+                queue, queued_for = (np.flatnonzero(lower[k:] < bound + _BOX_SLACK) + k).tolist(), bound
+                at = 0
+            while at < len(queue) and queue[at] < k:
+                at += 1
+            if at < len(queue):
+                nxt = min(nxt, queue[at])
+        if nxt >= len(pairs):
+            break
+        k = nxt + 1
+        x, y = pairs[nxt]
+        sx, sy = shapes[id(x)], shapes[id(y)]
+        bx, by = boxes[id(x)], boxes[id(y)]
+        # boxes that hold the shapes and do not meet: no overlap, no boolean (the slat bed's 173 checks)
+        if nxt == nxt_meet:
+            key = clear.key(sx, sy)
+            if key is not None and key in clear.values:
+                overlap, centre, box, marks = 0.0, None, "", ()
+            else:
+                overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
+                if key is not None and overlap <= _EPS:
+                    clear.values[key] = overlap
+            meet_at += 1
+            nxt_meet = meets[meet_at] if meet_at < len(meets) else len(pairs)
+        else:
+            overlap, centre, box, marks = 0.0, None, "", ()
+        if overlap > _EPS:
+            total += overlap
+            clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
+            if where is None:  # the first overlap locates the failure; its faces are the ones marked
+                where, first_marks = centre, marks
+        elif not clashes and (closest is None or bx.Distance(by) < closest[0]):
+            # a pair whose boxes are no nearer than the closest gap yet cannot be strictly closer
+            gap = _closest(sx, sy)
+            closest = gap if closest is None or gap[0] < closest[0] else closest
+    measured = _volume(total)
+    if decl.allow is not None:  # M6a: a declared overlap
+        expected = Bound("<=", decl.allow)
+        pair = f"{a.part.path} and {b.part.path}"
+        if total > decl.allow.value + _EPS:
+            message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
+            return _result(node, decl, FAIL, f"{message}, over the allowed {decl.allow}", measured, expected,
+                           location=where, marks=first_marks)
+        message = (f"{pair} overlap by {measured}, within the allowed {decl.allow}" if clashes
+                   else f"{pair} do not overlap (allowed {decl.allow})")
+        return _result(node, decl, PASS, message, measured, expected,
+                       location=where or (closest[1] if closest is not None else None))
+    expected = Quantity(0.0, "volume")
+    if clashes:
+        message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
+        return _result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
+    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
+                   location=closest[1] if closest is not None else None)
+
+
+_BOX_SLACK = 1e-6  # mm: the numpy box distance's margin over `Bnd_Box.Distance`'s float error (far more than it)
+
+
+def _pair_boxes(same: bool, xs: list, ys: list) -> tuple[list[int], np.ndarray]:
+    """For `_pairs`' list over units with boxes `xs` and `ys` (`same`: one pattern against itself, `i < j`): the
+    indices into it of the pairs whose boxes meet (`not IsOut`, by `kernel.boxes`' sweep), ascending, and each
+    pair's box distance as `Bnd_Box.Distance` reads it (the boxes with their gaps), by numpy."""
+    from aicad.kernel.boxes import bnd_meeting
+
+    n, m = len(xs), len(ys)
+    if same:
+        meeting = bnd_meeting(xs)
+        meets = [i * (2 * n - i - 1) // 2 + (j - i - 1) for i, j in meeting]
+        ii, jj = np.triu_indices(n, 1)
+    else:
+        meeting = bnd_meeting(xs, ys)
+        meets = [i * m + j for i, j in meeting]
+        ii, jj = np.repeat(np.arange(n), m), np.tile(np.arange(m), n)
+
+    def corners(boxes):
+        out = np.empty((len(boxes), 6))
+        for r, box in enumerate(boxes):
+            if box.IsVoid():
+                out[r] = np.nan
+                continue
+            lo, hi = box.CornerMin(), box.CornerMax()
+            out[r] = (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+        return out
+
+    cx = corners(xs)
+    cy = cx if same else corners(ys)
+    a, b = cx[ii], cy[jj]
+    apart = np.maximum(np.maximum(a[:, :3] - b[:, 3:], b[:, :3] - a[:, 3:]), 0.0)
+    lower = np.sqrt((apart * apart).sum(axis=1))
+    return meets, np.where(np.isnan(lower), -np.inf, lower)  # a box OCCT cannot place: always tested, as before
+
+
+def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
+    """The placed faces of one end of a gap: a face port of `node`'s part or
+    of a direct child (forwarded ports included), or a face ref of `node`'s
+    own part. Anything else is `encapsulation`; a face that is gone is
+    `not-measurable` with its cause."""
+    owner = node.part
+    if isinstance(face, Port):
+        ok = face.owner is owner or _reachable(node, face.owner, decl)
+        ref, what = face.ref, f"port {face}"
+    else:
+        ok = face.node.owner is owner
+        ref, what = face, str(face)
+    if not ok:
+        raise EncapsulationError(
+            f"{decl.label} uses {what}; a check names its own faces or a direct child's ports "
+            f"({', '.join(node.children) or 'no children'}), so declare a port on the child for this face",
+            path=owner.path, source=decl.source,
+        )
+    faces = [key.face for key in node.faces(ref)]
+    if not faces:
+        raise ModelError(node.no_face_message(ref), path=owner.path, code="not-measurable", source=decl.source)
+    return faces
+
+
+def _reachable(node: Built, part, decl) -> bool:
+    """Whether a check may name `part`'s ports (A1): True for a direct child with a node, or a part exported up to
+    one; False only for a direct child without one. An unexported or unrelated part raises its `encapsulation`
+    (`resolve`, naming the port to add) rather than returning False."""
+    if part.owner is node.part:
+        return node.children.get(part.name) is not None
+    resolve(node, part, decl)
+    return True
+
+
+class FramesMeet(Exception):
+    """Two frames that are not parallel: their planes meet, so there is no distance between them."""
+
+
+def plane_distance(frame, shape) -> tuple[float, tuple]:
+    """The distance from `frame`'s unbounded plane to `shape` (0 when the shape crosses it), and the two closest
+    points (on the plane, on the shape): measured against a square of the plane large enough that every point of
+    the shape projects inside it (moved here from `measure_expr`, L1, so gap() reads it too)."""
+    b = _tight_bounds(shape)
+    lo, hi = b[:3], b[3:]
+    centre = [(l + h) / 2 for l, h in zip(lo, hi)]
+    reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
+    value, pairs = _solutions(plane, shape)
+    return value, pairs[0]
+
+
+def frame_separation(a, b) -> tuple[float, tuple]:
+    """The distance between two parallel frames' planes, along `a`'s n, and the two closest points: `a`'s origin
+    and its projection on `b`'s plane. `FramesMeet` when they are not parallel."""
+    n = a.n
+    if abs(abs(sum(x * y for x, y in zip(n, b.n))) - 1) > 1e-6:
+        raise FramesMeet()
+    d = sum((q - p) * c for p, q, c in zip(a.origin, b.origin, n))
+    return abs(d), (tuple(a.origin), tuple(p + d * c for p, c in zip(a.origin, n)))
+
+
+_ON_FACE = 1e-6  # mm: a point this close to a face lies on it
+
+
+def face_at(point, faces, name_of, fallback: str) -> str:
+    """Where `point` lies on `faces` (L1): the face holding it (within 1e-6mm), `the edge between A and B`, or
+    `the corner of A, B and C`, each face named by `name_of(face)` (two pieces of one face are one name), else
+    `fallback`. What a failing gap() and `aicad measure`'s distance() name each nearest point by."""
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    labels = []
+    for face in faces:
+        dist = BRepExtrema_DistShapeShape(vertex, face)
+        if dist.IsDone() and dist.Value() <= _ON_FACE:
+            label = name_of(face) or fallback
+            if label not in labels:
+                labels.append(label)
+    if len(labels) <= 1:
+        return labels[0] if labels else fallback
+    if len(labels) == 2:
+        return f"the edge between {labels[0]} and {labels[1]}"
+    return f"the corner of {', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def _gap_end(node: Built, end, decl: Gap) -> tuple:
+    """One end of a gap: `("plane", frame, text)` for a datum or frame port, or a datum of `node`'s part (its
+    infinite plane, placed), else `("faces", (faces, name_of), text)`; anything not `node`'s own nor a direct
+    child's port is `encapsulation`."""
+    owner = node.part
+    if isinstance(end, Port) and end.kind in ("datum", "frame"):
+        if not (end.owner is owner or _reachable(node, end.owner, decl)):
+            raise EncapsulationError(
+                f"{decl.label} uses port {end}; a check names its own faces or a direct child's ports "
+                f"({', '.join(node.children) or 'no children'})", path=owner.path, source=decl.source)
+        return "plane", port_frame(node, end).frame, f"the plane of {end}"
+    if isinstance(end, (Datum, DatumRef)):
+        datum = end.datum if isinstance(end, DatumRef) else end
+        if datum.owner is not owner:
+            raise EncapsulationError(f"{decl.label} uses {end}, a datum of {datum.owner.path}; name a port of it "
+                                     "instead", path=owner.path, source=decl.source)
+        return "plane", node.frame_of(end), f"the plane of {end}"
+    faces = _gap_faces(node, end, decl)
+    ref = end.ref if isinstance(end, Port) else end
+    table = node.owner_of(ref).body.table.faces
+    return "faces", (faces, lambda f: face_label(table.get(FaceKey(f), ()))), str(end)
+
+
+def _gap(node: Built, decl: Gap) -> CheckResult:
+    """The smallest distance between the two ends (faces, or a plane: L1), against the bounds; located at the
+    midpoint of the closest pair; a failure names the nearest points and the face each lies on."""
+    (ka, a, na), (kb, b, nb) = (_gap_end(node, end, decl) for end in (decl.a, decl.b))
+    try:
+        if ka == "plane" and kb == "plane":
+            value, (p, q) = frame_separation(a, b)
+            where_a, where_b = na, nb
+        elif ka == "plane":
+            value, (p, q) = plane_distance(a, _compound(b[0]))
+            where_a, where_b = na, face_at(q, *b, nb)
+        elif kb == "plane":
+            value, (q, p) = plane_distance(b, _compound(a[0]))
+            where_a, where_b = face_at(p, *a, na), nb
+        else:
+            value, pairs = _solutions(_compound(a[0]), _compound(b[0]))
+            p, q = pairs[0]
+            where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
+    except FramesMeet:
+        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
+                       "so there is no gap between them; gap() to a plane needs a parallel plane or a face: measure "
+                       "angle(a, b), or gap two faces", code="not-measurable")
+    value = 0.0 if value <= _EPS else value
+    location = tuple((i + j) / 2 for i, j in zip(p, q))
+    measured = value * mm
+    problems = []
+    if decl.at_least is not None and value < decl.at_least.value - _EPS:
+        problems.append(f"expected >= {decl.at_least}")
+    if decl.at_most is not None and value > decl.at_most.value + _EPS:
+        problems.append(f"expected <= {decl.at_most}")
+    bounds = [Bound(op, v) for op, v in ((">=", decl.at_least), ("<=", decl.at_most)) if v is not None]
+    expected = bounds[0] if len(bounds) == 1 else " and ".join(map(str, bounds))
+    if problems:
+        joint = ", and" if where_a.startswith("the ") and " and " in where_a else " and"  # after an edge's own "and"
+        where = f"nearest points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}"
+        return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}; {where}", measured,
+                       expected, location=location, said=True)
+    return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
+
+
+def _smooth(node: Built, decl: Smooth) -> CheckResult:
+    """How the two face sets meet along the edges they share (`surfaces.continuity`, the mouse): the largest angle
+    between their normals against `angle` and, at G2, the largest curvature jump against `jump`; located at the
+    worse reading. Faces that share no edge fail `not-measurable`."""
+    from aicad.kernel import surfaces
+
+    a, b = (_gap_faces(node, end, decl) for end in (decl.a, decl.b))
+    found = [c for fa in a for fb in b if (c := surfaces.continuity(fa, fb)) is not None]
+    if not found:
+        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} share no edge, so there is no seam to "
+                       "read; name two faces that meet (aicad measure continuity(a, b))", code="not-measurable")
+    angle = max(found, key=lambda c: c.angle[0]).angle
+    jumps = [c.jump for c in found if c.jump is not None]
+    jump = max(jumps, key=lambda j: j[0]) if jumps else None
+    limit = float(decl.angle.value)
+    problems, where = [], None
+    if not angle[0] <= limit + 1e-9:
+        problems.append(f"their normals meet at {angle[0]:.3g}deg (expected <= {limit:g}deg: not tangent) near "
+                        f"{_local_text(node, angle[1])}")
+        where = angle[1]
+    if decl.level == "G2":
+        if jump is None:
+            problems.append("its curvature could not be read along the seam")
+        elif jump[0] > decl.jump + 1e-12:
+            radius = f"; radii {_radii(jump[0])}" if jump[0] > 0 else ""
+            problems.append(f"the curvature jumps {jump[0]:.3g}/mm across the seam (expected <= {decl.jump:g}/mm{radius}) "
+                            f"near {_local_text(node, jump[1])}")
+            where = where or jump[1]
+    shown = f"{angle[0]:.3g}deg" + (f", jump {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else "")
+    expected = f"<= {limit:g}deg" + (f", jump <= {decl.jump:g}/mm" if decl.level == "G2" else "")
+    if problems:
+        return _result(node, decl, FAIL, f"{decl.label}: not {decl.level}: {'; and '.join(problems)}", shown,
+                       expected, location=where, said=True)
+    return _result(node, decl, PASS, f"{decl.label} is {decl.level}: normals within {angle[0]:.3g}deg"
+                   + (f", curvature within {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else ""),
+                   shown, expected, location=angle[1])
+
+
+def _radii(jump: float) -> str:
+    """A curvature jump in words: the radius a fillet of that curvature has against a flat face (1/jump)."""
+    return f"as a {1 / jump:.3g}mm round meets a flat face"
+
+
+def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
+    """Bounding box, interference, then the clearance to the faces of
+    `inside` that `x` does not touch (see `aicad.checks.fits`), for each
+    unit of `x` (a pattern's instances): the measured clearance is the
+    smallest, and each unit that fails is named."""
+    ins = _shape(inside)
+    ib = _tight_bounds(ins)
+    faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
+    expected = Bound(">=", decl.margin)
+    clear, location, failures = None, None, []
+    for unit in _units(x):
+        xs = _shape(unit)
+        xb = _tight_bounds(xs)
+        outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
+        overlap, where = _common(xs, ins)
+        own = _clearance(xs, faces, _jointed_faces(node, unit, inside))
+        problems = []
+        if outside:
+            problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
+        if overlap > _EPS:
+            problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
+        if own is not None and own[0] < decl.margin.value - _EPS:
+            problems.append(f"is {own[0] * mm} from {own[1]}, expected {expected}")
+        here = where if where is not None else own[2] if own is not None else None
+        if problems:
+            failures.append(f"{unit.part.path} " + "; ".join(problems))
+            if len(failures) == 1:  # a failure is located at the first unit that fails
+                location = here
+        if own is not None and (clear is None or own[0] < clear[0] - _EPS):
+            clear = own
+            if not failures:  # a pass, at the smallest clearance
+                location = here
+        elif clear is None and location is None and not failures:
+            location = here
+    measured = clear[0] * mm if clear is not None else None
+    if failures:
+        return _result(node, decl, FAIL, "; ".join(failures), measured, expected, location=location)
+    if clear is None:
+        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, jointed to every face of it",
+                       None, expected)
+    return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
+                   measured, expected, location=location)

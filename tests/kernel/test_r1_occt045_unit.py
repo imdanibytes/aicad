@@ -37,7 +37,7 @@ def _inside_out(built):
 @pytest.mark.parametrize("which", ["base", "screw"])
 def test_an_inside_out_solid_is_measured_as_the_solid_it_bounds(pair, monkeypatch, which):
     real = measure._shape
-    monkeypatch.setattr(measure, "_shape", lambda b: _inside_out(b) if b.part.name == which else real(b))
+    monkeypatch.setattr(measure.distance, "_shape", lambda b: _inside_out(b) if b.part.name == which else real(b))
     screw, base = (_Unit(pair.children[k]) for k in ("screw", "base"))
     held: list = []
     value, pairs = screw.distance(base, held=held)
@@ -60,7 +60,7 @@ def test_a_point_outside_a_solids_box_is_never_inside_it(pair, monkeypatch):
         def State(self):
             return TopAbs_IN
 
-    monkeypatch.setattr(measure, "BRepClass3d_SolidClassifier", Holey)
+    monkeypatch.setattr(measure.distance, "BRepClass3d_SolidClassifier", Holey)
     base, screw = _Unit(pair.children["base"]), _Unit(pair.children["screw"])
     assert not base.holds(screw.points)
     value, _ = screw.distance(base)

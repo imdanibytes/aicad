@@ -341,7 +341,7 @@ def test_a_check_during_which_user_code_ran_is_never_stored(machine, monkeypatch
     nothing the key holds says what that code does, so the result is measured every time."""
     root, cache, _ = machine
     real = measure._gap
-    monkeypatch.setattr(measure, "_gap", lambda node, decl: real(node, decl))  # a function of this file: user code
+    monkeypatch.setattr(measure.run, "_gap", lambda node, decl: real(node, decl))  # a function of this file: user code
     _write(root, {**START, "gap": 3})
     first = _build(root, cache)
     assert ("machine: gap(x.car.top, base.top)", "user code ran while it measured") in first.check_cache["uncached"]

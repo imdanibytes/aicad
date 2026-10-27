@@ -108,7 +108,7 @@ def probes(monkeypatch):
 
         return read
 
-    monkeypatch.setattr(measure, "_probe", counted)
+    monkeypatch.setattr(measure.sweep, "_probe", counted)
     return seen
 
 
@@ -383,11 +383,11 @@ def left_out(rig, band: str) -> tuple:
 
     resolved, as_is = rel(node, unit.part) in measure._Bands(node, decl).belts, found()
     real = measure._mount_end
-    measure._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
+    measure.sweep._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
     try:
         forced = found()
     finally:
-        measure._mount_end = real
+        measure.sweep._mount_end = real
     return touched, resolved, as_is, forced
 
 

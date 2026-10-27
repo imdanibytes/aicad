@@ -68,11 +68,11 @@ def test_a_riser_beyond_its_port_is_never_read_between_the_steps(back, drop, ris
         seen.append((x.part.path, y.part.path))
         return real(node, decl, ux, uy, x, y, *args, **kwargs)
 
-    measure._probe = counted  # no pytest fixture under @given: patched by hand, put back however it ends
+    measure.sweep._probe = counted  # no pytest fixture under @given: patched by hand, put back however it ends
     try:
         c, _ = _turns(_bench(back=back, drop=drop, rise=rise))
     finally:
-        measure._probe = real
+        measure.sweep._probe = real
     assert c.passed and "riser holds chain's moving bracket" in c.message, c.message
     assert not [p for p in seen if "bench.riser" in p], seen
 

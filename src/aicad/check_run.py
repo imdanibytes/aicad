@@ -1,0 +1,61 @@
+"""One check run's state (check registry spec §2): what `kernel.measure.run_checks` keeps while it measures a built
+tree, in one object, so a run is one thing to install, read, or hand on (a worker gets it through
+`contextvars.copy_context()`, or by being given the object).
+
+- **Memos**, each a dict the module named fills as it reads: `units` (`kernel.measure`'s measured units),
+  `views` and `memo` (`kernel.units`: each checking node's flat view; paths and units by node and part), `graphs`
+  (`kernel.connections`: one connection graph per assembly), `plans` (`kernel.cables`: each cable's plan), `facts`
+  (`kernel.cable_common`: each cable solved and sampled), `circuits` (`kernel.measure.circuits_for`: each root's
+  circuit walk), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
+  each part's checks() yielded, by the part's id).
+- `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
+- What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
+  `"<part>: <label>"`) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
+  which `parts-overlap` then leaves to them), each None when the caller asked for none.
+
+Outside a run `current()` is None, and every reader computes afresh. Pure Python: never imports OCP or the
+kernel."""
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+
+
+@dataclass(eq=False)
+class CheckRun:
+    units: dict = field(default_factory=dict)
+    views: dict = field(default_factory=dict)
+    memo: dict = field(default_factory=dict)
+    graphs: dict = field(default_factory=dict)
+    plans: dict = field(default_factory=dict)
+    facts: dict = field(default_factory=dict)
+    circuits: dict = field(default_factory=dict)
+    loops: dict = field(default_factory=dict)
+    records: dict = field(default_factory=dict)
+    mass: object = None
+    skipped: list | None = None
+    pairs: list | None = None
+
+
+_RUN: ContextVar[CheckRun | None] = ContextVar("aicad_check_run", default=None)
+
+
+def current() -> CheckRun | None:
+    """The run being measured, or None outside one."""
+    return _RUN.get()
+
+
+def memo(name: str) -> dict | None:
+    """The current run's memo `name` (a `CheckRun` field), or None outside a run: compute afresh."""
+    run = _RUN.get()
+    return None if run is None else getattr(run, name)
+
+
+@contextmanager
+def running(run: CheckRun) -> Iterator[CheckRun]:
+    """`run` installed as the current run for the block, then the one before it again."""
+    token = _RUN.set(run)
+    try:
+        yield run
+    finally:
+        _RUN.reset(token)

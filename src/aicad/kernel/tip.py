@@ -29,7 +29,6 @@ Working units N, mm, N·mm."""
 import dataclasses
 import math
 from collections import deque
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -532,9 +531,6 @@ def _rider(node, t) -> tuple[str, str]:
     return (t.a, t.b) if length(t.a) <= length(t.b) else (t.b, t.a)
 
 
-_LOOPS: ContextVar[dict | None] = ContextVar("aicad_tip_loops", default=None)  # one run's loops (`kernel.measure`)
-
-
 def _reads(node, decl, profile) -> tuple[tuple, tuple]:
     """`(key, kept)`: exactly what a loop's geometry reads (`_shape`): the checking node, the profile (its materials),
     the tip's port, the work, the slides and the poses, by identity; `kept` holds them, so no id is reused while the
@@ -549,7 +545,9 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     the springs placed) once per run for the checks that read the same (R2 fix D2, m7: the router's wood and aluminium
     checks built one loop twice, about 7s), never across checking nodes or what they name (`_reads`); its springs'
     bands at the check's own load, peak and torques each time (`_bind`)."""
-    store = _LOOPS.get()
+    from aicad.check_run import memo
+
+    store = memo("loops")  # one run's loops
     if store is None:
         return _bind(_shape(node, decl, profile), node, decl, declared)
     key, kept = _reads(node, decl, profile)

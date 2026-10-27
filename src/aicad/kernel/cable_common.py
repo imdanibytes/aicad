@@ -5,16 +5,12 @@ span's words and worst length.
 
 All lengths mm."""
 import math
-from contextvars import ContextVar
 
 import numpy as np
 
+from aicad.check_run import memo as run_memo
 from aicad.core.part import port_origin
 from aicad.kernel.evaluate import Built
-
-# one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts (`run_checks` sets it)
-_FACTS: ContextVar[dict | None] = ContextVar("aicad_cable_facts", default=None)
-
 
 def _span_text(free) -> str:
     return f"its span {free.index} ({free.a} to {free.b})"
@@ -26,8 +22,8 @@ def _worst(free, s) -> float:
 
 
 def _store(node: Built) -> dict:
-    """This run's cache for `node`'s seated and clear readings (in `_FACTS` when a run set it, else fresh)."""
-    store = _FACTS.get()
+    """This run's cache for `node`'s seated and clear readings (in `CheckRun.facts` during a run, else fresh)."""
+    store = run_memo("facts")
     if store is None:
         return {}
     return store.setdefault(("seat", id(node)), {})

@@ -1408,15 +1408,14 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
                  note=f"passed: {', '.join(said)}" if said else None)
 
 
-# G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None
-_MASS: ContextVar = ContextVar("aicad_mass", default=None)
-
-
 def mass(part, *more) -> Quantity:
     """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
     (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
     the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
-    reader = _MASS.get()
+    from aicad.check_run import current
+
+    run = current()  # G2b: the run's `kernel.mass.MassReader` of the evaluated tree
+    reader = None if run is None else run.mass
     source = caller_source()
     if reader is None:
         raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "

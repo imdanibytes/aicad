@@ -529,8 +529,7 @@ def run_belt_rule(node, decl, call):
     """`belt_ok`'s rules' measurer (`aicad.checks.Measured`): the slide exported (A1); the frame rule's loop may
     close through the checking part (a holds of it, its base), so it is solved on the checking node's flat view, the
     belt named; the others where the belt lives (`kernel.measure._home`)."""
-    from aicad.checks import _MASS
-    from aicad.kernel.mass import MassReader
+    from aicad.kernel.mass import run_reader
     from aicad.kernel.measure import _child, _exported, _home, _reported
     from aicad.kernel.units import view
 
@@ -541,4 +540,4 @@ def run_belt_rule(node, decl, call):
     else:
         home = _home(node, decl.belt, decl)
     return _reported(node, measure_belt_rule(home, decl, call.profile, call.declared,
-                                             _MASS.get() or MassReader(node, call.profile)))
+                                             run_reader(node, call.profile)))

@@ -1,6 +1,6 @@
 """Masses (G2b spec §3): one reckoning for `aicad measure`'s `mass()` and for `mass(part)` and `part.mass` inside
 `checks()`. Each body's volume times its own part's material density (`aicad.process.material_of`); a `Tool` has
-none, nor anything under it. `run_checks` sets `aicad.checks._MASS` to a `MassReader` of the evaluated tree."""
+none, nor anything under it. A check run keeps a `MassReader` of the evaluated tree (`CheckRun.mass`)."""
 from aicad.core.graph import ModelError
 from aicad.core.part import PartPattern
 from aicad.kernel.evaluate import Built
@@ -77,3 +77,11 @@ class MassReader:
 
     def __call__(self, part) -> float:
         return mass_and_centre(self.nodes(part), self.profile)[0]
+
+
+def run_reader(node: Built, profile) -> "MassReader":
+    """The check run's `MassReader` (`CheckRun.mass`), else one of `node`'s tree."""
+    from aicad.check_run import current
+
+    run = current()
+    return run.mass if run is not None and run.mass is not None else MassReader(node, profile)

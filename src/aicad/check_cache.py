@@ -141,8 +141,7 @@ from pathlib import PurePath
 from aicad import verdicts
 from aicad._build import _kind
 from aicad.cache import _canonical, _versions, check_dump
-from aicad.checks import (Check, CheckResult, Declaration, Fits, Gap, MinWall, NoInterference, Reach, Refused,
-                          ThreadsMate)
+from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref
 from aicad.core.part import Part, PartPattern, Port, source_of

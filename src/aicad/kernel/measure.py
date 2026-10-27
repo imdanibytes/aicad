@@ -56,7 +56,6 @@ import math
 import re
 import time
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -79,6 +78,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.kernel.nondestructive import nd_common
+from aicad.check_run import CheckRun, memo, running
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Composed, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Roll, Rotate, Shift, Smooth, Spin,
                           StackCheck, Swept, ThreadsMate, short_name)
@@ -107,23 +107,13 @@ _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this ar
 OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
 
 
-# F1: where a run's deferred checks it declared and did not run are listed (`run_checks`' `skipped` when not given)
-SKIPPED: ContextVar = ContextVar("aicad_deferred_skipped", default=None)
-# F1: the records (buy, step_note) each node's checks() yielded as the run declared them, by the part's id, so a check
-# that prints them (build_order's step notes) reads them without running checks() again (user code, `_Watch`)
-_RECORDS: ContextVar = ContextVar("aicad_records", default=None)
-# the pairs of parts a run's declared no_interference and threads_mate checks measure (`_run_part_checks` adds them,
-# declared or not run): `parts-overlap` leaves those pairs to them (`kernel.overlaps.measured_by_checks`)
-CHECKED_PAIRS: ContextVar = ContextVar("aicad_checked_pairs", default=None)
-# W3 (Decision 8): each model root's circuits (`aicad.parts.circuits`), walked once per run, by the root's id
-_CIRCUITS: ContextVar = ContextVar("aicad_circuits", default=None)
 
 
 def circuits_for(root):
     """`root`'s `Circuits` (W3, Decision 8): walked once per run (`run_checks` keeps them), fresh outside one."""
     from aicad.parts.circuits import circuits
 
-    store = _CIRCUITS.get()
+    store = memo("circuits")  # W3 (Decision 8): by the root's id
     if store is None:
         return circuits(root)
     found = store.get(id(root))
@@ -145,7 +135,7 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                deferred: bool = False, named: Callable[[str], bool] | None = None,
-               skipped: list | None = None) -> list[CheckResult]:
+               skipped: list | None = None, pairs: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -166,30 +156,18 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `deferred` (the fab pack's run) or `named(label)` (`CheckFilter.names`:
     `--only build_order`) says to run it. Such a run declares a default one
     on every assembly with more than one child that is not a cable and no
-    `build_order` of its own (the plan's Decision 3)."""
-    from aicad.checks import _MASS
+    `build_order` of its own (the plan's Decision 3).
+
+    `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
+    added, declared whether run or not. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
-    from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
-    from aicad.kernel.units import _MEMO, _VIEWS  # A1: one flat view per checking node per run
-    from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
-    from aicad.kernel.cable_checks import _FACTS  # W1: each cable solved and sampled once per run
-    from aicad.kernel.tip import _LOOPS  # R2 fix D2: a tip loop's geometry once per run for the checks that read it
-
     results: list[CheckResult] = []
-    token = _UNITS.set({})
-    records_token = _RECORDS.set({})
-    graphs_token = _GRAPHS.set({})
-    views_token = _VIEWS.set({})
-    memo_token = _MEMO.set({})  # W3 speed pass: paths and units by (node, part), once per run
-    plans_token = _PLANS.set({})
-    facts_token = _FACTS.set({})
-    circuits_token = _CIRCUITS.set({})
-    loops_token = _LOOPS.set({})
-    mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
-    run = (deferred, named, skipped if skipped is not None else SKIPPED.get())
+    # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
+    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs)
+    run = (deferred, named, skipped)
     defaults = deferred or (named is not None and named("build_order"))
-    try:
+    with running(check_run):
         if select is None and not defaults:
             for node in _walk(built):
                 _stage("checks", node.part)
@@ -204,17 +182,6 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store, run=run)
-    finally:
-        _UNITS.reset(token)
-        _RECORDS.reset(records_token)
-        _MASS.reset(mass_token)
-        _GRAPHS.reset(graphs_token)
-        _VIEWS.reset(views_token)
-        _MEMO.reset(memo_token)
-        _PLANS.reset(plans_token)
-        _FACTS.reset(facts_token)
-        _CIRCUITS.reset(circuits_token)
-        _LOOPS.reset(loops_token)
     return results
 
 
@@ -284,7 +251,7 @@ def records_of(node: Built) -> list:
     from aicad.checks import _CHECKING
     from aicad.fab.declare import Record
 
-    seen = (_RECORDS.get() or {}).get(id(node.part))
+    seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
         return list(seen[1])
     token = _CHECKING.set(node.part)
@@ -325,7 +292,8 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
         from aicad.fab.declare import Record
 
         records = []
-        store = _RECORDS.get()
+        store = memo("records")  # F1: by the part's id, so build_order's step notes are read without running
+        # checks() again (user code, `_Watch`)
         if store is not None:
             store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
         for decl in declared_by:
@@ -367,7 +335,7 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
             return False
         return True
 
-    pairs = CHECKED_PAIRS.get()
+    pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
     if pairs is not None:
         pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
         pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
@@ -1970,15 +1938,11 @@ def _nearest(xs: list, ys: list, whole: tuple | None = None) -> tuple[float, lis
             reach = 2 * max(reach, around_x.Distance(_union(ys)))
 
 
-# `run_checks`' units: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused while cached
-_UNITS: ContextVar[dict | None] = ContextVar("aicad_measure_units", default=None)
-
-
 def _unit(units: dict, built: Built) -> _Unit:
     """`built`'s `_Unit`, made once per `run_checks` run (each placed body's
     faces divided once, however many checks measure it), else once per
     check (`units`)."""
-    shared = _UNITS.get()
+    shared = memo("units")  # the run's: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused
     store = shared if shared is not None else units
     if id(built) not in store:
         store[id(built)] = (built, _Unit(built))

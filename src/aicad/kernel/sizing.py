@@ -1415,8 +1415,7 @@ def measure_lifts(node: Built, decl, reader):
 def _engineering(node, decl, call, kind: str):
     """`drives`', `sag`'s and `lifts`' measurer (`aicad.checks.Measured`, G2b): the parts each names, exported (A1),
     then measured where the mechanism lives (`kernel.measure._home`) and reported at the checking part."""
-    from aicad.checks import _MASS
-    from aicad.kernel.mass import MassReader
+    from aicad.kernel.mass import run_reader
     from aicad.kernel.measure import _child, _exported, _home, _reported
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
@@ -1445,7 +1444,7 @@ def _engineering(node, decl, call, kind: str):
     # a train's belt and pulley, a screw pair's parts: read there too
     links = () if kind != "drives" else (decl.link, decl.pulley, *named_parts)
     home = _home(node, named, decl, motion, links)
-    reader = _MASS.get() or MassReader(node, call.profile)
+    reader = run_reader(node, call.profile)
     if kind == "drives":  # batch 7 (audit I2): a Load's (x, y, z) is in the declaring assembly's axes
         return _reported(node, measure_drives(home, decl, reader, node))
     return _reported(node, (measure_sag if kind == "sag" else measure_lifts)(home, decl, reader))

@@ -167,25 +167,24 @@ def _unit(a: Vec) -> Vec:
 
 
 def _enclosed(rays: AxialRays, point: Vec, axis: Vec, reach: float) -> bool:
-    """Whether the air at `point` is a hole through the material (a cross bore, a channel), not a gap between two
-    walls: along some line across `axis` it meets material within `reach` on both sides."""
+    """Whether the air at `point` lies inside one wall (a cross bore, a channel, a groove across it), not between two
+    walls: along some line across `axis` it meets material within `reach` (the gap's own length along the axis). The
+    gap between two plates is open across, as far as their edges or what joins them."""
     for d in _across(axis):
-        sides = []
         for sign in (1, -1):
             runs = rays.runs(point, tuple(sign * c for c in d), outside=True)
-            sides.append(bool(runs) and runs[0][0] <= reach)
-        if all(sides):
-            return True
+            if runs and runs[0][0] <= reach:
+                return True
     return False
 
 
 def _wall_end(rays: AxialRays, start: Vec, axis: Vec, found: list, bridge: float) -> tuple[float, int]:
-    """Where a ray's first run of material ends, a re-entry within `bridge` across air the material encloses (a
-    cross bore, a channel: `_enclosed`) counted as the same material, and the index of the run after it."""
+    """Where a ray's first run of material ends, a re-entry within `bridge` across air the wall closes round (a cross
+    bore, a channel: `_enclosed`) counted as the same material, and the index of the run after it."""
     end, k = found[0][1], 1
     while k < len(found) and found[k][0] - end < bridge:
-        mid = (end + found[k][0]) / 2
-        if not _enclosed(rays, tuple(s + mid * a for s, a in zip(start, axis)), axis, bridge):
+        gap, mid = found[k][0] - end, (end + found[k][0]) / 2
+        if not _enclosed(rays, tuple(s + mid * a for s, a in zip(start, axis)), axis, gap):
             break  # a gap open to the side: the next wall
         end, k = max(end, found[k][1]), k + 1
     return end, k

@@ -162,3 +162,106 @@ def test_run_checks_reports_its_pairs_and_leaves_no_run_behind():
     assert result.status == "pass", result
     assert [(a.name, b.name) for a, b in pairs] == [("a", "b")]
     assert current() is None
+
+
+def _pool() -> list:
+    """One of each declaration a check may depend on, and a few it never does, mixed."""
+    from aicad.checks import BeltRule, Reach, RigidSweep, ScrewFits, Swept
+    from aicad.fab.declare import BuildOrder
+    from aicad.kits.mech.sizing import Drives
+    from aicad.kits.mech.tip import TipOk
+    from aicad.kits.mech.trips import Trips
+    from aicad.parts.cable_checks import CableRule
+    from aicad.parts.controller import ControllerOk
+    from aicad.parts.electrics import ElectricsRule
+    from aicad.structure.holds import Holds
+
+    return [MinWall(), MinWall(on="a"), MaxOverhang(), NoInterference(), ThreadsMate(), ScrewFits(),
+            ScrewFits(torque=1), Drives(), Trips(), TipOk(), Holds(), BuildOrder(), Reach(), RigidSweep(), Swept(),
+            BeltRule(rule="frame"), BeltRule(rule="tension"), CableRule(rule="current"), CableRule(rule="bend"),
+            ElectricsRule(rule="rated"), ElectricsRule(rule="supply"), ControllerOk()]
+
+
+def _old_siblings(decl, declared: list) -> list:
+    """The by-name table `check_cache._siblings` kept before the registry, as the oracle."""
+    name = type(decl).__name__
+
+    def of(*names):
+        return [d for d in declared if type(d).__name__ in names]
+
+    if name == "MinWall":
+        return [d for d in of("MinWall") if d.on is not None]
+    if name == "NoInterference":
+        return of("ThreadsMate")
+    if name == "Holds":
+        return of("Drives")
+    if name == "BeltRule":
+        return of("Holds", "Drives")
+    if name == "TipOk":
+        return [d for d in of("ScrewFits") if getattr(d, "torque", None) is not None]
+    if name == "BuildOrder":
+        return of("Reach")
+    if name in ("RigidSweep", "Swept"):
+        return of("Trips")
+    if name == "ElectricsRule" and getattr(decl, "rule", None) == "rated":
+        return [d for d in of("CableRule") if d.rule == "current"]
+    if name == "ControllerOk":
+        return of("Drives", "Trips")
+    if name == "Trips":
+        return of("Drives", "RigidSweep", "Swept")
+    return []
+
+
+@given(st.permutations(range(22)))
+@examples(ci=20)
+def test_each_type_depends_on_what_the_cache_keyed_it_on_before(order):
+    pool = _pool()
+    declared = [pool[i] for i in order]
+    for d in declared:
+        assert [id(x) for x in d.depends_on(declared)] == [id(x) for x in _old_siblings(d, declared)], d
+
+
+class Reaches(aicad.Assembly):
+    """A slab, and a part below it that it does not export."""
+
+    def build(self):
+        self.a = Slab()
+        self.b = Two()
+
+    def checks(self):
+        yield aicad.no_interference(self.a, self.b.a)  # named before the guard: the build's on_error judges it
+        from aicad.structure import holds
+
+        yield holds(self.a, self.b.a)  # named inside the guard: the check's own failure
+
+
+class Two(aicad.Assembly):
+    def build(self):
+        self.a = Slab()
+        self.b = Slab().at(0 * mm, 0 * mm, 10 * mm)
+
+
+def test_a_check_naming_an_unexported_part_fails_on_its_own_either_side_of_the_guard():
+    results = run_checks(evaluate(Reaches()), Profile())
+    by_name = {r.name.split("(")[0]: r for r in results}
+    assert {r.status for r in results} == {"fail"}, results
+    assert by_name["no_interference"].code == "encapsulation", by_name["no_interference"]
+    # the guarded failure is worded as the check's own (its label first), the unguarded one as the build words it
+    assert by_name["holds"].code == "encapsulation" and by_name["holds"].message.startswith("holds(a, b.a): ")
+    assert not by_name["no_interference"].message.startswith("no_interference(")
+
+
+def test_run_checks_lists_the_deferred_checks_it_skipped():
+    from aicad.fab.declare import build_order
+
+    class Ordered(aicad.Assembly):
+        def build(self):
+            self.a = Slab()
+            self.b = Slab().at(0 * mm, 0 * mm, 10 * mm)
+
+        def checks(self):
+            yield build_order(self)
+
+    skipped = []
+    assert run_checks(evaluate(Ordered()), Profile(), skipped=skipped) == []
+    assert skipped == ["ordered: build_order"], skipped

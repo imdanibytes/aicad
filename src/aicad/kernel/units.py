@@ -161,7 +161,6 @@ def units(node: Built) -> dict:
     return out
 
 
-# `run_checks`' flat views: id(node) -> (node, view), made once per run (`kernel.measure`), else fresh
 def uname(b: Built) -> str:
     """A unit's name in a flat view (`view`: its path below the checking node), else its part's own name."""
     return b.unit or b.part.name
@@ -171,7 +170,7 @@ def view(node: Built) -> Built:
     """`node` seen flat (A1 spec §3): its children are its units (`units`), keyed by path and named so (`uname`); its
     own part, body and placement; `whole` the node as evaluated. The structure kernel, written over direct children,
     reads a machine of sub-assemblies through it."""
-    store = run_memo("views")
+    store = run_memo("views")  # the run's flat views: id(node) -> (node, view), else made fresh
     if store is not None and id(node) in store:
         return store[id(node)][1]
     kids = {k: dataclasses.replace(b, unit=k) for k, b in units(node).items()}

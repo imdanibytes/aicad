@@ -873,7 +873,7 @@ def test_a_lint_error_does_not_drop_the_checks(monkeypatch):
 
 
 def test_a_checks_error_does_not_drop_the_lints(monkeypatch):
-    def broken_checks(built, profile, on_error=None, select=None, store=None):
+    def broken_checks(built, profile, on_error=None, select=None, store=None, **run):
         raise AicadError("checks blew up", code="bad-check")
 
     monkeypatch.setattr("aicad._build.run_checks", broken_checks)

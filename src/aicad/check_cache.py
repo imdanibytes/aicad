@@ -647,9 +647,8 @@ _WATCH = _Watch()
 # --- the store -----------------------------------------------------------------------------------------------------
 
 
-# The declarations of the same checks() a check reads (`kernel.measure._run_part_checks`): a narrowed min_wall the
-# other narrowed ones, no_interference the threads_mates (its phase hint), holds the drives (`kernel.structure._cases`),
-# belt_ok's frame rule the holds and the drives (`frame_path`, `belt_frame`). By type name, as the kernel tells them.
+# The declarations of the same checks() a check reads are its type's `Declaration.depends_on`; `_records` adds the
+# records build_order prints.
 def _records(node, decl: Declaration) -> list:
     """The records of the same checks() a check reads: `build_order` its `step_note`s, which its message prints
     (F1); none for any other."""

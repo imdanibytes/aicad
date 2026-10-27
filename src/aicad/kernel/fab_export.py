@@ -363,7 +363,8 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
              *([("castings/", "each cast part as the foundry pours it (STEP, its own axes): machined faces grown by "
-                              "the [cast] allowance, drilled holes cast solid"),
+                              "the [cast] allowance, drilled holes cast solid; and its pattern, scaled up by the "
+                              "[cast] shrinkage"),
                 ("castings.md", "each casting's pull direction, machined faces and allowance")] if has_castings
                else []),
              *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "

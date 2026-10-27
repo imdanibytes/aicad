@@ -68,6 +68,7 @@ from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel import cast_lints as _cast
+from aicad.kernel import turn_lints as _turn
 from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel import mould_lints as _mould
 from aicad.kernel import hole_edge as _hole_edge
@@ -1327,6 +1328,8 @@ BODY_LINTS = {
     **{code: _cast.lint(code) for code in _cast.CODES},
     # the moulding lints (`kernel.mould_lints`), likewise
     **{code: _mould.lint(code) for code in _mould.CODES},
+    # the turning lints (`kernel.turn_lints`), each the part's findings of its code, made once per part
+    **{code: _turn.lint(code) for code in _turn.CODES},
     # every process: a hole's wall to its body's edge (`kernel.hole_edge`)
     "hole-edge": _hole_edge.lint,
 }

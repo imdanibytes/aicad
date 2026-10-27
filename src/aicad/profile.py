@@ -18,8 +18,10 @@ FDM printer's settings, the fit allowances and the materials.
 - `[cast]` (the vise example): a sand casting's design rules, each typical (`aicad.cast_rules` gives the sources):
   `min_wall = "4mm"` (grey iron 3 to 6mm), `draft = "1deg"` (the least draft a pattern draws with), `fillet = "3mm"`
   (the least inside-corner radius, aicad's choice), `allowance = "3mm"` (the machining stock on a machined face, 2 to
-  4mm) and `pull_direction = [0, 0, 1]`, the direction the pattern is drawn from the mould, in each part's own axes
-  (a part's class `pull_direction` overrides it, as `print_direction` does for FDM).
+  4mm), `shrinkage = 0.01` (the pattern maker's contraction allowance, a fraction from 0 to 0.05: the fab pack's
+  pattern STEP is the casting scaled up by it) and `pull_direction = [0, 0, 1]`, the direction the pattern is drawn
+  from the mould, in each part's own axes (a part's class `pull_direction` overrides it, as `print_direction` does
+  for FDM).
 - `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.mould_rules` gives the sources):
   `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
   inside-corner radius) and `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
@@ -142,6 +144,7 @@ class Profile:
     cast_draft: Quantity = 1 * deg
     cast_fillet: Quantity = 3 * mm
     cast_allowance: Quantity = 3 * mm
+    cast_shrinkage: float = 0.01
     cast_pull: tuple = (0, 0, 1)
     # `[mould]`: the moulding lints' least wall, least draft, least inside-corner radius and a two-plate mould's pull
     # direction (`aicad.mould_rules`)
@@ -191,7 +194,8 @@ class Profile:
         for key, problem in (("min_wall", _bad_positive(get("cast_min_wall"))),
                              ("draft", _bad_draft(get("cast_draft"))),
                              ("fillet", _bad_positive(get("cast_fillet"), zero=True)),
-                             ("allowance", _bad_positive(get("cast_allowance"), zero=True))):
+                             ("allowance", _bad_positive(get("cast_allowance"), zero=True)),
+                             ("shrinkage", _bad_shrinkage(get("cast_shrinkage")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"cast.{key}")
         for key, problem in (("min_wall", _bad_positive(get("mould_min_wall"))),
@@ -268,12 +272,13 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "material", "materials", "cnc_shop", "cnc_cutter",
                                                             "cnc_tolerance", "drawing_projection", "drawing_sheet",
                                                             "drawing_formats", "cast_min_wall", "cast_draft",
-                                                            "cast_fillet", "cast_allowance", "cast_pull",
+                                                            "cast_fillet", "cast_allowance", "cast_shrinkage",
+                                                            "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
                                                             "mould_pull"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
-_CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "pull_direction")
+_CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
@@ -457,6 +462,14 @@ def _bad_positive(value, zero: bool = False) -> str | None:
     return None
 
 
+def _bad_shrinkage(value) -> str | None:
+    """Why a `[cast] shrinkage` is not one: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not 0 <= value <= 0.05:
+        return "expected a fraction from 0 to 0.05, like 0.01 (1%: grey iron's)"
+    return None
+
+
 def _bad_draft(value) -> str | None:
     """Why a `[cast]` or `[mould]` draft is not one: an angle from 0 to 30deg."""
     if not isinstance(value, Quantity) or value.dim != "angle" or not math.isfinite(value.value) or \
@@ -622,6 +635,12 @@ def load_profile(path: Path | None) -> Profile:
             raise _bad(filename, f"cast.{key}", f"unknown key (keys: {', '.join(_CAST_KEYS)})")
         if key == "pull_direction":
             kwargs["cast_pull"] = _parse_direction(raw, filename, "cast.pull_direction")
+            continue
+        if key == "shrinkage":
+            problem = _bad_shrinkage(raw)
+            if problem is not None:
+                raise _bad(filename, "cast.shrinkage", problem)
+            kwargs["cast_shrinkage"] = float(raw)
             continue
         value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"cast.{key}")
         problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")

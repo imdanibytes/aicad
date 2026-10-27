@@ -17,6 +17,7 @@ import contextlib
 import functools
 import hashlib
 import os
+import sys
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -224,6 +225,7 @@ def _super_K(K, n: int, tag) -> np.ndarray:
 
 
 _POOL: ThreadpoolController | None = None
+_POOL_MODULES = 0  # `sys.modules`' size when `_POOL` was made
 # R3 (Task 2's follow-up): `Linear.solve`'s BLAS threads, half the cores. Measured on the router's two `tip_ok` checks
 # (4 cores, warm section store; wood/aluminium seconds, alike conditions in each column): one build alone 31.5/11.8
 # with BLAS's own threads, 38.2/16.6 at 2, 43.7/19.3 at 1; two builds at once 261/251 (each) with BLAS's own threads,
@@ -243,16 +245,19 @@ BLAS_THREADS = max(1, _cores() // 2)
 
 def _bounded_blas():
     """R3 (the plan's Task 2): a context in which BLAS runs on `BLAS_THREADS` threads, for the dense work in `Super`'s
-    checks and `Linear.solve` (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x slower on a shared
-    4-core box; the plan asked for one thread, and half the cores measured better, `BLAS_THREADS`). One
+    checks, `Linear.solve` and `solve`'s active set (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x
+    slower on a shared 4-core box; the plan asked for one thread, and half the cores measured better, `BLAS_THREADS`;
+    the plotter's active sets, 241 states of ~600-square eigen and LU steps, ran 14x slower at theaiserver's 48
+    threads than on a 4-core box: 187s against 30s, 2026-10-25). One
     controller, made on first use, its limit set per call (threadpoolctl's `threadpool_limits` re-reads the loaded
     libraries each time: 0.48ms a call, against 0.004ms here). A cap, never a raise: at most what BLAS runs on now
     (`OPENBLAS_NUM_THREADS=1`, a caller's own limit), and nothing to do where it already runs on no more.
     The limit is process-wide and not thread-safe (threadpoolctl sets the library's global count): latent, since a
-    build runs its solves on one Python thread."""
-    global _POOL
-    if _POOL is None:
-        _POOL = ThreadpoolController()
+    build runs its solves on one Python thread. Made again whenever modules were imported since: a BLAS loaded after
+    it (scipy's beside numpy's) was otherwise left at its own count."""
+    global _POOL, _POOL_MODULES
+    if _POOL is None or len(sys.modules) != _POOL_MODULES:
+        _POOL, _POOL_MODULES = ThreadpoolController(), len(sys.modules)
     now = [lc.num_threads for lc in _POOL.lib_controllers if lc.user_api == "blas"]
     if not now or max(now) <= BLAS_THREADS:
         return contextlib.nullcontext()
@@ -1099,6 +1104,7 @@ def _spring_reading(u, s):
     return -k * d, 0.5 * float(d @ (k * d))
 
 
+@_single
 def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:
     """`fixed` node -> dofs (0..5) held at zero; `loads` node -> (6,) force and moment. One-way ties by a primal
     active set: all engaged first; then each pass either releases the one pulling hardest, or moves toward the

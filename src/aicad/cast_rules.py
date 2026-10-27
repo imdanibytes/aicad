@@ -21,6 +21,10 @@ AICAD_UNDERCUT = Source("aicad's two-part mould reading", "a face that faces up 
                         "along its way out meet the part needs a core or a loose piece", "typical",
                         note="a design choice: no parting surface is modelled, so any parting that separates the "
                              "up- and down-facing faces is assumed")
+AICAD_SHRINKAGE = Source("the pattern maker's contraction rule for grey iron", "1/8in a foot (1.04%), about 1%",
+                         "typical", note="the traditional pattern maker's rule for cast iron; a foundry's own figure "
+                                         "for the alloy and the section replaces it ([cast] shrinkage)")
 
 # the [cast] defaults (`aicad.profile.Profile.cast_*`) and the source each is read from
-DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE}
+DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE,
+            "shrinkage": AICAD_SHRINKAGE}

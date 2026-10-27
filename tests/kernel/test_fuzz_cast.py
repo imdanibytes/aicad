@@ -1,7 +1,8 @@
 """Fuzz the casting process (the vise example): `cast-draft` on random drafted blocks fires exactly when the taper is
 under `[cast] draft`; `cast-thin-wall` on a random drafted rib fires exactly when its thinnest section (its top,
 written out: the foot's width less 2·h·tan(taper)) is under `[cast] min_wall`; and the fab pack's as-cast body of a
-random box machined on its top is the box's volume plus the allowance times the top's area. `ci` profile in the
+random box machined on its top is the box's volume plus the allowance times the top's area, and its pattern that
+scaled by (1 + shrinkage) cubed. `ci` profile in the
 suite; `--hypothesis-profile=fuzz` for more."""
 import math
 
@@ -10,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.kernel.faces import volume_props
-from aicad.kernel.fab_cast import TINY, as_cast
+from aicad.kernel.fab_cast import TINY, as_cast, pattern_of
 from aicad.profile import Profile
 
 BAND = 0.05  # deg or mm: cases this near the line are not judged
@@ -86,3 +87,13 @@ def test_as_cast_grows_the_machined_top_by_the_allowance(w, d, h, allowance):
     assert (grown, filled, skipped) == ((1 if allowance >= TINY else 0), 0, [])
     expected = w * d * (h + (allowance if allowance >= TINY else 0.0))
     assert abs(volume_props(shape).Mass() - expected) < 1e-6 * expected
+
+
+@settings(deadline=None)
+@given(st.floats(5, 80), st.floats(5, 80), st.floats(5, 40), st.floats(0, 0.05))
+def test_the_pattern_is_the_casting_scaled_by_the_shrinkage(w, d, h, shrinkage):
+    profile = cast()
+    part = type("M", (Machined,), {"w": w, "d": d, "h": h})()
+    shape = as_cast(build(part, profile).built, profile)[0]
+    cast_v = volume_props(shape).Mass()
+    assert abs(volume_props(pattern_of(shape, shrinkage)).Mass() - cast_v * (1 + shrinkage) ** 3) < 1e-6 * cast_v

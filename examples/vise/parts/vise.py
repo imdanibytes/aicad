@@ -24,7 +24,8 @@ The base is a full-length flange 166mm wide (28mm proud of each side), not four 
 parting line where it meets a lug's sharp inside corner (OCCT-140), and a flange casts as well.
 
 Pieces (process, material): the body and the moving jaw (cast, grey iron); two jaw plates, the keeper, the screw,
-the collar, the handle bar and two knobs (cnc, steel); the collar's spring pin (bought, ISO 8752 4x28).
+the collar, the handle bar and two knobs (steel: the plates and the keeper milled, the rest turned); the collar's
+spring pin (bought, ISO 8752 4x28).
 
 How it is made:
 - The body is parted at the lips' underside (z 14): the flange and the lips' undersides in the drag, the rails and
@@ -34,19 +35,22 @@ How it is made:
 - The moving jaw is parted at the block's underside (z 42). It is machined on the block's underside, the tongue's
   sides and underside, and the plate's seat. The Tr16x4 nut is bored and tapped square to the screw, not to the
   tongue's drafted end.
-- The screw is turned from 30mm bar. Its thread is single-point cut, which the milling lints can't read, so they are
-  allowed on it. The castings' as-cast shapes (each machined face 3mm proud, the drilled holes solid) are in the fab
-  pack's `castings/`.
+- The screw, the collar, the bar and the knobs are turned (`process = "turn"`): `turn-stock` names each one's bar
+  (the screw a Ø32 bar), and the screw's thread is single-point cut on the lathe. Their cross holes (the handle's, the
+  pin's) are drilled in a second setup. The castings' as-cast shapes (each machined face 3mm proud, the drilled holes
+  solid) are in the fab pack's `castings/`.
 
 What aicad checks: the slide (`mech.turns`, 1 to 100mm), the jaw clear of the body, each screw's fit and engagement,
 the plates' screws reached with the short arm of a hex key, and the build order with the jaw open 100mm, where the
-screw unscrews from the jaw's nut. What it does not check: the jaw's clamping force and its lift under load, the
-thread's class (7e/7H), and the pattern's shrinkage (castings.md says so).
+screw unscrews from the jaw's nut, and the screw in that nut (`threads_mate`, machined: by its class, 7e/7H). The
+pattern is the casting 1% over size (`[cast] shrinkage`). What it does not check: the jaw's clamping force and its
+lift under load.
 """
 import math
 
 from aicad import (M6, M6_FLAT, M10, Assembly, Box, Cylinder, Datum, Extrude, Fillet, Holes, Length, Part, Sketch,
-                   Thread, build_order, deg, hex_key, hole, mm, no_interference, reach, screw_fits, thread)
+                   Thread, build_order, deg, hex_key, hole, mm, no_interference, reach, screw_fits, thread,
+                   threads_mate)
 from aicad.kits import mech
 
 TR16 = thread.trapezoidal("Tr16x4")
@@ -185,7 +189,7 @@ class Screw(Part):
     outside (z -30 to 0, bearing on the face, cross-drilled for the handle), the journal through the end block and on to
     the thrust collar (z 0 to 32), the thread on to z 186."""
 
-    process = "cnc"
+    process = "turn"
     material = "steel"
 
     def build(self):
@@ -196,16 +200,14 @@ class Screw(Part):
         self.bar_hole = Holes(12.5 * mm, depth=30 * mm).through(self.bar_at)
         self.pin_at = Datum.frame(at=(0 * mm, 8 * mm, PIN * mm), normal="+y")
         self.pin_hole = Holes(4 * mm, depth=16 * mm).through(self.pin_at)
-        self.allow("cnc-undercut", on=self.thread, reason="single-point cut on a lathe, not milled")
-        self.allow("cnc-inside-corner", on=self.thread, reason="single-point cut on a lathe, not milled")
-        self.allow("cnc-undercut", on=self.journal.top, reason="the thread's run-out shoulder, turned on a lathe")
-        self.allow("unlisted-hole", reason="the shop table reads the turned head's Ø30 outside as a hole")
+        self.allow("turn-off-axis", on=self.bar_hole, reason="cross-drilled for the handle on a drill press")
+        self.allow("turn-off-axis", on=self.pin_hole, reason="drilled through the collar's pin hole on assembly")
 
 
 class Collar(Part):
     """The thrust collar on the screw's journal inside the end block, pinned: it holds the screw in when the jaw opens."""
 
-    process = "cnc"
+    process = "turn"
     material = "steel"
 
     def build(self):
@@ -214,7 +216,7 @@ class Collar(Part):
         self.pin_at = Datum.frame(at=(0 * mm, 14 * mm, 3 * mm), normal="+y")
         self.pin_hole = Holes(4 * mm, depth=28 * mm).through(self.pin_at)
         self.allow("hole-edge", on=self.bore, reason="the pin's cross hole meets the bore by design")
-        self.allow("unlisted-hole", reason="the pin hole's far side, past the bore, is pin_hole's own")
+        self.allow("turn-off-axis", on=self.pin_hole, reason="cross-drilled on a drill press, in a vee block")
 
 
 class Pin(Part):
@@ -230,7 +232,7 @@ class Pin(Part):
 class Bar(Part):
     """The handle: a 12mm steel bar, 180mm long, along its own z."""
 
-    process = "cnc"
+    process = "turn"
     material = "steel"
 
     def build(self):
@@ -240,7 +242,7 @@ class Bar(Part):
 class Knob(Part):
     """A steel ball-end knob pressed on each end of the handle."""
 
-    process = "cnc"
+    process = "turn"
     material = "steel"
 
     def build(self):
@@ -265,13 +267,12 @@ class Vise(Assembly):
         self.bar = Bar().at((FRONT - 1 + BAR) * mm, 0 * mm, SCREW_Z * mm, axis="+y")
         self.knob_a = Knob().at((FRONT - 1 + BAR) * mm, 82 * mm, SCREW_Z * mm, axis="+y")
         self.knob_b = Knob().at((FRONT - 1 + BAR) * mm, -82 * mm, SCREW_Z * mm, axis="-y")
-        self.allow("parts-overlap", on=self.screw, reason="its thread in the jaw's Tr16x4 nut, tapped cosmetic: a "
-                   "machined thread is toleranced by class (7e/7H), so threads_mate cannot read it")
 
     def checks(self):
         slide = self.slide()
         yield mech.turns(self, slide)
         yield no_interference(self.body, self.jaw)
+        yield threads_mate(self.screw.thread, self.jaw.nut)  # machined: by class, 7e/7H
         yield screw_fits(M6_FLAT, 20 * mm, through=self.fixed_plate.screws, into=self.body.plate_taps)
         yield screw_fits(M6_FLAT, 20 * mm, through=self.moving_plate.screws, into=self.jaw.plate_taps)
         yield screw_fits(M6, 10 * mm, through=self.keeper.screws, into=self.jaw.keeper_taps)

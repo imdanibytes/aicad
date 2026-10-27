@@ -82,12 +82,19 @@ PROCESSES = {
                     "hole-edge")),
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
-                    ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "hole-edge")),
+                    ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+                     "hole-edge")),
     # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
                      ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge")),
+    # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
+    # part's (`aicad.kernel.turn_lints`)
+    "turn": Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
+                    "holes and flats drilled or milled after", None,
+                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
+                     "turn-off-axis", "hole-edge")),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",)),
 }
 
@@ -386,6 +393,20 @@ def _unit3(v) -> tuple:
     return tuple(float(c) / n for c in v)
 
 
+def turn_axis_of(part, profile) -> Resolved:
+    """`part`'s effective turn axis (a turned part's, through its own origin): its class's `turn_axis`, else its
+    nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
+    line that set it."""
+    value, where = _declared(part, "turn_axis")
+    if where is None:
+        return Resolved((0.0, 0.0, 1.0), "project")
+    if not _direction_ok(value):
+        raise AicadError(f"turn_axis must be three numbers, not all zero, in the part's own axes, like (0, 0, 1), got "
+                         f"{_shown_direction(value)}", path=where.path, source=_setter_source(where, "turn_axis"),
+                         code="bad-profile")
+    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+
+
 def mechanical_of(part, profile):
     """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
     `Metal`), or `(name, None)` when aicad has none for it (E1)."""
@@ -429,13 +450,13 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is `cnc` or `cast` (a casting's holes and marked faces
-    are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed or moulded one (`fdm`, `sls`, `mould`) and
-    a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is declared on it or an owner.
-    The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the cnc parts, not which parts
-    are (F1: the fab pack's files and hole tables)."""
+    """Whether `part` is cut on a machine: its effective process is `cnc`, `turn` or `cast` (a casting's holes and
+    marked faces are machined: it gets a machined part's STEP, hole table and drawing), or it is not a printed or moulded
+    one (`fdm`, `sls`, `mould`) and a part's own `shop = "self"` (the spoilboard, cut on the machine as its first job) is
+    declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part machined: it says who machines the
+    cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""
     process = process_of(part, profile).value
-    if process in ("cnc", "cast"):
+    if process in ("cnc", "cast", "turn"):
         return True
     if process in ("fdm", "sls", "mould"):
         return False

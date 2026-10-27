@@ -90,3 +90,30 @@ def test_carry_reads_a_rigid_motion_exactly(count, seed):
     u = np.concatenate([np.r_[v + np.cross(w, p), w] for p in places])
     expected = np.r_[v + np.cross(w, centre), w]
     assert np.allclose(carry([mp], count) @ u, expected, rtol=1e-10, atol=1e-12 * np.abs(expected).max())
+
+
+@st.composite
+def block_masses(draw):
+    """`mass_matrix`'s shape: m positive semidefinite 6 x 6 blocks on the diagonal, some singular (a point mass with
+    no rotary inertia), over five decades."""
+    m = draw(st.integers(1, 30))
+    rng = np.random.default_rng(draw(st.integers(0, 2**32 - 1)))
+    M = np.zeros((6 * m, 6 * m))
+    for i in range(m):
+        a = rng.normal(size=(6, draw(st.integers(1, 6)))) * 10.0 ** rng.uniform(-3, 2)
+        M[6 * i:6 * i + 6, 6 * i:6 * i + 6] = a @ a.T
+    return M
+
+
+@given(block_masses())
+def test_a_block_diagonal_root_is_the_full_one(M):
+    # perf restart (2026-10-26): `_half` takes a block-diagonal M by its blocks; it is the full eigensolve's M½
+    from aicad.structure.modes import _half
+
+    w, v = np.linalg.eigh(M)
+    full = (v * np.sqrt(np.clip(w, 0.0, None))) @ v.T
+    got = _half(M)
+    scale = max(float(np.abs(full).max()), 1e-300)
+    assert np.allclose(got, full, rtol=0, atol=1e-6 * scale)
+    assert np.allclose(got @ got, M, rtol=0, atol=1e-9 * float(np.abs(M).max()))
+    assert np.allclose(got, got.T, rtol=0, atol=1e-12 * scale)

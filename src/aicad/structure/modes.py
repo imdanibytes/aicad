@@ -97,8 +97,25 @@ def _hz(lam: float) -> float:
 
 
 def _half(M: np.ndarray) -> np.ndarray:
-    """M½, the symmetric square root of a symmetric positive semidefinite M."""
-    w, v = np.linalg.eigh((M + M.T) / 2)
+    """M½, the symmetric square root of a symmetric positive semidefinite M. A block-diagonal M of 6 x 6 blocks
+    (`mass_matrix`'s) by its blocks, each its own block's root: the same M½, without the full eigensolve that took
+    most of a router pose's first modes (perf restart, 2026-10-26: 28s of `band`'s 38s)."""
+    M = (M + M.T) / 2
+    n = M.shape[0]
+    if n and n % 6 == 0:
+        m = n // 6
+        blocks = M.reshape(m, 6, m, 6).transpose(0, 2, 1, 3)  # blocks[i, j]: M's (i, j) 6 x 6 block
+        diag = blocks[np.arange(m), np.arange(m)]
+        off = blocks.copy()
+        off[np.arange(m), np.arange(m)] = 0.0
+        if not off.any():
+            w, v = np.linalg.eigh(diag)
+            h = (v * np.sqrt(np.clip(w, 0.0, None))[:, None, :]) @ v.transpose(0, 2, 1)
+            out = np.zeros_like(M)
+            for i in range(m):
+                out[6 * i:6 * i + 6, 6 * i:6 * i + 6] = h[i]
+            return out
+    w, v = np.linalg.eigh(M)
     return (v * np.sqrt(np.clip(w, 0.0, None))) @ v.T
 
 
@@ -107,15 +124,16 @@ def _sym(F: np.ndarray) -> np.ndarray:
     return (F + F.T) / 2
 
 
-def dunkerley(F: np.ndarray, M: np.ndarray) -> float:
-    """Dunkerley's lower bound on the first mode (Hz): 1/ω² = trace(M·F)."""
-    h = _half(M)
+def dunkerley(F: np.ndarray, M: np.ndarray, h: np.ndarray | None = None) -> float:
+    """Dunkerley's lower bound on the first mode (Hz): 1/ω² = trace(M·F). `h`: M½, when already made."""
+    h = _half(M) if h is None else h
     return _hz(float(np.trace(h @ _sym(F) @ h)))
 
 
-def lumped_mode(F: np.ndarray, M: np.ndarray) -> float:
-    """The lumped model's first mode (Hz): 1/ω² the largest eigenvalue of M½·F·M½ (a symmetric eigensolve)."""
-    h = _half(M)
+def lumped_mode(F: np.ndarray, M: np.ndarray, h: np.ndarray | None = None) -> float:
+    """The lumped model's first mode (Hz): 1/ω² the largest eigenvalue of M½·F·M½ (a symmetric eigensolve). `h`:
+    M½, when already made."""
+    h = _half(M) if h is None else h
     return _hz(float(np.linalg.eigvalsh(h @ _sym(F) @ h)[-1]))
 
 
@@ -141,7 +159,8 @@ class Modes:
 def band(F: np.ndarray, M: np.ndarray, work: float, q: np.ndarray) -> Modes:
     """The three on one mass model (the module's docstring), their order asserted: out of it by more than
     `ORDER_TOL` is a model inconsistent with itself (F, the shape and M from different stiffnesses), never rounding."""
-    d, lumped, r = dunkerley(F, M), lumped_mode(F, M), rayleigh(work, q, M)
+    h = _half(M)  # one M½ for both
+    d, lumped, r = dunkerley(F, M, h), lumped_mode(F, M, h), rayleigh(work, q, M)
     if not (d <= lumped * (1 + ORDER_TOL) and lumped <= r * (1 + ORDER_TOL)):
         raise ArithmeticError(f"the first mode's bounds are out of order: Dunkerley {d:.6g}, lumped {lumped:.6g}, "
                               f"Rayleigh {r:.6g}Hz (one mass model and one stiffness give them in order)")

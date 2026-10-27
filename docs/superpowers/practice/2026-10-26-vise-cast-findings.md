@@ -1,8 +1,8 @@
 # Cast-iron bench vise: status and findings
 
-The second object after the router: a 100mm machinist's bench vise (`examples/vise`). Its body and moving jaw are sand-cast grey iron (EN-GJL-250), machined where marked. The screw, the jaw plates, the keeper, the collar and the handle are steel.
+The second object after the router: a 100mm machinist's bench vise (`examples/vise`). Its body and moving jaw are sand-cast grey iron (EN-GJL-250), machined where marked. The jaw plates and the keeper are milled steel. The screw, the collar, the handle bar and the knobs are turned steel.
 
-It builds with every check passing. `aicad export --format fab` writes a full pack: a BOM, STEPs, as-cast STEPs, 8 drawings plus the assembly, the holes table and an 11-step build order, every step verified.
+It builds with every check passing. `aicad export --format fab` writes a full pack: a BOM, STEPs, as-cast and pattern STEPs, 8 drawings plus the assembly, the holes table and an 11-step build order, every step verified.
 
 ## What aicad gained for it
 
@@ -19,23 +19,35 @@ It builds with every check passing. `aicad export --format fab` writes a full pa
 - **Catalogue:** M10 and M12 socket screws, used for the bench bolts.
 - **Tests:** unit tests, Hypothesis fuzz tests (draft, thin wall, as-cast volume) and the OCCT-140 repro.
 
-## Where aicad fell short (findings)
+## Where aicad fell short, and what the follow-up fixed
 
-1. **No turning (lathe) process.** The screw, collar, bar and knobs are turned parts, but aicad only knows milling. The milling lints flag the screw's thread as an undercut and as a sharp inside corner, so those are allowed with a reason. The shop table also reads the screw's Ø30 head as a "hole".
-2. **The stock lint only knows aluminium plate.** The steel parts are read as "cast aluminium plate", and there is no round bar, so the screw shows as a 30x33x219 plate blank at 22% use.
-3. **Machined threads can't be verified.** `threads_mate` has no 7e/7H classes, so the Tr16x4 screw in the jaw's nut is a cosmetic thread with an allowed overlap.
-4. **The casting model is still basic:**
-   - There are no cores and no modelled parting surface. The mould is assumed to part between up-facing and down-facing faces.
-   - Pattern shrinkage (about 1% for grey iron) is not applied. That is listed as a gap.
-   - Only flat machined faces are grown; a turned bore would be cast to size.
-5. **OCCT-140.** Filleting the parting line where it meets a lug's sharp inside corner gives an invalid solid, or fails outright. So the base is a full-length flange instead of four bolt lugs. The repro is `tests/occt/test_occt_140.py`.
-6. **Drilling through a drafted face goes off axis.** `Holes.through(face)` drills along the face's normal, which on a 1.5° drafted face is 1.5° off. Datums are the workaround. A lint could catch it.
-7. **Drawings don't separate cast from machined.** There are no machining symbols. The through-cuts (the slot, the open bottom) and the cast steps are not dimensioned: that is the known M9 carry-over (automatic step dimensions), listed in GAPS.md.
-8. **No engineering checks for a vise.** Nothing checks clamping force from the screw torque, jaw lift under load, or the body's stress. The structure kit has grey iron's E now, but nothing is wired up for a vise.
-9. **The hex key for a countersunk screw is conservative.** aicad assumes an M6 flat-head takes the 5mm key; ISO 10642 says 4mm.
+The follow-up (2026-10-27, pushed straight to master) fixed findings 1, 2, 3, 6, 9 and most of 4 and 7:
+
+1. **Fixed: a turning process.** `process = "turn"` turns a part about its `turn_axis` (+z unless the class sets one).
+   - `turn-stock` gives the round bar it is cut from, the next EN 10060/10278 size 2mm over, and 5mm over on length. The screw comes from a Ø32 bar, the collar Ø30, the bar Ø14 and the knobs Ø22.
+   - `turn-off-axis` names what the lathe doesn't cut, such as the cross holes. They are allowed on the vise, with the drill press named.
+   - The drilled-hole lints still run on turned parts. The milling lints that read a cutter coming down an axis do not.
+   - The shop table no longer reads the cross-drilled head as a Ø30 hole, and it lists the collar's pin hole on both sides of the bore.
+   - Turned parts' drawings carry the general tolerance (ISO 2768-m).
+2. **Fixed: stock for steel.** The BOM says "turned from Ø32mm round bar, 221mm long". `cnc-stock` on steel now says that its grid is aluminium plate's.
+3. **Fixed: machined threads mate by class.** `threads_mate` on a pair where neither part is printed now passes by class: 6g/6H for metric, 7e/7H for Tr.
+   - It still checks the thread, the axis and the axial engagement.
+   - The nut can be cosmetic.
+   - The message gives the least clearance on the pitch diameter, from ISO 965-1's fundamental deviation: 94µm for the Tr16x4.
+   - The vise's allowed overlap is gone.
+4. **The casting model:**
+   - Fixed: pattern shrinkage. `[cast] shrinkage` defaults to 1%, and the pack writes `castings/<part>-pattern.step`.
+   - Still open: cores and a modelled parting surface. Only flat machined faces are grown.
+5. **Still open: OCCT-140** (worked around with the flange).
+6. **Fixed: `cast-hole-tilt`.** It catches a hole drilled through a drafted face, which goes off axis.
+7. **Drawings:**
+   - Fixed: cast parts' drawings say what is machined ("MACHINED: …") and how the part is cast ("CAST: sand cast, pattern 1% over size …").
+   - Still open: the slot's and the steps' dimensions (the M9 carry-over). The screw's drawing does not call out its Tr16x4-7e thread, because external threads get no callout yet.
+8. **Still open: vise engineering checks.** Clamping force from screw torque, jaw lift, and the body's stress.
+9. **Fixed: hex keys.** An ISO 10642 flat head takes the smaller key (4mm for M6).
 
 ## Files here
 
 - **Renders** (1600x1200): `vise-iso`, `vise-front`, `vise-top`, `vise-from-x-y+z`, the underside `vise-from+x-y-z`, the body alone (`vise.body-iso`, `vise.body-from+x-y-z`), and the exploded view `vise-explode-iso`.
-- **Drawings:** the body (`vise-body-drawing.png`) and the assembly with its BOM (`vise-assembly-drawing.png`).
+- **Drawings:** the body (`vise-body-drawing.png`), the turned screw (`vise-screw-drawing.png`) and the assembly with its BOM (`vise-assembly-drawing.png`). The screw alone is `vise.screw-iso`.
 - **From the fab pack:** `bom.csv`, `castings.md`, `build-order.md`, `GAPS.md`.

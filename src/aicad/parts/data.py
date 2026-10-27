@@ -1305,6 +1305,12 @@ KEYS = {s: HexKey(*_s((s, e, l1, l2), DIN_911)) for s, e, l1, l2 in (
 # thread d -> key s: DIN 912 (Böllhoff's data sheet, https://eshop-cz.boellhoff.com/out/media/pdf/DIN_912_Stahl_8.8___en.pdf;
 # M2 1.5mm and M2.5 2mm from ISO 4762's table, not in the sheet read)
 KEY_FOR = {2: 1.5, 2.5: 2, 3: 2.5, 4: 3, 5: 4, 6: 5, 8: 6}
+# thread d -> key s of a socket countersunk (flat) head: ISO 10642's s, one size under the cap screw's from M4 (the
+# vise's finding: an M6 flat head takes a 4mm key, not the cap screw's 5mm)
+ISO_10642_KEYS = Source("ISO 10642 socket countersunk head screws", "s, the socket's across-flats, by thread",
+                        "standard", url="https://engineersedge.com/hardware/bs_en_iso_10642_14583.htm",
+                        note="M3 2mm, M4 2.5mm, M5 3mm, M6 4mm, M8 5mm: from the standard's table")
+FLAT_KEY_FOR = {3: 2, 4: 2.5, 5: 3, 6: 4, 8: 5}
 # thread d -> key s of a hex socket set screw (a grub screw): ISO 4026 (DIN 913), the key across flats; M2 and M2.5
 # take 0.9 and 1.3mm keys, which DIN 911 (KEYS) does not list, so they are left out (SMALL_SET_KEYS: named in the
 # refusal)
@@ -1347,8 +1353,9 @@ def hex_key(s: float) -> HexKey:
 
 
 def key_for(screw: Bolt) -> HexKey:
-    """The key a socket screw of `screw`'s thread takes (DIN 912; ISO 10642's flat heads take this size too,
-    conservatively: theirs is one smaller); a `SetScrew` (a grub screw) takes ISO 4026's, smaller: an M3's 1.5mm."""
+    """The key a socket screw of `screw`'s thread takes: a cap screw DIN 912's, a flat (countersunk) head ISO 10642's
+    (`FLAT_KEY_FOR`, one smaller from M4: an M6's 4mm); a `SetScrew` (a grub screw) takes ISO 4026's, smaller: an
+    M3's 1.5mm."""
     if not isinstance(screw, Bolt):
         _refuse("a hex key for", screw, "keys for a catalog Bolt, M2 to M8 (key_for(M3))",
                 "reach(..., tool=hex_key(<its key>))")
@@ -1363,6 +1370,8 @@ def key_for(screw: Bolt) -> HexKey:
             raise PartError(f"a hex key for the {screw}: aicad.parts has set-screw keys for M3 to M8 (ISO 4026); "
                             f"{small}", source=caller_source())
         return KEYS[SET_KEY_FOR[d]]
+    if getattr(screw, "head", None) == "flat" and d in FLAT_KEY_FOR:
+        return KEYS[FLAT_KEY_FOR[d]]
     if d not in KEY_FOR:
         _refuse("a hex key for", screw.name, "keys for M2 to M8", "reach(..., tool=hex_key(<its key>))")
     return KEYS[KEY_FOR[d]]

@@ -1,6 +1,7 @@
 """The folding camp chair example (`examples/chair`): it builds with every check passing and no warning; the fold
-sweeps every pair of links clear over its whole range; the open chair stands under its three load cases, held by
-the stop under the seat; and it builds folded."""
+sweeps every pair of links clear over its whole range; the open chair stands under its four load cases with its own
+weight, held by the stop under the seat, each side read on its own, the canvases' pull, the cross rails, buckling and
+the pins' crushing checked; and it builds folded."""
 import shutil
 from pathlib import Path
 
@@ -41,9 +42,24 @@ def test_the_fold_sweeps_clear(result):
 
 def test_the_stop_holds_it_open_under_each_load(result):
     stops = [c for c in result.checks if ": stop " in c.name]
-    assert len(stops) == 3 and all(c.passed and "bears" in c.message for c in stops)
+    assert len(stops) == 4 and all(c.passed and "bears" in c.message for c in stops)
     held = [c for c in result.checks if c.name.endswith(": held")]
-    assert [c.name.split(":")[0] for c in held] == ["seat 1300N", "seat 1300N and back 450N", "front edge 1300N"]
+    assert [c.name.split(":")[0] for c in held] == ["seat 1300N", "seat 1300N and back 450N", "front edge 1300N",
+                                                    "front edge 1300N off the middle"]
+    assert all("and its own weight" in c.message for c in held), [c.message for c in held]
+
+
+def test_the_load_cases_read_the_canvas_the_sides_and_the_new_failure_modes(result):
+    by = {c.name: c for c in result.checks}
+    for case in ("seat 1300N", "seat 1300N and back 450N", "front edge 1300N", "front edge 1300N off the middle"):
+        for what in ("seat canvas", "members", "cross rails", "buckling", "pins"):
+            assert by[f"{case}: {what}"].passed, by[f"{case}: {what}"].message
+    assert "pulls each rail in" in by["seat 1300N: seat canvas"].message
+    assert "out of it (the sling's pull)" in by["seat 1300N: members"].message
+    assert "crushing" in by["seat 1300N: pins"].message
+    # off the middle the sides part: the stop bears more on the side the load leans to
+    note = by["front edge 1300N off the middle: stop rear legs under the seat"].message
+    assert "on the -y side" in note and "on the +y side" in note, note
 
 
 def test_it_builds_folded(root):

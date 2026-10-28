@@ -205,9 +205,10 @@ closed loops with one degree of freedom, solves every link's pose at any drive a
 from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
 (`lk.place()`), and is one more motion: `mech.turns(self, lk)` sweeps every pair of links over the range,
 `self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands(lk, loads=[mech.Push
-(...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose: held, each stop pushing, on its feet, the
-feet's grip, each link's tubes in bending and each pin in shear and bearing (`aicad.kits.mech.linkage`,
-`stands`):
+(...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose, with each link's own weight and each load
+split between the two side frames by its lever: held, each stop pushing, on its feet, the feet's grip, each link's
+tubes in bending and buckling, its cross rails, a canvas's pull (`mech.Sling`) and each pin in shear, bearing and
+the tube's crushing (`aicad.kits.mech.linkage`, `stands`):
 
     yield mech.turns(self, self.lk)
     yield from mech.stands(self.lk, loads=[mech.Push(self.seat, (280, 447), (0 * N, -1300 * N))],
@@ -227,7 +228,7 @@ from aicad.kits.mech.covers import covers
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.linkage import Linkage, LinkageError, Pin
-from aicad.kits.mech.stands import Push, Stop, stands
+from aicad.kits.mech.stands import Push, Sling, Stop, stands
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
@@ -249,7 +250,7 @@ __all__ = ["CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "B
            "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "Shaft", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
-           "Rejected", "RingGear", "Slide",
+           "Rejected", "RingGear", "Sling", "Slide",
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",

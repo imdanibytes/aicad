@@ -10,14 +10,17 @@ Intake:
   1300N on the seat, the same with 450N on the back 100mm below its top, and 1300N on the seat's centre line 100mm
   in from its front edge (SGS's EN 12520 reports; EN 1728's methods, stops behind the rear legs). EN 581-2:2015's
   camping class asks less (1100N on the seat and on its front edge, no back test; CATAS's table). Read 2026-10-28:
-  the front edge was 600N, 60mm in, recalled; the docstring had named EN 581-2's camping class 1300N.
+  the front edge was 600N, 60mm in, recalled; the docstring had named EN 581-2's camping class 1300N. Each load
+  bears through EN 1728's pad on the canvas, which hangs between its rails (`mech.Sling`); a fourth case, aicad's own,
+  moves the front edge load 125mm toward one rail.
 - Process: every frame is straight-gauge steel tube cut from a stockist's inch sizes and welded (assumed: TIG, mild
   steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs are 5mm plate, laser cut; the
   pivots are M8 hex bolts with nuts, bought; the seat and back are sewn polyester canvas, bought.
-- Tubes (OD x wall): the front frame's and rear legs' 1 x .065in (`mech.stands` sized them: 7/8 x .049in, the
-  first pick, yields at the front frame's bend under the seat load), the seat rails 7/8 x .065in (.049 yields at `d` under the
-  seat and back load), the struts and
-  every cross rail 3/4 x .049in.
+- Tubes (OD x wall): the front frame's and rear legs' 1 x .083in, the seat rails 7/8 x .083in, the struts and every
+  cross rail 3/4 x .049in. `mech.stands` sized them: 7/8 x .049in, the first pick, yields at the front frame's bend
+  under the seat load; then 1 x .065in legs and 7/8 x .065in rails, until stands read the canvas's pull on the seat
+  rails (241MPa at `d` under the seat and back load) and the load off the middle (264MPa in the front frame at `a`,
+  234MPa in the rear legs). The walls grew, not the ODs, so the layers stand where they did.
 
 Options considered:
 1. A four-bar ("director's" side fold): the front legs and back are one bent tube a side (the ground link), the rear
@@ -41,11 +44,12 @@ between each, for washers, not modelled), the struts outside at 305.4. Each pin 
 front frame's and rear legs' layers inside a spacer sleeve.
 
 What aicad checks: the fold (every pair of links, and the bolts, kept apart over the whole range, `mech.turns`);
-the open chair standing under three load cases, held by its pins, the stop where the rear legs' tops bear under the
-seat and the floor (`mech.stands`: the stop pushes, both feet stay down, the feet's grip, each frame's tubes in
-bending and each bolt in shear and bearing); the welds (`weld.checks`); the bolts in their holes. What it does not:
-the canvas's pull on the rails, a load off the middle, buckling, fatigue, the welded tabs (the weld kit has no
-tab-on-tube joint), and the chair's own weight in its statics."""
+the open chair standing under four load cases with its own weight, held by its pins, the stop where the rear legs'
+tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
+the feet's grip, each frame's tubes in bending, the canvases' pull bending the seat rails and the front legs out of
+their plane, the cross rails, buckling, and each bolt in shear, bearing and the tube's crushing); the welds
+(`weld.checks`); the bolts in their holes. What it does not: fatigue, the welded tabs (the weld kit has no
+tab-on-tube joint), and the bolts' bending across the layers."""
 import math
 
 from aicad import (
@@ -69,8 +73,10 @@ from aicad.kits import mech, weld
 
 # steel tube (OD, wall), mm: a stockist's inch sizes
 RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
-LEG = (25.4, 1.651)  # 1 x .065: the front frame and the rear legs (sized by `stands`: 7/8 x .049 yields)
-SIDE = (22.225, 1.651)  # 7/8 x .065: the seat rails (7/8 x .049 yields at `d` under the seat and back load)
+LEG = (25.4, 2.108)  # 1 x .083: the front frame and the rear legs (sized by `stands`: 7/8 x .049 yields; 1 x .065
+# yields at `a` under the front edge load off the middle, 264MPa in the front frame and 234MPa in the rear legs)
+SIDE = (22.225, 2.108)  # 7/8 x .083: the seat rails (.049, then .065, yield at `d` under the seat and back load,
+# .065 once `stands` read the seat canvas's pull: 241MPa against 227MPa)
 PLATE = 5.0  # the pivot tabs
 BEND = 60.0  # the front frame's bend, centreline radius (a bender's die, 2.7 x OD)
 TAB_START = LEG[0] / 2 - LEG[1] / 2  # a tab's foot from a leg's axis, mid-wall
@@ -141,6 +147,14 @@ F_STRETCH = _at_z(F_FLOOR, F_BEND, 90.0)  # the front legs' stretcher
 R_STRETCH = (R_END[0] + 30 * R_UP[0], R_END[1] + 30 * R_UP[1])  # the rear legs', by the feet: clear of the front's
 BACK_RAIL = (F_TOP[0] - 30 * UP[0], F_TOP[1] - 30 * UP[1])
 SEAT_TOP = (280.0, 447.0)  # the seat's middle, on the canvas
+# the load cases' pads and canvases (`mech.Sling`): EN 1728:2012 5.5's small seat loading pad is Ø200mm and 5.6's back
+# loading pad 200mm high by 250mm wide (read 2026-10-28, iteh's sample of SIST EN 1728:2012); its seat loading pad's
+# outline is Figure 3's, not in that sample: taken as Ø360mm, from memory, unread
+SEAT_PAD, EDGE_PAD, BACK_PAD = 360.0, 200.0, (200.0, 250.0)
+# how far each canvas sags under its load (typical, from memory: a camp chair's sling seat sits about 60mm below its
+# rails under a sitter, about an eighth of its 450mm span; a back canvas is strung tauter, about 40mm). Less sag is
+# more pull (H = M0 / sag), so these are what the rails are checked for, not fitted to pass
+SEAT_SAG, BACK_SAG = 60.0, 40.0
 
 
 def _rail_z(x):
@@ -167,7 +181,7 @@ class Tab(Part):
     z: Length = 0 * mm
     width: Length = 24 * mm
     start: Length = 10.5 * mm  # from the tube's axis: inside its wall, so the cut leaves it on the tube's round
-    # (10.5 for a 7/8 x .065 tube's wall, 9.5 to 11.1; TAB_START for the legs')
+    # (10.5 for a 7/8 x .083 tube's wall, 9.0 to 11.1; TAB_START for the legs')
 
     def build(self):
         dx, dy = (self.x1 - self.x0).value, (self.y1 - self.y0).value
@@ -316,7 +330,7 @@ class RearLegs(Assembly):
 
 
 class Seat(Assembly):
-    """The seat rails, a 7/8 x .065in tube a side, the front and back rails, the pivot tabs at `b`, the stop pads under the
+    """The seat rails, a 7/8 x .083in tube a side, the front and back rails, the pivot tabs at `b`, the stop pads under the
     rails' fronts and the seat canvas."""
 
     def build(self):
@@ -425,17 +439,29 @@ class Chair(Assembly):
         yield mech.turns(self, self.lk)
         feet = [(self.front, F_FOOT), (self.rear, R_FOOT)]
         stop = [mech.Stop(self.rear, R_STOP, self.seat, (0, 1), name="rear legs under the seat")]
-        if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's
-            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, SEAT_TOP, (0 * N, -1300 * N))], feet=feet,
-                                   stops=stop, name="seat 1300N")
+        if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's, each with the chair's own weight
+            seat = self.seat
+
+            def canvas(at, pad, z=None):
+                return mech.Sling(seat, seat.rail_l, seat, seat.rail_r, load=1300 * N, sag=SEAT_SAG * mm, at=at,
+                                  pad=pad * mm, z=z, name="seat canvas")
+
+            yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD)], feet=feet, stops=stop,
+                                   name="seat 1300N")
             back = _at_z(F_BEND, F_TOP, 760.0)
-            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, SEAT_TOP, (0 * N, -1300 * N)),
-                                                   mech.Push(self.front, back, (-450 * N, 0 * N))],
+            back_canvas = mech.Sling(self.front, self.front.leg_l, self.front, self.front.leg_r, load=(-450 * N, 0 * N),
+                                     sag=BACK_SAG * mm, at=back, pad=(BACK_PAD[0] * mm, BACK_PAD[1] * mm),
+                                     name="back canvas")
+            yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD), back_canvas],
                                    feet=feet, stops=stop, friction=None,  # EN 1728's rig blocks the feet for it
                                    name="seat 1300N and back 450N")
             edge = (455.0 + RAIL[0] / 2 - 100, _rail_z(400.0))  # EN 12520: 100mm in from the front edge
-            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, edge, (0 * N, -1300 * N))], feet=feet,
-                                   stops=stop, name="front edge 1300N")
+            yield from mech.stands(self.lk, loads=[canvas(edge, EDGE_PAD)], feet=feet, stops=stop,
+                                   name="front edge 1300N")
+            # not a standard's case: the front edge load 125mm toward the left rail (a sitter getting up off one
+            # corner), so the sides are read apart; the pad's edge then reaches the rail
+            yield from mech.stands(self.lk, loads=[canvas(edge, EDGE_PAD, z=-125 * mm)], feet=feet, stops=stop,
+                                   name="front edge 1300N off the middle")
         m = mass(self)
         yield check("chair mass under 8kg (a steel camp chair's)", m < 8 * kg, measured=m, expected="< 8kg")
         for name in BOLTS:

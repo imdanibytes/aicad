@@ -127,3 +127,20 @@ In `/mnt/project-files/renders/chair/`:
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 4 (open): a `rides` pair is now swept over the whole fold except the run of samples at the range end where it bears (`RigidSweep.bears`), so a stop pad that hit a rear leg partway through would fail. The chair's fold passes so.
+
+## Follow-up: loads from the model, `stands` round two (plan rev 2 item 6, section B, 2026-10-28)
+
+Finding 5 (the statics leave things out) is covered, apart from fatigue:
+- **Self-weight: done.** `stands(weight=True)` is the default. It reads each link's mass and centre from the build (`MassReader.centre`, in the linkage's assembly, taken back to the link's own frame) and adds it at that centre. The chair's 77.8N (7.93kg) now rides on every load case. The rear foot under the front edge load keeps 92.2N a side (it read 12.8N in all before, with no weight and a 600N load).
+- **Off-centre loads: done.** `Push(z=, side=)`, and a `Sling`'s `z=`, split each load between the two side frames by its lever across them, and each side is solved on its own. A fourth load case, aicad's own and not a standard's, moves the front edge load 125mm toward the left rail. The stop then bears 1.27kN on that side and 377N on the other.
+- **The canvas: done.** `mech.Sling(a, rail_a, b, rail_b, load=, sag=, at=, pad=, z=)` pulls by the cable theorem, H = M0 / sag.
+  - Each load bears through EN 1728's pads. The small seat pad (Ø200) and the back pad (200 x 250) were read in iteh's sample of EN 1728:2012. The seat pad's outline was not in that sample, so Ø360mm is from memory.
+  - Sags: 60mm on the seat, 40mm on the back (typical, from memory, and not fitted).
+  - The seat canvas pulls each rail in 1.59kN under the seat load (1.97kN under the front edge pad).
+  - That pull bends the seat rails out of their plane between the front and back cross rails: 80N·m beside 67N·m in the plane under the seat load.
+  - The back canvas pulls the front legs in 1.04kN.
+- **Cross rails: done.** Each tube crossing the plane is checked as a beam between its ends, under a `Push` on it, a crossing sling and its own weight, and end-on under the canvases' pull. The seat's front rail takes 1.49kN end-on under the front edge load.
+- **Buckling: done.** EN 1993-1-1 6.3.1 with curve c (cold-formed tube), k = 1 between the forces holding a tube. The closest case is the seat's front cross rail at 1.49kN against 10.5kN.
+- **Local crushing at a pin: done.** It reads EN 1993-1-8 Table 7.2's chord face formula, with the pin's push across the tube shared by its two walls (from memory, unread). The worst case is pin `d` in the seat rail, off the middle: 1.46kN a wall against 5.13kN. With the old 1 x .065in rear legs, pin `a` read 1.55kN against 2.95kN. The pins' governing figure stays bearing on the strut's 1.245mm wall: 180MPa against 375MPa.
+- **The chair grew its walls.** Under the new checks two members failed: the seat rail at `d` under the seat and back load (241MPa against 227MPa, once the canvas pulled) and the front frame at `a` off the middle (264MPa; the rear legs 234MPa). The seat rails are now 7/8 x .083in and the legs 1 x .083in. The ODs, and so the layers, are unchanged. The chair weighs 7.93kg, under its 8kg check with little margin. The most stressed member is now the front frame at `a`, off the middle, at 218MPa.
+- **Still open:** fatigue; the members' beam-column interaction (EN 1993-1-1 6.3.3: bending and buckling are separate checks); the sag taken the same along the canvas; the canvas's pull on a rail taken as simply supported between the cross rails (the upper bound); the bolts' bending across the layers; the tabs (finding 6, section D).

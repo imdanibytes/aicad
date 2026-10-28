@@ -187,8 +187,8 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     """Inside a part's `build()`: DIN 6885-1's keyseat for a shaft of `d`, milled on +y of the part's own z axis
     from `z0` to `z1` (round ends, a slot `z1 - z0` long), `t1` deep. Sets `<name>` (the cut), `<name>_at` (its frame
     on the diameter), `<name>_floor` (the floor's frame, +y) and the port `<name>_seat` (a `mech.Key`'s `seat` is
-    jointed there with `flip=True`), allows `turn-off-axis` on the cut (milled, a second setup) on a part that is not
-    declared another process, and records it for the drawing: its width's class (`fit="tight"`: P9; `"normal"`: N9)
+    jointed there with `flip=True`), allows `turn-off-axis` on the cut (milled, a second setup) on a part whose process
+    runs the turning lints (a turned or a gear part, or one not declared), and records it for the drawing: its width's class (`fit="tight"`: P9; `"normal"`: N9)
     and its depth `d - t1`. Returns the `KeySeat`."""
     from aicad.core.datums import Datum
     from aicad.core.features import Extrude
@@ -221,7 +221,10 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     floor = Datum.frame(at=(0 * mm, d / 2 - key.t1, mid), normal="+y")
     setattr(part, f"{name}_floor", floor)
     part.port(f"{name}_seat", floor)  # its key's `seat` jointed here: the key comes off with the shaft
-    if getattr(part, "process", None) in (None, "turn"):
+    from aicad.process import PROCESSES
+
+    process = getattr(part, "process", None)  # a turned part's, or a gear's (a turned blank): the turning lints run
+    if process is None or "turn-off-axis" in getattr(PROCESSES.get(process), "lints", ()):
         part.allow("turn-off-axis", on=cut, reason="the keyseat is milled, a second setup")
     seat = KeySeat(name, d.value, z0.value, z1.value, key, KEYSEAT_FITS[fit], depth_tolerance(key.h.value))
     part.__dict__.setdefault("_keyseats", {})[name] = seat

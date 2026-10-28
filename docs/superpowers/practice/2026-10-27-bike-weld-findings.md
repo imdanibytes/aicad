@@ -2,7 +2,7 @@
 
 The fifth object after the router, the vise, the tire and the mouse: a welded steel road bicycle (`examples/bike`), a 56cm frame and fork of 4130 chromoly tube for 700c wheels with 28mm tires. Daniel asked for more objects aicad would struggle with; the frame was picked because it is nothing but tube-to-tube joints, which aicad had no way to model: copes (fish-mouths) at angles, a tube meeting two others at once, stays slotted over plate dropouts, a steerer socketed in a crown, and tube bought by size.
 
-It builds with all 31 checks passing and no warning. The frame weighed 2262g as first modelled (straight-gauge tubes, no welds' metal); a straight-gauge 4130 road frame is usually 2.0 to 2.4kg. Since the follow-up below it weighs 2116g: its main triangle butted, its copes' beads in.
+It builds with every check passing and no warning (six of them, since 2026-10-28, the frame's strength: finding 4). The frame weighed 2262g as first modelled (straight-gauge tubes, no welds' metal); a straight-gauge 4130 road frame is usually 2.0 to 2.4kg. Since the follow-ups below it weighs 2306g: its main triangle butted (the seat and down tubes' butts 1.2mm, the down tube 1-3/8in, for finding 4's fatigue), its copes' beads in.
 
 ## What aicad gained for it
 
@@ -28,6 +28,11 @@ It builds with all 31 checks passing and no warning. The frame weighed 2262g as 
 2. **No butted tubes.** A tube's wall is one thickness end to end. Butted tubes (thicker at the ends, thinner in the middle) are what most quality frames use; the cut list buys plain gauge.
 3. **No lugs and no brazing.** A lugged frame (tubes brazed into cast lugs) would need a lug catalogue, a brazing joint and a freeform casting per lug (see the mouse's findings 5 and 6).
 4. **No frame stiffness or fatigue check.** The structure solver reads plates and beams, but nothing loads the frame as ridden (ISO 4210-6's pedalling, horizontal and vertical fatigue tests, 100,000 cycles each). The weld's strength, the heat-affected zone's softening of 4130, and the frame's alignment and distortion after welding aren't modelled either: `welds.md` says so.
+   - Fixed 2026-10-28 (loads from the model, task F): `weld.frame_checks(self, holds=, cases=, fatigue=, stiffness=)` reads the joints' tubes as a space frame (`aicad.structure.space_frame`: round Timoshenko beams on `aicad.structure.frame`'s solver, the welds rigid, a dropout or crown a rigid body), with `weld.Hold`, `weld.Load`, `weld.Cycles`, `weld.Stiffness` and `weld.pedalling(bb, axle)` (ISO 4210-6 4.3 from memory: 1100N on each pedal in turn, 175mm cranks at 45deg, the pedal 150mm out, the chain taking the crank's torque). Its checks: each case's tubes against yield (von Mises at each tube's ends, a branch's at its weld's toe); each `Cycles`' stress range against a fillet weld's FAT 71 (EN 1993-1-9 / IIW, slope 3, from memory) at a welded end and 4130's S-N line (Shigley) elsewhere; a point's stiffness.
+   - The bike: held at the rear axle and the head tube's foot, under the pedalling test and 1200N on the seat tube's top. The first run failed: with 1-1/8 and 1-1/4 x .035in seat and down tubes the left-to-right range at the bottom bracket was 270MPa against the weld's 193MPa at 100,000 cycles. The seat tube is now 1-1/8 x .049in and the down tube 1-3/8 x .049in (oversized): 189MPa of 193 (the down tube at the shell), the tubes at most 118MPa of 440 statically, the saddle's range 51MPa of 243 (50,000 cycles), the bottom bracket's sideways stiffness 1540N/mm under a pedal (information: the welds are rigid, so a real frame is softer, and magazine figures are measured otherwise). The frame now weighs 2680g (its mass check went from 2.4kg to 2.8kg): butted tubes (finding 2) are how real frames have both.
+   - The margin, 189 of 193MPa, is within the model's accuracy and means little either way: the loads are unread (ISO 4210-6 from memory), FAT 71 is a chosen class, the joints are rigid and no hot-spot factor is read. What it does say is the .035in tubes' 270MPa was well over, and the .049in ones are about at the line. Real plain-gauge .035in frames pass the physical test, so FAT 71 on nominal stresses reads conservative here.
+   - Review fixes: the chain's top run is the tangent over the ring and a 17T rear cog (`cog=34.7mm`), not level at the ring's height; a stay ending beside a tube has its weld toe sqrt(R² - e²) along it (e its end's offset), not R; the fatigue note names the worst tube's own metal.
+   - Still open: the stresses are nominal (no joint's hot-spot factor, no flexible joint), the heat-affected zone's softening, the weld's own throat, the fork, ISO 4210-6's horizontal test and the standard's own figures (from memory: check them). ~~The `hole-edge` lint read the bottle-boss holes through a .049in wall as breaking out (its rays meet the bore past the wall's thinnest line); they are allowed with that reason.~~ Fixed (loads from the model, D): a slice whose rays meet nothing where the line beside the hole has left the wall above it lies past the material, not a break-out; the allows are gone.
 5. **No weld beads.** A weld is a length and a leg, not a body. The mass leaves out their metal (perhaps 30 to 60g on a frame), and a bead's toe can't be checked against a nearby part.
 6. **Laser-cut plate reads as CNC.** The dropouts are 5mm plate, laser- or waterjet-cut in practice. aicad has no cutting process, so they are `process = "cnc"` with the inside-corner lint allowed. The fork crown's tilted sockets are allowed as an undercut (a tilted fixture). Fixed 2026-10-28 (plan rev 2 item 10): the dropouts are `process = "cut"`, profile cut from plate; the cut lints read them as a profile (`cut-stock`: 5mm 4130, laser, its cut length and pierces) and the fab pack writes `cut.md` and a 1:1 DXF each; the inside-corner allow is gone.
 7. **A cope at beta 1 left slivers.** The top tube coped onto a seat tube of the same OD left three pieces (two of 0mm3) from OCCT's boolean. The envelope is now 0.01mm proud of the run, which fixes it; it could not be reproduced in pure OCP (a straight cut between two coaxial-tangent cylinders), so there is no OCCT entry.
@@ -77,6 +82,24 @@ Findings 1 (in part), 2 and 5, against spec `2026-10-28-processes-weld-design.md
   bead's convex face and toe, a cope onto a run's bend or oval (read on its round leg, its bead too), where the butts
   land once the copes take the ends back (the cut list says to cut from the longer butt's end), and the bend's
   ovalising and wall thinning.
+
+### Merged with the frame's strength (finding 4, 2026-10-28)
+
+The two branches met here: master butted the main triangle (0.9mm butts on the seat and down tubes, a 1-1/4in down
+tube, 2116g with its beads, a 2.2kg check), and the loads branch had made the seat and down tubes straight-gauge
+.049in, the down tube 1-3/8in, for the pedalling fatigue check (2680g, a 2.8kg check).
+
+- `weld.frame_checks` reads a butted tube stretch by stretch: each run is split where its butts, tapers and middle
+  meet (`weld.butt_stations`), each stretch a beam of its own wall, a taper at its thinner end. A welded end reads
+  its butt's wall, so the weld's FAT 71 range is the butt's.
+- With master's tubes the pedalling range at the bottom bracket read 259MPa against 193MPa (the down tube). A 1-3/8in
+  down tube at 1.0mm butts read 230MPa; a 1-1/2in one at 0.9mm, 222MPa; 1-3/8in at 1.2mm, 203MPa (the seat tube's
+  0.9mm butt then governed): the wall at the joint counts for more than the OD. The seat and down tubes are now 1.2/0.7/1.2mm, the down tube 1-3/8in: 189MPa of 193 (98%, the down
+  tube at the shell), the range's top of `tube_rules.BUTTED_TUBE` (butts 0.8 to 1.2mm). A 1.2/0.6/1.2mm pair read
+  187MPa at 2253g; 0.7mm middles are kept as the less aggressive taper.
+- The frame is 2306g with its beads; its mass check is 2.4kg (master's 2.2kg held a frame the fatigue check fails;
+  the loads branch's 2.8kg was for straight gauge).
+- A `weld.tab` joint is left out of the frame (its plate is no member).
 
 ## OpenCascade
 

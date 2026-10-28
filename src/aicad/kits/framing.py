@@ -43,7 +43,7 @@ grain), `width` across, its face looking `out`. `outline=` a convex shape in its
   square through its face in a row along the member, by default the fewest nails at Eurocode 5's sheathing spacings
   (at most 150mm where the sheet's edge lands, 300mm on an intermediate support; `board_rules`). Never `into` a sheet.
 - `notch(member, onto=other)`: `member` is cut by `other`'s section (its envelope, a Tool), so it sits down over it: a
-  rafter's birdsmouth on a wall plate, a housing. Overlap the member with `other` by the notch's depth.
+  rafter's birdsmouth on a wall plate, its heel over the wall's cladding (`other` a sheet), a housing. Overlap the member with `other` by the notch's depth.
 - `trim(member, to=other)`: `member`'s end is cut flush to the face of `other` it reaches first from its start `a`: a
   rafter's plumb cut against the ridge, a gable stud's raking top under a rafter. Run the member to or past that face.
 
@@ -61,16 +61,48 @@ side of the member (never its end grain), reach 8d into it, and their row keeps 
 `framing.span(member, supports=, dead=, imposed=, spacing=)` checks a member as a beam on those supports: bending
 against its spec's design strength and its sag against span/300. An anchor's legs lie flush on their members and
 clear of both. `framing.uplift(rafter, supports=, wind=, dead=, spacing=, path=[(plate, stud), (stud, sole)])`
-checks the wind's net lift on a member against the anchors that tie it down, and on down `path`.
+checks the wind's net lift on a member against the anchors that tie it down, and on down `path`; a link of the path
+nailed and not tied counts its nails' withdrawal (EN 1995-1-1 8.3.2), which a smooth nail in end grain has none of.
+
+**Loads read from the model.** A span's reactions and a sloped span's thrust are `framing.Load`s, read when the checks
+run from the spans they name, so a load follows the design:
+- `framing.span(..., point=[(load, at)])` adds point loads, each a `framing.load(dead=, imposed=)` (kN), a bare force
+  (imposed), `(dead, imposed, at)`, or another span's `framing.reaction(span, at=support)`; `at` is a length along the
+  member from its start or a part bearing on it (the middle of its bearing). By superposition: bending (each bay
+  simply supported, an overhang's hogging, a continuous member's hogging over an interior bearing), shear (`k_cr`
+  0.67), each bay's sag against span/300 and each overhang's tip against twice its length/300; for each support,
+  EN 1995-1-1 6.5.2's notch shear on the h_ef the deepest `framing.notch` of the member there leaves (`k_v`, a square
+  notch `i = 0`). A reaction is the member's continuous over its bearings (the three-moment equation), its dead
+  load on every bay and its imposed load patterned where it adds to that reaction.
+- `framing.thrust(span)`: the outward push at a sloped span's lower bearing (a rafter pair's, which a ceiling tie or
+  the nails at its foot carry); loads add (`a + b`) and scale (`2 * a`). With `ridge="board"` (the default) the
+  lower bearing takes the rafter's whole vertical load (`framing.reaction` there; at the top it refuses); with
+  `span(..., ridge="beam")` (a structural ridge, or one propped under the pair) both bearings take a beam's share and
+  there is no thrust.
+- `framing.nails_hold(joint, shear=, withdrawal=, duration="medium", service=2, secondary=False)` checks a
+  `framing.nail` joint's nails against a load (a `framing.Load`, a force, or none): Johansen's lateral capacity
+  (EN 1995-1-1 8.2.2, the rope effect included), the withdrawal (8.3.2), `n_ef` along a row, `k_mod` for each load
+  combination's duration, and shear with withdrawal combined linearly. A smooth nail in end grain takes no lateral
+  load (a third, `secondary=True`, in a secondary structure) and no withdrawal. The nails are laid the least
+  favourable way for n_ef: each row along the grain filled before the next.
+
+**Racking.** `framing.racking(wall, wind=, face=, shared=2)` checks a wall panel against the wind's push on the parts
+in `face` above its half height, `shared` among the walls that carry it, by EN 1995-1-1 9.2.4.2 method A: each
+sheet (`framing.sheet`, OSB or plywood) nailed to the wall's sole and top plate and as tall as the wall is a panel,
+its nails `F_f,Rd b c / s` (x1.2 at an edge; `s` the widest spacing along its edges, read from its nail joints into
+the wall's members, where the sheet's edge lands), b its width over the wall, a sheet narrower than h/4 not counted.
+Each sheathed run's ends are held down against F h / b: the anchors (`framing.tie`) from the studs within 100mm of
+the end to the sole, or else their nails' withdrawal, or the check fails naming the end (the dead load on it not
+counted; the stud's bearing under the down force, and the sole's fixing below, not checked).
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
 The sheets' cut list and their layouts on the sheets sold are `boards.md` and `boards/` (`aicad.kernel.fab_boards`).
 
 Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
-legs and its own nails' placing, the nails' withdrawal against uplift, screws, bolts, glue, a sheet's racking
-strength (the walls' bracing) and its nails' lateral capacity, sheets with an inside corner (split them in two),
-tongue and groove, shiplap boards, the timber's moisture and shrinkage, its preservative treatment, and splices.
+legs and its own nails' placing, screws, bolts, glue, braces, a roof's diaphragm, the fixing below a sole plate,
+racking by method B, an axial force in a sloped member, sheets with an inside corner (split them in two), tongue and
+groove, shiplap boards, the timber's moisture and shrinkage, its preservative treatment, and splices.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -85,11 +117,12 @@ from aicad.core.sketch import Sketch
 from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
-from aicad.framing_rules import ANCHORS, NAILS, anchor as anchor_spec, hull, nail as nail_size
+from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 
-__all__ = ["Anchor", "AnchorLeg", "Board", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint", "TrimTool",
-           "Uplift", "checks", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under", "uplift"]
+__all__ = ["Anchor", "AnchorLeg", "Board", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint",
+           "TrimTool", "Uplift", "checks", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under", "uplift",
+           "Load", "NailsHold", "Racking", "load", "nails_hold", "racking", "reaction", "thrust"]
 
 
 class Member(Part):
@@ -635,7 +668,7 @@ def notch(member: Part, *, onto: Part, reason: str | None = None) -> KitJoint:
     member = _cut_member(assembly, member, "framing.notch", source)
     onto = part_of(assembly, onto, "framing.notch", "onto", source)
     frame_of(member, "framing.notch", source)
-    frame_of(onto, "framing.notch", source)
+    frame_of(onto, "framing.notch", source, board=True)  # a sheet too: a rafter's heel over a wall's cladding
     if member is onto:
         raise ModelError(f"framing.notch: {member.name} can't be notched over itself", code="bad-feature-args",
                          source=source)
@@ -915,20 +948,121 @@ class Span(Declaration):
     imposed: Quantity | None = None
     spacing: Quantity | None = None
     on_plan: bool = True
+    point: tuple = ()  # `(Load, at)`: at mm along the member, or the part bearing on it
+    ridge: str = "board"  # a sloped member on two supports: "board" (a pair leaning at the top) or "beam"
 
     def default_name(self) -> str:
         return f"framing span: {self.member.name} on {', '.join(s.name for s in self.supports)}"
 
 
+@dataclasses.dataclass(frozen=True)
+class Load:
+    """A load read from the model when a check runs (`framing.load`, `framing.reaction`, `framing.thrust`), as its
+    characteristic dead (G) and imposed (Q) parts: `terms` `(kind, a, b, factor)`, each `("force", G N, Q N, k)`,
+    `("reaction", span, support, k)` or `("thrust", span, None, k)`. Loads add (`a + b`) and scale (`2 * a`)."""
+
+    terms: tuple = ()
+
+    def __add__(self, other):
+        if not isinstance(other, Load):
+            return NotImplemented
+        return Load(self.terms + other.terms)
+
+    def __mul__(self, k):
+        if isinstance(k, bool) or not isinstance(k, (int, float)):
+            return NotImplemented
+        return Load(tuple((kind, a, b, f * k) for kind, a, b, f in self.terms))
+
+    __rmul__ = __mul__
+
+    def __str__(self) -> str:
+        words = []
+        for kind, a, b, f in self.terms:
+            k = "" if f == 1 else f"{f:g} x "
+            if kind == "force":
+                words.append(f"{k}{a / 1000:.3g}kN dead + {b / 1000:.3g}kN imposed")
+            elif kind == "reaction":
+                words.append(f"{k}{a.member.name}'s reaction on {b.name}")
+            else:
+                words.append(f"{k}{a.member.name}'s thrust")
+        return " + ".join(words)
+
+
+def load(*, dead: Quantity = None, imposed: Quantity = None) -> Load:
+    """A point load of characteristic `dead` and `imposed` forces (`framing.load(dead=0.1*kN, imposed=0.2*kN)`),
+    for `framing.span(point=)` or added to a `framing.reaction`."""
+    source = caller_source()
+    g, q = (0.0 if x is None else require(x, "force", f"framing.load {w}", source).value
+            for x, w in ((dead, "dead"), (imposed, "imposed")))
+    return Load((("force", g, q, 1.0),))
+
+
+def _span_decl(span, call: str, source) -> Span:
+    if not isinstance(span, Span):
+        raise ModelError(f"{call} reads a framing.span check: give the declaration a span made "
+                         f"(e = framing.span(...); yield e; then {call}(e, ...)), got {value_text(span)}",
+                         code="bad-check-args", source=source)
+    return span
+
+
+def reaction(span: Span, *, at) -> Load:
+    """The reaction (vertical, characteristic dead and imposed) that the beam `span` checks (a `framing.span`
+    declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: the member
+    continuous over its bearings (`aicad.kernel.framing.continuous`, the three-moment equation), its dead load on
+    every bay and its imposed load patterned where it adds to this reaction. A sloped member on two supports with
+    `ridge="board"` (the default: one of a rafter pair leaning on each other) puts its whole vertical load on its
+    lower support, as `framing.thrust` reads it, and none on the top, which refuses; with `ridge="beam"` both take
+    their share as a beam's. A point load on another span (`point=[(framing.reaction(rafter, at=self.ridge),
+    self.post)]`) or a nail joint's load (`framing.nails_hold(joint, shear=...)`)."""
+    from aicad.core.part import export_target
+
+    source = caller_source()
+    span = _span_decl(span, "framing.reaction", source)
+    at = export_target(at)
+    if not any(at is s for s in span.supports):
+        raise ModelError(f"framing.reaction at= is one of {span.member.name}'s supports "
+                         f"({', '.join(s.name for s in span.supports)}), got {value_text(at)}",
+                         code="bad-check-args", source=source)
+    return Load((("reaction", span, at, 1.0),))
+
+
+def thrust(span: Span) -> Load:
+    """The horizontal thrust (characteristic dead and imposed) of the sloped member `span` checks (a rafter on its
+    plate and a ridge board), read as one of a pair leaning on each other at the top: the moment of its vertical
+    loads about its lower bearing over the rise between its bearings, the lower bearing taking the whole vertical
+    load (`framing.reaction`). What its ceiling tie, or its nails to the plate where it has none, carry
+    (`framing.nails_hold(joint, shear=framing.thrust(e))`). A span with `ridge="beam"` has none, and refuses."""
+    source = caller_source()
+    return Load((("thrust", _span_decl(span, "framing.thrust", source), None, 1.0),))
+
+
+def _as_load(x, call: str, what: str, source, design: bool):
+    """A `Load`, or a force: as given (`design`: a design value), or as an imposed characteristic `Load`."""
+    if isinstance(x, Load):
+        return x
+    q = require(x, "force", f"{call} {what}", source)
+    return q if design else Load((("force", 0.0, q.value, 1.0),))
+
+
 @declares
 def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: Quantity, on_plan: bool = True,
-         name: str | None = None) -> Span:
-    """Check `member` (placed by `framing.member`) as a beam on `supports` (the members it bears on; the longest bay
-    between their bearings is read as simply supported), under `dead` and `imposed` area loads (kPa) gathered over
+         point=(), ridge: str = "board", name: str | None = None) -> Span:
+    """Check `member` (placed by `framing.member`) as a beam on `supports` (the members it bears on), under `dead`
+    and `imposed` area loads (kPa) gathered over
     `spacing` (the members' centres), the imposed load on plan (snow; `on_plan=False`: along the member, a floor's),
-    and its own weight: its bending stress against its spec's design strength (a metric stock's EN 1995-1-1 fm_d
-    against factored loads, a US stock's NDS Fb against the loads as they are) and its sag under the loads as they
-    are against span/300."""
+    and its own weight, and `point` loads: `[(load, at)]` or `[(dead, imposed, at)]`, each a characteristic force
+    (a lone force counted as imposed) or a `framing.Load` (`framing.reaction` of another span: the gable post on a
+    door header), `at` a length along the member from its start or a part bearing on it (the middle of its stretch
+    along the member). By superposition: its bending stress (the worst of each bay simply supported, an overhang's
+    hogging at its bearing and, continuous, the hogging over an interior bearing) against its spec's design
+    strength (a metric stock's EN 1995-1-1 fm_d against 1.35G + 1.5Q, a US stock's NDS Fb against the loads as they
+    are), its shear stress 1.5V/(k_cr b h) against f_v,d (`framing_rules.EC5_SHEAR`; NDS Fv), its sag under the
+    loads as they are against span/300 (each bay simply supported) and each overhang's tip against twice its
+    length/300, and, at each support `member` is notched over (`framing.notch`, a birdsmouth), EN 1995-1-1 6.5.2's
+    notch shear (`framing_rules.EC5_NOTCH`) on the h_ef the deepest of its notches there leaves. `ridge=` reads a
+    sloped member on two supports: "board" (a rafter pair leaning on each other at a ridge board: a thrust, the
+    lower bearing taking the vertical load) or "beam" (its top carried by a ridge beam, or a ridge propped under it:
+    no thrust)."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -945,7 +1079,34 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
     for what, q in (("dead", dead), ("imposed", imposed)):
         require(q, "stress", f"framing.span {what}", source)
     require(spacing, "length", "framing.span spacing", source)
-    return Span(member, sups, dead, imposed, spacing, bool(on_plan), name=name, source=source)
+    points = []
+    if not isinstance(point, (list, tuple)):
+        raise ModelError(f"framing.span point= is a list of (load, at) or (dead, imposed, at), got "
+                         f"{value_text(point)}", code="bad-check-args", source=source)
+    for p in point:
+        if not (isinstance(p, (list, tuple)) and len(p) in (2, 3)):
+            raise ModelError(f"framing.span point= entries are (load, at) or (dead, imposed, at), got "
+                             f"{value_text(p)}", code="bad-check-args", source=source)
+        if len(p) == 3:
+            g, q = (require(x, "force", f"framing.span point {w}", source).value for x, w in
+                    ((p[0], "dead"), (p[1], "imposed")))
+            got = Load((("force", g, q, 1.0),))
+        else:
+            got = _as_load(p[0], "framing.span", "point load", source, design=False)
+        at = p[-1]
+        if isinstance(at, Quantity):
+            at = to_mm(at, "framing.span point at", source)
+        else:
+            at = export_target(at)
+            if not isinstance(at, Part) or isinstance(at, PartPattern) or at is member:
+                raise ModelError(f"framing.span point at= is a length along {member.name} or the part bearing on "
+                                 f"it, got {value_text(p[-1])}", code="bad-check-args", source=source)
+        points.append((got, at))
+    if ridge not in ("board", "beam"):
+        raise ModelError(f"framing.span ridge= is \"board\" (a rafter pair leaning on each other at the top) or "
+                         f"\"beam\" (the top carried by a ridge beam), got {value_text(ridge)}", code="bad-check-args",
+                         source=source)
+    return Span(member, sups, dead, imposed, spacing, bool(on_plan), tuple(points), ridge, name=name, source=source)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -978,7 +1139,8 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
     each tie's anchors must resist its share: a safe working load against the wind less 0.6 of the dead load, a
     characteristic capacity against 1.5W - 0.9G (`framing_rules.WIND_UPLIFT`). `path`: `[(plate, stud),
     (stud, sole)]`, the members it is carried down through, each pair's anchors resisting the same lift (no more
-    dead load counted). Nails' withdrawal is not counted: a smooth nail in end grain or skewed holds little."""
+    dead load counted). A link of `path` with no anchor but nailed counts its nails' withdrawal
+    (`framing_rules.EC5_WITHDRAWAL`: none in end grain) against 1.5W - 0.9G; a support's nails are not counted."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -1000,3 +1162,133 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
         require(q, "stress", f"framing.uplift {what}", source)
     require(spacing, "length", "framing.uplift spacing", source)
     return Uplift(member, sups, wind, dead, spacing, links, name=name, source=source)
+
+
+@dataclasses.dataclass(frozen=True)
+class NailsHold(Declaration):
+    """`framing.nails_hold` (`aicad.kernel.framing.run_nails_hold`): the nails of one `framing.nail` joint (`nails`
+    of `size` through `a` into `b`) against `shear` and `withdrawal`, each a design force or a `Load`."""
+
+    measured_by = Measured("aicad.kernel.framing:run_nails_hold")
+
+    a: object = None
+    b: object = None
+    nails: int = 2
+    size: str = "3.35x75"
+    skew: bool = False
+    predrill: bool = False
+    call: str = ""
+    shear: object = None
+    withdrawal: object = None
+    duration: str = "medium"
+    service: int = 2
+    secondary: bool = False
+
+    def default_name(self) -> str:
+        return f"framing nails_hold: {self.call}, {self.nails} x {self.size} {self.a.name} into {self.b.name}"
+
+
+def _joint_parts(joint, call: str, source) -> tuple:
+    """`(a, b, args)` of a `framing.nail` joint (`self.tl`) the checking assembly or a sub-assembly of it made."""
+    from aicad.checks import _CHECKING
+
+    kit = getattr(joint, "kit", None)
+    if getattr(joint, "call", None) != "framing.nail" or kit is None:
+        raise ModelError(f"{call} reads a framing.nail joint, assigned in build() (self.tl = framing.nail(...); then "
+                         f"{call}(self.tl, ...)), got {value_text(joint)}", code="bad-check-args", source=source)
+    stack = [_CHECKING.get()]
+    while stack:
+        level = stack.pop()
+        if not isinstance(level, Assembly):
+            continue
+        for found in level.__dict__.get("_kit_calls", ()):
+            if found is kit:
+                a = found.args
+                return part_at(level, a["a"]), part_at(level, a["b"]), a
+        stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
+    raise ModelError(f"{call}: {kit.path} is not a joint of {getattr(_CHECKING.get(), 'path', 'this part')} or its "
+                     f"sub-assemblies: check it in the assembly that made it", code="bad-check-args", source=source)
+
+
+def _duration(duration, service, call: str, source) -> None:
+    if duration not in DURATIONS:
+        raise ModelError(f"{call} duration= is how long the load lasts, one of {', '.join(DURATIONS)} (EN 1995-1-1 "
+                         f"2.3.1.2), got {value_text(duration)}", code="bad-check-args", source=source)
+    if service not in (1, 2, 3) or isinstance(service, bool):
+        raise ModelError(f"{call} service= is EN 1995-1-1's service class, 1, 2 or 3 (a shed: 2), got "
+                         f"{value_text(service)}", code="bad-check-args", source=source)
+
+
+@declares
+def nails_hold(joint, *, shear=None, withdrawal=None, duration: str = "medium", service: int = 2,
+               secondary: bool = False, name: str | None = None) -> NailsHold:
+    """Check that the nails of `joint` (a `framing.nail` this assembly or a sub-assembly made: `self.tl`) carry
+    `shear` (across them) and `withdrawal` (pulling them out): each a design force (`1.2*kN`, factored, under
+    `duration`), or a `framing.Load` read from the model (`framing.reaction`, `framing.thrust`: its characteristic
+    dead and imposed parts, checked as 1.35G permanent and 1.35G + 1.5Q under `duration`). Each nail's lateral
+    capacity by Johansen's equations (EN 1995-1-1 eq. 8.6, `framing_rules.EC5_LATERAL`: timber to timber, the
+    rope effect capped at 15%; none into end grain, or a third with `secondary=True`), its withdrawal
+    (`EC5_WITHDRAWAL`: smooth nails, f_ax,k = 20e-6 rho_k^2, none in end grain, none under a permanent or long-term
+    load), n_ef for the rows along the grain of the member nailed through (the load read as along it), k_mod for
+    `duration` and service class `service`, gamma_M 1.3, and the two combined (8.3.3)."""
+    source = caller_source()
+    a, b, args = _joint_parts(joint, "framing.nails_hold", source)
+    if shear is None and withdrawal is None:
+        raise ModelError("framing.nails_hold names the load the nails carry: shear=, withdrawal= or both",
+                         code="bad-check-args", source=source)
+    got = [None if x is None else _as_load(x, "framing.nails_hold", w, source, design=True)
+           for x, w in ((shear, "shear"), (withdrawal, "withdrawal"))]
+    _duration(duration, service, "framing.nails_hold", source)
+    return NailsHold(a, b, args["nails"], args["size"], args["skew"], args.get("predrill", False), joint.kit.name,
+                     got[0], got[1], duration, service, bool(secondary), name=name, source=source)
+
+
+@dataclasses.dataclass(frozen=True)
+class Racking(Declaration):
+    """`framing.racking` (`aicad.kernel.framing.run_racking`): the wind along `wall` (a wall panel assembly) on
+    `face`, over `shared` walls, against its sheathing's racking resistance."""
+
+    measured_by = Measured("aicad.kernel.framing:run_racking")
+
+    wall: object = None
+    wind: Quantity | None = None
+    face: tuple = ()
+    shared: int = 2
+    duration: str = "instantaneous"
+    service: int = 2
+
+    def default_name(self) -> str:
+        return f"framing racking: {self.wall.name} under the wind on {', '.join(p.name for p in self.face)}"
+
+
+@declares
+def racking(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "instantaneous", service: int = 2,
+            name: str | None = None) -> Racking:
+    """Check a wall panel (`wall`, an assembly of framing members, the way its longest horizontal member runs) against
+    racking: the wind `wind` (the net horizontal pressure, windward and leeward, kPa, characteristic) on `face` (the
+    parts it blows on, square to the wall: a gable and its studs and rafters), its convex outline above half the
+    wall's height carried to the wall's top, shared among `shared` walls alike, 1.5 on the wind; against EN 1995-1-1
+    9.2.4.2's method A (`framing_rules.EC5_RACKING`): each sheet (`framing.sheet`, OSB or plywood, in the checking
+    assembly or the wall) nailed to the wall's sole and top plate a panel, F_f,Rd b c / s, its edge nails' lateral
+    capacity (the sheet on timber, k_mod for `duration` and service class `service`, times 1.2) at `s`, the widest
+    spacing of its nail rows where its edges land on the wall's members, b its width over the wall, c = b / (h/2)
+    under half the height; a sheet short of the wall's height or narrower than h/4 is not counted; each sheet's clear
+    span between studs at most 100 times its thickness. A wall with no sheathing fails: nailed studs carry no racking.
+    Each run of sheets' ends must be held down to the sole against F_v h / b."""
+    from aicad.core.part import export_target
+
+    source = caller_source()
+    wall = export_target(wall)
+    if not isinstance(wall, Assembly) or isinstance(wall, PartPattern):
+        raise ModelError(f"framing.racking takes a wall panel, an assembly of framing members (self.l_wall), got "
+                         f"{value_text(wall)}", code="bad-check-args", source=source)
+    require(wind, "stress", "framing.racking wind", source)
+    faces = tuple(export_target(p) for p in (face if isinstance(face, (list, tuple)) else (face,)))
+    if not faces or not all(isinstance(p, Part) and not isinstance(p, PartPattern) for p in faces):
+        raise ModelError(f"framing.racking face= is the parts the wind blows on (the gable: [self.f_wall, ...]), got "
+                         f"{value_text(face)}", code="bad-check-args", source=source)
+    if isinstance(shared, bool) or not isinstance(shared, int) or shared < 1:
+        raise ModelError(f"framing.racking shared= is how many walls alike share the wind, a whole number of at "
+                         f"least 1, got {value_text(shared)}", code="bad-check-args", source=source)
+    _duration(duration, service, "framing.racking", source)
+    return Racking(wall, wind, faces, shared, duration, service, name=name, source=source)

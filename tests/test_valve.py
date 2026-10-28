@@ -1,9 +1,9 @@
 """The hose pressure regulator example (`examples/valve`): it builds clean, every check passing; its chambers join the
 inlet to the outlet through the piston, sealed, the spring chamber vented, and the piston on its seat parts them; its
-wetted walls hold 15 bar; the three glands, the spring, the bonnet's thread, the hose washer and the regulation pass
-(fluids round two: the seal line matched to the tube's O-ring holds the set point within 0.1 bar over 3 to 8 bar in).
-The diaphragm variant (`parts/diaphragm.py`) builds clean open and shut, its diaphragm clamped, its dead band the
-tube's X-ring's alone."""
+wetted walls hold 15 bar and 10^6 cycles of 10; the three glands, the spring (its 10^7 strokes too), the bonnet's
+thread, the hose washer and the regulation pass (fluids round two: the seal line matched to the tube's O-ring holds the
+set point within 0.1 bar over 3 to 8 bar in). The diaphragm variant (`parts/diaphragm.py`) builds clean open and shut,
+its diaphragm clamped, its dead band the tube's X-ring's alone."""
 import shutil
 from pathlib import Path
 
@@ -34,7 +34,7 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 37
+    assert len(result.checks) == 39
 
 
 def test_its_chambers(result):
@@ -50,6 +50,29 @@ def test_its_walls_hold_15_bar(result):
     for part in ("body", "guide", "bonnet", "piston"):
         assert f"{part} " in walls
     assert "a clamped plate 28.0mm across" in walls  # the bonnet's top wall over the outlet chamber
+
+
+def test_its_walls_and_spring_are_cycled(result):
+    """Task E (findings 9 and 11): the walls over 10^6 cycles of 0 to 10 bar, the spring over 10^7 strokes."""
+    walls = _named(result, "walls at 10bar, 10^6 cycles")
+    assert walls.passed, walls.message
+    # the bonnet's G3/4 nipple at its root: the wall r 7 to its minor radius 12.06, the end load p inside the
+    # bonnet's largest wetted radius 14: 1 x 196/(145.4 - 49) = 2.03MPa, Kt 1 + 2 sqrt(0.640327/0.137329) = 5.32,
+    # so 5.41 amplitude and mean; brass at 10^6 in tension 125.7MPa: 1/n = 5.41/125.7 + 5.41/330, n 16.8 (its top
+    # wall, a clamped plate round the outlet's concentric bore, is no port: Kt 1)
+    assert ("bonnet at (3.5, 6.06, 89)mm (the G3/4 thread's root, the wall r 7.00 to 12.06mm: the end load's axial "
+            "stress (p inside r 14.0mm), Kt 5.3: 5.41MPa amplitude and mean against Sf 126MPa and Sut 330MPa): "
+            "Goodman safety 16.8") in walls.message
+    # the body's M36x1.5 under the bonnet (the joint): the wall r 13 to 17.19, p inside r 13: 169/(295.4 - 169) =
+    # 1.34MPa, Kt 5.16: 3.45 amplitude and mean, n 26.4
+    assert ("body at (-17.19, 0, 31)mm (the M36x1.5 thread's root under its mating part, the wall r 13.00 to "
+            "17.19mm: the joint's end load's axial stress (p inside r 13.0mm), Kt 5.2: 3.45MPa") in walls.message
+    assert "Goodman safety 26.4" in walls.message
+    for part in ("guide", "piston"):
+        assert f"{part} at (" in walls.message
+    spring = _named(result, "spring: fatigue")
+    assert spring.passed and spring.measured == "169MPa"
+    assert spring.expected == "<= 256MPa (tau_kH from tau_k1 450MPa)"
 
 
 def test_its_wrench_flats(result):

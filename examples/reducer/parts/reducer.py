@@ -35,11 +35,14 @@ the output 155.8mm on (the centre distances from the meshes). The second stage s
 the first next to wall B (y 28 to 44). The output leaves through wall A, the input through wall B.
 
 What aicad checks: both meshes (`mech.meshes`) and the train turning a mesh period (`mech.turns`); each stage's
-pitting and root bending (`mech.Rating`, ISO 6336); each bearing's life and static safety under its share of the
-mesh forces and thrust (`mech.Shaft`, ISO 281); each key's pressure (DIN 6885-1); the fits (`mech.fits_ok`: k6
-bearing seats, the wheels' keyed transition seats, the spacers' clearances, the housing's H7 bores, the seals' H8
-bores and h11 journals); the screws; the build order.
-What it does not: the shafts' strength and deflection, the housing's stiffness, oil level, churning and heat."""
+pitting and root bending (`mech.Rating`, ISO 6336); each shaft read from the model (`mech.Shaft.of`: its gears'
+places and mates from the train placed by its frame, its bearings' places, its steps from its cylinders): each
+bearing's life and static safety under its share of the mesh forces and thrust (ISO 281), DIN 743's fatigue and
+static safety at its shoulders and keyseats, its slope at the bearings, deflection at the gears and twist; each
+key's pressure (DIN 6885-1); the fits (`mech.fits_ok`: k6 bearing seats, the wheels' keyed transition seats, the
+spacers' clearances, the housing's H7 bores, the seals' H8 bores and h11 journals); the screws; the build order.
+What it does not: the shoulders' drawn fillets (the shafts' corners are sharp; DIN 743 reads a 0.4mm turning
+radius), the housing's stiffness, oil level, churning and heat."""
 from aicad import (M5, M6, M8, Assembly, Angle, Length, Box, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch,
                    build_order, deg, hole, joint, mm, no_interference, rpm, s, screw_fits, sqrt, thread, xyz, N, m)
 from aicad.kits import mech
@@ -334,17 +337,17 @@ class Reducer(Assembly):
         self.key_out = mech.Key(d=22 * mm, length=28 * mm, middle=(-82 - S2) * mm)  # the coupling's: fitted last
         self.spacer_g1 = Spacer(d=25 * mm, od=30 * mm, length=(28 - S1) * mm - W1, start=(S1 - S2) * mm + W1)
         self.spacer_g2 = Spacer(d=30 * mm, od=36 * mm, length=7 * mm, start=(-39 - S2) * mm)
-        poses = self.train().poses(self.turn)
-        self.put(self.input, poses[self.input])
-        self.put(self.g1, poses[self.g1])
-        self.put(self.mid, poses[self.mid])
-        self.put(self.g2, poses[self.g2])
-        self.put(self.output, poses[self.output])
-        self.put(self.spacer_g1, poses[self.mid])
-        self.put(self.spacer_g2, poses[self.output])
+        # the train's own frame: z along the shafts from stage 1's plane (the reducer's +y), its u the reducer's -x
+        # and v its +z (the face-frame rule for +y), so the stages, at 180deg, run along +x
+        self.shafts_at = Datum.frame(at=(0 * mm, S1 * mm, H * mm), normal="+y")
+        train = self.train()
+        poses = train.poses(self.turn)
+        train.place(poses)
+        train.put(self.spacer_g1, poses[self.mid])  # built in their shafts' own axes
+        train.put(self.spacer_g2, poses[self.output])
+        train.put(self.key_out, poses[self.output])
         joint(self.mid.key_seat, self.key_g1.seat, flip=True)  # each key in its shaft's keyseat
         joint(self.output.key_seat, self.key_g2.seat, flip=True)
-        self.put(self.key_out, poses[self.output])
         # bearings and caps, still: each bearing's outer face on its cap's spigot
         for name, x, b in (("in", X_IN, B_IN), ("mid", X_MID, B_MID), ("out", X_OUT, B_OUT)):
             setattr(self, f"bearing_a_{name}", BallBearing(b.name).at(x * mm, A_FACE * mm, H * mm, axis="+y"))
@@ -370,16 +373,12 @@ class Reducer(Assembly):
                                                   axis="-y")
         self.breather = Breather().at(BREATHER_AT[0] * mm, BREATHER_AT[1] * mm, (TOP + 8) * mm, axis="-z")
 
-    def put(self, part, pose):
-        """Place `part` at its train `pose`. The train's frame: z along the shafts from stage 1's plane (the
-        reducer's +y), y the reducer's +z, x the reducer's -x (so the stages, at 180deg, run along +x)."""
-        part.at(-pose.u, pose.n + S1 * mm, H * mm + pose.v, turn=pose.turn, axis="+y")
-
     def train(self):
         return mech.Train([(STAGE1, self.input, self.g1, 180 * deg), (STAGE2, self.mid, self.g2, 180 * deg)],
                           same_shaft=[(self.g1, self.mid, (S2 - S1) * mm), (self.g2, self.output)],
                           carried=[(self.key_g1, self.mid), (self.spacer_g1, self.mid), (self.key_g2, self.output),
-                                   (self.spacer_g2, self.output), (self.key_out, self.output)])
+                                   (self.spacer_g2, self.output), (self.key_out, self.output)],
+                          frame=self.shafts_at)
 
     def checks(self):
         yield from STAGE1.checks()
@@ -389,18 +388,15 @@ class Reducer(Assembly):
         yield mech.meshes(self.input, self.g1, STAGE1)
         yield mech.meshes(self.mid, self.g2, STAGE2)
         yield mech.turns(self, self.train())
-        # each shaft's statics, in its own axes (z along it from the stage-1 plane); the input turns ccw about +z
-        yield from mech.Shaft(name="input", gears=[(R1, "a", W1 / 2, 180 * deg)], speed=INPUT_SPEED,
-                              bearings=[((A_FACE + B_IN.width.value / 2) * mm, B_IN),
-                                        ((B_FACE - B_IN.width.value / 2) * mm, B_IN)]).checks(life=LIFE)
-        yield from mech.Shaft(name="intermediate", gears=[(R1, "b", W1 / 2, 0 * deg),
-                                                          (R2, "a", S2 * mm + W2 / 2, 180 * deg)],
-                              speed=R1.speed_b, turning="cw",
-                              bearings=[((A_FACE + B_MID.width.value / 2) * mm, B_MID),
-                                        ((B_FACE - B_MID.width.value / 2) * mm, B_MID)]).checks(life=LIFE)
-        yield from mech.Shaft(name="output", gears=[(R2, "b", S2 * mm + W2 / 2, 0 * deg)], speed=R2.speed_b,
-                              bearings=[((A_FACE + B_OUT.width.value / 2) * mm, B_OUT),
-                                        ((B_FACE - B_OUT.width.value / 2) * mm, B_OUT)]).checks(life=LIFE)
+        # each shaft read from the model: its gears' places along it and toward their mates, its turning sense (the
+        # input turns ccw about its own +z), its bearings' places and its steps; its bearings' lives, DIN 743's
+        # strength at its shoulders and keyseats, its deflection, slope and twist
+        train, ratings = self.train(), [R1, R2]
+        for name, shaft, tag in (("input", self.input, "in"), ("intermediate", self.mid, "mid"),
+                                 ("output", self.output, "out")):
+            yield from mech.Shaft.of(self, shaft, train=train, ratings=ratings, name=name,
+                                     bearings=[getattr(self, f"bearing_a_{tag}"), getattr(self, f"bearing_b_{tag}")]
+                                     ).checks(life=LIFE)
         yield from mech.key_checks(25 * mm, R1.torque_b, (W1.value - 4 - 8) * mm, name="G1's key")
         yield from mech.key_checks(30 * mm, R2.torque_b, (W2.value - 4 - 8) * mm, name="G2's key")
         yield from mech.key_checks(22 * mm, R2.torque_b, (28 - 6) * mm, name="the output's key")

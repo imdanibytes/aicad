@@ -78,6 +78,25 @@ class MassReader:
     def __call__(self, part) -> float:
         return mass_and_centre(self.nodes(part), self.profile)[0]
 
+    def centre(self, parts, frame=None) -> tuple[float, tuple | None]:
+        """`(grams, centre)` of `parts` (parts or part patterns of this build, each counted once), the centre in
+        `frame`'s own axes (a part of the build: `mech.stands` reads a link's weight in its linkage's assembly), or
+        the world's with no `frame`."""
+        seen, tops = set(), []
+        for p in parts:
+            for n in self.nodes(p):
+                if id(n) not in seen:
+                    seen.add(id(n))
+                    tops.append(n)
+        grams, c = mass_and_centre(tops, self.profile)
+        place = None if c is None or frame is None else self.nodes(frame)[0].placement
+        if place is None:
+            return grams, c
+        from OCP.gp import gp_Pnt
+
+        q = gp_Pnt(*c).Transformed(place.Inverted())
+        return grams, (q.X(), q.Y(), q.Z())
+
 
 def run_reader(node: Built, profile) -> "MassReader":
     """The check run's `MassReader` (`CheckRun.mass`), else one of `node`'s tree."""

@@ -52,3 +52,17 @@ def test_the_turned_parts_read_their_bar(result):
                     "vise.knob_a": "Ø22mm bar", "vise.knob_b": "Ø22mm bar"}, bars
     found = {d.code for d in result.diagnostics if d.path in bars}
     assert not found & {"cnc-undercut", "cnc-inside-corner", "cnc-stock"}, found
+
+
+def test_its_screw_and_jaws_hold_the_clamping_force(result):
+    """The vise's finding 8: thread.clamp_checks at 300N on a knob (26.7N·m, the rated 5kN) and at the peak, 600N
+    (53.4N·m, 15.7kN): the root, the threads' shear, the buckling, and the jaws' bending (a cantilever estimate)."""
+    found = {c.name: c for c in result.checks if c.name.startswith(("screw Tr16x4", "fixed jaw", "moving jaw"))}
+    assert sorted(found) == sorted([
+        "screw Tr16x4: clamping force at 26.7N·m", "screw Tr16x4: root section at 53.4N·m",
+        "screw Tr16x4: thread shear over 50mm", "screw Tr16x4: buckling over 109mm",
+        "fixed jaw bending at 53.4N·m (a cantilever estimate)", "moving jaw bending at 53.4N·m (a cantilever estimate)"])
+    assert all(c.passed for c in found.values()), [c.message for c in found.values() if not c.passed]
+    force = found["screw Tr16x4: clamping force at 26.7N·m"]
+    assert 7.8 < float(force.measured.value) / 1000 < 7.9 and "rated 5kN" in force.message
+    assert 215 < float(found["screw Tr16x4: root section at 53.4N·m"].measured.value) < 225  # at d3 11.5mm

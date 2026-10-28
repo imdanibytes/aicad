@@ -103,7 +103,7 @@ def test_a_name_exported_twice_for_two_things_prints_both(capsys):
 def test_an_unknown_name_is_a_usage_error_naming_close_names_and_the_search(capsys):
     code, out, err = _help(capsys, "Swnig")
     assert code == 2 and not out
-    assert err.startswith("aicad help: Swnig is no help topic and no exported name; did you mean mech.Swing? "
+    assert err.startswith("aicad help: Swnig is no help topic and no exported name; did you mean mech.Swing, mech.Sling? "
                           "Search every page: aicad help --find Swnig.")
     assert "topics: " + ", ".join(name for name, _, _ in TOPICS) in err
 

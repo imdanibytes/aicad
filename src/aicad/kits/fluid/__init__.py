@@ -17,10 +17,13 @@ In an assembly's checks(), the chambers of the placed model (`aicad.kernel.fluid
     yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")],
                          moved={self.piston: (0 * mm, 0 * mm, -lift)})    # shut on its seat
     yield fluid.walls(inlet, outlet, pressure=15 * fluid.bar, safety=4)    # every wetted metal wall
+    yield fluid.walls(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)  # and its fatigue, ports and thread roots
 
 The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds(...)` (a
-threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute). Springs are
-`mech.CompressionSpring` and `mech.CoilSpring`; pipe threads `thread.pipe("G3/4")`."""
+threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute); `fluid.fatigue`
+holds the cycled walls' figures and formulas (Marin, Basquin, Goodman, a port's and a thread root's Kt). Springs are
+`mech.CompressionSpring` (its `fatigue_checks` for a cycled one) and `mech.CoilSpring`; pipe threads
+`thread.pipe("G3/4")`."""
 from aicad.kits.fluid.diaphragm import Diaphragm, DiaphragmSpec, diaphragm
 from aicad.kits.fluid.flow import Element, Line, fitting, holes, orifice, pipe
 from aicad.kits.fluid.passages import (

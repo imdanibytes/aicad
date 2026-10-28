@@ -175,12 +175,20 @@ class Train(Exported):
     layout shows, so `motion`, `per_turn` and `input_for` give a belt member's motion along the slide's + (its size,
     not its sign), and `turns` measures the sign, names it in its message and labels its steps by it. `turns`
     re-solves the belt's band at every step of the stroke; `poses` places every member but a belt link's slide
-    (place the carriage yourself, by its Slide's `at`)."""
+    (place the carriage yourself, by its Slide's `at`).
+
+    `frame=` (loads from the model, 2026-10-28): a `Datum.frame` of the assembly (or a `Datum.axial`) the train's own
+    axes are laid in: its poses' (u, v, n) along the frame's u, v and n, each member's own z along n, the input on
+    the frame's origin. `train.place(poses)` places every posed member through it (`.at(..., axis=)`), and
+    `train.put(part, pose)` one part (a member, or a part built in a member's axes: a spacer, a coupling's key).
+    Without a frame the train's axes are the assembly's, and `put` is `part.at(pose)`."""
 
     port_name = "drive"  # not "train": an axis' train() method makes one, and self.axis.train would find it
 
-    def __init__(self, links, same_shaft=(), carried=(), rides=()):
+    def __init__(self, links, same_shaft=(), carried=(), rides=(), frame=None):
         source = caller_source()
+        self.layout = frame
+        self.layout_axes = train_axes(frame, source)
         if not isinstance(links, (list, tuple)) or not links:
             raise GearError(f"Train takes a list of links (pair, a, b) or (pair, a, b, at), got {value_text(links)}",
                             source=source)
@@ -438,8 +446,8 @@ class Train(Exported):
         along the slide's direction, D1); a same-shaft member at its partner's (u, v), n further along, the same
         turn. A turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn.
 
-        The layout assumes the input at the assembly's origin, its axis along z (a worm: on its pair's
-        `worm_frame()`); a lead screw runs along the assembly's z, so its nut's lift is along z (a `Slide` b's
+        The layout assumes the input at the train's frame's origin, its axis along the frame's n (`frame=`; by
+        default the assembly's origin and z; a worm: on its pair's `worm_frame()`; `place`/`put` place through it); a lead screw runs along the assembly's z, so its nut's lift is along z (a `Slide` b's
         along its own direction). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
         `bad-gear`, make the worm the input. A belt link's slide (G2b) is not posed: its Slide's at= places it, and
         asking the result for it is `bad-gear`, naming that."""
@@ -480,3 +488,76 @@ class Train(Exported):
                 elif y in out and x not in out:
                     out[x] = Pose(out[y].u, out[y].v, out[y].n - n, out[y].turn)
         return out
+
+    def put(self, part, pose: Pose) -> Part:
+        """Place `part` at `pose` in the train's frame (`frame=`): its origin at the pose's (u, v, n) along the
+        frame's axes, its own z along the frame's n, its own x the frame's u turned `pose.turn` about n. Without a
+        frame, `part.at(pose)`. Returns the part."""
+        source = caller_source()
+        if not isinstance(part, Part):
+            raise GearError(f"Train.put places a child part, got {value_text(part)}", source=source)
+        if not isinstance(pose, Pose):
+            raise GearError(f"Train.put takes a Pose (train.poses(a)[member]), got {value_text(pose)}", source=source)
+        if self.layout is None:
+            return part.at(pose)
+        x, y, z, axis, turn = placed_at(self.layout_axes, pose)
+        return part.at(x * mm, y * mm, z * mm, turn=turn * deg, axis=axis)
+
+    def place(self, poses) -> None:
+        """Place every member `poses` holds (`train.poses(a)`) and that is not placed yet, by `put`: a worm (its
+        place is its pair's `worm_frame()`) and a belt link's slide (its Slide's at=) are left to you, as are the
+        members you placed yourself."""
+        source = caller_source()
+        if not isinstance(poses, dict):
+            raise GearError(f"Train.place takes train.poses(a), got {value_text(poses)}", source=source)
+        worms = {link.a for link in self.links if isinstance(link.pair, WormPair)}
+        for member in self.members:
+            if member in worms or not dict.__contains__(poses, member) or member.__dict__.get("_placed_by"):
+                continue
+            self.put(member, dict.__getitem__(poses, member))
+
+
+def train_axes(frame, source) -> tuple:
+    """`(origin, u, v, n)` (mm, unit vectors in the assembly's axes) of a Train's `frame=`: None (the assembly's
+    own), or a `Datum.frame` on the assembly's origin (its `at`, its normal and the face-frame rule's u and v,
+    turned), a `Datum.axial` among them. A datum on a face or another datum is refused: give the frame its at=."""
+    from aicad.core.datums import Datum
+
+    if frame is None:
+        return (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+    if not isinstance(frame, Datum) or getattr(frame, "kind", None) != "frame" or frame.ref is not None:
+        raise GearError(f"Train frame is a Datum.frame(at=(x, y, z), normal=..., turn=...) of the assembly (on its "
+                        f"origin; a Datum.axial too), the frame the train's own axes lie in, got {value_text(frame)}",
+                        source=source)
+    n = frame.normal
+    length = math.sqrt(sum(c * c for c in n))
+    n = tuple(c / length for c in n)
+    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)  # the face-frame rule (kernel.frames._axes)
+    u = (up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0])
+    length = math.sqrt(sum(c * c for c in u))
+    u = tuple(c / length for c in u)
+    v = (n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])
+    a = math.radians(frame.turn)
+    c, s = math.cos(a), math.sin(a)
+    u, v = tuple(c * x + s * y for x, y in zip(u, v)), tuple(-s * x + c * y for x, y in zip(u, v))
+    return tuple(float(c) for c in frame.at), u, v, n
+
+
+_NAMED = {(1.0, 0.0, 0.0): "+x", (-1.0, 0.0, 0.0): "-x", (0.0, 1.0, 0.0): "+y", (0.0, -1.0, 0.0): "-y",
+          (0.0, 0.0, 1.0): "+z", (0.0, 0.0, -1.0): "-z"}
+
+
+def placed_at(axes, pose: Pose) -> tuple:
+    """`(x, y, z, axis, turn)` for `.at(x, y, z, turn=, axis=)` that puts a part at `pose` in the frame `axes`
+    (`train_axes`'): the origin along the frame's axes, its own z along n, its own x the frame's u turned
+    `pose.turn` about n (the turn measured from `axis_frame(n)`'s own x)."""
+    from aicad.core.placement import axis_frame
+
+    o, u, v, n = axes
+    pu, pv, pn, turn = pose.mm()
+    at = tuple(o[k] + pu * u[k] + pv * v[k] + pn * n[k] for k in range(3))
+    key = tuple(round(c, 12) + 0.0 for c in n)
+    axis = _NAMED.get(key, n)
+    x0, y0, _ = axis_frame(axis)
+    phi = math.degrees(math.atan2(sum(a * b for a, b in zip(u, y0)), sum(a * b for a, b in zip(u, x0))))
+    return at[0], at[1], at[2], axis, phi + turn

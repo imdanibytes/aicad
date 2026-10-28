@@ -636,9 +636,13 @@ register(LintInfo(
     "it breaks out, a warning on every process (a bought-in part's model too); and an info where a made part's "
     "(any process but none) clearance or tapped hole has its centre under 1.2·d from the edge (EN 1993-1-8 Table "
     "3.3's least edge distance, for steel plate: a pointer, not a rule); nut traps, belt clamps and panel cut-outs "
-    "are not read",
+    "are not read. On a cnc, cast, fdm or sls part, a round hole through a plate that no Holes feature lists (cut "
+    "by a Tool or Extrude(cut=True): a pivot tab's, a dropout's; flat and square to its axis at both mouths, at "
+    "most 2·d thick) is an info where its centre lies under 1.2·d0 (its own diameter) from the plate's outline, the "
+    "least distance round it at mid-depth (mech.stands reads a pin's tab along its force)",
     "move the hole in from the edge (a pattern placed for another outline?), or widen the part there; or "
-    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side)"))
+    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; a cut "
+    "hole's: on= the Cut)"))
 
 register(LintInfo(
     "parts-overlap", "warning", None,

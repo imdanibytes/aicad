@@ -37,14 +37,15 @@ For the spanners that screw the bonnet on: a hex 36 across flats on the body ove
 
 What aicad checks: the chambers (`fluid.passages`: the inlet reaches the outlet through the piston, every chamber
 holding water is sealed from the outside, the spring chamber is vented; with the piston moved onto its seat, the
-inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`), the three O-ring glands at 10 bar, the
-spring over its working range (EN 13906-1), the bonnet's thread holding the end load, the hose washer's compression
-under the tap's spout, the flats each long enough for its spanner's jaw (`spanner_fits`), and the regulation
-(`fluid.regulator`): the set point at 3 and 8 bar and its drift, the dead band from the O-rings' friction, the lift
-the full flow needs and the droop at the hose, with the drops through the seat's ports and the piston's tube summed
-(`fluid.Line`). Its probes (simulation mode) read the outlet over the tap's pressure: `aicad sim parts/valve.py
---sweep inlet=1bar..8bar`. What it does not: CFD, cavitation and noise, water hammer, the rubber's ageing, and the
-threads' sealing (the hose washers do it)."""
+inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`) and its fatigue over 10^6 cycles of 0
+to 10 bar (Kt at its ports and thread roots, Goodman), the three O-ring glands at 10 bar, the spring over its working
+range (EN 13906-1) and its fatigue over 10^7 strokes (its Goodman diagram), the bonnet's thread holding the end load,
+the hose washer's compression under the tap's spout, the flats each long enough for its spanner's jaw
+(`spanner_fits`), and the regulation (`fluid.regulator`): the set point at 3 and 8 bar and its drift, the dead band
+from the O-rings' friction, the lift the full flow needs and the droop at the hose, with the drops through the seat's
+ports and the piston's tube summed (`fluid.Line`). Its probes (simulation mode) read the outlet over the tap's
+pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it does not: CFD, cavitation and noise, water
+hammer, the rubber's ageing, and the threads' sealing (the hose washers do it)."""
 from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, WrenchFlats, build_order,
                    deg, hole, mm, no_interference, polar, sim, spanner_fits, thread, threads_mate)
 from aicad.kits import fluid, mech
@@ -224,10 +225,16 @@ class Regulator(Assembly):
         down = (0 * mm, 0 * mm, -self.lift)  # the piston on its seat, its O-ring riding with it
         yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down})
         yield fluid.walls(inlet, outlet, pressure=15 * bar, safety=4)
+        # the pressure comes and goes each time the tap or the line is opened and shut: 10^6 cycles of 0 to 10 bar
+        # (the mains' 3 to 8 and a closing's hammer; 40 a day for 70 years), drilled ports and thread roots at Kt
+        yield fluid.walls(inlet, outlet, pressure=10 * bar, cycles=1e6)
         yield from HEAD.checks(10 * bar, name="head O-ring")
         yield from ROD.checks(10 * bar, name="tube O-ring")
         yield from STATIC.checks(10 * bar, name="guide O-ring")
         yield from SPRING.checks(CLOSED * mm, (CLOSED + STOP) * mm, axis_guided=True, name="spring")
+        # each turn of the tap strokes it from the stop (no flow: the piston up) to shut (a closed line), and it hunts
+        # as it regulates: the 10^7 line, the diagrams' endurance
+        yield from SPRING.fatigue_checks(CLOSED * mm, (CLOSED + STOP) * mm, cycles=1e7, name="spring")
         yield from WASHER.checks(SPOUT_GAP, 10 * bar, name="hose washer under the tap's spout")
         # six turns engaged, a fitter's rule for a fine thread; its strength is thread_holds' below
         yield threads_mate(self.body.thread, self.bonnet.tapped, engagement=9 * mm)

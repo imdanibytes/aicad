@@ -8,9 +8,12 @@ opening's chamber may be the outside air (it is sealed: every gap a seal closes 
 reach the outside. `moved` shifts parts first (a valve's piston onto its seat), so one build checks both states.
 
 `walls(...)`: every metal part those chambers wet, its thinnest wall between a wetted face and one in the outside
-air, read as a thick cylinder (Lamé) under `pressure` and held against its material's yield over `safety`.
+air, read as a thick cylinder (Lamé) under `pressure` and held against its material's yield over `safety`. With
+`cycles=` the walls are also filled and emptied that many times (0 to `pressure`): each wall's stress times Kt (a
+drilled port's, a thread root's) against its material's fatigue strength by Goodman's line (`aicad.kits.fluid.fatigue`).
 
 Pure Python: never imports OCP or aicad.kernel."""
+import math
 from dataclasses import dataclass, field
 
 from aicad.checks import Declaration, Measured, check_part, declares
@@ -18,6 +21,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
+from aicad.kits.fluid.fatigue import FATIGUE_SAFETY, LOW, SURFACES, cycles_text
 
 CAP = 0.5  # mm: the disc that closes an opening stands this far outside it
 INSET = 0.5  # mm: and this far inside it (a mouth on a curved face is closed to a sagitta of this)
@@ -110,9 +114,13 @@ class Walls(Declaration):
     pressure: Quantity | None = None
     safety: float = 4.0
     moved: tuple = field(default=(), compare=False)
+    cycles: float | None = None
+    surface: str = "machined"
+    fatigue_safety: float = FATIGUE_SAFETY
 
     def default_name(self) -> str:
-        return f"walls at {self.pressure.value * 10:g}bar"
+        cycled = f", {cycles_text(self.cycles)} cycles" if self.cycles is not None else ""
+        return f"walls at {self.pressure.value * 10:g}bar{cycled}"
 
 
 @declares
@@ -145,10 +153,18 @@ def passages(*openings: Opening, joined=None, apart=(), vents=(), moved=None, na
 
 
 @declares
-def walls(*openings: Opening, pressure, safety: float = 4.0, moved=None, name: str | None = None) -> Walls:
+def walls(*openings: Opening, pressure, safety: float = 4.0, cycles=None, surface: str = "machined",
+          fatigue_safety: float = FATIGUE_SAFETY, moved=None, name: str | None = None) -> Walls:
     """Every metal part the openings' chambers wet holds `pressure` (a stress: `15*bar`) with `safety` on its
     material's yield: its thinnest wall between a wetted face and the outside air, as a thick cylinder (Lamé's hoop
-    stress at the bore, the wetted face's radius where it is a cylinder, else the part's largest wetted one)."""
+    stress at the bore, the wetted face's radius where it is a cylinder, else the part's largest wetted one).
+
+    `cycles` (10^3 or more): the pressure also comes and goes that many times. Every wall is then read for fatigue,
+    the 0-to-peak cycle's amplitude and mean (Kt sigma / 2 each) by Goodman's line against the material's
+    endurance figure corrected by Marin's factors (`surface`: "machined", "ground", "hot_rolled", "as_forged"; the
+    wall's thickness; tension or bending), with `fatigue_safety` (1.5): Kt 3 where a drilled port pierces the wall,
+    and at a thread's root (the wetted bore's, or the outside thread's the wall comes out on) the end load's axial
+    stress times the root's Kt (`fluid.fatigue.thread_kt`)."""
     source = caller_source()
     openings = _openings(openings, "walls", source)
     pressure = require(pressure, "stress", "walls pressure", source)
@@ -157,7 +173,20 @@ def walls(*openings: Opening, pressure, safety: float = 4.0, moved=None, name: s
     if not (isinstance(safety, (int, float)) and not isinstance(safety, bool) and safety >= 1):
         raise ModelError(f"walls safety is a number, at least 1, got {value_text(safety)}", code="bad-check-args",
                          source=source)
-    return Walls(openings, pressure, float(safety), _moved(moved, "walls", source), name=name, source=source)
+    if cycles is not None and not (isinstance(cycles, (int, float)) and not isinstance(cycles, bool)
+                                   and math.isfinite(cycles) and cycles >= LOW):
+        raise ModelError(f"walls cycles= is the number of times the pressure comes and goes, 10^3 or more (fewer is "
+                         f"a static load: leave it out), got {value_text(cycles)}", code="bad-check-args",
+                         source=source)
+    if surface not in SURFACES:
+        raise ModelError(f"walls surface= is one of {', '.join(SURFACES)}, got {value_text(surface)}",
+                         code="bad-check-args", source=source)
+    if not (isinstance(fatigue_safety, (int, float)) and not isinstance(fatigue_safety, bool)
+            and fatigue_safety >= 1):
+        raise ModelError(f"walls fatigue_safety is a number, at least 1, got {value_text(fatigue_safety)}",
+                         code="bad-check-args", source=source)
+    return Walls(openings, pressure, float(safety), _moved(moved, "walls", source),
+                 None if cycles is None else float(cycles), surface, float(fatigue_safety), name=name, source=source)
 
 
 bar = Quantity(0.1, "stress")  # 1 bar = 0.1MPa

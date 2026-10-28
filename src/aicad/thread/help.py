@@ -79,6 +79,17 @@ _LINES = (
     "R with NPT (55deg against 60deg), R into G and an Rc as the screw are threads-misfit; NH mates NH by class "
     "2A/2B",
     "",
+    "A screw that clamps (aicad.thread.power: a vise's, a press's)",
+    "  thread.clamp_force(TR16, torque=26.7*N*m, friction=0.15, collar=22*mm)   the power-screw equation, F = T / "
+    "(d2/2 tan(phi + rho') + mu_c r_c): phi the lead angle, rho' = atan(mu / cos(the flank's half-angle)), r_c the "
+    "thrust collar's mean radius (collar=None: a thrust bearing); Tr16x4 at 26.7N·m: 7.86kN",
+    "  yield from thread.clamp_checks(TR16, torque=, rated=5*kN, peak=, collar=, engaged=50*mm, free_length=, "
+    'screw="steel", nut="grey_iron")   the force at the hand torque against the rated one; at the peak torque the '
+    "root section at the screw's d3 (TR16.screw_minor_d: ISO 2904's d - P - 2a_c, 11.5mm; ISO 724's d - 1.22687P "
+    "for metric; axial and the thread's torque, von Mises against yield), the threads' shear over the engaged "
+    "length (screw at d3, nut at its major) and, with free_length, the screw's buckling (Euler or "
+    "Johnson, ends \"pinned\" or \"fixed-free\")",
+    "",
     "The primitive underneath",
     '  HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1).on(face): a Sketch drawn in the axial '
     "half-plane (u the radius > 0, v along the axis) swept along a true helix; faces flank, ends",

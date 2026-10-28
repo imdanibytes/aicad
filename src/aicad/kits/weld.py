@@ -64,6 +64,19 @@ between the two tubes' surfaces along the weld, which a fillet weld fills: under
 fails, Dowswell / AWS D1.1), a tab's down its two sides; and `weld vents`: a tube both of whose ends are sealed by
 welds, with no hole into it, warns `weld-vent` (the air in it blows through the closing weld).
 
+**The frame's stiffness and strength** (`aicad.kits.weld_frame`). `weld.frame_checks(self, holds=, cases=,
+fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams welded rigidly
+(`aicad.structure.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
+and loads it (`weld.Load(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
+pedalling test, from memory): each case's tubes against yield, each `weld.Cycles((a, b), count)`'s stress ranges
+against a weld's FAT 71 and the tube's S-N line, each `weld.Stiffness(case, at=, along=)` the load per mm a point
+moves.
+
+        yield from weld.frame_checks(self, holds=[weld.Hold(axle_l, on=self.drop_l), ...],
+                                     cases={**weld.pedalling(bb, axle), "saddle": [weld.Load(top, (0*N, 0*N, -1200*N))]},
+                                     fatigue=[weld.Cycles(("pedal left", "pedal right"), 100_000)],
+                                     stiffness=[weld.Stiffness("pedal right", at=bb)])
+
 **The fab pack** (`aicad export --format fab`) writes `welds.md` (the cut list: each tube's stock, its cut length,
 each end's cope; the weld schedule with each bead's metal; the bends with their springback; the tube to buy) and
 `welds/<id>-<tube>-<end>.svg`, each cope's template at 1:1 to print, wrap round the tube on its 0deg line and grind
@@ -73,7 +86,8 @@ Not modelled: a cope onto a run's bend or ovalised stretch (read as its straight
 slot's and a socket's bead (their weld is a length and a leg only), a bead's own shape beyond the region it fills
 (no convex face, no toe angle: it overstates the metal where the dihedral is far from 90deg), where the butts fall
 once the copes take the ends back, a bend's ovalising and wall thinning on the bender, lugs, mitres between tubes of
-one OD (a saddle at beta 1 is a knife edge), and the frame's distortion as it cools (alignment).
+one OD (a saddle at beta 1 is a knife edge), and the frame's distortion as it cools (alignment); in the frame's
+checks, a joint's flexibility and its hot-spot stress, and the heat-affected zone's softening.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -94,8 +108,12 @@ from aicad.tube_rules import VENT
 
 __all__ = [
     "Butt",
+    "Cycles",
     "End",
+    "Hold",
+    "Load",
     "Oval",
+    "Stiffness",
     "TabFit",
     "Tube",
     "TubeEnvelope",
@@ -108,11 +126,14 @@ __all__ = [
     "checks",
     "cope",
     "end_walls",
+    "frame_checks",
+    "pedalling",
     "slot",
     "socket",
     "tab",
     "tube",
     "tube_ends",
+    "tube_frame",
     "tube_spine",
     "wall_at",
 ]
@@ -1148,3 +1169,14 @@ def checks(assembly: Assembly) -> tuple:
     out = [WeldJoint(kind, branch, onto, name, source=source) for name, kind, branch, onto, _ in found]
     out.append(WeldVents(tuple((kind, branch, onto, vent) for _, kind, branch, onto, vent in found), source=source))
     return tuple(out)
+
+
+from aicad.kits.weld_frame import (  # the frame checks, which read this module (imported last)
+    Cycles,
+    Hold,
+    Load,
+    Stiffness,
+    frame_checks,
+    pedalling,
+    tube_frame,
+)

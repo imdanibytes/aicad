@@ -78,8 +78,25 @@ Every choice is in the part file's docstring with why (the duty, the ratio split
    shaft and the direction to each mate as numbers beside the layout, and its turning sense by hand. A moved bearing
    or swapped stage leaves the rating silently stale. The positions are in the assembly already (the Train's poses,
    the bearings' placements); a `Shaft` should read them.
+   **Done 2026-10-28** (loads from the model, plan rev 2 item 6): `mech.Shaft.of(self, self.shaft, train=,
+   ratings=, bearings=[part, part])` reads each gear's face middle (where its face and its mate's overlap), the
+   direction to its mate and the turning sense (the train's ratio from the input) from the placements, the bearings'
+   centres projected on the axis, and refuses a gear or bearing off the axis naming how far. The reducer types no z,
+   toward or sense; its reactions are the typed form's to the last digit. Keyseats are read from the slots cut on a
+   shaft (the motor coupling's on the input has no key part) and from the `mech.Key`s jointed to it.
 4. **No shaft strength or deflection.** Nothing checks DIN 743 fatigue at the keyways and shoulders, the shafts'
    bending under the mesh forces (the mesh's misalignment, which K_Hbeta assumes at 1.3), or torsional stiffness.
+   **Done 2026-10-28**: with its steps (read from the shaft's coaxial `Cylinder`s, a pinion cut on it at its root
+   diameter, or `steps=`), `Shaft.checks()` adds DIN 743's fatigue and static safety at the worst notch (each
+   shoulder, each keyseat of a `mech.Key` jointed to it, typed grooves, each step's plain section) against S_min 1.2,
+   the slope at the bearings (0.001rad), the deflection at the gears (0.01 m_n, the note giving the slope across each
+   face, f_sh, beside K_Hbeta's 1.3) and the twist (an information against 0.25deg/m). The reducer reads fatigue S
+   18.0 (input, the shoulder at the pinion's root), 9.3 (intermediate, G1's keyseat), 10.9 (output, G2's keyseat);
+   static S 19.1, 31.8, 9.5; slopes 0.24, 0.27, 0.15 arcmin; gear deflections 0.09, 0.10, 0.05 of 0.01 m_n; twist
+   0.77, 0.18 and 1.15deg/m (the input's and the output's over the 0.25deg/m information, `twist_per_m=` checks
+   it: a 12 and a 22mm end carry the torque). No shaft size changed. Left: DIN 743 is from memory (the cloud network blocks DIN; each Source says
+   so); the shoulders' fillets are not modelled (sharp corners: the check reads a 0.4mm turning radius, `fillet=`);
+   the bearings are rigid pins (no bearing or housing stiffness); no radial load at the couplings.
 5. **Missing catalogue parts.** No lip seals (DIN 3760: only their bores in the caps), circlips (DIN 471/472), shims,
    oil plugs, breathers or sight glasses. The cap and cover screws are `screw_fits` checks, not parts. The keyseat
    is the reducer's own helper (a slot cut and a floor frame); aicad has no keyseat or keyway feature.
@@ -111,6 +128,10 @@ Every choice is in the part file's docstring with why (the duty, the ratio split
 13. **Train poses assume the input at the origin along z.** The reducer's shafts run along y at z 100mm, so a `put`
     helper maps each `Pose` (u, v, n, turn) to `.at(-u, n, H + v, turn=, axis="+y")`. A `Train` placed by a frame
     would remove it.
+   **Done 2026-10-28**: `mech.Train(..., frame=self.shafts_at)` (a `Datum.frame` of the assembly) lays the train's
+    axes in it; `train.place(poses)` places every member and `train.put(part, pose)` the spacers and the coupling's
+    key. The reducer's `put` is gone. Each member now sits turned 180deg about its own axis from before (the old
+    helper's turn was about +y's own axes, not the frame's): the same mesh, the poses now consistent with the frame.
 
 ## Not modelled (what the reducer still lacks)
 

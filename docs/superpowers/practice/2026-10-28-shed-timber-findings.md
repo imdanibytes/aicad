@@ -48,7 +48,7 @@ Building scale itself was the easy part. A probe of plain boxes 3m long built, r
 5. **The rafter's tail is cut square, not plumb.** A rafter's foot is usually cut plumb (vertical) or level. The kit only trims a member to another member, so a free end stays square to the member.
 6. **A notch is drawn but not dimensioned.** The rafter's drawing shows the birdsmouth and says what it sits on, but gives no seat or plumb cut dimension. On site it is marked from the plate, but a drawing should still give it.
 7. **A skew nail is not geometry.** A skew nail's penetration is a rule of thumb (two thirds of its length), and its fit is a count across the member's faces. Neither reads where the nail really goes, and the contact patch of members that cross at an angle is not computed.
-8. **What the checks don't cover:**
+8. **What the checks don't cover:** *Since (plan rev 2 item 6, C): all five are checked; see "Loads from the model" below.*
    - Nail capacity: shear and withdrawal per nail against the load.
    - Racking under wind (the shed has no bracing or sheathing to resist it).
    - Uplift on the roof. *Since (2026-10-28, Daniel noticed the missing hurricane ties):* see "Hurricane ties and uplift" below.
@@ -91,9 +91,9 @@ Findings from this pass:
 
 1. **Two anchors on one plate face must be set beside each other by hand.** A rafter's H2.5A and the stud tie under it both want the plate's inside face at the same x. The shed offsets them (`offset=`) either side. At the corners the gable wall abuts the plate's inside, so they go outside, past the end rafter's tail. The kit doesn't place anchors around each other; the `parts-overlap` lint caught every clash.
 2. **No UK figure for a stud tie was found.** The stud ties use the US catalog's SSP figure. A UK shed would more often use a galvanised restraint strap, which aicad doesn't list.
-3. **Nails' withdrawal isn't counted.** Skew nails and the anchors' own nails are not checked for withdrawal. The anchor's rating covers its nails, but a joint with nails only (no anchor) reads as not held down.
+3. **Nails' withdrawal isn't counted.** Skew nails and the anchors' own nails are not checked for withdrawal. The anchor's rating covers its nails, but a joint with nails only (no anchor) reads as not held down. *Since (C): a nailed link of the path counts its nails' withdrawal.*
 4. **Below the sole plate isn't checked.** The sole is nailed to the joists and the joists rest on the bearers, but nothing ties the floor to the base or the ground. A real shed needs ground anchors or its own weight on a base. The uplift path stops at the sole.
-5. **Racking is still unchecked.** Wind sideways on the walls needs sheathing or diagonal braces, which aren't modelled.
+5. **Racking is still unchecked.** Wind sideways on the walls needs sheathing or diagonal braces, which aren't modelled. *Since (C): the walls are sheathed in OSB and checked by method A.*
 
 ## OpenCascade
 
@@ -102,6 +102,73 @@ No new OCCT issue. The large-tool problem (finding 1) is aicad's own guard, not 
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Findings 2 and 9 (the erection order): kit joints now take members a sub-assembly exports, so the shed is a floor and four wall panels, each its own assembly framed flat (sole, studs, top plate) and nailed to the floor and each other, with the roof at the top level. Its build order is the erection order: floor, the four walls, the gable posts and ridge, the ceiling ties, the rafters (each "nailed to" its wall plate, the ridge and its tie), then the hurricane ties.
+
+## Loads from the model (plan rev 2 item 6, C, 2026-10-28)
+
+Finding 8's five gaps. The loads a joint carries are now read from the model: a span's reactions and a rafter's thrust are `framing.Load`s, evaluated when the checks run from the spans they name, so when the design moves the loads follow.
+
+- **`framing.span(..., point=[(load, at)])`.** Point loads by superposition, each a `framing.load(dead=, imposed=)`, a force, or `framing.reaction(other_span, at=support)`, at a length along the member or at a part bearing on it. The beam is hinged over each interior bearing, with its end bays overhanging; bending (sagging or the overhang's hogging), shear (`k_cr` 0.67) and sag are checked, and each support's reaction and a sloped span's `framing.thrust(span)` are kept.
+- **Notch shear (EN 1995-1-1 6.5.2).** Each `framing.notch` of a span's member at a support adds `k_v` (`framing_rules.k_v`, the notch on the bearing's side, `i = 0`) and the shear on h_ef.
+- **`framing.nails_hold(joint, shear=, withdrawal=, duration=, service=, secondary=)`.** Johansen's six modes (8.2.2, eq. 8.6) from the joint's own facts (diameter, thicknesses, penetration, each member's density, pre-drilled or not), the rope effect capped at 15%, withdrawal by 8.3.2, `n_ef` along a row (table 8.1), `k_mod` for each combination's duration, shear and withdrawal combined linearly. A smooth nail in end grain takes no lateral load (a third in a secondary structure) and no withdrawal.
+- **Uplift down a nailed link.** A `path` link with no anchor counts its nails' withdrawal against 1.5W - 0.9G.
+- **`framing.sheet(...)`** (a bought `Sheet`, OSB/3 9 to 18mm) and **`framing.racking(wall, wind=, face=, shared=)`**, method A (9.2.4.2): each full-height sheet's nails `F_f,Rd b c / s`, x1.2 at an edge, a sheet under h/4 wide not counted; the hold-down force F h / b is stated.
+
+**The shed** now builds with 320 checks passing and no unsuppressed warning, in about 6s:
+
+| Check | Load | Use |
+|---|---|---|
+| A middle rafter (`l_rafter_3`), 1278mm span | bending 1.76 of 10.68MPa; shear; the birdsmouth's notch shear (h_ef 72.5mm, k_v 0.71) | 16%, 11%, 26% |
+| The ceiling tie's 3 x 3.35x75 nails (`tl_3`) | the rafter pair's thrust, 1.05kN; 732N each (mode e) | 78% |
+| An end rafter's 2 skew 3.75x90 nails (no tie) | its thrust, 0.58kN | 49% |
+| The ridge, on the gable posts | the end rafters' reactions, 0.54kN at each end | 2% |
+| The door header | the ridge post's reaction, 0.60kN at 447mm | 10% |
+| Racking, each side wall | 2.55kN design against 8.89kN | 29% |
+| Racking, the front gable (two 725mm sheets by the door, nails at 100mm) | 3.55kN against 5.31kN | 67% |
+| Racking, the back gable | 3.55kN against 7.19kN | 49% |
+
+The shed is sheathed in 9mm OSB/3 on each wall's outside: 10 sheets, bought as BOM rows, nailed at 150mm (100mm by the door). A face-nailed diagonal brace was the other choice, but its end nails into the 47mm plates carry far too little. To make room, the rafters are notched over the sheathing at the side walls, and the birdsmouth's seat moved in (`BEARING` 75 to 65mm), so the notch is still under a third of the depth. The wall panels are framed, sheathed and then stood up (step notes and their build order).
+
+Picked without asking:
+- **Method A, not B.** Method A is the EN 1995-1-1 method for walls with sheets at least h/4 wide; the UK annex's method B isn't encoded.
+- **`i = 0`** for the notch (a square notch, the conservative case).
+- **The wind on the gables and roof** is shared between the two walls that carry it (`shared=2`), over the area above the wall's half height.
+
+What remains:
+1. **Hold-downs.** The uplift at each sheathed run's end (F h / b) is stated but not checked against the studs' ties or the floor. *Since (the review fixes below): checked against the studs' ties to the sole; below the sole is still not checked.*
+2. **The sheet cut list.** Each sheet is bought as a whole sheet cut to size. No layout nests cuts on whole sheets, and there is no sheet section in `timber.md`.
+3. **Braces, a roof diaphragm, the floor deck and roof sheathing** aren't modelled.
+4. **OSB over a rafter notch.** The rafters are notched round the sheets; a real shed often stops the sheathing at the plate's top instead. Both are allowed; the shed's choice is noted.
+5. **Sources from memory.** Every EN 1995-1-1 figure (8.2/8.3, table 8.1, table 3.1, 6.1.7, 6.5.2, 9.2.4.2) and the OSB/3 sizes are from memory: no copy of the standard could be fetched. Each `Source(...)` says so.
+
+No OCCT issue; ids 454 and 455 are unused.
+
+### Review fixes (C, round two)
+
+- **Continuous beams.** A member over three or more bearings is solved as continuous by the three-moment equation (`kernel.framing.continuous`). Before, hinging it at each interior bearing read the interior reactions 25% low. Reactions take the dead load on every bay and the imposed load patterned where it adds to that bearing's reaction (an end bearing of two equal bays: 7/16 wL, not 3/8). Bending and shear take the worse of each bay simply supported and the continuous member (its hogging over the interior bearings, 5/8 wL of shear beside them). Sag is still read per bay simply supported, which is the safe side.
+- **`reaction()` agrees with `thrust()`.** A sloped span on two supports is `ridge="board"` by default: a rafter pair leaning on each other. Its lower bearing takes the whole vertical load, and `reaction(at=top)` refuses, because the top carries only the thrust. `ridge="beam"` reads the top as a beam's support and has no thrust. The shed's end rafters bear on the ridge right over the gable posts, so they are `ridge="beam"`; their skew nails' thrust check is gone, because they have no thrust.
+- **The deepest notch governs.** The notch shear at a support reads every notch of the member that reaches the bearing's stretch. The rafters' heel notch over the sheathing (31.3mm) is deeper than the birdsmouth over the plate (27.5mm): h_ef 68.7mm, k_v 0.68, 29% on a middle rafter.
+- **Overhang tips.** Each overhang's tip is checked as a cantilever plus its bearing's turn, against 2 x its length / 300.
+- **The ridge's check** is its own weight over the 2.9m between the posts, plus the end pairs' tops on its short overhangs past the posts. The message now says "(on its overhang)".
+- **Hold-downs checked.** `framing.racking` now checks each sheathed run's ends: the anchors from the studs within 100mm of the end to the sole, or else their nails' withdrawal. It fails where nothing holds an end down, or where what does is short. The gables had nothing, and their sheathed runs need 3.10kN (by the door) and 2.00kN (the back gable) characteristic against one SSP's 1.78kN. They now have two SSPs at each run's end: one on each face of a corner stud, and one on each king and jack stud by the door, their plate legs set apart. That is 12 more ties. The side walls' corner SSPs carry 61%.
+- **n_ef takes the least favourable layout.** Each row along the grain is filled before the next. A ceiling tie's three nails stand in one row, n_ef 3^0.85 = 2.54, and they now carry 92% (was 78%).
+- **Fuzz:**
+  - the patterned reactions never fall below the full load's
+  - a thrust reads the same from either end and balances about the top, overhangs included
+  - the overhang tips are linear in the load
+  - racking is in proportion to the nail's capacity
+
+The shed's figures after these fixes, all passing:
+
+| Check | Was | Now |
+|---|---|---|
+| Middle rafter's notch shear | 26% | 29% |
+| Ceiling-tie nails | 78% | 92% |
+| Racking, side walls | 29% | 61% (the hold-down) |
+| Racking, front gable | 67% | 87% (the hold-down) |
+| Racking, back gable | 49% | 56% (the hold-down) |
+| Joist on three bearers, shear | 20% | 22% |
+
+There are 328 checks, against 320 before: the end rafters' 4 nails_hold checks are gone, and 12 tie checks are new.
 
 ## Follow-up: sheet goods (plan rev 2 item 10, 2026-10-28)
 
@@ -144,3 +211,27 @@ Findings:
 Cost: the shed's build is about 5s, and `aicad export --format fab` is about 36s (22s before), for 186 files with 0 gaps.
 
 No OpenCascade issue: 462-463 are unused.
+
+## Merged: one sheet, the cladding as the walls' bracing (2026-10-28)
+
+The two branches each added `framing.sheet`: the loads branch a bought `Sheet` (9mm OSB/3 sheathing inside each wall
+panel, nailed round its edges at a `spacing=`, checked by its own `framing sheet` check, counted by `framing.racking`),
+master a `Board` (`process = "board"`, the deck, the walls' 12mm plywood cladding and the roof's OSB, each nailed to
+the members under it by `framing.nail(sheet, member)` at Eurocode 5's sheathing spacings, nested in `boards.md`). Both
+lay on the walls' outsides. One sheet is kept, master's `Board`:
+
+- `framing.racking` reads the sheets nailed to a wall's members wherever they are made (the shed's cladding is the
+  shed's own, not the panels'): a sheet counts when it is nailed to the wall's sole and top plate and stands its full
+  height; `s` is the widest spacing of its nail rows where its edges land (each row's usable length over its nails'
+  gaps). Plywood is read as well as OSB: its embedment 0.11 rho_k d^-0.3 at a typical rho_k 410kg/m3 (from memory),
+  k_mod as solid timber's (EN 1995-1-1 table 3.1). The old `Sheet`, its `framing sheet` check and
+  `framing_rules.SHEETS` are gone.
+- The side walls' cladding now runs to 1mm under the top plates' tops, nailed to them (it stopped at their
+  underside), and the rafters' heels are notched over it (`framing.notch(rafter, onto=sheet)`: a notch onto a sheet);
+  the birdsmouth's seat stays at `BEARING` 65mm: the heel's notch is 31.6mm, h_ef 68.4mm, k_v 0.67, 29%.
+- The ties stay inside (master's); the gables' hold-downs are two SSPs at each corner stud, on its inside face and on
+  its face toward the middle, and one on each king and jack stud by the door, all inside: 36 SSPs in all.
+- Racking: each side wall 61% (10.20kN against 2.56kN design, the hold-down governing), the front gable 88% (its two
+  725mm sheets by the door, nails at 138mm at most: 4.33kN against 3.60kN; the hold-downs 3.14kN on two SSPs' 3.56kN),
+  the back gable 57%. The sheet over the door and the gables' raked sheets are not counted (not on the sole).
+- 442 checks pass, no warning.

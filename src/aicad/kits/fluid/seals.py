@@ -8,6 +8,7 @@ aicad.kernel.
 Every rule is the O-ring handbooks' (Parker ORD 5700's gland tables and charts), first written from memory and read
 on 2026-10-28 against the copies of Parker's charts and the makers' guides that open (Parker's own PDFs did not read):
 each `Source` says what was read. The numbers are typical, not a maker's catalogue."""
+import dataclasses
 import math
 from dataclasses import dataclass
 from typing import ClassVar
@@ -83,6 +84,13 @@ HANDBOOK = Source("Parker O-Ring Handbook ORD 5700", "radial glands: squeeze 15 
                        "diametral clearance (Apple Rubber's chart says so): they were taken as the radial gap, twice "
                        "the limit; now halved. Fill (Global O-Ring's 75 to 90%) and stretch (eFunda's 1 to 5%) agree; "
                        "the rod ring's 3% and the friction's 0.3 are unread")
+# the groove's limits on a drawing: its floor diameter h9 in a piston (the groove in the inner part), H9 in a bore
+# (rod), its width +0.25/0 (`kernel.drawing_auto`'s turned profiles read a groove `section` drew by its `kit`)
+GROOVE_FIT = {"piston": "h9", "rod": "H9"}
+GROOVE_WIDTH_TOL = (0.25, 0.0)
+GROOVES = Source("ISO 3601-2:2016, O-rings: housings for general applications", "radial housings: the groove "
+                 "diameter h9 (piston) or H9 (rod), the groove width +0.25/0", "typical",
+                 note="from memory: not read against the standard; check against it")
 LINDLEY = Source("Lindley, 'Compression characteristics of laterally-unstrained rubber O-rings', J. IRI 1 (1967)",
                  "a ring's load per length "
                  "F/L = E d2 (1.25 e^1.5 + 50 e^6), e the squeeze", "typical",
@@ -401,7 +409,9 @@ class Gland:
             r0, r1 = sorted((self.groove_d.value / 2,
                              self.part_d.value / 2 + (0.5 if self.side == "piston" else -0.5)))
             v0, v1 = z, z + self.width.value
-        return Sketch.polygon(points=[(r0 * mm, v0 * mm), (r1 * mm, v0 * mm), (r1 * mm, v1 * mm), (r0 * mm, v1 * mm)])
+        s = Sketch.polygon(points=[(r0 * mm, v0 * mm), (r1 * mm, v0 * mm), (r1 * mm, v1 * mm), (r0 * mm, v1 * mm)])
+        # a radial groove's drawing gives its floor and width their limits (GROOVE_FIT); a face groove's none yet
+        return s if self.side == "face" else dataclasses.replace(s, kit="fluid")
 
     def friction(self, pressure) -> Quantity:
         """The ring's sliding friction at `pressure` (a stress): mu (F/L + p w) pi D, F/L Lindley's load per length

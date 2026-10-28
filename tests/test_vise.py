@@ -65,4 +65,4 @@ def test_its_screw_and_jaws_hold_the_clamping_force(result):
     assert all(c.passed for c in found.values()), [c.message for c in found.values() if not c.passed]
     force = found["screw Tr16x4: clamping force at 26.7N·m"]
     assert 7.8 < float(force.measured.value) / 1000 < 7.9 and "rated 5kN" in force.message
-    assert 190 < float(found["screw Tr16x4: root section at 53.4N·m"].measured.value) < 200
+    assert 215 < float(found["screw Tr16x4: root section at 53.4N·m"].measured.value) < 225  # at d3 11.5mm

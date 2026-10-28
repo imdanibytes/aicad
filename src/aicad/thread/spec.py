@@ -25,6 +25,10 @@ ISO_228_1 = ("ISO 228-1 pipe threads (G, parallel, the BSPP of hose taps and fit
              "the basic depth here); external classes A and B and the internal thread have no fundamental deviation "
              "(Wikipedia, British Standard Pipe: https://en.wikipedia.org/wiki/British_Standard_Pipe; the sizes and tap "
              "drills from memory: the cloud network blocks the standard)")
+ISO_2904_D3 = ("ISO 2904 trapezoidal: the screw's minor diameter d3 = d - 2 h3, h3 = P/2 + a_c, the crest clearance "
+               "a_c 0.15mm at P 1.5, 0.25mm at P 2 to 5, 0.5mm at P 6 to 12, 1mm at P 14 to 44 (Tr16x4: 11.5mm)")
+ISO_724_D3 = ("ISO 724 / ISO 68-1: an external metric thread's minor diameter d3 = d - 1.22687P (the root radius "
+              "H/6 below the basic D1), for its stress area")
 ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
             "catalog holds the same rows for M3 to M6)")
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
@@ -222,6 +226,26 @@ class ThreadSpec:
     def minor_d(self) -> Quantity:
         """The basic minor diameter (an internal thread's D1): d - 1.0825P (metric, d - 5H/4), d - P (Tr)."""
         return self.major_d - 2 * self.depth
+
+    @property
+    def crest_clearance(self) -> Quantity:
+        """A trapezoidal thread's a_c (ISO 2904): 0.15mm at P 1.5, 0.25mm at P 2 to 5, 0.5mm at P 6 to 12, 1mm at P 14
+        and over; 0mm for the other families."""
+        if self.family != "trapezoidal":
+            return 0 * mm
+        p = self.pitch.value
+        return (0.15 if p <= 1.5 else 0.25 if p <= 5 else 0.5 if p <= 12 else 1.0) * mm
+
+    @property
+    def screw_minor_d(self) -> Quantity:
+        """The external thread's minor diameter, d3, which its root's stress reads: d - P - 2a_c (Tr, ISO 2904:
+        Tr16x4 11.5mm), d - 1.22687P (metric, ISO 724: M10 8.160mm), the basic minor diameter for a pipe thread."""
+        d, p = self.major_d.value, self.pitch.value
+        if self.family == "trapezoidal":
+            return (d - p - 2 * self.crest_clearance.value) * mm
+        if self.family == "metric":
+            return (d - 1.22687 * p) * mm
+        return self.minor_d
 
     @property
     def tap_drill(self) -> Quantity:

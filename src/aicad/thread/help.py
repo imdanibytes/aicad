@@ -65,8 +65,9 @@ _LINES = (
     "thrust collar's mean radius (collar=None: a thrust bearing); Tr16x4 at 26.7N·m: 7.86kN",
     "  yield from thread.clamp_checks(TR16, torque=, rated=5*kN, peak=, collar=, engaged=50*mm, free_length=, "
     'screw="steel", nut="grey_iron")   the force at the hand torque against the rated one; at the peak torque the '
-    "root section (axial and the thread's torque, von Mises against yield), the threads' shear over the engaged "
-    "length (screw at its minor diameter, nut at its major) and, with free_length, the screw's buckling (Euler or "
+    "root section at the screw's d3 (TR16.screw_minor_d: ISO 2904's d - P - 2a_c, 11.5mm; ISO 724's d - 1.22687P "
+    "for metric; axial and the thread's torque, von Mises against yield), the threads' shear over the engaged "
+    "length (screw at d3, nut at its major) and, with free_length, the screw's buckling (Euler or "
     "Johnson, ends \"pinned\" or \"fixed-free\")",
     "",
     "The primitive underneath",

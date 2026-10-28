@@ -101,3 +101,22 @@ def test_keyseat_tolerances(k1, k2, cls):
     upper, lower = limits(cls, k1.b.value)
     assert seat.width_text().endswith(f"{cls} ({'+' if upper > 0 else ''}{upper:g}/{lower:g})".replace("+0/", "0/"))
     assert abs(seat.depth - (d - k1.t1.value)) < 1e-9
+
+
+@given(st.lists(st.one_of(shafts, holes), min_size=1, max_size=6))
+def test_a_round_keeps_its_last_shaft_class_and_its_last_hole_class(classes):
+    """`Part.fit` replaces a declaration on the same target only by one of the same case (a tube's outside and its
+    bore each keep one)."""
+    from aicad import Cylinder, Part, build, mm
+
+    class Tube(Part):
+        def build(self):
+            self.body = Cylinder(10 * mm, 10 * mm)
+            for c in classes:
+                self.fit(self.body, c)
+
+    r = build(Tube(), checks=False)
+    got = [c for _, c, _, _ in r.built.part.declared_fits]
+    want = [c for c in (next((c for c in reversed(classes) if c[0].islower()), None),
+                        next((c for c in reversed(classes) if c[0].isupper()), None)) if c]
+    assert sorted(got) == sorted(want)

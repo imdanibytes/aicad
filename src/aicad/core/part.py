@@ -1674,7 +1674,9 @@ class Part(Node):
             raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
                              f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
         self._check_allow_target("fit", on, source)
-        self._fits[:] = [f for f in self._fits if not same_target(f[0], on)]  # a later declaration replaces
+        # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
+        shaft = cls.strip()[:1].islower()
+        self._fits[:] = [f for f in self._fits if not (same_target(f[0], on) and f[1][:1].islower() == shaft)]
         self._fits.append((on, cls.strip(), wanted, source))
 
     @property

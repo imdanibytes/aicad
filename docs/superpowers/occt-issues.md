@@ -1247,6 +1247,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate: `Add` should refuse an order it cannot build.
 - **Repro test:** `tests/occt/test_occt_470.py`: the four G2 constraints are taken and `Build` raises "continuity is not G0 G1 or G2"; at G1 it is done.
 
+### OCCT-474: `BRepFilletAPI_MakeFillet` of a widening boss's root across a shell's inner flat/G2 seam is done but invalid
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` (`Add(r, edge)`, `Build`) on the root edges of a cone fused into a shell, where the root crosses the seam between the inner face under a plane and the inner face under a G2 blend (an offset of a B-spline surface).
+- **Class:** wrong geometry (detected): done, and `BRepCheck_Analyzer` finds the result invalid.
+- **Symptom:** a 100 x 50 stadium 30 high, its top rim rounded 11mm G2 and shelled 2mm from the open bottom; a boss r4.5 widening 1.5deg (a moulded boss's draft) at x = 37, under the seam; its three root edges (one on the plane, two on the round) filleted r1: done, invalid. Through aicad, with the boss grown `until` the wall: "fillet r=1mm failed on 4 of 5 edges ... no size down to 0.01mm works". With the rim rounded G1 (a torus and a cylinder inside), valid; a straight boss, or one narrowing up, valid on the G2 shell; a widening boss wholly under the plane, valid. Converting the shell to B-splines (`ShapeCustom.ConvertToBSpline`), re-encoding the edges' regularity, or a tighter shell tolerance changes nothing. A small pure-OCP wall (a plane and a quintic Bezier blend, prismatic) did not reproduce it.
+- **Trigger:** the drill housing's boss at (136, 152) under its nose round (`2026-10-27-drill-mould-findings.md`, finding 2); reproduced in freeform round two, 2026-10-28.
+- **Cause:** unknown: the rolling ball's walking across the seam onto the offset B-spline as the cone's angle to it changes.
+- **aicad's handling:** none beyond the refusal (`ops._shape_or_raise`, `edge_retry` naming the edges); the drill's bosses stay off the seam.
+- **Status:** open (refused, not silent).
+- **Found:** the drill housing, 2026-10-27; split out in freeform round two, 2026-10-28.
+- **Upstream:** candidate (the shells are saved; not minimal).
+- **Repro test:** `tests/occt/test_occt_474.py` (the shells in `tests/occt/data/occt_474_g{1,2}_shell.brep.gz`): the widening boss across the G2 seam fillets done and invalid; on the G1 shell, narrowing, or off the seam, valid.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1347,3 +1360,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-471 | `BRepClass3d_SolidClassifier` takes 7-270ms a point on a slit B-spline skin, tens of times a line's crossings | performance | handled (avoided) | `test_occt_471.py` (aicad's way round: `kernel/faces.py` `ray_inside`) |
 | OCCT-472 | `IntCurvesFace_ShapeIntersector.Perform` raises `Standard_NullObject` for some lines through a trimmed B-spline face (the mouse's inner wall) | misleading error | handled | `test_occt_472.py` (aicad's fallback: `kernel/faces.py` `Rays`) |
 | OCCT-473 | `BRepFill.Face_s` to an edge on a `Geom_OffsetCurve` converts the offset loosely (0.067mm, 0.19deg of draft at a tight nose) | wrong geometry (silent) | handled | `test_occt_473.py` (aicad's guard: `kernel/ruled_draft.py` `_offset_edge`) |
+| OCCT-474 | `MakeFillet` of a widening boss's root across a shell's inner flat/G2 seam is done but invalid (the drill's boss under its nose round) | wrong geometry (detected) | open | `test_occt_474.py` |

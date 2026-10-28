@@ -125,7 +125,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [The feature reference](docs/guide/features.md): every feature, sketch and datum with its roles and keys, and the default-pose frames.
 - [Holes](docs/guide/holes.md): `hole.clearance`, `tapped`, `pilot`, `insert`, `bore` and `panel`, sized for the process.
 - [Layout](docs/guide/layout.md): `Stack` levels, `xyz()` points, what measures and checks take.
-- [Threads](docs/guide/threads.md): modelled screw threads and `threads_mate`.
+- [Threads](docs/guide/threads.md): modelled screw threads and `threads_mate`, and wrench flats (`WrenchFlats`).
 - [Gears](docs/guide/gears.md): planetary, helical, worm and rack drives and trains, proved to mesh and turn.
 - [Bought-in parts and mechanisms](docs/guide/bought-parts.md): `aicad.parts`, a slide's stroke, every screw's reach.
 - [Belts and drives](docs/guide/belts-and-drives.md): GT2 belts, sizing the motor, rod sag, a servo pen lift.

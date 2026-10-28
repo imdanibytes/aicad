@@ -589,6 +589,40 @@ def _threads(a: _Auto, node, profile) -> None:
         a.marks[view].append(CalloutMark(a.views[view].flat(mid), text, r, ref=("auto", len(a.records) - 1)))
 
 
+def _flats(a: _Auto, node) -> None:
+    """Each `WrenchFlats` (the valve's finding 14): its size, `AF 36 hex` or `AF 41 (2 flats)`, on a leader to the
+    flats, and their length from where they start along the axis, in the first drawn view that shows the axis true
+    (its frame as the kernel cut it, `Built.drilled`)."""
+    from aicad.core.flats import WrenchFlats
+
+    drilled = getattr(node, "drilled", None) or {}
+    for f in node.part.features:
+        if not isinstance(f, WrenchFlats):
+            continue
+        path, frame = f.path, drilled.get((f, None))
+        got = a.measured(f"bbox({path}.flat)")
+        if frame is None or got is None:
+            a.notes.append(f"not placed: the wrench flats {path}: measure finds none of their faces")
+            continue
+        o, n = np.array(frame.origin, float), np.array(frame.n, float)
+        p, q = np.array(a.frame.apply(tuple(o))), np.array(a.frame.apply(tuple(o + f.length * n)))
+        u = q - p
+        k = int(np.argmax(np.abs(u)))
+        view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
+                           if v in a.views and a.views[v].shows(k)])
+        if view is None or abs(abs(float(u[k])) - f.length) > 1e-6:
+            a.notes.append(f"not placed: the wrench flats {path}: no drawn view shows their axis true")
+            continue
+        a.linear(view, p, q, k, float(f.length), got["expr"], {got["expr"]: got}, located=(path,), sized=(path,),
+                 what="flats length")
+        a.records[-1]["covers"] = (f"located {path} {AXES[k]}", f"sized {path} {AXES[k]}")
+        a.records.append({"kind": "callout", "auto": True, "view": view, "feature": path, "text": f.text,
+                          "af": f.af, "flats": f.flats, "gaps": (), "located": (), "sized": (path,), "far": False,
+                          "covers": (f"sized {path}",)})
+        a.marks[view].append(CalloutMark(a.views[view].flat((p + q) / 2), f.text, f.af / 2,
+                                         ref=("auto", len(a.records) - 1)))
+
+
 OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut"}
 OTHER = {"Shell": "shell", "Split": "split", "Draft": "draft"}
 
@@ -609,6 +643,7 @@ def features(node, parent, rows, cuts) -> list:
     from aicad.core.features import Chamfer, Fillet, Holes
     from aicad.drawing.lint import Feature
     from aicad.parts.clips import MountCut
+    from aicad.core.flats import WrenchFlats
     from aicad.thread.feature import Thread
 
     per: dict = {}
@@ -646,7 +681,7 @@ def features(node, parent, rows, cuts) -> list:
         elif isinstance(f, (Fillet, Chamfer)):
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                items=(f.path,)))
-        elif isinstance(f, Thread):  # its designation's callout sizes it, its length locates its end
+        elif isinstance(f, (Thread, WrenchFlats)):  # its callout sizes it (a designation, AF), its length locates it
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
         else:
@@ -783,6 +818,7 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     _pockets(a, items)
     _edges(a, node)
     _threads(a, node, profile)
+    _flats(a, node)
     got, notes = solid_items(result, node, frame) if solids is None else solids
     a.notes += notes
     _steps(a, got, size_recs)

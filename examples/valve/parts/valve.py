@@ -30,17 +30,20 @@ thread for the bonnet 28 to 40); the guide 24 to 42 (its sleeve, then the partit
 with the rod O-ring, a static O-ring round it, and a flange the bonnet clamps); the spring chamber 42 to 66, vented;
 the piston's head 66 to 74 in the bonnet's Ø28 bore with its O-ring; the outlet chamber above it to 80; the bonnet's
 top wall 80 to 86 and the nipple to 98. The piston is drawn at `lift` (its rim's height over the closed position).
+For the spanners that screw the bonnet on: a hex 36 across flats on the body over its socket (0 to 16) and two flats
+41 across on the bonnet (64 to 82), each milled after turning (`WrenchFlats`).
 
 What aicad checks: the chambers (`fluid.passages`: the inlet reaches the outlet through the piston, every chamber
 holding water is sealed from the outside, the spring chamber is vented; with the piston moved onto its seat, the
 inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`), the three O-ring glands at 10 bar, the
-spring over its working range (EN 13906-1), the bonnet's thread holding the end load, and the regulation: the set
+spring over its working range (EN 13906-1), the bonnet's thread holding the end load, the flats each long enough
+for its spanner's jaw (`spanner_fits`), and the regulation: the set
 point at 3 and 8 bar, its dead band from the O-rings' friction, and the lift the full flow needs. Its probes
 (simulation mode) read the outlet over the tap's pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it
 does not: the flow through the passages beyond the seat's curtain (no CFD), cavitation and noise, water hammer, the rubber's
 ageing, and the threads' sealing (the hose washers do it)."""
-from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, build_order, check, hole,
-                   mm, no_interference, polar, sim, thread, threads_mate)
+from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, WrenchFlats, build_order,
+                   check, deg, hole, mm, no_interference, polar, sim, spanner_fits, thread, threads_mate)
 from aicad.kits import fluid, mech
 
 bar = fluid.bar
@@ -115,6 +118,10 @@ class Body(Turned):
         self.socket = Holes(hole.tapped(G34, thread_length=13 * mm), depth=14 * mm).through(self.mouth)
         self.inside = self.bore([(0, 13.5), (12.3, 13.5), (12.3, 16), (11, 16), (11, 20), (13, 20), (13, 41),
                                  (0, 41)])
+        # a hex 36 across flats (ISO 272's, an M24 nut's) over the G3/4 socket, 16mm up from the inlet end: on the
+        # Ø40 round its corners stay round (a hex 36 is 41.6 across corners), the wall over the socket's thread
+        # (Ø26.4) is still 4.8mm, and a 36mm spanner holds the body while the bonnet is screwed on
+        self.flats = WrenchFlats(36 * mm, 16 * mm, flats=6)
         self.inlet_at = Datum.frame(at=(0 * mm, 0 * mm, 14 * mm), normal="-z")
         self.port("inlet", self.inlet_at)
 
@@ -184,6 +191,10 @@ class Bonnet(Turned):
         self.tapped = Holes(hole.tapped(M36, thread_length=12 * mm), depth=12 * mm).through(self.blank.side[0])
         self.inside = self.bore([(0, 39.9), (16.2, 39.9), (16.2, 42), (14, 42), (14, 80), (7, 80), (7, 99),
                                  (0, 99)])
+        # two flats 41 across (ISO 272's, an M27 nut's) on the Ø44 round over the head's Ø28 bore and the top wall,
+        # z 64 to 82 (a 41mm spanner's jaw is about 17mm thick): the M36x1.5 is tightened by them; the wall at a
+        # flat is 6.5mm, and they face ±y, clear of the vent on +x
+        self.flats = WrenchFlats(41 * mm, 18 * mm, angle=90 * deg).at(0 * mm, 0 * mm, 64 * mm)
         self.vent_at = Datum.frame(at=(22 * mm, 0 * mm, 50 * mm), normal="+x")
         self.vent_hole = Holes(2.5 * mm).through(self.vent_at)
         self.allow("turn-off-axis", on=self.vent_hole, reason="drilled on the lathe's live tooling")
@@ -232,6 +243,8 @@ class Regulator(Assembly):
         yield threads_mate(self.body.thread, self.bonnet.tapped, engagement=9 * mm)
         yield from fluid.thread_holds(M36, 12 * mm, 15 * bar, STATIC.seal_d, yield_strength=200 * N / mm / mm,
                                       name="the bonnet's M36x1.5")
+        yield spanner_fits(self.body.flats, name="body flats take a 36mm spanner")
+        yield spanner_fits(self.bonnet.flats, name="bonnet flats take a 41mm spanner")
         yield from self.regulation()
         yield no_interference(self.piston, self.guide)
         yield no_interference(self.piston, self.bonnet)

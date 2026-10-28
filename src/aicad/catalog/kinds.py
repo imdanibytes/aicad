@@ -24,6 +24,9 @@ KIND_QUERIES = {
     "socket": "terminal block", "limit_switch": "limit switch", "power_supply": "psu",
     "stepper_driver": "stepper driver", "speed_controller": "speed controller",  # W3
     "inlet": "iec inlet", "fuse": "fuse", "pushbutton": "e-stop", "contactor": "contactor",  # W4
+    "hex_bolt": "m8 hex bolt", "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
+    "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
+    "spacer_sleeve": "spacer sleeve",  # hardware spec §2
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '
@@ -37,11 +40,11 @@ NOT_YET = (
     (("hot end", "hotend", "hot ends", "hotends", "extruder", "heated bed", "heatbed", "heat bed", "thermistor",
       "fan", "fans", "heater"), "printer parts: hot ends, extruders, fans, heated beds and thermistors",
      _OWN.format(cls="HotEnd", body="its envelope: a Cylinder or an Extrude, with a port at the nozzle's tip")),
-    (("washer", "washers", "spacer", "spacers", "standoff", "standoffs", "nyloc", "lock nut", "locknut", "circlip",
-      "e-clip", "eclip", "retaining ring", "collar", "shoulder screw", "shoulder bolt", "hex bolt"),
-     "washers, spacers, standoffs, nyloc nuts, retaining rings, collars and shoulder screws",
-     _OWN.format(cls="Washer", body="Extrude(Sketch.circle(od / 2), t), its bore Holes(id, ...) or an Extrude with "
-                                    "cut=True; ISO 7089 gives a washer's od and t")),
+    (("standoff", "standoffs", "circlip", "e-clip", "eclip", "retaining ring", "collar"),
+     "standoffs, retaining rings and collars",
+     _OWN.format(cls="Standoff", body="Extrude(Sketch.polygon(6, across_flats=af), length), its tapped ends "
+                                      "Holes(hole.tapped(M3), depth) (washers, sleeves, nylocs and shoulder bolts are "
+                                      "aicad.parts': Washer, Sleeve, HexNut, ShoulderBolt)")),
     (("tube", "tubes", "tubing", "pipe", "hollow rod", "hollow shaft"), "tubes",
      _OWN.format(cls="Tube", body="Extrude(Sketch.circle(od / 2), length) with its bore Extrude(Sketch.circle(id / 2)"
                                   ".on(...), cut=True)")),

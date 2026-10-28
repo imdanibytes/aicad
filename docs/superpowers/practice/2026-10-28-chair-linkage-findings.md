@@ -127,3 +127,21 @@ In `/mnt/project-files/renders/chair/`:
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 4 (open): a `rides` pair is now swept over the whole fold except the run of samples at the range end where it bears (`RigidSweep.bears`), so a stop pad that hit a rear leg partway through would fail. The chair's fold passes so.
+
+## Follow-up: pivot hardware and the grip (hardware spec §2, 2026-10-28)
+
+This closes findings 7 and part of 12. The chair's four pivots are now catalogue hardware:
+- **Bolts:** each pivot is an `aicad.parts.Pivot`, an ISO 4014 M8 bolt at 80, 60, 65 and 125mm for pins a, b, c and d.
+- **Nuts:** ISO 7040 nylocs.
+- **Washers:** ISO 7089 washers fill the 3mm gaps.
+- **Sleeves:** cut from 12 x 1.5 tube, on pins b, c and d where a gap is wider than a washer.
+
+`grips(self)` checks all eight from the built geometry, and they pass. ISO 4014's thread window forced the nut washers. A part-threaded bolt's thread has to start inside the nut, yet run two pitches past it, and its plain shank has to clear the last turning layer. No stock length met all three on pins b and c with one washer under the nut, so `nut_washers` packs 2, 3, 3 and 1 on pins a to d.
+
+The sweep found a fault the old stand-in hid. Pin b's bolt, its head inside, put its nut and thread tail into the rear legs' layer, and the legs meet it at 73deg of the fold. Pin b's bolt now goes in from outside: the head is out and the nut in, on the seat's side. `no_interference` and the fold sweep pass with the bolts moving on link a. The BOM now lists:
+- the four bolt lengths (2 each, Westfield's M8 stock);
+- 8 nylocs;
+- 40 washers;
+- three sleeve cuts.
+
+`PinRoom` is no longer a bought row, and no bolt is inferred twice.

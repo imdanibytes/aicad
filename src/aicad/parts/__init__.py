@@ -18,6 +18,8 @@ from aicad.parts import mains_data  # W4: inlets, fuses, pushbuttons, contactors
 from aicad.parts.mains_data import *  # noqa: F403
 from aicad.parts import clip_data  # W2: clips and ties
 from aicad.parts.clip_data import *  # noqa: F403
+from aicad.parts import fastener_data  # hardware spec §2: pivot hardware
+from aicad.parts.fastener_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
@@ -42,6 +44,8 @@ from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
 from aicad.parts.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                MainsButton)
 from aicad.parts.controller import ControllerOk, controller_ok
+from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
+                                   SolidRivet, Washer, grip, grips)
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
@@ -54,6 +58,8 @@ __all__ = [
     "mains_data", *mains_data.__all__, "ButtonHead", "CableGland", "GlandNut", "GLAND_M16", "Contactor", "DinRail",
     "EarthStud", "IecInlet", "MainsButton",
     "ControllerOk", "controller_ok",
+    "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "HexBolt", "HexNut", "Pivot",
+    "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip", "grips",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

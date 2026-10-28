@@ -38,3 +38,33 @@ class Stage(Assembly):
 ```
 
 [examples/stage/](../../examples/stage/) is a whole focus stage: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 screw, its T8 nut under a carriage on two rods and four LM8UU, the frame screwed down to a base plate's nut traps, its 70mm stroke and the reach of every screw driven in place proved.
+
+## Pivot hardware and the grip
+
+The catalogue holds ISO hardware from M3 to M10, each with its source:
+- hex bolts ISO 4014 (part-threaded) and ISO 4017 (fully threaded), at their stock lengths;
+- nuts ISO 4032 and nyloc ISO 7040;
+- washers ISO 7089 and ISO 7093;
+- shoulder bolts ISO 7379, Chicago screws, solid rivets DIN 660, blind rivets ISO 15977 and spacer sleeves cut from tube.
+
+Values not read from a table are marked `typical`. Each fastener's `needs` gate keeps it out of a plain `lookup("m8")`, so `lookup("m8 nyloc")` or `lookup("m8 hex bolt")` asks for it.
+
+`Pivot` lays a whole stack out along its local +z: the head washer, a washer in each gap between the layers (or two washers and a sleeve cut to the gap, for the gaps listed in `sleeves=`), the nut washers and the nut. Place it like any part, and hand it to `mech.Pin(bolt=...)` so it turns with its link:
+
+```python
+self.bolt = Pivot("ISO 4014 M8", layers=[(0*mm, 25*mm), (28*mm, 53*mm)], length=80*mm).at(x, 0, z, axis="+y")
+...
+def checks(self):
+    yield from grips(self)  # or grip(self.bolt)
+```
+
+`grip` reads the stack from the build, intersecting a ring round the bolt's axis with every body. It checks the rules:
+- a hex bolt's thread runs at least two pitches past its nut;
+- an ISO 4014 bolt's thread starts no later than the nut's face, and in a pivot its plain shank runs past the last layer that turns on it;
+- a shoulder bolt's shoulder is longer than its stack by its `play`;
+- a solid rivet is its grip plus 1.3–1.6d;
+- a blind rivet's grip lies in its length's range.
+
+A failing message names the stock length that fits, or says none does and suggests another washer under the nut. With `length` left out, `Pivot` picks the length that fits. `nut_washers="auto"` packs one to four washers under the nut until a stock length takes the stack, which an ISO 4014 bolt's thread window often needs.
+
+In the fab BOM, every placed bolt, nut, washer and sleeve is a bought row with its standard, size, length and source (a sleeve gives its cut length). A placed bolt is not counted again as a screw inferred from the holes it passes through.

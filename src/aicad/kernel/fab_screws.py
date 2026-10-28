@@ -289,8 +289,13 @@ def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow]
         d = _length_diag(level, s, where, message, source)
         said.setdefault((d.level, d.path, d.message), d)
 
+    from aicad.kernel.grip import on_placed, placed_axes
+
+    placed = placed_axes(root)  # hardware spec §2: a placed bolt (a Pivot's) is its own BOM row, not a graph screw
     for s in Graph(view(root)).all_screws:
         if any(_empty(s, d) for d in empties):
+            continue
+        if placed and on_placed(s.point, s.axis, placed):
             continue
         got = _derive(root, s, profile)
         d = declared_for(fits, s)

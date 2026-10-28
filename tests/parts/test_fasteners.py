@@ -1,0 +1,232 @@
+"""Pivot hardware and the grip (hardware spec §2): the sourced catalogue (hex bolts, nuts, washers, shoulder bolts,
+Chicago screws, rivets, sleeves), `Pivot` laying a stack out along an axis, `grip`/`grips` reading it from the build,
+the grip rules' messages, and the fab pack's BOM listing the placed hardware once."""
+import pytest
+
+from aicad import M8, Assembly, Box, Holes, Part, build, grip, grips, hole, mm, no_interference
+from aicad.catalog import lookup
+from aicad.kernel.fab_bom import bom_rows
+from aicad.parts import (HEX_BOLTS, NUTS, SHOULDER_BOLTS, WASHERS, BlindRivet, ChicagoScrew, HexBolt, HexNut, Pivot,
+                         ShoulderBolt, Sleeve, SolidRivet, Washer, hex_bolt, nut, shoulder_bolt, washer)
+from aicad.parts import grip_rules as gr
+from aicad.parts.data import PartError
+from aicad.profile import Profile
+
+
+# --- the catalogue --------------------------------------------------------------------------------------------------
+
+def test_the_tables_hold_m3_to_m10_with_their_sources():
+    for size in ("M3", "M4", "M5", "M6", "M8", "M10"):
+        for std in ("ISO 4014", "ISO 4017"):
+            assert f"{std} {size}" in HEX_BOLTS
+        for std in ("ISO 4032", "ISO 7040"):
+            assert f"{std} {size}" in NUTS
+        for std in ("ISO 7089", "ISO 7093"):
+            assert f"{std} {size[1:]}" in WASHERS
+    b = hex_bolt("ISO 4014 M8")
+    assert (b.s, b.k, b.thread_length, b.pitch) == (13 * mm, 5.3 * mm, 22 * mm, 1.25 * mm)
+    assert b.lengths[:9] == (40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0) and b.lengths[-1] == 200.0
+    assert (b.b(125), b.b(130), hex_bolt("ISO 4014 M6").lengths[-1]) == (22, 28, 60.0)
+    assert hex_bolt("iso 4017 m8").thread_length is None
+    n = nut("ISO 7040 M8")
+    assert (n.height, n.s, n.m) == (9.5 * mm, 13 * mm, 6.44 * mm) and n.locking
+    assert nut("ISO 4032 M8").height == 6.8 * mm
+    assert (washer("ISO 7089 8").d2, washer("ISO 7089 M8").h, washer("ISO 7093 8").d2) == (16 * mm, 1.6 * mm, 24 * mm)
+    s = shoulder_bolt("ISO 7379 10 M8")
+    assert (s.shoulder, s.dk, s.k) == (10 * mm, 16 * mm, 7 * mm) and 40.0 in s.lengths
+    for spec in (*HEX_BOLTS.values(), *NUTS.values(), *WASHERS.values(), *SHOULDER_BOLTS.values()):
+        assert spec.source_text and "your own" not in spec.source_text, spec.name
+
+
+def test_an_unknown_size_names_the_sizes_there_are():
+    with pytest.raises(PartError, match=r"HexBolt 'ISO 4014 M7': aicad.parts has ISO 4014 M3, .*ISO 4014 M8"):
+        hex_bolt("ISO 4014 M7")
+
+
+def test_a_length_off_the_stock_list_is_refused_naming_the_list():
+    with pytest.raises(PartError, match=r"length 62mm is not a stock length: ISO 4014 M8 comes in 40, 45, .* 200mm"):
+        HexBolt("ISO 4014 M8", length=62 * mm)
+
+
+def test_lookup_finds_hardware_by_a_word_naming_it_and_m8_stays_the_cap_screw():
+    assert {i.name for i in lookup("m8 nyloc")} == {"ISO 7040 M8"}
+    assert {i.name for i in lookup("m8 hex bolt")} >= {"ISO 4014 M8", "ISO 4017 M8"}
+    assert "ISO 7089 8" in {i.name for i in lookup("m8 washer")}
+    assert {i.kind for i in lookup("shoulder bolt")} == {"shoulder_bolt"}
+    assert M8 in lookup("m8") and not {i.kind for i in lookup("m8")} & {"hex_bolt", "hex_nut", "washer"}
+    assert all(i.kind == "bolt" for i in lookup("bolt"))
+
+
+@pytest.mark.parametrize("part", [
+    HexBolt("ISO 4014 M8", length=80 * mm), HexBolt("ISO 4017 M3", length=10 * mm), HexNut("ISO 7040 M8"),
+    Washer("ISO 7093 10"), ShoulderBolt("ISO 7379 10 M8", length=40 * mm), ChicagoScrew("CHICAGO M5", length=12 * mm),
+    SolidRivet("DIN 660 5", length=12 * mm), BlindRivet("ISO 15977 4.8", length=10 * mm),
+    Sleeve("TUBE 12x1.5", length=53.4 * mm)])
+def test_each_part_builds_with_its_ports(part):
+    r = build(part, Profile(process="none"))
+    assert r.ok, [d.message for d in r.diagnostics if d.level == "error"]
+    assert part.designation
+
+
+# --- the grip rules -------------------------------------------------------------------------------------------------
+
+def test_a_hex_bolt_needs_two_pitches_past_its_nut_and_names_the_stock_length():
+    spec = hex_bolt("ISO 4017 M8")
+    stack = gr.Stack(nut=30.0, nut_h=9.5, last=30.0)
+    v = gr.judge(spec, 40, stack)
+    assert not v.ok and v.fits == 45.0
+    assert "its thread runs 0.5mm past the nut (at least 2.5mm, two 1.25mm pitches)" in v.message
+    assert v.message.endswith("ISO 4017 M8 x 45 fits, the shortest stock length that does")
+    assert gr.judge(spec, 45, stack).ok
+    long = gr.judge(spec, 60, stack)
+    assert not long.ok and "it is long: ISO 4017 M8 x 45 fits too, 15mm shorter" in long.message
+
+
+def test_a_part_threaded_pivot_bolt_keeps_its_thread_out_of_the_turning_layers():
+    spec = hex_bolt("ISO 4014 M8")  # b 22
+    stack = gr.Stack(nut=58.85, nut_h=9.5, last=58.85, turning=55.55)
+    assert gr.judge(spec, 80, stack, pivot=True).ok  # shank 58, past 55.55; thread from 58, under the nut at 58.85
+    v = gr.judge(spec, 75, stack, pivot=True)
+    assert not v.ok and "its plain shank (53mm) ends 2.55mm inside a layer that turns on it" in v.message
+    one = gr.Stack(nut=57.2, nut_h=9.5, last=57.2, turning=55.55)  # one washer less under the nut: nothing fits
+    v = gr.judge(spec, 80, one, pivot=True)
+    assert not v.ok and v.fits is None and "a washer more under the nut" in v.message
+    assert gr.judge(spec, 80, one, pivot=False).ok is False  # its thread starts past the nut's face either way
+
+
+def test_a_shoulder_is_longer_than_its_stack_by_the_play():
+    spec = shoulder_bolt("ISO 7379 10 M8")
+    stack = gr.Stack(nut=40.0, nut_h=9.5, last=39.6, play=0.1)
+    assert gr.judge(spec, 40, stack, pivot=True).ok
+    v = gr.judge(spec, 40, gr.Stack(nut=40.0, nut_h=9.5, last=40.3, play=0.1), pivot=True)
+    assert not v.ok and "0.3mm shorter than the stack it passes" in v.message and v.fits == 45.0
+
+
+def test_a_rivet_takes_its_grip_plus_its_closing_head():
+    from aicad.parts import blind_rivet, rivet
+
+    v = gr.judge(rivet("DIN 660 5"), 10, gr.Stack(last=6.0))
+    assert not v.ok and "6.5mm to 8mm" in v.message and v.fits == 14.0
+    assert gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.Stack(last=5.0)).ok
+    v = gr.judge(blind_rivet("ISO 15977 4.8"), 10, gr.Stack(last=7.0))
+    assert not v.ok and "outside its 10mm length's range (4 to 6mm)" in v.message and v.fits == 12.0
+
+
+# --- Pivot and the check from the build --------------------------------------------------------------------------
+
+class Plate(Part):
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.b = Box(40 * mm, 40 * mm, 5 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.h = Holes(hole.clearance(M8)).through(self.b.top)
+
+
+class Joint(Assembly):
+    """Two 5mm plates 3mm apart on one M8 pivot."""
+
+    fastener = "ISO 4017 M8"
+    length = None
+    nut_washers = "auto"
+
+    def build(self):
+        self.a = Plate().at(0 * mm, 0 * mm, 0 * mm)
+        self.c = Plate().at(0 * mm, 0 * mm, 8 * mm)
+        self.p = Pivot(self.fastener, layers=[(0 * mm, 5 * mm), (8 * mm, 13 * mm)], length=self.length,
+                       nut_washers=self.nut_washers)
+
+    def checks(self):
+        yield from grips(self)
+        yield no_interference(self.p, self.a)
+        yield no_interference(self.p, self.c)
+
+
+def test_a_pivot_lays_out_its_washers_and_picks_the_length_that_fits():
+    r = build(Joint(), Profile(process="cnc"))
+    assert r.ok and all(c.passed for c in r.checks), [c.message for c in r.checks]
+    assert {"washer_head", "washer_1", "washer_nut_1", "nut", "bolt"} <= set(r.built.children["p"].children)
+    [g] = [c for c in r.checks if c.name == "grip(p.bolt)"]
+    assert "ISO 4017 M8 x 30: grip 16.4mm (head face to nut face)" in g.message
+    assert "p.washer_1 7.40 to 9.00" in g.message  # the gap's washer, centred, read along the axis
+    assert abs(g.measured.value - 16.4) < 1e-6
+
+
+class Short(Joint):
+    length = 25 * mm
+
+
+def test_a_short_bolt_fails_from_the_build_and_names_the_fit():
+    r = build(Short(), Profile(process="cnc"))
+    [g] = [c for c in r.checks if c.name == "grip(p.bolt)"]
+    assert not g.passed and "ISO 4017 M8 x 30 fits, the shortest stock length that does" in g.message
+
+
+class Shoulder(Joint):
+    fastener = "ISO 7379 10 M8"
+
+    def build(self):
+        self.a = Plate().at(0 * mm, 0 * mm, 0 * mm)
+        self.c = Plate().at(0 * mm, 0 * mm, 8 * mm)
+        self.p = Pivot(self.fastener, layers=[(0 * mm, 5 * mm), (8 * mm, 13 * mm)], washer=None)
+
+
+def test_a_shoulder_pivot_seats_its_nut_on_the_shoulder():
+    r = build(Shoulder(), Profile(process="cnc"))
+    [g] = [c for c in r.checks if c.name == "grip(p.bolt)"]
+    assert g.passed and "its 16mm shoulder is 2.95mm longer than the stack it passes" in g.message, g.message
+
+
+def test_a_pivot_no_length_fits_is_refused_saying_why():
+    class Thin(Joint):
+        fastener = "ISO 4014 M8"
+        nut_washers = 1
+
+    r = build(Thin(), Profile(process="cnc"))
+    assert not r.ok
+    assert any(d.code == "bad-part" and "no stock length of ISO 4014 M8 fits" in d.message for d in r.diagnostics)
+
+
+def test_grip_takes_a_fastener_only():
+    with pytest.raises(Exception, match="grip takes a fastener part"):
+        grip(Plate())
+
+
+def test_the_bom_lists_the_placed_hardware_once_with_standard_size_length_and_source():
+    r = build(Joint(), Profile(process="cnc"))
+    rows, _ = bom_rows(r, r.profile)
+    bought = {row.designation: row for row in rows if row.kind == "bought"}
+    assert bought["ISO 4017 M8 x 30, property class 8.8"].qty == 1
+    assert bought["ISO 7040 M8 nyloc nut, property class 8"].qty == 1
+    assert bought["ISO 7089 8 washer, 200 HV"].qty == 3
+    assert "westfieldfasteners" in bought["ISO 4017 M8 x 30, property class 8.8"].source
+    fasteners = [row.designation for row in rows if row.kind == "fastener"]
+    assert not any("M8" in f or "washers" in f for f in fasteners), fasteners  # not also an inferred bolt
+    assert not any(row.kind == "stock" for row in rows)
+
+
+class Clamped(Assembly):
+    """Two plates face to face: their clearance holes in a run are a bolt and nut the fab pack infers."""
+
+    pivot = True
+
+    def build(self):
+        self.a = Plate().at(0 * mm, 0 * mm, 0 * mm)
+        self.c = Plate().at(0 * mm, 0 * mm, 5 * mm)
+        if self.pivot:
+            self.p = Pivot("ISO 4017 M8", layers=[(0 * mm, 5 * mm), (5 * mm, 10 * mm)])
+
+
+class Bare(Clamped):
+    pivot = False
+
+
+def test_a_placed_bolt_is_not_also_a_bolt_inferred_from_its_holes():
+    bare = build(Bare(), Profile(process="cnc"))
+    rows, _ = bom_rows(bare, bare.profile)
+    assert any(r.kind == "fastener" and "M8" in r.designation and r.qty == 1 for r in rows), rows  # inferred
+    placed = build(Clamped(), Profile(process="cnc"))
+    rows, _ = bom_rows(placed, placed.profile)
+    assert not any(r.kind == "fastener" and "M8" in r.designation for r in rows), rows
+    assert [r.designation for r in rows if r.kind == "bought" and "ISO 4017" in r.designation] == [
+        "ISO 4017 M8 x 30, property class 8.8"]

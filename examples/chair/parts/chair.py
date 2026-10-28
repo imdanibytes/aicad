@@ -37,10 +37,16 @@ reach that, these keep the strut's transmission angle at 30deg or more over the 
 and its pin `d` 50mm clear of the back when folded.
 
 Layers (y, centre outward, each side): the seat at 225, the front frame at 251.8, the rear legs at 280.2 (a 3mm gap
-between each, for washers, not modelled), the struts outside at 305.4. Each pin is an M8 bolt a side; `d`'s spans the
-front frame's and rear legs' layers inside a spacer sleeve.
+between each, an ISO 7089 washer in it), the struts outside at 305.4. Each pin is a `Pivot` a side (`aicad.parts`):
+an ISO 4014 M8 bolt (its plain shank through the layers that turn on it), ISO 7089 washers under its head, in the
+gaps and under the nut, and an ISO 7040 nyloc, the head inside but for `b`'s (its thread past the nut would reach into
+the rear legs' layer, which sweeps past it);`b`, `c` and `d` span air between their layers inside a spacer sleeve
+(12 x 1.5 tube) with a washer at each end. Washers are packed under each nut (two on `a`, three on `b` and `c`) so
+the bolt's thread starts between its last layer and its nut: a stock length (5mm steps) then has its thread clear of
+the layers that turn on it and under the nut. Each bolt's length is the stock one its grip takes (`grips`).
 
-What aicad checks: the fold (every pair of links, and the bolts, kept apart over the whole range, `mech.turns`);
+What aicad checks: the fold (every pair of links, and the pivots' hardware, kept apart over the whole range,
+`mech.turns`); each pivot bolt's grip against its length (`grips`);
 the open chair standing under three load cases, held by its pins, the stop where the rear legs' tops bear under the
 seat and the floor (`mech.stands`: the stop pushes, both feet stay down, the feet's grip, each frame's tubes in
 bending and each bolt in shear and bearing); the welds (`weld.checks`); the bolts in their holes. What it does not:
@@ -66,6 +72,7 @@ from aicad import (
     no_interference,
 )
 from aicad.kits import mech, weld
+from aicad.parts import Pivot, grips
 
 # steel tube (OD, wall), mm: a stockist's inch sizes
 RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
@@ -183,7 +190,9 @@ class Tab(Part):
 
 class PinRoom(Tool):
     """An M8 bolt's clearance hole, Ø8.4, along its link's own z from `z0` to `z1` at `(x, y)`: cut through each tube
-    and tab the pin passes (`Cut(tube, by=room)`)."""
+    and tab the pin passes (`Cut(tube, by=room)`). A drill's room, not a bought cutter (`bought = False`)."""
+
+    bought = False
 
     x: Length = 0 * mm
     y: Length = 0 * mm
@@ -226,25 +235,6 @@ class StopPad(Part):
     def build(self):
         h = self.top - self.bottom
         self.block = Box(32 * mm, h, self.z1 - self.z0).at(self.x, (self.top + self.bottom) / 2, self.z0)
-
-
-class PivotBolt(Part):
-    """An M8 hex bolt and nut, bought: modelled as the shank from its own z 0 to `grip`, a Ø13 head below 0 and a
-    nut above `grip`; a Ø14 spacer tube on the shank from `sleeve0` to `sleeve1` between its links (none when they
-    are equal)."""
-
-    process = "none"
-    material = "steel"
-    grip: Length = 50 * mm
-    sleeve0: Length = 0 * mm
-    sleeve1: Length = 0 * mm
-
-    def build(self):
-        self.shank = Cylinder(BOLT / 2 * mm, self.grip + 8 * mm).at(0 * mm, 0 * mm, -1 * mm)
-        self.head = Cylinder(6.5 * mm, 5.3 * mm).at(0 * mm, 0 * mm, -5.3 * mm)
-        self.nut = Cylinder(6.5 * mm, 6.5 * mm).at(0 * mm, 0 * mm, self.grip)
-        if self.sleeve1.value > self.sleeve0.value:
-            self.spacer = Cylinder(7 * mm, self.sleeve1 - self.sleeve0).at(0 * mm, 0 * mm, self.sleeve0)
 
 
 def _room(at, y0, y1):
@@ -376,18 +366,34 @@ class Struts(Assembly):
             setattr(self, f"hole_d_{side}", Cut(getattr(self, f"strut_{side}"), by=self.room_d))
 
 
-# each pin's bolt: (pin, the head's world y, the nut's, the sleeve's y span or None), the left side's (+y)
-GAP = 0.2  # a bolt's head and nut off the faces they clamp (the washers are not modelled)
-BOLTS = {
-    "a": (YF - LEG[0] / 2 - GAP, YR + LEG[0] / 2 + GAP, None),
-    "b": (YS - PLATE / 2 - GAP, YF + PLATE / 2 + GAP, None),
-    "c": (YR - PLATE / 2 - GAP, YK + RAIL[0] / 2 + GAP, None),
-    "d": (YS - SIDE[0] / 2 - GAP, YK + RAIL[0] / 2 + GAP, (YS + SIDE[0] / 2 + GAP, YK - RAIL[0] / 2 - GAP)),
+# each pin's pivot, the left side's (+y): the layers it passes (their world y spans, head side first), the gaps a
+# sleeve fills, the washers under its nut (packed so its thread starts between the last layer and the nut) and its
+# bolt's length (ISO 4014 M8, the stock length its grip takes: `grips` checks it)
+PIVOTS = {
+    "a": ([(YF - LEG[0] / 2, YF + LEG[0] / 2), (YR - LEG[0] / 2, YR + LEG[0] / 2)], (), 2, 80),
+    "b": ([(YS - PLATE / 2, YS + PLATE / 2), (YF - PLATE / 2, YF + PLATE / 2)], (1,), 3, 60),  # head out
+    "c": ([(YR - PLATE / 2, YR + PLATE / 2), (YK - RAIL[0] / 2, YK + RAIL[0] / 2)], (1,), 3, 65),
+    "d": ([(YS - SIDE[0] / 2, YS + SIDE[0] / 2), (YK - RAIL[0] / 2, YK + RAIL[0] / 2)], (1,), 1, 125),
 }
+# the pins put in from outside, the head out and the nut in: `b`'s thread past its nut would reach into the rear legs'
+# layer, which sweeps past it as the chair folds
+HEAD_OUT = {"b"}
+
+
+def _pivot(name: str) -> Pivot:
+    """Pin `name`'s pivot, its own z the world's y outward (the left side's; the right side's is the same, mirrored),
+    or inward for a pin in `HEAD_OUT`."""
+    layers, sleeves, nut_washers, length = PIVOTS[name]
+    if name in HEAD_OUT:  # the layers in its own z (the world's -y), the outside one first
+        layers = [(-b, -a) for a, b in reversed(layers)]
+        sleeves = tuple(len(layers) - g for g in sleeves)
+    return Pivot("ISO 4014 M8", layers=[(a * mm, b * mm) for a, b in layers], sleeves=sleeves,
+                 nut_washers=nut_washers, length=length * mm)
 
 
 class Chair(Assembly):
-    """The four frames pinned into the fold (`fold` 0 is open, 86.6deg folded flat), and the pivot bolts."""
+    """The four frames pinned into the fold (`fold` 0 is open, 86.6deg folded flat), and the pivots (`Pivot`: an M8
+    bolt, its washers, sleeve and nyloc a side)."""
 
     fold: Angle = 0 * deg
 
@@ -397,13 +403,11 @@ class Chair(Assembly):
         self.seat = Seat()
         self.struts = Struts()
         bolts = {}
-        for name, (y0, y1, sleeve) in BOLTS.items():
-            grip = y1 - y0
-            s0, s1 = (0.0, 0.0) if sleeve is None else (sleeve[0] - y0, sleeve[1] - y0)
+        for name in PIVOTS:
             for side in ("l", "r"):
-                bolt = PivotBolt(grip=grip * mm, sleeve0=s0 * mm, sleeve1=s1 * mm)
-                setattr(self, f"bolt_{name}_{side}", bolt)
-                bolts.setdefault(name, []).append(bolt)
+                pivot = _pivot(name)
+                setattr(self, f"bolt_{name}_{side}", pivot)
+                bolts.setdefault(name, []).append(pivot)
         d = BOLT * mm
         self.lk = mech.Linkage(self.front, [
             mech.Pin("a", self.front, A, self.rear, A, d=d, bolt=bolts["a"]),
@@ -413,12 +417,13 @@ class Chair(Assembly):
         ], drive="a", range=(0 * deg, FOLD * deg), at=self.fold, normal="-y",
             rides=[(self.seat.pad_l, self.rear), (self.seat.pad_r, self.rear)], name="fold")
         self.lk.place()
-        for name, (y0, y1, _) in BOLTS.items():
+        for name in PIVOTS:
             u, v = self.lk.pin_point(name)
             x, _, z = self.lk.world(u, v)
             left, right = bolts[name]
-            left.at(x * mm, y0 * mm, z * mm, axis="+y")  # the head inside, the nut out
-            right.at(x * mm, -y0 * mm, z * mm, axis="-y")
+            out = name in HEAD_OUT  # its z the world's y outward (the head inside, the nut out), or the other way
+            left.at(x * mm, 0 * mm, z * mm, axis="-y" if out else "+y")
+            right.at(x * mm, 0 * mm, z * mm, axis="+y" if out else "-y")
         self.port("folding", self.lk)
 
     def checks(self):
@@ -438,7 +443,8 @@ class Chair(Assembly):
                                    stops=stop, name="front edge 1300N")
         m = mass(self)
         yield check("chair mass under 8kg (a steel camp chair's)", m < 8 * kg, measured=m, expected="< 8kg")
-        for name in BOLTS:
+        yield from grips(self)
+        for name in PIVOTS:
             pin = next(p for p in self.lk.pins if p.name == name)
             for bolt in pin.bolts:
                 yield no_interference(bolt, pin.a)

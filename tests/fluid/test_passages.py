@@ -134,6 +134,8 @@ def test_a_leak_is_traced_to_its_gap():
     assert 9.9 < abs(joined.location[0]) < 10.0 and 30 <= joined.location[2] <= 55  # in the plug's gap
     # the side port leaks into the same air: traced once
     assert joined.message.count("narrows to") == 1
+    # fluids round two: no seal near the gap names it an open one
+    assert "no seal there: a gap left open (a groove without its ring" in joined.message
 
 
 def test_an_open_passage_is_traced_between_its_openings():

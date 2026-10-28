@@ -90,7 +90,8 @@ _LINES = (
     "Pipe threads (aicad.thread)",
     '  G34 = thread.pipe("G3/4")   ISO 228-1 (BSPP): 55deg Whitworth, G1/16 to G2; Thread(G34, 12 * mm), '
     "hole.tapped(G34) (its drill from the standard's table, 24.5mm); class A on a drawing (G3/4A)",
-    "  not in aicad yet: tapers (ISO 7-1's R and Rp, NPT), the US garden hose thread (NH)",
+    '  thread.pipe("R3/4"), "Rc3/4", "Rp3/4"   ISO 7-1 sealing threads (taper 1:16; R into Rc or Rp); '
+    'thread.npt("3/4") (ASME B1.20.1); thread.nh("3/4") the US garden hose thread 3/4-11.5 NH (aicad help threads)',
 )
 
 

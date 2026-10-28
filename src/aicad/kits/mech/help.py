@@ -94,11 +94,22 @@ _LINES = (
     "refused)",
     "  materials: mech.GEAR_MATERIALS (42CrMo4, 34CrNiMo6 through hardened; 18CrNiMo7-6 case hardened) or "
     "mech.GearMaterial(...); application K_A 1.5, accuracy Q_v 8, face_load K_Hbeta 1.3 by default",
-    "  yield from mech.Shaft(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], "
-    "speed=..., turning=\"ccw\", thrust=\"cross\").checks(life=20000*3600*s)   one shaft's statics in its own axes "
-    "(+z along it, toward the mate's axis): each bearing's radial and axial load, L10 life (ISO 281) and static "
-    "safety; thrust=\"cross\" (each held by a cap: thrust to the bearing it points at) or the locating bearing's "
-    "index; the 62xx bearings carry their load ratings",
+    "  yield from mech.Shaft.of(self, self.shaft, train=train, ratings=[R1, R2], bearings=[self.bearing_a, "
+    "self.bearing_b]).checks(life=20000*3600*s)   one shaft read from the model: its gears (the train's members on "
+    "it), each face's middle along it and the direction to its mate, its turning sense (input=\"ccw\": the input "
+    "about its own +z), its bearings' centres, its steps (its coaxial Cylinders; a pinion cut on it at its root), "
+    "its keyseats (the mech.Keys jointed to it) and its coupling (its longest end past a bearing); a gear or bearing "
+    "off its axis refused, naming how far",
+    "  the checks: each bearing's radial and axial load, L10 life (ISO 281) and static safety; DIN 743's fatigue and "
+    "static safety at the worst notch (shoulders, keyseats, notches=[(\"groove\", z, depth, r)], plain sections) "
+    "against 1.2; the slope at the bearings (0.001rad), the deflection at the gears (0.01 m_n), the twist (an "
+    "information against 0.25deg/m unless twist=); material=\"42CrMo4\" (mech.SHAFT_STEELS), fillet=0.4*mm (the "
+    "model's shoulders are sharp), roughness=6.3*um, peak=2 (static), reversing=False",
+    "  mech.Shaft(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], speed=..., "
+    "turning=\"ccw\", thrust=\"cross\", steps=[(z0, z1, d)], coupling=z)   the same typed, in the shaft's own axes "
+    "(+z along it, toward the mate's axis); without steps only the bearings are checked; thrust=\"cross\" (each "
+    "held by a cap: thrust to the bearing it points at) or the locating bearing's index; the 62xx bearings carry "
+    "their load ratings",
     "  mech.parallel_key(25*mm) is DIN 6885-1's 8x7 (t1 4, t2 3.3); yield from mech.key_checks(d, torque, length, "
     "hub=\"steel\")   the hub-side pressure against 100MPa (50 on cast iron)",
     "  self.key = mech.Key(d=25*mm, length=16*mm); joint(self.shaft.key_seat, self.key.seat, flip=True)   the key "
@@ -155,6 +166,9 @@ _LINES = (
     "Pose's n is that face's height: self.pinion.at(Pose(0*mm, 0*mm, 6*mm, turn)) puts its bottom face at z = 6mm",
     "  train.poses(a)[member]: a Pose(u, v, n, turn) in the assembly's frame (x, y, z of the member's own origin, "
     "its turn about +z), for .at(pose); a worm's only .turn counts: .on(self.worm_axis, turn=poses[self.worm].turn)",
+    "  mech.Train(..., frame=self.shafts_at): the train's axes laid in a Datum.frame of the assembly (its n the "
+    "input's axis): train.place(poses) places every posed member through it, train.put(part, pose) one part (a "
+    "spacer or key built in a member's axes); without a frame put is part.at(pose)",
     "",
     "Trains: one input, every member's motion and pose (G2a)",
     "  train = mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "

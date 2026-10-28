@@ -1,0 +1,10 @@
+# A one-piece printed flexure gripper: a PETG compliant mechanism printed flat, its jaws closed by a micro servo
+# through a pin in a slot (a Scotch yoke); the servo, its horn and the pin are bought.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+layer_height = "0.2mm"
+min_wall = "1.2mm"  # three perimeters; the leaves are thinner by design (the flex kit allows thin-wall on them)

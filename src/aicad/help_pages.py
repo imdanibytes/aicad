@@ -409,6 +409,8 @@ TOPICS = (
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own"),
     ("fdm", "aicad.kits.fdm:fdm_text",
      "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"),
+    ("flex", "aicad.kits.flex:flex_text",
+     "the flexure kit: one-piece compliant mechanisms, leaves that bend, poses, stress, fatigue and print checks"),
     ("structure", "aicad.structure:structure_text",
      "holds(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
     ("stiffness", "aicad.structure.stiffness_help:stiffness_text",

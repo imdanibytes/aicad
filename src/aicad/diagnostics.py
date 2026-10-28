@@ -106,6 +106,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the timber lints (`kernel.timber_lints`): a member's stock and length; the framing kit's checks'
              # warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch
              "timber-stock", "timber-length", "framing-nail-through", "framing-nail-split", "framing-notch",
+             # the flex kit's checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf
+             # lying flat or not whole extrusion lines thick, a leaf meeting its body with no root fillet
+             "flex-fatigue", "flex-layers", "flex-root",
              # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
              "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
              "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",

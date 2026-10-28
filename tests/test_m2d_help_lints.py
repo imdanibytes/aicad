@@ -23,7 +23,7 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # the tire example: the moulding lints
          "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
          # the vise's gaps: the turning lints
-         "turn-stock", "turn-off-axis", "tube-stock",
+         "turn-stock", "turn-off-axis", "tube-stock", "wound-cut",
          # the PC case: the sheet lints
          "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
          "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",

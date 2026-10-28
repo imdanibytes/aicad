@@ -8,8 +8,8 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
   farthest reach from the axis) and its length along it, the next bar on `turn_rules.BAR_SIZES` at least
   `DIAMETER_ALLOWANCE` over it, the blank `LENGTH_ALLOWANCE` longer, and the part's mass against its blank's.
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
-  or torus off it, and any other surface but a modelled `Thread`'s on the axis (single-point cut): a cross hole, a
-  flat, a keyway. Each is drilled or milled in a second setup; grouped by feature, so
+  or torus off it, a curve revolved about another axis, and any other surface but a modelled `Thread`'s on the axis
+  (single-point cut): a cross hole, a flat, a keyway. Each is drilled or milled in a second setup; grouped by feature, so
   `allow('turn-off-axis', on=self.<feature>, reason=...)` scopes it."""
 import math
 
@@ -18,7 +18,8 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.Bnd import Bnd_Box
-from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
+from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfRevolution,
+                         GeomAbs_Torus)
 from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
 
 from aicad import turn_rules as rules
@@ -84,7 +85,7 @@ def _made(node, profile) -> list[Diagnostic]:
     # turn-off-axis
     groups: dict = {}
     for f in faces_of(shape):
-        if _turned(f, axis, node):
+        if turned(f, axis, node):
             continue
         key = source.flags(f)
         groups.setdefault(key, []).append(f)
@@ -100,9 +101,10 @@ def _made(node, profile) -> list[Diagnostic]:
     return out
 
 
-def _turned(face, axis, node) -> bool:
+def turned(face, axis, node) -> bool:
     """Whether a lathe turns `face` about `axis` (through the part's origin): a plane square to it, a cylinder or a
-    cone on it, a sphere or a torus centred on it, or a modelled `Thread`'s face (single-point cut on its axis)."""
+    cone on it, a sphere or a torus centred on it, a curve revolved about it (a `Revolve` of a spline: the COPV's
+    domes), or a modelled `Thread`'s face (single-point cut on its axis). The winding lint reads it too."""
     from aicad.thread.feature import Thread
 
     if any(isinstance(t.feature, Thread) for t in node.local_body.table.faces.get(FaceKey(face), ())):
@@ -119,6 +121,11 @@ def _turned(face, axis, node) -> bool:
     if kind == GeomAbs_Sphere:
         c = s.Sphere().Location()
         return _off(np.array((c.X(), c.Y(), c.Z())), axis) < ON_AXIS
+    if kind == GeomAbs_SurfaceOfRevolution:
+        ax = s.AxeOfRevolution()
+        d, o = ax.Direction(), ax.Location()
+        return abs(float(np.array((d.X(), d.Y(), d.Z())) @ axis)) > PARALLEL and \
+            _off(np.array((o.X(), o.Y(), o.Z())), axis) < ON_AXIS
     return False
 
 

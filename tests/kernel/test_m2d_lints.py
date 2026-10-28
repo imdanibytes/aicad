@@ -438,7 +438,7 @@ def test_each_registered_lint_matches_its_implementation():
             # the tire example: the moulding lints
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
             # the vise's gaps: the turning lints
-            "turn-stock", "turn-off-axis",
+            "turn-stock", "turn-off-axis", "wound-cut",
             # the bicycle example: the welded tubes' stock
             "tube-stock",
 

@@ -156,6 +156,12 @@ PROCESSES = {
                             "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-grain", "hole-edge"),
                     lints_module="aicad.kernel.wood_lints", part_file="step", fab_module="aicad.kernel.fab_wood",
                     colour="#B5835A"),
+    # filament wound: fibre tows wet with resin wound on a liner or mandrel turning about the part's axis (its
+    # `turn_axis`, +z by default), then cured (`aicad.kits.composite`, `aicad.kernel.wound_lints`)
+    "wound": Process("wound", "filament winding: fibre tows wet with resin wound on a liner or mandrel turning about the "
+                     "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
+                     ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
+                     colour="#3C3C3C"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None),
 }
@@ -202,6 +208,10 @@ MATERIALS = {
     # 1.4310 (AISI 302) 7.9
     "nbr": 1.25,
     "stainless_302": 7.90,
+    # the COPV's wound plies (typical): T700S carbon in epoxy at 60% fibre by volume (1.80 x 0.6 + 1.20 x 0.4), E-glass
+    # in epoxy at 55% (2.54 x 0.55 + 1.20 x 0.45)
+    "carbon_epoxy": 1.56,
+    "glass_epoxy": 1.94,
     # the tire example's elastomers, each typical: carbon-black filled compounds run 1.10 to 1.20g/cm³ (a tread's
     # SBR/BR about 1.15, a sidewall's NR/BR about 1.12, a bead apex's hard filler about 1.20, a halobutyl inner liner
     # about 1.12; assumed: the makers' compound sheets are not open, so these are typical, not read)
@@ -488,7 +498,7 @@ def _unit3(v) -> tuple:
 
 
 def turn_axis_of(part, profile) -> Resolved:
-    """`part`'s effective turn axis (a turned part's, through its own origin): its class's `turn_axis`, else its
+    """`part`'s effective turn axis (a turned part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
     line that set it."""
     value, where = _declared(part, "turn_axis")

@@ -612,6 +612,17 @@ GLUE_UP_MOST = 4  # the most parts a glue-up taken off as one holds
 GLUE_UPS = 64  # the most glue-ups tried (each is swept as a part is): the smallest first
 
 
+def _made_up(assembly, members) -> str:
+    """How a glue-up's parts were joined for good: "wound and cured as one" when each pair of them is plies wound on
+    a part (`aicad.kits.composite.wound`), else "glued up on the bench"."""
+    from aicad.kits import permanent_pairs
+    from aicad.kits.composite.joints import joints_of
+
+    wound = {frozenset((a.name, b.name)) for a, b in joints_of(assembly)}
+    pairs = [frozenset(p) for p in permanent_pairs(assembly) if set(p) <= set(members)]
+    return "wound and cured as one" if pairs and all(p in wound for p in pairs) else "glued up on the bench"
+
+
 def glue_ups(assembly, names: list) -> list:
     """The glue-ups a build order may take off as one, when no part alone frees the rest: each connected set of 2 to
     `GLUE_UP_MOST` of `names` (children still on) joined by permanent kit joints (`aicad.kits.permanent_pairs`: glued
@@ -701,8 +712,8 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     plan = _plan(node, decl, ctx, found, last, seconds)
     if glued:
         plan = replace(plan, steps=tuple(
-            replace(st, notes=(*st.notes, f"glued up on the bench first ({', '.join(glued[st.part])}), then fitted as "
-                                          f"one: no part of it comes off alone"))
+            replace(st, notes=(*st.notes, f"{_made_up(node.part, glued[st.part])} first ({', '.join(glued[st.part])}), "
+                                          f"then fitted as one: no part of it comes off alone"))
             if st.part in glued else st for st in plan.steps))
     if found.broken is not None:
         i, part, previous, r = found.broken

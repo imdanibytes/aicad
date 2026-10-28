@@ -115,6 +115,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the solid-wood lints (`kernel.wood_lints`): the stock a part is dressed from, a blank no stock gives, short
              # grain; the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
              "wood-stock", "wood-blank", "wood-grain", "wood-tenon",
+             # the winding lint (`kernel.wound_lints`): a cut through a wound part's plies
+             "wound-cut",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
              # (`kernel.hole_edge`)
              "hole-edge",
@@ -140,7 +142,7 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
-            "turn-off-axis",
+            "turn-off-axis", "wound-cut",
             # the sheet-metal lints that flag a feature (a Flange, a Holes or cut, a Louvres)
             "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend", "sheet-hole-edge",
             "sheet-bend-relief", "sheet-louvre",
@@ -252,6 +254,8 @@ STOPPING = frozenset({
     "bad-thread",
     # an O-ring, a gland or a spring refused at its line (aicad.kits.fluid, mech.CompressionSpring)
     "bad-seal", "bad-spring",
+    # a dome, ply, liner or wound vessel refused at its line (aicad.kits.composite)
+    "bad-winding",
     # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
     # a reach check's failure: a tool's envelope blocked by a part (D1, aicad.access)

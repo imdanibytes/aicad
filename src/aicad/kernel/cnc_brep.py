@@ -1225,11 +1225,15 @@ def _near(body: Body, fa: _Face, fb: _Face, reach: float) -> bool:
     pb = pb[np.all((pb >= lo) & (pb <= hi), axis=1)]
     if len(pa) == 0 or len(pb) == 0:
         return False
-    best = math.inf
+    within = reach + ra + rb
     for k in range(0, len(pa), 512):  # in blocks: a 200 x 200 grid against another is 1.6e9 pairs at once
-        d = np.linalg.norm(pa[k:k + 512, None, :] - pb[None, :, :], axis=2).min()
-        best = min(best, float(d))
-    return best - ra - rb <= reach
+        block = pa[k:k + 512]
+        # a block of a grid's rows is a strip of its surface: only the other's samples near the strip's box can be
+        # within reach of it (the COPV's revolved liner walls: 1.6e9 pairs a pair of faces, 60s, without)
+        near = pb[np.all((pb >= block.min(axis=0) - within) & (pb <= block.max(axis=0) + within), axis=1)]
+        if len(near) and float(np.linalg.norm(block[:, None, :] - near[None, :, :], axis=2).min()) <= within:
+            return True
+    return False
 
 
 def _grown(f: _Face, w) -> float:

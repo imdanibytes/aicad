@@ -411,6 +411,8 @@ TOPICS = (
      "modelled threads: specs, [fits] thread, Thread, hole.tapped, threads_mate"),
     ("fluid", "aicad.kits.fluid.help:fluid_text",
      "sealed passages and pressure: O-ring glands, fluid.passages and walls, springs, pipe threads"),
+    ("composite", "aicad.kits.composite.help:composite_text",
+     "filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue"),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),

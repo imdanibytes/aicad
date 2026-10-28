@@ -152,6 +152,8 @@ def test_the_builtin_materials():
                               "stainless_316", "grey_iron", "pine", "oak", "plywood", "brass", "fr4", "carbide", "stepper_motor", "rolling_bearing",
                               # the valve example: the O-rings' and the spring's
                               "nbr", "stainless_302",
+                              # the COPV's wound plies
+                              "carbon_epoxy", "glass_epoxy",
                               "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
@@ -212,7 +214,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, timber, wood, none)"
+    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, timber, wood, wound, none)"
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 
@@ -234,7 +236,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
     # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
     # the tire example: its compounds (apex_compound ...) too
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, cherry, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nbr, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nbr, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 
@@ -404,7 +406,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 def test_every_process_has_a_settings_section_or_none():
     assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None,
                                                                      "tube": None, "sheet": "sheet", "timber": None, "wood": "wood",
-                                                                     "none": None}
+                                                                     "wound": None, "none": None}
 
 
 # --- process and material are reserved for everything but the class attribute ----------------

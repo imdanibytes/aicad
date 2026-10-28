@@ -360,6 +360,14 @@ for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rule
 ):
     register(_info)
 
+register(LintInfo(  # the winding lint (`aicad.kernel.wound_lints`)
+    "wound-cut", "warning", ("wound",),
+    "the faces of a filament-wound part that are not surfaces of revolution about its winding axis (its turn_axis, "
+    "+z by default): a hole, a slot or a flat cut through the plies severs their fibres",
+    "wind the opening in (a boss or an insert the fibres turn round), or allow('wound-cut', on=..., reason=...) "
+    "naming why the cut fibres are carried (a doubler, a bonded patch)",
+))
+
 register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
     "tube-stock", "info", ("tube",),
     "the round tube a tube part is cut from: its OD and wall against the 4130 sizes a stockist lists (inch ODs in "

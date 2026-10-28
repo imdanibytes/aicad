@@ -141,3 +141,35 @@ This closes half of finding 6 and the "buttons' screws" line of "Not modelled".
 - **Movement:** the screws join each button to the top only, so the tongue stays free in the apron's groove and `wood.movement` passes as before.
 
 Still open from finding 6: `wood.movement` still finds a tongue in its groove by bounding boxes, and the pegs' fit is not modelled.
+
+## Follow-up: wood and timber round two (plan rev 2 item 12, 2026-10-28)
+
+Spec: `docs/superpowers/specs/2026-10-28-aicad-wood-timber-round-two-design.md` (its Outcome). This closes findings 2,
+3, 4, 5, 9 and 10.
+
+- **Finding 2 (dovetails, drawbores, wedges):** `wood.dovetail` (through and half-blind, the slope by species, the
+  layout named in its check), `wood.mortise_tenon(drawbore=)` (a bought peg through holes offset 1.5mm toward the
+  shoulder) and `wood.mortise_tenon(through=True, wedged=True)` (two kerfs, two wedges, the mortise flared 1:8).
+- **Finding 3 (the mortise cut exactly to the tenon):** a blind mortise now runs 2mm past its tenon (`extra=`), and
+  `routed=True` rounds the mortise's ends and the tenon's edges to match. The table's eight mortises are routed and
+  42mm deep for their 40mm tenons.
+- **Finding 4 (two tenons in one leg):** `wood.checks` fails two tenons that collide or come within 0.5mm, naming
+  `wood.tenons_meet(j1, j2, how="mitre"|"shorten")`. The table's tenons pass each other by 9.9mm.
+- **Finding 5 (movement in plan only):** `wood.movement` moves the top in its thickness (0.54mm, from the aprons it
+  rests on) and moves every solid-wood holder too, each about its own glued joints or pins. A real finding: each
+  breadboard swells about its pegs into the top's shoulder by 0.1mm, so it now stands 0.6mm off it (the field is
+  shortened to keep the table 1800mm long). Each tenon reports its own movement across its glue line (0.84mm, under
+  the 1mm `wood-tenon-width` warning). Cup is read for each board (`wood_rules.cup`, a typical model from memory) and
+  warns `wood-cup` over 1mm unless `wood.movement` holds the board flat; the table's quartersawn and riftsawn boards
+  don't cup.
+- **Findings 9 and 10 (no optimiser, one sawing per part):** `sawn` may be a tuple, one per board, with
+  `board_widths=`; the width moves by the sum of its boards and `wood-mixed` names the step at each glue line. The fab
+  pack lays every blank on the boards a yard sells (`[wood] stock`, defaults 150/200/250mm by 2.4/3.0/3.6m) and writes
+  "Boards to buy" and `wood/boards.svg`. The table needs 5 boards: 54.3 bd ft for 37.5 in the cut list (74% yield),
+  59.7 to buy with 10% for defects (was 48.8 with a flat 30%: the old figure was low). The top's five boards come from
+  three boards, so they are not grain-matched; the legs' 12/4 board yields 46% because the shortest board sold is
+  2.4m.
+
+The table builds with 11 checks passing and no warning, in about 26s in the cloud box (about 10s before; the
+movement check now slices in three axes). Still open: finding 6's pegs' fit, finding 8 (remembered data), finding 11
+(the exploded overlap), resawing, colour and figure matching, and grades and prices.

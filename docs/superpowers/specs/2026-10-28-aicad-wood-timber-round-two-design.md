@@ -118,3 +118,43 @@ no more than its length.
   thickness, the aprons and breadboards moving too; each board's cup; the boards to buy laid out.
 - The shed: plumb tail cuts on its rafters; its skew nails as lines.
 - Dovetails, drawbores, wedges and tenons meeting are shown in tests and the making-joints skill.
+
+## Outcome
+
+Landed 2026-10-28 on branch `claude/project-thread-esavv0`, merged straight to master. Built in four parts, each
+reviewed, then merged and reviewed once more as a whole.
+
+- **A:** `wood.dovetail`, `mortise_tenon(extra=, routed=, drawbore=, wedged=)`, `wood.tenons_meet`, the collision
+  check. New core mechanism: `Meeting.made` and `Meeting.frame_at`, regions and frames a kit sizes from an evaluated
+  meeting (pure Python makers, so the kit still imports no OCP); parts that declare `_kit_interferes` (a peg in its
+  offset hole, a wedge in its kerf) are not `parts-overlap`. Drawings read rounded edges as "rounded R4".
+- **B:** movement in thickness, holders and carried parts that move, `wood-tenon-width`, `wood_rules.cup` and
+  `wood-cup`. A board named in `wood.movement` is held flat: a `flat` channel from the checks to the lints
+  (`check_run`, `kernel/measure/run.py`, `_build._verdicts`). The spec's "0.3mm" was the flatsawn figure; the
+  quartersawn top moves 0.54mm in its thickness.
+- **C:** mixed sawings (`rules.Sawings`, `board_widths=`, `wood-mixed`), `[wood] stock`, `aicad.wood_layout` (reusing
+  `board_rules.nest` with turning off), "Boards to buy" and `wood/boards.svg`. Beyond the spec: a thin blank may be
+  planed from a thicker board's offcut (up to 1.5 times its quarter), so 14 buttons don't buy a 2.4m 4/4 board.
+- **D:** `framing.end_cut` (plumb, level or square, through the corner it keeps at full length), skew nails placed as
+  lines in the kernel from the members as built (30° to the square of the joint, started a third of the length back)
+  and read by every nail check and `timber.md`'s skew-nail schedule, and the true contact patch (the common face,
+  split into convex pieces). The shed's 90mm skew nails into 47mm members came out of the far face: 24 joints now take
+  3.35x75 nails. Its rafter tails are cut plumb on a fascia line.
+- **Review fixes:** the wood and framing checks read shapes shared by like parts with destructive booleans (OCCT-082,
+  some already on master); all are `nd_common` now, with a test that builds the table and the shed and compares every
+  shared shape. A mixed glue-up's `wood-cup` names its worst board.
+- Also: `docs/guide/bought-parts.md`'s three snippets marked `python fragment` (a failing doc test on master).
+
+No OpenCascade issue turned up: 490-499 are unused.
+
+Carry-overs:
+- Skew nails are not drawn on the shop drawings, a nail through a third member isn't read, and the face a skew nail is
+  driven from isn't chosen to keep it over `into` (one end-rafter nail reaches 34mm, over its 30mm 8d).
+- The skew-nail schedule gives each joint in the axes of the assembly that made it, not the model's.
+- Drawings don't dimension a dovetail's layout or a drawbore's offset; `reference.py` and the features page don't
+  list the new joints.
+- `wood.seasonal` refuses a mixed sawing tuple.
+- The cut list buys whole boards: no cut-to-length boards, resawing, grades, prices, figure or colour matching.
+- Every new wood figure (dovetail slopes, mortise extra, drawbore offset, wedges, cup model, glue movement, defects,
+  stock sizes) is typical and from memory; the cloud box can't reach the Wood Handbook.
+- The table's build went from about 10s to 26s in the cloud box: the movement check now slices in three axes.

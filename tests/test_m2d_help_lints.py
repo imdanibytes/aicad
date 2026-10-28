@@ -32,7 +32,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # the table: the wood lints
          "wood-stock", "wood-blank", "wood-grain",
          # plan rev 2 item 10: the profile-cutting lints
-         "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock")
+         "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
+         # plan rev 2 item 10: the sewn lints
+         "sewn-stock", "sewn-width")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

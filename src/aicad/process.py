@@ -202,6 +202,13 @@ PROCESSES = {
                      "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
                      ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
                      colour="#3C3C3C", scopable=("wound-cut", "hole-edge")),
+    # cut from a roll of fabric and sewn: a panel whose edges are hemmed or sewn into sleeves round rails
+    # (`aicad.kits.sewn`, `aicad.kernel.sewn_lints`); its cut patterns at 1:1 in the fab pack's `sewn/`
+    # (`aicad.kernel.fab_sewn`)
+    "sewn": Process("sewn", "sewn textile: fabric panels cut from a roll, hemmed, and sewn into sleeves round their "
+                            "rails (aicad.kits.sewn)", "sewn", ("sewn-stock", "sewn-width", "hole-edge"),
+                    lints_module="aicad.kernel.sewn_lints", part_file="step", fab_module="aicad.kernel.fab_sewn",
+                    colour="#8C7B55", scopable=("hole-edge",), blank="aicad.kernel.sewn_lints:blank"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
@@ -263,6 +270,10 @@ MATERIALS = {
     # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
     "polyester": 1.38,
     "pa66": 1.14,
+    # typical: a 12oz/yd² polyester (or cotton) duck canvas, about 407 g/m² and about 1mm thick, so about 0.40g/cm³
+    # over its thickness (assumed: no maker's sheet read; 10 to 12oz duck runs 340 to 410 g/m², 0.8 to 1.1mm): a
+    # sewn panel's (`aicad.kits.sewn`) weight per area is this times its thickness
+    "polyester_canvas": 0.40,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
     # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
     # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the

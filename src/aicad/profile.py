@@ -36,6 +36,8 @@ FDM printer's settings, the fit allowances and the materials.
   typical), which `cut.md` names (the shop offsets its path by half of it) and no hole may be narrower than;
   `thickest = { steel = "12mm" }`, the thickest plate the shop cuts, by material name or family (steel, stainless,
   aluminium, brass), over the method's typical.
+- `[sewn]` (sewn textile, `aicad.kits.sewn`): `roll_width = "1524mm"` (60in, typical), the width of the fabric
+  roll the panels are cut from: `sewn-width` warns of a panel wider, and `sewn.md` buys the length of roll each takes.
 - `[wood]` (the table): solid wood's seasonal movement (`aicad.wood_rules` gives the sources): `rh = ["30%",
   "65%"]`, the indoor relative humidity's range over the year (a heated home's dry winter to a humid summer,
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
@@ -191,6 +193,8 @@ class Profile:
     wood_made: float = 8.0
     # `[timber]` (the shed): the longest length the cut list buys (None: any length sold)
     timber_longest: Quantity | None = None
+    # `[sewn]` (sewn textile): the fabric roll's width (`aicad.kits.sewn.ROLL_WIDTH`, 60in, typical)
+    sewn_roll: Quantity = 1524 * mm
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -305,7 +309,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "mould_pull", "sheet_radius", "sheet_k_factor",
                                                             "sheet_size", "sheet_brake", "cut_method", "cut_kerf",
                                                             "cut_thickest", "wood_rh",
-                                                            "wood_temperature", "wood_made", "timber_longest"}
+                                                            "wood_temperature", "wood_made", "timber_longest",
+                                                            "sewn_roll"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
@@ -318,6 +323,7 @@ _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
 _CUT_KEYS = ("method", "kerf", "thickest")
 _WOOD_KEYS = ("rh", "temperature", "made")
 _TIMBER_KEYS = ("longest",)
+_SEWN_KEYS = ("roll_width",)
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
 _SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
                          for s in ((p, "printer") if p == "fdm" else (p,))),
@@ -1030,12 +1036,37 @@ def _check_cut(get) -> tuple:
             ("thickest", _bad_thickest(get("cut_thickest"))))
 
 
+def _bad_roll(value) -> str | None:
+    """Why a `[sewn] roll_width` is not one: a length over 0, at most 10m."""
+    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
+            not 0 < value.value <= 10000:
+        return "expected a length over 0 and at most 10m, like \"1524mm\" or \"60in\""
+    return None
+
+
+def _read_sewn(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _SEWN_KEYS:
+            raise _bad(filename, f"sewn.{key}", f"unknown key (keys: {', '.join(_SEWN_KEYS)})")
+        value = _parse_quantity(raw, "length", filename, "sewn.roll_width")
+        problem = _bad_roll(value)
+        if problem is not None:
+            raise _bad(filename, "sewn.roll_width", problem)
+        kwargs["sewn_roll"] = value
+    return kwargs
+
+
+def _check_sewn(get) -> tuple:
+    return (("roll_width", _bad_roll(get("sewn_roll"))),)
+
+
 # Each process section's reader and check, by section, in the registry's order (a test holds every section a process
 # names, but [fdm], to a reader here)
 _READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet,
-            "cut": _read_cut, "wood": _read_wood, "timber": _read_timber}
+            "cut": _read_cut, "wood": _read_wood, "timber": _read_timber, "sewn": _read_sewn}
 _CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "cut": _check_cut,
-           "wood": _check_wood, "timber": _check_timber}
+           "wood": _check_wood, "timber": _check_timber, "sewn": _check_sewn}
 _PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
 _PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
 _PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}

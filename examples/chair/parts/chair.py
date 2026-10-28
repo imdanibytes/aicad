@@ -13,11 +13,13 @@ Intake:
   the front edge was 600N, 60mm in, recalled; the docstring had named EN 581-2's camping class 1300N.
 - Process: every frame is straight-gauge steel tube cut from a stockist's inch sizes and welded (assumed: TIG, mild
   steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs (5mm) and the stop pads (10mm)
-  are steel plate, laser cut (`process = "cut"`) and welded onto their tubes (`weld.tab`); the pivots are M8 hex bolts with nuts, bought; the seat and back are sewn polyester canvas, bought.
+  are steel plate, laser cut (`process = "cut"`) and welded onto their tubes (`weld.tab`); the pivots are M8 hex
+  bolts with nuts, bought; the seat and back are polyester canvas panels sewn into sleeves round their tubes
+  (`aicad.kits.sewn`, `process = "sewn"`): the seat's round its front and back rails, the back's round the back's
+  two uprights (a director's chair's), each sleeve's inside 1mm clear of its tube.
 - Tubes (OD x wall): the front frame's and rear legs' 1 x .065in (`mech.stands` sized them: 7/8 x .049in, the
-  first pick, yields at the front frame's bend under the seat load), the seat rails 7/8 x .065in (.049 yields at `d` under the
-  seat and back load), the struts and
-  every cross rail 3/4 x .049in.
+  first pick, yields at the front frame's bend under the seat load), the seat rails 7/8 x .065in (.049 yields at `d`
+  under the seat and back load), the struts and every cross rail 3/4 x .049in.
 
 Options considered:
 1. A four-bar ("director's" side fold): the front legs and back are one bent tube a side (the ground link), the rear
@@ -44,7 +46,7 @@ What aicad checks: the fold (every pair of links, and the bolts, kept apart over
 the open chair standing under three load cases, held by its pins, the stop where the rear legs' tops bear under the
 seat and the floor (`mech.stands`: the stop pushes, both feet stay down, the feet's grip, each frame's tubes in
 bending and each bolt in shear and bearing); the welds, the tabs' and pads' among them (`weld.checks`); the bolts in
-their holes. What it does not: the canvas's pull on the rails, a load off the middle, buckling, fatigue, the tabs'
+their holes. What it does not: the canvas's pull on its tubes, a load off the middle, buckling, fatigue, the tabs'
 strength round their pins, and the chair's own weight in its statics."""
 import math
 
@@ -65,7 +67,7 @@ from aicad import (
     mm,
     no_interference,
 )
-from aicad.kits import mech, weld
+from aicad.kits import mech, sewn, weld
 
 # steel tube (OD, wall), mm: a stockist's inch sizes
 RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
@@ -73,6 +75,7 @@ LEG = (25.4, 1.651)  # 1 x .065: the front frame and the rear legs (sized by `st
 SIDE = (22.225, 1.651)  # 7/8 x .065: the seat rails (7/8 x .049 yields at `d` under the seat and back load)
 PLATE = 5.0  # the pivot tabs
 PAD = 10.0  # the stop pads' plate
+SLEEVE_GAP = 1.0  # a canvas sleeve's inside clear of its tube
 BEND = 60.0  # the front frame's bend, centreline radius (a bender's die, 2.7 x OD)
 TAB_START = LEG[0] / 2 - LEG[1] / 2  # a tab's foot from a leg's axis, mid-wall
 HOLE = 8.4  # an M8 bolt's clearance hole (ISO 273, medium)
@@ -141,7 +144,7 @@ R_STOP = (R_TOP[0] - LEG[0] / 2 * R_UP[1], R_TOP[1] + LEG[0] / 2 * R_UP[0])  # t
 F_STRETCH = _at_z(F_FLOOR, F_BEND, 90.0)  # the front legs' stretcher
 R_STRETCH = (R_END[0] + 30 * R_UP[0], R_END[1] + 30 * R_UP[1])  # the rear legs', by the feet: clear of the front's
 BACK_RAIL = (F_TOP[0] - 30 * UP[0], F_TOP[1] - 30 * UP[1])
-SEAT_TOP = (280.0, 447.0)  # the seat's middle, on the canvas
+SEAT_TOP = (280.0, 458.0)  # the seat's middle, on the canvas's top
 
 
 def _rail_z(x):
@@ -194,23 +197,6 @@ class PinRoom(Tool):
 
     def build(self):
         self.body = Cylinder(HOLE / 2 * mm, self.z1 - self.z0).at(self.x, self.y, self.z0)
-
-
-class Canvas(Part):
-    """A sewn polyester canvas panel, `length` x `width`, 1.5mm thick, bought: modelled flat between its rails (its
-    hems wrapped round them are not), its own x along `turn` (deg) in its link's plane, centred at `(x, y)`."""
-
-    process = "none"
-    material = "polyester"
-    x: Length = 0 * mm
-    y: Length = 0 * mm
-    turn: Angle = 0 * deg
-    length: Length = 300 * mm
-    width: Length = 400 * mm
-
-    def build(self):
-        # its length along `turn` in the plane, its width along the link's z (the chair's width)
-        self.panel = Box(self.length, 1.5 * mm, self.width).at(self.x, self.y, -self.width / 2, turn=self.turn)
 
 
 class StopPad(Part):
@@ -285,11 +271,17 @@ class FrontFrame(Assembly):
         for side in ("l", "r"):
             setattr(self, f"hole_a_{side}", Cut(getattr(self, f"leg_{side}"), by=self.room_a))
             setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
+        # the back canvas: from 70mm up the back (clear of the tabs) to 25mm under its top rail, sewn into a sleeve
+        # round each upright, behind them (its own x from the right upright to the left, its own y back, its own z up
+        # the back); its underside the uprights' radius and the gap behind their axes
         lo = (F_BEND[0] + 70 * UP[0], F_BEND[1] + 70 * UP[1])
         hi = (BACK_RAIL[0] - 25 * UP[0], BACK_RAIL[1] - 25 * UP[1])
         mid = _along(lo, hi, 0.5)
-        self.back = Canvas(x=mid[0] * mm, y=mid[1] * mm, turn=math.degrees(math.atan2(UP[1], UP[0])) * deg,
-                           length=math.dist(lo, hi) * mm, width=2 * (YF - LEG[0] / 2 - 4) * mm)
+        ri = LEG[0] / 2 + SLEEVE_GAP
+        self.back = sewn.panel(2 * YF * mm, math.dist(lo, hi) * mm).at(
+            (mid[0] - ri * FWD[0]) * mm, (mid[1] - ri * FWD[1]) * mm, YF * mm, turn=90 * deg, axis=(UP[0], UP[1], 0))
+        sewn.sleeve(self.back, round=self.leg_r)
+        sewn.sleeve(self.back, round=self.leg_l)
 
     def checks(self):
         yield from weld.checks(self)
@@ -362,11 +354,14 @@ class Seat(Assembly):
         for side in ("l", "r"):
             setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
             setattr(self, f"hole_d_{side}", Cut(getattr(self, f"rail_{side}"), by=self.room_d))
-        lo, hi = 85.0 + RAIL[0] / 2 + 0.5, 455.0 - RAIL[0] / 2 - 0.5
-        mid = (lo + hi) / 2
-        self.canvas = Canvas(x=mid * mm, y=_rail_z(mid) * mm,
-                             turn=math.degrees(math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0])) * deg,
-                             length=(hi - lo) * mm, width=400 * mm)  # short of the bolts' heads inside the rails
+        # the seat canvas: over the back and front rails' tops, sewn into a sleeve round each, its underside the
+        # rails' radius and the gap over their axes; 400mm wide, short of the bolts' heads inside the seat rails
+        ri = RAIL[0] / 2 + SLEEVE_GAP
+        self.canvas = sewn.panel(math.dist(back, front) * mm, 400 * mm).at(
+            (back[0] - ri * math.sin(slope)) * mm, (back[1] + ri * math.cos(slope)) * mm, 0 * mm,
+            turn=math.degrees(slope) * deg)
+        sewn.sleeve(self.canvas, round=self.back)
+        sewn.sleeve(self.canvas, round=self.front)
 
     def checks(self):
         yield from weld.checks(self)

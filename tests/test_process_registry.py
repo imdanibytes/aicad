@@ -33,6 +33,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "timber": (True, False, None, False, "aicad.kernel.fab_timber"),
         "wood": (False, False, "step", False, "aicad.kernel.fab_wood"),
         "wound": (False, False, "step", False, None),
+        "sewn": (False, False, "step", False, "aicad.kernel.fab_sewn"),
         "none": (None, False, None, False, None),
     }
 
@@ -126,10 +127,18 @@ def test_every_registry_hook_names_a_function():
 
 def test_the_processes_of_plan_rev_2_item_10():
     """Profile cutting (`cut`): its `[cut]` section, its four lints and hole-edge, the face and hole ones scopable,
-    a made row from its STEP and its BOM blank, and its own folder of the fab pack (`cut.md`, `cut/`)."""
+    a made row from its STEP and its BOM blank, and its own folder of the fab pack (`cut.md`, `cut/`); sewn textile
+    (`sewn`) the same with its two."""
     cut = PROCESSES["cut"]
     assert (cut.settings, cut.lints_module, cut.blank) == ("cut", "aicad.kernel.cut_lints",
                                                            "aicad.kernel.cut_lints:blank")
     assert cut.lints == ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge")
     assert cut.scopable == ("cut-profile", "cut-small-hole", "hole-edge")
     assert LINTS["cut-profile"].level == "error" and LINTS["cut-stock"].level == "info"
+    # sewn textile (`sewn`): its `[sewn]` section, its two lints (neither flags a feature: the pattern is the whole
+    # panel's) and hole-edge, a made row from its STEP and its BOM blank, and `sewn.md` and `sewn/`
+    sewn = PROCESSES["sewn"]
+    assert (sewn.settings, sewn.lints_module, sewn.blank) == ("sewn", "aicad.kernel.sewn_lints",
+                                                              "aicad.kernel.sewn_lints:blank")
+    assert sewn.lints == ("sewn-stock", "sewn-width", "hole-edge") and sewn.scopable == ("hole-edge",)
+    assert LINTS["sewn-stock"].level == "info" and LINTS["sewn-width"].level == "warning"

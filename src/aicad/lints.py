@@ -517,6 +517,25 @@ for _info in (  # the profile-cutting lints (`aicad.kernel.cut_lints`, `aicad.cu
 ):
     register(_info)
 
+_SEWN = ("sewn",)
+
+for _info in (  # the sewn lints (`aicad.kernel.sewn_lints`, `aicad.kits.sewn`): read off the panel's cut pattern
+    LintInfo(
+        "sewn-stock", "info", _SEWN,
+        "the fabric a sewn panel is cut from: its material, thickness and weight per area, the roll's width ([sewn] "
+        "roll_width), the panel's finished and cut size (each end's hem or sleeve and the side hems added), its cut "
+        "area, its sleeves and the cut piece's mass; a sewn part not made by sewn.panel has no pattern to read",
+        "nothing: it is the cutting list's line (sewn.md)",
+    ),
+    LintInfo(
+        "sewn-width", "warning", _SEWN,
+        "a sewn panel's cut piece against the roll it is cut from: its narrower side wider than the roll ([sewn] "
+        "roll_width, 60in by default) can't be cut in one piece",
+        "narrow the panel, buy a wider roll ([sewn] roll_width), or make it of two panels seamed together",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
     "hole-edge", "warning", tuple(PROCESSES),  # every process
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "

@@ -5,6 +5,7 @@
     Skin.radial(lambda t, s: (30 + 4 * math.cos(3 * t)) * mm, 120 * mm)   # r(angle, fraction up), a vase
     Skin.surface(lambda u, v: (x, y, z))            # any surface, u around (0 to 1, closed), v along (0 to 1)
     Skin.blob([Skin.ball(c, r), Skin.capsule(a, b, r)], smooth=6 * mm)    # an implicit blend of round primitives
+    Skin.network([ring0, ring1, tip], [guide0, guide1, guide2, guide3])  # a curve network's Gordon surface
 
 A box is easy for a model to write because it is a few numbers. So is this: a skin is rings of points, and the
 constructors make the rings from a formula (`radial`, `surface`) or from a field (`blob`), so a fluted vase, a
@@ -73,6 +74,21 @@ def _ring(value, i: int, source: str | None) -> tuple[Vec, ...]:
         return (pts[0],)  # a ring shrunk to a point: a tip
     if math.dist(pts[0], pts[-1]) <= GAP:
         raise _args(f"{what} returns to its first point by itself: leave the repeated last point out", source)
+    return pts
+
+
+def _guide(value, j: int, source: str | None) -> tuple[Vec, ...]:
+    """Guide `j` of a `Skin.network` as its points."""
+    what = f"Skin.network guide {j}"
+    if isinstance(value, Spine):
+        if value.kind != "spline" or value.closed:
+            raise _args(f"{what} is an open Spine.spline or a list of points; got a {value.describe()}", source)
+        return value.points
+    if not isinstance(value, (tuple, list)) or _is_point(value):
+        raise _args(f"{what} is a list of points (x, y, z) or an open Spine.spline; got {value_text(value)}", source)
+    pts = tuple(_point(p, f"{what} point {k}", source) for k, p in enumerate(value))
+    if len(pts) < 2:
+        raise _args(f"{what} has {len(pts)} point: a guide needs at least 2", source)
     return pts
 
 
@@ -264,6 +280,38 @@ class Skin(Feature):
                            f"Skin.surface point({i / around:.4g}, {v:.4g})", src) for i in range(around)]
             rings.append(_tip_or(ring))
         return cls._made(rings, cut, f"surface, {along + 1} rings of {around}", src, wall, open)
+
+    @classmethod
+    def network(cls, rings: list, guides: list, *, around: int = AROUND, along: int = ALONG,
+                wall: Quantity | None = None, open: str | None = None, cut: bool = False) -> "Skin":
+        """A body through a curve network: `rings`, closed curves across it in order (each a list of points, a
+        closed `Spine.spline`, or one point at either end: a tip), and `guides`, three or more open curves running
+        from the first ring to the last and crossing every ring on the way (each a list of points or an open
+        `Spine.spline`), listed in the order they cross the rings, the way round the rings run. The surface is the
+        Gordon surface through both (`aicad.core.network`): it runs through every ring and every guide. Rings may
+        have any number of points each; the result is sampled `around` points round and at least `along` steps
+        along (every ring at its own station). An end ring that is not a tip must lie in a plane."""
+        src = caller_source()
+        around = _count(around, "Skin.network around", 6, src)
+        along = _count(along, "Skin.network along", 2, src)
+        if not isinstance(rings, (list, tuple)) or len(rings) < 2:
+            raise _args(f"Skin.network rings is a list of at least 2 rings, got {value_text(rings)}", src)
+        if not isinstance(guides, (list, tuple)) or len(guides) < 3:
+            raise _args(f"Skin.network guides is a list of at least 3 curves (round a closed ring the guides are "
+                        f"interpolated periodically), got {value_text(guides)}", src)
+        made = tuple(_ring(r, i, src) for i, r in enumerate(rings))
+        for i, r in enumerate(made[1:-1], 1):
+            if len(r) == 1:
+                raise _args(f"Skin.network ring {i} is a single point: only the first and last may be tips", src)
+        lines = tuple(_guide(g, j, src) for j, g in enumerate(guides))
+        from aicad.core.network import NetworkError, gordon
+
+        try:
+            made_rings = gordon(made, lines, around, along)
+        except NetworkError as err:
+            raise _args(f"Skin.network: {err}", src) from None
+        return cls._made(made_rings, cut, f"network of {len(made)} rings and {len(lines)} guides, "
+                                          f"{len(made_rings)} rings of {around}", src, wall, open)
 
     @staticmethod
     def ball(centre: tuple, r: Quantity) -> "Primitive":

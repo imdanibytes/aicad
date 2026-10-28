@@ -34,7 +34,9 @@ from OCP.BRepFill import BRepFill
 from OCP.BRepLib import BRepLib
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.collections import HArray1_double, HArray1_gp_Pnt2d
-from OCP.Geom import Geom_OffsetSurface
+from OCP.Geom import Geom_OffsetSurface, Geom_RectangularTrimmedSurface
+from OCP.GeomAbs import GeomAbs_C2
+from OCP.GeomConvert import GeomConvert_ApproxSurface
 from OCP.Geom2dAPI import Geom2dAPI_Interpolate
 from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Solid
@@ -43,13 +45,16 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.BRepClass import BRepClass_FaceClassifier
 
-from aicad.kernel.faces import FaceKey, faces_of, is_valid, volume
+from aicad.kernel.faces import FaceKey, faces_of, is_valid, volume, volume_props
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 TABLE = 400  # points along each of the anchor's u and v lines, for the arc-length maps
 SAMPLES = 16  # points along a sketch edge (a line: 8)
 BEHIND = 0.05  # mm: the solid starts this far behind the face, into what it joins (or out of what it cuts)
+MARGIN = 0.05  # the fitted offset patches reach this fraction of the pattern's (u, v) size past it each way
+FIT = 1e-5  # mm: how far a fitted offset patch may stray from the true offset
+VOLUME_TOL = 1e-3  # of the pattern's volume: how far the body's change may be from the material (`joined`)
 
 
 def _v(p) -> np.ndarray:
@@ -231,8 +236,9 @@ def wrap_tool(feature: Hashable, target_face, sketch_faces: list, depth: float, 
     out_sign = mapping.flip  # the surface's own normal is outward on a forward face
     behind, ahead = (-BEHIND, depth) if not cut else (BEHIND, -depth)
     base = mapping.surface
-    near = Geom_OffsetSurface(base, out_sign * behind)
-    far = Geom_OffsetSurface(base, out_sign * ahead)
+    box = _uv_box([c for pair in laid for wires in pair for curves in wires for c in curves], mapping)
+    near = _offset(base, out_sign * behind, box)
+    far = _offset(base, out_sign * ahead, box)
     top, side = Tag(feature, "top"), Tag(feature, "side")
     solids, tables = [], {}
     for near_2d, far_2d in laid:
@@ -268,6 +274,68 @@ def wrap_tool(feature: Hashable, target_face, sketch_faces: list, depth: float, 
 
     shape = solids[0] if len(solids) == 1 else compound([TaggedShape(s, TagTable({})) for s in solids]).shape
     return TaggedShape(shape, TagTable(tables)), mapping.stretch
+
+
+def _uv_box(curves: list, mapping: Mapping) -> tuple[float, float, float, float]:
+    """The (u, v) box round the 2D `curves` with `MARGIN` of its size each way (within a bounded surface's own)."""
+    us, vs = [], []
+    for c in curves:
+        for k in range(17):
+            p = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / 16)
+            us.append(p.X())
+            vs.append(p.Y())
+    du, dv = (max(us) - min(us)) * MARGIN + 1e-6, (max(vs) - min(vs)) * MARGIN + 1e-6
+    lo_u, hi_u, lo_v, hi_v = mapping.surface.Bounds()
+    u0, u1 = min(us) - du, max(us) + du
+    v0, v1 = min(vs) - dv, max(vs) + dv
+    if not mapping.surface.IsUPeriodic():
+        u0, u1 = max(u0, lo_u), min(u1, hi_u)
+    if not mapping.surface.IsVPeriodic():
+        v0, v1 = max(v0, lo_v), min(v1, hi_v)
+    return u0, u1, v0, v1
+
+
+def _offset(surface, d: float, box: tuple):
+    """`surface` moved `d` along its normal, in the same (u, v): the elementary surface it is when it is one (a
+    cylinder's is a cylinder), else a B-spline fitted to the offset over `box` (`GeomConvert_ApproxSurface`, to
+    `FIT`): an offset surface's booleans ran 25s a glyph-row on the tire's sidewall, the fitted patch's a few."""
+    offset = Geom_OffsetSurface(surface, d)
+    plain = offset.Surface()
+    if plain is not None and not isinstance(plain, Geom_OffsetSurface):
+        return plain
+    trimmed = Geom_RectangularTrimmedSurface(offset, *box)
+    approx = GeomConvert_ApproxSurface(trimmed, FIT, GeomAbs_C2, GeomAbs_C2, 9, 9, 100, 1)
+    if approx.IsDone() and approx.HasResult() and approx.MaxError() <= FIT:
+        return approx.Surface()
+    return offset
+
+
+def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, head: str) -> TaggedShape:
+    """`body` with the wrap's `tool` fused on (or cut out), guarded by volume as a helical sweep is
+    (`helix._check`): the result within the two, and the body changed by the material (the tool less what lies in
+    the body, or what does), from two exact body volumes, within `VOLUME_TOL` of the tool. The boolean guard's own
+    defect boolean (the tool against the result, `ops._require_sound`) meets the pattern's faces lying on the
+    result's: same-domain faces on a torus or a B-spline, 25s a row of glyphs on the tire's sidewall, where this is
+    one boolean of the tool against the body and two volumes."""
+    from aicad.kernel import ops  # noqa: PLC0415
+    from aicad.kernel.helix import _material  # noqa: PLC0415
+
+    def sound(before, tool_shape, after, feature_, what, pave=None):
+        ops._require_within(before, tool_shape, after, feature_, what)
+
+    result = ops.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
+    material = _material(body, tool, cut, feature)
+    vt = volume_props(tool.shape, exact=True).Mass()
+    change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
+    change = -change if cut else change
+    tol = VOLUME_TOL * vt
+    if material <= tol and abs(change) <= tol:
+        what = "cuts nothing: the pattern lies off the body" if cut else "adds nothing: the pattern lies inside the body"
+        raise KernelOpError(feature, f"{head}: the wrap {what}", code="no-effect")
+    if abs(change - material) > tol:
+        raise KernelOpError(feature, f"{head}: volume guard: the body changed by {change:.4g}mm3, the pattern's "
+                                     f"material is {material:.4g}mm3 (within {tol:.3g}mm3)")
+    return result
 
 
 def on_face(face, point) -> bool:

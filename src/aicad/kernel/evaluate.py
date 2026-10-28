@@ -1464,15 +1464,22 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
             flats = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], WORLD)
         else:
             flats = [_sketch_face_of(sketch.kind, sketch.dims, WORLD, feature).face]
+        if feature.turn:
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+            from OCP.gp import gp_Ax1, gp_Dir
+            from OCP.TopoDS import TopoDS
+
+            spin = gp_Trsf()
+            spin.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(feature.turn))
+            flats = [TopoDS.Face(BRepBuilderAPI_Transform(f, spin, True).Shape()) for f in flats]
         tool, stretch = wrap.wrap_tool(feature, face, flats, feature.depth, feature.cut, feature.at, head,
                                        lean=math.tan(math.radians(feature.taper)))
     if notes is not None and stretch > WRAP_STRETCH:
         notes.append((feature, "wrap-stretch", f"lengths along {feature.onto} stretch up to {100 * stretch:.1f}% "
                                                "away from the anchor (the face is not developable there)"))
     _note_tool(feature, None, tool.shape, curved=True)
-    if feature.cut:
-        return cut_body(body, tool, None)
-    return fuse(body, tool, feature)
+    with _kernel_errors(feature, head):
+        return wrap.joined(body, tool, feature.cut, feature, head)
 
 
 WRAP_STRETCH = 0.005  # a wrap stretching lengths by more than this (0.5%) says so

@@ -1441,7 +1441,9 @@ class Wrap(Feature):
     cone's band that is the face unrolled; on a doubly curved face lengths away from the anchor stretch, and the build
     says by how much (the `wrap-stretch` note). The sketch is drawn unplaced (on its own XY); a `Sketch.text` is laid
     glyph by glyph. `taper` leans the sides in by that angle from the face's normal (a mould's draft): the far
-    outline is the sketch's inset by depth·tan(taper), as a drafted letter's is (`lettering.inset_wire`).
+    outline is the sketch's inset by depth·tan(taper), as a drafted letter's is (`lettering.inset_wire`). `turn` turns
+    the sketch about its origin first (counterclockwise seen from outside the face): text whose up should run against
+    the face's v reads the right way up turned 180deg.
 
     Faces: `top` (a raised pattern's top, a sunk one's floor) and `side`. Refused: `onto` naming other than one face,
     a sketch or anchor off the face (`off-face`), a placed sketch."""
@@ -1449,7 +1451,7 @@ class Wrap(Feature):
     ROLES = ("top", "side")
 
     def __init__(self, sketch: Sketch, onto: Ref, depth: Quantity, *, cut: bool = False,
-                 at: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), taper: Quantity = 0 * deg):
+                 at: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), taper: Quantity = 0 * deg, turn: Quantity = 0 * deg):
         super().__init__()
         src = self._source
         if not isinstance(sketch, Sketch):
@@ -1466,6 +1468,7 @@ class Wrap(Feature):
                              source=src)
         self.at = tuple(to_mm(a, "Wrap at", src) for a in at)
         self.taper = float(require(taper, "angle", "Wrap taper", src).value)
+        self.turn = float(require(turn, "angle", "Wrap turn", src).value)
         if not 0 <= self.taper < 45:
             raise ModelError(f"Wrap taper must be from 0deg up to 45deg, got {self.taper:g}deg",
                              code="bad-feature-args", source=src)

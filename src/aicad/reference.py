@@ -23,6 +23,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import (
     Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
 )
+from aicad.core.freeform import Skin
 from aicad.core.sheet import Flange, Louvres
 from aicad.core.graph import Feature
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
@@ -33,7 +34,7 @@ from aicad.thread.feature import Thread
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, HelicalSweep, Thread, Holes,
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread, Holes,
                                         Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres)
 
 # What a shorthand is (spec §3.4).
@@ -105,6 +106,17 @@ METHODS = {
             "edges each: circle to ellipse); guide=<Spine> scales the profile about the spine to reach the rail "
             "(scale=\"uniform\", \"u\" or \"v\"); a profile reaching past a bend's radius is refused; "
             "side[key] when every section has the same keys; never a pattern"),
+    Skin: ("rings: 2 or more closed rings in the owner's axes, in order, each a list of >= 3 points (x, y, z) or a "
+           "closed Spine.spline; the first or last may be one point (a tip: the skin closes there); every ring but a "
+           "tip has the same number of points, seams lined up; an end ring that is not a tip lies flat (capped); "
+           "one smooth B-spline side through them (a loft through 3D curves). From numbers: "
+           "Skin.radial(lambda t, s: r, height) (r a length at angle t rad, fraction s up; 0 at an end: a tip; a "
+           "Fourier series in t is a fluted or lobed body), Skin.surface(lambda u, v: (x, y, z)) (u round 0..1, v "
+           "along 0..1), Skin.blob([Skin.ball(c, r), Skin.capsule(a, b, r), Skin.ellipsoid(c, (rx, ry, rz))], "
+           "smooth=k, axis=\"z\") (a smooth implicit union, sliced into star-shaped rings); around=, along= set "
+           "the points per ring and rings; side, and start/end where capped; wall=t builds it hollow (no Shell: "
+           "inner, the cavity's faces) and open=\"start\" or \"end\" leaves that cap off (rim, the flat ring "
+           "between); cut=True removes it; never a pattern"),
     HelicalSweep: ("profile: a Sketch in the axial half-plane (u the radius > 0, v along the axis; .at(u, v) moves it "
                    "there); placed .on(face) or .at(x, y, z, turn=): the axis is the frame's n through its origin, the "
                    "profile's half-plane at its +u; pitch per turn, right or left hand, starts copies; length along +n "
@@ -240,7 +252,13 @@ _KEY_NOTES = {
                 "Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section"),
     "spline": ("none (its one side is side): one closed periodic spline through the points, smooth all round "
                "(no corner where it closes), e.g. Sketch.spline([(0, 0), (20*mm, 4*mm), (24*mm, 18*mm), "
-               "(2*mm, 14*mm)])"),
+               "(2*mm, 14*mm)]); Sketch.polar(lambda t: r) and Sketch.fourier(r0, cos={n: a}, sin={n: b}) are "
+               "splines through a radius formula's points (a lobed knob, a cam, a star)"),
+    "polar": ("none (its one side is side): a closed spline through r(t) at `samples` angles t (radians, from +u "
+              "toward +v), r a length above 0: Sketch.polar(lambda t: (20 + 3 * math.cos(5 * t)) * mm), a "
+              "five-lobed knob"),
+    "fourier": ("none (its one side is side): Sketch.polar of r0 + the cosine and sine harmonics given, dicts of "
+                "harmonic (1 or more) to amplitude: Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm})"),
     "text": ("none: Sketch.text(\"AICAD\", 8*mm, font=\"sans-bold\") (fonts sans-bold, sans, serif, mono: DejaVu) is "
              "one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, "
              "sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's "

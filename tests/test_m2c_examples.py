@@ -110,9 +110,11 @@ def test_the_examples_are_exactly_these():
                     "table",  # the dining table: solid wood, grain, movement, mortise and tenons (tests/test_table.py)
                     "chair",  # the folding chair: planar linkages, their statics, animation (tests/test_chair.py)
                     "valve",  # the hose regulator: sealed passages, O-ring glands, springs (tests/test_valve.py)
-                    "copv"}  # the breathing-air cylinder: the composite kit, wound plies (tests/test_copv.py)
+                    "copv",  # the breathing-air cylinder: the composite kit, wound plies (tests/test_copv.py)
+                    "organic"}  # the vase, propeller and controller: skins, formulas, blobs (tests/test_organic.py)
     for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
-                 "reducer", "gripper", "shed", "table", "chair", "valve", "copv"]:
+                 "reducer", "gripper", "shed", "table", "chair", "valve", "copv",
+                 "organic"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

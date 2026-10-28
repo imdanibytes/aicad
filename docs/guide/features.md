@@ -15,6 +15,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Sweep(profile, along, *, up=None, sections=(), guide=None, scale="uniform", cut=False)` | `start`, `end`, `side[key]` |  |
+| `Skin(rings, *, wall=None, open=None, cut=False, how=None)` | `start`, `end`, `side`, `inner`, `rim` |  |
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
 | `Holes(diameter, depth=None, at=None, *, teardrop=None, until=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |
@@ -70,7 +71,9 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
 | `Sketch.text(text, size, *, font="sans-bold")` | none: Sketch.text("AICAD", 8*mm, font="sans-bold") (fonts sans-bold, sans, serif, mono: DejaVu) is one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's outline: OCCT-200) |
 | `Sketch.ellipse(du, dv)` | none (its one side is side); du across along u, dv along v, centred on the sketch origin: Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section |
-| `Sketch.spline(points)` | none (its one side is side): one closed periodic spline through the points, smooth all round (no corner where it closes), e.g. Sketch.spline([(0, 0), (20*mm, 4*mm), (24*mm, 18*mm), (2*mm, 14*mm)]) |
+| `Sketch.spline(points)` | none (its one side is side): one closed periodic spline through the points, smooth all round (no corner where it closes), e.g. Sketch.spline([(0, 0), (20*mm, 4*mm), (24*mm, 18*mm), (2*mm, 14*mm)]); Sketch.polar(lambda t: r) and Sketch.fourier(r0, cos={n: a}, sin={n: b}) are splines through a radius formula's points (a lobed knob, a cam, a star) |
+| `Sketch.polar(r, *, samples=72)` | none (its one side is side): a closed spline through r(t) at `samples` angles t (radians, from +u toward +v), r a length above 0: Sketch.polar(lambda t: (20 + 3 * math.cos(5 * t)) * mm), a five-lobed knob |
+| `Sketch.fourier(r0, *, cos=None, sin=None, samples=72)` | none (its one side is side): Sketch.polar of r0 + the cosine and sine harmonics given, dicts of harmonic (1 or more) to amplitude: Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm}) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
 | `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or .arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes the short arc, ccw= picks its side), .tangent_arc_to(p), .fillet(r), .spline_through(points, start_tangent=None, end_tangent=None, key=) (a smooth curve through at least 2 points; tangents are (u, v) plain numbers; a spline is one smooth face; no fillet next to it), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 

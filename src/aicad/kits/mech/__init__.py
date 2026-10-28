@@ -207,8 +207,9 @@ from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad
 `self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands(lk, loads=[mech.Push
 (...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose, with each link's own weight and each load
 split between the two side frames by its lever: held, each stop pushing, on its feet, the feet's grip, each link's
-tubes in bending and buckling, its cross rails, a canvas's pull (`mech.Sling`) and each pin in shear, bearing and
-the tube's crushing (`aicad.kits.mech.linkage`, `stands`):
+tubes in bending and buckling, its cross rails, a canvas's pull (`mech.Sling`) and each pin in shear, in bearing and
+tear-out on its tubes' walls, their shear beside it, and in bearing on its plate tabs, the tab's e1 read along the
+pin's force (EN 1993-1-8 Tables 3.3, 3.4; `aicad.kits.mech.linkage`, `stands`):
 
     yield mech.turns(self, self.lk)
     yield from mech.stands(self.lk, loads=[mech.Push(self.seat, (280, 447), (0 * N, -1300 * N))],

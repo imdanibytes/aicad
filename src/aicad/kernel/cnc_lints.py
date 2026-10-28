@@ -49,7 +49,7 @@ SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: 
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
-FORMAT = 2  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them
+FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc_cutter", "cnc_shop", "density", "material", "materials"})
 # The build cache the findings are stored in while a build lints (`storing`), else None: not stored

@@ -12,18 +12,27 @@ outward (`_wall`: the material from the hole's side to where the ray leaves the 
 the hole's side, in a slice that meets material, is where the hole breaks out):
 
 - a stage whose wall is under `BREAKOUT` somewhere breaks out of the body: a warning on every process (a bought-in
-  part's model too: a maker's hole lies inside its part);
+  part's model too: a maker's hole lies inside its part), except a slice past the material that way where the hole
+  ends in a cavity (`_beyond`, `_past`: a bottle boss's hole drilled through a tube's wall into its bore, the bike's);
 - a made part's (any process but "none") fastener hole (a clearance or tapped hole) whose centre lies nearer the
   edge than `EDGE_D` x its diameter (a tapped hole's nominal: the screw's) is an info: EN 1993-1-8's least edge
   distance for a bolt's hole (`EDGE_SOURCE`), written for steel plate and applied to every material as a pointer,
   not a rule (a boss round a hole, a standoff, reads near its edge by design). An insert's own wall is its
   `insert wall` check's.
+- a round hole through a plate that no `Holes` feature lists (`plate_holes`: one cut by a `Tool`, as a welded pivot
+  tab's pin hole is, or by `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`, whose centre lies nearer the
+  plate's outline than `EDGE_D` x its own diameter d0 is an info (`_plates`): the least distance round it at the
+  plate's mid-depth, as no load direction is known here. `mech.stands` reads a pin's tab along the pin's force
+  (`pin_plates`, `PinPlate.reach`): Table 3.3's e1 and e2, and Table 3.4's bearing. The chair's seat tab (2026-10-28
+  findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
+  costs about 0.03s of the lint's 1s (182 parts; every round hole there is a Holes feature's, so none is read twice).
 
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`cnc_lints.SKIPPED`).
 `allow("hole-edge", on=self.holes, reason=...)` accepts one. A cnc part's findings are made with its CNC ones and kept
 beside its body in a build cache (`kernel.cnc_lints`' "Stored"); any other part's are made on each build (each hole's
 rays test only the faces near it: 441 holes in a plate read in about 0.3s)."""
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
@@ -42,6 +51,206 @@ SLACK = 1 / math.cos(math.pi / ROUGH) - 1  # how much longer a rough ray can rea
 DEPTHS = (0.25, 0.75)  # of a stage's depth from its mouth
 SEAM = 1e-3  # mm: a ray's crossings closer than this are one (an edge between two faces)
 OFF = 0.05  # mm: how far past a stage's side its wall's first face may lie and still be its side (a chamfer's flare)
+
+
+PLATE_D = 2.0  # a round through-hole is read as a plate's when the material it passes is at most this x its diameter
+PLATE_TOL = 0.01  # mm: a plate's faces lie square to its hole's axis at the hole's mouths within this
+PLATE_PROCESSES = ("cnc", "cast", "fdm", "sls")  # the processes whose plates' cut holes are read (`plate_holes`)
+PLATE_SIDE = 0.25  # mm: the lines beside a plate's hole, parallel to its axis, run this far out from its side
+FULL = 2 * math.pi - 1e-3  # a hole's faces go all the way round its axis
+
+
+@dataclass(frozen=True)
+class PlateHole:
+    """A round hole through a plate, found on a body's faces (`plate_holes`), in the body's coordinates (mm): the
+    `point` on its axis at one mouth, the unit `direction` through the plate, `u` and `v` square to it (the plate's
+    plane), its radius `r`, the plate's thickness `t` there, and the hole's `faces`. Reads as a `HoleAxis` does
+    (`at`, `radial`), so `_wall` measures round it."""
+
+    point: tuple
+    direction: tuple
+    u: tuple
+    v: tuple
+    r: float
+    t: float
+    faces: tuple = ()
+
+    @property
+    def d0(self) -> float:
+        return 2 * self.r
+
+    def at(self, depth: float, radius: float = 0.0, angle: float = 0.0) -> tuple:
+        c, s = math.cos(angle), math.sin(angle)
+        return tuple(p + depth * d + radius * (c * a + s * b)
+                     for p, d, a, b in zip(self.point, self.direction, self.u, self.v))
+
+    def radial(self, angle: float) -> tuple:
+        c, s = math.cos(angle), math.sin(angle)
+        return tuple(c * a + s * b for a, b in zip(self.u, self.v))
+
+
+def plate_holes(shape, skip=(), near: "_Near | None" = None) -> list[PlateHole]:
+    """The round holes through plates in `shape`, whatever cut them (a `Holes` feature, an `Extrude(cut=True)`, a
+    `Cut` by a `Tool`): its concave cylindrical faces, grouped by axis and radius, that go all the way round (`FULL`)
+    and run through material at most `PLATE_D` x their diameter thick whose faces lie flat and square to the axis at
+    both mouths: each of 4 lines `PLATE_SIDE` outside the hole's side, parallel to its axis, that meets material
+    meets one run of it from mouth to mouth within `PLATE_TOL` (a hole through a tube's curved wall, a blind hole, a
+    boss's bore over a deeper base do not read), and one line at least does. `skip`: faces left out (a `Holes`
+    feature's, which its own reading covers)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepGProp import BRepGProp_Face
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.gp import gp_Vec
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    from aicad.kernel.faces import FaceKey
+
+    skipped = {FaceKey(f) for f in skip}
+    groups: list[list] = []  # [point, direction, r, [(face, v0, v1)], u span, xdir]
+    found = TopExp_Explorer(shape, TopAbs_FACE)
+    while found.More():
+        face = TopoDS.Face(found.Current())
+        found.Next()
+        if skipped and FaceKey(face) in skipped:
+            continue
+        surface = BRepAdaptor_Surface(face)
+        if surface.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = surface.Cylinder()
+        r = cyl.Radius()
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+        pnt, normal = surface.Value((u0 + u1) / 2, (v0 + v1) / 2), gp_Vec()
+        BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, pnt, normal)
+        axis = cyl.Axis()
+        loc, n = axis.Location(), axis.Direction()
+        p = np.array((loc.X(), loc.Y(), loc.Z()))
+        d = np.array((n.X(), n.Y(), n.Z()))
+        q = np.array((pnt.X(), pnt.Y(), pnt.Z())) - p
+        radial = q - (q @ d) * d
+        if np.array([normal.X(), normal.Y(), normal.Z()]) @ radial >= 0:
+            continue  # convex: a boss, a pin, a round end, not a hole
+        # its v range as points on the axis
+        ends = (p + v0 * d, p + v1 * d)
+        x = cyl.XAxis().Direction()
+        for g in groups:
+            off = p - g[0]
+            if abs(abs(d @ g[1]) - 1) <= 1e-9 and np.linalg.norm(off - (off @ g[1]) * g[1]) <= 1e-4 \
+                    and abs(r - g[2]) <= 1e-6:
+                g[3].append((face, *ends))
+                g[4] += u1 - u0
+                break
+        else:
+            groups.append([p, d, r, [(face, *ends)], u1 - u0, np.array((x.X(), x.Y(), x.Z()))])
+    out = []
+    for p, d, r, faces, span, xdir in groups:
+        if span < FULL:
+            continue
+        along = [float((e - p) @ d) for _, a, b in faces for e in (a, b)]
+        lo, hi = min(along), max(along)
+        t = hi - lo
+        if t <= 1e-6 or t > PLATE_D * 2 * r + 1e-9:
+            continue
+        ydir = np.cross(d, xdir)
+        hole = PlateHole(tuple(p + lo * d), tuple(d), tuple(xdir), tuple(ydir), r, t, tuple(f for f, _, _ in faces))
+        near = near or _Near(shape)
+        rays = near.around([hole.at(-1.0), hole.at(t + 1.0)], r + PLATE_SIDE + 1.0)
+        met = 0
+        for k in range(4):
+            runs = rays.runs(hole.at(-1.0, r + PLATE_SIDE, k * math.pi / 2), hole.direction, t + 2.0)
+            if not runs:
+                continue
+            first = runs[0]
+            if first[1] is None or abs(first[0] - 1.0) > PLATE_TOL or abs(first[1] - 1.0 - t) > PLATE_TOL:
+                met = -1
+                break
+            met += 1
+        if met > 0:
+            out.append(hole)
+    return out
+
+
+def reach(near: "_Near", hole: PlateHole, direction, far: float) -> float:
+    """How far from `hole`'s axis the plate's outline lies along `direction` (a unit vector in its plane), at the
+    plate's mid-depth: where the ray from the axis leaves the material it enters at the hole's side (`far` where it
+    runs on past that); 0 where it meets no material there (the hole open that way)."""
+    n = np.asarray(hole.direction, dtype=float)
+    e = np.asarray(direction, dtype=float)
+    e = e - (e @ n) * n
+    e = e / np.linalg.norm(e)
+    centre = hole.at(hole.t / 2)
+    rays = near.around([centre, tuple(np.asarray(centre) + far * e)], 1.0)
+    runs = rays.runs(centre, tuple(e), far)
+    if not runs or runs[0][0] > hole.r + OFF:
+        return 0.0
+    return far if runs[0][1] is None else runs[0][1]
+
+
+class PinPlate:
+    """A plate a pin passes through (`pin_plates`): its `part`, the `hole` (world coordinates), and `across`, the
+    hole's mid-depth along the linkage's normal in its assembly's axes (mm from its origin). `reach(direction)`: the
+    plate's outline from the hole's axis along a direction in the assembly's axes (`reach`)."""
+
+    def __init__(self, part, hole: PlateHole, near: "_Near", place, across: float, far: float):
+        self.part, self.hole, self.near, self.place, self.across, self.far = part, hole, near, place, across, far
+
+    def reach(self, direction) -> float:
+        from OCP.gp import gp_Vec
+
+        v = gp_Vec(*direction)
+        if self.place is not None:
+            v = v.Transformed(self.place)
+        return reach(self.near, self.hole, (v.X(), v.Y(), v.Z()), self.far)
+
+
+def pin_plates(reader, parts, frame, origin, point, normal, d: float, skip=()) -> list[PinPlate]:
+    """The plates among `parts` (and the parts under them, a `MassReader`'s nodes of this build, bought parts and
+    tools and `skip` left out) holding a round hole (`plate_holes`) a pin of diameter `d` fits, on the pin's axis:
+    through `point` along `normal` (both in `frame`'s axes, the linkage's assembly; `origin` its plane's origin
+    there), the hole's axis along it within 1e-6 and through the point within 0.5mm. Each part's plate holes are
+    found once per node (kept on it)."""
+    from OCP.gp import gp_Pnt, gp_Vec
+
+    from aicad.kernel.mass import nodes as walk
+    from aicad.process import process_of
+
+    place = None if frame is None else reader.nodes(frame)[0].placement
+    p, n = gp_Pnt(*point), gp_Vec(*normal)
+    if place is not None:
+        p, n = p.Transformed(place), n.Transformed(place)
+    pw, nw = np.array((p.X(), p.Y(), p.Z())), np.array((n.X(), n.Y(), n.Z()))
+    nw = nw / np.linalg.norm(nw)
+    inverse = None if place is None else place.Inverted()
+    skipped = {id(x) for x in skip}
+    out, seen = [], set()
+    for top in parts:
+        for top_node in reader.nodes(top):
+            for node in walk(top_node, tools=False):
+                if id(node) in seen or node.body is None or node.part.kind == "tool" or id(node.part) in skipped:
+                    continue
+                seen.add(id(node))
+                if process_of(node.part, reader.profile).value == "none":
+                    continue
+                memo = node.__dict__.get("_plate_holes")
+                if memo is None:
+                    near = _Near(node.body.shape)
+                    memo = (plate_holes(node.body.shape, (), near), near, _diagonal(node.body.shape) + 1.0)
+                    node.__dict__["_plate_holes"] = memo
+                holes, near, far = memo
+                for h in holes:
+                    hd = np.asarray(h.direction)
+                    off = pw - np.asarray(h.point)
+                    if abs(abs(hd @ nw) - 1) > 1e-6 or np.linalg.norm(off - (off @ hd) * hd) > 0.5 or \
+                            2 * h.r < d - 1e-6:
+                        continue
+                    mid = gp_Pnt(*h.at(h.t / 2))
+                    if inverse is not None:
+                        mid = mid.Transformed(inverse)
+                    across = sum((c - o) * k for c, o, k in zip((mid.X(), mid.Y(), mid.Z()), origin, normal))
+                    out.append(PinPlate(node.part, h, near, place, across, far))
+    return out
 
 
 def findings(node, profile) -> list[Diagnostic]:
@@ -82,13 +291,15 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
         tuple[float | None, tuple | None, float | None]:
     """The thinnest wall round hole `a` between `start` and `end` along its axis: `(wall, point, reach)`, `reach` the
     least distance from the axis to where a ray leaves the body (the centre's edge distance); wall 0 where
-    the hole breaks out (a ray from the axis meets no wall at the hole's side, in a slice that meets material); None
+    the hole breaks out (a ray from the axis meets no wall at the hole's side, in a slice that meets material, unless
+    the hole runs on past the material all round, `_beyond`, and the slice lies past it that way, `_past`); None
     where no slice meets material. A slice where most rays meet their first face past the side (a wider section: a
     chamfer, a counterbore above) is not read. `rays` holds only the faces within `pad` of the hole (`_Near`): a ray
     that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round."""
     angles = [2 * math.pi * k / count for k in range(count)]
     sides = [outline.extent(t) for t in angles]
     best, reach = (None, None), None
+    memo: dict = {}
     for share in DEPTHS:
         depth = start + (end - start) * share
         centre = a.at(depth)
@@ -100,6 +311,9 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
         for k, f in enumerate(found):
             if late[k] and flare:
                 continue
+            if (not f or late[k]) and _beyond(rays, a, outline, end, memo) and \
+                    _past(rays, a, sides[k] + OFF, angles[k], depth, end):
+                continue  # the slice lies past the material that way (a radial hole into a tube's bore)
             if not f or late[k]:
                 wall, out = 0.0, 0.0
             else:
@@ -109,6 +323,39 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
                 best = (wall, a.at(depth, sides[k], angles[k]))
             reach = out if reach is None else min(reach, out)
     return (*best, reach)
+
+
+def _beyond(rays, a, outline, end: float, memo: dict) -> bool:
+    """Whether hole `a` runs on past the material beside it all round: none of 8 lines `OFF` outside its side,
+    parallel to its axis, is still in material at the stage's `end` (a radial hole drilled 2mm into a tube whose
+    wall is 1.2mm: it ends in the bore). Kept in `memo` for the stage."""
+    if "beyond" not in memo:
+        stop = end + 1.0
+        reached = False
+        for k in range(8):
+            t = k * math.pi / 4
+            for t_in, out in rays.runs(a.at(-1.0, outline.extent(t) + OFF, t), a.direction, end + 2.0):
+                if t_in < stop - 0.01 and (out is None or out > stop - 0.01):
+                    reached = True
+                    break
+            if reached:
+                break
+        memo["beyond"] = not reached
+    return memo["beyond"]
+
+
+def _past(rays, a, r: float, angle: float, depth: float, end: float) -> bool:
+    """Whether hole `a`'s slice at `depth` lies past the material at `angle`: the line `r` out from its axis that way,
+    parallel to it, met material above the slice and meets none from the slice down to the stage's `end` (a hole
+    drilled radially through a tube's wall into its bore: its deeper slice lies in the bore, where a ray along the
+    tube meets nothing, which is not a break-out). A line that meets no material above the slice (a hole open at its
+    side there), or meets material again below it (a channel crossing the hole's side: the router's motor plates'
+    key channel into the pilot), leaves it a break-out."""
+    runs = rays.runs(a.at(-1.0, r, angle), a.direction, end + 2.0)
+    at, stop = depth + 1.0, end + 1.0  # along the line, from its start 1mm above the mouth
+    above = any(out is not None and out < at - SEAM for _, out in runs)
+    below = any(t_in < stop and (out is None or out > at + SEAM) for t_in, out in runs)
+    return above and not below
 
 
 class _Near:
@@ -285,9 +532,11 @@ def _made(node, profile) -> list[Diagnostic]:
 
     part = node.part
     holes = [h for h in part.features if isinstance(h, Holes) and (h.spec is None or h.spec.purpose not in SKIPPED)]
-    if not holes or node.local_body is None:
+    if node.local_body is None:
         return []
     process = process_of(part, profile).value
+    if not holes:
+        return _plates(node, process, [])
     made = process != "none"
     # a teardrop's point (the print direction) is FDM's alone: a cnc part's findings read no profile field for it
     direction = print_direction_of(part, profile).value if process == "fdm" else None
@@ -359,6 +608,48 @@ def _made(node, profile) -> list[Diagnostic]:
                              f"{need - reach:.2f}mm further in, or widen the part there, where it carries load; or "
                              f"{allow}", source, faces,
                              measured=f"{reach:.2f}mm", expected=f">= {need:g}mm", location=point))
+    return out + _plates(node, process, holes, near)
+
+
+def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
+    """The info on each round hole through a plate (`plate_holes`) that no `Holes` feature of the part lists (one
+    cut by a `Tool`, an `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`: its centre nearer the plate's outline
+    than `EDGE_D` x its own diameter d0 (EN 1993-1-8 Table 3.3's e1, e2 >= 1.2 d0), the least distance round it at
+    the plate's mid-depth (no load direction is known here: `mech.stands` reads a pin's along its force)."""
+    from aicad.core.features import Holes
+    from aicad.kernel.cnc_lints import _diag, _feature_faces
+    from aicad.kernel.holes import Outline
+    from aicad.kernel.lint import _face_sources
+
+    if process not in PLATE_PROCESSES:
+        return []
+    shape = node.local_body.shape
+    table = node.local_body.table.faces
+    listed = [f for h in node.part.features if isinstance(h, Holes) for f in _feature_faces(table, h)]  # nut traps too
+    near = near or _Near(shape)
+    found = plate_holes(shape, listed, near)
+    if not found:
+        return []
+    source, part, out = _face_sources(node), node.part, []
+    for a in found:
+        need = EDGE_D * a.d0
+        pad = need + 0.5
+        rays = near.around([a.at(0.0), a.at(a.t)], pad)
+        outline = Outline(a.r)
+        wall, point, at = _wall(rays, a, outline, 0.0, a.t, pad, ROUGH)
+        if wall is not None and at < need * (1 + SLACK):
+            wall, point, at = _wall(rays, a, outline, 0.0, a.t, pad)
+        if wall is None or at >= need - 1e-6:
+            continue
+        where = "(" + ", ".join(f"{c:.1f}" for c in a.at(a.t / 2)) + ")"
+        out.append(_diag("info", CODE, part,
+                         f"a Ø{a.d0:g}mm hole through its {a.t:g}mm plate at {where} (cut by a Tool or a cut, not a "
+                         f"Holes feature) has its centre {at:.2f}mm from the plate's edge ({wall:.2f}mm of material "
+                         f"round it), under {EDGE_D:g}·d0 = {need:g}mm ({EDGE_SOURCE}; the least distance round it, "
+                         f"no load direction known: a pointer, not a rule; mech.stands reads a pin's tab along its "
+                         f"force); fix: widen the plate round the hole by {need - at:.2f}mm where it carries load, "
+                         f"or allow('{CODE}', on=<the cut>, reason=...)", source, list(a.faces),
+                         measured=f"{at:.2f}mm", expected=f">= {need:g}mm", location=point))
     return out
 
 

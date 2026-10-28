@@ -47,9 +47,12 @@ What aicad checks: the fold (every pair of links, and the bolts, kept apart over
 the open chair standing under four load cases with its own weight, held by its pins, the stop where the rear legs'
 tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
 the feet's grip, each frame's tubes in bending, the canvases' pull bending the seat rails and the front legs out of
-their plane, the cross rails, buckling, and each bolt in shear, bearing and the tube's crushing); the welds
-(`weld.checks`); the bolts in their holes. What it does not: fatigue, the welded tabs (the weld kit has no
-tab-on-tube joint), and the bolts' bending across the layers."""
+their plane, the cross rails, buckling, and each bolt in shear, in bearing and tear-out on the tubes' walls and
+their shear beside it, and in bearing on the pivot tabs, each tab's e1 read along its pin's force: EN 1993-1-8
+Tables 3.3 and 3.4; the seat's tabs, 20.4mm wide, leave 10.2mm round the 8.4mm hole against Table 3.3's 10.08mm, the
+nearest any check comes, 0.988); the welds (`weld.checks`); the bolts in their holes. What it does not: fatigue, the
+tabs' welds (the weld kit has no tab-on-tube joint), a pin's eye-plate rules (EN 1993-1-8 Table 3.9), and the bolts'
+bending across the layers."""
 import math
 
 from aicad import (
@@ -347,8 +350,11 @@ class Seat(Assembly):
         foot = (B[0], _rail_z(B[0]))  # the tab rises from the rail's axis to `b`
         r = SIDE[0] / 2
         for side, y in (("l", YS), ("r", -YS)):
-            # 16mm wide: its eye clears the rail's top (b is 19.3mm over the rail's axis)
-            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=16 * mm)
+            # 20.4mm wide: its eye's 10.2mm round the 8.4mm hole meets EN 1993-1-8 Table 3.3's 1.2 d0 = 10.08mm
+            # (`stands`' pins: 16mm, 8mm round it, fell short and bore 3.28kN of its 3.54kN), and its foot stays in
+            # the rail's wall, out of its bore (b is 19.3mm over the rail's axis, the bore's wall 9.0mm: 19.3 - 10.2
+            # = 9.1); the eye turns about b with the seat, so it sweeps nothing new
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=20.4 * mm)
             setattr(self, f"tab_{side}", tab)
             setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"rail_{side}")))
             # the stop pad: its top inside the rail's wall, its underside 0.2mm over the rear legs' top edge
@@ -363,6 +369,11 @@ class Seat(Assembly):
         for side in ("l", "r"):
             setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
             setattr(self, f"hole_d_{side}", Cut(getattr(self, f"rail_{side}"), by=self.room_d))
+            # the lint reads the tab alone: its least edge, 8.3mm below the hole, is its foot's fishmouth, welded
+            # to the rail; `stands`' pins read it along each load's force (e1, e2 10.2mm, Table 3.3's 10.08)
+            self.allow("hole-edge", on=getattr(self, f"hole_b_{side}"),
+                       reason="the 8.3mm below the pin is the tab's welded foot on the rail, not a free edge; "
+                              "stands' pins check the tab along the pin's force")
         lo, hi = 85.0 + RAIL[0] / 2 + 0.5, 455.0 - RAIL[0] / 2 - 0.5
         mid = (lo + hi) / 2
         self.canvas = Canvas(x=mid * mm, y=_rail_z(mid) * mm,

@@ -142,3 +142,55 @@ def test_a_modelled_thread_is_read_past_its_roots_not_as_a_break_out():
 
     found = [d for d in build(Nut(), PROFILES["fdm"]).diagnostics if d.code == "hole-edge"]
     assert found == [], [d.message for d in found]
+
+
+def _bossed(wall: float):
+    """The hole-edge findings on a 1-1/8in tube (`wall` mm) with two Ø6.5 bottle-boss holes drilled 2mm deep radially
+    through its wall into its bore (the bike's down tube): the holes' deeper slices lie in the bore."""
+    from aicad import Assembly, Datum
+    from aicad.kits import weld
+
+    class Bossed(weld.Tube):
+        def build(self):
+            super().build()
+            r = self.od.value / 2
+            self.boss_at = Datum.frame(at=(r * mm, 0 * mm, 0.45 * self.length), normal="+x")
+            self.bosses = Holes(6.5 * mm, depth=2 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 64 * mm)]).through(self.boss_at)
+
+    class Frame(Assembly):
+        def build(self):
+            self.down = weld.tube((0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 600 * mm), od=28.575 * mm, wall=wall * mm,
+                                  cls=Bossed)
+
+    return [d for d in build(Frame(), Profile()).diagnostics if d.code == "hole-edge"]
+
+
+@pytest.mark.parametrize("wall", [0.889, 1.245, 1.651])
+def test_a_radial_hole_into_a_thin_tubes_bore_does_not_break_out(wall):
+    """Review (loads from the model, D): the rays of a slice in the bore, along the tube, meet nothing; the line
+    beside the hole that way left the wall above the slice, so the slice is past the material, not a break-out (it
+    read "wall 0, breaks out" on the bike's .035in and .049in tubes)."""
+    assert _bossed(wall) == [], [d.message for d in _bossed(wall)]
+
+
+@pytest.mark.parametrize("z", [5.0, 3.0])
+def test_a_channel_crossing_a_holes_side_still_breaks_out(z):
+    """The other side of that fix: a Ø6 channel from the plate's side into a Ø20 bore (the router's motor plates' key
+    channel into the pilot), at mid-depth (the line beside the bore that way meets the material again below it) or
+    down to the plate's far face (it does not, but the bore's other sides run to its end: it does not end in a
+    cavity, as a boss hole into a tube's bore does): the bore's slices there break out, as before."""
+    from aicad import Datum
+
+    class Channelled(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 10 * mm)
+            self.bore = Holes(20 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.side = Datum.frame(at=(0 * mm, 20 * mm, z * mm), normal="+y")
+            self.channel = Holes(6 * mm, 11 * mm, at=[(0 * mm, 0 * mm)]).through(self.side)
+
+    found = [d for d in build(Channelled(), PROFILES["cnc"]).diagnostics if d.code == "hole-edge"]
+    bore = [d for d in found if "self.bore" in d.message]
+    assert [d.level for d in bore] == ["warning"] and bore[0].measured == "0.00mm", [d.message for d in found]

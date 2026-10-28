@@ -1,7 +1,7 @@
 """The folding camp chair example (`examples/chair`): it builds with every check passing and no warning; the fold
 sweeps every pair of links clear over its whole range; the open chair stands under its four load cases with its own
 weight, held by the stop under the seat, each side read on its own, the canvases' pull, the cross rails, buckling and
-the pins' crushing checked; and it builds folded."""
+the pins' tabs and tube walls checked (EN 1993-1-8 Tables 3.3, 3.4); and it builds folded."""
 import shutil
 from pathlib import Path
 
@@ -56,7 +56,14 @@ def test_the_load_cases_read_the_canvas_the_sides_and_the_new_failure_modes(resu
             assert by[f"{case}: {what}"].passed, by[f"{case}: {what}"].message
     assert "pulls each rail in" in by["seat 1300N: seat canvas"].message
     assert "out of it (the sling's pull)" in by["seat 1300N: members"].message
-    assert "crushing" in by["seat 1300N: pins"].message
+    # the pins read each tab along its pin's force: the seat's tab, 20.4mm wide, 10.2mm round its 8.4mm hole, is the
+    # nearest Table 3.3's 1.2 d0 = 10.08mm comes (16mm wide it left 8mm and failed)
+    pins = by["seat 1300N: pins"]
+    assert "the tab seat.tab_r (5mm, Ø8.4mm hole): e1 10.2mm along the force, e2 10.2mm across" in pins.message, \
+        pins.message
+    assert float(pins.measured) == pytest.approx(10.08 / 10.2, abs=2e-3), pins.message
+    tabs = [d for d in result.diagnostics if d.code == "hole-edge" and ".seat.tab_" in d.path]
+    assert len(tabs) == 2 and all(d.suppressed_reason for d in tabs), [d.message for d in tabs]
     # off the middle the sides part: the stop bears more on the side the load leans to
     note = by["front edge 1300N off the middle: stop rear legs under the seat"].message
     assert "on the -y side" in note and "on the +y side" in note, note

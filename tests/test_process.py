@@ -150,6 +150,8 @@ def test_naming_the_default_material_is_the_anonymous_one():
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
                               "stainless_316", "grey_iron", "pine", "oak", "plywood", "brass", "fr4", "carbide", "stepper_motor", "rolling_bearing",
+                              # the valve example: the O-rings' and the spring's
+                              "nbr", "stainless_302",
                               "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
@@ -232,7 +234,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
     # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
     # the tire example: its compounds (apex_compound ...) too
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, cherry, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, cherry, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nbr, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

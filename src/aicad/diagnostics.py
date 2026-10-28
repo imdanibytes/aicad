@@ -250,6 +250,8 @@ STOPPING = frozenset({
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",
+    # an O-ring, a gland or a spring refused at its line (aicad.kits.fluid, mech.CompressionSpring)
+    "bad-seal", "bad-spring",
     # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
     # a reach check's failure: a tool's envelope blocked by a part (D1, aicad.access)

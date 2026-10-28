@@ -108,9 +108,10 @@ def test_the_examples_are_exactly_these():
                     "gripper",  # the flexure gripper: the flex kit, a compliant mechanism (tests/test_gripper.py)
                     "shed",  # the garden shed: timber stock and the framing kit (tests/test_shed.py)
                     "table",  # the dining table: solid wood, grain, movement, mortise and tenons (tests/test_table.py)
-                    "chair"}  # the folding chair: planar linkages, their statics, animation (tests/test_chair.py)
+                    "chair",  # the folding chair: planar linkages, their statics, animation (tests/test_chair.py)
+                    "valve"}  # the hose regulator: sealed passages, O-ring glands, springs (tests/test_valve.py)
     for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
-                 "reducer", "gripper", "shed", "table", "chair"]:
+                 "reducer", "gripper", "shed", "table", "chair", "valve"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

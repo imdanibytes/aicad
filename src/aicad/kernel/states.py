@@ -709,24 +709,24 @@ def _short(node, path: str) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
-def _screw_heads(node, flat, screws, tools=None):
-    """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.Screw`), on its clearance hole's
-    mouth (`access.head_top`), its axis out of the part it is driven into, where `moves` puts its part. `tools`
-    (W3 Task 11): a clearance Holes' path to the `(tool, room)` the model's own `reach` drives its screws with."""
-    from aicad.access import head_top
+def _screw_heads(node, flat, screws, tools=None, profile=None):
+    """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.Screw`), where it bears
+    (`fab_screws.head_at`: its clearance hole's mouth, or a hole drilled against it its far end), its axis out of the
+    part it is driven into, where `moves` puts its part. `tools` (W3 Task 11): a clearance Holes' path to the
+    `(tool, room)` the model's own `reach` drives its screws with."""
+    from aicad.kernel.fab_screws import head_at
     from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
 
     placed = []
     for s in screws:
         unit = flat.children[s.a]
-        for a in hole_axes(unit, s.through):
+        got = head_at(unit, s, profile)
+        if got is None:
+            continue
+        point, out = got
+        for a in hole_axes(unit, s.through):  # the hole it is in, by name (W3 fix batch 14: along a slot too)
             _, into, _ = _world(unit, a)
-            mouth = screw_mouth(unit, a, s.through, s.point) if _dot(into, s.axis) > 0.999 else None
-            if mouth is not None:  # W3 fix batch 14: a slot's screw where it sits along the slot
-                spec = s.through.spec
-                out = tuple(-c for c in into)
-                top = head_top(spec, s.screw) if spec.purpose == "clearance" else 0.0
-                point = tuple(m + top * o for m, o in zip(mouth, out))
+            if abs(_dot(into, s.axis)) > 0.999 and screw_mouth(unit, a, s.through, s.point) is not None:
                 placed.append((a.name(s.through), s.through.path, point, out, s.screw, unit, s.a))
                 break
 
@@ -946,7 +946,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
         unplaced = 0
         # its own screws, with the earlier parts off and it in place: each in one position at least
         if screws:
-            heads, count = _screw_heads(node, flat, screws, tools)
+            heads, count = _screw_heads(node, flat, screws, tools, profile)
             unplaced = len(screws) - count
             blocked, broke = None, None
             for at in positions:

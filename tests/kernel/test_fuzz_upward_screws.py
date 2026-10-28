@@ -19,7 +19,7 @@ SLOW = max(4, settings.default.max_examples // 4)  # each example builds an asse
 DEPTH = 12.0  # mm: the block's blind tap
 
 
-def _pair(t: float, from_top: bool, screw, pose):
+def _pair(t: float, from_top: bool, screw, pose, depth=None):
     """An assembly of the base (`t` thick, its clearance hole drilled from its top or its underside) and the block on
     it (its tap up from its underside), the pair placed at `pose` (x, y, z, turn, axis)."""
 
@@ -30,7 +30,8 @@ def _pair(t: float, from_top: bool, screw, pose):
         def build(self):
             self.body = Box(40 * mm, 40 * mm, t * mm)
             face = self.body.top if from_top else self.body.bottom
-            self.holes = Holes(hole.clearance(screw), at=[xyz(x=5 * mm, y=-3 * mm)]).through(face)
+            args = () if depth is None else (depth * mm,)  # blind, `depth` deep
+            self.holes = Holes(hole.clearance(screw), *args, at=[xyz(x=5 * mm, y=-3 * mm)]).through(face)
 
     class Block(Part):
         process = "cnc"
@@ -87,3 +88,15 @@ def test_both_drillings_give_the_same_screw(t, screw, pose):
     [down], _ = _pair(t, False, screw, pose)
     assert (up.length, up.screw.name) == (down.length, down.screw.name)
     assert up.grip == pytest.approx(down.grip, abs=1e-6)
+
+
+@settings(max_examples=max(2, SLOW // 2))
+@given(st.floats(4, 16), st.floats(0.1, 0.9), st.sampled_from([M4, M5]), poses())
+def test_a_blind_clearance_hole_from_the_far_face_takes_no_screw_from_below(t, part, screw, pose):
+    # drilled down from the base's top short of its underside: the screw from below meets material, so no head side,
+    # no length and a gap naming the blind hole
+    t = round(t, 2)
+    depth = round(t * part, 2)
+    [r], gaps = _pair(t, True, screw, pose, depth)
+    assert r.length is None and r.grip is None, r
+    assert len(gaps) == 1 and "is blind" in gaps[0].what

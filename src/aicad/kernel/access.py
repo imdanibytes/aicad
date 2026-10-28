@@ -106,7 +106,28 @@ def _port_owner(node, decl, target: Port):
     return owner
 
 
-def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
+def _against(node, target, owner, a, profile, cache: dict):
+    """`(its head's top, its axis outward)` of the graph's screw through clearance hole `a` of `target` driven against
+    it (hardware spec §3: up through a hole drilled from the part's far face), as the fab pack and the build order's
+    steps place it (`fab_screws.head_at`): its head on that far face, not at the mouth. None for a screw driven the
+    hole's way (its head at the mouth, as reach has it), for none, or for one that cannot pass a blind hole."""
+    from aicad.kernel.connections import graph
+    from aicad.kernel.fab_screws import head_at
+    from aicad.kernel.hole_checks import screw_mouth
+    from aicad.kernel.units import view
+
+    if "screws" not in cache:
+        flat = view(node)
+        cache["flat"] = flat
+        cache["screws"] = [s for s in graph(flat).all_screws if s.through is target]
+    _, into, _ = _world(owner, a)
+    for s in cache["screws"]:
+        if sum(x * y for x, y in zip(into, s.axis)) < -0.999 and screw_mouth(owner, a, target, s.point) is not None:
+            return head_at(cache["flat"].children[s.a], s, profile)
+    return None
+
+
+def _heads(node, decl, moves, without=frozenset(), profile=None) -> list[_Head]:
     out = []
     for target in decl.targets:
         if isinstance(target, Port):
@@ -123,6 +144,7 @@ def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
         # G2b: a screw driven into a pilot, an insert or a tapped hole has its head on the outer face of the part it
         # clamps (`_seat`), at the mouth when nothing is; into a nut trap, from the bore's far end, out of the part
         top = head_top(spec, screw) if spec.purpose == "clearance" else 0.0
+        cache: dict = {}  # the graph's screws through it, read once (`_against`)
         for a in hole_axes(owner, target):
             mouth, into, _ = _world(owner, a)
             if spec.purpose == "nut_trap":
@@ -137,6 +159,10 @@ def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
                 out_axis = tuple(-c for c in into)
                 point = tuple(m + top * o for m, o in zip(mouth, out_axis))
                 seat = ""
+                # a screw driven up through a hole drilled from the far face: its head there (fab_screws.head_at)
+                against = _against(node, target, owner, a, profile, cache) if spec.purpose == "clearance" else None
+                if against is not None:
+                    point, out_axis = against
                 if spec.purpose != "clearance":  # the head sits on what the screw clamps (review Important 1)
                     lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves, without)
                     point = tuple(m + lift * o for m, o in zip(mouth, out_axis))
@@ -665,7 +691,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     feet = _feet(node)
     if decl.desk:
         bodies += _desk(node, feet)
-    found = _heads(node, decl, moves, left) if heads is None else heads(moves, left)
+    found = _heads(node, decl, moves, left, profile) if heads is None else heads(moves, left)
     heads = [h for h in found if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:

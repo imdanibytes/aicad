@@ -3,7 +3,7 @@
 pilot, rule C over a wood screw's inch lengths, and the fab pack finding a screw driven against its clearance hole."""
 import pytest
 
-from aicad import M5, WOOD_8, WOOD_8_PAN, Assembly, Box, Holes, Part, build, hole, mm, xyz
+from aicad import M5, WOOD_8, WOOD_8_PAN, Assembly, Box, Holes, Part, build, hole, mm, reach, xyz
 from aicad.catalog import lookup
 from aicad.hole.checks import WOOD_STOCK_MM, derived_length, min_engagement, size_name
 from aicad.parts import DOWEL_PINS, DowelPin, PartError, dowel_pin
@@ -119,9 +119,10 @@ def test_rule_c_takes_a_wood_screws_inch_lengths_engaging_three_d():
 
 # --- a screw up through a base --------------------------------------------------------------------------------------
 
-def _stack(clearance_from_top: bool, screw=M5):
-    """A 6mm base, its clearance hole drilled from its top or its underside, and a block on it with a blind tap up
-    into its underside: the screw comes up through the base."""
+def _stack(clearance_from_top: bool, screw=M5, depth=None, reached=False, checks=False):
+    """A 6mm base, its clearance hole drilled from its top or its underside (`depth` mm deep: blind; None through),
+    and a block on it with a blind tap up into its underside: the screw comes up through the base. `reached`: the
+    stack declares `reach(base.holes)`; `checks`: the build result, else its screw rows."""
 
     class Base(Part):
         process = "cnc"
@@ -130,7 +131,8 @@ def _stack(clearance_from_top: bool, screw=M5):
         def build(self):
             self.body = Box(40 * mm, 40 * mm, 6 * mm)
             face = self.body.top if clearance_from_top else self.body.bottom
-            self.holes = Holes(hole.clearance(screw), at=[xyz(x=0 * mm, y=0 * mm)]).through(face)
+            args = () if depth is None else (depth * mm,)
+            self.holes = Holes(hole.clearance(screw), *args, at=[xyz(x=0 * mm, y=0 * mm)]).through(face)
 
     class Block(Part):
         process = "cnc"
@@ -145,10 +147,14 @@ def _stack(clearance_from_top: bool, screw=M5):
             self.base = Base()
             self.block = Block()
 
+        def checks(self):
+            if reached:
+                yield reach(self.base.holes)
+
     from aicad.kernel.fab_screws import screw_rows
 
-    r = build(Stack(), checks=False)
-    return screw_rows(r.built, r.profile)
+    r = build(Stack(), checks=checks)
+    return r if checks else screw_rows(r.built, r.profile)
 
 
 @pytest.mark.parametrize("from_top", [True, False])
@@ -156,6 +162,33 @@ def test_a_screw_up_through_a_base_is_found_and_sized_by_rule_c(from_top):
     [row], gaps = _stack(from_top)
     assert (row.screw.name, row.length, row.grip, row.source) == ("M5", 12.0, pytest.approx(6.0), "derived"), row
     assert row.path_a.endswith("base") and row.path_b.endswith("block") and not gaps
+
+
+def test_a_screw_up_into_a_blind_clearance_hole_from_the_far_face_has_no_head_side():
+    # drilled 3mm down from the base's top, the hole leaves 3mm of the base under it: the screw from below cannot pass
+    [row], gaps = _stack(True, depth=3)
+    assert row.length is None and row.grip is None, row
+    [gap] = gaps
+    assert "blind, 3mm into the 6mm part from its far face" in gap.what and "meets 3mm of material" in gap.what
+    assert "drill the clearance hole through" in gap.fill
+
+
+@pytest.mark.parametrize("from_top", [True, False])
+def test_reach_and_the_steps_put_an_upward_screws_head_under_the_base(from_top):
+    # the head bears on the base's underside (z = 0), its key pointing down, either way the hole is drilled: not at a
+    # top mouth with the key up into the block it is driven into
+    from aicad.kernel import states as S
+    from aicad.kernel.connections import graph
+    from aicad.kernel.units import view
+
+    r = _stack(from_top, reached=True, checks=True)
+    [c] = [c for c in r.checks if c.name.startswith("reach")]
+    assert c.passed, c.message
+    flat = view(r.built)
+    heads, count = S._screw_heads(r.built, flat, graph(flat).all_screws, None, r.profile)
+    [head] = heads({}, frozenset())
+    assert count == 1 and head.out == pytest.approx((0, 0, -1))
+    assert head.point == pytest.approx((0, 0, -M5.head_h.value))  # its top a head's height under the base
 
 
 def test_a_wood_screw_longer_than_50mm_is_still_found():

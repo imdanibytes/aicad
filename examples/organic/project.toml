@@ -1,0 +1,6 @@
+# Organic shapes, each from a few lines of math: a fluted vase (a radius formula), a boat propeller (a skin through
+# airfoil rings) and a game controller's shell (an implicit blend). Printed in PA12 nylon by SLS, which prints any
+# overhang, so the forms are free.
+[project]
+process = "sls"
+material = "pa12"

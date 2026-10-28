@@ -54,6 +54,7 @@ from aicad.refs.faceset import (
 from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
 from aicad.core.sheet import Flange, Louvres
+from aicad.core.freeform import Skin
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
 from aicad.traits import has
@@ -303,10 +304,15 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (a cut Extrude's start is its opening, which has no face)"
         if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the groove's opening, which has no face)"
-        if isinstance(feature, (Loft, Sweep)) and feature.cut and role in ("start", "end"):
+        if isinstance(feature, (Loft, Sweep, Skin)) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the pocket's opening, which has no face)"
         if isinstance(feature, Sweep) and feature.along.closed and role in ("start", "end"):
             return "never produced (a sweep along a closed spine is a ring, with no start or end)"
+        if isinstance(feature, Skin) and role in ("start", "end") and feature.tips[role == "end"]:
+            return f"never produced (the skin's {role} is a tip, a point, with no face)"
+        if isinstance(feature, Skin) and role in feature.absent():
+            return (f"never produced (the skin is open at its {role}: its rim is rim)" if role == feature.open else
+                    f"never produced (only a hollow skin, wall=, has {role}" + (", and only an open one rim)" if role == "rim" else ")"))
         if isinstance(feature, Split) and ref.source is not None:
             return (f"never produced ({feature} splits {_listed(str(r) for r in feature.faces)}; {ref.source} is not "
                     "among them)")
@@ -582,14 +588,14 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
-                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres"}
+                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut"}
 
 
 def _derived_op(feature) -> str | None:
     """The derived op that evaluates `feature`, or None: an add `Extrude`,
     `Revolve` or `Loft` makes primitive faces, a cut one derived faces
     (`extrude_cut`, `revolve_cut`, `loft_cut`)."""
-    if isinstance(feature, (Extrude, Revolve, Loft, Sweep)) and not feature.cut:
+    if isinstance(feature, (Extrude, Revolve, Loft, Sweep, Skin)) and not feature.cut:
         return None
     return _DERIVED_OPS.get(type(feature))
 
@@ -1257,6 +1263,20 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
     return new if body is None else fuse(body, new, feature)
 
 
+def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
+    """A `Skin` (`aicad.core.freeform`): its rings skinned (`skins.skin`), in the owner's axes; an add fused to the
+    body, a cut cut from it (as a cut Sweep is, `ops.sweep_cut`)."""
+    from aicad.kernel import skins
+    if feature.cut and body is None:
+        raise ModelError("a cut Skin needs an existing body to cut into", path=feature.path, code="needs-body",
+                         source=feature._source)
+    new = skins.skin(feature, feature.rings, feature.inner, feature.open)
+    if feature.cut:
+        return sweep_cut(body, new, feature)
+    _note_tool(feature, None, new.shape, curved=True)
+    return new if body is None else fuse(body, new, feature)
+
+
 def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
     (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
@@ -1430,6 +1450,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_helical(feature, body, datums, roles)
     if isinstance(feature, Sweep):
         return _apply_sweep(feature, body, datums, roles)
+    if isinstance(feature, Skin):
+        return _apply_skin(feature, body)
     if isinstance(feature, Thread):
         return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):

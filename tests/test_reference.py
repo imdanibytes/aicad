@@ -103,7 +103,8 @@ def test_help_features_lists_the_m2b_features(capsys):
     assert main(["help", "features"]) == 0
     text = capsys.readouterr().out
     assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Revolve, aicad.Loft,
-                                  aicad.Sweep, aicad.HelicalSweep, aicad.Thread, aicad.Holes, aicad.Fillet, aicad.Chamfer,
+                                  aicad.Sweep, aicad.Skin, aicad.HelicalSweep, aicad.Thread, aicad.Holes, aicad.Fillet,
+                                  aicad.Chamfer,
                                   aicad.Shell, aicad.Split, aicad.Draft, aicad.Flange, aicad.Louvres)
     extrude = _block(text, "Extrude(")
     assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False, until=None, offset=0*mm)"

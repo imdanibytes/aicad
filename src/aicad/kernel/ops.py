@@ -76,6 +76,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "revolve_cut": frozenset({"side", "start", "end"}),
     "loft_cut": frozenset({"side", "start", "end"}),
     "sweep_cut": frozenset({"side", "start", "end"}),  # a cut Sweep's groove or bore, as a loft cut's
+    "skin_cut": frozenset({"side", "start", "end"}),  # a cut Skin's pocket (organic shapes), as a sweep cut's
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
     "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
@@ -95,20 +96,21 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
 tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 
 
-def _note_tool(feature: Hashable, index: int | None, shape) -> None:
+def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False) -> None:
     """Add the box of `shape`, one tool of `feature` (instance `index`), to
     the boxes `tool_boxes` is recording (after any earlier tool of the same
     key: a `Holes` drills several, each kept as its own box), as a
     `ToolBox`. A tool whose volume falls short of its box's by more than
     the guard noise (a turned rect, a circle, a taper, a revolve) keeps
     `shape` itself too, so `bbox()` clips to the tool, not its box
-    (harden 3); a box-shaped tool keeps only its box."""
+    (harden 3); a box-shaped tool keeps only its box. `curved`: a tool that never fills its box (a `Skin`) keeps
+    its shape with no volume read (OCCT's guard-accuracy volume of a fine skin takes 25s: the vase)."""
     boxes = tool_boxes.get()
     if boxes is None:
         return
     box = _box(shape, optimal=True)
     full = (box[3] - box[0]) * (box[4] - box[1]) * (box[5] - box[2])
-    solid = shape if _guard_volume(shape) < full - _noise(full) else None
+    solid = shape if curved or _guard_volume(shape) < full - _noise(full) else None
     key = (feature, index)
     boxes[key] = (*boxes.get(key, ()), ToolBox(box, solid))
 

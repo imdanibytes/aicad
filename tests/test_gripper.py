@@ -1,7 +1,8 @@
 """The flexure gripper example (`examples/gripper`): it builds with every check passing at rest, fully open and
 fully closed; its one-piece fingers are one solid of eight leaves; the flex checks read the docstring's numbers (the
-jaws 36mm apart open, 28 at rest, 19.3 closed; 20 and 30mm objects gripped, the servo stalling on them); and the
-servo, horn and pin clear the print in every pose."""
+jaws 36.1mm apart open at +14deg, 28 at rest, 19.2 closed at -14deg; 20 and 30mm objects gripped, the servo's crank
+stalling on them at half its stall torque; the guide pins' side force and the slot ends' stops open); and the servo,
+horn and pins clear the print in every pose."""
 import shutil
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def test_it_builds_with_every_check_passing(result):
                                                                        if not c.passed or c.warns]
     names = {c.name for c in result.checks}
     assert {f"flex {k}" for k in ("stress", "fatigue", "buckling", "print", "clearance", "drive")} <= names
-    assert sum(n.startswith("no_interference") for n in names) == 6
+    assert sum(n.startswith("no_interference") for n in names) == 12
 
 
 def test_the_fingers_are_one_solid_of_eight_leaves(result):
@@ -46,14 +47,17 @@ def test_the_fingers_are_one_solid_of_eight_leaves(result):
 
 def test_the_drive_check_reads_the_docstrings_numbers(result):
     drive = next(c for c in result.checks if c.name == "flex drive")
-    assert "the jaws 36mm apart at -2.4mm, 28mm at rest, 19.3mm at +2.4mm" in drive.message, drive.message
+    assert "the jaws 19.2mm apart at -14deg, 28mm at rest, 36.1mm at +14deg" in drive.message, drive.message
     assert "a 20mm object met at" in drive.message and "a 30mm object met at" in drive.message
-    assert drive.message.count("the drive stalling") == 2
+    assert drive.message.count("the crank stalling") == 2  # at half the MG90S's stall torque, from the solve
+    assert drive.message.count("shuttle's guide at") == 2 and "N sideways" in drive.message
+    assert "stop slot_closing stays open (0.581mm" in drive.message
+    assert drive.expected.startswith("<= 0.0885N·m")
 
 
-@pytest.mark.parametrize("travel", ["-2.4mm", "2.4mm"])
-def test_it_passes_fully_open_and_fully_closed(root, travel):
-    posed = build_file("parts/gripper.py", root=root, overrides={"travel": travel})
+@pytest.mark.parametrize("turn", ["-14deg", "14deg"])
+def test_it_passes_fully_open_and_fully_closed(root, turn):
+    posed = build_file("parts/gripper.py", root=root, overrides={"turn": turn})
     assert posed.built is not None
     assert all(c.passed for c in posed.checks), [c.message for c in posed.checks if not c.passed]
     assert not [d for d in posed.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
@@ -61,18 +65,21 @@ def test_it_passes_fully_open_and_fully_closed(root, travel):
 
 def test_its_probes_read_the_flex_checks_numbers(root):
     """Simulation mode: the fingers' probes at a pose are the flex checks' own numbers there (guide0_r's stress fully
-    open is `flex stress`'s 5.88MPa, the jaws 36mm apart), and the servo's torque stays under half its stall."""
+    open is `flex stress`'s 5.93MPa, the jaws 36.1mm apart), the crank's torque comes out of the solve and stays under
+    half the servo's stall, and the guide pins and the open stops read their forces."""
     from aicad.sim import read_probes
     from aicad.sim.sweep import parse_range, run
 
-    out = run("parts/gripper.py", root, parse_range("travel=-2.4mm,0mm,2.4mm"))
+    out = run("parts/gripper.py", root, parse_range("turn=-14deg,0deg,14deg"))
     by = {s.name: s for s in out["series"]}
     assert not [st.errors for st in out["steps"] if st.errors]
-    assert by["guide0_r stress"].unit == "MPa" and by["guide0_r stress"].values[0] == pytest.approx(5.88, abs=0.01)
-    assert by["jaw gap"].values == pytest.approx([36.0, 28.0, 19.25], abs=0.05)
-    assert by["guide0_r stress"].values[1] == 0 and by["drive force"].values[1] == 0
-    assert by["hinge_in_r strain"].unit == "%" and 0 < by["hinge_in_r strain"].values[2] < 1
+    assert by["guide0_r stress"].unit == "MPa" and by["guide0_r stress"].values[2] == pytest.approx(5.93, abs=0.01)
+    assert by["jaw gap"].values == pytest.approx([19.2, 28.0, 36.1], abs=0.05)
+    assert by["guide0_r stress"].values[1] == 0 and by["crank torque"].values[1] == 0
+    assert by["crank torque"].unit == "N·m" and by["crank torque"].values[0] < 0 < by["crank torque"].values[2]
+    assert by["hinge_in_r strain"].unit == "%" and 0 < by["hinge_in_r strain"].values[0] < 1
     assert all(t < by["half the MG90S's stall torque"].values[0] for t in by["servo torque"].values)
-    posed = build_file("parts/gripper.py", root=root, overrides={"travel": "2.4mm"}, checks=False)
+    assert by["slot_closing force"].values == [0, 0, 0] and by["shuttle guide force"].unit == "N"
+    posed = build_file("parts/gripper.py", root=root, overrides={"turn": "-14deg"}, checks=False)
     probes, errors = read_probes(posed.built, posed.profile)
     assert not errors and {p.path for p in probes} == {"gripper", "gripper.fingers"}

@@ -127,3 +127,12 @@ In `/mnt/project-files/renders/chair/`:
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 4 (open): a `rides` pair is now swept over the whole fold except the run of samples at the range end where it bears (`RigidSweep.bears`), so a stop pad that hit a rear leg partway through would fail. The chair's fold passes so.
+
+## Follow-up: mechanisms, round two (plan rev 2 item 7, 2026-10-28)
+
+Spec `docs/superpowers/specs/2026-10-28-aicad-mechanisms-round-two-design.md`.
+
+- Finding 1 (written up, not built): `docs/superpowers/research/2026-10-28-spatial-linkages-and-out-of-plane-flexures.md`.
+- Finding 2 (closed): `mech.Linkage.synthesise` finds the strut's pins at import. The seat now folds exactly along the back (98.8deg), and the least transmission angle is 34.6deg against the hand script's 30.5.
+- Finding 3 (closed): `mech.folds` reads 174 x 1003 x 644mm folded, against an intake limit of 180mm. The front frame's 28deg bend sets the thickness, not the "about 120mm" the intake assumed.
+- Finding 4 (closed): the open stop is a `mech.Catch`, and a bought tube clip on each front leg (`FoldClip`) latches the fold. `mech.holds` checks each catch seats, is swept clear but where it engages, and holds its way.

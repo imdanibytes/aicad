@@ -388,6 +388,57 @@ class Sketch(Placeable):
         return cls("spline", {"points": ordered}, (), source=source)
 
     @classmethod
+    def polar(cls, r, *, samples: int = 72) -> "Sketch":
+        """A closed smooth outline about the sketch origin whose radius at angle `t` (radians, from +u toward +v)
+        is `r(t)`, a length above 0: one periodic spline (`Sketch.spline`) through `samples` points of it. A cam, a
+        lobed knob, a petal: `Sketch.polar(lambda t: (20 + 3 * math.cos(5 * t)) * mm)`."""
+        source = caller_source()
+        if isinstance(samples, bool) or not isinstance(samples, int) or samples < 6:
+            raise ModelError(f"Sketch.polar samples is a whole number, at least 6, got {value_text(samples)}",
+                             code="bad-feature-args", source=source)
+        if not callable(r):
+            raise ModelError(f"Sketch.polar r is a function of the angle (a lambda t: ... * mm), got {value_text(r)}",
+                             code="bad-feature-args", source=source)
+        points = []
+        for i in range(samples):
+            t = 2 * math.pi * i / samples
+            try:
+                value = r(t)
+            except Exception as err:  # the formula's own fault, named with the angle
+                raise ModelError(f"Sketch.polar r failed at t {t:.4g}: {type(err).__name__}: {err}",
+                                 code="bad-feature-args", source=source) from None
+            rr = to_mm(value, f"Sketch.polar r({t:.4g})", source)
+            if not rr > 0:
+                raise InvalidSketchError(f"Sketch.polar r({t:.4g}) is {rr:.4g}mm: the radius is above 0 all round",
+                                         source=source)
+            points.append((rr * math.cos(t) * mm, rr * math.sin(t) * mm))
+        return cls.spline(points)
+
+    @classmethod
+    def fourier(cls, r0: Quantity, *, cos: dict | None = None, sin: dict | None = None,
+                samples: int = 72) -> "Sketch":
+        """The outline whose radius is a Fourier series in the angle `t`: `r0 + sum(a * cos(n t) for n, a in cos)
+        + sum(b * sin(n t) for n, b in sin)`, `cos` and `sin` dicts of harmonic (a whole number, 1 or more) to
+        amplitude (a length): `Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm})` is a rounded trefoil with a
+        ripple. A few numbers make a whole smooth outline (`Sketch.polar` through it); the radius must stay above
+        0."""
+        source = caller_source()
+        base = to_mm(r0, "Sketch.fourier r0", source)
+        terms = []
+        for name, table, wave in (("cos", cos, math.cos), ("sin", sin, math.sin)):
+            if table is None:
+                continue
+            if not isinstance(table, dict):
+                raise ModelError(f"Sketch.fourier {name}= is a dict of harmonic to amplitude, like {{3: 4*mm}}, got "
+                                 f"{value_text(table)}", code="bad-feature-args", source=source)
+            for n, a in table.items():
+                if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                    raise ModelError(f"Sketch.fourier {name}= harmonic {value_text(n)} is a whole number, 1 or more",
+                                     code="bad-feature-args", source=source)
+                terms.append((n, to_mm(a, f"Sketch.fourier {name}[{n}]", source), wave))
+        return cls.polar(lambda t: (base + sum(a * wave(n * t) for n, a, wave in terms)) * mm, samples=samples)
+
+    @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":
         """A D-shaft section: a circle of diameter `d`, centred, cut by a
         flat facing +v, `across_flat` from the far side of the circle

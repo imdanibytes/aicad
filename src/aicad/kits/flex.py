@@ -15,7 +15,7 @@ layers); built in any pose of its drive, and the checks that read it.
             m.body("arm", Sketch.rect(8 * mm, 60 * mm).at(30 * mm, 80 * mm))
             m.leaf("hinge", "base", "arm", start=(30 * mm, 0 * mm), end=(30 * mm, 50 * mm), t=0.8 * mm)
             m.drive("arm", at=(30 * mm, 100 * mm), along=(1, 0), travel=(-4 * mm, 4 * mm))
-            flex.make(self, m, travel=self.travel)
+            flex.make(self, m, pose=self.travel)
 
         def checks(self):
             yield from flex.checks(self, cycles=1e5)
@@ -30,49 +30,84 @@ on it: a ground body's holes, say.
 deep) from body `a` at `start` to body `b` at `end`, each end on its body's straight edge, square to it. `root` is the
 radius of the fillets where it meets each body (0: sharp); the fillets are drawn with the bodies and stiffen the
 leaf's ends, so the leaf bends over its length less two roots, which must leave at least 5 thicknesses (a beam: below
-that, shear counts and the model does not hold). The leaf is the feature `self.<name>`, and the kit allows
-`thin-wall` on it when it is straight, as printed (it is thin by design: `flex.checks` reads it; a bent leaf's sides
-are B-splines, which the lint does not read). The leaf runs `EMBED` into each body past its edge.
+that, shear counts and the model does not hold). `t=(t_ends, t_middle)` tapers it, linearly from each end's thickness
+to its middle's (a leaf thinner in the middle spreads the bend of a guide whose moment is largest at its ends): each
+beam element is solved at its own section, its stress read at each node's, its print and buckling at its thinnest.
+The leaf is the feature `self.<name>`, and the kit allows `thin-wall` on it as printed (it is thin by design:
+`flex.checks` reads it; a bent leaf's sides are B-splines, which the lint does not read). The leaf runs `EMBED` into
+each body past its edge.
 
-**The drive.** `m.drive(body, at=, along=, travel=(lo, hi), force=None)`: an actuator moves `body`'s point `at` along
-the unit `along`, from `lo` to `hi` (the rest pose, 0, between them: the part is printed, and stress-free, at 0).
-`force=` the actuator's available force (N; a `Sourced` value names where it comes from), which `flex drive` checks.
+**Notch hinges.** `m.notch(name, a, b, at=, along=, t=, r=, shape="circular")`: a hinge cut by two notches between
+bodies `a` and `b`, its neck `t` thick at `at`, its axis along `along` (from a to b); `r` a circular notch's radius,
+or `(along, across)` an elliptical one's semi-axes (`shape="elliptical"`). It runs from `at − r·along` (on a's edge)
+to `at + r·along` (on b's), `t + 2r` wide there, so each body's edge must be that wide. Solved as a leaf of varying
+section following the notch's profile (its rotational stiffness Paros and Weisbord's closed form, tests), its bending
+stress at every node times the notch's Kt (`flex_rules.kt_notch`, at the ellipse's radius of curvature at the neck for
+an elliptical one); drawn with the notch's arcs as printed, and offset from its solved centreline when bent.
+
+**The drive** (one per mechanism):
+- `m.drive(body, at=, along=, travel=(lo, hi), force=None)`: an actuator moves `body`'s point `at` along the unit
+  `along`, from `lo` to `hi` (the rest pose, 0, between them: the part is printed, and stress-free, at 0). `force=`
+  the actuator's available force (N; a `Sourced` value names where it comes from), which `flex drive` checks.
+- `m.drive(body, at=, along=, load=(lo, hi))`: a force-controlled actuator (a cylinder, a solenoid, a spring) gives a
+  force along `along` there; the travel is the solve's result, which `flex drive` reports. The pose is a `Force`.
+- `m.crank(body, centre=, pin=, slot=None, turn=(lo, hi), torque=None)`: a crank (a servo's horn) turning about
+  `centre` on the ground, counter-clockwise about the part's z, its pin at `pin` at rest riding in a slot of `body`
+  along `slot` (a Scotch yoke: the pin held on the slot's line through the body, the slot turning with it), or pinned
+  to the body there (`slot=None`). The pose is an `Angle` within 90deg of rest; the solve gives the torque the crank
+  must give, which `flex drive` checks against `torque=` (a `Torque`).
 Printing the part in the middle of its travel halves each leaf's peak stress for the same stroke.
+
+**Guides and hard stops.** `m.guide(body, at=, along=)`: a ground pin (in the frame the part mounts to) in a slot of
+`body` along `along` through `at`, holding that point on the slot's line, frictionless; its side force is reported.
+Two guides on one body at points apart along their slots hold its turn too. `m.stop(name, body, at=, along=, gap=,
+against=None)`: a hard stop: `body`'s point `at` may close along `along` by `gap` before it meets the ground (or body
+`against`), then it is held there, solved as a contact (inactive while open, an active constraint whose force pushes
+once closed). It limits travel (a body bottoming), and its force is reported and probed. `flex clearance` lets its two
+pieces touch while it is closed, and fails them if they stand apart then (its gap is not theirs).
 
 **Jaws.** `m.jaw(name, body, at=, closing=)`: two jaws, each a body's point and the unit direction it closes along.
 `flex.checks(self, grip=[w, ...])` solves the drive's closing end with an object `w` wide between them: each jaw
-stops where it meets the object, and the drive goes on to its end, pressing them on it.
+stops where it meets the object, and the drive goes on to its end, pressing them on it, or stalls when it reaches its
+`force=` or `torque=`.
 
-**Poses.** `flex.make(self, m, travel=t)` solves the mechanism at the drive's travel `t` (`aicad.structure.flexure`:
-co-rotational beams, so a leaf bends as an elastica, and every body moves where the leaves let it) and builds it
-there: each body moved and turned, each leaf its bent centreline offset either side (B-spline sides, its roots
-turned with their bodies). So a param that sets `travel` renders the mechanism open, closed or anywhere between, and
-`aicad render -o travel=...` shows it; the print is the rest pose.
+**Poses.** `flex.make(self, m, pose=p)` (`travel=` the older name of the same keyword) solves the mechanism at the
+drive's pose `p`, a `Length` for a travel drive, an `Angle` for a crank, a `Force` for a load
+(`aicad.structure.flexure`: co-rotational beams, so a leaf bends as an elastica, and every body moves where the leaves
+let it), and builds it there: each body moved and turned, each leaf its bent centreline offset either side (B-spline
+sides, its roots turned with their bodies). So a param that sets the pose renders the mechanism open, closed or
+anywhere between, and `aicad render -o turn=...` shows it; the print is the rest pose. A load's pose depends on the
+material's modulus, so it is solved at the part's; a travel's or a crank's shape does not. `--field stress` (or
+`deflection`) colours the leaves by the solve at that pose, and `--animate travel=LO:HI --field stress` plays it
+opening and closing (`aicad.kernel.fields`).
 
-**Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kernel.flexures`): over the drive's travel
-(each end, and each grip):
-- `flex stress`: each leaf's peak surface stress, its roots' Kt (`aicad.flex_rules.kt_root`) counted, under the
-  printed material's short-load allowable along the layers (across them for a leaf whose length runs along the print
-  direction; `aicad help structure`);
+**Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kernel.flexures`): over the drive's range
+(each end, and each grip), the guides and stops in every solve:
+- `flex stress`: each leaf's peak surface stress, its roots' Kt (`aicad.flex_rules.kt_root`) or its notch's
+  (`kt_notch`) counted, under the printed material's short-load allowable along the layers (across them for a leaf
+  whose length runs along the print direction; `aicad help structure`);
 - `flex fatigue`: the stress range at each surface point between the travel's two ends, as a fully reversed amplitude
   by Goodman's line, under the material's S-N strength at `cycles` over 2 (printed PETG: Kim and Huang 2021; another
   material, or a life past the data's longest, warns `flex-fatigue`);
-- `flex buckling`: each leaf's compression under half its Euler load (held square at both ends);
+- `flex buckling`: each leaf's compression under half its Euler load (held square at both ends; a varying leaf's at
+  its thinnest section, `flex_rules.NOTCH_BUCKLING`);
 - `flex print`: each leaf's depth along the print direction (its length along it fails: bent across its layers;
-  lying flat warns `flex-layers`), its thickness at least two whole extrusion lines at `[fdm] nozzle` (a part-line
-  width warns `flex-layers` too), a sharp root warns `flex-root`, and every two pieces not joined at least
-  `flex_rules.MIN_GAP` (or the nozzle) apart at rest, or they fuse on the bed;
-- `flex clearance`: no two pieces not joined touch anywhere along the travel (`SAMPLES` poses) or in a grip;
-- `flex drive`: the force the actuator must give along the travel and in each grip, under its `force=`; and the
-  jaws' gap over the travel and each grip's force, reported.
+  lying flat warns `flex-layers`), its thickness (its thinnest) at least two whole extrusion lines at `[fdm] nozzle`
+  (a part-line width warns `flex-layers` too), a sharp root warns `flex-root`, and every two pieces not joined at
+  least `flex_rules.MIN_GAP` (or the nozzle) apart at rest, or they fuse on the bed;
+- `flex clearance`: no two pieces not joined touch anywhere along the travel (`SAMPLES` poses) or in a grip, but a
+  closed stop's two;
+- `flex drive`: the force or torque the actuator must give along its range and in each grip, under its `force=` or
+  `torque=` (a load's: the travel its force reaches); the jaws' gap over the range and each grip's force, each guide's
+  side force and each stop's force or the gap it has left, reported.
 
 **Probes** (`flex.probes(self, leaves=None)`, simulation mode: `aicad.sim`): in the part's `probes()`, the pose's
-readings: the drive's force, the jaws' gap, and each leaf's peak stress and strain, so `aicad sim --sweep
-travel=...` plots them over the drive's travel.
+readings: the drive's force (a crank's torque; a load's travel), the jaws' gap, each stop's and guide's force, and
+each leaf's peak stress and strain, so `aicad sim --sweep turn=...` plots them over the drive's range.
 
-Not modelled: leaves of varying thickness, notch hinges (a leaf with roots stands in), out-of-plane loads and twist,
-contact between bodies beyond the jaws' grip, creep and stress relaxation in a held grip, and the drive's own guide (a
-body the drive moves is held only along `along` and by the leaves).
+Not modelled: out-of-plane loads and twist, friction (at the guides, slots, stops and jaws), a stop's own compliance
+(it is rigid), shear in a short notch (Euler-Bernoulli throughout, as Paros and Weisbord's form is), creep and stress
+relaxation in a held grip.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -86,7 +121,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _recording
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
-from aicad.core.units import MPa, N, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.units import MPa, N, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.structure import flexure as fx
 
@@ -129,7 +164,9 @@ class FlexBody:
 
 @dataclass(frozen=True)
 class FlexLeaf:
-    """A leaf as declared: from body `a` at `start` to body `b` at `end` (mm), `t` thick, `root` its fillets' radius."""
+    """A leaf as declared: from body `a` at `start` to body `b` at `end` (mm), `t` thick, `root` its fillets' radius.
+    A tapered leaf is `t` thick at its middle and `t_end` at its two ends (linear between); a notch hinge (`notch`:
+    (shape, semi-axis along it, semi-axis across it)) is `t` thick at its neck, its sides the notch's two arcs."""
 
     name: str
     a: str
@@ -139,6 +176,8 @@ class FlexLeaf:
     t: float
     root: float
     source: str | None = None
+    t_end: float | None = None
+    notch: tuple | None = None
 
     @property
     def u(self) -> tuple:
@@ -156,9 +195,61 @@ class FlexLeaf:
     def free_length(self) -> float:
         return math.dist(*self.free)
 
+    @property
+    def varying(self) -> bool:
+        return self.t_end is not None or self.notch is not None
+
+    @property
+    def end_t(self) -> float:
+        """Its thickness where it meets its bodies (a notch's blank, t + 2 x its depth)."""
+        if self.notch is not None:
+            return self.t + 2 * self.notch[2]
+        return self.t if self.t_end is None else self.t_end
+
+    @property
+    def thinnest(self) -> float:
+        return min(self.t, self.end_t)
+
+    def thickness(self, s: float) -> float:
+        """Its thickness (mm) at `s`, 0 at its free stretch's end a to 1 at end b."""
+        if self.notch is not None:
+            across = self.notch[2]
+            x = min(1.0, abs(2 * s - 1))
+            return self.t + 2 * across * (1 - math.sqrt(max(0.0, 1 - x * x)))
+        if self.t_end is None:
+            return self.t
+        return self.t_end + (self.t - self.t_end) * (1 - abs(2 * s - 1))
+
+    @property
+    def kt(self) -> float:
+        """Its governing stress concentration: a notch's at its neck, else its roots' (`aicad.flex_rules`)."""
+        from aicad import flex_rules as rules
+
+        if self.notch is not None:
+            return rules.kt_notch(self.t, rules.notch_rho(*self.notch))
+        return rules.kt_root(self.end_t, self.root)
+
+    def kts(self) -> tuple:
+        """Each solver node's Kt: a notch's at every node (its neck governs), a root's at the two end nodes."""
+        n = fx.ELEMENTS + 1
+        if self.notch is not None:
+            return (self.kt,) * n
+        return tuple(self.kt if k in (0, n - 1) else 1.0 for k in range(n))
+
+    def solver_leaf(self, depth: float, e: float) -> fx.Leaf:
+        a, b = self.free
+        if not self.varying:
+            return fx.Leaf(self.name, self.a, self.b, a, b, self.t, depth, e)
+        return fx.varying_leaf(self.name, self.a, self.b, a, b, self.thickness, depth, e)
+
 
 @dataclass(frozen=True)
 class Drive:
+    """The mechanism's actuator: `kind` "travel" (a point moved along `along` over (`lo`, `hi`) mm), "turn" (a crank
+    about `centre`, its pin at `at` riding in the body's `slot` or pinned, over (`lo`, `hi`) rad) or "load" (a force
+    along `along` at `at`, over (`lo`, `hi`) N). `force` is what the actuator has (N for a travel, N·mm for a crank's
+    torque; None unchecked)."""
+
     body: str
     at: tuple
     along: tuple
@@ -167,6 +258,26 @@ class Drive:
     force: float | None
     force_text: str | None
     source: str | None = None
+    kind: str = "travel"
+    centre: tuple | None = None
+    slot: tuple | None = None
+
+    def text(self, v: float, spec: str = "+g") -> str:
+        """A value of the drive's pose in its unit: `+2.4mm`, `+14deg`, `+5N`."""
+        if self.kind == "turn":
+            return f"{math.degrees(v):{spec}}deg"
+        return f"{v:{spec}}{'N' if self.kind == 'load' else 'mm'}"
+
+    def effort_text(self, f: float) -> str:
+        """The actuator's effort in its unit: a force (N) or a crank's torque (N·m)."""
+        return f"{f / 1000:.3g}N·m" if self.kind == "turn" else f"{f:.3g}N"
+
+    def solver(self):
+        if self.kind == "turn":
+            return fx.Crank(self.body, self.centre, self.at, self.slot)
+        if self.kind == "load":
+            return fx.Load(self.body, self.at, self.along)
+        return fx.Push(self.body, self.at, self.along)
 
 
 @dataclass(frozen=True)
@@ -179,20 +290,51 @@ class Jaw:
 
 
 @dataclass(frozen=True)
+class FlexGuide:
+    """A ground pin in a slot of `body` along `along` through `at` (rest): it holds that point on the line."""
+
+    body: str
+    at: tuple
+    along: tuple
+    source: str | None = None
+
+
+@dataclass(frozen=True)
+class HardStop:
+    """A hard stop: `body`'s point `at` closes along `along` by at most `gap` (mm) toward the ground (`against` None)
+    or toward body `against`."""
+
+    name: str
+    body: str
+    at: tuple
+    along: tuple
+    gap: float
+    against: str | None = None
+    source: str | None = None
+
+
+@dataclass(frozen=True)
 class Design:
-    """A mechanism as `flex.make` froze it: its `depth` (mm), bodies, leaves, drive and jaws."""
+    """A mechanism as `flex.make` froze it: its `depth` (mm), bodies, leaves (notch hinges among them), drive, jaws,
+    guides and hard stops."""
 
     depth: float
     bodies: tuple
     leaves: tuple
     drive: Drive
     jaws: tuple
+    guides: tuple = ()
+    stops: tuple = ()
 
     def body(self, name: str) -> FlexBody:
         return next(b for b in self.bodies if b.name == name)
 
     def leaf(self, name: str) -> FlexLeaf:
         return next(x for x in self.leaves if x.name == name)
+
+    @property
+    def ground(self) -> str:
+        return next(b.name for b in self.bodies if b.ground)
 
     def model(self, e: float = NOMINAL_E) -> fx.Model:
         """The solver's model at modulus `e` (MPa): each body's reference the mean of the points on it."""
@@ -204,11 +346,17 @@ class Design:
         on[self.drive.body].append(self.drive.at)
         for j in self.jaws:
             on[j.body].append(j.at)
+        for g in self.guides:
+            on[g.body].append(g.at)
+        for s in self.stops:
+            on[s.body].append(s.at)
         bodies = tuple(fx.Body(b.name, (sum(p[0] for p in on[b.name]) / len(on[b.name]),
                                         sum(p[1] for p in on[b.name]) / len(on[b.name])) if on[b.name] else (0.0, 0.0),
                                b.ground) for b in self.bodies)
-        leaves = tuple(fx.Leaf(x.name, x.a, x.b, *x.free, x.t, self.depth, e) for x in self.leaves)
-        return fx.Model(bodies, leaves, fx.Push(self.drive.body, self.drive.at, self.drive.along))
+        leaves = tuple(x.solver_leaf(self.depth, e) for x in self.leaves)
+        guides = tuple(fx.Guide(g.body, g.at, g.along) for g in self.guides)
+        contacts = tuple(fx.Contact(s.name, s.body, s.at, s.along, s.gap, s.against) for s in self.stops)
+        return fx.Model(bodies, leaves, self.drive.solver(), guides, contacts)
 
     def jaw_gap(self, state: "fx.State | None", model: fx.Model) -> float | None:
         """The distance between the two jaws' points in `state` (None: at rest); None without two jaws."""
@@ -229,15 +377,18 @@ class Mechanism:
         self.leaves: list = []
         self.drive_: Drive | None = None
         self.jaws: list = []
+        self.guides: list = []
+        self.stops: list = []
 
     def _names(self) -> set:
-        return {b.name for b in self.bodies} | {x.name for x in self.leaves} | {j.name for j in self.jaws}
+        return ({b.name for b in self.bodies} | {x.name for x in self.leaves} | {j.name for j in self.jaws}
+                | {s.name for s in self.stops})
 
     def _fresh(self, name, what: str) -> str:
         if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
             raise _bad(f"a {what}'s name is a plain identifier, like 'arm_r', got {value_text(name)}")
         if name in self._names():
-            raise _bad(f"{name!r} is already a body, leaf or jaw of this mechanism")
+            raise _bad(f"{name!r} is already a body, leaf, jaw or stop of this mechanism")
         return name
 
     def _body(self, name, what: str) -> FlexBody:
@@ -246,6 +397,12 @@ class Mechanism:
             names = ", ".join(b.name for b in self.bodies) or "none yet"
             raise _bad(f"{what} {value_text(name)} is not a body of this mechanism (bodies: {names}): declare it "
                        f"with m.body() first")
+        return found
+
+    def _moving(self, name, what: str) -> FlexBody:
+        found = self._body(name, what)
+        if found.ground:
+            raise _bad(f"{what} is {name!r}, the ground: it cannot move")
         return found
 
     def body(self, name: str, *sketches, ground: bool = False, cuts=()) -> None:
@@ -262,47 +419,145 @@ class Mechanism:
                        f"mechanism holds one body still")
         self.bodies.append(FlexBody(name, tuple(sketches), bool(ground), tuple(cuts), caller_source()))
 
-    def leaf(self, name: str, a: str, b: str, *, start, end, t: Quantity, root: Quantity = 1 * mm) -> None:
-        """A leaf `t` thick from body `a` at `start` to body `b` at `end`, with root fillets of radius `root`."""
-        name = self._fresh(name, "leaf")
+    def _ends(self, name: str, a: str, b: str):
         self._body(a, f"leaf {name!r}'s body a")
         self._body(b, f"leaf {name!r}'s body b")
         if a == b:
             raise _bad(f"leaf {name!r} joins body {a!r} to itself")
+
+    def leaf(self, name: str, a: str, b: str, *, start, end, t, root: Quantity = 1 * mm) -> None:
+        """A leaf `t` thick from body `a` at `start` to body `b` at `end`, with root fillets of radius `root`; `t` =
+        (t_ends, t_middle) tapers it, linearly from each end to its middle."""
+        name = self._fresh(name, "leaf")
+        self._ends(name, a, b)
         p, q = _point(start, f"leaf {name!r} start"), _point(end, f"leaf {name!r} end")
-        thick, r = to_mm(t, f"leaf {name!r} t"), to_mm(root, f"leaf {name!r} root")
+        t_end = None
+        if isinstance(t, (tuple, list)):
+            if len(t) != 2:
+                raise _bad(f"leaf {name!r} t is a thickness, or (t_ends, t_middle) for a taper, got {value_text(t)}")
+            t_end, thick = to_mm(t[0], f"leaf {name!r} t_ends"), to_mm(t[1], f"leaf {name!r} t_middle")
+            if t_end <= 0:
+                raise _bad(f"leaf {name!r}: its ends' thickness must be positive, got {value_text(t[0])}")
+            if t_end == thick:
+                t_end = None
+        else:
+            thick = to_mm(t, f"leaf {name!r} t")
+        r = to_mm(root, f"leaf {name!r} root")
         if thick <= 0 or r < 0:
             raise _bad(f"leaf {name!r}: t must be positive and root zero or more, got t {value_text(t)}, root "
                        f"{value_text(root)}")
         free = math.dist(p, q) - 2 * r
-        if free < SLENDER * thick:
+        widest = max(thick, t_end or thick)
+        if free < SLENDER * widest:
             raise _bad(f"leaf {name!r} bends over {free:.3g}mm (its length {math.dist(p, q):.3g}mm less its two "
-                       f"{r:g}mm roots), under {SLENDER:g} x its {thick:g}mm thickness: too short to read as a beam; "
+                       f"{r:g}mm roots), under {SLENDER:g} x its {widest:g}mm thickness: too short to read as a beam; "
                        f"lengthen it or thin it", )
-        self.leaves.append(FlexLeaf(name, a, b, p, q, thick, r, caller_source()))
+        self.leaves.append(FlexLeaf(name, a, b, p, q, thick, r, caller_source(), t_end=t_end))
 
-    def drive(self, body: str, *, at, along, travel, force: Quantity | None = None) -> None:
-        """An actuator moving `body`'s point `at` along `along`, over `travel` = (lo, hi), `force` available."""
+    def notch(self, name: str, a: str, b: str, *, at, along, t: Quantity, r, shape: str = "circular") -> None:
+        """A notch hinge between bodies `a` and `b`: its neck `t` thick at `at`, its axis along `along` (from a to
+        b); `r` a circular notch's radius, or (along, across) an elliptical one's semi-axes. It runs from
+        `at − r_along·along` (on a's edge) to `at + r_along·along` (on b's), `t + 2·r_across` wide there."""
+        name = self._fresh(name, "notch")
+        self._ends(name, a, b)
+        c, u = _point(at, f"notch {name!r} at"), _unit(along, f"notch {name!r} along")
+        neck = to_mm(t, f"notch {name!r} t")
+        if shape not in ("circular", "elliptical"):
+            raise _bad(f"notch {name!r} shape is 'circular' or 'elliptical', got {value_text(shape)}")
+        if shape == "circular":
+            if isinstance(r, (tuple, list)):
+                raise _bad(f"notch {name!r}: a circular notch's r is one radius; give shape='elliptical' for "
+                           f"(along, across) semi-axes")
+            ra = rb = to_mm(r, f"notch {name!r} r")
+        else:
+            if not isinstance(r, (tuple, list)) or len(r) != 2:
+                raise _bad(f"notch {name!r}: an elliptical notch's r is its semi-axes (along, across), like "
+                           f"(6*mm, 3*mm), got {value_text(r)}")
+            ra, rb = to_mm(r[0], f"notch {name!r} r along"), to_mm(r[1], f"notch {name!r} r across")
+        if neck <= 0 or ra <= 0 or rb <= 0:
+            raise _bad(f"notch {name!r}: t and r must be positive, got t {value_text(t)}, r {value_text(r)}")
+        if ra < neck:
+            raise _bad(f"notch {name!r}: its {ra:g}mm half-length is under its {neck:g}mm neck (t/r over 1, past the "
+                       f"Kt fit's range and short for a beam): make r larger or the neck thinner")
+        p = (c[0] - ra * u[0], c[1] - ra * u[1])
+        q = (c[0] + ra * u[0], c[1] + ra * u[1])
+        self.leaves.append(FlexLeaf(name, a, b, p, q, neck, 0.0, caller_source(), notch=(shape, ra, rb)))
+
+    def _one_drive(self):
         if self.drive_ is not None:
-            raise _bad("this mechanism already has its drive: one actuator moves it")
-        found = self._body(body, "the drive's body")
-        if found.ground:
-            raise _bad(f"the drive moves {body!r}, the ground: it cannot move")
+            raise _bad("this mechanism already has its drive: one actuator moves it (a drive or a crank)")
+
+    def drive(self, body: str, *, at, along, travel=None, force: Quantity | None = None, load=None) -> None:
+        """An actuator moving `body`'s point `at` along `along`, over `travel` = (lo, hi), `force` available; or
+        giving a force over `load` = (lo, hi) there, the travel the result."""
+        self._one_drive()
+        self._moving(body, "the drive's body")
         p, d = _point(at, "drive at"), _unit(along, "drive along")
-        if not isinstance(travel, (tuple, list)) or len(travel) != 2:
-            raise _bad(f"drive travel is (lo, hi), lengths with the rest pose 0 between them, got {value_text(travel)}")
-        lo, hi = to_mm(travel[0], "drive travel lo"), to_mm(travel[1], "drive travel hi")
-        if not lo <= 0 <= hi or lo == hi:
-            raise _bad(f"drive travel ({lo:g}mm, {hi:g}mm) must run from at most 0 to at least 0, not both 0: the "
-                       f"part is printed at rest, 0")
+        if (travel is None) == (load is None):
+            raise _bad("m.drive takes travel=(lo, hi) (lengths: the actuator sets where the point is) or load=(lo, hi) "
+                       "(forces: it sets the push, the travel the result), one of them")
+        if load is not None:
+            if force is not None:
+                raise _bad("drive force= is what a travel-driven actuator has; a load= drive gives its force, so "
+                           "leave force= out")
+            lo, hi = _range(load, "drive load", lambda v, w: require(v, "force", w).value, "N", "forces")
+            self.drive_ = Drive(body, p, d, lo, hi, None, None, caller_source(), kind="load")
+            return
+        lo, hi = _range(travel, "drive travel", to_mm, "mm", "lengths")
         f = text = None
         if force is not None:
             f = require(force, "force", "drive force").value
             if f <= 0:
                 raise _bad(f"drive force is the actuator's available force, positive, got {value_text(force)}")
-            src = getattr(force, "source", None) if isinstance(force, Sourced) else None
-            text = f"{f:.3g}N" + (f" ({src.title}: {src.where})" if src is not None else "")
+            text = f"{f:.3g}N" + _source_text(force)
         self.drive_ = Drive(body, p, d, lo, hi, f, text, caller_source())
+
+    def crank(self, body: str, *, centre, pin, slot=None, turn, torque: Quantity | None = None) -> None:
+        """A crank turning about `centre` (on the ground) over `turn` = (lo, hi) angles (counter-clockwise about the
+        part's z), its pin at `pin` at rest riding in a slot of `body` along `slot` (a Scotch yoke), or pinned to
+        `body` there (`slot` None); `torque` the actuator's available torque."""
+        self._one_drive()
+        self._moving(body, "the crank's body")
+        c, p = _point(centre, "crank centre"), _point(pin, "crank pin")
+        if math.dist(c, p) < 1e-6:
+            raise _bad("crank pin is on its centre: the pin stands off the centre by the crank's radius")
+        s = None if slot is None else _unit(slot, "crank slot")
+        lo, hi = _range(turn, "crank turn", lambda v, w: math.radians(require(v, "angle", w).value), "deg",
+                        "angles", scale=math.degrees)
+        if max(abs(lo), abs(hi)) >= math.pi / 2:
+            raise _bad("crank turn must stay within 90deg either way of rest: a slot's pin past it reverses")
+        f = text = None
+        if torque is not None:
+            f = require(torque, "torque", "crank torque").value * 1000  # N·m -> N·mm
+            if f <= 0:
+                raise _bad(f"crank torque is the actuator's available torque, positive, got {value_text(torque)}")
+            text = f"{f / 1000:.3g}N·m" + _source_text(torque)
+        r = math.dist(c, p)
+        self.drive_ = Drive(body, p, ((p[1] - c[1]) / r, -(p[0] - c[0]) / r), lo, hi, f, text, caller_source(),
+                            kind="turn", centre=c, slot=s)
+
+    def guide(self, body: str, *, at, along) -> None:
+        """A guide: a ground pin in a slot of `body` along `along` through `at` (rest), holding that point on the
+        line (frictionless; the slot turns with the body)."""
+        self._moving(body, "the guide's body")
+        self.guides.append(FlexGuide(body, _point(at, "guide at"), _unit(along, "guide along"), caller_source()))
+
+    def stop(self, name: str, body: str, *, at, along, gap: Quantity, against: str | None = None) -> None:
+        """A hard stop: `body`'s point `at` closes along `along` by at most `gap` before it meets the ground
+        (`against` None) or body `against`."""
+        name = self._fresh(name, "stop")
+        self._moving(body, f"stop {name!r}'s body")
+        if against is not None:
+            self._body(against, f"stop {name!r} against")
+            if against == body:
+                raise _bad(f"stop {name!r} stops body {body!r} against itself")
+            if self._body(against, "").ground:
+                against = None
+        g = to_mm(gap, f"stop {name!r} gap")
+        if g <= 0:
+            raise _bad(f"stop {name!r} gap must be positive (it is open as printed), got {value_text(gap)}")
+        self.stops.append(HardStop(name, body, _point(at, f"stop {name!r} at"), _unit(along, f"stop {name!r} along"),
+                                   g, against, caller_source()))
 
     def jaw(self, name: str, body: str, *, at, closing) -> None:
         """A jaw: `body`'s point `at`, closing along `closing`."""
@@ -315,7 +570,8 @@ class Mechanism:
 
     def freeze(self) -> Design:
         if self.drive_ is None:
-            raise _bad("the mechanism has no drive: m.drive(body, at=, along=, travel=) says what moves it")
+            raise _bad("the mechanism has no drive: m.drive(body, at=, along=, travel=) or m.crank(body, centre=, "
+                       "pin=, turn=) says what moves it")
         if not any(b.ground for b in self.bodies):
             raise _bad("the mechanism has no ground: give one body ground=True, the one it is mounted by")
         if not self.leaves:
@@ -334,7 +590,24 @@ class Mechanism:
         if loose:
             raise _bad(f"bodies {', '.join(loose)} are joined to the ground by no leaf: a one-piece mechanism is one "
                        f"piece")
-        return Design(self.depth, tuple(self.bodies), tuple(self.leaves), self.drive_, tuple(self.jaws))
+        return Design(self.depth, tuple(self.bodies), tuple(self.leaves), self.drive_, tuple(self.jaws),
+                      tuple(self.guides), tuple(self.stops))
+
+
+def _source_text(q) -> str:
+    src = getattr(q, "source", None) if isinstance(q, Sourced) else None
+    return f" ({src.title}: {src.where})" if src is not None else ""
+
+
+def _range(pair, what: str, conv, unit: str, kinds: str, scale=lambda v: v) -> tuple:
+    """`(lo, hi)` of a drive's range: two quantities with the rest pose, 0, between them."""
+    if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+        raise _bad(f"{what} is (lo, hi), {kinds} with the rest pose 0 between them, got {value_text(pair)}")
+    lo, hi = conv(pair[0], f"{what} lo"), conv(pair[1], f"{what} hi")
+    if not lo <= 0 <= hi or lo == hi:
+        raise _bad(f"{what} ({scale(lo):g}{unit}, {scale(hi):g}{unit}) must run from at most 0 to at least 0, not "
+                   f"both 0: the part is printed at rest, 0")
+    return lo, hi
 
 
 def _placement(s: Sketch, body: str) -> tuple:
@@ -372,10 +645,130 @@ def _ccw(a, b, centre) -> bool:
     return bool((a[0] - centre[0]) * (b[1] - centre[1]) - (a[1] - centre[1]) * (b[0] - centre[0]) > 0)
 
 
+OUTLINE_SAMPLES = 24  # points along each side of a varying leaf's outline
+
+
+def _centreline(x: FlexLeaf, nodes, s: float) -> tuple:
+    """`(point, unit tangent)` of the leaf's free stretch at `s` (0..1): straight at rest (`nodes` None), else the
+    cubic Hermite through the solved nodes' places and turns."""
+    a, b = x.free
+    ux, uy = x.u
+    if nodes is None:
+        return (a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s), (ux, uy)
+    n = len(nodes) - 1
+    j = min(int(s * n), n - 1)
+    xi = s * n - j
+    beta = math.atan2(uy, ux)
+    l0 = math.dist(a, b) / n
+    p0, p1 = nodes[j], nodes[j + 1]
+    t0 = (math.cos(beta + p0[2]) * l0, math.sin(beta + p0[2]) * l0)
+    t1 = (math.cos(beta + p1[2]) * l0, math.sin(beta + p1[2]) * l0)
+    h00, h10, h01, h11 = 2 * xi ** 3 - 3 * xi ** 2 + 1, xi ** 3 - 2 * xi ** 2 + xi, -2 * xi ** 3 + 3 * xi ** 2, \
+        xi ** 3 - xi ** 2
+    d00, d10, d01, d11 = 6 * xi ** 2 - 6 * xi, 3 * xi ** 2 - 4 * xi + 1, -6 * xi ** 2 + 6 * xi, 3 * xi ** 2 - 2 * xi
+    pt = tuple(h00 * p0[k] + h10 * t0[k] + h01 * p1[k] + h11 * t1[k] for k in (0, 1))
+    tan = tuple(d00 * p0[k] + d10 * t0[k] + d01 * p1[k] + d11 * t1[k] for k in (0, 1))
+    m = math.hypot(*tan)
+    return pt, (tan[0] / m, tan[1] / m)
+
+
+def _side_point(x: FlexLeaf, nodes, s: float, sign: int) -> tuple:
+    (px, py), (tx, ty) = _centreline(x, nodes, s)
+    h = x.thickness(s) / 2
+    return (px - sign * h * ty, py + sign * h * tx)
+
+
+def _varying_side(x: FlexLeaf, nodes, sign: int) -> tuple:
+    """A varying leaf's side `sign` (+1 left, −1 right) from end a to end b: its points and end tangents. A notch's
+    samples crowd toward its ends, where its arcs turn square to the axis."""
+    if x.notch is not None:
+        ss = [0.5 - 0.5 * math.cos(math.pi * k / OUTLINE_SAMPLES) for k in range(OUTLINE_SAMPLES + 1)]
+    elif nodes is None:
+        ss = [0.0, 0.5, 1.0]
+    else:
+        ss = [k / OUTLINE_SAMPLES for k in range(OUTLINE_SAMPLES + 1)]
+    pts = [_side_point(x, nodes, s, sign) for s in ss]
+    d = 1e-6
+
+    def unit(p, q):
+        m = math.dist(p, q)
+        return ((q[0] - p[0]) / m, (q[1] - p[1]) / m)
+
+    t0 = unit(_side_point(x, nodes, 0.0, sign), _side_point(x, nodes, d, sign))
+    t1 = unit(_side_point(x, nodes, 1 - d, sign), _side_point(x, nodes, 1.0, sign))
+    return pts, t0, t1
+
+
+def _varying_outline(x: FlexLeaf, ma: tuple, mb: tuple, nodes) -> list:
+    """`leaf_outline` for a tapered leaf or a notch hinge: its sides follow its thickness (a circular notch's two
+    arcs at rest; else lines at rest for a taper, or splines through points along the bent centreline offset by the
+    thickness there)."""
+    ux, uy = x.u
+    nx, ny = -uy, ux
+    h, r = x.end_t / 2, x.root
+    w = h + r
+    a, b = x.start, x.end
+
+    def at(base, du, dn):
+        return (base[0] + du * ux + dn * nx, base[1] + du * uy + dn * ny)
+
+    A = lambda p: _apply(ma, p)
+    B = lambda p: _apply(mb, p)
+    steps = []
+
+    def side(sign, first, last):
+        """The side from the point `first` (already reached) to `last`, as steps."""
+        if x.notch is not None and x.notch[0] == "circular" and nodes is None:
+            rad = x.notch[1]
+            mid = ((x.free[0][0] + x.free[1][0]) / 2, (x.free[0][1] + x.free[1][1]) / 2)
+            neck = (mid[0] + sign * x.t / 2 * nx, mid[1] + sign * x.t / 2 * ny)
+            centre = (mid[0] + sign * (x.t / 2 + rad) * nx, mid[1] + sign * (x.t / 2 + rad) * ny)
+            return [("arc", neck, centre, _ccw(first, neck, centre)), ("arc", last, centre, _ccw(neck, last, centre))]
+        pts, t0, t1 = _varying_side(x, nodes, sign)
+        if nodes is None and x.notch is None:
+            return [("line", p) for p in pts[1:-1]] + [("line", last)]
+        if sign < 0:
+            pts, t0, t1 = list(reversed(pts)), (-t1[0], -t1[1]), (-t0[0], -t0[1])
+        return [("spline", [*pts[1:-1], last], t0, t1)]
+
+    if r > 0:
+        steps.append(("start", A(at(a, -EMBED, w))))
+        steps.append(("line", A(at(a, 0, w))))
+        c = A(at(a, r, w))
+        steps.append(("arc", A(at(a, r, h)), c, _ccw(A(at(a, 0, w)), A(at(a, r, h)), c)))
+    else:
+        steps.append(("start", A(at(a, -EMBED, h))))
+        steps.append(("line", A(at(a, 0, h))))
+    steps += side(+1, A(at(a, r, h)), B(at(b, -r, h)))
+    if r > 0:
+        c = B(at(b, -r, w))
+        steps.append(("arc", B(at(b, 0, w)), c, _ccw(B(at(b, -r, h)), B(at(b, 0, w)), c)))
+        steps.append(("line", B(at(b, EMBED, w))))
+        steps.append(("line", B(at(b, EMBED, -w))))
+        steps.append(("line", B(at(b, 0, -w))))
+        c = B(at(b, -r, -w))
+        steps.append(("arc", B(at(b, -r, -h)), c, _ccw(B(at(b, 0, -w)), B(at(b, -r, -h)), c)))
+    else:
+        steps.append(("line", B(at(b, EMBED, h))))
+        steps.append(("line", B(at(b, EMBED, -h))))
+        steps.append(("line", B(at(b, 0, -h))))
+    steps += side(-1, B(at(b, -r, -h)), A(at(a, r, -h)))
+    if r > 0:
+        c = A(at(a, r, -w))
+        steps.append(("arc", A(at(a, 0, -w)), c, _ccw(A(at(a, r, -h)), A(at(a, 0, -w)), c)))
+        steps.append(("line", A(at(a, -EMBED, -w))))
+    else:
+        steps.append(("line", A(at(a, -EMBED, -h))))
+    return steps
+
+
 def leaf_outline(x: FlexLeaf, ma: tuple, mb: tuple, nodes=None) -> list:
     """The leaf's outline as path steps `[("line", p) | ("arc", p, centre, ccw) | ("spline", pts, t0, t1)]` from its
     first point (the first step's `p`, a ("start", p)): its roots moved by their bodies' motions `ma`, `mb`, its
-    sides straight (`nodes` None) or offset from its bent centreline `nodes` ((x, y, rotation) each, from the solve)."""
+    sides straight (`nodes` None) or offset from its bent centreline `nodes` ((x, y, rotation) each, from the solve);
+    a tapered leaf's or a notch's sides following its thickness (`_varying_outline`)."""
+    if x.varying:
+        return _varying_outline(x, ma, mb, nodes)
     ux, uy = x.u
     nx, ny = -uy, ux
     h, r, w = x.t / 2, x.root, x.t / 2 + x.root
@@ -394,8 +787,8 @@ def leaf_outline(x: FlexLeaf, ma: tuple, mb: tuple, nodes=None) -> list:
         t1 = (math.cos(beta + nodes[-1][2]), math.sin(beta + nodes[-1][2]))
         return pts, t0, t1
 
-    A = lambda p: _apply(ma, p)  # noqa: E731
-    B = lambda p: _apply(mb, p)  # noqa: E731
+    A = lambda p: _apply(ma, p)
+    B = lambda p: _apply(mb, p)
     steps = []
     left, right = side(+1), side(-1)
     if r > 0:
@@ -532,26 +925,61 @@ def _order(design: Design) -> list:
     return out
 
 
-def make(part: Part, mechanism: Mechanism, *, travel: Quantity = 0 * mm) -> Design:
-    """Builds `mechanism` in `part` (inside its `build()`) at the drive's `travel`: each body `self.<name>`, each cut
-    `self.<body>_cut_<k>`, each leaf `self.<name>` (with `thin-wall` allowed on it). Returns the frozen design, which
-    `flex.checks` reads."""
+_POSE = {"travel": ("length", "a Length", "mm"), "turn": ("angle", "an Angle", "deg"), "load": ("force", "a Force", "N")}
+
+
+def pose_value(drive: Drive, pose, what: str = "flex.make pose", source=None) -> float:
+    """A pose quantity as the drive's value: a length (mm) for a travel, an angle (rad) for a crank, a force (N)
+    for a load."""
+    dim, kind, unit = _POSE[drive.kind]
+    if isinstance(pose, Quantity) and pose.dim != dim:
+        raise _bad(f"{what} is {kind} for this mechanism's {'crank' if drive.kind == 'turn' else 'drive'} "
+                   f"(its range is in {unit}), got {value_text(pose)}", source)
+    if isinstance(pose, (int, float)) and not isinstance(pose, bool) and pose == 0:
+        return 0.0
+    v = require(pose, dim, what, source).value
+    return math.radians(v) if drive.kind == "turn" else float(v)
+
+
+def material_modulus(part, source=None) -> float:
+    """The part's printed material's modulus (MPa), refused when aicad has none."""
+    from aicad.process import mechanical_of
+    from aicad.profile import active_profile
+
+    material, data = mechanical_of(part, active_profile())
+    if data is None:
+        raise ModelError(f"the flex kit: aicad has no stiffness for {material!r}, which a load= drive's pose needs: "
+                         f"give the part a printed material it has (aicad help materials)", code="feature-failed",
+                         source=source)
+    return data.e.value
+
+
+def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> Design:
+    """Builds `mechanism` in `part` (inside its `build()`) at the drive's `pose` (a Length for a travel drive, an
+    Angle for a crank, a Force for a load drive; `travel=` is the same keyword's older name): each body
+    `self.<name>`, each cut `self.<body>_cut_<k>`, each leaf and notch `self.<name>` (with `thin-wall` allowed on it).
+    Returns the frozen design, which `flex.checks` reads."""
     source = caller_source()
     if not isinstance(part, Part) or _recording.get() is not part:
-        raise _bad("flex.make(self, m, travel=...) builds the mechanism in the part being built: call it in its "
+        raise _bad("flex.make(self, m, pose=...) builds the mechanism in the part being built: call it in its "
                    "build()", source)
     if not isinstance(mechanism, Mechanism):
         raise _bad(f"flex.make takes a flex.Mechanism, got {value_text(mechanism)}", source)
+    if pose is not None and travel is not None:
+        raise _bad("flex.make takes pose= (or its older name travel=), not both", source)
     design = mechanism.freeze()
-    t = to_mm(travel, "flex.make travel", source)
     d = design.drive
+    given = pose if pose is not None else travel
+    t = 0.0 if given is None else pose_value(d, given, "flex.make pose", source)
     if not d.lo - 1e-9 <= t <= d.hi + 1e-9:
-        raise _bad(f"travel {t:g}mm is outside the drive's travel ({d.lo:g}mm, {d.hi:g}mm)", source)
-    model = design.model()
+        raise _bad(f"pose {d.text(t)} is outside the drive's travel ({d.text(d.lo, 'g')}, {d.text(d.hi, 'g')})",
+                   source)
+    e = material_modulus(part, source) if d.kind == "load" else NOMINAL_E  # a load's pose depends on the modulus
+    model = design.model(e)
     try:
-        state = solve_at(design, t)
+        state = solve_at(design, t, e)
     except fx.SolveError as err:
-        raise ModelError(f"the mechanism cannot be solved at a travel of {t:g}mm: {err}", code="feature-failed",
+        raise ModelError(f"the mechanism cannot be solved at {d.text(t)}: {err}", code="feature-failed",
                          source=source) from err
     moves = motions(design, state, model)
     depth = design.depth * mm
@@ -566,14 +994,15 @@ def make(part: Part, mechanism: Mechanism, *, travel: Quantity = 0 * mm) -> Desi
             nodes = None if state is None else [tuple(n) for n in state.leaves[x.name].nodes]
             feature = Extrude(leaf_sketch(x, moves[x.a], moves[x.b], nodes), depth)
             setattr(part, x.name, feature)
-            if nodes is None:  # straight: the thin-wall lint reads its flat sides (a bent leaf's are B-splines)
-                part.allow("thin-wall", on=feature, reason=f"flexure leaf {x.name}, {x.t:g}mm thick by design: "
-                                                           f"flex.checks reads its stress, fatigue, buckling and print")
+            if nodes is None:  # as printed: the thin-wall lint reads its sides (a bent leaf's are B-splines)
+                part.allow("thin-wall", on=feature, reason=f"flexure {'notch' if x.notch else 'leaf'} {x.name}, "
+                                                           f"{x.thinnest:g}mm thick by design: flex.checks reads its "
+                                                           f"stress, fatigue, buckling and print")
     for b in design.bodies:
         for k, s in enumerate(b.cuts):
             setattr(part, f"{b.name}_cut_{k}", Extrude(_moved(s, moves[b.name], design.depth), cut=True))
     object.__setattr__(part, "_flex", design)
-    object.__setattr__(part, "_flex_travel", t)  # the pose built, which `probes` reads
+    object.__setattr__(part, "_flex_travel", t)  # the pose built (the drive's value), which `probes` and `render --field` read
     return design
 
 
@@ -627,12 +1056,15 @@ def checks(part, *, cycles: float = 1e5, grip=(), safety: float | None = None) -
 
 
 def probes(part, *, leaves=None) -> tuple:
-    """Simulation mode's readings of the mechanism `flex.make` built in `part`, at the travel it was built at (its
-    pose), solved at the printed material's modulus as the checks are: the `drive force` (N, the actuator's push
-    along its direction; negative, a pull), the jaws' `jaw gap` (mm, with two jaws), and for each leaf (or
-    those named in `leaves`) its peak surface `stress` (MPa, its roots' Kt counted, as `flex stress` reads it) and
-    `strain` (%, that stress over the modulus: the material read as linear). In the part's `probes()`:
-    `yield from flex.probes(self)`; swept with `aicad sim parts/x.py --sweep travel=-2mm..2mm`."""
+    """Simulation mode's readings of the mechanism `flex.make` built in `part`, at the pose it was built at, solved
+    at the printed material's modulus as the checks are: the actuator's effort (`drive force`, N, its push along its
+    direction, negative a pull; a crank's `crank torque`, N·m, counter-clockwise), a load drive's `drive travel` (mm,
+    the travel its force reaches), the jaws' `jaw gap` (mm, with two jaws), each hard stop's `<name> force` (N, 0
+    while open), each guide's `<body> guide force` (N, the pin's sideways push), and for each leaf (or those named in
+    `leaves`) its peak surface `stress` (MPa, its roots' or notch's Kt counted, as `flex stress` reads it) and `strain`
+    (%, that stress over the modulus: the material read as linear). In the part's `probes()`:
+    `yield from flex.probes(self)`; swept with `aicad sim parts/x.py --sweep travel=-2mm..2mm` (or the crank's
+    `turn=-14deg..14deg`, a load's `push=0N..5N`)."""
     from aicad import flex_rules as rules
     from aicad.process import mechanical_of
     from aicad.profile import active_profile
@@ -657,14 +1089,28 @@ def probes(part, *, leaves=None) -> tuple:
     travel = part.__dict__.get("_flex_travel", 0.0)
     model = design.model(e)
     state = solve_at(design, travel, e)
-    out = [probe("drive force", (0.0 if state is None else state.force) * N)]
+    d = design.drive
+    effort = 0.0 if state is None else state.force
+    if d.kind == "turn":
+        out = [probe("crank torque", effort * N * mm)]
+    else:
+        out = [probe("drive force", effort * N)]
+    if d.kind == "load":
+        out.append(probe("drive travel", (0.0 if state is None else state.moved) * mm))
     gap = design.jaw_gap(state, model)
     if gap is not None:
         out.append(probe("jaw gap", gap * mm))
+    for s in design.stops:
+        out.append(probe(f"{s.name} force", (0.0 if state is None else state.contacts[s.name]) * N))
+    seen: dict = {}
+    for k, g in enumerate(design.guides):
+        seen[g.body] = seen.get(g.body, 0) + 1
+        label = f"{g.body} guide{'' if seen[g.body] == 1 else seen[g.body]} force"
+        out.append(probe(label, (0.0 if state is None else state.guide_forces[k]) * N))
     for x in design.leaves:
         if x.name not in chosen:
             continue
-        stress = 0.0 if state is None else rules.peak_stress(state.leaves[x.name].fibres, rules.kt_root(x.t, x.root))[0]
+        stress = 0.0 if state is None else rules.peak_stress(state.leaves[x.name].fibres, x.kts())[0]
         out.append(probe(f"{x.name} stress", stress * MPa))
         out.append(probe(f"{x.name} strain", stress / e * 100, unit="%"))
     return tuple(dataclasses.replace(p, source=source) for p in out)
@@ -681,21 +1127,33 @@ def flex_text() -> str:
         "  m.body(\"arm\", sketch, ..., cuts=[slot])          a rigid body: its sketches' union; cuts move with it",
         "  m.leaf(\"h\", \"base\", \"arm\", start=(x, y), end=(x, y), t=0.8*mm, root=1*mm)",
         "      a leaf from body a's edge to body b's, square to both; root fillets drawn with the bodies",
-        "  m.drive(\"arm\", at=(x, y), along=(1, 0), travel=(-4*mm, 4*mm), force=12*N)",
-        "      the actuator: a body's point moved along a direction, the rest pose 0 within the travel",
+        "      t=(1.2*mm, 0.8*mm): tapered, its ends' thickness to its middle's",
+        "  m.notch(\"n\", \"base\", \"arm\", at=(x, y), along=(0, 1), t=0.9*mm, r=4*mm)   a circular notch hinge",
+        "      r=(6*mm, 3*mm), shape=\"elliptical\": an elliptical one (semi-axes along it, across it)",
+        "  one drive:",
+        "  m.drive(\"arm\", at=(x, y), along=(1, 0), travel=(-4*mm, 4*mm), force=12*N)   a point moved (a Length pose)",
+        "  m.drive(\"arm\", at=(x, y), along=(1, 0), load=(0*N, 5*N))   a force given, the travel the result (a Force)",
+        "  m.crank(\"shuttle\", centre=(x, y), pin=(x, y), slot=(1, 0), turn=(-14*deg, 14*deg), torque=0.09*N*m)",
+        "      a servo's horn: its pin in the body's slot (a Scotch yoke), or pinned (slot=None); an Angle pose",
+        "  m.guide(\"shuttle\", at=(x, y), along=(0, 1))   a ground pin in the body's slot: holds it across",
+        "  m.stop(\"end\", \"shuttle\", at=(x, y), along=(0, -1), gap=3*mm, against=None)   a hard stop (contact)",
         "  m.jaw(\"jaw_l\", \"arm_l\", at=(x, y), closing=(1, 0))   two jaws, for grip=",
-        "  flex.make(self, m, travel=self.travel)   builds it at that travel (a Length param: the pose)",
+        "  flex.make(self, m, pose=self.turn)   builds it at that pose (a param: render -o turn=..., sim --sweep)",
         "  yield from flex.checks(self, cycles=1e5, grip=[20*mm])",
+        "  yield from flex.probes(self)   in probes(): the drive's force or torque, jaw gap, stops, guides, leaves",
         "",
         "The solve: each leaf a chain of co-rotational beams (an elastica: large deflection, its stretch, and the",
-        "bodies' turns), the drive a held travel whose reaction is the actuator's force. Printed at rest (0): a",
-        "travel either side of it halves the peak stress for the same stroke.",
+        "bodies' turns), each element at its own section for a taper or a notch; the drive a held travel or turn whose",
+        "reaction is the actuator's force or torque, or a given force; guides held constraints; stops contacts in an",
+        "active set (open, or closed and pushing). Printed at rest (0): a range either side halves the peak stress.",
         "",
-        "Checks over the travel's two ends and each grip: flex stress (with the roots' Kt, under the short-load",
-        "allowable along the layers), flex fatigue (the range by Goodman, under the S-N strength at cycles over 2;",
-        "printed PETG only: Kim and Huang 2021), flex buckling (compression under half the Euler load), flex print",
-        "(the leaf's depth along the print direction, two whole lines thick, the gaps at rest), flex clearance (no",
-        "two pieces touch along the travel) and flex drive (the force needed under force=; the jaws' gap and grip).",
+        "Checks over the drive's two ends and each grip: flex stress (with the roots' or notch's Kt, under the",
+        "short-load allowable along the layers), flex fatigue (the range by Goodman, under the S-N strength at cycles",
+        "over 2; printed PETG only: Kim and Huang 2021), flex buckling (compression under half the Euler load, a",
+        "varying leaf's at its thinnest), flex print (the leaf's depth along the print direction, two whole lines",
+        "thick at its thinnest, the gaps at rest), flex clearance (no two pieces touch along the travel, but a closed",
+        "stop's) and flex drive (the force or torque needed under force= or torque=, a load's travel; the jaws' gap and",
+        "grip, the guides' and stops' forces).",
         "Warnings: flex-fatigue (no S-N data, or past it), flex-layers (a leaf lying flat or not whole lines),",
         "flex-root (a sharp root).",
     ])

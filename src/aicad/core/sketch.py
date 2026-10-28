@@ -11,6 +11,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.slot(length, width)` | `+u`, `-u` (the round ends), `+v`, `-v` (the flats) |
 | `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
+| `Sketch.stroke(points, width)` (an open polyline drawn `width` wide: a `Rib`'s footprint) | `right0` …, `left0` … (each segment's sides, walking from the first point), `cap0`, `cap1` (the ends) |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
 | `Sketch.path(start=(u, v))…close()` (lines, arcs, `spline_through`) | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 | `Sketch.text(text, size, font="sans-bold")` (lettering: an Extrude only) | none: its sides are plain `side` |
@@ -111,13 +112,51 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
         )
 
 
+STROKE_TURN = 150.0  # deg: a stroke's corner may turn at most this (an inside angle of 30deg)
+
+
+def _stroke_outline(path: tuple[Point, ...], w: float, source: str | None) -> tuple[tuple[Point, ...], tuple]:
+    """`Sketch.stroke`'s outline (counterclockwise) round the polyline `path`, `w` wide, and its edge keys."""
+    h = w / 2
+    dirs, lefts = [], []
+    for i in range(len(path) - 1):
+        (a, b), (c, d) = path[i], path[i + 1]
+        length = math.hypot(c - a, d - b)
+        if length <= 1e-9 * max(1.0, *map(abs, (a, b, c, d))):
+            raise InvalidSketchError(f"Sketch.stroke points {i} and {i + 1} coincide", source=source)
+        t = ((c - a) / length, (d - b) / length)
+        dirs.append(t)
+        lefts.append((-t[1], t[0]))
+    for i in range(1, len(dirs)):
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, dirs[i - 1][0] * dirs[i][0] + dirs[i - 1][1] * dirs[i][1]))))
+        if turn > STROKE_TURN:
+            raise InvalidSketchError(f"Sketch.stroke turns {turn:.4g}deg at point {i}, more than {STROKE_TURN:g}deg "
+                                     "(an inside angle under 30deg): its mitre would run far past the corner",
+                                     source=source)
+
+    def offset(sign: float) -> list[Point]:  # the side `sign` h to the left, mitred at each inside point
+        out = [(path[0][0] + sign * h * lefts[0][0], path[0][1] + sign * h * lefts[0][1])]
+        for i in range(1, len(path) - 1):
+            n1, n2 = lefts[i - 1], lefts[i]
+            k = sign * h / (1.0 + n1[0] * n2[0] + n1[1] * n2[1])
+            out.append((path[i][0] + k * (n1[0] + n2[0]), path[i][1] + k * (n1[1] + n2[1])))
+        out.append((path[-1][0] + sign * h * lefts[-1][0], path[-1][1] + sign * h * lefts[-1][1]))
+        return out
+
+    right, left = offset(-1.0), offset(1.0)
+    m = len(dirs)
+    outline = (*right, *reversed(left))
+    keys = (*(f"right{i}" for i in range(m)), "cap1", *(f"left{i}" for i in reversed(range(m))), "cap0")
+    return outline, keys
+
+
 def inradius_of(kind: str, dims) -> float | None:
     """The radius of the largest circle inside a sketch of `kind` with sizes
     `dims` (mm): the half-width at which its section, offset inward, closes,
     so where an inward taper closes it (spec §3.4, §5.5). A rect
     `min(du, dv)/2`; a circle `r`; a slot `width/2`; a regular polygon its
     apothem, `across_flats/2` (`across_corners/2 * cos(180deg/n)`); a D
-    shape `across_flat/2`. None for a `points` polygon."""
+    shape `across_flat/2`; a stroke `width/2`. None for a `points` polygon."""
     if kind == "rect":
         return min(dims["du"], dims["dv"]) / 2
     if kind == "circle":
@@ -128,6 +167,8 @@ def inradius_of(kind: str, dims) -> float | None:
         return dims["width"] / 2
     if kind == "d_shape":
         return dims["across_flat"] / 2
+    if kind == "stroke":
+        return dims["width"] / 2
     if kind == "polygon" and "n" in dims:
         if "across_flats" in dims:
             return dims["across_flats"] / 2
@@ -173,7 +214,7 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
             return -r, flat
         half = r if flat >= 0 else math.sqrt(max(r * r - flat * flat, 0.0))
         return -half, half
-    if kind == "polygon":
+    if kind in ("polygon", "stroke"):
         values = [p[k] for p in dims["points"]]
         return min(values), max(values)
     if kind == "text":
@@ -331,6 +372,27 @@ class Sketch(Placeable):
         _check_points(pts, source)
         return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
 
+    @classmethod
+    def stroke(cls, points: list, width: Quantity) -> "Sketch":
+        """The outline round an open polyline (a rib's footprint, `Rib`): `points` [(u, v), ...], at least two, drawn
+        `width` wide about it, its ends square and its corners mitred. Keys, walking from the first point to the last:
+        `right0` … and `left0` …, the sides of segment i on that hand, and `cap0` (at the first point) and `cap1`
+        (at the last). A corner turning more than 150deg (an inside angle under 30deg) is `invalid-sketch`: its mitre
+        would run far past the corner; so is an outline that crosses itself."""
+        source = caller_source()
+        w = to_mm(width, "Sketch.stroke width", source)
+        if not w > 0:
+            raise ModelError(f"Sketch.stroke width must be more than 0mm, got {_mm(w)}", code="bad-feature-args",
+                             source=source)
+        if not isinstance(points, (list, tuple)) or len(points) < 2 or not all(
+                isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
+            raise ModelError(f"Sketch.stroke points must be a list of at least two (u, v) pairs of lengths, got "
+                             f"{value_text(points)}", code="bad-feature-args", source=source)
+        path = tuple((to_mm(u, f"Sketch.stroke point {i} u", source), to_mm(v, f"Sketch.stroke point {i} v", source))
+                     for i, (u, v) in enumerate(points))
+        outline, keys = _stroke_outline(path, w, source)
+        _check_points(outline, source)
+        return cls("stroke", {"points": outline, "path": path, "width": w, "keys": keys}, keys, source=source)
 
     @classmethod
     def text(cls, text: str, size: Quantity, *, font: str = "sans-bold") -> "Sketch":
@@ -386,6 +448,57 @@ class Sketch(Placeable):
             raise InvalidSketchError(f"Sketch.spline: its points, joined in order, {err.message.removeprefix('polygon points ')}"
                                      .replace("polygon points", "points"), source=source) from None
         return cls("spline", {"points": ordered}, (), source=source)
+
+    @classmethod
+    def polar(cls, r, *, samples: int = 72) -> "Sketch":
+        """A closed smooth outline about the sketch origin whose radius at angle `t` (radians, from +u toward +v)
+        is `r(t)`, a length above 0: one periodic spline (`Sketch.spline`) through `samples` points of it. A cam, a
+        lobed knob, a petal: `Sketch.polar(lambda t: (20 + 3 * math.cos(5 * t)) * mm)`."""
+        source = caller_source()
+        if isinstance(samples, bool) or not isinstance(samples, int) or samples < 6:
+            raise ModelError(f"Sketch.polar samples is a whole number, at least 6, got {value_text(samples)}",
+                             code="bad-feature-args", source=source)
+        if not callable(r):
+            raise ModelError(f"Sketch.polar r is a function of the angle (a lambda t: ... * mm), got {value_text(r)}",
+                             code="bad-feature-args", source=source)
+        points = []
+        for i in range(samples):
+            t = 2 * math.pi * i / samples
+            try:
+                value = r(t)
+            except Exception as err:  # the formula's own fault, named with the angle
+                raise ModelError(f"Sketch.polar r failed at t {t:.4g}: {type(err).__name__}: {err}",
+                                 code="bad-feature-args", source=source) from None
+            rr = to_mm(value, f"Sketch.polar r({t:.4g})", source)
+            if not rr > 0:
+                raise InvalidSketchError(f"Sketch.polar r({t:.4g}) is {rr:.4g}mm: the radius is above 0 all round",
+                                         source=source)
+            points.append((rr * math.cos(t) * mm, rr * math.sin(t) * mm))
+        return cls.spline(points)
+
+    @classmethod
+    def fourier(cls, r0: Quantity, *, cos: dict | None = None, sin: dict | None = None,
+                samples: int = 72) -> "Sketch":
+        """The outline whose radius is a Fourier series in the angle `t`: `r0 + sum(a * cos(n t) for n, a in cos)
+        + sum(b * sin(n t) for n, b in sin)`, `cos` and `sin` dicts of harmonic (a whole number, 1 or more) to
+        amplitude (a length): `Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm})` is a rounded trefoil with a
+        ripple. A few numbers make a whole smooth outline (`Sketch.polar` through it); the radius must stay above
+        0."""
+        source = caller_source()
+        base = to_mm(r0, "Sketch.fourier r0", source)
+        terms = []
+        for name, table, wave in (("cos", cos, math.cos), ("sin", sin, math.sin)):
+            if table is None:
+                continue
+            if not isinstance(table, dict):
+                raise ModelError(f"Sketch.fourier {name}= is a dict of harmonic to amplitude, like {{3: 4*mm}}, got "
+                                 f"{value_text(table)}", code="bad-feature-args", source=source)
+            for n, a in table.items():
+                if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                    raise ModelError(f"Sketch.fourier {name}= harmonic {value_text(n)} is a whole number, 1 or more",
+                                     code="bad-feature-args", source=source)
+                terms.append((n, to_mm(a, f"Sketch.fourier {name}[{n}]", source), wave))
+        return cls.polar(lambda t: (base + sum(a * wave(n * t) for n, a, wave in terms)) * mm, samples=samples)
 
     @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":

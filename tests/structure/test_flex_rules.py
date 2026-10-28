@@ -53,3 +53,27 @@ def test_the_fatigue_strength_interpolates_and_says_when_it_extrapolates():
 def test_lines_and_euler():
     assert rules.lines(0.9, 0.4) == pytest.approx(2.0)
     assert rules.euler(1500, 0.6, 40) == pytest.approx(4 * math.pi ** 2 * 1500 * 0.6 / 1600)
+
+
+def test_a_notchs_kt_runs_from_one_to_a_sharp_notchs_and_agrees_with_the_other_fit():
+    assert rules.kt_notch(1e-6, 5.0) == pytest.approx(1.0, abs=1e-5)  # a shallow neck in a wide notch
+    assert rules.kt_notch(1.0, 1e-9) == pytest.approx(3.025, abs=1e-6)  # a sharp one
+    for ratio in (0.05, 0.2, 0.5, 0.8, 1.0):  # t/R: the flexure literature's (1 + t/2R)^(9/20) within 2.5%
+        assert rules.kt_notch(ratio, 1.0) == pytest.approx((1 + ratio / 2) ** 0.45, rel=0.025)
+    assert rules.notch_rho("circular", 4.0, 4.0) == 4.0
+    assert rules.notch_rho("elliptical", 6.0, 3.0) == 12.0  # a²/b: a long ellipse is a mild notch
+    assert rules.kt_notch(0.9, rules.notch_rho("elliptical", 6.0, 3.0)) < rules.kt_notch(0.9, 3.0)
+
+
+@pytest.mark.parametrize("t, r", [(0.9, 5.0), (0.3, 6.0), (2.0, 2.5)])
+def test_paros_and_weisbords_closed_form_is_the_integral_it_comes_from(t, r):
+    e, b = 2000.0, 8.0
+    n = 200001
+    xs = [-r + 2 * r * k / (n - 1) for k in range(n)]
+    f = [12 / (e * b * (t + 2 * r - 2 * math.sqrt(max(0.0, r * r - x * x))) ** 3) for x in xs]
+    h = 2 * r / (n - 1)
+    integral = h * (sum(f) - (f[0] + f[-1]) / 2)
+    assert rules.notch_compliance(e, b, t, r) == pytest.approx(integral, rel=1e-6)
+    # the thin form: within 3% at t/r 0.05, the gap growing with t/r
+    if t / r < 0.1:
+        assert 1 / rules.notch_stiffness_thin(e, b, t, r) == pytest.approx(integral, rel=0.03)

@@ -1,7 +1,8 @@
 """The process registry (`aicad.process.PROCESSES`): each process is wired through its one entry. Its settings section
 is read by `aicad.profile`, its body lints come from its `lints_module`, its machined and printed flags decide
 `machined()`, `is_printed()` and the fab pack's part file (`part_file_of`), its `fab_module` writes the pack's own
-folder, its `tolerance` the drawing's general tolerance, and its `colour` the assembly STEP's. These tests hold every
+folder, its `tolerance` the drawing's general tolerance, its `colour` the assembly STEP's, its `lints` and `scopable`
+the allowable codes, its `blank` the BOM's blank words and its `part_check` its class settings. These tests hold every
 place that reads the registry to it, and pin what each process was before the registry (no behaviour change)."""
 import importlib
 
@@ -24,7 +25,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "sls": (False, True, "stl", False, None),
         "cnc": (True, False, None, True, None),
         "cast": (True, False, None, False, "aicad.kernel.fab_cast"),
-        "mould": (False, False, "step", False, None),
+        "mould": (False, False, "step", False, "aicad.kernel.fab_mould"),
         "turn": (True, False, None, True, None),
         "tube": (True, False, None, False, "aicad.kernel.fab_welds"),
         "sheet": (False, False, "step", False, "aicad.kernel.fab_sheet"),
@@ -97,3 +98,26 @@ def test_machined_and_the_part_file_follow_the_registry(kind, shop):
     expected = entry.machined if entry.machined is not None else shop == "self"
     assert machined(part, profile) is expected
     assert part_file_of(part, profile) == ("step" if expected else entry.part_file)
+
+
+def test_the_allowable_and_scopable_lints_come_from_the_registry():
+    """Registry leftovers (2026-10-28): `diagnostics.ALLOWABLE` holds every process's lints and `SCOPABLE` each
+    process's `scopable`, read off `PROCESSES`; a process's scopable lints are its own."""
+    from aicad.diagnostics import ALLOWABLE, SCOPABLE
+
+    assert len(ALLOWABLE) == len(set(ALLOWABLE))
+    for kind, p in PROCESSES.items():
+        assert set(p.lints) <= set(ALLOWABLE), kind
+        assert set(p.scopable) <= set(p.lints) and set(p.scopable) <= set(SCOPABLE), kind
+    assert "cnc-setups" not in SCOPABLE and "sheet-unfold" not in SCOPABLE  # the whole part's
+
+
+def test_every_registry_hook_names_a_function():
+    from aicad.process import named
+
+    for kind, p in PROCESSES.items():
+        for hook in (p.blank, p.part_check):
+            if hook is not None:
+                assert callable(named(hook)), (kind, hook)
+    assert {k for k, p in PROCESSES.items() if p.part_check} == {"mould", "wood"}
+    assert {k: p.unframed for k, p in PROCESSES.items() if p.unframed != "printed"} == {"mould": "moulded"}

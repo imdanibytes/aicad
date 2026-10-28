@@ -1,7 +1,8 @@
 """The folding camp chair example (`examples/chair`): it builds with every check passing and no warning; the fold
 sweeps every pair of links clear over its whole range; the open chair stands under its four load cases with its own
 weight, held by the stop under the seat, each side read on its own, the canvases' pull, the cross rails, buckling and
-the pins' tabs and tube walls checked (EN 1993-1-8 Tables 3.3, 3.4); and it builds folded."""
+the pins' tabs and tube walls checked (EN 1993-1-8 Tables 3.3, 3.4); the strut is synthesised, a stop and a clip hold
+each end of the fold, and it folds under 180mm; and it builds folded."""
 import shutil
 from pathlib import Path
 
@@ -73,3 +74,26 @@ def test_it_builds_folded(root):
     folded = build_file("parts/chair.py", root=root, overrides={"fold": "86.6deg"}, skip=["turns"])
     assert folded.built is not None
     assert all(c.passed for c in folded.checks), [c.message for c in folded.checks if not c.passed]
+
+
+def test_the_strut_is_synthesised_and_moves_well(result):
+    import sys
+
+    sys.path.insert(0, str(CHAIR / "parts"))
+    import chair
+
+    assert chair.C == chair.STRUT.best.a1 and chair.D == chair.STRUT.best.b1
+    assert chair.STRUT.best.transmission > 30.5  # the hand script's, which this replaces
+    angle = next(c for c in result.checks if c.name == "transmission(fold) at d")
+    assert angle.passed and angle.measured.value == pytest.approx(chair.STRUT.best.transmission, abs=1.0)
+
+
+def test_the_stop_and_the_clip_hold_each_end(result):
+    held = {c.name: c for c in result.checks if c.name.startswith(("open stop", "fold clip"))}
+    assert len(held) == 6 and all(c.passed for c in held.values()), [c.message for c in held.values()]
+    assert "open stop (stop at fold 0deg): clear from 3 to 86.62deg" in held
+
+
+def test_it_folds_under_180mm(result):
+    fold = next(c for c in result.checks if c.name == "folds(fold)")
+    assert fold.passed and float(fold.message.split(": ")[1].split(" thick")[0]) < 180, fold.message

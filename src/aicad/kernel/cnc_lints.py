@@ -552,3 +552,13 @@ def lint(code: str):
 
     return run
 
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A milled part's BOM blank (`aicad.process.Process.blank`): an aluminium part's plate (`cnc_rules.stock_for`)."""
+    from aicad.cnc_rules import stock_for
+
+    if frame is None or not material.startswith("aluminium"):
+        return text
+    how, plate = stock_for(round(frame.size[2], 2) + 0.0)
+    return text + ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else
+                          f"{how} {plate:g}mm")

@@ -405,7 +405,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 def test_every_process_has_a_settings_section_or_none():
     assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None,
-                                                                     "tube": None, "sheet": "sheet", "timber": None, "wood": "wood",
+                                                                     "tube": None, "sheet": "sheet", "timber": "timber", "wood": "wood",
                                                                      "wound": None, "none": None}
 
 

@@ -618,3 +618,167 @@ def view_annotations(sites, view: str, *, hidden: bool = True, sectioned: bool =
         if abs(abs(float(np.dot(pc.axis, axes[2]))) - 1) < 1e-6:
             out.append(Arc(to_view(pc.centre, axes), pc.radius, 0.0, 360.0, "centre"))
     return list(canonical(out))
+
+
+# --- external threads, drawn cosmetic (ISO 6410-1) --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ThreadSite:
+    """One external `Thread` in the shop frame (drawings, round two): its `feature` path, its `start` (on the axis,
+    where it stands on its face) and unit `axis` toward its free end, its `length`, its `major` and `minor` radii,
+    and whether `free` is its end's (False: neither its start nor its end face was found, the end assumed)."""
+
+    feature: str
+    start: tuple
+    axis: tuple
+    length: float
+    major: float
+    minor: float
+    free: bool = True
+
+    def end(self) -> np.ndarray:
+        return np.asarray(self.start, float) + self.length * np.asarray(self.axis, float)
+
+
+def _face_bounds(face, trsf) -> tuple:
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(BRepBuilderAPI_Transform(face, trsf, True).Shape(), box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return np.array([lo.X(), lo.Y(), lo.Z()]), np.array([hi.X(), hi.Y(), hi.Z()])
+
+
+def thread_sites(node, frame) -> list[ThreadSite]:
+    """Each external `Thread` of `node`'s part, read from its core (`side`, a cylinder at the minor diameter) in
+    `node`'s own body, in `frame`: its axis along a shop axis (an oblique one is left out), its extent along it, its
+    free end where its `end` face is (else away from its `start` face, else the end farther from the blank's
+    middle)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+
+    from aicad.thread.feature import Thread
+
+    body = node.local_body
+    if body is None:
+        return []
+    trsf = frame.trsf()
+    rot = np.array(frame.rotation, float)
+    out = []
+    for f in node.part.features:
+        if not isinstance(f, Thread):
+            continue
+        roles: dict = {}
+        for key, tags in body.table.faces.items():
+            for t in tags:
+                if t.feature is f:
+                    roles.setdefault(t.role, []).append(getattr(key, "face", key))
+        sides = [s for s in roles.get("side", ()) if BRepAdaptor_Surface(s).GetType() == GeomAbs_Cylinder]
+        if not sides:
+            continue
+        cyl = BRepAdaptor_Surface(sides[0]).Cylinder()
+        d = cyl.Axis().Direction()
+        u = rot @ np.array([d.X(), d.Y(), d.Z()])
+        k = int(np.argmax(np.abs(u)))
+        if abs(abs(float(u[k])) - 1) > 1e-9:
+            continue
+        u = np.eye(3)[k]
+        boxes = [_face_bounds(s, trsf) for s in sides]
+        lo, hi = min(b[0][k] for b in boxes), max(b[1][k] for b in boxes)
+        loc = cyl.Location()  # on its axis: a side split by a flat or a cross hole has its box off it
+        centre = np.array(frame.apply((loc.X(), loc.Y(), loc.Z())), float)
+        free, toward_hi = True, None
+        for role, sign in (("end", 1.0), ("start", -1.0)):
+            if roles.get(role):
+                b = _face_bounds(roles[role][0], trsf)
+                at = (b[0][k] + b[1][k]) / 2
+                toward_hi = (abs(at - hi) < abs(at - lo)) == (sign > 0)
+                break
+        if toward_hi is None:
+            free, toward_hi = False, abs(hi - frame.size[k] / 2) > abs(lo - frame.size[k] / 2)
+        axis = u if toward_hi else -u
+        start = np.array(centre, float)
+        start[k] = lo if toward_hi else hi
+        out.append(ThreadSite(f.path, tuple(float(c) + 0.0 for c in start), tuple(float(c) + 0.0 for c in axis),
+                              float(hi - lo), float(f.spec.major_d.value) / 2, float(cyl.Radius()), free))
+    return out
+
+
+COSMETIC_GAP = 0.05  # mm: the core kept inside the minor diameter when the thread's band is filled
+
+
+def _cylinder(site: ThreadSite, r: float, pad: float = 0.0):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+
+    a = np.asarray(site.axis, float)
+    p = np.asarray(site.start, float) - pad * a
+    ax = gp_Ax2(gp_Pnt(*p), gp_Dir(*a))
+    return BRepPrimAPI_MakeCylinder(ax, r, site.length + 2 * pad).Shape()
+
+
+def cosmetic_body(shape, sites):
+    """`shape` (in the shop frame) with each thread of `sites` drawn cosmetic (ISO 6410-1; the step-dims carry-over:
+    the helix was drawn, dense at a small scale): its band from the core to the major diameter made a plain cylinder
+    (what lies inside the core, a bore, kept), so the views show its major diameter as a solid outline; the thin
+    minor-diameter lines are `thread_lines`'. A thread whose booleans fail, or leave other than one solid, is left
+    drawn as modelled."""
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.TopAbs import TopAbs_SOLID
+
+    from aicad.kernel.nondestructive import nd_common, nd_cut, nd_fuse
+
+    def solids(s) -> int:
+        ex, n = TopExp_Explorer(s, TopAbs_SOLID), 0
+        while ex.More():
+            n += 1
+            ex.Next()
+        return n
+
+    out = shape
+    for site in sites:
+        try:
+            outer = nd_cut(out, _cylinder(site, site.major + 0.05))
+            inner = nd_common(out, _cylinder(site, site.minor - COSMETIC_GAP))
+            band = nd_cut(_cylinder(site, site.major), _cylinder(site, site.minor - COSMETIC_GAP, 1.0))
+            if not (outer.IsDone() and inner.IsDone() and band.IsDone()):
+                continue
+            joined = nd_fuse(outer.Shape(), band.Shape())
+            if not joined.IsDone():
+                continue
+            got = joined.Shape()
+            if solids(inner.Shape()):
+                again = nd_fuse(got, inner.Shape())
+                if not again.IsDone():
+                    continue
+                got = again.Shape()
+            unify = ShapeUpgrade_UnifySameDomain(got, True, True, False)
+            unify.Build()
+            got = unify.Shape()
+            if solids(got) != solids(shape):
+                continue
+            out = got
+        except Exception:  # noqa: BLE001 - OCCT's booleans on a helix: drawn as modelled at worst
+            continue
+    return out
+
+
+def thread_lines(sites, view: str) -> list:
+    """Each thread of `sites` in the view `view` (ISO 6410-1): side on, the two thin lines at its minor diameter over
+    its length; end on and seen from its free end, the thin 3/4 circle at its minor diameter."""
+    axes = view_axes(*VIEWS[view])
+    toward = axes[2]
+    out = []
+    for s in sites:
+        a = np.asarray(s.axis, float)
+        along = float(a @ toward)
+        if abs(along) < 1e-6:
+            perp = np.cross(toward, a)
+            p, q = np.asarray(s.start, float), s.end()
+            for sign in (-1.0, 1.0):
+                out.append(Seg(to_view(p + sign * s.minor * perp, axes), to_view(q + sign * s.minor * perp, axes),
+                               "thread"))
+        elif along > 1 - 1e-6:
+            out.append(Arc(to_view(s.end(), axes), s.minor, *THREAD_GAP, "thread"))
+    return out

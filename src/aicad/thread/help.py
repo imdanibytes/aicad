@@ -11,6 +11,14 @@ _LINES = (
     '  thread.trapezoidal("Tr10x2")   ISO 2904: 30deg, depth P/2, a lead screw\'s',
     '  thread.pipe("G3/4")   ISO 228-1 (BSPP, hose taps and fittings): 55deg Whitworth, depth 0.640327P, G1/16 to G2; '
     "hole.tapped takes the standard's drill; class A on the drawing (aicad help fluid)",
+    '  R34 = thread.pipe("R3/4")   ISO 7-1\'s sealing taper (BSPT): G\'s form and gauge-plane diameters, taper 1:16 '
+    'on diameter, R34.gauge_length 9.5mm, R34.useful_length 14.5mm (its least thread); its sockets '
+    'thread.pipe("Rc3/4") (taper, tap drill 23.75mm) and thread.pipe("Rp3/4") (parallel, 24mm); R1/16 to R2',
+    '  NPT34 = thread.npt("3/4")   ASME B1.20.1, "3/4-14 NPT" (thread.pipe("3/4-14 NPT") too): 60deg, taper 1:16, '
+    "height 0.8P, NPT34.e0 (E0), NPT34.gauge_length 8.611mm (L1, hand-tight), NPT34.useful_length 13.861mm (L2), "
+    "tap drill 59/64in 23.416mm (without a taper reamer); 1/16 to 2",
+    '  NH34 = thread.nh("3/4")   ASME B1.20.7, "3/4-11.5 NH", the US garden hose thread: parallel, ISO 68-1\'s 60deg '
+    "basic profile, class 2A/2B (2A's allowance 0.254mm), modelled and printed like a metric thread",
     "  M10.pitch_d 9.026mm, M10.minor_d 8.376mm (D1), M10.flank_angle 30deg (half the 60deg thread angle), "
     "M10.depth 0.812mm",
     "  NUT = thread.nut_hex(M10)   ISO 4032 (M3 to M20): 16mm across flats, 8.4mm thick: "
@@ -35,6 +43,9 @@ _LINES = (
     "helix, 15mm along the face's n; bevel=True cuts 45deg lead-ins at both ends",
     "  faces: side, flank, start, end (and bevel); never a pattern; at least two pitches long (and two depths more "
     "with bevel=True)",
+    "  a taper, Thread(R34, 15*mm).on(self.collar.top), is drawn as its cone (cosmetic: no tooth): the major "
+    "diameter 1:16, its small end (the pipe's end) at end, its large end at start, R34.major_d at the gauge plane "
+    "gauge_length in from end; at least gauge_length long, no bevel; faces side, start, end",
     "",
     "An internal thread",
     "  self.tapped = Holes(hole.tapped(M10)).through(self.body.end)   on FDM: the bore at D1 + 2 x [fits] thread (no "
@@ -43,6 +54,11 @@ _LINES = (
     "  a catalog screw works too, hole.tapped(M6); on a machined part hole.tapped stays cosmetic (the tap drill, the "
     "thread as metadata) unless hole.tapped(M10, modelled=True) (class 6H); modelled=False on FDM is refused "
     "(bad-hole: a print takes no tap)",
+    '  hole.tapped(thread.pipe("Rc3/4")), hole.tapped(NPT34): cosmetic always (the table\'s tap drill, the thread '
+    "as metadata; modelled=True refused); an R is not tapped (its sockets are Rc and Rp); an Rp may be "
+    "modelled=True",
+    "  a sealing pipe thread (R, Rc, Rp, NPT) is not printed (bad-thread): on a print use a G thread and an O-ring "
+    "or gasket (aicad help fluid), or a brass insert",
     "",
     "Proving a pair mates (in the assembly's checks())",
     "  yield threads_mate(self.screw.thread, self.nut.tapped)   a Thread of one child, a tapped Holes of another: "
@@ -58,6 +74,10 @@ _LINES = (
     "self.nut) of a pair that passes threads_mate but overlaps as built fails naming that turn",
     "  a trapezoidal pair's window is narrower at one clearance (its 15deg flanks): Tr10x2 about 30deg at 0.2mm, "
     "M10 about 100deg",
+    "  a sealing pair (R into Rc or Rp, NPT into NPT) passes by its standard (no class: gauged at the gauge plane, "
+    "+/-1 turn), engaged at least its gauge_length (ISO 7-1's gauge length, NPT's L1) unless engagement= says; "
+    "R with NPT (55deg against 60deg), R into G and an Rc as the screw are threads-misfit; NH mates NH by class "
+    "2A/2B",
     "",
     "A screw that clamps (aicad.thread.power: a vise's, a press's)",
     "  thread.clamp_force(TR16, torque=26.7*N*m, friction=0.15, collar=22*mm)   the power-screw equation, F = T / "
@@ -80,8 +100,12 @@ _LINES = (
     "Refusals",
     "  bad-thread: an unknown designation (it lists the sizes); below M5 on FDM; a Thread under two pitches long, a "
     "tapped hole with under two pitches of material; an inch screw modelled",
-    "  not in aicad yet: UNF, NPT and tapered pipe threads (ISO 7-1), the US hose thread (NH), thread callouts on "
-    "drawings",
+    "  not in aicad yet: UNF, the fire-hose NH sizes (only the garden hose's 3/4-11.5 NH), a modelled taper's "
+    "tooth (a taper is its cone)",
+    "",
+    "Drawings",
+    '  an external thread\'s callout: "M10×1.5-6g", "G3/4A", "R3/4", "3/4-14 NPT", "3/4-11.5 NH-2A"; a tapped '
+    'hole\'s: "Rc3/4 THRU, tap drill ⌀23.75 THRU"',
 )
 
 

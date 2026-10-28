@@ -69,6 +69,9 @@ class CheckResult:
     ports: tuple = field(default=(), repr=False, compare=False)
     # L1: world points on the faces a failure is about (render --highlight diagnostics); not part of the reply
     marks: tuple = field(default=(), repr=False, compare=False)
+    # plan item 14: a world polyline a failure runs along (a leak's way out, `fluid.passages`), drawn by
+    # render --highlight diagnostics; not part of the reply
+    trail: tuple = field(default=(), repr=False, compare=False)
     # L1: `location` in the checking part's own frame, for the text form (failures say where); not part of the reply
     local_location: tuple | None = field(default=None, repr=False, compare=False)
     # G2b: a passing check that warns: the allowable code of the warning the build adds for it (`_build._verdicts`)
@@ -522,8 +525,8 @@ class Check(Declaration):
     ok: bool = False
     measured: object = None
     expected: object = None
-    # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "passed" (G1: a kit's
-    # analytic checks, `aicad.kits.mech.check_of`)
+    # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "measured <measured>,
+    # expected <expected>", else "passed" (G1: a kit's analytic checks, `aicad.kits.mech.check_of`)
     fix: str | None = field(default=None, kw_only=True)
     note: str | None = field(default=None, kw_only=True)
 

@@ -366,6 +366,19 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 
 ---
 
+### OCCT-350: `ThruSections` makes its sections compatible by taking every section's knots
+
+- **Operation / API:** `BRepOffsetAPI_ThruSections(True, False)` with `CheckCompatibility(False)`, through closed periodic B-spline sections each made by `GeomAPI_Interpolate(points, True, tol)` (no parameters: its own chord lengths).
+- **Class:** performance (silent).
+- **Symptom:** 33 rings of 48 points (a fluted column) skin a side of 1331 poles round, where each ring has 48: the knots of every ring, merged. Everything on it is slow: a `MakeThickSolidByJoin` of 64 x 17 rings took 114s (32 x 9: 1.2s; 128 x 37: past ten minutes); two 11mm holes through a hollow blob of 64 x 49 rings 80s, and a box cut across it once gave an invalid solid; a three-blade propeller's fuse guards 144s. With the same rings interpolated at one set of parameters the side has 49 poles: the thick solids take 0.3s and 0.7s, the holes 14s, the propeller 12s in all.
+- **Trigger:** organic shapes, `Skin`, 2026-10-28.
+- **Cause:** documented behaviour, unwelcome: sections with different knot vectors are made compatible by knot insertion (`GeomFill`), so the surface carries the union.
+- **aicad's handling:** `kernel/skins.py` `params`: every ring of a skin is interpolated at the same parameters, point i's chord-length fraction averaged over the rings (the usual skinning choice). A hollow skin's rim edges are interpolated at their own skin's parameters, so they sew. Not yet applied to `Loft` through `Sketch.spline` sections (`sweeps.loft`), which a mouse or drill shell uses: a carry-over.
+- **Status:** handled (avoided) for `Skin`.
+- **Found:** organic shapes, 2026-10-28.
+- **Upstream:** not a defect; worth a note in `ThruSections`' documentation.
+- **Repro test:** `tests/occt/test_occt_350.py`: the 33 rings at their own parameters give 1331 poles round; at shared ones 49 or fewer.
+
 ## D. `BRepPrimAPI_MakeRevol` (revolve)
 
 Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
@@ -1277,3 +1290,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-200 | `MakeDraft` raises `Standard_OutOfRange` drafting a font's "C" (and a 2D offset fails on "S", "D") | misleading error | worked around | `test_occt_200.py` (aicad's refusal: `kernel/lettering.py` `glyph_prism`, `Extrude`; undrafted letters read by the mould-draft lint) |
 | OCCT-270 | `MakePipeShell`'s guide modes throw (`ContactOnBorder`: `gp_Trsf::SetScaleFactor`) or misplace the profile on a straight spine and a simple rail | misleading error | handled (avoided) | `test_occt_270.py` (aicad's guide: `kernel/evaluate.py` `_apply_sweep`, `kernel/spines.py` `crossing`) |
 | OCCT-271 | `MakePipeShell` through several sections bulges between two equal ones (r11 held reads 14.7) | wrong geometry (silent) | handled (avoided) | `test_occt_271.py` (aicad's guard: `kernel/sweeps.py` `sweep`, piece by piece; `tests/core/test_sweep.py`) |
+| OCCT-350 | `ThruSections` makes its sections compatible by taking every section's knots (33 rings of 48 points: 1331 poles round; booleans and offsets on it 10-100x slower) | performance | handled (avoided) | `test_occt_350.py` (aicad's way round: `kernel/skins.py` `params`; `tests/core/test_skin.py`) |

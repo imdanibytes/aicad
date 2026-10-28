@@ -166,9 +166,11 @@ def test_a_sheet_parts_drawing_has_its_flat_pattern_with_bend_lines_and_their_or
     bends = sorted(min(b.line[0][0], b.line[1][0]) for b in flat.bends)
     assert len(bends) == 2 and all(abs(b.line[0][0] - b.line[1][0]) < 1e-9 for b in flat.bends)
     ords = sorted(x["value"] for x in sheet.auto if x["view"] == FLAT and x["kind"] == "ordinate" and
-                  not x["origin"])
+                  not x["origin"] and x["what"] == "bend line")
     x0 = min(p for prim in flat.edges if isinstance(prim, Seg) for p in (prim.a[0], prim.b[0]))
     assert ords == pytest.approx([b - x0 for b in bends], abs=1e-6)
+    # drawings, round two: the hole is located on the flat too, along both edges
+    assert sorted(x["edge"] for x in sheet.auto if x["view"] == FLAT and x.get("what") == "hole") == ["bottom", "left"]
     assert all(x.get("placed") == "drawn" for x in sheet.auto if x["view"] == FLAT)
     from aicad.kernel.fab_sheet import bend_note
 

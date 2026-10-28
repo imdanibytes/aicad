@@ -119,3 +119,57 @@ def test_a_thin_wall_fails_at_its_pressure():
 def test_refusals(call, words):
     with pytest.raises(ModelError, match=words):
         call()
+
+
+# --- a leak placed (plan item 14, the valve's finding 7) --------------------------------------------------------------
+
+
+def test_a_leak_is_traced_to_its_gap():
+    joined = _checks(ring=0 * mm)["passages(inlet, side)"]
+    assert "its way out narrows to 0.05mm between tube and plug at (-9.98, 0, 30.29)mm" in joined.message
+    assert "see it: render --highlight diagnostics --section xz:0" in joined.message
+    trail = joined.trail
+    assert trail[0] == pytest.approx((0, 0, 0.8))  # the inlet's probe, 0.8mm inside its mouth
+    assert trail[-1][2] > 55 + 2.9  # out past the plug's top, into the air round the bodies
+    assert 9.9 < abs(joined.location[0]) < 10.0 and 30 <= joined.location[2] <= 55  # in the plug's gap
+    # the side port leaks into the same air: traced once
+    assert joined.message.count("narrows to") == 1
+    # fluids round two: no seal near the gap names it an open one
+    assert "no seal there: a gap left open (a groove without its ring" in joined.message
+
+
+def test_an_open_passage_is_traced_between_its_openings():
+    open_ = _checks(shift=1 * mm)["passages(inlet, side) shut"]
+    assert open_.trail[0] == pytest.approx((0, 0, 0.8))
+    assert open_.trail[-1][0] == pytest.approx(15 - 0.8, abs=1e-6)  # the side port's probe, 0.8mm inside its mouth
+
+
+def test_a_sealed_chamber_has_no_trail():
+    joined = _checks()["passages(inlet, side)"]
+    assert joined.trail == () and "narrows" not in joined.message
+
+
+def test_the_trail_is_kept_by_the_check_cache():
+    from aicad.verdicts import dump_check, load_check
+
+    joined = _checks(ring=0 * mm)["passages(inlet, side)"]
+    back, _ = load_check(dump_check(joined, []))
+    assert back.trail == joined.trail and back.location == joined.location
+
+
+def test_a_render_draws_the_trail():
+    from io import BytesIO
+
+    import numpy as np
+    from PIL import Image
+
+    from aicad.kernel.render import TRAIL, render
+
+    result = build(Pipe(ring=0 * mm), Profile(process="turn"))
+    (front,) = render(result, views=("front",), size=(300, 240), highlight="diagnostics",
+                      section={"plane": "xz", "offset": 0})
+    im = np.asarray(Image.open(BytesIO(front.png)).convert("RGB")).astype(int)
+    assert (np.abs(im - np.array(TRAIL)).max(axis=2) <= 2).sum() > 100
+    (plain,) = render(result, views=("front",), size=(300, 240), section={"plane": "xz", "offset": 0})
+    im = np.asarray(Image.open(BytesIO(plain.png)).convert("RGB")).astype(int)
+    assert (np.abs(im - np.array(TRAIL)).max(axis=2) <= 2).sum() == 0  # only with --highlight diagnostics

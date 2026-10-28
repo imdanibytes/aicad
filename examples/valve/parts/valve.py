@@ -16,11 +16,13 @@ Intake (assumed: this is an example):
 Options considered:
 1. A hollow piston (chosen): the water flows through a tube on the piston, whose rim closes on a rubber pad on the
    seat. The outlet pressure on the piston's head closes it against the spring; the inlet pressure acts only on the
-   tube's rim, so the set point barely moves with the tap's pressure. Every part is turned, and the flow goes
+   tube's rim outside the seal line, so the set point barely moves with the tap's pressure: the rim is chamfered
+   inside to a narrow land at its outside, so the seal line (Ø11.7) nearly matches the tube's O-ring (Ø12), which
+   balances it (`fluid.regulator`'s drift check names the diameters). Every part is turned, and the flow goes
    straight through.
 2. A diaphragm regulator: a rubber diaphragm in place of the head's O-ring has no sliding friction, so it holds its
-   set point closer (an O-ring's friction gives a piston regulator a dead band of a few tenths of a bar). But aicad
-   has no diaphragm (a flexible, clamped membrane), and the body would be a wider two-piece casting.
+   set point closer (an O-ring's friction gives a piston regulator a dead band of a few tenths of a bar). Its body is
+   wider, the diaphragm clamped between the bonnet and a cap: `parts/diaphragm.py` is that variant.
 3. A poppet on a stem through the seat: the inlet pressure acts on the whole poppet, so the set point falls as the
    tap's pressure rises unless it is balanced, which takes a second seal.
 
@@ -35,14 +37,14 @@ What aicad checks: the chambers (`fluid.passages`: the inlet reaches the outlet 
 holding water is sealed from the outside, the spring chamber is vented; with the piston moved onto its seat, the
 inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`) and its fatigue over 10^6 cycles of 0
 to 10 bar (Kt at its ports and thread roots, Goodman), the three O-ring glands at 10 bar, the spring over its working
-range (EN 13906-1) and its fatigue over 10^7 strokes (its Goodman diagram), the bonnet's thread holding the end
-load, and the regulation: the set
-point at 3 and 8 bar, its dead band from the O-rings' friction, and the lift the full flow needs. Its probes
-(simulation mode) read the outlet over the tap's pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it
-does not: the flow through the passages beyond the seat's curtain (no CFD), cavitation and noise, water hammer, the rubber's
-ageing, and the threads' sealing (the hose washers do it)."""
-from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, build_order, check, hole,
-                   mm, no_interference, polar, sim, thread, threads_mate)
+range (EN 13906-1) and its fatigue over 10^7 strokes (its Goodman diagram), the bonnet's thread holding the end load,
+the hose washer's compression under the tap's spout, and the regulation (`fluid.regulator`): the set point at 3 and 8
+bar and its drift, the dead band from the O-rings' friction, the lift the full flow needs and the droop at the hose,
+with the drops through the seat's ports and the piston's tube summed (`fluid.Line`). Its probes (simulation mode)
+read the outlet over the tap's pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it does not: CFD,
+cavitation and noise, water hammer, the rubber's ageing, and the threads' sealing (the hose washers do it)."""
+from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, build_order, hole, mm,
+                   no_interference, polar, sim, thread, threads_mate)
 from aicad.kits import fluid, mech
 
 bar = fluid.bar
@@ -60,29 +62,22 @@ CLOSED = 24.0  # the spring's length with the piston on its seat (the guide's to
 LIFT = 1.5  # mm: the piston's working lift, as drawn
 STOP = 6.0  # mm: the lift at which the head meets the bonnet's top wall
 
-# --- the piston's areas (mm²): the outlet pressure closes it on its head less its bore; the inlet pressure opens it
-# on the tube's rim outside the seal line (the pad's contact, half the rim)
+# --- the force balance: the outlet on the head less the seat line closes it; the inlet on the rim between the seat
+# line and the tube's O-ring opens it (nearly nothing: the rim's land is at its outside)
 TUBE_OD, TUBE_ID = 12.0, 8.0
-RIM_SEAL = 10.0  # the seal line's diameter on the rim, the rim's middle
-HEAD_AREA = 3.14159265 / 4 * (HEAD.d.value ** 2 - TUBE_ID ** 2)
-RIM_AREA = 3.14159265 / 4 * (TUBE_OD ** 2 - RIM_SEAL ** 2)
-
-
-def set_point(p1: float) -> float:
-    """The outlet pressure (bar) the piston holds at a tap pressure `p1` (bar), regulating: the spring's force on its
-    seat and the inlet's on the tube's rim balanced by the outlet's on the head."""
-    return (SPRING.force(CLOSED * mm).value + p1 / 10 * RIM_AREA) / HEAD_AREA * 10
-
-
-def dead_band() -> float:
-    """The O-rings' friction over the head (bar): the outlet moves this far between opening and closing."""
-    return (HEAD.friction(1.7 * bar) + ROD.friction(3 * bar)).value / HEAD_AREA * 10
-
-
-def lift_for(flow: float, drop: float) -> float:
-    """The lift (mm) the rim's curtain (pi x bore x lift) needs to pass `flow` L/min at a pressure `drop` (bar)."""
-    area = flow * fluid.lpm / fluid.orifice_flow(1 * mm * mm, drop * bar).value  # mm²
-    return area.value / (3.14159265 * TUBE_ID)
+LAND = 0.3  # mm: the rim's land, at its outside; the seal line its middle
+SEAT_D = TUBE_OD - LAND
+WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)  # the hose washer the tap's spout seals on
+SPOUT_GAP = 1.5 * mm  # assumed: a hand-tight hose tap leaves the washer this much room (a quarter of it squeezed)
+SEAT_PORTS = fluid.holes(6, 3 * mm, 4 * mm, name="the seat's ports")
+TUBE = fluid.pipe(TUBE_ID * mm, 38 * mm, name="the piston's tube")
+BETWEEN = fluid.Line(TUBE, fluid.fitting(1.0, TUBE_ID * mm, name="out of the tube into the chamber"),
+                     name="seat to chamber")  # the seat's far side sits above the chamber by this line's drop
+NIPPLE = fluid.Line(fluid.pipe(14 * mm, 19 * mm, name="the nipple"), name="chamber to hose")
+OUTLET = fluid.Line(*BETWEEN.elements, *NIPPLE.elements, name="tube to hose")
+REGULATOR = fluid.regulator(HEAD, seat_d=SEAT_D * mm, stem_d=ROD.d, spring=SPRING, shut=CLOSED * mm,
+                            glands=[HEAD, (ROD, "inlet")], upstream=fluid.Line(SEAT_PORTS, name="seat"),
+                            between=BETWEEN, downstream=NIPPLE)
 
 
 def ring(points):
@@ -121,36 +116,27 @@ class Body(Turned):
         self.port("inlet", self.inlet_at)
 
 
-class Washer(Turned):
-    """The hose washer, EPDM, 24 x 15 x 2mm: the tap's spout seals on it."""
-
-    process = "none"
-    material = "rubber"
-
-    def build(self):
-        self.body = self.turned([(7.5, 14), (12, 14), (12, 16), (7.5, 16)])
-
-
 class Seat(Turned):
     """The seat: a disc with six Ø3 holes the water rises through, and a boss holding the pad the piston's rim closes
     on. Held on the body's shoulder by the guide."""
 
     def build(self):
-        self.disc = self.turned([(0, 20), (12.95, 20), (12.95, 24), (7, 24), (7, 28), (0, 28)])
-        self.pocket = self.bore([(0, 26.5), (6.1, 26.5), (6.1, 29), (0, 29)])
+        self.disc = self.turned([(0, 20), (12.95, 20), (12.95, 24), (7.6, 24), (7.6, 28), (0, 28)])
+        self.pocket = self.bore([(0, 26.5), (6.7, 26.5), (6.7, 29), (0, 29)])
         self.underside = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="-z")
-        self.holes = Holes(3 * mm, at=polar(6, 8.6 * mm)).through(self.underside)
+        self.holes = Holes(3 * mm, at=polar(6, 9.2 * mm)).through(self.underside)
         self.allow("turn-off-axis", on=self.holes, reason="drilled on the lathe's live tooling")
 
 
 class Pad(Turned):
-    """The seat pad, EPDM, Ø12 x 2mm, in the seat's pocket, 0.5mm proud."""
+    """The seat pad, EPDM, Ø13.2 x 2mm, in the seat's pocket, 0.5mm proud: a seal (the rim presses into it when shut)."""
 
     process = "none"
     material = "rubber"
+    traits = frozenset({"seal"})
 
     def build(self):
-        self.body = self.turned([(0, 26.5), (6, 26.5), (6, 28.5), (0, 28.5)])
+        self.body = self.turned([(0, 26.5), (6.6, 26.5), (6.6, 28.5), (0, 28.5)])
 
 
 class Guide(Turned):
@@ -166,12 +152,14 @@ class Guide(Turned):
 
 
 class Piston(Turned):
-    """The piston: the tube (Ø12/Ø8) whose rim closes on the pad, and the head (Ø27.9) with its O-ring in the bonnet's
-    bore. Drawn closed (its rim 0.2mm into the pad); the assembly lifts it."""
+    """The piston: the tube (Ø12/Ø8) whose rim closes on the pad on a 0.3mm land at its outside (chamfered inside, so
+    the seal line nearly matches the tube's O-ring and the inlet barely pushes on it), and the head (Ø27.9) with its
+    O-ring in the bonnet's bore. Drawn closed (its rim 0.2mm into the pad); the assembly lifts it."""
 
     def build(self):
         head = HEAD.part_d.value / 2
-        self.shape = self.turned([(4, 28.3), (6, 28.3), (6, 66), (head, 66), (head, 74), (4, 74)])
+        land = TUBE_OD / 2 - LAND
+        self.shape = self.turned([(4, 30.3), (land, 28.3), (6, 28.3), (6, 66), (head, 66), (head, 74), (4, 74)])
         self.groove = self.groove(HEAD, 70 - HEAD.width.value / 2)
 
 
@@ -204,7 +192,7 @@ class Regulator(Assembly):
 
     def build(self):
         self.body = Body()
-        self.washer = Washer()
+        self.washer = fluid.Washer(WASHER, 14 * mm)
         self.seat = Seat()
         self.pad = Pad()
         self.guide = Guide()
@@ -236,6 +224,7 @@ class Regulator(Assembly):
         # each turn of the tap strokes it from the stop (no flow: the piston up) to shut (a closed line), and it hunts
         # as it regulates: the 10^7 line, the diagrams' endurance
         yield from SPRING.fatigue_checks(CLOSED * mm, (CLOSED + STOP) * mm, cycles=1e7, name="spring")
+        yield from WASHER.checks(SPOUT_GAP, 10 * bar, name="hose washer under the tap's spout")
         # six turns engaged, a fitter's rule for a fine thread; its strength is thread_holds' below
         yield threads_mate(self.body.thread, self.bonnet.tapped, engagement=9 * mm)
         yield from fluid.thread_holds(M36, 12 * mm, 15 * bar, STATIC.seal_d, yield_strength=200 * N / mm / mm,
@@ -248,34 +237,28 @@ class Regulator(Assembly):
         yield build_order(self)
 
     def regulation(self):
-        """The set point at the tap's lowest and highest pressure, the O-rings' dead band, and the lift 15 L/min
-        needs."""
-        for p1 in (3, 8):
-            p2 = set_point(p1)
-            yield check(f"set point at {p1}bar", 1.5 <= p2 <= 2.0, measured=f"{p2:.2f}bar", expected="1.5 to 2.0bar")
-        band = dead_band()
-        yield check("dead band", band <= 0.6, measured=f"±{band / 2:.2f}bar",
-                    expected="±0.3bar or less (the O-rings' friction over the head)")
-        lift = lift_for(15, 3 - 1.7)  # the lowest tap pressure less the set point
-        yield check("lift for 15 L/min at 3bar", lift <= STOP, measured=f"{lift:.2f}mm", expected=f"<= {STOP:g}mm")
-        droop = SPRING.rate.value * lift / HEAD_AREA * 10
-        yield check("droop at 15 L/min", droop <= 0.2, measured=f"{droop:.3f}bar", expected="<= 0.2bar")
+        """The set point at the tap's lowest and highest pressure and its drift, the lift and droop at 15 L/min
+        through the seat's ports and out through the tube and nipple, and the O-rings' dead band (a piston's: the
+        diaphragm variant has none)."""
+        yield from REGULATOR.checks(inlet=(3 * bar, 8 * bar), target=(1.5 * bar, 2.0 * bar), drift=0.1 * bar,
+                                    flow=15 * fluid.lpm, stop=STOP * mm, droop=0.3 * bar, band=1.0 * bar)
+        yield from OUTLET.checks(15 * fluid.lpm, most=0.2 * bar)
 
     def probes(self):
         """Simulation mode: the outlet at the tap's pressure `inlet`. Below the set point the piston stands open and
-        the outlet follows the inlet; above it the outlet holds the set point, rising a little with the inlet (its
-        push on the tube's rim), within the dead band either side (the outlet rising to close the piston, falling to
-        open it); and the lift 15 L/min needs there, with the outlet's droop at that lift."""
-        p1 = self.inlet.value / bar.value
-        p2 = set_point(p1)
-        band = dead_band()
-        yield sim.probe("outlet pressure", min(p1, p2) * bar, unit="bar")
-        yield sim.probe("outlet, rising (closes)", min(p1, p2 + band / 2) * bar, unit="bar")
-        yield sim.probe("outlet, falling (opens)", min(p1, p2 - band / 2) * bar, unit="bar")
+        the outlet follows the inlet; above it the outlet holds the set point (`REGULATOR`), within the dead band
+        either side (the outlet rising to close the piston, falling to open it); and the lift 15 L/min needs there,
+        with the outlet's droop at that lift."""
+        p1 = self.inlet.value
+        p2 = REGULATOR.set_point(self.inlet).value
+        band = REGULATOR.band(p1, p2)
+        yield sim.probe("outlet pressure", min(p1, p2) / bar.value * bar, unit="bar")
+        yield sim.probe("outlet, rising (closes)", min(p1, p2 + band / 2) / bar.value * bar, unit="bar")
+        yield sim.probe("outlet, falling (opens)", min(p1, p2 - band / 2) / bar.value * bar, unit="bar")
         if p1 > p2:  # regulating: the full flow's lift, while the curtain can pass it
-            lift = lift_for(15, p1 - p2)
+            lift, p_out = REGULATOR.lift_for(15 * fluid.lpm.value, p1)
             yield sim.probe("lift for 15 L/min", min(lift, STOP) * mm)
-            yield sim.probe("droop at 15 L/min", SPRING.rate.value * min(lift, STOP) / HEAD_AREA * 10 * bar, unit="bar")
+            yield sim.probe("droop at 15 L/min", (p2 - p_out) / bar.value * bar, unit="bar")
 
 
 __main_part__ = Regulator

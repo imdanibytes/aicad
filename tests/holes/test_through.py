@@ -277,3 +277,25 @@ def test_a_cross_bore_does_not_end_a_through_hole():
     assert result.ok, str(result)
     assert _left_in_path(result, result.built.part.h, 3.4 / 2, (0, 0), 0, 10) < 1e-6
     assert not notes(result, "hole-stops-at-wall")
+
+
+class NarrowFork(Fork):
+    """Fork's arms only 2mm apart (y -15 to -11 and -9 to -5), less than the 8mm bore: the gap between them is open
+    to the side, so it ends the hole as a wider one does (through-cuts leftover: the re-entry bridge takes the lateral
+    "enclosed" test `kernel.walls` uses, not any re-entry within the bore's width)."""
+
+    def build(self):
+        self.base = Box(40 * mm, 30 * mm, 4 * mm)
+        self.a = Box(40 * mm, 4 * mm, 20 * mm).on(self.base.top, offset=(0 * mm, -13 * mm))
+        self.b = Box(40 * mm, 4 * mm, 20 * mm).on(self.base.top, offset=(0 * mm, -7 * mm))
+        self.pin = Holes(hole.bore(8 * mm, fit="slide"), self.depth).through(self.a.front)
+
+
+def test_a_spec_hole_stops_at_a_gap_narrower_than_its_bore_open_to_the_side():
+    result = build(NarrowFork())
+    assert result.ok, str(result)
+    _, y0, _, _, y1, _ = wall_bounds(result.built, result.built.part.pin.wall)
+    assert (y0, y1) == pytest.approx((-15, -11))  # the near arm only, not on through the far one
+    [note] = notes(result, "hole-stops-at-wall")
+    assert "stops where it first comes out, 4mm in" in note.message
+    assert "more material 2mm further on its axis" in note.message

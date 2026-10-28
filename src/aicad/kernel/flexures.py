@@ -2,19 +2,23 @@
 ends, along its travel and in each grip at the printed material's modulus (`aicad.structure.flexure`), and read
 against the flexure rules (`aicad.flex_rules`).
 
-**States.** The travel's two ends (`lo`, `hi`); the closing end is the one whose jaws stand nearer. A grip of an
-object `w` wide: the travel where the jaws' gap first comes down to `w` (bisected along the solve), each jaw then
-held where it stands along its closing direction (`flexure.Stop`), and the drive run on to the closing end; each
-stop's force is that jaw's grip. Solves are kept per model and travel within a process (`_SOLVES`).
+**States.** The drive's two ends (`lo`, `hi`: a travel's, a crank's turn or a load's force); the closing end is the
+one whose jaws stand nearer. A grip of an object `w` wide: the pose where the jaws' gap first comes down to `w`
+(bisected along the solve), each jaw then held where it stands along its closing direction (`flexure.Stop`), and the
+drive run on to the closing end; each stop's force is that jaw's grip. A travel or crank with an available force or
+torque stalls short of its end when it reaches it. The mechanism's hard stops (`m.stop`) and guides (`m.guide`) are
+in every solve. Solves are kept per model and pose within a process (`_SOLVES`).
 
 **Pieces** (print, clearance): each body's outline faces and each leaf's (`flex.pieces`), placed in the state, as
 OCCT faces in the part's xy; two pieces not joined (a leaf and its own two bodies are) are measured apart with
-`BRepExtrema_DistShapeShape`, pairs whose boxes stand over `NEAR` apart skipped."""
+`BRepExtrema_DistShapeShape`, pairs whose boxes stand over `NEAR` apart skipped. A hard stop's two pieces (its body
+and the ground or its `against` body) touch by design while the stop is closed: the clearance check lets them, and
+fails them if they stand apart then (the stop's gap is not its pieces')."""
 import math
 
+from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.Bnd import Bnd_Box
 
 from aicad import flex_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
@@ -27,6 +31,7 @@ from aicad.structure.data import Printed, allowable, cite
 
 NEAR = 3.0  # mm: pieces whose boxes stand further apart than this are not measured
 TOUCH = 1e-3  # mm: pieces this close touch
+STOP_MEETS = 0.05  # mm: a closed stop's two pieces stand no further apart than this (its gap is theirs)
 _SOLVES: dict = {}
 
 
@@ -74,8 +79,8 @@ class _Run:
         if width >= max(g0, g_open):
             return None, f"a {width:g}mm object does not fit between the jaws, open {max(g0, g_open):.3g}mm", None
         if width <= g_end:
-            return None, (f"the jaws close only to {g_end:.3g}mm at the drive's end ({end:g}mm): a {width:g}mm object "
-                          f"is not gripped"), None
+            return None, (f"the jaws close only to {g_end:.3g}mm at the drive's end ({d.text(end, 'g')}): a "
+                          f"{width:g}mm object is not gripped"), None
         if width > g0:  # it is gripped from the open side: the jaws first close to it past the rest pose
             lo, hi = other, 0.0
         else:
@@ -100,24 +105,42 @@ class _Run:
             stops.append(fx.Stop(j.body, j.at, j.closing, moved))
         stops = tuple(stops)
         state = _solve(self.design, self.e, end, stops, start=at)
-        if d.force is not None and abs(state.force) > d.force:
-            # the actuator stalls short of its end: the travel where it gives its force (secant on the force,
-            # nearly linear once the jaws are held)
-            t0, f0, t1, f1 = contact, abs(at.force) if at is not None else 0.0, end, abs(state.force)
-            for _ in range(12):
-                if f1 == f0:
+        # the effort toward the closing end (an object met on the open side is first held open, the effort then the
+        # other way: its magnitude is not monotonic, this is)
+        toward = 1.0 if end > 0 else -1.0
+        if d.force is not None and toward * state.force > d.force:
+            # the actuator stalls short of its end: the pose where it gives its force. Once the jaws are held the
+            # effort climbs steeply (the links push on held jaws), and far along it a leaf may buckle onto another
+            # branch, so the stall is bracketed from the contact (false position, Illinois), each solve started from
+            # the bracket's near end so it stays on the branch the jaws closed on
+            target = 0.995 * d.force
+            lo = (contact, toward * at.force if at is not None else 0.0, at)
+            hi = (end, toward * state.force, state)
+            side = 0
+            for _ in range(30):
+                (t0, f0, s0), (t1, f1, _) = lo, hi
+                t = t0 + (target - f0) * (t1 - t0) / (f1 - f0) if f1 != f0 else (t0 + t1) / 2
+                if not min(t0, t1) < t < max(t0, t1):
+                    t = (t0 + t1) / 2
+                state = _solve(self.design, self.e, t, stops, start=s0)
+                f = toward * state.force
+                if abs(f - d.force) < 0.005 * d.force or abs(t1 - t0) < 1e-9:
                     break
-                t = t1 - (f1 - 0.995 * d.force) * (t1 - t0) / (f1 - f0)
-                t = min(max(t, min(contact, end)), max(contact, end))
-                state = _solve(self.design, self.e, t, stops, start=at)
-                t0, f0, t1, f1 = t1, f1, t, abs(state.force)
-                if abs(f1 - d.force) < 0.005 * d.force or t1 == t0:
-                    break
+                if f < target:
+                    lo = (t, f, state)
+                    if side == -1:  # Illinois: the far end kept twice, its effort halved toward the target
+                        hi = (hi[0], target + (hi[1] - target) / 2, hi[2])
+                    side = -1
+                else:
+                    hi = (t, f, state)
+                    if side == 1:
+                        lo = (lo[0], target + (lo[1] - target) / 2, lo[2])
+                    side = 1
         return state, contact, [-f for f in state.stop_forces]
 
     def states(self) -> list:
         """`[(label, state)]`: the travel's ends and each grip that holds."""
-        out = [(f"at {t:+g}mm", self.state(t)) for t in self.ends]
+        out = [(f"at {self.design.drive.text(t)}", self.state(t)) for t in self.ends]
         for w in self.decl.grip:
             state, contact, _ = self.grip(w)
             if state is not None:
@@ -143,18 +166,19 @@ class _Run:
         return _result(self.node, self.decl, status, f"{self.decl.label}: {message}", measured, expected, warns=warns)
 
 
-def _peak(leaf, ls, kt: float) -> tuple:
-    """`(stress MPa, where 0..1)`: a leaf state's peak surface stress, its end nodes' bending times `kt`."""
+def _peak(leaf, ls, kt) -> tuple:
+    """`(stress MPa, where 0..1)`: a leaf state's peak surface stress, each node's bending times its Kt (`kt` one per
+    node, or a number for the end nodes')."""
     return rules.peak_stress(ls.fibres, kt)
 
 
-def _fibres(ls, kt: float) -> list:
-    """Each node's two surface stresses, the end nodes' bending times `kt`."""
+def _fibres(ls, kt) -> list:
+    """Each node's two surface stresses, its bending times its Kt (`kt` one per node, or a number for the ends')."""
     out = []
-    last = len(ls.fibres) - 1
+    kts = rules.node_kts(kt, len(ls.fibres))
     for k, (left, right) in enumerate(ls.fibres):
         axial, bend = (left + right) / 2, (right - left) / 2
-        f = kt if k in (0, last) else 1.0
+        f = kts[k]
         out.append((axial - bend * f, axial + bend * f))
     return out
 
@@ -175,8 +199,8 @@ def _stress(run: _Run) -> CheckResult:
         return bad
     lines, worst, problems, sharp = [], (0.0, None, ""), [], []
     for x in run.design.leaves:
-        kt = rules.kt_root(x.t, x.root)
-        if x.root <= 0:
+        kt = x.kts()
+        if x.root <= 0 and x.notch is None:
             sharp.append(x.name)
         where = run.along(x)
         if isinstance(run.data, Printed):
@@ -194,13 +218,15 @@ def _stress(run: _Run) -> CheckResult:
             s, at = _peak(x, state.leaves[x.name], kt)
             if s > peak[0]:
                 peak = (s, label, at)
-        lines.append(f"{x.name} {peak[0]:.3g}MPa {peak[1]} {_where(peak[2])} (Kt {kt:.2f})")
+        lines.append(f"{x.name} {peak[0]:.3g}MPa {peak[1]} {_where(peak[2])} (Kt {x.kt:.2f}"
+                     f"{(', an ' if x.notch[0] == 'elliptical' else ', a ') + x.notch[0] + ' notch' if x.notch else ''})")
         if peak[0] / limit > worst[0]:
             worst = (peak[0] / limit, x.name, how)
         if peak[0] > limit:
             problems.append(f"{x.name} {peak[0]:.3g}MPa {peak[1]} (allowable {limit:.3g}MPa {where})")
     text = "; ".join(lines)
-    expected = f"<= the allowable ({cite(rules.PILKEY_SHOULDER)} for the roots)"
+    expected = f"<= the allowable ({cite(rules.PILKEY_SHOULDER)} for the roots" + (
+        f"; {cite(rules.NOTCH_KT)} for the notches" if any(x.notch for x in run.design.leaves) else "") + ")"
     shown = f"{worst[0]:.0%} of the allowable ({worst[1]})"
     if problems:
         return run.result(FAIL, f"over the allowable: {'; '.join(problems)}; lengthen the leaf, thin it or shorten "
@@ -232,7 +258,7 @@ def _fatigue(run: _Run) -> CheckResult:
                 pairs.append((f"from open to gripping {w:g}mm", run.state(other), state))
     worst = (0.0, "", "")
     for x in run.design.leaves:
-        kt = rules.kt_root(x.t, x.root)
+        kt = x.kts()
         su = rules.FATIGUE[run.material][1] if run.material in rules.FATIGUE else run.data.s_xy.value
         for label, s1, s2 in pairs:
             zero = [(0.0, 0.0)] * (fx.ELEMENTS + 1)
@@ -280,7 +306,8 @@ def _buckling(run: _Run) -> CheckResult:
         ratio = most[0] * rules.BUCKLE_SAFETY / cap
         if ratio > worst[0]:
             worst = (ratio, x.name)
-        lines.append(f"{x.name} {most[0]:.3g}N {most[1]} of its {cap:.3g}N")
+        lines.append(f"{x.name} {most[0]:.3g}N {most[1]} of its {cap:.3g}N"
+                     f"{' (its thinnest section, ' + cite(rules.NOTCH_BUCKLING) + ')' if x.varying else ''}")
         if ratio > 1:
             problems.append(f"{x.name} is pressed {most[0]:.3g}N {most[1]}, over half its Euler load {cap:.3g}N")
     shown = f"{worst[0]:.0%} of half the Euler load ({worst[1]})" if worst[1] else "no leaf in compression"
@@ -348,12 +375,14 @@ def _print(run: _Run) -> CheckResult:
         elif where == "flat":
             notes.append(f"{x.name} lies flat, a stack of {x.t / run.profile.layer_height.value:.3g} layers: print "
                          f"its depth along the print direction")
-        n = rules.lines(x.t, nozzle)
+        n = rules.lines(x.thinnest, nozzle)
+        thin = " at its thinnest" if x.varying else ""
         if n < rules.MIN_PERIMETERS * (1 - rules.WIDTH_TOL):
-            problems.append(f"{x.name} is {x.t:g}mm thick, {n:.2g} extrusion lines at a {nozzle:g}mm nozzle: under "
+            problems.append(f"{x.name} is {x.thinnest:g}mm thick{thin}, {n:.2g} extrusion lines at a {nozzle:g}mm "
+                            f"nozzle: under "
                             f"{rules.MIN_PERIMETERS} whole perimeters ({cite(rules.PERIMETERS)})")
         elif abs(n - round(n)) > rules.WIDTH_TOL and where == "along":
-            notes.append(f"{x.name} is {x.t:g}mm, {n:.2f} lines at a {nozzle:g}mm nozzle: make it "
+            notes.append(f"{x.name} is {x.thinnest:g}mm{thin}, {n:.2f} lines at a {nozzle:g}mm nozzle: make it "
                          f"{round(n) * rules.LINE_WIDTH * nozzle:.3g}mm ({round(n)} lines) so it prints as whole "
                          f"perimeters")
     need = max(rules.MIN_GAP, nozzle)
@@ -374,66 +403,125 @@ def _print(run: _Run) -> CheckResult:
     return run.result(PASS, text, shown, expected)
 
 
+def _closed_pairs(run: _Run, state) -> dict:
+    """`{frozenset(pieces): stop name}` of the hard stops closed in `state`: their two pieces touch by design."""
+    if state is None:
+        return {}
+    return {frozenset((s.body, s.against or run.design.ground)): s.name for s in run.design.stops
+            if state.gaps.get(s.name, 1.0) <= 0.0}
+
+
 def _clearance(run: _Run) -> CheckResult:
     d = run.design.drive
     travels = [d.lo + (d.hi - d.lo) * k / (flex.SAMPLES - 1) for k in range(flex.SAMPLES)]
-    states = [(f"at {t:+.3g}mm", run.state(t) if abs(t) > 1e-9 else None) for t in travels]
+    states = [(f"at {d.text(t, '+.3g')}", run.state(t) if abs(t) > 1e-9 else None) for t in travels]
     for w in run.decl.grip:
         state, _, _ = run.grip(w)
         if state is not None:
             states.append((f"gripping {w:g}mm", state))
-    least = None
+    least, touching = None, []
     for label, state in states:
         if state is None:
             continue
         gaps = _gaps(run, state)
-        if gaps and (least is None or gaps[0][0] < least[0]):
-            least = (gaps[0][0], gaps[0][1], gaps[0][2], label)
-        hit = [g for g in gaps if g[0] <= TOUCH]
+        closed = _closed_pairs(run, state)
+        for g, a, b, _ in gaps:
+            name = closed.get(frozenset((a, b)))
+            if name is not None and g > STOP_MEETS:
+                return run.result(FAIL, f"stop {name} closes {label} but {a} and {b} stand {g:.3g}mm apart: its gap= "
+                                        f"is not its pieces' gap; make them meet where it closes",
+                                  f"{a} {g:.3g}mm from {b} with stop {name} closed {label}",
+                                  "no two pieces touch along the travel")
+            if name is not None and f"{a} on {b} (stop {name})" not in touching:
+                touching.append(f"{a} on {b} (stop {name})")
+        free = [r for r in gaps if frozenset((r[1], r[2])) not in closed]
+        if free and (least is None or free[0][0] < least[0]):
+            least = (free[0][0], free[0][1], free[0][2], label)
+        hit = [r for r in free if r[0] <= TOUCH]
         if hit:
             g, a, b, _ = hit[0]
-            return run.result(FAIL, f"{a} runs into {b} {label}: open the gap between them or shorten the travel",
+            return run.result(FAIL, f"{a} runs into {b} {label}: open the gap between them, shorten the travel, or "
+                                    f"declare a hard stop there (m.stop) if they are meant to meet",
                               f"{a} touches {b} {label}", "no two pieces touch along the travel")
     shown = (f"the smallest gap {least[0]:.3g}mm ({least[1]}, {least[2]}, {least[3]})" if least
              else f"no two pieces within {NEAR:g}mm")
-    return run.result(PASS, f"{len(states)} poses along the travel{', grips' if run.decl.grip else ''}: {shown}",
-                      shown, "no two pieces touch along the travel")
+    text = f"{len(states)} poses along the travel{', grips' if run.decl.grip else ''}: {shown}"
+    if touching:
+        text += f"; touching by design: {', '.join(touching)}"
+    return run.result(PASS, text, shown, "no two pieces touch along the travel")
 
 
 def _drive(run: _Run) -> CheckResult:
     if (bad := _no_data(run)) is not None:
         return bad
     d = run.design.drive
-    need = (0.0, "")
+    word = {"travel": "the drive", "turn": "the crank", "load": "the load"}[d.kind]
+    need, guides, stops = (0.0, ""), {}, {}
     for t in [d.lo + (d.hi - d.lo) * k / (flex.SAMPLES - 1) for k in range(flex.SAMPLES)]:
         st = run.state(t) if abs(t) > 1e-9 else None
-        if st is not None and abs(st.force) > need[0]:
-            need = (abs(st.force), f"at {t:+.3g}mm")
+        if st is None:
+            continue
+        label = f"at {d.text(t, '+.3g')}"
+        if d.kind != "load" and abs(st.force) > need[0]:
+            need = (abs(st.force), label)
+        for k, g in enumerate(st.guide_forces):
+            if g > guides.get(k, (0.0, ""))[0]:
+                guides[k] = (g, label)
+        for name, f in st.contacts.items():
+            if f > stops.get(name, (0.0, ""))[0]:
+                stops[name] = (f, label)
     parts, problems = [], []
+    if d.kind == "load":
+        ends = {t: run.state(t) for t in (d.lo, d.hi) if t != 0}
+        parts.append("its force moves the point " + ", ".join(f"{st.moved:+.3g}mm at {d.text(t)}"
+                                                             for t, st in ends.items()))
     if len(run.design.jaws) == 2:
         g = {t: run.design.jaw_gap(run.state(t), run.model) for t in (d.lo, d.hi)}
-        parts.append(f"the jaws {g[d.lo]:.3g}mm apart at {d.lo:+g}mm, {run.design.jaw_gap(None, run.model):.3g}mm at "
-                     f"rest, {g[d.hi]:.3g}mm at {d.hi:+g}mm")
+        parts.append(f"the jaws {g[d.lo]:.3g}mm apart at {d.text(d.lo)}, {run.design.jaw_gap(None, run.model):.3g}mm "
+                     f"at rest, {g[d.hi]:.3g}mm at {d.text(d.hi)}")
     for w in run.decl.grip:
         state, contact, forces = run.grip(w)
         if state is None:
             problems.append(contact)
             continue
         stalled = abs(state.travel - run.closing_end()) > 1e-6
-        how = (f"the drive stalling at {state.travel:+.3g}mm" if stalled
-               else f"the drive at its end giving {abs(state.force):.3g}N")
-        parts.append(f"a {w:g}mm object met at {contact:+.3g}mm and gripped {min(forces):.3g}N a jaw, {how}")
+        how = (f"{word} stalling at {d.text(state.travel, '+.3g')}" if stalled
+               else f"{word} at its end giving {d.effort_text(abs(state.force))}")
+        parts.append(f"a {w:g}mm object met at {d.text(contact, '+.3g')} and gripped {min(forces):.3g}N a jaw, {how}")
         if min(forces) <= 0:
             problems.append(f"the jaws do not press a {w:g}mm object (grip {min(forces):.3g}N)")
-    shown = f"{need[0]:.3g}N {need[1]}"
+        for k, gf in enumerate(state.guide_forces):
+            if gf > guides.get(k, (0.0, ""))[0]:
+                guides[k] = (gf, f"gripping {w:g}mm")
+        for name, f in state.contacts.items():
+            if f > stops.get(name, (0.0, ""))[0]:
+                stops[name] = (f, f"gripping {w:g}mm")
+    for k, gd in enumerate(run.design.guides):
+        f, label = guides.get(k, (0.0, ""))
+        parts.append(f"{gd.body}'s guide at ({gd.at[0]:g}, {gd.at[1]:g}) takes up to {f:.3g}N sideways"
+                     f"{' ' + label if label else ''}")
+    for s in run.design.stops:
+        f, label = stops.get(s.name, (0.0, ""))
+        if f > 0:
+            parts.append(f"stop {s.name} closes, pressing up to {f:.3g}N {label}")
+        else:
+            left = min((st.gaps[s.name] for t in (d.lo, d.hi) if t != 0 and (st := run.state(t)) is not None),
+                       default=s.gap)
+            parts.append(f"stop {s.name} stays open ({left:.3g}mm of its {s.gap:g}mm left at the nearer end)")
+    if d.kind == "load":
+        text = "; ".join([f"the load gives {d.text(d.lo, 'g')} to {d.text(d.hi, 'g')}", *parts])
+        return run.result(FAIL if problems else PASS, f"{'; '.join(problems)} ({text})" if problems else text,
+                          f"{d.text(d.lo, 'g')} to {d.text(d.hi, 'g')}", None)
+    shown = f"{d.effort_text(need[0])} {need[1]}"
     expected = f"<= {d.force_text}" if d.force is not None else None
     if d.force is not None and need[0] > d.force:
-        problems.append(f"the drive must give {shown}, over its {d.force_text}")
-    text = "; ".join([f"the drive gives up to {shown}", *parts])
+        problems.append(f"{word} must give {shown}, over its {d.force_text}")
+    text = "; ".join([f"{word} gives up to {shown}", *parts])
     if problems:
         return run.result(FAIL, f"{'; '.join(problems)} ({text})", shown, expected)
     if d.force is None:
-        text += "; give m.drive(force=) to check the actuator against it"
+        text += ("; give m.crank(torque=) to check the actuator against it" if d.kind == "turn"
+                 else "; give m.drive(force=) to check the actuator against it")
     return run.result(PASS, text, shown, expected)
 
 

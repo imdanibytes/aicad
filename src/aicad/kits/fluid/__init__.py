@@ -24,6 +24,8 @@ threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litr
 holds the cycled walls' figures and formulas (Marin, Basquin, Goodman, a port's and a thread root's Kt). Springs are
 `mech.CompressionSpring` (its `fatigue_checks` for a cycled one) and `mech.CoilSpring`; pipe threads
 `thread.pipe("G3/4")`."""
+from aicad.kits.fluid.diaphragm import Diaphragm, DiaphragmSpec, diaphragm
+from aicad.kits.fluid.flow import Element, Line, fitting, holes, orifice, pipe
 from aicad.kits.fluid.passages import (
            Opening,
            Passages,
@@ -35,25 +37,56 @@ from aicad.kits.fluid.passages import (
            walls,
 )
 from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds
-from aicad.kits.fluid.seals import SECTIONS, Gland, ORing, ORingSpec, SealError, oring
+from aicad.kits.fluid.regulator import Regulator, regulator
+from aicad.kits.fluid.seals import (
+           SECTIONS,
+           X_SECTIONS,
+           Gland,
+           ORing,
+           ORingSpec,
+           SealError,
+           oring,
+           quad_ring,
+           xring,
+)
+from aicad.kits.fluid.washers import Seated, Washer, WasherSpec, seated, washer
 
 __all__ = [
            "SECTIONS",
            "WATER",
+           "X_SECTIONS",
+           "Diaphragm",
+           "DiaphragmSpec",
+           "Element",
            "Gland",
+           "Line",
            "ORing",
            "ORingSpec",
            "Opening",
            "Passages",
+           "Regulator",
            "SealError",
+           "Seated",
            "Walls",
+           "Washer",
+           "WasherSpec",
            "bar",
+           "diaphragm",
+           "fitting",
+           "holes",
            "lpm",
            "opening",
+           "orifice",
            "orifice_drop",
            "orifice_flow",
            "oring",
            "passages",
+           "pipe",
+           "quad_ring",
+           "regulator",
+           "seated",
            "thread_holds",
            "walls",
+           "washer",
+           "xring",
 ]

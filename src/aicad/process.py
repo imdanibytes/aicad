@@ -85,7 +85,17 @@ class Process:
     - `fab_module`: the kernel module that writes the fab pack's own folder for its parts (`INDEX`, `README`, `pack`:
       `aicad.kernel.fab_export`), None: none.
     - `tolerance`: whether its drawings' title block carries the general tolerance, `[cnc] tolerance`.
-    - `colour`: its parts' colour in the assembly STEP (sRGB hex, `aicad.kernel.xcaf`)."""
+    - `colour`: its parts' colour in the assembly STEP (sRGB hex, `aicad.kernel.xcaf`).
+    - `scopable`: the codes of `lints` that flag a feature, so `allow(code, on=)` narrows them (`aicad.diagnostics`'
+      `SCOPABLE`); every code of `lints` is allowable (`ALLOWABLE`).
+    - `blank`: `"module:function"` that words a made part's blank in the BOM (`kernel.fab_bom._blank`): called as
+      `(node, frame, text, material, profile)` with the size `text` read in its shop `frame` (None: in its own axes),
+      it returns the whole text (a turned part's bar, a sheet part's flat); None: the size alone. `unframed` how a part
+      with no shop frame is made, after its size ("printed", "moulded").
+    - `part_check`: `"module:function"` called as `(part, profile)` on each part of the process before a build
+      (`check_parts`), raising `bad-profile` for its process's own class settings (a mould, a board's grain).
+    - `places`: the decimals its drawings print sizes to: a sawn or planed part to the millimetre, sheet metal to
+      0.1mm, a machined part to 0.001mm (`kernel.drawing_auto.places_of`)."""
 
     kind: str
     description: str
@@ -99,6 +109,11 @@ class Process:
     fab_module: str | None = None
     tolerance: bool = False
     colour: str = "#9A9A9A"  # grey, a bought part's (decision 15: machined blue, printed orange, bought grey)
+    scopable: tuple[str, ...] = ()
+    blank: str | None = None
+    unframed: str = "printed"
+    part_check: str | None = None
+    places: int = 3  # the decimals its drawings print sizes to (drawings, round two: timber and wood 0, sheet 1)
 
 
 _BLUE, _ORANGE = "#4A78A8", "#E8892B"  # decision 15: machined steel blue, printed orange
@@ -106,64 +121,85 @@ _BLUE, _ORANGE = "#4A78A8", "#E8892B"  # decision 15: machined steel blue, print
 PROCESSES = {
     "fdm": Process("fdm", "FDM 3D printing (fused filament)", "fdm",
                    ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge"),
-                   printed=True, part_file="stl", colour=_ORANGE),
+                   printed=True, part_file="stl", colour=_ORANGE,
+                   scopable=("thin-wall", "potential-overhang", "hole-edge")),
     "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls", ("hole-edge",), printed=True,
-                   part_file="stl", colour=_ORANGE),
+                   part_file="stl", colour=_ORANGE, scopable=("hole-edge",)),
     "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc",
                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
                     "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
                     "hole-edge"),
-                   lints_module="aicad.kernel.cnc_lints", machined=True, tolerance=True, colour=_BLUE),
+                   lints_module="aicad.kernel.cnc_lints", machined=True, tolerance=True, colour=_BLUE,
+                   # the setups and the stock read the whole part
+                   scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
+                             "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge", "hole-edge"),
+                   blank="aicad.kernel.cnc_lints:blank"),
     # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kernel.cast_lints`)
     "cast": Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                     ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                      "hole-edge"),
-                    lints_module="aicad.kernel.cast_lints", machined=True, fab_module="aicad.kernel.fab_cast"),
+                    lints_module="aicad.kernel.cast_lints", machined=True, fab_module="aicad.kernel.fab_cast",
+                    scopable=("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+                              "hole-edge"),
+                    blank="aicad.kernel.cast_lints:blank"),
     # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
-                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
-                     lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True),
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
+                      "mould-sink", "mould-rib", "hole-edge"),
+                     lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True,
+                     scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                               "mould-core-pin", "mould-sink", "mould-rib", "hole-edge"),
+                     unframed="moulded", part_check="aicad.process:mould_of", fab_module="aicad.kernel.fab_mould"),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
     "turn": Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
                     "holes and flats drilled or milled after", None,
                     ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                      "turn-off-axis", "hole-edge"),
-                    lints_module="aicad.kernel.turn_lints", machined=True, tolerance=True),
+                    lints_module="aicad.kernel.turn_lints", machined=True, tolerance=True,
+                    scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
+                              "turn-off-axis", "hole-edge"),
+                    blank="aicad.kernel.turn_lints:blank"),
     # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
                     None, ("tube-stock", "hole-edge"),
-                    lints_module="aicad.kernel.tube_lints", machined=True, fab_module="aicad.kernel.fab_welds"),
+                    lints_module="aicad.kernel.tube_lints", machined=True, fab_module="aicad.kernel.fab_welds",
+                    scopable=("hole-edge",), blank="aicad.kernel.tube_lints:blank"),
     # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.kernel.sheet_lints`,
     # `aicad.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                       "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge"),
-                     lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet"),
+                     lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet",
+                     # the flat pattern and the blank read the whole part
+                     scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
+                               "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
+                     blank="aicad.kernel.sheet_lints:blank", places=1),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
-                      "and trimmed where it bears, nailed (aicad.kits.framing)", None, ("timber-stock", "timber-length", "hole-edge"),
+                      "and trimmed where it bears, nailed (aicad.kits.framing)", "timber", ("timber-stock", "timber-length", "hole-edge"),
                       lints_module="aicad.kernel.timber_lints", machined=True, fab_module="aicad.kernel.fab_timber",
-                      colour="#C8A165"),
+                      colour="#C8A165", scopable=("hole-edge",), blank="aicad.kernel.timber_lints:blank", places=0),
     # solid wood, sawn from rough stock, planed and joined in a woodshop (by hand, a table saw, a router): the stock it
     # is dressed from and its grain (`aicad.kernel.wood_lints`, `aicad.wood_rules`); the cut list in the fab pack
     # (`aicad.kernel.fab_wood`)
     "wood": Process("wood", "solid wood: sawn from rough stock, planed and joined in a woodshop (hand tools, a table "
                             "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-grain", "hole-edge"),
                     lints_module="aicad.kernel.wood_lints", part_file="step", fab_module="aicad.kernel.fab_wood",
-                    colour="#B5835A"),
+                    colour="#B5835A", scopable=("hole-edge",), blank="aicad.kernel.wood_lints:blank",
+                    part_check="aicad.wood_rules:check_part", places=0),
     # filament wound: fibre tows wet with resin wound on a liner or mandrel turning about the part's axis (its
     # `turn_axis`, +z by default), then cured (`aicad.kits.composite`, `aicad.kernel.wound_lints`)
     "wound": Process("wound", "filament winding: fibre tows wet with resin wound on a liner or mandrel turning about the "
                      "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
                      ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
-                     colour="#3C3C3C"),
+                     colour="#3C3C3C", scopable=("wound-cut", "hole-edge"), places=1),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
-                    machined=None),
+                    machined=None, scopable=("hole-edge",)),
 }
 
 # Built-in materials: name -> density in g/cm³ (typical values).
@@ -573,6 +609,14 @@ def part_file_of(part, profile) -> str | None:
     return "step" if machined(part, profile) else PROCESSES[process_of(part, profile).value].part_file
 
 
+def named(hook: str):
+    """The function a registry entry's `"module:function"` names."""
+    import importlib
+
+    module, _, name = hook.partition(":")
+    return getattr(importlib.import_module(module), name)
+
+
 def check_parts(root, profile) -> None:
     """Raise `unknown-process`, `unknown-material` or (a bad
     `print_direction`) `bad-profile` for the first part in `root`'s
@@ -583,11 +627,8 @@ def check_parts(root, profile) -> None:
     print_direction_of(root, profile)
     service_temp_of(root, profile)
     shop_of(root, profile)
-    if process_of(root, profile).value == "mould":
-        mould_of(root, profile)
-    if process_of(root, profile).value == "wood":
-        from aicad.wood_rules import check_part
-
-        check_part(root)
+    hook = PROCESSES[process_of(root, profile).value].part_check  # its own class settings (a mould, a grain)
+    if hook is not None:
+        named(hook)(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

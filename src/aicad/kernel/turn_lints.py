@@ -161,3 +161,17 @@ def _direction(axis) -> str:
             return name
     return "(" + ", ".join(f"{c:g}" for c in axis) + ")"
 
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A turned part's BOM blank (`aicad.process.Process.blank`): the round bar it is turned from, else a forged
+    blank."""
+    from aicad import turn_rules
+    from aicad.process import turn_axis_of
+
+    if frame is None:
+        return text
+    axis = np.array(turn_axis_of(node.part, None).value, float)
+    diameter, length = _envelope(node.local_body.shape, axis / float(np.linalg.norm(axis)))
+    bar = turn_rules.bar_for(diameter)
+    return text + (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
+                   if bar is not None else ", turned from a forged blank")

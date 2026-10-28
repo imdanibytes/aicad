@@ -151,7 +151,7 @@ side by side, at one scale, each labelled with its name),
 (option, status, size, mass, parts, checks, lints), each option's errors
 and failed checks, and the differences (`aicad.compare.sheet_text`), then
 the files written. `-o` overrides only Length and Angle params (a length
-in mm, cm or in, an angle in deg; and a catalog type by name): a different
+in mm, cm, m, um or in, an angle in deg; and a catalog type by name): a different
 structure is a subclass in a second file passed to `compare`. `--json` prints `{"schema": 1, "options": [...],
 "differences": [...], "sheet": <path>}`. A failed build is a row; the
 command exits 0 once the sheet is written, 2 for fewer than two options.
@@ -195,7 +195,7 @@ from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
 from aicad.help_pages import TOPICS
-from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
+from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
@@ -519,10 +519,13 @@ def cmd_render(args) -> int:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
     if args.print_pose:
         extra["print_pose"] = True
-    if args.animate:  # the folding chair: a motion's range as a GIF
-        extra.update(animate=args.animate, **({"frames": args.frames} if args.frames else {}))
-    elif args.frames:
-        extra["frames"] = args.frames
+    if args.field:
+        extra["field"] = args.field
+    if args.animate or args.camera:  # the folding chair: a motion's range as an animation
+        extra.update({k: v for k, v in (("animate", args.animate), ("frames", args.frames), ("format", args.format),
+                                        ("camera", args.camera)) if v})
+    else:
+        extra.update({k: v for k, v in (("frames", args.frames), ("format", args.format)) if v})  # refused
     if args.explode is not None:  # X1
         extra.update(explode=args.explode, explode_depth=args.explode_depth, steps=args.steps,
                      show_flexible=args.show_flexible)
@@ -537,19 +540,17 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for shown in out.get("animations", ()):
-        path = out_dir / f"{name}-animate-{shown['view']}.gif"
+        path = out_dir / animation_file(name, shown["view"], shown["format"], shown["camera"])
         shown.pop("png")
-        failed = write_png(shown.pop("gif"), path)
+        failed = write_png(shown.pop("data"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
             return _finish(args, result, out, root, error_text(out["error"]))
         shown["path"] = str(path)
-        moves = ", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])
-        lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames ({moves})  "
-                     f"{path}")
+        lines.append(animation_text(shown, path))
     for view in out.get("views", ()):
         path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose,
-                                     args.explode is not None)
+                                     args.explode is not None, args.field)
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -971,7 +972,7 @@ def parser() -> argparse.ArgumentParser:
                         "file, to the working directory): parts/enclosure.py, or parts/enclosure.py:Lid")
     builds.add_argument("-o", "--override", action="append", default=[], type=parse_override, metavar="KEY=VALUE",
                         help="override a parameter, e.g. wall=3mm or enclosure.lid.thickness=2mm (repeatable); "
-                        "a length takes mm, cm or in (slat_t=1.5in), an angle deg (a bare number is refused)")
+                        "a length takes mm, cm, m, um or in (slat_t=1.5in, length=3.6m), an angle deg (a bare number is refused)")
     builds.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
     builds.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
@@ -1062,11 +1063,23 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--show-flexible", action="store_true",
                      help="with --explode, draw the cables and belts (hidden by default), riding with their assembly")
     cmd.add_argument("--animate", metavar="MOTION",
-                     help="an animated GIF a view, <part>-animate-<view>.gif: the build moved through a motion's whole "
+                     help="an animation a view, <part>-animate-<view>.gif: the build moved through a motion's whole "
                      "range and back (a motion port's path from the root: fold, x.travel; several comma-separated "
-                     "move together), each frame the solids moved, nothing rebuilt or checked; cables and belts stay "
-                     "as built. Only with --views, --size and --frames")
+                     "move together), each frame the solids moved, nothing rebuilt or checked, the pose written in "
+                     "the frame; cables and belts stay as built. Only with --views, --size, --frames, --format and "
+                     "--camera")
     cmd.add_argument("--frames", type=int, metavar="N", help="with --animate, the poses one way (default 24)")
+    cmd.add_argument("--format", choices=("gif", "webp", "mp4", "webm"),
+                     help="with --animate or --camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "
+                     "(VP9); mp4 and webm need ffmpeg (AICAD_FFMPEG, the PATH, or imageio-ffmpeg)")
+    cmd.add_argument("--camera", metavar="PATH",
+                     help="move the camera while it plays: orbit (one turn about z from each view), or views to move "
+                     "between and back (iso,front,top: one animation, <part>-animate-iso-front-top.gif); without "
+                     "--animate it turns the build as built")
+    cmd.add_argument("--field", metavar="NAME",
+                     help="colour the parts by a field the model solves, with a colour bar: stress (MPa) or "
+                     "deflection (mm) of a flex kit mechanism at the pose it is built in (-o travel=...); other parts "
+                     "faded. Not with --explode, --labels or --print")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
@@ -1146,7 +1159,7 @@ def parser() -> argparse.ArgumentParser:
                      metavar="\"NAME FILE [-o K=V ...]\"",
                      help="an option: a name, a part file and its overrides, in one quoted string "
                      "(repeatable), e.g. --option \"thick parts/box.py -o wall=3mm\". -o overrides only "
-                     "Length and Angle params (a length in mm, cm or in, as -o wall=0.125in; an angle in deg; "
+                     "Length and Angle params (a length in mm, cm, m, um or in, as -o wall=0.125in; an angle in deg; "
                      "and a catalog type by name, -o bolt=M4): a plain attribute "
                      "(corner=finger) is unknown-param, and a feature sized to 0mm is no-effect. A different "
                      "structure (a finger joint or a rebate) is a subclass in a second file, given as another "

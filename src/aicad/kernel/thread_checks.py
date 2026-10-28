@@ -45,7 +45,7 @@ from aicad.kernel.units import resolve
 from aicad.process import process_of
 from aicad.profile import active_profile
 from aicad.refs.tags import face_label
-from aicad.thread.spec import thread_of
+from aicad.thread.spec import GAUGED, INCH, NH, TAPER_NOTE, mate_fault, thread_of
 
 PHASES = 36
 STEP = 360.0 / PHASES  # deg
@@ -56,6 +56,7 @@ RADIAL = 0.25  # of the basic thread depth: the least radial overlap of crest ov
 CLEAR = 1e-6  # mm: closer is touching, a clash (as RigidSweep's `clear`)
 INSIDE = 1e-3  # mm: a face reaches into a span when it passes the span's end planes by more than this
 PARALLEL = 1 - 1e-9
+NUT_HEX = " (thread.nut_hex(t) is ISO 4032's)"
 MISFIT = "threads-misfit"
 INTERFERE = "threads-interfere"
 
@@ -173,6 +174,8 @@ def _need(t, engagement) -> tuple[float, str]:
     0.8·d (typical)."""
     if engagement is not None:
         return engagement.value, "threads_mate(engagement=), the joint's own strength check"
+    if t.tapered:  # a sealing taper engages at least to its gauge plane (R) or hand-tight (NPT)
+        return t.gauge_length.value, TAPER_NOTE[t.family]
     return ENGAGEMENT * t.major_d.value, "0.8·d, typical"
 
 
@@ -193,8 +196,9 @@ def _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=False, engagemen
     if engaged < need - 1e-6:
         return s_faces, n_faces, span, engaged, Outcome(
             FAIL, f"{t.label} engages {engaged:.1f}mm of the nut, under {need:g}mm ({why}"
-                  f"{'' if machined or engagement is not None else ' for a printed nut'}): a longer thread, "
-                  f"or a thicker nut (thread.nut_hex(t) is ISO 4032's)",
+                  f"{'' if machined or engagement is not None or t.tapered else ' for a printed nut'}): a longer "
+                  f"thread, or a {'deeper socket' if t.tapered else 'thicker nut'}"
+                  f"{NUT_HEX if t.family == 'metric' else ''}",
             round(engaged, 6) * mm, Bound(">=", need * mm), hp, MISFIT)
     return s_faces, n_faces, span, engaged, None
 
@@ -202,12 +206,17 @@ def _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=False, engagemen
 def class_clearance(spec) -> tuple[str, str, float]:
     """`(screw class, nut class, least clearance on the pitch diameter, mm)` of a machined pair: 6g/6H metric (ISO
     965-1: es = -(15 + 11P)µm for g, EI = 0 for H), 7e/7H trapezoidal (es = -(50 + 11P)µm for e, ISO 965-1's
-    formula, which ISO 2903's Tr table follows within a micron; typical)."""
+    formula, which ISO 2903's Tr table follows within a micron; typical); A for G (ISO 228-1, no deviation); 2A/2B for
+    NH (ASME B1.20.7: 2A's allowance); none for a sealing taper (ISO 7-1, NPT: `("", "", 0.0)`, gauged instead)."""
     p = spec.pitch.value
     if spec.family == "metric":
         return "6g", "6H", (15 + 11 * p) / 1000
     if spec.family == "pipe":  # ISO 228-1: neither class A nor the internal thread has a fundamental deviation
         return "A", "ISO 228-1", 0.0
+    if spec.family == "nh":  # ASME B1.20.7: class 2A's allowance (0.010in at 3/4-11.5 NH), 2B's none
+        return "2A", "2B", NH[spec.size][2] * INCH
+    if spec.family in GAUGED:  # ISO 7-1, ASME B1.20.1: no class; a taper's flanks meet, gauged at the gauge plane
+        return "", "", 0.0
     return "7e", "7H", (50 + 11 * p) / 1000
 
 
@@ -220,8 +229,15 @@ def _by_class(node, screw, nut, s_built, n_built, sp, sd, hp, off, engagement=No
     *_, engaged, short = _engaged(screw, nut, s_built, n_built, sp, sd, hp, machined=True, engagement=engagement)
     if short is not None:
         return short
-    s_class, n_class, least = class_clearance(t)
     need, why = _need(t, engagement)
+    if t.family in GAUGED:  # a sealing pair (R into Rc or Rp, NPT into NPT): by its standard, no class deviation
+        h = nut.spec.thread_spec
+        pair = f"{t.label} into {h.label}" if h is not None and h.label != t.label else t.label
+        return Outcome(PASS, f"{pair}: machined, a sealing pipe thread mating by its standard (no class: "
+                             f"{GAUGED[t.family]}; seal it with PTFE tape or a thread sealant): coaxial within "
+                             f"{off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, {why})",
+                       round(engaged, 6) * mm, Bound(">=", need * mm), hp)
+    s_class, n_class, least = class_clearance(t)
     return Outcome(PASS, f"{t.label}: machined, mating by class {s_class}/{n_class} (put it on the drawing): coaxial "
                          f"within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, {why}), the least "
                          f"clearance {least * 1000:.0f}µm on the pitch diameter ({s_class}'s fundamental deviation; "
@@ -236,9 +252,9 @@ def measure_threads_mate(node, decl) -> Outcome:
     s_built, n_built = _child(node, screw, "screw", decl), _child(node, nut, "nut", decl)
     t = screw.spec
     h = nut.spec.thread_spec if nut.spec.thread_spec is not None else thread_of(nut.spec.item)
-    if (t.designation, t.hand) != (h.designation, h.hand):
-        return Outcome(FAIL, f"the screw is {t.label} and the nut {h.label}: they mate only on one thread; give both "
-                             f"{t.label}", None, None, None, MISFIT)
+    fault = mate_fault(t, h)
+    if fault is not None:
+        return Outcome(FAIL, fault, None, None, None, MISFIT)
     profile = active_profile()
     s_process, n_process = process_of(screw.owner, profile).value, process_of(nut.owner, profile).value
     n_form = nut.spec.resolve(n_process, profile).thread

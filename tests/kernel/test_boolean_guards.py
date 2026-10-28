@@ -209,6 +209,34 @@ def test_a_tool_that_has_no_effect_is_checked_at_the_tools_scale():
     assert exc.value.code == "no-effect"
 
 
+def test_a_huge_cutting_tool_trimming_a_little_off_is_a_cut():
+    """Shed finding 1: a cut's effect is noise against the smaller of the tool
+    and the target, since it removes at most the target. A 10m box trimming
+    0.3% off a 47 x 100 x 3000mm rafter is far below the box's own noise
+    (1e-6 of 1e12mm3) but well above the rafter's."""
+    rafter = box("rafter", 3000, 47, 100)
+    tool = box("trim", 10_000, 10_000, 10_000, at=(2991, -5000, -5000))
+    out = cut(rafter, tool, "trim")
+    assert exact_volume(out.shape) == pytest.approx(2991 * 47 * 100, rel=1e-9)
+
+
+def test_a_huge_cutting_tool_that_misses_is_still_no_effect():
+    """The target-scale noise does not hide a real miss: a 10m box just off
+    the rafter's end removes nothing."""
+    rafter = box("rafter", 3000, 47, 100)
+    tool = box("trim", 10_000, 10_000, 10_000, at=(3001, -5000, -5000))
+    with pytest.raises(KernelOpError) as exc:
+        cut(rafter, tool, "trim")
+    assert exc.value.code == "no-effect"
+
+
+def test_a_fuse_keeps_the_tools_noise():
+    """Only a cut is bounded by the target: a fuse's effect stays judged
+    against its tool."""
+    assert ops._no_effect("fuse", 100.0, 1e12, box("b", 1, 1, 1).shape)
+    assert not ops._no_effect("cut", 100.0, 1e12, box("b", 3000, 47, 100).shape)
+
+
 # --- 4. nothing gained outside the body and the tool ---------------------------------------------
 
 

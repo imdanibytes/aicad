@@ -76,6 +76,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "revolve_cut": frozenset({"side", "start", "end"}),
     "loft_cut": frozenset({"side", "start", "end"}),
     "sweep_cut": frozenset({"side", "start", "end"}),  # a cut Sweep's groove or bore, as a loft cut's
+    "skin_cut": frozenset({"side", "start", "end"}),  # a cut Skin's pocket (organic shapes), as a sweep cut's
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
     "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
@@ -95,20 +96,21 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
 tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 
 
-def _note_tool(feature: Hashable, index: int | None, shape) -> None:
+def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False) -> None:
     """Add the box of `shape`, one tool of `feature` (instance `index`), to
     the boxes `tool_boxes` is recording (after any earlier tool of the same
     key: a `Holes` drills several, each kept as its own box), as a
     `ToolBox`. A tool whose volume falls short of its box's by more than
     the guard noise (a turned rect, a circle, a taper, a revolve) keeps
     `shape` itself too, so `bbox()` clips to the tool, not its box
-    (harden 3); a box-shaped tool keeps only its box."""
+    (harden 3); a box-shaped tool keeps only its box. `curved`: a tool that never fills its box (a `Skin`) keeps
+    its shape with no volume read (OCCT's guard-accuracy volume of a fine skin takes 25s: the vase)."""
     boxes = tool_boxes.get()
     if boxes is None:
         return
     box = _box(shape, optimal=True)
     full = (box[3] - box[0]) * (box[4] - box[1]) * (box[5] - box[2])
-    solid = shape if _guard_volume(shape) < full - _noise(full) else None
+    solid = shape if curved or _guard_volume(shape) < full - _noise(full) else None
     key = (feature, index)
     boxes[key] = (*boxes.get(key, ()), ToolBox(box, solid))
 
@@ -243,6 +245,18 @@ def _noise(size: float) -> float:
     return max(TOOL_NOISE * size, ABS_NOISE)
 
 
+def _no_effect(what: str, change: float, tool_volume: float, before) -> bool:
+    """Whether a boolean `what` whose tool has `tool_volume` changed the body
+    `before` by no more than noise (`change`: what it added or removed). A
+    cut removes at most the body, so its reading is noise against the smaller
+    of the tool and the body: a 10m box trimming 0.3% off a 3m rafter is a
+    cut, though far below the box's own noise (shed finding 1). The body's
+    volume is read only for a change within the tool's noise."""
+    if change > _noise(tool_volume):
+        return False
+    return what != "cut" or change <= _noise(min(tool_volume, _guard_volume(before)))
+
+
 def _done(op, feature: Hashable, what: str):
     """The result of the guard boolean `op`. One that fails means the
     result of the boolean `what` cannot be checked: refused."""
@@ -343,15 +357,15 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     else:
         material = _common_volume(before, tool, feature, what, pave)
         defect = _common_volume(after, tool, feature, what)
-    effect_noise = _noise(tool_volume)
-    noise = _noise(material) if material > effect_noise else effect_noise
+    tool_noise = _noise(tool_volume)
+    noise = _noise(material) if material > tool_noise else tool_noise
     if what == "fuse" and defect > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if what == "cut" and defect > noise:
         raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tool "
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
-    if material <= effect_noise:
+    if _no_effect(what, material, tool_volume, before):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
     return material
 
@@ -499,7 +513,7 @@ def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], 
     for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
         missing = sorted(indices - present)
-        if not missing and effects[n] > _noise(volumes[n]):
+        if not missing and not _no_effect(what, effects[n], volumes[n], before):
             continue
         i = missing[0] if missing else min(indices, default=None)
         err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
@@ -2209,7 +2223,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
         volumes = _tool_volumes(tools)
         effects = _instance_effects(before, tools, feature, "cut", volumes)
         for n, tool in enumerate(tools):  # each tool removes something, as applied in list order
-            if effects[n] <= _noise(volumes[n]):
+            if _no_effect("cut", effects[n], volumes[n], before):
                 err = KernelOpError(feature, "cut had no effect", code="no-effect")
                 err.tool_index = n
                 err.overlap = _common_volume(before, tool.shape, feature, "cut") > _noise(_guard_volume(tool.shape))

@@ -16,7 +16,15 @@ read each moulded face against the piece that draws it (`Mould.piece`).
   forms it (`Part.cored()`).
 
 Faces a core forms (a tire's bladder, a collapsible or lost core) are named with `Part.cored(...)`: no draft or way out
-is read for them.
+is read for them. Faces a side action forms are named with `Part.mould_slide(..., toward=)`, a lifter's with
+`Part.mould_lifter(..., toward=, angle=)`: each is read against its own way out (`way_out`).
+
+**The parting surface** (mould tooling, 2026-10-28): `Mould.two_plate(pull, parting=...)` with `parting=` a height
+along the pull (`12*mm`, the plane square to it there), `Parting.plane(at=)`, or `Parting.stepped(at=, steps=[
+Parting.step(points, at=), ...])`: the plane at `at`, raised or lowered to each step's height over the step's region, a
+polygon of (a, b) lengths in the part's two axes other than the pull's (x, y for a pull along z; x, z along y; y, z
+along x). With one, the lints read a face by its place against the surface (`Mould.parting_height`), not its facing;
+the fab pack cuts the mould's halves along it (`aicad.kernel.fab_mould`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -24,7 +32,7 @@ from dataclasses import dataclass
 
 from aicad.core.directions import direction, direction_name
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, deg, require, to_mm, value_text
+from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 
 Vec = tuple[float, float, float]
@@ -40,6 +48,157 @@ def _unit(v) -> Vec:
 
 
 @dataclass(frozen=True)
+class Step:
+    """One step of a stepped parting surface: the region `points` ((a, b) in mm, the part's two axes other than the
+    pull's) at height `at` (mm along the pull)."""
+
+    points: tuple
+    at: float
+
+
+@dataclass(frozen=True)
+class Parting:
+    """A two-plate mould's parting surface (the module's docstring): the plane at `at` (mm along the pull), with
+    `steps` raising or lowering it over their regions."""
+
+    at: float = 0.0
+    steps: tuple = ()
+    source: str | None = None
+
+    @classmethod
+    def plane(cls, at: Quantity = 0 * mm) -> "Parting":
+        """The plane square to the pull at `at` along it."""
+        source = caller_source()
+        return cls(to_mm(at, "Parting.plane at", source), (), source)
+
+    @staticmethod
+    def step(points: object, *, at: Quantity) -> Step:
+        """A step's region (a polygon of at least three (a, b) lengths, in order round it) and its height."""
+        source = caller_source()
+        if not isinstance(points, (list, tuple)) or len(points) < 3 or not all(
+                isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
+            raise ModelError(f"Parting.step points must be at least three (a, b) pairs of lengths, round the step's "
+                             f"region, got {value_text(points)}", code="bad-feature-args", source=source)
+        pts = tuple((to_mm(a, f"Parting.step point {i} a", source), to_mm(b, f"Parting.step point {i} b", source))
+                    for i, (a, b) in enumerate(points))
+        if abs(_area(pts)) < 1e-9:
+            raise ModelError("Parting.step points enclose no area: give the corners of the step's region in order",
+                             code="bad-feature-args", source=source)
+        if _crosses(pts):
+            raise ModelError("Parting.step points cross themselves: give the corners of the step's region in order "
+                             "round it", code="bad-feature-args", source=source)
+        return Step(pts, to_mm(at, "Parting.step at", source))
+
+    @classmethod
+    def stepped(cls, at: Quantity = 0 * mm, *, steps: object) -> "Parting":
+        """The plane at `at`, each `Parting.step` region raised or lowered to its own height."""
+        source = caller_source()
+        if not isinstance(steps, (list, tuple)) or not steps or not all(isinstance(s, Step) for s in steps):
+            raise ModelError(f"Parting.stepped steps must be a list of Parting.step(points, at=...), got "
+                             f"{value_text(steps) if isinstance(steps, (str, int, float)) else type(steps).__name__}",
+                             code="bad-feature-args", source=source)
+        for i, a in enumerate(steps):
+            for b in steps[i + 1:]:
+                if _overlap(a.points, b.points):
+                    raise ModelError("Parting.stepped steps overlap: each point of the parting plane is in at most "
+                                     "one step's region", code="bad-feature-args", source=source)
+        return cls(to_mm(at, "Parting.stepped at", source), tuple(steps), source)
+
+    def height(self, a: float, b: float) -> float:
+        """The surface's height (mm along the pull) over the point (a, b) of the parting plane: a step's on its region
+        (its boundary included), else `at`."""
+        for s in self.steps:
+            if _inside(s.points, a, b):
+                return s.at
+        return self.at
+
+    def describe(self) -> str:
+        if not self.steps:
+            return f"the plane {self.at:g}mm along the pull"
+        heights = ", ".join(f"{s.at:g}mm" for s in self.steps)
+        n = len(self.steps)
+        return f"the plane {self.at:g}mm along the pull, stepped to {heights} over {n} region{'s' if n > 1 else ''}"
+
+
+def _area(pts) -> float:
+    return 0.5 * sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+
+
+def _segments_cross(p, q, r, s) -> bool:
+    def orient(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    d1, d2, d3, d4 = orient(r, s, p), orient(r, s, q), orient(p, q, r), orient(p, q, s)
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def _crosses(pts) -> bool:
+    n = len(pts)
+    edges = [(pts[i], pts[(i + 1) % n]) for i in range(n)]
+    return any(_segments_cross(*edges[i], *edges[j]) for i in range(n) for j in range(i + 2, n)
+               if not (i == 0 and j == n - 1))
+
+
+def _on_segment(a, b, p, eps=1e-9) -> bool:
+    cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    if abs(cross) > eps * max(1.0, math.dist(a, b)):
+        return False
+    return min(a[0], b[0]) - eps <= p[0] <= max(a[0], b[0]) + eps and min(a[1], b[1]) - eps <= p[1] <= max(a[1], b[1]) + eps
+
+
+def _inside(pts, a, b) -> bool:
+    """Whether (a, b) lies in the polygon `pts` or on its boundary (even-odd)."""
+    n = len(pts)
+    if any(_on_segment(pts[i], pts[(i + 1) % n], (a, b)) for i in range(n)):
+        return True
+    inside = False
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        if (y0 > b) != (y1 > b) and a < x0 + (b - y0) * (x1 - x0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
+def _overlap(p, q) -> bool:
+    """Whether two polygons share area: a sweep across x. Between each pair of neighbouring vertex xs (of either
+    polygon) the edges do not cross, so a shared region of any area holds a point at the strip's middle x, half way
+    between two neighbouring crossings of that line with the polygons' edges; each such point is tested strictly
+    inside both (on neither's boundary)."""
+    xs = sorted({x for x, _ in (*p, *q)})
+
+    def crossings(pts, x):
+        k, out = len(pts), []
+        for i in range(k):
+            (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % k]
+            if (x0 - x) * (x1 - x) < 0:
+                out.append(y0 + (x - x0) * (y1 - y0) / (x1 - x0))
+        return out
+
+    def strictly(pts, pt):
+        k = len(pts)
+        return _inside(pts, *pt) and not any(_on_segment(pts[i], pts[(i + 1) % k], pt) for i in range(k))
+
+    for x0, x1 in zip(xs, xs[1:]):
+        x = (x0 + x1) / 2
+        ys = sorted(set(crossings(p, x) + crossings(q, x)))
+        for y0, y1 in zip(ys, ys[1:]):
+            pt = (x, (y0 + y1) / 2)
+            if strictly(p, pt) and strictly(q, pt):
+                return True
+    return False
+
+
+def parting_axes(pull: Vec) -> tuple[int, int, int] | None:
+    """`(k, i, j)`: the part's axis the pull runs along and the two others, in order (x, y for z; x, z for y; y, z for
+    x); None for a pull along none of them."""
+    for k in range(3):
+        if abs(abs(pull[k]) - 1.0) < 1e-9:
+            others = [i for i in range(3) if i != k]
+            return k, others[0], others[1]
+    return None
+
+
+@dataclass(frozen=True)
 class Mould:
     """A mould (the module's docstring): `kind` "two_plate" (`pull`, a unit vector) or "segmented" (`axis`, a unit
     vector through the part's origin; `split`, mm; `segments`, a whole number or None; `start`, degrees)."""
@@ -51,6 +210,7 @@ class Mould:
     segments: int | None = None
     start: float = 0.0
     source: str | None = None
+    parting: Parting | None = None
 
     def __post_init__(self):
         if self.kind not in ("two_plate", "segmented"):
@@ -58,10 +218,24 @@ class Mould:
                              f"{value_text(self.kind)}", code="bad-feature-args", source=self.source)
 
     @classmethod
-    def two_plate(cls, pull: object = "+z") -> "Mould":
-        """Two halves parted across `pull` (`"+x"` ... `"-z"` or a non-zero (x, y, z), in the part's own axes)."""
+    def two_plate(cls, pull: object = "+z", *, parting: object = None) -> "Mould":
+        """Two halves parted across `pull` (`"+x"` ... `"-z"` or a non-zero (x, y, z), in the part's own axes), along
+        the parting surface `parting` (a height along the pull, a `Parting`, or None: each face read by its facing)."""
         source = caller_source()
-        return cls("two_plate", pull=direction(pull, "Mould.two_plate pull", source), source=source)
+        d = direction(pull, "Mould.two_plate pull", source)
+        if parting is not None and not isinstance(parting, Parting):
+            if isinstance(parting, Quantity):
+                parting = Parting(to_mm(parting, "Mould.two_plate parting", source), (), source)
+            else:
+                raise ModelError(f"Mould.two_plate parting must be a height along the pull (12*mm), "
+                                 f"Parting.plane(at=...) or Parting.stepped(...), got "
+                                 f"{value_text(parting) if isinstance(parting, (str, int, float)) else type(parting).__name__}",
+                                 code="bad-feature-args", source=source)
+        if parting is not None and parting.steps and parting_axes(d) is None:
+            raise ModelError(f"a stepped parting surface needs a pull along one of the part's axes (\"+x\" ... "
+                             f"\"-z\"), got {direction_name(d)}: its steps' regions are drawn in the other two",
+                             code="bad-feature-args", source=source)
+        return cls("two_plate", pull=d, source=source, parting=parting)
 
     @classmethod
     def segmented(cls, axis: object = "+z", *, split: Quantity, segments: int | None = 9,
@@ -83,10 +257,21 @@ class Mould:
 
     def describe(self) -> str:
         if self.kind == "two_plate":
-            return f"a two-plate mould drawn along {direction_name(self.pull)}"
+            parted = f", parted on {self.parting.describe()}" if self.parting is not None else ""
+            return f"a two-plate mould drawn along {direction_name(self.pull)}{parted}"
         n = "a segment per face" if self.segments is None else f"{self.segments} segments"
         return (f"a segmented mould round {direction_name(self.axis)}: {n} beyond r {self.split:g}mm, side plates "
                 f"inside it")
+
+    def parting_height(self, p) -> tuple[float, float] | None:
+        """`(h, H)`: point `p`'s height along the pull and the parting surface's over it; None without one."""
+        if self.kind != "two_plate" or self.parting is None:
+            return None
+        h = _dot(p, self.pull)
+        if not self.parting.steps:
+            return h, self.parting.at
+        _, i, j = parting_axes(self.pull)
+        return h, self.parting.height(p[i], p[j])
 
     def _radial(self, p) -> tuple[Vec | None, float]:
         """The unit radial direction of point `p` from the axis, and its radius (None on the axis)."""
@@ -130,6 +315,26 @@ class Mould:
         if s < -eps:
             return (tuple(-c for c in self.axis),), "the side plate drawn against the axis"
         return (self.axis, tuple(-c for c in self.axis)), "either side plate"
+
+
+def _square_to(v: Vec, axis: Vec) -> Vec | None:
+    """`v` made square to the unit `axis`, unit; None when it runs along it."""
+    w = tuple(c - _dot(v, axis) * a for c, a in zip(v, axis))
+    n = math.sqrt(_dot(w, w))
+    return None if n < 1e-6 else tuple(c / n for c in w)
+
+
+def lifter_way(mould: Mould, toward: Vec, angle: float) -> Vec:
+    """A lifter's way off the part, as the moulding lints read its faces: `toward` made square to the pull. The lifter
+    rides the ejection with the part (along the pull) at `angle` off it, so against the part it moves only sideways,
+    `stroke x tan(angle)` for an ejector stroke (`lifter_stroke`)."""
+    pull = mould.pull if mould.kind == "two_plate" else mould.axis
+    return _square_to(toward, pull) or toward
+
+
+def lifter_stroke(depth: float, angle: float) -> float:
+    """The ejector stroke (mm) a lifter at `angle` (deg) off the pull needs to clear an undercut `depth` (mm) deep."""
+    return depth / math.tan(math.radians(angle))
 
 
 def mould_problem(value: object) -> str | None:

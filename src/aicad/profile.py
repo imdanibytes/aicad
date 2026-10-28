@@ -24,8 +24,12 @@ FDM printer's settings, the fit allowances and the materials.
   for FDM).
 - `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.mould_rules` gives the sources):
   `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
-  inside-corner radius) and `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
-  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`).
+  inside-corner radius), `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
+  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`), `shrinkage =
+  0.025` (the mould's contraction allowance, a fraction from 0 to 0.05: liquid silicone's 2.5%; ABS's is about 0.005:
+  the fab pack's mould pieces are cut round the part scaled up by it), `sink = 0.6` (a rib or boss wall thicker than
+  this times the wall it stands on sinks the face opposite: `mould-sink`) and `shutoff = "3deg"` (the draft of a
+  stepped parting surface's risers, the shut-offs, in the fab pack's mould pieces).
 - `[sheet]` (the PC case): sheet metal, cut flat and bent on a press brake (`aicad.sheet_rules` gives the sources):
   `radius = "1mm"`, a `Flange`'s inside bend radius when it gives none (else the sheet's thickness), read while a
   part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
@@ -36,6 +40,9 @@ FDM printer's settings, the fit allowances and the materials.
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
   furniture stock): a board shrinks from `made` to the driest season's equilibrium moisture content and swells to
   the dampest's.
+- `[timber]` (the shed): `longest = "4.8m"`, the longest length the timber cut list buys (`framing_rules.lay_out`), a
+  length that is easy to carry home; unset, any length the timber card sells. A piece longer than it is still bought,
+  on the shortest length sold that holds it, and the pack says so.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -78,14 +85,15 @@ from dataclasses import dataclass, field, fields
 from functools import partial
 from pathlib import Path
 
-from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi
+from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi, um
 from aicad.errors import AicadError
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
 from aicad.store_gc import SizeError, parse_size
 
-# simulation mode: a force, pressure or torque param's units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
-_UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa, "kPa": kPa, "bar": bar, "psi": psi,
-         "Nm": N * m, "N*m": N * m, "N·m": N * m}
+# every length unit the DSL names (the shed: `-o length=3.6m`); simulation mode: a force, pressure or torque param's
+# units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
+_UNIT = {"mm": mm, "cm": cm, "m": m, "um": um, "µm": um, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa,
+         "kPa": kPa, "bar": bar, "psi": psi, "Nm": N * m, "N*m": N * m, "N·m": N * m}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _VALUE = re.compile(rf"({_NUMBER})\s*({'|'.join(re.escape(u) for u in sorted(_UNIT, key=len, reverse=True))})")
 # A number followed only by a (possibly unknown) unit word: its number is
@@ -164,6 +172,9 @@ class Profile:
     mould_draft: Quantity = 0.5 * deg
     mould_fillet: Quantity = 0.5 * mm
     mould_pull: tuple = (0, 0, 1)
+    mould_shrinkage: float = 0.025
+    mould_sink: float = 0.6
+    mould_shutoff: Quantity = 3 * deg
     # `[sheet]` (the PC case): a Flange's default inside radius (None: the sheet's thickness), the K-factor (None: DIN
     # 6935's, by each bend's r/t), the stock sheet and the press brake's longest bend (`aicad.sheet_rules`)
     sheet_radius: Quantity | None = None
@@ -175,6 +186,8 @@ class Profile:
     wood_rh: tuple = (30.0, 65.0)
     wood_temperature: float = 21.0
     wood_made: float = 8.0
+    # `[timber]` (the shed): the longest length the cut list buys (None: any length sold)
+    timber_longest: Quantity | None = None
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -286,9 +299,10 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cast_fillet", "cast_allowance", "cast_shrinkage",
                                                             "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
-                                                            "mould_pull", "sheet_radius", "sheet_k_factor",
+                                                            "mould_pull", "mould_shrinkage", "mould_sink",
+                                                            "mould_shutoff", "sheet_radius", "sheet_k_factor",
                                                             "sheet_size", "sheet_brake", "wood_rh",
-                                                            "wood_temperature", "wood_made"}
+                                                            "wood_temperature", "wood_made", "timber_longest"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
@@ -296,9 +310,10 @@ PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
-_MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
+_MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
 _WOOD_KEYS = ("rh", "temperature", "made")
+_TIMBER_KEYS = ("longest",)
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
 _SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
                          for s in ((p, "printer") if p == "fdm" else (p,))),
@@ -498,10 +513,18 @@ def _bad_sheet_size(value) -> str | None:
 
 
 def _bad_shrinkage(value) -> str | None:
-    """Why a `[cast] shrinkage` is not one: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
+    """Why a `[cast]` or `[mould]` shrinkage is not one: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
             not 0 <= value <= 0.05:
         return "expected a fraction from 0 to 0.05, like 0.01 (1%: grey iron's)"
+    return None
+
+
+def _bad_sink(value) -> str | None:
+    """Why a `[mould] sink` is not one: a ratio over 0, at most 2 (Fabcon's is 0.6)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not 0 < value <= 2:
+        return "expected a ratio more than 0, at most 2, like 0.6 (a rib or boss wall over 0.6 x the wall sinks)"
     return None
 
 
@@ -522,8 +545,8 @@ _FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
 
 def parse_quantity(text: str) -> Quantity | None:
     """A string like `"1.2mm"`, `"1.2 mm"`, `"1e-1cm"` or `"30deg"` as a
-    Quantity (units: mm, cm, in, deg; and for simulation mode's load params N, kN, MPa, kPa, bar, psi, Nm), or
-    None if it is not one (a bare
+    Quantity (units: mm, cm, m, um or µm, in, deg; and for simulation mode's load params N, kN, MPa, kPa, bar, psi,
+    Nm), or None if it is not one (a bare
     number, an unknown unit, anything else)."""
     match = _VALUE.fullmatch(text.strip()) if isinstance(text, str) else None
     if match is None:
@@ -805,8 +828,15 @@ def _read_mould(section: dict, filename: str) -> dict:
         if key == "pull_direction":
             kwargs["mould_pull"] = _parse_direction(raw, filename, "mould.pull_direction")
             continue
-        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"mould.{key}")
-        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
+        if key in ("shrinkage", "sink"):
+            problem = (_bad_shrinkage if key == "shrinkage" else _bad_sink)(raw)
+            if problem is not None:
+                raise _bad(filename, f"mould.{key}", problem)
+            kwargs[f"mould_{key}"] = float(raw)
+            continue
+        angle = key in ("draft", "shutoff")
+        value = _parse_quantity(raw, "angle" if angle else "length", filename, f"mould.{key}")
+        problem = _bad_draft(value) if angle else _bad_positive(value, zero=key != "min_wall")
         if problem is not None:
             raise _bad(filename, f"mould.{key}", problem)
         kwargs[f"mould_{key}"] = value
@@ -816,7 +846,10 @@ def _read_mould(section: dict, filename: str) -> dict:
 def _check_mould(get) -> tuple:
     return (("min_wall", _bad_positive(get("mould_min_wall"))),
             ("draft", _bad_draft(get("mould_draft"))),
-            ("fillet", _bad_positive(get("mould_fillet"), zero=True)))
+            ("fillet", _bad_positive(get("mould_fillet"), zero=True)),
+            ("shrinkage", _bad_shrinkage(get("mould_shrinkage"))),
+            ("sink", _bad_sink(get("mould_sink"))),
+            ("shutoff", _bad_draft(get("mould_shutoff"))))
 
 
 def _read_sheet(section: dict, filename: str) -> dict:
@@ -919,11 +952,38 @@ def _check_wood(get) -> tuple:
             ("made", _bad_made(get("wood_made"))))
 
 
+def _bad_longest(value) -> str | None:
+    """Why a `[timber] longest` is not one: a length over 0."""
+    if value is None:
+        return None
+    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or value.value <= 0:
+        return "expected a length over 0, like \"4.8m\""
+    return None
+
+
+def _read_timber(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _TIMBER_KEYS:
+            raise _bad(filename, f"timber.{key}", f"unknown key (keys: {', '.join(_TIMBER_KEYS)})")
+        value = parse_quantity(raw) if isinstance(raw, str) else raw
+        problem = _bad_longest(value)
+        if problem is not None:
+            raise _bad(filename, "timber.longest", problem)
+        kwargs["timber_longest"] = value
+    return kwargs
+
+
+def _check_timber(get) -> tuple:
+    return (("longest", _bad_longest(get("timber_longest"))),)
+
+
 # Each process section's reader and check, by section, in the registry's order (a test holds every section a process
 # names, but [fdm], to a reader here)
 _READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet,
-            "wood": _read_wood}
-_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "wood": _check_wood}
+            "wood": _read_wood, "timber": _read_timber}
+_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "wood": _check_wood,
+           "timber": _check_timber}
 _PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
 _PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
 _PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}

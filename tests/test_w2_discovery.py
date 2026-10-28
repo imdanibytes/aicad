@@ -318,17 +318,18 @@ def test_the_router_numbers_in_the_skill_and_the_guides_are_the_examples():
     bay, the switches, their cables and lanes, electrics_ok; 641 before W3 fix batch 14 slotted the switches' plates;
     sheaths: 713 and eighteen, the sheath and apart rules and Y's cable's clip on the supply's panel; crossings: 733,
     the crossing rule on each of its 20 cables; 731, the cable bridge's two screw checks gone with it; W4: 999 checks,
-    1001 with the controller's, 54.7kg and twenty-seven clips, the mains side),
+    1001 with the controller's, 54.7kg and twenty-seven clips, the mains side; sheet metal round two: 1004 and 55.3kg,
+    the bay's cover, its posts and fan, Z's sheet bracket on clinch nuts),
     said in the building-mechanisms
     skill, the examples guide and the router guide (fix T9 m9: a router change would stale them silently). The source
     of each is the router's own test and docstring."""
     tests = (REPO / "tests" / "test_router.py").read_text(encoding="utf-8")
     docstring = (REPO / "examples" / "router" / "parts" / "router.py").read_text(encoding="utf-8")
-    assert 'startswith("54.7kg on 6 feet")' in tests and "What it passes (1001 checks;" in docstring
+    assert 'startswith("55.3kg on 6 feet")' in tests and "What it passes (1004 checks;" in docstring
     assert "held by twenty-seven catalogue clips" in " ".join(docstring.split())
     pages = {"skill": _flat(_cli("skill", "building-mechanisms")),
              "examples": _flat((GUIDE / "examples.md").read_text(encoding="utf-8")),
              "router": _flat((GUIDE / "router.md").read_text(encoding="utf-8"))}
     for name, text in pages.items():
-        for words in ("54.7kg", "1001 checks", "twenty-seven catalogue clips"):
+        for words in ("55.3kg", "1004 checks", "twenty-seven catalogue clips"):
             assert words in text, (name, words)

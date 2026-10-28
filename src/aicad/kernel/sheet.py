@@ -836,7 +836,8 @@ def perforation(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
 
     (cu, cv), = _offsets(feature, frame)
     # the window a little past the field's rectangle, so a hole whole inside it but touching its edge (a field a
-    # whole number of pitches across) is not tangent to the window's side: that fuse is no valid solid (OCCT-480)
+    # whole number of pitches across) is not tangent to the window's side: a face whose inner wire touches its outer
+    # one is no valid face (`MakeFace.Add` does not check), and the fuse of its prism no valid solid
     grow = min(0.1, (feature.pitch - feature.d) / 4)
     lu, lv = feature.size[0] / 2 + grow, feature.size[1] / 2 + grow
     corners = [(cu + su * lu, cv + sv * lv) for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]

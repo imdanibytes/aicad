@@ -134,3 +134,59 @@ process can share it (item 10).
   checker accepts state by state.
 - The PC case and the router's tests: their flats and checks, the new parts' flats and bend orders.
 - OCCT block 480-489 for any OpenCascade bug met.
+
+## Outcome
+
+Done (2026-10-28, branch `claude/project-thread-ev5rxw`, pushed straight to master). All six sections landed:
+
+- **Corners:** `Corner` closes two adjacent flanges by overlap (one leg runs on over the other by `r + t`, the
+  other by `r - gap`) or mitre (each runs on `r - gap/2·√2`), with an optional relief. A gap the bend radius
+  cannot take is refused, with the numbers. `sheet-corner` warns on a gap over 1t.
+- **Flange shapes:** `Hem` (closed or open: the closed one has k = 0, and `sheet-hem` warns on an open hem's
+  inside radius under t/2 or a leg under 4t); `Jog` (two bends, the rise developed to
+  `(offset - (2r + t)(1 - cos a)) / sin a`, refused with no rise); `Flange(..., outline=)` sketched legs.
+- **Forming tools:** `Embosses`, `ExtrudedHoles` (the pre-pierce read off the collar's height) and `Perforation`
+  (straight or staggered, at hundreds of holes, its open area in `sheet-blank`). `sheet-form` lints a form that
+  stands too tall, sits too near an edge or a bend, or thins the sheet past its limit.
+- **The bend order:** `aicad.kernel.bend_order.plan` searches the bend tree against the shop's punches (straight
+  and gooseneck, in section), the ram, the die and the bed. Its findings are in the fab pack's bend table (an `order`
+  column, the punch, "turned", and the force in kN) and in the lints `sheet-bend-order` and `sheet-brake-force`.
+- **Nesting:** `aicad.kernel.nest`, with `sheet/nest-*.dxf` and a `## Nesting` table in the fab pack. The sheet's
+  size and gap come from the profile.
+- **The router:**
+  - Z's motor bracket (`ZMotorBracket`, 2mm steel, one bend, its switch's shelf bent where the brake can make it).
+    It replaces the 12mm machined plate.
+  - The left bay's cover (`BayCover`, 1mm steel, four overlap corners, a 4010 fan in its top on four extruded-hole
+    collars, two perforated vents, a cable notch with an edge grommet), on four 6061 posts.
+
+Deviations from §6:
+
+- **The cover stands on four posts, not lips at its walls' feet.** The bay's parts and cables leave no room along
+  the walls for a lip's screws. The posts' spots were read off the placed bay.
+- **The cover has one notch, not one per crossing.** Every cable but the two by the back wall passes under the
+  walls' feet, at 51mm.
+- **The converter is outside the cover.** It sits under the table's sweep, past the cover's right wall.
+- **The fan is in the top, not a wall,** over the controller.
+- **The bracket's shelf is not over the coupler.** A flange there could not be bent: the brake's die meets the
+  motor face's full height. So the shelf is bent off a notch in the face's top, and the coupler's clamp screw is
+  reached from above with no access hole.
+- **The bed did not grow.** Instead, the face leg's motor holes take clinch nuts on the bed side, in pockets in the
+  bed's end.
+- **The Z switch's plate is stepped,** so its screws sit 9.75mm back from the bend while its hard stop keeps its
+  place.
+
+Carry-overs:
+
+- **The bracket's six PEM clinch nuts.** Item 4's `hole.clinch` and `ClinchNut` were not on master when this landed.
+  Until then:
+  - the motor's four M4 go into plain holes of the nut's size;
+  - `motor_fits` is empty for Z;
+  - the switch plate's M3 go into a tapped placeholder, and its `screw_fits` fails on the 2mm engagement (a visible
+    mismatch, not carved out).
+- **The fan's leads and its thread-forming screws.** They are not modelled; the fan's `not_checked` says so.
+- **Nesting.** It is bottom-left in quarter turns only: no free rotation, no common-line cuts, no remnants.
+- **The bend order.** Its folds are sharp (the tools are grown by half the thickness instead), and a hem is
+  ordered but not checked against its flattening tool.
+
+No OpenCascade issues: the perforation's invalid fuse was aicad's own misuse of `MakeFace.Add` (a hole tangent to
+its window), fixed by growing the window. OCCT 480-489 unused.

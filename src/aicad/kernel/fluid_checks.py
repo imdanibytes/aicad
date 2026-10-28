@@ -50,7 +50,6 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED, Top
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
 
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built, port_frame

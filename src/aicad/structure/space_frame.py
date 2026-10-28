@@ -19,10 +19,15 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aicad.errors import AicadError
 from aicad.structure.frame import Beam, Frame, Tie, solve
 
 FIBRES = 36  # the fibres round a tube a stress is read at: every 10deg
 DOFS = {"x": 0, "y": 1, "z": 2, "rx": 3, "ry": 4, "rz": 5}
+
+
+class HeldError(AicadError, ValueError):
+    """A held dof that is not x, y, z, rx, ry, rz or 0 to 5."""
 
 
 @dataclass(frozen=True)
@@ -83,7 +88,7 @@ def dofs_of(spec) -> tuple:
     for d in spec:
         k = DOFS.get(d, d) if isinstance(d, str) else d
         if not (isinstance(k, int) and 0 <= k <= 5):
-            raise ValueError(f"a held dof is x, y, z, rx, ry, rz or 0 to 5, got {d!r}")
+            raise HeldError(f"a held dof is x, y, z, rx, ry, rz or 0 to 5, got {d!r}")
         out.append(k)
     return tuple(sorted(set(out)))
 

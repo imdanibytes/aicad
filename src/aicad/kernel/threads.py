@@ -1,14 +1,17 @@
 """Modelled threads in the kernel (G2a spec §2.2): an external `Thread` (a core and its tooth) and a tapped
 hole's internal thread (the groove, then its countersinks). Both sweep the thread's outline with `helix`'s
 machinery 0.01mm inside their stock and check the boolean against the analytic volume of the outline beyond the
-core or bore (Pappus): the stock is a coaxial cylinder, so that volume is exact (G2a Decision 6)."""
+core or bore (Pappus): the stock is a coaxial cylinder, so that volume is exact (G2a Decision 6). An external taper
+(ISO 7-1's R, an NPT) is its cone alone, cosmetic, guarded by its frustum's volume (`join_cone`)."""
+import math
+
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.errors import AicadError
 from aicad.kernel import helix, ops
-from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.faces import FaceKey, faces_of, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -75,6 +78,45 @@ def add_tooth(body: TaggedShape, feature, frame: Frame, form: ThreadForm, record
     plate, whose tooth runs into the plate) the guard reads the material afresh (`helix._material`)."""
     return _sweep(body, feature, frame, form, helix.MARGIN, feature.length - helix.MARGIN, cut=False,
                   flank="flank", ends="flank", record=record, analytic=analytic)
+
+
+def cone_radii(feature) -> tuple[float, float]:
+    """A tapered `Thread`'s cone radii (mm) at its `start` (the large end, on the face it stands on) and its `end`
+    (the small end, the pipe's end): the major diameter 1:16, `spec.major_d` at the gauge plane, `gauge_length` in
+    from the end."""
+    spec = feature.spec
+    return spec.major_at(feature.length) / 2, spec.small_d.value / 2
+
+
+def cone_angle(spec) -> float:
+    """The cone's half angle (deg) from its axis: atan(taper / 2) (1:16 on diameter, 1.7899deg)."""
+    return math.degrees(math.atan(spec.taper / 2))
+
+
+def cone_volume(feature) -> float:
+    """The frustum's analytic volume (mm3): pi L (R^2 + Rr + r^2) / 3."""
+    big, small = cone_radii(feature)
+    return math.pi * feature.length * (big * big + big * small + small * small) / 3
+
+
+def join_cone(body: TaggedShape | None, cone: TaggedShape, feature, *, analytic: bool) -> TaggedShape:
+    """A taper's cone fused to the body under the analytic guard: the cone's own volume its frustum's, and while
+    nothing else lies in its way (`analytic`) the body grows by just that, within `helix.VOLUME_TOL` (a taper is
+    cosmetic: no tooth, so the cone is the whole of what it adds)."""
+    expected = cone_volume(feature)
+    tol = helix.VOLUME_TOL * expected
+    got = volume_props(cone.shape, exact=True).Mass()
+    if abs(got - expected) > tol:
+        raise KernelOpError(feature, f"volume guard: the taper's cone is {got:.4g}mm3, its frustum {expected:.4g}mm3")
+    if body is None:
+        return cone
+    result = ops.fuse(body, cone, feature)
+    if analytic:
+        change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
+        if abs(change - expected) > tol:
+            raise KernelOpError(feature, f"volume guard: the body grew by {change:.4g}mm3, the taper's cone is "
+                                         f"{expected:.4g}mm3 (within {tol:.3g}mm3)")
+    return result
 
 
 def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: float, depth: float, proud: float):

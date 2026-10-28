@@ -1332,6 +1332,16 @@ def _apply_thread(feature: Thread, body: TaggedShape | None, datums: dict, roles
     if drilled is not None:
         drilled[(feature, None)] = frame
     form = threads.form_for(feature, external=True, notes=notes)
+    if feature.spec.tapered:  # R or NPT: its cone, cosmetic (no tooth), under its own analytic guard
+        r_start, r_end = threads.cone_radii(feature)
+        clear = body is None or helix.axial_range(body, frame, r_end, r_start,
+                                                  span=(0.0, feature.length)) is None
+        cone_sf = _sketch_face_of("circle", {"r": r_start}, frame, feature)
+        cone = _placed_frames(extrude(feature, cone_sf, feature.length, taper=threads.cone_angle(feature.spec)),
+                              feature, frame, feature.length, "start", "end")
+        record_roles(roles, cone, feature)
+        _note_tool(feature, None, cone.shape)
+        return threads.join_cone(body, cone, feature, analytic=clear)
     core_sf = _sketch_face_of("circle", {"r": form.root_r}, frame, feature)
     core = _placed_frames(extrude(feature, core_sf, feature.length), feature, frame, feature.length, "start", "end")
     record_roles(roles, core, feature)

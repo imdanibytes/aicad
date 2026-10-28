@@ -77,7 +77,8 @@ def test_help_threads_covers_what_the_spec_names():
                   "below M5", "hole.insert(...) or a pilot", "M6 and up print reliably", "Thread(", "bevel=True",
                   "side, flank, start, end", "hole.tapped", "modelled=True", "6g/6H", "threads_mate", "0.05mm",
                   "0.8·d", "20deg", "36", "threads-interfere", "bad-thread", "printed-thread-small", "HelicalSweep",
-                  "OCCT-043", "UNF, NPT and tapered pipe threads", "ISO 228-1",
+                  "OCCT-043", "not in aicad yet: UNF, the fire-hose NH sizes", "ISO 228-1", "ISO 7-1", "ASME B1.20.1",
+                  "ASME B1.20.7", "3/4-11.5 NH-2A",
                   # the reviews' notes (G2a Tasks 4 and 5): what was built
                   "M8 and up", "M6 26%, M8 41%, M10 51%", "a quarter of the thread's depth", "threads-misfit",
                   "Tr10x2 about 30deg", "no [fits] hole", "modelled=False"):
@@ -175,3 +176,70 @@ def test_help_threads_says_where_to_build_the_screw():
     text = threads_text()
     assert "Thread(...).on(face, turn=" in text and "the clear window's middle" in text
     assert "no_interference(self.screw, self.nut)" in text and "fails naming that turn" in text
+
+
+def test_the_pipe_thread_numbers_in_the_text_are_aicads():
+    """Fluids, round two: the sealing and hose threads' numbers help threads states."""
+    from aicad.kernel.thread_checks import class_clearance
+    from aicad.thread import nh, npt, pipe
+
+    text = threads_text()
+    r = pipe("R3/4")
+    assert f"R34.gauge_length {r.gauge_length.value:g}mm, R34.useful_length {r.useful_length.value:g}mm" in text
+    assert f"(taper, tap drill {pipe('Rc3/4').tap_drill.value:g}mm)" in text
+    assert f"(parallel, {pipe('Rp3/4').tap_drill.value:g}mm)" in text
+    n = npt("3/4")
+    assert n.label == "3/4-14 NPT" and f'"{n.label}"' in text
+    assert f"NPT34.gauge_length {n.gauge_length.value:.3f}mm (L1" in text
+    assert f"NPT34.useful_length {n.useful_length.value:.3f}mm (L2)" in text
+    assert f"tap drill 59/64in {n.tap_drill.value:.3f}mm" in text and n.tap_drill.value == pytest.approx(59 / 64 * 25.4)
+    h = nh("3/4")
+    assert h.label == "3/4-11.5 NH" and f"2A's allowance {class_clearance(h)[2]:.3f}mm" in text
+    assert f'"Rc3/4 THRU, tap drill ⌀{pipe("Rc3/4").tap_drill.value:g} THRU"' in text
+
+
+TAPER_WORKED = '''"""A pipe nipple into a tapped port (the snippets of aicad help threads)."""
+from aicad import Assembly, Cylinder, Extrude, Holes, Part, Sketch, Thread, hole, mm, thread, threads_mate
+
+R34 = thread.pipe("R3/4")
+
+
+class Nipple(Part):
+    process = "cnc"
+
+    def build(self):
+        self.collar = Cylinder(20*mm, 8*mm)
+        self.thread = Thread(R34, 15*mm).on(self.collar.top)
+
+
+class Port(Part):
+    process = "cnc"
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(60*mm, 60*mm), 18*mm)
+        self.tapped = Holes(hole.tapped(thread.pipe("Rc3/4"))).through(self.body.start)
+
+
+class Joint(Assembly):
+    def build(self):
+        self.nipple = Nipple()
+        self.socket = Port().at(0*mm, 0*mm, 11*mm)
+
+    def checks(self):
+        yield threads_mate(self.nipple.thread, self.socket.tapped)
+
+
+__main_part__ = Joint
+'''
+
+
+def test_the_taper_snippets_build(tmp_path):
+    text = threads_text()
+    for snippet in ('thread.pipe("R3/4")', "Thread(R34, 15*mm).on(self.collar.top)",
+                    'hole.tapped(thread.pipe("Rc3/4"))'):
+        assert snippet in text and snippet in TAPER_WORKED, snippet
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "cnc"\n')
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "p.py").write_text(TAPER_WORKED)
+    result = build_file("parts/p.py", root=tmp_path)
+    assert result.ok and [c.passed for c in result.checks] == [True], str(result)

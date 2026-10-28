@@ -2,11 +2,11 @@
 the model's own solve, drawn through a colour scale with a bar beside the picture.
 
 A field comes from what solved the part. The flex kit (`aicad.kits.flex`, plan item 14: the gripper's finding 10)
-gives two, for a part `flex.make` built, at the drive's travel the part is built at (its pose):
+gives two, for a part `flex.make` built, at the drive's pose the part is built at (a travel, a crank's turn or a load):
 
 - `stress` (MPa): each leaf's bending and axial stress, read through its thickness as a beam's, `sigma = N/A + M y/I`
   (`aicad.structure.flexure`'s node fibres, linear between the two surfaces), its magnitude; the end nodes' bending
-  times the root's Kt (`flex_rules.kt_root`), as `flex stress` reads them. A leaf's root fillet, beyond its
+  times the root's Kt (`flex_rules.kt_root`), every node's a notch's (`kt_notch`), as `flex stress` reads them. A leaf's root fillet, beyond its
   thickness, and the bodies carry no stress the solve knows: they are drawn grey. The stress is the material's own
   modulus's (a displacement drive's shape does not depend on it; its stress does).
 - `deflection` (mm): how far each point has moved from the rest pose (the print): a body's by its rigid motion, a
@@ -161,7 +161,6 @@ class _Leaf:
 
 def _flex_span(node, name: str, profile):
     """`(Span, peak value, peak words, note)` of a part the flex kit built, or None."""
-    from aicad import flex_rules as rules
     from aicad.kernel.flexures import _fibres, _frame
     from aicad.kernel.sketch import sketch_face
     from aicad.kits import flex
@@ -191,7 +190,7 @@ def _flex_span(node, name: str, profile):
         else:
             ls = state.leaves[x.name]
             line = np.asarray(ls.nodes, float)[:, :2]
-            fib = np.array(_fibres(ls, rules.kt_root(x.t, x.root)), float)  # (left, right) surface stresses
+            fib = np.array(_fibres(ls, x.kts()), float)  # (left, right) surface stresses, each node's Kt as flex stress
             mean, half = (fib[:, 0] + fib[:, 1]) / 2, (fib[:, 0] - fib[:, 1]) / 2
             moved = np.hypot(*(line - rest).T)
         leaves.append(_Leaf(x.name, x.t, line, mean, half, moved))
@@ -247,15 +246,15 @@ def _flex_span(node, name: str, profile):
         peak, leaf = max(peaks, key=lambda p: p[0]) if peaks else (0.0, None)
         words = "no leaf" if leaf is None else (
             f"{leaf.name} {_where(leaf, np.argmax(np.abs(leaf.mean) + np.abs(leaf.half)))}")
-        note = (f"{part.path}: the leaves' stress at a travel of {travel:g}mm, {material} at E {e:g}MPa, the roots' Kt "
-                f"counted; bodies and root fillets grey")
+        note = (f"{part.path}: the leaves' stress at {design.drive.text(travel, 'g')}, {material} at E {e:g}MPa, the roots' "
+                f"and notches' Kt counted; bodies and root fillets grey")
     else:
         corner = [(max((float(np.max(body_moved(m, o[:, 0]))) for o in segs if len(o)), default=0.0), n)
                   for n, m, segs in bodies]
         tips = [(float(np.max(leaf.moved)), leaf.name) for leaf in leaves]
         peak, where = max(corner + tips, key=lambda p: p[0]) if corner or tips else (0.0, "")
         words = where
-        note = f"{part.path}: how far each point moved from the print (rest) to a travel of {travel:g}mm"
+        note = f"{part.path}: how far each point moved from the print (rest) to {design.drive.text(travel, 'g')}"
     return Span(part.path, node.placement, values), peak, words, note
 
 

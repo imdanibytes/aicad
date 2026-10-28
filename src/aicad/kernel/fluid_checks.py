@@ -364,6 +364,27 @@ def _gap(ch: Chambers, node: Built, pts: list) -> tuple | None:
     return best
 
 
+SEAL_NEAR = 3.0  # mm: a seal this near a leak's narrowest gap is the one that should close it
+
+
+def _seal_text(ch: Chambers, node: Built, gap) -> str:
+    """What seals (or should seal) a leak's narrowest gap (fluids round two): the nearest seal part (trait `seal`)
+    within `SEAL_NEAR` of it, which does not close it; or none, an open gap (a groove without its ring, a joint
+    without its washer)."""
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*gap[1])).Vertex()
+    best = None
+    for built, shape in ch.bodies:
+        if not has(built.part, "seal"):
+            continue
+        d = BRepExtrema_DistShapeShape(vertex, shape)
+        if d.IsDone() and (best is None or d.Value() < best[0]):
+            best = (d.Value(), _name(node, built))
+    if best is None or best[0] > SEAL_NEAR:
+        return "; no seal there: a gap left open (a groove without its ring, a joint without its washer or gasket)"
+    return (f"; past {best[1]}, {best[0]:.2f}mm from the gap: it does not reach across it (too little squeeze, or "
+            f"the wrong place)")
+
+
 def _section_hint(pts: list, at) -> str:
     """`xz:12.5`: the section plane through `at` across which the trail spreads least (it lies nearest that plane)."""
     spread = [max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)]
@@ -388,7 +409,7 @@ def run_passages(node: Built, decl, call) -> CheckResult:
         if gap is None:
             return hint
         return (f"; its way out narrows to {gap[0]:.3g}mm between {gap[2]} and {gap[3]} at "
-                f"{_local_text(node, gap[1])}{hint}")
+                f"{_local_text(node, gap[1])}{_seal_text(ch, node, gap)}{hint}")
 
     for name, i in at.items():
         if i is None:

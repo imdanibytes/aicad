@@ -93,7 +93,9 @@ class Process:
       it returns the whole text (a turned part's bar, a sheet part's flat); None: the size alone. `unframed` how a part
       with no shop frame is made, after its size ("printed", "moulded").
     - `part_check`: `"module:function"` called as `(part, profile)` on each part of the process before a build
-      (`check_parts`), raising `bad-profile` for its process's own class settings (a mould, a board's grain)."""
+      (`check_parts`), raising `bad-profile` for its process's own class settings (a mould, a board's grain).
+    - `places`: the decimals its drawings print sizes to: a sawn or planed part to the millimetre, sheet metal to
+      0.1mm, a machined part to 0.001mm (`kernel.drawing_auto.places_of`)."""
 
     kind: str
     description: str
@@ -111,6 +113,7 @@ class Process:
     blank: str | None = None
     unframed: str = "printed"
     part_check: str | None = None
+    places: int = 3  # the decimals its drawings print sizes to (drawings, round two: timber and wood 0, sheet 1)
 
 
 _BLUE, _ORANGE = "#4A78A8", "#E8892B"  # decision 15: machined steel blue, printed orange
@@ -143,10 +146,12 @@ PROCESSES = {
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
-                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
+                      "mould-sink", "mould-rib", "hole-edge"),
                      lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True,
-                     scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
-                     unframed="moulded", part_check="aicad.process:mould_of"),
+                     scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                               "mould-core-pin", "mould-sink", "mould-rib", "hole-edge"),
+                     unframed="moulded", part_check="aicad.process:mould_of", fab_module="aicad.kernel.fab_mould"),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
     "turn": Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
@@ -183,7 +188,7 @@ PROCESSES = {
                      # the flat pattern and the blank read the whole part
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                                "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
-                     blank="aicad.kernel.sheet_lints:blank"),
+                     blank="aicad.kernel.sheet_lints:blank", places=1),
     # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
     # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the
     # fab pack's `cut/` (`aicad.kernel.fab_cut`)
@@ -192,13 +197,13 @@ PROCESSES = {
                    ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge"),
                    lints_module="aicad.kernel.cut_lints", part_file="step", fab_module="aicad.kernel.fab_cut",
                    colour="#6F8FAF", scopable=("cut-profile", "cut-small-hole", "hole-edge"),
-                   blank="aicad.kernel.cut_lints:blank"),
+                   blank="aicad.kernel.cut_lints:blank", places=1),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
                       "and trimmed where it bears, nailed (aicad.kits.framing)", "timber", ("timber-stock", "timber-length", "hole-edge"),
                       lints_module="aicad.kernel.timber_lints", machined=True, fab_module="aicad.kernel.fab_timber",
-                      colour="#C8A165", scopable=("hole-edge",), blank="aicad.kernel.timber_lints:blank"),
+                      colour="#C8A165", scopable=("hole-edge",), blank="aicad.kernel.timber_lints:blank", places=0),
     # solid wood, sawn from rough stock, planed and joined in a woodshop (by hand, a table saw, a router): the stock it
     # is dressed from and its grain (`aicad.kernel.wood_lints`, `aicad.wood_rules`); the cut list in the fab pack
     # (`aicad.kernel.fab_wood`)
@@ -206,27 +211,27 @@ PROCESSES = {
                             "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-grain", "hole-edge"),
                     lints_module="aicad.kernel.wood_lints", part_file="step", fab_module="aicad.kernel.fab_wood",
                     colour="#B5835A", scopable=("hole-edge",), blank="aicad.kernel.wood_lints:blank",
-                    part_check="aicad.wood_rules:check_part"),
+                    part_check="aicad.wood_rules:check_part", places=0),
     # filament wound: fibre tows wet with resin wound on a liner or mandrel turning about the part's axis (its
     # `turn_axis`, +z by default), then cured (`aicad.kits.composite`, `aicad.kernel.wound_lints`)
     "wound": Process("wound", "filament winding: fibre tows wet with resin wound on a liner or mandrel turning about the "
                      "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
                      ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
-                     colour="#3C3C3C", scopable=("wound-cut", "hole-edge")),
+                     colour="#3C3C3C", scopable=("wound-cut", "hole-edge"), places=1),
     # sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells, nested on them by the fab
     # pack's `boards.md` (`aicad.kernel.board_lints`, `aicad.board_rules`); a framing kit `Board` placed on the
     # members by its face and nailed (`aicad.kits.framing.sheet`)
     "board": Process("board", "sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells "
                      "(the timber card's; aicad.kits.framing.sheet)", "board", ("board-stock", "board-size", "hole-edge"),
                      lints_module="aicad.kernel.board_lints", part_file="step", fab_module="aicad.kernel.fab_boards",
-                     colour="#D6B97C", scopable=("hole-edge",), blank="aicad.kernel.board_lints:blank"),
+                     colour="#D6B97C", scopable=("hole-edge",), blank="aicad.kernel.board_lints:blank", places=0),
     # cut from a roll of fabric and sewn: a panel whose edges are hemmed or sewn into sleeves round rails
     # (`aicad.kits.sewn`, `aicad.kernel.sewn_lints`); its cut patterns at 1:1 in the fab pack's `sewn/`
     # (`aicad.kernel.fab_sewn`)
     "sewn": Process("sewn", "sewn textile: fabric panels cut from a roll, hemmed, and sewn into sleeves round their "
                             "rails (aicad.kits.sewn)", "sewn", ("sewn-stock", "sewn-width", "hole-edge"),
                     lints_module="aicad.kernel.sewn_lints", part_file="step", fab_module="aicad.kernel.fab_sewn",
-                    colour="#8C7B55", scopable=("hole-edge",), blank="aicad.kernel.sewn_lints:blank"),
+                    colour="#8C7B55", scopable=("hole-edge",), blank="aicad.kernel.sewn_lints:blank", places=0),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }

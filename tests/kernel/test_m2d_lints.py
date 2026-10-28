@@ -437,6 +437,8 @@ def test_each_registered_lint_matches_its_implementation():
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
             # the tire example: the moulding lints
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+            # mould tooling: core pins, sink, ribs
+            "mould-core-pin", "mould-sink", "mould-rib",
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis", "wound-cut",
             # plan rev 2 item 10: the gear-cutting lints

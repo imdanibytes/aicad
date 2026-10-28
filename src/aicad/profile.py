@@ -24,8 +24,12 @@ FDM printer's settings, the fit allowances and the materials.
   for FDM).
 - `[mould]` (the tire example): a moulded elastomer's rules, each typical (`aicad.mould_rules` gives the sources):
   `min_wall = "1mm"`, `draft = "0.5deg"` (the least draft a rubber part strips with), `fillet = "0.5mm"` (the least
-  inside-corner radius) and `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
-  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`).
+  inside-corner radius), `pull_direction = [0, 0, 1]`, the way a two-plate mould opens, in each part's own axes (a
+  part's class `mould = Mould.segmented(...)` or `Mould.two_plate(...)` overrides it: `aicad.mould`), `shrinkage =
+  0.025` (the mould's contraction allowance, a fraction from 0 to 0.05: liquid silicone's 2.5%; ABS's is about 0.005:
+  the fab pack's mould pieces are cut round the part scaled up by it), `sink = 0.6` (a rib or boss wall thicker than
+  this times the wall it stands on sinks the face opposite: `mould-sink`) and `shutoff = "3deg"` (the draft of a
+  stepped parting surface's risers, the shut-offs, in the fab pack's mould pieces).
 - `[sheet]` (the PC case): sheet metal, cut flat and bent on a press brake (`aicad.sheet_rules` gives the sources):
   `radius = "1mm"`, a `Flange`'s inside bend radius when it gives none (else the sheet's thickness), read while a
   part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
@@ -179,6 +183,9 @@ class Profile:
     mould_draft: Quantity = 0.5 * deg
     mould_fillet: Quantity = 0.5 * mm
     mould_pull: tuple = (0, 0, 1)
+    mould_shrinkage: float = 0.025
+    mould_sink: float = 0.6
+    mould_shutoff: Quantity = 3 * deg
     # `[sheet]` (the PC case): a Flange's default inside radius (None: the sheet's thickness), the K-factor (None: DIN
     # 6935's, by each bend's r/t), the stock sheet and the press brake's longest bend (`aicad.sheet_rules`)
     sheet_radius: Quantity | None = None
@@ -314,7 +321,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cast_fillet", "cast_allowance", "cast_shrinkage",
                                                             "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
-                                                            "mould_pull", "sheet_radius", "sheet_k_factor",
+                                                            "mould_pull", "mould_shrinkage", "mould_sink",
+                                                            "mould_shutoff", "sheet_radius", "sheet_k_factor",
                                                             "sheet_size", "sheet_brake", "cut_method", "cut_kerf",
                                                             "cut_thickest", "wood_rh",
                                                             "wood_temperature", "wood_made", "timber_longest",
@@ -326,7 +334,7 @@ PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
-_MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
+_MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
 _CUT_KEYS = ("method", "kerf", "thickest")
 _WOOD_KEYS = ("rh", "temperature", "made")
@@ -532,10 +540,18 @@ def _bad_sheet_size(value) -> str | None:
 
 
 def _bad_shrinkage(value) -> str | None:
-    """Why a `[cast] shrinkage` is not one: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
+    """Why a `[cast]` or `[mould]` shrinkage is not one: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
             not 0 <= value <= 0.05:
         return "expected a fraction from 0 to 0.05, like 0.01 (1%: grey iron's)"
+    return None
+
+
+def _bad_sink(value) -> str | None:
+    """Why a `[mould] sink` is not one: a ratio over 0, at most 2 (Fabcon's is 0.6)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not 0 < value <= 2:
+        return "expected a ratio more than 0, at most 2, like 0.6 (a rib or boss wall over 0.6 x the wall sinks)"
     return None
 
 
@@ -839,8 +855,15 @@ def _read_mould(section: dict, filename: str) -> dict:
         if key == "pull_direction":
             kwargs["mould_pull"] = _parse_direction(raw, filename, "mould.pull_direction")
             continue
-        value = _parse_quantity(raw, "angle" if key == "draft" else "length", filename, f"mould.{key}")
-        problem = _bad_draft(value) if key == "draft" else _bad_positive(value, zero=key != "min_wall")
+        if key in ("shrinkage", "sink"):
+            problem = (_bad_shrinkage if key == "shrinkage" else _bad_sink)(raw)
+            if problem is not None:
+                raise _bad(filename, f"mould.{key}", problem)
+            kwargs[f"mould_{key}"] = float(raw)
+            continue
+        angle = key in ("draft", "shutoff")
+        value = _parse_quantity(raw, "angle" if angle else "length", filename, f"mould.{key}")
+        problem = _bad_draft(value) if angle else _bad_positive(value, zero=key != "min_wall")
         if problem is not None:
             raise _bad(filename, f"mould.{key}", problem)
         kwargs[f"mould_{key}"] = value
@@ -850,7 +873,10 @@ def _read_mould(section: dict, filename: str) -> dict:
 def _check_mould(get) -> tuple:
     return (("min_wall", _bad_positive(get("mould_min_wall"))),
             ("draft", _bad_draft(get("mould_draft"))),
-            ("fillet", _bad_positive(get("mould_fillet"), zero=True)))
+            ("fillet", _bad_positive(get("mould_fillet"), zero=True)),
+            ("shrinkage", _bad_shrinkage(get("mould_shrinkage"))),
+            ("sink", _bad_sink(get("mould_sink"))),
+            ("shutoff", _bad_draft(get("mould_shutoff"))))
 
 
 def _read_sheet(section: dict, filename: str) -> dict:

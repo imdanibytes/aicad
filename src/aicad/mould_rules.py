@@ -5,6 +5,7 @@ the project's `[mould]` section is where they go.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.cards._core import Source
+from aicad.structure.data import Factor
 
 PROTOLABS_LSR = Source("Protolabs, Liquid Silicone Rubber Molding design guidelines",
                        "draft 0.5deg on vertical faces, 2deg in most situations; walls as thin as 0.254mm are possible; "
@@ -35,6 +36,34 @@ FABCON_IM = Source("Fabcon, DFM Principles for Injection Molded Plastic Enclosur
                    "every internal corner needs a radius of at least 0.5 times nominal wall; 1 to 2 degrees of draft "
                    "on smooth surfaces, 3 to 5 on textured", "public", url="https://fabcon.com/articles/?p=309")
 
+FABCON_RULES = Source("Fabcon, DFM Principles for Injection Molded Plastic Enclosures",
+                      "Rule 3: ribs at 50-65% of the adjacent wall, height near 3 x the wall; ribs thicker than 0.6 x "
+                      "the wall sink the opposite cosmetic face, taller than 3 x are hard to fill and eject, thinner "
+                      "than 0.4 x may not fill at the tip. Rule 4: boss walls near 50-60% of the nominal wall; bosses "
+                      "with walls above 60% tend to sink. Rule 7: ABS shrinks about 0.4-0.7%", "public",
+                      url="https://fabcon.com/articles/product-development-design/dfm-principles-injection-molded-"
+                          "enclosures/")
+ENVALIOR_HOLES = Source("Envalior, Holes (plastics design guide)",
+                        "the depth of a blind hole should not exceed three times its diameter; under 5mm, two; a "
+                        "through hole's core may be twice a blind one's (held at both ends); core pins should include "
+                        "draft", "maker", url="https://www.envalior.com/en-us/holes")
+SIMTEC_LSR = Source("Simtec, Expansion or Shrinkage of Liquid Silicone Rubber",
+                    "after demolding, the parts shrink about 2.5-3% while cooling to room temperature; post curing "
+                    "adds 0.5-0.7%", "maker", url="https://www.simtec-silicone.com/?p=687")
+PROTOLABS_SHUTOFF = Source("Protolabs, Plastic Injection Molding Design Guidelines", "draft: minimum for shut off 3deg",
+                           "maker", url="https://www.protolabs.com/services/injection-molding/plastic-injection-"
+                                        "molding/design-guidelines/")
+AICAD_TOOLING = Source("aicad's mould pieces", "each piece the block round the part less the part and its shadow "
+                       "along the piece's way out", "typical",
+                       note="a design choice (aicad.kernel.fab_mould): the pieces show where the mould parts and what "
+                            "each forms; gates, runners, ejector pins, cooling and vents are the toolmaker's")
+
+PIN_BLIND = Factor(3.0, ENVALIOR_HOLES)  # a blind cored hole no deeper than this x its diameter
+PIN_SMALL = Factor(2.0, ENVALIOR_HOLES)  # ... under 5mm across
+RIB_TALL = Factor(3.0, FABCON_RULES)  # a rib no taller than this x the wall it stands on
+RIB_THIN = Factor(0.4, FABCON_RULES)  # nor thinner than this x it
+SINK = Factor(0.6, FABCON_RULES)  # `[mould] sink`'s default: a rib or boss wall over this x the wall sinks
+
 # the materials read as elastomers (aicad.process.MATERIALS): the lints cite rubber's sources for them, and the plastic
 # injection moulding's (PROTOLABS_IM, FABCON_IM) for every other material (the drill housing, 2026-10-27: its ABS
 # halves' findings had cited liquid silicone and said rubber tears)
@@ -56,4 +85,5 @@ def cited(material: str | None) -> dict:
 
 
 # the [mould] defaults (`aicad.profile.Profile.mould_*`) and the source each is read from
-DEFAULTS = {"min_wall": AICAD_WALL, "draft": PROTOLABS_LSR, "fillet": AICAD_FILLET}
+DEFAULTS = {"min_wall": AICAD_WALL, "draft": PROTOLABS_LSR, "fillet": AICAD_FILLET, "shrinkage": SIMTEC_LSR,
+            "sink": FABCON_RULES, "shutoff": PROTOLABS_SHUTOFF}

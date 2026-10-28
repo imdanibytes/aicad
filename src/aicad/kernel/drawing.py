@@ -17,9 +17,16 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   before the given ones, its `Dim`s are measured and drawn on their views (`Sheet.dims` holds their records), and its
   `Note`s are printed left of the title block.
 - **The automatic dimensions** (M9b, spec §8; `kernel.drawing_auto`): overall sizes, the holes' ordinates, ids and
-  callouts, pockets, fillets and chamfers, the solids' walls and steps, external threads, drawn before the declared
-  ones (`Sheet.auto` holds their records) unless `drawing()` yields `Auto(False)`; what could not be placed, and a
-  fit's gap, go in the notes.
+  callouts, pockets, fillets and chamfers, the solids' walls and steps (a step inside one sketch too), external
+  threads, a turned profile's diameters and shoulders (a fluid kit's gland groove with its ISO 3601 limits), drawn
+  before the declared ones (`Sheet.auto` holds their records) unless `drawing()` yields `Auto(False)`; what could not
+  be placed, and a fit's gap, go in the notes. Numbers are printed to the process's `places` (wood and timber 1mm,
+  sheet 0.1mm, else 0.001mm).
+- **Cuts** the part's own features measure nothing of (an assembly's `Cut` of it, a kit's placed tool, a tube's slot
+  or vent) are read from the region they remove inside the blank (`kernel.drawing_regions`): a box, a prism, a
+  round, or another shape by its box.
+- **External threads** are drawn cosmetically (ISO 6410): the thread band is a plain cylinder at its major
+  diameter with thin lines at its minor (`drawing_views.cosmetic_body`, `thread_lines`).
 - **A gear part** (`process = "gear"`) says how its teeth are cut (`kernel.gear_lints.drawing_notes`).
 - **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
   1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
@@ -52,6 +59,7 @@ from aicad.kernel.drawing_auto import (
     auto_dims,
     body_needs,
     cut_items,
+    places_of,
     declared_covers,
     features,
     guests,
@@ -64,9 +72,12 @@ from aicad.kernel.drawing_dims import resolve_dims, run_drawing
 from aicad.kernel.drawing_section import section, section_annotations, to_shop
 from aicad.kernel.drawing_views import (
     VIEWS,
+    cosmetic_body,
     hole_sites,
     project_views,
     shop_body,
+    thread_lines,
+    thread_sites,
     view_annotations,
     view_axes,
 )
@@ -291,7 +302,8 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     from aicad.kits.weld import Tube
 
     where = node.part.path
-    shape = shop_body(node, profile, frame)
+    threads = thread_sites(node, frame)  # its external threads, drawn cosmetic (ISO 6410-1)
+    shape = cosmetic_body(shop_body(node, profile, frame), threads)
     sites = hole_sites(node, frame, profile, parent)
     if views:
         names, notes = list(dict.fromkeys(views)), []
@@ -315,7 +327,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     for v in drawn.values():
         if v.approximate:
             notes.append(f"{v.name}: exact HLR took over the limit, so the view is polygonal and labelled approximate")
-    views2d = {n: v.with_prims(view_annotations(sites, n)) for n, v in drawn.items()}
+    views2d = {n: v.with_prims(view_annotations(sites, n) + thread_lines(threads, n)) for n, v in drawn.items()}
     slot_of = sheets.slots(projection)
     slots = {n: slot_of[n] for n in names if n in slot_of}
     joined = sheets.in_projection(slots)
@@ -374,7 +386,8 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             extra.append((FLAT, view, None, None))
             views2d[FLAT], marks[FLAT] = view, []
     rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
-    cuts = cut_items(result, node, frame)
+    tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
+    cuts = cut_items(result, node, frame, parent, templated)  # a tube's copes are its templates', never dimensioned
     bore = node.part.bore if isinstance(node.part, Tube) else None
     if bore is not None:  # a welded tube's bore is its stock's (its note), never a pocket
         cuts = ([c for c in cuts[0] if c["feature"] != bore.path], [n for n in cuts[1] if bore.path not in n])
@@ -387,7 +400,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         full, full_marks, auto_notes = auto_dims(result, node, parent, frame, profile, names, rows, cuts, bodies)
         notes += auto_notes
         if flat is not None:
-            recs, got, flat_notes = flat_dims(views2d[FLAT], flat, len(full))
+            recs, got, flat_notes = flat_dims(views2d[FLAT], flat, len(full), places_of(node.part, profile))
             full, full_marks, notes = full + recs, {**full_marks, FLAT: got}, notes + flat_notes
     feats = features(node, parent, rows, cuts[0])
     others = [x for f in feats if not f.holes for x in f.items if x not in {c["item"] for c in cuts[0]}]
@@ -399,7 +412,6 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
 
     # a cast part: what is machined, and the rest as cast; a gear part: how its teeth are cut
     cast_notes = [*_cast_notes(node, profile), *_gear_notes(node, profile)]
-    tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
     from aicad.kernel.fab_timber import drawing_notes as _timber_notes
 
     timber_notes, marked = _timber_notes(result.built, node, parent, bom, profile)  # a timber member: its cut list line

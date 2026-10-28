@@ -357,7 +357,7 @@ def _feature_classes() -> list[type]:
 
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
-    from aicad import Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Sketch, Spine, Split, Sweep, deg
+    from aicad import Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Rib, Sketch, Spine, Split, Sweep, deg
     from aicad.core.features import Placed
 
     return {
@@ -369,6 +369,7 @@ def _instances() -> dict[type, Feature]:
         Chamfer: Chamfer(1 * mm, edges_of=face),
         Shell: Shell(face, 1 * mm),
         Extrude: Extrude(Sketch.rect(1 * mm, 1 * mm), 1 * mm),
+        Rib: Rib(Sketch.stroke([(0 * mm, 0 * mm), (5 * mm, 0 * mm)], 1 * mm), 1 * mm),
         Revolve: Revolve(Sketch.rect(1 * mm, 1 * mm), offset=-0.5 * mm),
         Loft: Loft([Sketch.rect(1 * mm, 1 * mm), Sketch.rect(1 * mm, 1 * mm).at(0 * mm, 0 * mm, 1 * mm)]),
         Split: Split(face, at=face),

@@ -79,6 +79,11 @@ class DowelPinSpec(_BoughtIn):
         return self.standard == "ISO 8734"
 
     @property
+    def hardness(self) -> str:
+        """Its hardness (ISO 8734 Table 2, ISO 2338's steel)."""
+        return "550 to 650 HV30 (type A)" if self.hardened else "125 to 245 HV30"
+
+    @property
     def part(self) -> str:
         return f'DowelPin("{self.name}", length={self.lengths[0]:g}*mm)'
 
@@ -95,8 +100,8 @@ class DowelPinSpec(_BoughtIn):
         return f"{self.standard} {self.d.value:g} {self.fit} x {length:g}, {steel}"
 
     def extra(self) -> dict:
-        return {"lengths": ", ".join(f"{v:g}" for v in self.lengths) + "mm", "tolerance": self.fit,
-                "hardness": "550 to 650 HV30 (type A)" if self.hardened else "125 to 245 HV30"}
+        return {"lengths": ", ".join(f"{v:g}" for v in self.lengths) + "mm", "fit": self.fit,
+                "hardness": self.hardness}
 
 
 # --- the tables -----------------------------------------------------------------------------------------------------

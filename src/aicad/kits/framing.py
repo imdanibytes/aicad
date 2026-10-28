@@ -72,11 +72,14 @@ from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
-from aicad.framing_rules import ANCHORS, NAILS, anchor as anchor_spec, nail as nail_size
+from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, SHEETS, anchor as anchor_spec, nail as nail_size
+from aicad.framing_rules import sheet as sheet_spec
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 
 __all__ = ["Anchor", "AnchorLeg", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint", "TrimTool",
-           "Uplift", "checks", "member", "nail", "notch", "span", "tie", "trim", "uplift"]
+           "Uplift", "checks", "member", "nail", "notch", "span", "tie", "trim", "uplift",
+           "Load", "NailsHold", "Racking", "Sheet", "SheetCheck", "load", "nails_hold", "racking", "reaction", "sheet",
+           "thrust"]
 
 
 class Member(Part):
@@ -161,6 +164,28 @@ class Anchor(AnchorLeg):
     bought_source = None
 
 
+class Sheet(Part):
+    """A sheathing sheet (OSB/3: `framing_rules.SHEETS`) nailed over a wall's framing: `width` across (its own +x),
+    `thickness` (+y), `height` up its own +z from its origin, cut to size from a sheet as sold; its perimeter nails
+    `nails` (a `framing_rules.NAILS` size) at `spacing`. A bought sheet (a BOM row), drawn as cut. Place it with
+    `framing.sheet(a, b, out=, spec=, nails=, spacing=)`."""
+
+    process = "none"
+    bought = True
+    colour = "#B99A62"  # OSB
+    width: Length = 1220 * mm
+    thickness: Length = 9 * mm
+    height: Length = 2440 * mm
+    spacing: Length = 150 * mm
+    spec = "OSB/3 9"  # its `framing_rules.SHEETS` name (`framing.sheet` sets it)
+    nails = "2.65x50"
+    designation = None
+    bought_source = None
+
+    def build(self):
+        self.body = Box(self.width, self.thickness, self.height)  # z 0 to its height
+
+
 # --- placing a member ---------------------------------------------------------------------------------------------
 
 def _dot(a, b) -> float:
@@ -243,7 +268,7 @@ def _material(spec) -> str:
 
 def frame_of(part: Part, call: str, source=None) -> tuple:
     """`(a, b, (x, y, z))` of a member placed by `framing.member`, in its assembly's axes (mm, unit vectors)."""
-    got = part.__dict__.get("_framing") if isinstance(part, Member) else None
+    got = part.__dict__.get("_framing") if isinstance(part, (Member, Sheet)) else None
     if got is None:
         raise ModelError(f"{call}: {part.path} is not a member placed by framing.member(a, b, spec=, up=); the "
                          f"framing kit reads where a member runs", code="bad-feature-args", source=source)
@@ -315,7 +340,8 @@ def nail(through: Part, into: Part, *, nails: int = 2, size: str = "3.35x75", sk
 
 
 def _envelope(of: Member, assembly: Assembly) -> MemberEnvelope:
-    tool = MemberEnvelope(width=of.width, thickness=of.thickness, length=of.length)
+    tool = MemberEnvelope(width=of.width, thickness=of.thickness,
+                          length=of.height if isinstance(of, Sheet) else of.length)
     _place_like(tool, of, assembly)
     tool.record()
     return tool
@@ -505,6 +531,79 @@ def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=No
                     rides=(("leg", "anchor"),))  # one bought anchor: its other leg goes on with it
 
 
+def sheet(a, b, *, out, spec: str = "OSB/3 9", nails: str = "2.65x50", spacing: Quantity = 150 * mm,
+          reason: str | None = None) -> Sheet:
+    """A `Sheet` of sheathing (`spec`, one of `framing_rules.SHEETS`: `"OSB/3 9"`) nailed over the framing: its back
+    face the rectangle with opposite corners `a` and `b` (points of the assembly, lengths: on the framing's face),
+    its thickness standing out of it along `out` (an axis direction, `(0, -1, 0)`), its perimeter nails `nails` (a
+    `framing_rules.NAILS` size) at most `spacing` apart, `framing_rules.PANEL_EDGE` diameters in from its edges.
+    Its height runs up the assembly's z where the sheet stands (else along its other axis). Assign it in the
+    wall's build() (`self.sheet_0 = framing.sheet(...)`); `framing.checks` checks it lies on the framing and its
+    nails land in it, `framing.racking` counts it."""
+    source = caller_source()
+    if reason is not None and not isinstance(reason, str):
+        raise ModelError(f"framing.sheet reason= is a sentence saying why this sheet, got {value_text(reason)}",
+                         code="bad-feature-args", source=source)
+    got = sheet_spec(spec)
+    if got is None:
+        raise ModelError(f"framing.sheet spec={value_text(spec)}: one of {', '.join(repr(k) for k in SHEETS)}",
+                         code="bad-feature-args", source=source)
+    if nail_size(nails) is None:
+        raise ModelError(f"framing.sheet nails={value_text(nails)}: a round wire nail, one of "
+                         f"{', '.join(repr(k) for k in NAILS)}", code="bad-feature-args", source=source)
+    step = to_mm(spacing, "framing.sheet spacing", source)
+    if step <= 0:
+        raise ModelError(f"framing.sheet spacing= is the nails' spacing along its edges, more than 0, got "
+                         f"{value_text(spacing)}", code="bad-feature-args", source=source)
+    if not (isinstance(out, (tuple, list)) and len(out) == 3 and all(isinstance(c, (int, float)) for c in out)
+            and sorted(abs(c) for c in out) == [0, 0, 1]):
+        raise ModelError(f"framing.sheet out= is the way the sheet stands off the framing, an axis direction like "
+                         f"(0, -1, 0), got {value_text(out)}", code="bad-feature-args", source=source)
+    p0, p1 = (tuple(to_mm(c, f"framing.sheet {w}", source) for c in _sheet_point(p, w, source))
+              for p, w in ((a, "a"), (b, "b")))
+    k = next(i for i, c in enumerate(out) if c)
+    if abs(p0[k] - p1[k]) > 1e-6:
+        raise ModelError(f"framing.sheet a and b are corners of the sheet's back face, so they lie in one plane "
+                         f"square to out={value_text(out)}: they differ by {abs(p0[k] - p1[k]):g}mm along it",
+                         code="bad-feature-args", source=source)
+    rest = [i for i in range(3) if i != k]
+    up = 2 if 2 in rest else rest[1]
+    across = next(i for i in rest if i != up)
+    width, height = abs(p1[across] - p0[across]), abs(p1[up] - p0[up])
+    if width < 1e-6 or height < 1e-6:
+        raise ModelError("framing.sheet a and b are opposite corners of a rectangle: they lie on a line",
+                         code="bad-feature-args", source=source)
+    sw, sh = got.size
+    if min(width, height) > sw + 1e-6 or max(width, height) > sh + 1e-6:
+        raise ModelError(f"framing.sheet: a {width:.0f} x {height:.0f}mm sheet is larger than the {sw:.0f} x "
+                         f"{sh:.0f}mm {got.name} it is cut from: split it where a stud is", code="bad-feature-args",
+                         source=source)
+    sign = 1.0 if out[k] > 0 else -1.0
+    origin = [0.0, 0.0, 0.0]
+    origin[k] = p0[k] + sign * got.t / 2
+    origin[across] = (p0[across] + p1[across]) / 2
+    origin[up] = min(p0[up], p1[up])
+    ez = tuple(1.0 if i == up else 0.0 for i in range(3))
+    ex = tuple(1.0 if i == across else 0.0 for i in range(3))
+    part = Sheet(width=width * mm, thickness=got.t * mm, height=height * mm, spacing=step * mm)
+    for attr, value in (("spec", got.name), ("nails", "{:g}x{:g}".format(*nail_size(nails))),
+                        ("designation", f"{got.name}mm sheathing, cut {width:.0f} x {height:.0f}mm from a "
+                                        f"{sw:.0f} x {sh:.0f}mm sheet"),
+                        ("bought_source", got.source)):
+        object.__setattr__(part, attr, value)
+    part.at(origin[0] * mm, origin[1] * mm, origin[2] * mm, turn=_turn_for(ez, ex) * deg, axis=ez)
+    end = tuple(o + height * e for o, e in zip(origin, ez))
+    object.__setattr__(part, "_framing", (tuple(origin), end, (ex, cross(ez, ex), ez)))
+    return part
+
+
+def _sheet_point(p, what: str, source) -> tuple:
+    if not (isinstance(p, (tuple, list)) and len(p) == 3):
+        raise ModelError(f"framing.sheet {what} is a corner (x, y, z) of lengths, like (0*m, 0*mm, 1.9*m), got "
+                         f"{value_text(p)}", code="bad-feature-args", source=source)
+    return tuple(p)
+
+
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True)
@@ -594,7 +693,27 @@ def checks(assembly: Assembly) -> tuple:
                                 getattr(assembly, f"{name}_leg"), name, source=source))
         else:
             out.append(CutJoint(kind, a, b, name, source=source))
+    kids = [c for c in assembly.__dict__.get("_children", {}).values()]
+    members = tuple(c for c in kids if isinstance(c, Member))
+    for c in kids:
+        if isinstance(c, Sheet):
+            out.append(SheetCheck(c, members, source=source))
     return tuple(out)
+
+
+@dataclasses.dataclass(frozen=True)
+class SheetCheck(Declaration):
+    """One `framing.sheet` of the checking assembly (`aicad.kernel.framing.run_sheet`): it lies on the framing
+    (`members`, the assembly's own) and each of its perimeter nails lands in a member."""
+
+    measured_by = Measured("aicad.kernel.framing:run_sheet")
+
+    sheet: object = None
+    members: tuple = ()
+
+    def default_name(self) -> str:
+        return (f"framing sheet: {self.sheet.name} on the framing ({self.sheet.spec}mm, {self.sheet.nails} at "
+                f"{self.sheet.spacing.value:g}mm)")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -611,20 +730,112 @@ class Span(Declaration):
     imposed: Quantity | None = None
     spacing: Quantity | None = None
     on_plan: bool = True
+    point: tuple = ()  # `(Load, at)`: at mm along the member, or the part bearing on it
 
     def default_name(self) -> str:
         return f"framing span: {self.member.name} on {', '.join(s.name for s in self.supports)}"
 
 
+@dataclasses.dataclass(frozen=True)
+class Load:
+    """A load read from the model when a check runs (`framing.load`, `framing.reaction`, `framing.thrust`), as its
+    characteristic dead (G) and imposed (Q) parts: `terms` `(kind, a, b, factor)`, each `("force", G N, Q N, k)`,
+    `("reaction", span, support, k)` or `("thrust", span, None, k)`. Loads add (`a + b`) and scale (`2 * a`)."""
+
+    terms: tuple = ()
+
+    def __add__(self, other):
+        if not isinstance(other, Load):
+            return NotImplemented
+        return Load(self.terms + other.terms)
+
+    def __mul__(self, k):
+        if isinstance(k, bool) or not isinstance(k, (int, float)):
+            return NotImplemented
+        return Load(tuple((kind, a, b, f * k) for kind, a, b, f in self.terms))
+
+    __rmul__ = __mul__
+
+    def __str__(self) -> str:
+        words = []
+        for kind, a, b, f in self.terms:
+            k = "" if f == 1 else f"{f:g} x "
+            if kind == "force":
+                words.append(f"{k}{a / 1000:.3g}kN dead + {b / 1000:.3g}kN imposed")
+            elif kind == "reaction":
+                words.append(f"{k}{a.member.name}'s reaction on {b.name}")
+            else:
+                words.append(f"{k}{a.member.name}'s thrust")
+        return " + ".join(words)
+
+
+def load(*, dead: Quantity = None, imposed: Quantity = None) -> Load:
+    """A point load of characteristic `dead` and `imposed` forces (`framing.load(dead=0.1*kN, imposed=0.2*kN)`),
+    for `framing.span(point=)` or added to a `framing.reaction`."""
+    source = caller_source()
+    g, q = (0.0 if x is None else require(x, "force", f"framing.load {w}", source).value
+            for x, w in ((dead, "dead"), (imposed, "imposed")))
+    return Load((("force", g, q, 1.0),))
+
+
+def _span_decl(span, call: str, source) -> Span:
+    if not isinstance(span, Span):
+        raise ModelError(f"{call} reads a framing.span check: give the declaration a span made "
+                         f"(e = framing.span(...); yield e; then {call}(e, ...)), got {value_text(span)}",
+                         code="bad-check-args", source=source)
+    return span
+
+
+def reaction(span: Span, *, at) -> Load:
+    """The reaction (vertical, characteristic dead and imposed) that the beam `span` checks (a `framing.span`
+    declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: each bay
+    read as simply supported, each overhang carried by its bearing (`aicad.kernel.framing.reactions`). A point load
+    on another span (`point=[(framing.reaction(rafter, at=self.ridge), self.post)]`) or a nail joint's load
+    (`framing.nails_hold(joint, shear=...)`)."""
+    from aicad.core.part import export_target
+
+    source = caller_source()
+    span = _span_decl(span, "framing.reaction", source)
+    at = export_target(at)
+    if not any(at is s for s in span.supports):
+        raise ModelError(f"framing.reaction at= is one of {span.member.name}'s supports "
+                         f"({', '.join(s.name for s in span.supports)}), got {value_text(at)}",
+                         code="bad-check-args", source=source)
+    return Load((("reaction", span, at, 1.0),))
+
+
+def thrust(span: Span) -> Load:
+    """The horizontal thrust (characteristic dead and imposed) of the sloped member `span` checks (a rafter on its
+    plate and a ridge board), read as one of a pair leaning on each other at the top: the moment of its vertical
+    loads about its lower bearing over the rise between its bearings. What its ceiling tie, or its nails to the plate
+    where it has none, carry (`framing.nails_hold(joint, shear=framing.thrust(e))`)."""
+    source = caller_source()
+    return Load((("thrust", _span_decl(span, "framing.thrust", source), None, 1.0),))
+
+
+def _as_load(x, call: str, what: str, source, design: bool):
+    """A `Load`, or a force: as given (`design`: a design value), or as an imposed characteristic `Load`."""
+    if isinstance(x, Load):
+        return x
+    q = require(x, "force", f"{call} {what}", source)
+    return q if design else Load((("force", 0.0, q.value, 1.0),))
+
+
 @declares
 def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: Quantity, on_plan: bool = True,
-         name: str | None = None) -> Span:
+         point=(), name: str | None = None) -> Span:
     """Check `member` (placed by `framing.member`) as a beam on `supports` (the members it bears on; the longest bay
     between their bearings is read as simply supported), under `dead` and `imposed` area loads (kPa) gathered over
     `spacing` (the members' centres), the imposed load on plan (snow; `on_plan=False`: along the member, a floor's),
-    and its own weight: its bending stress against its spec's design strength (a metric stock's EN 1995-1-1 fm_d
-    against factored loads, a US stock's NDS Fb against the loads as they are) and its sag under the loads as they
-    are against span/300."""
+    and its own weight, and `point` loads: `[(load, at)]` or `[(dead, imposed, at)]`, each a characteristic force
+    (a lone force counted as imposed) or a `framing.Load` (`framing.reaction` of another span: the gable post on a
+    door header), `at` a length along the member from its start or a part bearing on it (the middle of its stretch
+    along the member). By superposition, each bay simply supported (an overhang hogging at its bearing): its
+    bending stress against its spec's design strength (a metric stock's EN 1995-1-1 fm_d against 1.35G + 1.5Q, a US
+    stock's NDS Fb against the loads as they are), its shear stress 1.5V/(k_cr b h) against f_v,d
+    (`framing_rules.EC5_SHEAR`; NDS Fv), its sag under the loads as they are against span/300, and, at each
+    support `member` is notched over (`framing.notch`, a birdsmouth), EN 1995-1-1 6.5.2's notch shear
+    (`framing_rules.EC5_NOTCH`)."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -641,7 +852,30 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
     for what, q in (("dead", dead), ("imposed", imposed)):
         require(q, "stress", f"framing.span {what}", source)
     require(spacing, "length", "framing.span spacing", source)
-    return Span(member, sups, dead, imposed, spacing, bool(on_plan), name=name, source=source)
+    points = []
+    if not isinstance(point, (list, tuple)):
+        raise ModelError(f"framing.span point= is a list of (load, at) or (dead, imposed, at), got "
+                         f"{value_text(point)}", code="bad-check-args", source=source)
+    for p in point:
+        if not (isinstance(p, (list, tuple)) and len(p) in (2, 3)):
+            raise ModelError(f"framing.span point= entries are (load, at) or (dead, imposed, at), got "
+                             f"{value_text(p)}", code="bad-check-args", source=source)
+        if len(p) == 3:
+            g, q = (require(x, "force", f"framing.span point {w}", source).value for x, w in
+                    ((p[0], "dead"), (p[1], "imposed")))
+            got = Load((("force", g, q, 1.0),))
+        else:
+            got = _as_load(p[0], "framing.span", "point load", source, design=False)
+        at = p[-1]
+        if isinstance(at, Quantity):
+            at = to_mm(at, "framing.span point at", source)
+        else:
+            at = export_target(at)
+            if not isinstance(at, Part) or isinstance(at, PartPattern) or at is member:
+                raise ModelError(f"framing.span point at= is a length along {member.name} or the part bearing on "
+                                 f"it, got {value_text(p[-1])}", code="bad-check-args", source=source)
+        points.append((got, at))
+    return Span(member, sups, dead, imposed, spacing, bool(on_plan), tuple(points), name=name, source=source)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -674,7 +908,8 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
     each tie's anchors must resist its share: a safe working load against the wind less 0.6 of the dead load, a
     characteristic capacity against 1.5W - 0.9G (`framing_rules.WIND_UPLIFT`). `path`: `[(plate, stud),
     (stud, sole)]`, the members it is carried down through, each pair's anchors resisting the same lift (no more
-    dead load counted). Nails' withdrawal is not counted: a smooth nail in end grain or skewed holds little."""
+    dead load counted). A link of `path` with no anchor but nailed counts its nails' withdrawal
+    (`framing_rules.EC5_WITHDRAWAL`: none in end grain) against 1.5W - 0.9G; a support's nails are not counted."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -696,3 +931,131 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
         require(q, "stress", f"framing.uplift {what}", source)
     require(spacing, "length", "framing.uplift spacing", source)
     return Uplift(member, sups, wind, dead, spacing, links, name=name, source=source)
+
+
+@dataclasses.dataclass(frozen=True)
+class NailsHold(Declaration):
+    """`framing.nails_hold` (`aicad.kernel.framing.run_nails_hold`): the nails of one `framing.nail` joint (`nails`
+    of `size` through `a` into `b`) against `shear` and `withdrawal`, each a design force or a `Load`."""
+
+    measured_by = Measured("aicad.kernel.framing:run_nails_hold")
+
+    a: object = None
+    b: object = None
+    nails: int = 2
+    size: str = "3.35x75"
+    skew: bool = False
+    predrill: bool = False
+    call: str = ""
+    shear: object = None
+    withdrawal: object = None
+    duration: str = "medium"
+    service: int = 2
+    secondary: bool = False
+
+    def default_name(self) -> str:
+        return f"framing nails_hold: {self.call}, {self.nails} x {self.size} {self.a.name} into {self.b.name}"
+
+
+def _joint_parts(joint, call: str, source) -> tuple:
+    """`(a, b, args)` of a `framing.nail` joint (`self.tl`) the checking assembly or a sub-assembly of it made."""
+    from aicad.checks import _CHECKING
+
+    kit = getattr(joint, "kit", None)
+    if getattr(joint, "call", None) != "framing.nail" or kit is None:
+        raise ModelError(f"{call} reads a framing.nail joint, assigned in build() (self.tl = framing.nail(...); then "
+                         f"{call}(self.tl, ...)), got {value_text(joint)}", code="bad-check-args", source=source)
+    stack = [_CHECKING.get()]
+    while stack:
+        level = stack.pop()
+        if not isinstance(level, Assembly):
+            continue
+        for found in level.__dict__.get("_kit_calls", ()):
+            if found is kit:
+                a = found.args
+                return part_at(level, a["a"]), part_at(level, a["b"]), a
+        stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
+    raise ModelError(f"{call}: {kit.path} is not a joint of {getattr(_CHECKING.get(), 'path', 'this part')} or its "
+                     f"sub-assemblies: check it in the assembly that made it", code="bad-check-args", source=source)
+
+
+def _duration(duration, service, call: str, source) -> None:
+    if duration not in DURATIONS:
+        raise ModelError(f"{call} duration= is how long the load lasts, one of {', '.join(DURATIONS)} (EN 1995-1-1 "
+                         f"2.3.1.2), got {value_text(duration)}", code="bad-check-args", source=source)
+    if service not in (1, 2, 3) or isinstance(service, bool):
+        raise ModelError(f"{call} service= is EN 1995-1-1's service class, 1, 2 or 3 (a shed: 2), got "
+                         f"{value_text(service)}", code="bad-check-args", source=source)
+
+
+@declares
+def nails_hold(joint, *, shear=None, withdrawal=None, duration: str = "medium", service: int = 2,
+               secondary: bool = False, name: str | None = None) -> NailsHold:
+    """Check that the nails of `joint` (a `framing.nail` this assembly or a sub-assembly made: `self.tl`) carry
+    `shear` (across them) and `withdrawal` (pulling them out): each a design force (`1.2*kN`, factored, under
+    `duration`), or a `framing.Load` read from the model (`framing.reaction`, `framing.thrust`: its characteristic
+    dead and imposed parts, checked as 1.35G permanent and 1.35G + 1.5Q under `duration`). Each nail's lateral
+    capacity by Johansen's equations (EN 1995-1-1 eq. 8.6, `framing_rules.EC5_LATERAL`: timber to timber, the
+    rope effect capped at 15%; none into end grain, or a third with `secondary=True`), its withdrawal
+    (`EC5_WITHDRAWAL`: smooth nails, f_ax,k = 20e-6 rho_k^2, none in end grain, none under a permanent or long-term
+    load), n_ef for the rows along the grain of the member nailed through (the load read as along it), k_mod for
+    `duration` and service class `service`, gamma_M 1.3, and the two combined (8.3.3)."""
+    source = caller_source()
+    a, b, args = _joint_parts(joint, "framing.nails_hold", source)
+    if shear is None and withdrawal is None:
+        raise ModelError("framing.nails_hold names the load the nails carry: shear=, withdrawal= or both",
+                         code="bad-check-args", source=source)
+    got = [None if x is None else _as_load(x, "framing.nails_hold", w, source, design=True)
+           for x, w in ((shear, "shear"), (withdrawal, "withdrawal"))]
+    _duration(duration, service, "framing.nails_hold", source)
+    return NailsHold(a, b, args["nails"], args["size"], args["skew"], args.get("predrill", False), joint.kit.name,
+                     got[0], got[1], duration, service, bool(secondary), name=name, source=source)
+
+
+@dataclasses.dataclass(frozen=True)
+class Racking(Declaration):
+    """`framing.racking` (`aicad.kernel.framing.run_racking`): the wind along `wall` (a wall panel assembly) on
+    `face`, over `shared` walls, against its sheathing's racking resistance."""
+
+    measured_by = Measured("aicad.kernel.framing:run_racking")
+
+    wall: object = None
+    wind: Quantity | None = None
+    face: tuple = ()
+    shared: int = 2
+    duration: str = "instantaneous"
+    service: int = 2
+
+    def default_name(self) -> str:
+        return f"framing racking: {self.wall.name} under the wind on {', '.join(p.name for p in self.face)}"
+
+
+@declares
+def racking(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "instantaneous", service: int = 2,
+            name: str | None = None) -> Racking:
+    """Check a wall panel (`wall`, an assembly of framing members and `framing.sheet`s, the way its longest
+    horizontal member runs) against racking: the wind `wind` (the net horizontal pressure, windward and leeward, kPa,
+    characteristic) on `face` (the parts it blows on, square to the wall: a gable and its studs and rafters), its
+    convex outline above half the wall's height carried to the wall's top, shared among `shared` walls alike, 1.5 on
+    the wind; against EN 1995-1-1 9.2.4.2's method A (`framing_rules.EC5_RACKING`): each full-height sheet a panel,
+    F_f,Rd b c / s, its edge nails' lateral capacity (OSB on timber, k_mod for `duration` and service class `service`,
+    times 1.2), c = b / (h/2) under half the height; a sheet short of the wall's height or narrower than h/4 is not
+    counted; each sheet's clear span between studs at most 100 times its thickness. A wall with no sheathing fails:
+    nailed studs carry no racking. Each run of sheets' end studs must be held down (F_v h / b, said, not checked)."""
+    from aicad.core.part import export_target
+
+    source = caller_source()
+    wall = export_target(wall)
+    if not isinstance(wall, Assembly) or isinstance(wall, PartPattern):
+        raise ModelError(f"framing.racking takes a wall panel, an assembly of framing members (self.l_wall), got "
+                         f"{value_text(wall)}", code="bad-check-args", source=source)
+    require(wind, "stress", "framing.racking wind", source)
+    faces = tuple(export_target(p) for p in (face if isinstance(face, (list, tuple)) else (face,)))
+    if not faces or not all(isinstance(p, Part) and not isinstance(p, PartPattern) for p in faces):
+        raise ModelError(f"framing.racking face= is the parts the wind blows on (the gable: [self.f_wall, ...]), got "
+                         f"{value_text(face)}", code="bad-check-args", source=source)
+    if isinstance(shared, bool) or not isinstance(shared, int) or shared < 1:
+        raise ModelError(f"framing.racking shared= is how many walls alike share the wind, a whole number of at "
+                         f"least 1, got {value_text(shared)}", code="bad-check-args", source=source)
+    _duration(duration, service, "framing.racking", source)
+    return Racking(wall, wind, faces, shared, duration, service, name=name, source=source)

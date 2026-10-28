@@ -2,7 +2,9 @@
 C16 at an EN 336 size inside the longest length sold; the middle rafter and joist pass their span checks; and the fab
 pack's `timber.md`: a cut list row per member, every length bought holding its pieces, and a nail schedule row per
 nail joint with the nails to buy; every rafter is tied down, its uplift carried to the sole plate, and the anchors
-are bought rows of the BOM."""
+are bought rows of the BOM. The loads read from the model (plan rev 2 item 6, C): the ceiling ties' and end
+rafters' nails carry their rafters' thrust, the birdsmouths' notch shear, the ridge and the door header under point
+loads, and every wall, sheathed in OSB, resists racking under the wind."""
 import re
 import shutil
 from pathlib import Path
@@ -28,7 +30,10 @@ def test_it_builds_clean(result):
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
     framing = [c for c in result.checks if c.name.startswith("framing ")]
-    assert len([c for c in framing if c.name.startswith("framing span")]) == 2
+    assert len([c for c in framing if c.name.startswith("framing span")]) == 8  # + 4 end rafters, ridge, header
+    assert len([c for c in framing if c.name.startswith("framing sheet")]) == 10
+    assert len([c for c in framing if c.name.startswith("framing nails_hold")]) == 8 + 4
+    assert len([c for c in framing if c.name.startswith("framing racking")]) == 4
     assert len(framing) > 150 and not [c for c in framing if c.warns]
     assert len([c for c in framing if " tied to " in c.name]) == 12 + 24  # each rafter's, each stud's two
 
@@ -47,7 +52,10 @@ def test_the_anchors_are_bought(result):
 
     bom = bom_build(result, getattr(result, "profile", None) or Profile())
     rows = {r.designation: r.qty for r in bom.rows if r.kind == "bought"}
-    assert rows == {"Simpson Strong-Tie H2.5A hurricane tie": 12, "Simpson Strong-Tie SSP stud plate tie": 24}, rows
+    sheets = {k: n for k, n in rows.items() if k.startswith("OSB/3 9mm sheathing")}
+    assert {k: n for k, n in rows.items() if k not in sheets} == {"Simpson Strong-Tie H2.5A hurricane tie": 12,
+                                                                  "Simpson Strong-Tie SSP stud plate tie": 24}, rows
+    assert sum(sheets.values()) == 10 and "OSB/3 9mm sheathing, cut 725 x 1900mm from a 1220 x 2440mm sheet" in sheets
 
 
 def test_every_member_is_stock(result):
@@ -63,7 +71,7 @@ def test_the_rafter_and_joist_spans(result):
              if c.name.startswith("framing span")}
     rafter = next(c for k, c in spans.items() if "rafter" in k)
     joist = next(c for k, c in spans.items() if "joist" in k)
-    assert "span 1276mm" in rafter.message and "span 1000mm" in joist.message
+    assert "span 1278mm" in rafter.message and "span 1000mm" in joist.message
     for c in (rafter, joist):
         share = float(re.search(r"\((\d+)%", c.message).group(1))
         assert share < 50, c.message
@@ -109,5 +117,38 @@ def test_its_erection_order(tmp_path_factory):
     assert "(nailed to floor; " in top.message, top.message
     wall = next(c for c in orders if "stud_5  (nailed to sole; " in c.message)
     lines = [line.split()[1] for line in wall.message.splitlines() if line[:2].strip().isdigit()]
-    assert lines[0] == "sole" and lines[7] == "top", lines
-    assert "frame the wall flat on the floor deck, then stand it up" in wall.message
+    assert lines[0] == "sole" and lines[7] == "top" and lines[-3:] == ["sheet_0", "sheet_1", "sheet_2"], lines
+    assert "frame the wall flat on the floor deck, sheathe it, then stand it up" in wall.message
+
+
+def test_the_nails_carry_the_rafters_thrust(result):
+    holds = {c.name.split(":")[1].split(",")[0].strip(): c for c in result.checks
+             if c.name.startswith("framing nails_hold")}
+    assert all(c.passed for c in holds.values()), [c.message for c in holds.values() if not c.passed]
+    tie = holds["tl_3"]  # 3 x 3.35x75 through the 47mm tie into the rafter: Johansen mode e, 732N each
+    assert "F_v,Rk 732N (Johansen mode e" in tie.message and "1.35G + 1.5Q (medium, k_mod 0.8)" in tie.message
+    assert 60 < float(tie.measured.rstrip("%")) < 90, tie.message
+    end = holds["l_rp_0"]  # 2 skew 3.75x90 nails carry the untied end rafter's thrust
+    assert "2 skew nails, each counted" in end.message and float(end.measured.rstrip("%")) < 60, end.message
+
+
+def test_the_birdsmouth_ridge_and_header(result):
+    spans = {c.name.split(":")[1].split(" on ")[0].strip(): c for c in result.checks
+             if c.name.startswith("framing span")}
+    assert "notched 27.5mm over top (h_ef 72.5 of 100mm" in spans["l_rafter_3"].message
+    assert "k_v 0.71" in spans["l_rafter_3"].message
+    ridge, header = spans["ridge"], spans["header"]
+    assert re.search(r"0\.5\dkN at 24mm and 0\.5\dkN at 2976mm", ridge.message), ridge.message  # the end pairs
+    assert re.search(r"0\.\d\dkN at 4\d\dmm: bending", header.message), header.message  # the ridge post
+    assert ridge.passed and header.passed
+
+
+def test_every_wall_resists_racking(result):
+    racks = {c.name.split(":")[1].split(" under ")[0].strip(): c for c in result.checks
+             if c.name.startswith("framing racking")}
+    assert set(racks) == {"l_wall", "r_wall", "f_wall", "k_wall"}
+    for c in racks.values():
+        assert c.passed and "method A" in c.message, c.message
+    door = racks["f_wall"]  # two 725mm sheets beside the door, nailed at 100mm, govern
+    assert "sheet_0 725mm wide (c 0.76), nails at 100mm" in door.message
+    assert float(door.measured.rstrip("%")) > float(racks["k_wall"].measured.rstrip("%"))

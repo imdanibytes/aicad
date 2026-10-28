@@ -9,6 +9,7 @@ EN 1995-1-1 (Eurocode 5) is sold, not read: its nail rules are the ones the desi
 labelled `typical`, never quoted from the standard. A project's engineer replaces them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
@@ -221,3 +222,206 @@ def uplift_load(wind: float, dead: float, basis: str) -> float:
     """The net uplift (N, or N/mm) from `wind` and `dead` (the same units) that an anchor of `basis` is set
     against (`WIND_UPLIFT`)."""
     return wind - DEAD_RELIEF * dead if basis == "allowable" else GAMMA_W * wind - GAMMA_G_FAV * dead
+
+
+# --- nail capacity: Eurocode 5's Johansen equations and withdrawal ------------------------------------------------
+
+_UNREAD = ("from memory, unread: EN 1995-1-1 is sold, and the full-text copy the nail spacings were read from "
+           "(dnaop.com) could not be reached on 2026-10-28; a project's engineer checks it against the standard")
+EC5_LATERAL = Source("EN 1995-1-1:2004+A1:2008 (Eurocode 5) 8.2.2 and 8.3.1, a nail's lateral capacity",
+                     "eq. 8.6, a nail in single shear between two timber or panel members: the least of modes (a) "
+                     "f_h,1 t1 d, (b) f_h,2 t2 d, (c) the two members' embedment with the nail rotating, (d) and (e) "
+                     "one plastic hinge, (f) two, modes (c) to (f) plus the rope effect F_ax,Rk/4, which 8.2.2(2) caps "
+                     "at 15% of the Johansen part for a round nail; 8.3.1.1: M_y,Rk = 0.3 f_u d^2.6 for a round nail "
+                     "(f_u 600MPa), f_h,k = 0.082 rho_k d^-0.3 without a pre-drilled hole and 0.082 (1 - 0.01d) rho_k "
+                     "with one; 8.3.1.3: in a panel, f_h,k = 0.11 rho_k d^-0.3 (plywood) and 65 d^-0.7 t^0.1 (OSB); "
+                     "8.3.1.1(8): n nails in a row along the grain count n^k_ef (table 8.1: k_ef 1.0 at 14d spacing, "
+                     "0.85 at 10d, 0.7 at 7d, 0.5 at 4d pre-drilled, between them by straight lines); 8.3.1.2(3)-(4): "
+                     "a smooth nail in end grain carries no lateral load, or in a secondary structure a third of it "
+                     "(at least 3 nails, 10d in, not service class 3)", "standard", note=_UNREAD)
+EC5_WITHDRAWAL = Source("EN 1995-1-1:2004+A1:2008 (Eurocode 5) 8.3.2 and 8.3.3, a nail's withdrawal",
+                        "a smooth nail's f_ax,k = 20e-6 rho_k^2 and f_head,k = 70e-6 rho_k^2 (N/mm2, rho_k kg/m3); "
+                        "F_ax,Rk = min(f_ax,k d t_pen, f_ax,k d t + f_head,k d_h^2) (eq. 8.24); pointside "
+                        "penetration under 8d carries none, from 8d to 12d f_ax,k times (t_pen/4d - 2) (eq. 8.26); "
+                        "a nail in end grain carries no axial load (8.3.2(3)); a smooth nail resists no permanent or "
+                        "long-term axial load; combined with a lateral load, F_ax,Ed/F_ax,Rd + F_v,Ed/F_v,Rd <= 1 "
+                        "for a smooth nail (eq. 8.27)", "standard", note=_UNREAD + "; the head d_h taken as 2d, "
+                        "the least head the panel rules assume (a round plain-head nail's is about 2 to 2.5d)")
+EC5_KMOD = Source("EN 1995-1-1:2004 (Eurocode 5) 2.3.2.1, 2.4.1 and table 3.1, k_mod and gamma_M",
+                  "solid timber in service class 1 or 2: k_mod 0.6 permanent, 0.7 long-term, 0.8 medium-term, 0.9 "
+                  "short-term, 1.1 instantaneous; service class 3: 0.5, 0.55, 0.65, 0.7, 0.9; OSB/3 in service class "
+                  "1: 0.4, 0.5, 0.7, 0.9, 1.1, class 2: 0.3, 0.4, 0.55, 0.7, 0.9; a connection between two materials "
+                  "takes sqrt(k_mod,1 k_mod,2); gamma_M 1.3 for connections (and solid timber)", "standard",
+                  note=_UNREAD + "; the timber card's own k_mod 0.8 and gamma_M 1.3 are Roy Mech's (read)")
+EC5_SHEAR = Source("EN 1995-1-1:2004+A1:2008 6.1.7 and EN 338:2016, shear in a beam", "tau = 1.5 V / (b_ef h) "
+                   "with b_ef = k_cr b, k_cr 0.67 for solid timber; f_v,k 3.2MPa for C16, 4.0 for C24; f_v,d = "
+                   "k_mod f_v,k / gamma_M", "standard", note=_UNREAD)
+NDS_FV = Source("AWC, NDS Supplement (2024), table 4A", "Spruce-Pine-Fir No.1/No.2: Fv 135psi; f_v = 1.5V/(bd)",
+                "standard", note="from memory, unread (the timber card read the same table's Fb and E)")
+EC5_NOTCH = Source("EN 1995-1-1:2004 (Eurocode 5) 6.5.2, a beam notched at its support", "on the side of the "
+                   "support: tau_d = 1.5 V / (b h_ef) <= k_v f_v,d, k_v = min(1, k_n (1 + 1.1 i^1.5 / sqrt(h)) / "
+                   "(sqrt(h) (sqrt(alpha (1 - alpha)) + 0.8 (x/h) sqrt(1/alpha - alpha^2)))), k_n 5 for solid "
+                   "timber, alpha = h_ef/h, x the distance from the reaction's line to the notch's corner, i its "
+                   "taper (0 for a square notch), h in mm; a notch on the side away from the support takes k_v 1",
+                   "standard", note=_UNREAD + "; aicad takes i = 0 (a square notch: the conservative end for a "
+                                              "birdsmouth's sloping seat) and b_ef = k_cr b as in 6.1.7")
+EC5_RACKING = Source("EN 1995-1-1:2004+A1:2008 (Eurocode 5) 9.2.4.2, a wall diaphragm's racking (method A)",
+                     "F_v,Rd = sum F_i,v,Rd, each sheathed panel F_f,Rd b_i c_i / s, c_i = 1 for b_i >= b_0 = h/2, "
+                     "else b_i/b_0; a fastener along a sheet's edge 1.2 times its lateral design capacity "
+                     "(9.2.4.2(5)); a panel with a door or window opening, or narrower than h/4, is not counted; the "
+                     "sheathing's buckling may be disregarded while b_net/t <= 100 (the clear distance between "
+                     "studs over the sheet's thickness); each panel's ends take F_i,t,Ed = F_i,c,Ed = F_i,v,Ed h / "
+                     "b_i, held down or carried to the next panel", "standard",
+                     note=_UNREAD + "; the panel nails' timber edge distance at a sheet joint, and the hold-downs, "
+                                    "are not checked")
+OSB_SHEETS = Source("OSB/3 (EN 300) sheathing as UK merchants sell it (SterlingOSB Zero, Smartply)",
+                    "square-edged sheets 2440 x 1220mm, 9, 11, 15 and 18mm; about 600kg/m3", "typical",
+                    note="merchants' listings, from memory; a 2397 x 1197mm sheet suits 600mm stud centres")
+PANEL_NAILS = Source("nailing sheathing to a frame", "EN 1995-1-1 8.3.1.3: a panel nail 3d from an unloaded sheet "
+                     "edge (plywood; aicad reads OSB the same), (3 + 4 sin a)d from a loaded one; the wall-panel "
+                     "guides' usual 150mm at the sheet's edges and 300mm in its field", "typical",
+                     note="from memory, unread; racking loads a perimeter nail along the sheet's edge (a = 0): 3d")
+
+K_MOD_TIMBER = {1: {"permanent": 0.6, "long": 0.7, "medium": 0.8, "short": 0.9, "instantaneous": 1.1},
+                2: {"permanent": 0.6, "long": 0.7, "medium": 0.8, "short": 0.9, "instantaneous": 1.1},
+                3: {"permanent": 0.5, "long": 0.55, "medium": 0.65, "short": 0.7, "instantaneous": 0.9}}
+K_MOD_OSB3 = {1: {"permanent": 0.4, "long": 0.5, "medium": 0.7, "short": 0.9, "instantaneous": 1.1},
+              2: {"permanent": 0.3, "long": 0.4, "medium": 0.55, "short": 0.7, "instantaneous": 0.9}}
+DURATIONS = ("permanent", "long", "medium", "short", "instantaneous")
+F_U = 600.0  # MPa: a round wire nail's tensile strength (`EC5_LATERAL`)
+ROPE_CAP = 0.15  # of the Johansen part: a round nail's rope effect (`EC5_LATERAL`)
+HEAD = 2.0  # d: a round nail's head diameter, for its pull-through (`EC5_WITHDRAWAL`)
+END_GRAIN_SECONDARY = 1.0 / 3.0  # of the lateral capacity: a smooth nail in end grain, secondary structures only
+END_GRAIN_PEN = 10.0  # d: ... at least this far in, and at least `END_GRAIN_NAILS` nails
+END_GRAIN_NAILS = 3
+K_N_SOLID = 5.0  # 6.5.2's k_n for solid timber (`EC5_NOTCH`)
+K_CR = 0.67  # 6.1.7's crack factor for solid timber (`EC5_SHEAR`)
+FV_K = {"C16": 3.2, "C24": 4.0}  # MPa (`EC5_SHEAR`)
+FV_NDS_SPF = 135 * 0.006894757293168  # MPa: NDS Fv, SPF No.1/No.2 (`NDS_FV`)
+RACKING_EDGE = 1.2  # a sheet's edge fastener's lateral design capacity, times (`EC5_RACKING`)
+BUCKLE = 100.0  # b_net / t: the sheathing's buckling disregarded up to this (`EC5_RACKING`)
+NARROW = 0.25  # of the wall's height: a narrower sheathed panel is not counted (`EC5_RACKING`)
+PANEL_EDGE = 3.0  # d: a sheet's perimeter nails from its edge (`PANEL_NAILS`)
+RHO_K_OSB = 550.0  # kg/m3: OSB/3's characteristic density, for a nail head's pull-through (typical, from memory)
+
+
+@dataclass(frozen=True)
+class SheetSpec:
+    """A sheathing sheet as sold: `name` (`"OSB/3 9"`), `kind` (`"osb"`), `t` mm, the sheet `size` (w, h) mm it is
+    cut from, `density` g/cm3."""
+
+    name: str
+    kind: str
+    t: float
+    size: tuple
+    density: float
+    source: Source
+
+
+SHEETS = {s.name: s for s in (SheetSpec(f"OSB/3 {t}", "osb", float(t), (1220.0, 2440.0), 0.6, OSB_SHEETS)
+                              for t in (9, 11, 15, 18))}
+
+
+def sheet(name: str) -> SheetSpec | None:
+    """The listed sheet `name` (`"OSB/3 9"`; a trailing `mm` ignored), or None."""
+    key = name.strip().removesuffix("mm").strip() if isinstance(name, str) else None
+    return SHEETS.get(key) if key else None
+
+
+def k_mod(duration: str, service: int = 2, kind: str = "timber") -> float | None:
+    """EN 1995-1-1's k_mod for solid timber (`kind` "timber") or OSB/3 (`"osb"`) under a load of `duration` in
+    `service` class 1, 2 or 3 (`EC5_KMOD`); None for a combination it has no figure for (OSB/3 in class 3)."""
+    table = K_MOD_TIMBER if kind == "timber" else K_MOD_OSB3
+    return table.get(service, {}).get(duration)
+
+
+def embedment(d: float, rho_k: float, predrill: bool = False) -> float:
+    """A nail's characteristic embedment strength (MPa) in timber of density `rho_k` (kg/m3) (`EC5_LATERAL`)."""
+    return 0.082 * (1 - 0.01 * d) * rho_k if predrill else 0.082 * rho_k * d ** -0.3
+
+
+def embedment_panel(d: float, kind: str, t: float, rho_k: float | None = None) -> float:
+    """A nail's characteristic embedment strength (MPa) in a sheet `t` mm thick: OSB's 65 d^-0.7 t^0.1, plywood's
+    0.11 rho_k d^-0.3 (`EC5_LATERAL`)."""
+    return 65 * d ** -0.7 * t ** 0.1 if kind == "osb" else 0.11 * (rho_k or 0.0) * d ** -0.3
+
+
+def yield_moment(d: float) -> float:
+    """A round wire nail's characteristic yield moment (Nmm): 0.3 f_u d^2.6 (`EC5_LATERAL`)."""
+    return 0.3 * F_U * d ** 2.6
+
+
+def johansen(fh1: float, fh2: float, t1: float, t2: float, d: float, my: float, f_ax: float = 0.0) -> tuple:
+    """`(F_v,Rk N, mode)`: a nail's characteristic lateral capacity in single shear (EN 1995-1-1 eq. 8.6), its
+    headside member `t1` thick with embedment strength `fh1`, its point `t2` into the other (`fh2`), the yield moment
+    `my` (Nmm) and the withdrawal capacity `f_ax` (N) for the rope effect, capped at `ROPE_CAP` of each mode's
+    Johansen part; the mode (a to f) that governs."""
+    b = fh2 / fh1
+    r = t2 / t1
+    rope = f_ax / 4
+    a1 = fh1 * t1 * d
+    modes = {
+        "a": a1,
+        "b": fh2 * t2 * d,
+        "c": a1 / (1 + b) * (math.sqrt(b + 2 * b * b * (1 + r + r * r) + b ** 3 * r * r) - b * (1 + r)),
+        "d": 1.05 * a1 / (2 + b) * (math.sqrt(2 * b * (1 + b) + 4 * b * (2 + b) * my / (fh1 * d * t1 * t1)) - b),
+        "e": 1.05 * fh1 * t2 * d / (1 + 2 * b) * (math.sqrt(2 * b * b * (1 + b) + 4 * b * (1 + 2 * b) * my
+                                                            / (fh1 * d * t2 * t2)) - b),
+        "f": 1.15 * math.sqrt(2 * b / (1 + b)) * math.sqrt(2 * my * fh1 * d),
+    }
+    out = {k: v + (min(rope, ROPE_CAP * v) if k in "cdef" else 0.0) for k, v in modes.items()}
+    mode = min(out, key=out.get)
+    return out[mode], mode
+
+
+def withdrawal(d: float, t_pen: float, t_head: float, rho_point: float, rho_head: float | None = None,
+               end_grain: bool = False) -> float:
+    """A smooth nail's characteristic withdrawal capacity F_ax,Rk (N): its point `t_pen` into a member of density
+    `rho_point`, its head through `t_head` of one of `rho_head` (kg/m3) (`EC5_WITHDRAWAL`); none in end grain or
+    under 8d in."""
+    if end_grain or t_pen < PENETRATION * d - 1e-9:
+        return 0.0
+    rho_head = rho_point if rho_head is None else rho_head
+    f_ax = 20e-6 * rho_point ** 2 * min(1.0, t_pen / (4 * d) - 2)
+    f_ax_head = 20e-6 * rho_head ** 2
+    f_head = 70e-6 * rho_head ** 2
+    return min(f_ax * d * t_pen, f_ax_head * d * t_head + f_head * (HEAD * d) ** 2)
+
+
+def k_ef(spacing: float, predrill: bool) -> float:
+    """Table 8.1's k_ef for nails `spacing` d apart along the grain, between its rows by straight lines
+    (`EC5_LATERAL`): 1.0 from 14d, 0.85 at 10d, 0.7 at 7d, 0.5 at 4d (pre-drilled only; an unbored row closer than
+    7d is outside the table: read as 0.7)."""
+    pts = [(4.0, 0.5), (7.0, 0.7), (10.0, 0.85), (14.0, 1.0)]
+    if spacing >= 14.0:
+        return 1.0
+    if spacing <= (4.0 if predrill else 7.0):
+        return 0.5 if predrill else 0.7
+    for (s0, k0), (s1, k1) in zip(pts, pts[1:]):
+        if s0 <= spacing <= s1:
+            return k0 + (k1 - k0) * (spacing - s0) / (s1 - s0)
+    return 1.0
+
+
+def n_ef(rows: list, k: float) -> float:
+    """The effective number of nails in rows of `rows` nails each along the grain (`EC5_LATERAL`): sum n_i^k_ef."""
+    return sum(n ** k for n in rows if n > 0)
+
+
+def k_v(h: float, h_ef: float, x: float, i: float = 0.0, k_n: float = K_N_SOLID) -> float:
+    """EN 1995-1-1 6.5.2's k_v (eq. 6.62) for a beam `h` mm deep notched to `h_ef` at its support, the notch's corner
+    `x` mm from the reaction's line, its taper `i` (`EC5_NOTCH`): in (0, 1]."""
+    a = h_ef / h
+    if a >= 1.0 - 1e-12:
+        return 1.0
+    den = math.sqrt(h) * (math.sqrt(a * (1 - a)) + 0.8 * (x / h) * math.sqrt(1 / a - a * a))
+    return min(1.0, k_n * (1 + 1.1 * i ** 1.5 / math.sqrt(h)) / den)
+
+
+def racking_panel(f_f_rd: float, b: float, h: float, s: float) -> float:
+    """One sheathed panel's racking design capacity F_i,v,Rd (N) (`EC5_RACKING` method A): its fasteners' lateral
+    design capacity `f_f_rd` (N, the edge's 1.2 already applied) at spacing `s` along its edges, `b` wide and `h`
+    high: F_f,Rd b c / s, c = 1 from b = h/2, else b / (h/2)."""
+    b0 = h / 2
+    c = 1.0 if b >= b0 else b / b0
+    return f_f_rd * b * c / s

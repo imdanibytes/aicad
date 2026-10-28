@@ -10,7 +10,8 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
   or torus off it, a curve revolved about another axis, and any other surface but a modelled `Thread`'s on the axis
   (single-point cut): a cross hole, a flat, a keyway. Each is drilled or milled in a second setup; grouped by feature, so
-  `allow('turn-off-axis', on=self.<feature>, reason=...)` scopes it."""
+  `allow('turn-off-axis', on=self.<feature>, reason=...)` scopes it. On a `gear` part (a turned blank) the teeth and
+  the hub's keyways are left out: the gear lints read them (`aicad.kernel.gear_lints`)."""
 import math
 
 import numpy as np
@@ -54,7 +55,7 @@ def lint(code: str):
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel.lint import _face_names, _face_sources
-    from aicad.process import material_of, turn_axis_of
+    from aicad.process import material_of, process_of, turn_axis_of
 
     part, shape = node.part, node.local_body.shape
     names, source = _face_names(node), _face_sources(node)
@@ -82,10 +83,16 @@ def _made(node, profile) -> list[Diagnostic]:
                           f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {_direction(axis)}, {stock}",
                           source=part._source, measured=f"Ø{diameter:.4g}mm",
                           expected=f"Ø{bar:g}mm bar" if bar is not None else "a bar"))
-    # turn-off-axis
+    # turn-off-axis: a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
+    # setup's
+    skip = set()
+    if process_of(part, profile).value == "gear":
+        from aicad.kernel.gear_lints import cut_faces
+
+        skip = cut_faces(node, profile)
     groups: dict = {}
     for f in faces_of(shape):
-        if turned(f, axis, node):
+        if FaceKey(f) in skip or turned(f, axis, node):
             continue
         key = source.flags(f)
         groups.setdefault(key, []).append(f)

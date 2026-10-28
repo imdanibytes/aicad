@@ -16,6 +16,8 @@ Left out, as their own checks read them:
   flanks touch by design, an overlap of microns, which those forgive);
 - a seal (trait "seal", `fluid.ORing`) against anything: it is squeezed into its groove and onto the cylinder it seals
   on by design; its gland's checks read the squeeze (`fluid.Gland.checks`) and `fluid.passages` the seal it makes;
+- a weld bead (`weld.Bead`) against the tubes it was trimmed by and against another bead: it fills between them by
+  design, kept `weld.FIT` clear of each, and welds that meet run into one pool;
 - a part jointed at a port its part lists in `seats_inside` (a spindle's collet nut: the cutter's shank sits in its
   nose).
 - a part with a body of its own and child parts (deprecated, an error from M3) against those children: its children
@@ -137,7 +139,7 @@ def _exempt(built, a, b, held) -> bool:
 
     if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
         return True
-    if _seal(a) or _seal(b):
+    if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a):
         return True
     for band, other in ((a, b), (b, a)):
         if isinstance(band, Belt) and any(p is other for p in _sits_on(band, built.part)):
@@ -151,6 +153,15 @@ def _seal(part) -> bool:
     from aicad.traits import has
 
     return has(part, "seal")
+
+
+def _bead(bead, other) -> bool:
+    """A weld bead (`weld.Bead`) against a tube it was trimmed by (it lies `weld.FIT` clear of each by
+    construction, so no boolean is spent proving it) or another bead (welds that meet run into one pool)."""
+    against = bead.__dict__.get("_bead_against")
+    if against is None:
+        return False
+    return any(other is p for p in against) or other.__dict__.get("_bead_against") is not None
 
 
 def _holds(parent, part) -> bool:

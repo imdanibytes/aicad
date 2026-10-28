@@ -253,10 +253,15 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # mould tooling: core pins, sink and ribs flag the faces they read
                              "mould-core-pin", "mould-sink", "mould-rib",
                              "turn-off-axis", "wound-cut",
+                             # plan rev 2 item 10: a gear's shoulder and its hub's keyway
+                             "gear-runout", "gear-keyway",
                              # the PC case: the sheet lints flag the flange, hole or louvre they read (not the whole
                              # part's unfold and blank)
                              "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                              "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",
+                             # plan rev 2 item 10: the cutting lints flag the face or hole they read (not the plate's
+                             # thickness and stock)
+                             "cut-profile", "cut-small-hole",
                              # R2 fix F (T10 I1): screw_fits' short-engagement flags its into= holes
                              "short-engagement",
                              # W3 fix batch 7: cables_ok's cable-current flags its cable

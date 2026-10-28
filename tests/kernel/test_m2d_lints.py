@@ -441,8 +441,10 @@ def test_each_registered_lint_matches_its_implementation():
             "mould-core-pin", "mould-sink", "mould-rib",
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis", "wound-cut",
+            # plan rev 2 item 10: the gear-cutting lints
+            "gear-runout", "gear-keyway", "gear-teeth",
             # the bicycle example: the welded tubes' stock
-            "tube-stock",
+            "tube-stock", "tube-bend",
 
             # the PC case: the sheet lints, read off the flat pattern
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
@@ -450,7 +452,13 @@ def test_each_registered_lint_matches_its_implementation():
             # the garden shed: the framing members' stock
             "timber-stock", "timber-length",
             # the table: the wood lints
-            "wood-stock", "wood-blank", "wood-grain"} == set(LINTS)
+            "wood-stock", "wood-blank", "wood-grain",
+            # the shed's sheet goods: the boards' stock and size
+            "board-stock", "board-size",
+            # plan rev 2 item 10: the profile-cutting lints
+            "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
+            # plan rev 2 item 10: the sewn lints
+            "sewn-stock", "sewn-width"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

@@ -1,4 +1,4 @@
-"""The `timber` card (M2e Task 9): US dimensional lumber (PS 20), EN 336 sections and plywood. A board drawn from the
+"""The `timber` card (M2e Task 9): US dimensional lumber (PS 20), EN 336 sections, plywood and OSB/3. A board drawn from the
 card's sketch passes its rule, turned or with its ends cut at a slant; one drawn at another size, or at its nominal
 size, fails it, citing its source; the specs give the research note's values (docs/superpowers/research/cards/
 timber.md); `aicad card timber` shows them."""
@@ -280,12 +280,23 @@ def test_the_plywood_thicknesses():
     assert timber.plywood(18.0) == timber.plywood(18)
 
 
+def test_the_osb_thicknesses():
+    """OSB/3 (plan rev 2 item 10, the shed's deck and roof sheathing): a merchant's thicknesses, nominal = actual,
+    sold as 2440 x 1220mm sheets; read as a plywood sheet is, so the same disc passes at its thickness."""
+    for t in (6, 8, 9, 11, 12, 15, 18, 22, 25):
+        spec = timber.osb(t)
+        assert spec.thickness == t * mm and spec.sheet == (1220 * mm, 2440 * mm)
+        assert str(spec) == f"timber {t}mm OSB/3" and spec.thickness.source.kind == "typical"
+    assert timber.osb(18.0) == timber.osb(18) and timber.osb() == timber.osb(18)
+    assert isinstance(timber.osb(11), timber.Plywood) and timber.osb(18) != timber.plywood(18)
+
+
 @pytest.mark.parametrize("call", [
     lambda: timber.dimensional("2x5"), lambda: timber.dimensional("4x2"), lambda: timber.dimensional(24),
     lambda: timber.dimensional("2x4", standard="CSA O141"), lambda: timber.metric(38, 90),
     lambda: timber.metric(89, 38), lambda: timber.metric(38.5, 89), lambda: timber.plywood(19),
     lambda: timber.plywood("3/5"), lambda: timber.plywood("3/5 CAT"), lambda: timber.plywood(True),
-    lambda: timber.plywood(18 * mm),
+    lambda: timber.plywood(18 * mm), lambda: timber.osb(10), lambda: timber.osb("18"), lambda: timber.osb(True),
 ])
 def test_a_size_the_card_lacks_is_refused(call):
     with pytest.raises(CardError) as info:
@@ -325,7 +336,7 @@ def test_aicad_card_timber_shows_the_specs_values_rules_and_conventions(capsys):
         assert f"    {item}: " in out, item
     assert main(["card", "timber", "--json"]) == 0
     card = json.loads(capsys.readouterr().out)["card"]
-    assert [s["name"] for s in card["specs"]] == ["dimensional", "metric", "plywood"]
+    assert [s["name"] for s in card["specs"]] == ["dimensional", "metric", "plywood", "osb"]
     fb = next(v for v in card["specs"][0]["examples"][0]["values"] if v["name"] == "fb")
     assert fb["value"] == {"value": 9.0494, "unit": "MPa"} and fb["kind"] == "standard"
     fm_d = next(v for v in card["specs"][1]["examples"][0]["values"] if v["name"] == "fm_d")

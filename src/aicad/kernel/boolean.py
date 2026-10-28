@@ -185,6 +185,9 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
         else:
             node = built.children[tool.name]
             rel = _relative(inverse, node.placement)
+            if getattr(cut, "_may_miss", False) and not _reaches(target.local_body.shape,
+                                                               node.local_body.shape.Moved(TopLoc_Location(rel))):
+                continue  # a tool the kit only offered (`Cut._may_miss`): it misses the target, so it cuts nothing
             shapes.append(node.local_body.shape.Moved(TopLoc_Location(rel)))
             tags.append(Tag(cut, "cut_by", key=tool.name))
             owners.append(index)
@@ -222,6 +225,18 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
     target.body = local.body if target.placement is None else moved(local.body, target.placement)
     target.tools = {**target.tools, **local.tools}
     target.key = key
+
+
+def _reaches(target, tool) -> bool:
+    """Whether `tool` overlaps `target` by more than the noise floor (`ops._noise` of the tool's volume): its boxes
+    first, then their common volume."""
+    a, b = Bnd_Box(), Bnd_Box()
+    BRepBndLib.Add_s(target, a)
+    BRepBndLib.Add_s(tool, b)
+    if a.IsOut(b):
+        return False
+    op = nd_common(target, tool)
+    return op.IsDone() and volume_props(op.Shape()).Mass() > _noise(_guard_volume(tool))
 
 
 def _owned(body: TaggedShape, shapes: list, cut: Cut) -> tuple[TaggedShape, list]:

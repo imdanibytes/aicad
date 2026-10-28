@@ -36,6 +36,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRep import BRep_Tool
 
 from aicad import framing_rules as rules
+from aicad.framing_rules import area, clip, fits, hull, inset  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import solids_of, vertices_of, volume
 
@@ -66,82 +67,7 @@ def _dot(a, b) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-# --- convex outlines ------------------------------------------------------------------------------------------
-
-def hull(points: list) -> list:
-    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
-    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
-    if len(pts) < 3:
-        return pts
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 1e-12:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 1e-12:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
-
-
-def clip(poly: list, n: tuple, c: float) -> list:
-    """The part of convex `poly` where n·p >= c (Sutherland-Hodgman, one half-plane)."""
-    out = []
-    for i, p in enumerate(poly):
-        q = poly[(i + 1) % len(poly)]
-        dp, dq = _dot(n, p) - c, _dot(n, q) - c
-        if dp >= 0:
-            out.append(p)
-        if (dp >= 0) != (dq >= 0):
-            t = dp / (dp - dq)
-            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-    return out
-
-
-def area(poly: list) -> float:
-    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))) / 2 if len(poly) > 2 else 0.0
-
-
-def inset(poly: list, distance_of) -> list:
-    """Convex counter-clockwise `poly` with each edge moved in by `distance_of(p, q)` (mm)."""
-    out = list(poly)
-    for i, p in enumerate(poly):
-        q = poly[(i + 1) % len(poly)]
-        ex, ey = q[0] - p[0], q[1] - p[1]
-        n = math.hypot(ex, ey)
-        if n < 1e-9 or not out:
-            continue
-        inward = (-ey / n, ex / n)  # left of a counter-clockwise edge
-        out = clip(out, inward, _dot(inward, p) + distance_of(p, q))
-    return out
-
-
-def fits(poly: list, along: float, across: float) -> int:
-    """How many points of a grid `along` apart in x and `across` apart in y fit in convex `poly`, its rows from
-    `poly`'s lowest y and each row from its left end."""
-    if not poly:
-        return 0
-    ys = [p[1] for p in poly]
-    lo, hi = min(ys), max(ys)
-    count, j = 0, 0
-    while lo + j * across <= hi + 1e-9:
-        y = lo + j * across
-        xs = []
-        for i, p in enumerate(poly):
-            q = poly[(i + 1) % len(poly)]
-            if (p[1] - y) * (q[1] - y) <= 0 and abs(q[1] - p[1]) > 1e-12:
-                xs.append(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]))
-            elif abs(p[1] - y) <= 1e-9:
-                xs.append(p[0])
-        if xs:
-            count += int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1
-        j += 1
-    return count
+# --- convex outlines: `framing_rules`' (pure, so the framing kit reads them too) ------------------------
 
 
 # --- a nail joint --------------------------------------------------------------------------------------------
@@ -187,6 +113,10 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     if gap > TOUCH:
         problems.append(f"{a_part.name} is {gap:.3g}mm from {b_part.name}: a nail joins members that touch")
         return {"problems": problems, "warns": warns, "words": words}
+    from aicad.kits.framing import Board
+
+    if isinstance(a_part, Board):
+        return sheet_nail_facts(a_built, b_built, a_part, b_part, nails, size)
     rho = rules.RHO_K.get(getattr(a_part.spec, "grade", None) or "", rules.RHO_K_DEFAULT)
     need = rules.PENETRATION * d
     if skew:
@@ -255,6 +185,68 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     if end_grain:
         words.append("into end grain: a smooth nail there carries no withdrawal load, and Eurocode 5 counts no "
                      "lateral load on it either (secondary members at a third)")
+    return {"problems": problems, "warns": warns, "words": words}
+
+
+def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) -> dict:
+    """A sheet nailed through its face into a member, as built (`nail_facts` for a `Board`): the member lies flat on
+    the sheet's face along a side of it (not its end); each nail reaches 8d into it (and not out of its far side,
+    `framing-nail-through`); the row along the contact holds `nails` within the sheathing spacings
+    (`board_rules.nail_row`: at most 150mm apart where the sheet's edge lands on the member, 300mm elsewhere, at
+    least 0.85 x 10d, each 3d from the sheet's edges and 5d and 10d from the member's sides and ends)."""
+    from aicad.board_rules import EC5_SHEATHING, PANEL_EDGE, clip_to, nail_row
+    from aicad.kits.framing import outline_of
+
+    d, length = rules.nail(size)
+    problems, warns, words = [], [], []
+    got = patch(a_built, b_built, a_part)
+    if got is None or got["axis"] != 1:
+        problems.append(f"{b_part.name} doesn't lie flat on {a_part.name}'s face: nail a sheet through its face into "
+                        f"a member under it")
+        return {"problems": problems, "warns": warns, "words": words}
+    _, bx, _, bz = _axes(a_built)
+    _, _, _, mz = _axes(b_built)
+    n = got["normal"]
+    if abs(_dot(n, mz)) > 0.5:
+        problems.append(f"{a_part.name} lies on {b_part.name}'s end: a sheet is nailed into a member's side, not its end "
+                        f"grain")
+        return {"problems": problems, "warns": warns, "words": words}
+    outline = outline_of(a_part)
+    poly = clip_to(got["poly"], outline)
+    along = (_dot(mz, bz), _dot(mz, bx))
+    norm = math.hypot(*along)
+    if area(poly) < AREA or norm < 1e-9:
+        problems.append(f"{b_part.name} lies under {a_part.name} outside its outline: no contact to nail")
+        return {"problems": problems, "warns": warns, "words": words}
+    row = nail_row(poly, (along[0] / norm, along[1] / norm), outline, d)
+    t1 = a_part.thickness.value
+    pen = length - t1
+    need = rules.PENETRATION * d
+    reach = [_dot(n, p) for p in vertices(b_built.body.shape)]
+    available = max(reach) - min(reach)
+    words.append(f"{nails} x {size}mm through {a_part.name} ({t1:g}mm) into {b_part.name}: {pen:.0f}mm in it "
+                 f"(8d {need:.1f}mm)")
+    if pen < need - 1e-9:
+        problems.append(f"each nail reaches {pen:.0f}mm into {b_part.name}, under 8d ({need:.1f}mm, "
+                        f"{EC5_SHEATHING.title.split(',')[0]}): use a nail at least {t1 + need:.0f}mm long")
+    if pen > available + 0.5:
+        warns.append(("framing-nail-through", f"the nails run {pen - available:.0f}mm out of {b_part.name}'s far side "
+                                              f"({available:.0f}mm across): clench them, or use a shorter nail"))
+    if not row.fewest:
+        problems.append(f"no {d:g}mm nail fits {b_part.name}'s contact with {a_part.name} at its edge distances "
+                        f"({PANEL_EDGE:g}d from the sheet's edges, {rules.EDGE:g}d from the member's sides): a thinner "
+                        f"nail, or a wider bearing for the sheet's edge")
+        return {"problems": problems, "warns": warns, "words": words}
+    gap_ = row.usable / (nails - 1) if nails > 1 else 0.0
+    where = "the sheet's edge on it" if row.edge else "an intermediate support"
+    words.append(f"a row along {row.usable:.0f}mm of the contact, {gap_:.0f}mm apart ({where}: at most {row.most:g}mm, "
+                 f"at least {row.least:.0f}mm; {PANEL_EDGE:g}d from the sheet's edges)")
+    if nails < row.fewest:
+        problems.append(f"{nails} nails along {row.usable:.0f}mm are {gap_:.0f}mm apart, over {row.most:g}mm "
+                        f"({where}, {EC5_SHEATHING.title.split(',')[0]}): use {row.fewest}")
+    elif nails > row.room:
+        problems.append(f"{nails} nails don't fit {row.usable:.0f}mm at {row.least:.0f}mm apart: it holds {row.room}; "
+                        f"use fewer or thinner nails")
     return {"problems": problems, "warns": warns, "words": words}
 
 

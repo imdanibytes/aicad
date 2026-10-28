@@ -338,8 +338,9 @@ def _rest(r) -> tuple:
 def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:
     """`(rows, findings)` for one machined part `node` (a `Built`) in its shop `frame`: a row for each hole of each of
     its `Holes` features in declaration order, then of the mounts of the clips screwed to it (`assembly`, the
-    `Built` that holds the part and its clips; `kernel.clips.mount_hole`); the positions are the mouths in the shop
-    frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
+    `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then of the split bores the assembly bored
+    it with another part (`mech.split_bore`: its half, "bored with <other> bolted on", `kernel.split_bores`); the
+    positions are the mouths in the shop frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
     feature or mount lists is an `unlisted-hole` warning, never a row."""
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import hole_axes
@@ -364,6 +365,11 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
+        from aicad.kernel.split_bores import split_rows
+
+        for rows, axis in split_rows(node, frame, assembly):  # its half of a bore shared with the part bolted on
+            groups.append(rows)
+            axes.append(axis)
     axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)
     from aicad.process import process_of
 

@@ -179,6 +179,24 @@ def test_a_socket_welds_round_its_mouth():
     assert abs(got - math.pi * (25.4 + 2 * weld.FIT)) < 0.05, c.message  # one rim: the socket is blind
 
 
+@pytest.mark.parametrize("butts, leg", [((0.0, 100.0), 0.6), ((100.0, 0.0), 0.9)])
+def test_a_butted_tubes_socket_leg_is_its_wall_at_the_socket(butts, leg):
+    """Review: a butted tube's `wall` (its butts') was the leg everywhere; set in its socket by its unbutted end,
+    the leg is the middle's wall there (single-butted at its far end), and the butt's where the butt is set in."""
+    class Butted(Assembly):
+        def build(self):
+            self.block = Block()
+            self.t = weld.tube((0 * mm, 0 * mm, 5 * mm), (0 * mm, 0 * mm, 400 * mm), od=25.4 * mm, wall=0.9 * mm,
+                               butt=weld.Butt(0.6 * mm, length=tuple(v * mm for v in butts), taper=40 * mm))
+            self.s = weld.socket(self.t, into=self.block)
+
+        def checks(self):
+            yield from weld.checks(self)
+
+    c = next(c for c in build(Butted(), STEEL).checks if c.name.startswith("weld s"))
+    assert c.passed and f"leg about the thinner wall ({leg:g}mm)" in c.message, c.message
+
+
 def test_a_kit_call_outside_an_assembly_or_on_a_loose_part_is_refused():
     from aicad.core.graph import ModelError
 

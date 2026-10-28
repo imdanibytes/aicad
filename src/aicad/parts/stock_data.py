@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, mm
+from aicad.errors import AicadError
 
 _HIWIN_MGN = "https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf"
 _HIWIN_HG = "https://almotion.nl/wp-content/uploads/2020/01/HG_QH_serie.pdf"
@@ -56,9 +57,9 @@ class CutStock:
         for name in ("longest", "minus", "plus"):
             v = getattr(self, name)
             if not (isinstance(v, Quantity) and v.dim == "length" and math.isfinite(v.value) and v.value >= 0):
-                raise ValueError(f"CutStock {self.maker}: {name} is a length of 0mm or more, got {v!r}")
+                raise AicadError(f"CutStock {self.maker}: {name} is a length of 0mm or more, got {v!r}", code="bad-part")
         if self.longest.value <= 0:
-            raise ValueError(f"CutStock {self.maker}: longest is the maker's longest piece, over 0mm")
+            raise AicadError(f"CutStock {self.maker}: longest is the maker's longest piece, over 0mm", code="bad-part")
 
     def fits(self, length: float) -> bool:
         """Whether a cut of `length` (mm) and its plus tolerance comes out of one piece."""

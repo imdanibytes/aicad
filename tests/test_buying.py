@@ -8,6 +8,7 @@ import pytest
 
 from aicad import Assembly, Pose, build, mm
 from aicad.cards import Source
+from aicad.errors import AicadError
 from aicad.kernel.fab_cuts import cut_rows
 from aicad.parts import MGN12, BallScrew, Rail
 from aicad.parts.cable_data import TERMINALS, CrimpContact
@@ -89,9 +90,9 @@ def test_a_rail_with_no_order_is_still_a_gap():
 
 
 def test_a_cut_stock_refuses_a_negative_tolerance_and_writes_a_symmetric_one():
-    with pytest.raises(ValueError, match="minus"):
+    with pytest.raises(AicadError, match="minus"):
         CutStock("X", 100 * mm, -1 * mm, 1 * mm)
-    with pytest.raises(ValueError, match="longest"):
+    with pytest.raises(AicadError, match="longest"):
         CutStock("X", 0 * mm, 1 * mm, 1 * mm)
     assert CutStock("X", 100 * mm, 0.5 * mm, 0.5 * mm).tolerance == "±0.5mm"
     assert CutStock("X", 100 * mm, 2 * mm, 1 * mm).tolerance == "+1/-2mm"

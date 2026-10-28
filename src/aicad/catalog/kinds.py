@@ -44,8 +44,8 @@ NOT_YET = (
     (("hot end", "hotend", "hot ends", "hotends", "extruder", "heated bed", "heatbed", "heat bed", "thermistor",
       "fan", "fans", "heater"), "printer parts: hot ends, extruders, fans, heated beds and thermistors",
      _OWN.format(cls="HotEnd", body="its envelope: a Cylinder or an Extrude, with a port at the nozzle's tip")),
-    (("circlip", "e-clip", "eclip", "retaining ring", "collar"),
-     "retaining rings and collars",
+    (("e-clip", "eclip", "collar", "shaft collar"),
+     "e-clips and shaft collars (DIN 471/472 circlips are aicad.parts': Circlip)",
      _OWN.format(cls="Collar", body="Extrude(Sketch.circle(od / 2), width), its bore Holes(d, ...) (washers, "
                                     "sleeves, nylocs, shoulder bolts and PEM standoffs are aicad.parts': Washer, "
                                     "Sleeve, HexNut, ShoulderBolt, Standoff)")),

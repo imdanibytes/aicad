@@ -123,7 +123,8 @@ PROCESSES = {
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
-                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink",
+                      "hole-edge"),
                      lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
@@ -141,7 +142,8 @@ PROCESSES = {
     # `aicad.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge"),
+                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
+                      "hole-edge"),
                      lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet"),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`

@@ -1,13 +1,15 @@
 """The drill housing example (`examples/drill`): it builds, its two halves not interfering; the rims are G2 (their
 curvature continuous: `continuity` reads no jump); the bosses meet the wall's inside; the letters stand and sink
-0.4mm; the moulding lints report what is true of the model (undrafted letters, OCCT-200; sharp feet) and nothing
-else; its size is the docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
+0.4mm; the moulding lints report what is true of the model (undrafted letters, OCCT-200; sharp feet; the bosses' sink
+risk, a note) and nothing else; the fab pack finds the five PT K30 screws (hardware spec §5); its size is the
+docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
 import shutil
 from pathlib import Path
 
 import pytest
 
 from aicad import build_file
+from aicad.kernel.fab_bom import bom_rows
 from aicad.kernel.faces import extent_along
 from aicad.kernel.measure_expr import measure
 
@@ -26,7 +28,8 @@ def result(tmp_path_factory):
 def test_it_builds_its_halves_apart(result):
     assert result.built is not None
     assert not [d for d in result.diagnostics if d.level == "error"]
-    assert all(c.passed for c in result.checks) and len(result.checks) == 1
+    assert all(c.passed for c in result.checks) and len(result.checks) == 2
+    assert any("pilot wall" in c.name for c in result.checks)  # the right half's bosses round their PT K30 pilots
 
 
 def test_the_lints_report_the_letters_and_the_sharp_feet_only(result):
@@ -36,6 +39,17 @@ def test_the_lints_report_the_letters_and_the_sharp_feet_only(result):
     assert len(drafts) == 2  # the letters' sides, one finding a half (OCCT-200)
     for d in drafts:
         assert (".logo.side" in d.message or ".rating.side" in d.message) and "Plastic Injection Molding" in d.message
+    # the bosses' 3.3mm walls round their pilots are over 60% of the 2mm wall: a note, not a warning
+    [sink] = [d for d in result.diagnostics if d.code == "mould-boss-sink"]
+    assert sink.level == "info" and "5 of its 5 bosses" in sink.message and "3.33mm" in sink.message
+
+
+def test_the_fab_pack_finds_the_five_screws(result):
+    rows, _ = bom_rows(result, result.profile)
+    [screws] = [r for r in rows if r.designation.startswith("PT K30")]
+    # a 3mm counterbore floor, then 6mm engaged at least (EJOT, ABS): 9mm, so PT's 10mm length
+    assert screws.designation == "PT K30x10 (EJOT WN 1452 pan head)" and screws.qty == 5
+    assert "grip 3 + engagement 7" in screws.source
 
 
 def test_its_rims_are_g2(result):

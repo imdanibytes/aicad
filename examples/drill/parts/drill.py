@@ -26,9 +26,12 @@ How it is made (each half; `SIDE` mirrors it):
   rolling ball's G1 (whose curvature jumps 1/r at each edge). It is shelled 2mm open at the parting plane (the smooth
   offset: OCCT-160).
 - Five screw bosses (9mm at the parting plane, drafted 1.5deg, roots rounded 1mm) grow from the parting plane `until`
-  the wall's inside (`Extrude(..., until=faces)`): no heights read off by hand. The right half's take 2.4mm pilots
-  for 3mm plastite screws, 12mm deep; the left half's take 3.4mm clearance holes and 6.4mm counterbores for the
-  heads, cut from outside `until` 3mm short of the parting plane (`offset=-3mm`).
+  the wall's inside (`Extrude(..., until=faces)`): no heights read off by hand. The right half's take pilots for EJOT
+  PT K30 thread-forming screws (`hole.pilot(PT_K30, "forming", material="abs", wall=2mm)`: EJOT's ABS row, a 2.4mm
+  pilot, a boss wall of at least 1.8mm, 6mm engaged), 12mm deep; the left half's take 3.4mm clearance holes for them
+  (`hole.clearance(PT_K30)`) under 6.4mm counterbores for the heads, cut from outside `until` 3mm short of the parting
+  plane (`offset=-3mm`), the clearance holes drilled from the counterbores' floors. The fab pack finds the five
+  screws, PT K30x10, a 3mm grip and 7mm engaged.
 - The trigger's opening is a 16 x 18mm pocket 8mm into each half from the parting plane; four drafted slots vent the
   motor at the barrel's rear.
 - "AICAD" stands 0.4mm proud of the right half, raised `until` the end face and the G2 round it crosses
@@ -36,9 +39,10 @@ How it is made (each half; `SIDE` mirrors it):
 
 What it reports: the halves do not interfere; the moulding lints find the letters' sides undrafted (OCCT cannot draft
 a font's outline: OCCT-200, so lettering is refused a taper) and the counterbores' floors and the letters' feet sharp
-inside corners. Those are true of the model and stay visible. Not modelled: the parting line's shut-off and the
-mould's gates, ejector pins and cooling (aicad models no mould, only reads a part for one), sink marks behind the
-bosses (no sink lint yet), the motor and the battery's latch."""
+inside corners. Those are true of the model and stay visible. The bosses' 3.3mm walls round their pilots are over 60%
+of the 2mm wall they stand on, so `mould-boss-sink` notes they may sink on the outside (cored bosses are the fix,
+not modelled). Not modelled: the parting line's shut-off and the mould's gates, ejector pins and cooling (aicad models
+no mould, only reads a part for one), the motor and the battery's latch."""
 
 from aicad import (
     Assembly,
@@ -52,8 +56,10 @@ from aicad import (
     Sketch,
     deg,
     mm,
+    hole,
     no_interference,
 )
+from aicad.parts import PT_K30
 
 WIDTH = 23.0  # the half's depth from the parting plane (the housing is 46mm wide)
 WALL = 2.0
@@ -89,8 +95,9 @@ def outline(s):
 
 BOSSES = [(72, 158), (128, 152), (84, 104), (52, 22), (112, 22)]  # (x, z) of the screws joining the halves
 BOSS_R = 4.5  # the bosses' radius at the parting plane (9mm: room round the left half's counterbores)
-PILOT = 2.4  # the right half's pilot holes (0.8 x the screw)
-CLEAR = 3.4  # the left half's clearance holes
+SCREW = PT_K30  # the five screws joining the halves: EJOT PT K30 (3mm) thread-forming screws
+PILOT = hole.pilot(SCREW, "forming", material="abs", wall=WALL * mm)  # 2.4mm, EJOT's ABS row
+CLEAR = hole.clearance(SCREW)  # 3.4mm, ISO 273 medium
 HEAD = 3.2  # the left half's counterbores' radius (a 5.5mm pan head)
 FLOOR = 3.0  # the counterbores' floor over the parting plane
 VENTS = [(34 + 7 * i, 160) for i in range(4)]  # (x, z): the motor's cooling slots, on the barrel's rear
@@ -135,7 +142,7 @@ class Right(Half):
         self.inside = Datum.frame(at=(0 * mm, (WIDTH - 1) * mm, 0 * mm), normal=(0, 1, 0))  # within the end wall
         self.logo = Extrude(Sketch.text("AICAD", 9 * mm).on(self.inside, offset=(-LOGO[0] * mm, LOGO[1] * mm)),
                             until=[self.body.end, self.round.faces], offset=0.4 * mm)
-        self.pilots = Holes(PILOT * mm, depth=12 * mm).through(self.boss.start)
+        self.pilots = Holes(PILOT, depth=12 * mm).through(self.boss.start)
 
 
 class Left(Half):
@@ -149,7 +156,7 @@ class Left(Half):
         self.counterbores = Extrude(Sketch.circle(HEAD * mm).on(self.outside).at_each(
             [(x * mm, z * mm) for x, z in BOSSES]), cut=True, until=self.boss.start, offset=-FLOOR * mm,
             taper=DRAFT * deg)
-        self.clear = Holes(CLEAR * mm).through(self.boss.start)
+        self.clear = Holes(CLEAR, depth=FLOOR * mm).through(self.counterbores.end)  # each floor to the parting plane
         self.rating = Extrude(Sketch.text("12V", 10 * mm).on(self.outside, offset=(RATING[0] * mm, RATING[1] * mm)),
                               cut=True, until=self.body.end, offset=-0.4 * mm)
 

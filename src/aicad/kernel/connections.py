@@ -45,7 +45,7 @@ SLIDE = 0.5  # mm: a rod and a bore whose radii differ by more than TOUCH and at
 # side on FDM), not a clearance hole
 AIR = 10.0  # mm: the most air a screw crosses between two plies (a tensioner's screw its slider's 7mm gap; a shelf
 # 20mm over a base's insert is not screwed to it, though a stock screw would reach)
-TAKES = ("insert", "pilot", "nut_trap", "tapped")  # the holes a screw is driven into (a clearance: a nut beyond)
+TAKES = ("insert", "pilot", "nut_trap", "tapped", "clinch_thread")  # hardware spec §5: a PEM nut's or standoff's  # the holes a screw is driven into (a clearance: a nut beyond)
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ def _apart(w: np.ndarray, *bores: _Bore) -> float:
 def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> Screw:
     """A screw from `head`'s part into `into`'s, along `e`, entering `into`'s bore at `at` along `e`."""
     spec = into.holes.spec
-    item = spec.item.bolt if spec.purpose == "insert" else spec.item
+    item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
     point = into.mouth + (at - float(into.mouth @ e)) * e
     return Screw(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)

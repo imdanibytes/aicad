@@ -28,6 +28,7 @@ KIND_QUERIES = {
     "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2
     "dowel_pin": "dowel pin",  # hardware spec §3
+    "clinch_nut": "clinch nut", "standoff": "m3 standoff",  # hardware spec §5
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '
@@ -41,11 +42,11 @@ NOT_YET = (
     (("hot end", "hotend", "hot ends", "hotends", "extruder", "heated bed", "heatbed", "heat bed", "thermistor",
       "fan", "fans", "heater"), "printer parts: hot ends, extruders, fans, heated beds and thermistors",
      _OWN.format(cls="HotEnd", body="its envelope: a Cylinder or an Extrude, with a port at the nozzle's tip")),
-    (("standoff", "standoffs", "circlip", "e-clip", "eclip", "retaining ring", "collar"),
-     "standoffs, retaining rings and collars",
-     _OWN.format(cls="Standoff", body="Extrude(Sketch.polygon(6, across_flats=af), length), its tapped ends "
-                                      "Holes(hole.tapped(M3), depth) (washers, sleeves, nylocs and shoulder bolts are "
-                                      "aicad.parts': Washer, Sleeve, HexNut, ShoulderBolt)")),
+    (("circlip", "e-clip", "eclip", "retaining ring", "collar"),
+     "retaining rings and collars",
+     _OWN.format(cls="Collar", body="Extrude(Sketch.circle(od / 2), width), its bore Holes(d, ...) (washers, "
+                                    "sleeves, nylocs, shoulder bolts and PEM standoffs are aicad.parts': Washer, "
+                                    "Sleeve, HexNut, ShoulderBolt, Standoff)")),
     (("tube", "tubes", "tubing", "pipe", "hollow rod", "hollow shaft"), "tubes",
      _OWN.format(cls="Tube", body="Extrude(Sketch.circle(od / 2), length) with its bore Extrude(Sketch.circle(id / 2)"
                                   ".on(...), cut=True)")),

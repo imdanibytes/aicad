@@ -5,7 +5,7 @@ and every miss printed the template for a bolt of your own whatever was asked.
 - A kind's name as the catalogue prints it (`drag_chain`, `ball_screw`, `end_support`) finds that kind, as its
   spaced form does.
 - A miss lists the nearest kinds and names, with their own-part lines, never the generic Bolt template; a common ask
-  aicad has no part for (a KW12 microswitch, a hot end, a standoff, a tube, a D rod) says "not in the catalogue
+  aicad has no part for (a KW12 microswitch, a hot end, a circlip, a tube, a D rod) says "not in the catalogue
   yet" and how to write your own.
 - `aicad card nema` lists the cards `nema` names instead of suggesting the name it refused; a keyword of one card
   is that card."""
@@ -82,7 +82,7 @@ def test_several_words_still_match_as_one_query(capsys):
 # --- misses -----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("query, what", [
-    ("hot end", "hot ends"), ("hotend", "hot ends"), ("standoff", "standoffs"), ("tube", "tubes"), ("d rod", "D-cut rods"),
+    ("hot end", "hot ends"), ("hotend", "hot ends"), ("circlip", "retaining rings"), ("tube", "tubes"), ("d rod", "D-cut rods"),
     ("heated bed", "heated beds"),
 ])
 def test_a_common_ask_aicad_lacks_says_not_yet_and_how_to_write_your_own(query, what, capsys):
@@ -120,7 +120,7 @@ def test_a_miss_near_nothing_lists_every_kind(capsys):
     assert lines[0] == "no catalog item matches 'zqxjv'"
     assert lines[1] == (f"nothing in the catalogue is near it; aicad catalog alone lists its {len(KINDS)} kinds with "
                         "a query to try each:")
-    assert lines[2].startswith("  bolt (16), insert (4), ")
+    assert lines[2].startswith("  bolt (22), insert (4), ")  # hardware spec §5: and the six PT screws
     assert max(len(line) for line in lines) <= 200
     assert "your own: Bolt(" not in out
 

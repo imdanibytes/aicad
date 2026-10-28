@@ -18,6 +18,12 @@ way out is read for them.
 - `mould-inside-corner` (warning): a sharp inside corner between two moulded faces, or a fillet between them under
   `[mould] fillet` (`cast_lints._corners`): rubber tears from it.
 
+- `mould-boss-sink` (info, hardware spec §5): a thread-forming screw's boss (a `hole.pilot(..., wall=)` naming the
+  nominal wall it stands on) whose wall round its pilot, read by rays as the `pilot wall` check reads it (its
+  thinnest), is over `SINK_SHARE` (60%) of that wall: it sinks on the face behind it
+  (`aicad.parts.plastic_screw_data.SINK`). EJOT's boss (2·d in ABS) is often thicker than that on a thin wall: core it
+  round the screw, or stand it off the wall on ribs.
+
 Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
 points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
 import math
@@ -28,7 +34,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kernel.cast_lints import _corners, _walls, cored_test
 from aicad.mould_rules import AICAD_PIECES, cited
 
-CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner")
+CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink")
 BACK = -math.sin(math.radians(0.5))  # a sample leaning back past this from its piece's way out is not drawn by it
 
 
@@ -165,6 +171,56 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., "
                         f"reason=...)",
                         list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
+    out += _boss_sink(node, profile)
+    return out
+
+
+def _boss_sink(node, profile) -> list[Diagnostic]:
+    """`mould-boss-sink` (the module's docstring): each `Holes` of a forming pilot that names its nominal `wall`, its
+    thinnest wall round the pilot (`kernel.hole_checks`' radial rays, as the `pilot wall` check) against
+    `SINK_SHARE` of it."""
+    from aicad.core.features import Holes
+    from aicad.diagnostics import INFO
+    from aicad.kernel.hole_checks import Rays, _outline, _radial_wall, _through_depth, hole_axes
+    from aicad.parts.plastic_screw_data import SINK, SINK_SHARE, sinks
+    from aicad.process import print_direction_of, process_of
+    from aicad.refs.tags import Tag
+
+    part = node.part
+    pilots = [h for h in part.features if isinstance(h, Holes) and h.spec is not None and h.spec.purpose == "pilot"
+              and getattr(h.spec, "wall", None) is not None]
+    if not pilots or node.local_body is None:
+        return []
+    out = []
+    rays = Rays(node.local_body.shape)
+    process = process_of(part, profile).value
+    direction = print_direction_of(part, profile).value
+    for holes in pilots:
+        resolved = holes.spec.resolve(process, profile)
+        readings = []
+        for a in hole_axes(node, holes):
+            outline = _outline(a, holes, resolved, direction)
+            depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
+            if depth > 0:
+                r = _radial_wall(rays, a, depth, outline)
+                if r.why is None and r.value > 0:
+                    readings.append(r)
+        nominal = holes.spec.wall.value
+        found = [r for r in readings if sinks(r.value, nominal)]
+        if not found:
+            continue
+        worst = max(found, key=lambda r: r.value)
+        many = f" ({len(found)} of its {len(readings)} bosses)" if len(readings) > 1 else ""
+        role = next((r for r in ("wall", "side") if r in getattr(type(holes), "ROLES", ())), None)
+        out.append(Diagnostic(INFO, "mould-boss-sink", part.path,
+                              f"{holes}{many}: a boss wall of {worst.value:.3g}mm round its pilot, over "
+                              f"{SINK_SHARE:.0%} of the {nominal:g}mm wall it stands on ({SINK.title}): it may sink on "
+                              f"the face behind it; fix: core the boss round the screw, stand it off the wall on ribs, "
+                              f"or allow('mould-boss-sink', on=..., reason=...) where the face is hidden",
+                              source=getattr(holes, "_source", None) or part._source,
+                              flags=frozenset({Tag(holes, role)}) if role else frozenset(),
+                              measured=f"{worst.value:.3g}mm", expected=f"<= {SINK_SHARE * nominal:.3g}mm",
+                              location=tuple(float(c) for c in worst.point)))
     return out
 
 

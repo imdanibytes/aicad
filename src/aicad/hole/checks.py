@@ -52,8 +52,11 @@ WOOD_ENGAGE_WHY = ("typical: a wood screw's thread 3·d into the piece holding i
 
 
 def stock_lengths(screw) -> tuple:
-    """The stock lengths (mm) rule C picks from: a wood screw's (`WOOD_STOCK_MM`), a metric screw's (`STOCK_MM`), an
-    inch machine screw's none."""
+    """The stock lengths (mm) rule C picks from for `screw`: its own `lengths` (a thread-forming screw's, hardware spec
+    §5), a wood screw's (`WOOD_STOCK_MM`, §3), `STOCK_MM` for a metric screw; none for an inch machine screw."""
+    own = getattr(screw, "lengths", None)
+    if own:
+        return tuple(own)
     if getattr(screw, "kind", None) == "wood_screw":
         return WOOD_STOCK_MM
     return STOCK_MM if screw.name.upper().startswith("M") else ()
@@ -87,7 +90,11 @@ def min_engagement(spec) -> tuple[Quantity, str]:
                                          "whole length"
     if spec.purpose == "pilot" and getattr(spec.item, "kind", None) == "wood_screw":
         return spec.item.d * WOOD_ENGAGE, WOOD_ENGAGE_WHY
+    if spec.purpose == "clinch_thread":  # hardware spec §5: a PEM nut's whole thread, a standoff's 1·d
+        return spec.engagement, spec.item.engagement()[2]
     if spec.purpose == "pilot":
+        if getattr(spec, "engagement", None) is not None:  # hardware spec §5: EJOT PT's, by the plastic
+            return spec.engagement, f"EJOT PT: {spec.engagement.value / spec.item.d.value:g}·d in {spec.plastic}"
         return spec.item.d * 2, "EJOT: 2·d in plastic"
     return spec.item.d * 1, "Nord-Lock: 1·d in steel"
 
@@ -102,8 +109,8 @@ def nearest_lengths(low: float, high: float, lo: float, hi: float | None) -> tup
 
 
 def fitting_length(screw, grip: float, lo: float, hi: float | None) -> float | None:
-    """The shortest stock length (mm) of `screw` (`stock_lengths`: a metric or a wood screw) that engages `lo` to `hi`
-    (None: no limit) past `grip`; None for an inch machine screw, or when none does."""
+    """The shortest stock length (mm) of `screw` (`stock_lengths`: its own, a wood or a metric screw's) that engages
+    `lo` to `hi` (None: no limit) past `grip`; None for an inch machine screw, or when none does."""
     for length in stock_lengths(screw):
         engaged = length - grip
         if engaged >= lo - 1e-9 and (hi is None or engaged <= hi + 1e-9):
@@ -120,8 +127,8 @@ def derived_length(screw, grip: float, target: float, least: float, cap: float |
     n = fitting_length(screw, grip, target, cap)
     if n is not None:
         return n, False
-    if not stock_lengths(screw):
+    lengths = stock_lengths(screw)
+    if not lengths:
         return None, True
-    fits = [float(L) for L in stock_lengths(screw)
-            if L - grip >= least - 1e-9 and (cap is None or L - grip <= cap + 1e-9)]
+    fits = [float(L) for L in lengths if L - grip >= least - 1e-9 and (cap is None or L - grip <= cap + 1e-9)]
     return (fits[-1], True) if fits else (None, True)

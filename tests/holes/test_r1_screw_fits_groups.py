@@ -110,7 +110,8 @@ def test_a_pattern_of_parts_with_no_hole_for_a_screw_is_refused_naming_the_fix()
     c = only(Racks())
     assert c.code == "bad-check-args", c.message
     assert c.message == ("screw_fits into=racks.racks: its parts have no Holes made from hole.insert or hole.pilot or "
-                         "hole.tapped or hole.nut_trap: give the holes the screws go into, a Holes or a list of them"), \
+                         "hole.tapped or hole.nut_trap or hole.clinch_thread: give the holes the screws go into, a Holes or a "
+                         "list of them"), \
         c.message
 
 
@@ -127,7 +128,7 @@ def test_a_list_that_is_no_holes_is_refused_without_a_raw_repr():
 
     c = only(Wrong())
     assert c.code == "bad-check-args" and "object at 0x" not in c.message, c.message
-    assert "into= takes a Holes made from hole.insert or hole.pilot or hole.tapped or hole.nut_trap, a list of them, " \
+    assert "into= takes a Holes made from hole.insert or hole.pilot or hole.tapped or hole.nut_trap or hole.clinch_thread, a list of them, " \
            "or a pattern of parts each with one, got wrong.other.screws (hole.clearance(M5))" in c.message, c.message
 
 

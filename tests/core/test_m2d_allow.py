@@ -251,6 +251,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # the tire example: the moulding lints flag the faces they read
                              "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
                              "turn-off-axis",
+                             # hardware spec §5: the boss-sink note flags its pilots, sheet-clinch its Holes
+                             "mould-boss-sink", "sheet-clinch",
                              # the PC case: the sheet lints flag the flange, hole or louvre they read (not the whole
                              # part's unfold and blank)
                              "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",

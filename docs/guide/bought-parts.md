@@ -82,3 +82,25 @@ self.pin_hole = Holes(hole.dowel(PIN, fit="press"), at=[xyz(x=10*mm, y=0*mm)]).t
 The fab pack finds a screw either way up. A screw may come up through a base's clearance hole into a pilot or tap above it, while the clearance hole was drilled down from the base's top. The pack counts the screw's head from the hole's far end, where it actually bears, and gives the length by rule C. A hole drilled from the screw's own side has always worked this way. The gripper's two M3 bracket screws (up through the base) and the servo's M2 tab screws (down through the flipped servo's tabs) are found and listed.
 
 `hole.clearance` and `hole.pilot` take a wood screw too: `hole.clearance(WOOD_8_PAN)` gives the shank hole, and `hole.pilot(WOOD_8_PAN, "hardwood")` gives the makers' pilot. Rule C picks the length from the stock inch lengths (1/2 to 3in) so the thread engages at least 3·d (typical, a screw in withdrawal). The table's buttons take `wood.Button(screw=WOOD_8_PAN)`, a shank hole up through the body. The top has a 16mm pilot over each one. The BOM lists `ASME B18.6.1 #8 pan head wood screw x 1-1/4in (31.75mm)`, 14 of them. The screw holds the button to the top, and the tongue stays free in the apron's groove.
+
+## Sheet and moulded hardware
+
+**PEM self-clinching nuts and standoffs** (`CLS`/`CLSS` nuts, `SO`/`BSO`/`TSO` standoffs) are pressed into a sheet's punched hole. `aicad.parts` holds PennEngineering's figures for each: the mounting hole, the least sheet thickness and the least distance from the hole's centreline to an edge. Figures with no table read are marked `typical`. Look one up with `clinch("CLS-M3-1")`, or with `aicad lookup "clinch nut"` and `"m3 standoff"`.
+
+```python
+self.nut_holes = Holes(hole.clinch(NUT), at=[...]).through(self.lip.outer)      # the sheet
+self.nut = ClinchNut("CLS-M3-1").at(x, y, z, axis="+x")                           # the assembly
+self.ride(self.nut, on=self.chassis)                                              # fitted with the sheet
+```
+
+- `hole.clinch(item)` cuts the maker's hole, with nothing added.
+- The sheet's `sheet-clinch` lint warns when the sheet is thinner than the part needs, or when the hole sits too near an edge or a bend. It also notes a stainless sheet, which needs the SP (400-series) hardware.
+- `ClinchNut` and `Standoff` carry their own thread (`hole.clinch_thread`). The fab pack finds a screw driven into that thread as it would one into a tap, sizes it by rule C (a nut engages its whole thread, a standoff 1·d), and lists it in the BOM. The nut or standoff is a bought row of its own.
+- A plain SO needs a 1.02mm sheet. On 1mm steel, use the thin-sheet TSO.
+
+**Thread-forming screws for plastics** (EJOT PT / Plastite: `PT_K22` to `PT_K50`) cut their own thread in a moulded boss. `hole.pilot(PT_K30, "forming", material="abs", wall=2*mm)` reads EJOT's design table for the plastic:
+- the pilot;
+- a boss of the outside diameter (2–2.5·d), checked as `pilot wall`;
+- the engagement (1.7–2.2·d) that rule C sizes the screw to.
+
+The screw's BOM row uses the PT series' own lengths ("PT K30x10 (EJOT WN 1452 pan head)"). `wall=` is the part's nominal wall. A boss wall over 60% of it may sink the face behind it, and the mould lint `mould-boss-sink` notes this at info level. Coring the boss, or thinning it to the table's least, is the fix. The worked examples are `examples/pc_case` (the clinch nuts and the board's standoffs), `examples/drill` (the housing's PT K30 screws) and `examples/mouse` (the base screwed into two bosses in the shell).

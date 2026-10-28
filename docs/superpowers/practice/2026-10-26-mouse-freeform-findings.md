@@ -54,3 +54,11 @@ It builds with all 7 checks passing and no warning. The top shell, the base and 
 - The wheel's yoke, axle and encoder. The wheel floats in its slot.
 - The cable and its strain relief, the sensor and lens, the PTFE feet, and side buttons.
 - The board's standoffs and its hole pattern. The board lies on the base.
+
+## Follow-up 2026-10-28: the base's fixing
+
+The hardware-fits spec (§5) gives the mouse its base's fixing. Two EJOT PT K25 thread-forming screws go up through counterbored clearance holes in the base, into two 5.5mm bosses moulded in the shell behind the board. The bosses are drafted 1.5deg, grown from the foot's plane `until` the wall's inside, and their roots are rounded 1.2mm: a 1mm fillet on the drafted root reads 0.96mm, under the mould's 1mm.
+
+Their pilots are `hole.pilot(PT_K25, "forming", material="abs", wall=1.8*mm)` (EJOT's ABS row). The fab pack finds the two screws, PT K25x7, a 1.2mm grip and 5.8mm engaged, and the base's build step drives them into `shell.pilots`. The bosses' walls are over 60% of the 1.8mm shell, so `mould-boss-sink` notes them at info level.
+
+The nose is still held only by the foot round it: a real mouse hooks its base under the nose. The board's standoffs are not modelled.

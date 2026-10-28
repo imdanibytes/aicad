@@ -43,15 +43,25 @@ How it is made:
 What aicad checks: the slide (`mech.turns`, 1 to 100mm), the jaw clear of the body, each screw's fit and engagement,
 the plates' screws reached with the short arm of a hex key, and the build order with the jaw open 100mm, where the
 screw unscrews from the jaw's nut, and the screw in that nut (`threads_mate`, machined: by its class, 7e/7H). The
-pattern is the casting 1% over size (`[cast] shrinkage`). What it does not check: the jaw's clamping force and its
-lift under load.
+pattern is the casting 1% over size (`[cast] shrinkage`).
+
+What it checks of its strength (`thread.clamp_checks`, the power-screw equation): a firm one-handed pull of 300N on a
+knob (26.7N·m) gives the rated 5kN of clamping force; at the peak, 600N on the knob (both hands, or a body leaned on
+the bar: 53.4N·m), the screw's root section, the threads' shear over the 50mm nut, the screw's buckling over its
+longest free length (the collar to the nut at the jaw's smallest opening, pinned), and the jaws' bending where each
+leaves the body or its tongue (a cantilever estimate). The rating, 5kN, is aicad's (assumed): it holds a file or saw
+stroke of 300N on the jaws' friction (about 0.15 a face, two faces) with a margin of 5; makers quote more for a
+handle leaned on (unread). What it does not check: the jaw's lift (the keeper's and the lips' share of the couple
+between the screw's line and the plates' depends on where the jaw bears on the ways), and the body as a beam (its
+rails in tension and bending between the end block and the fixed jaw).
 """
 import math
 
-from aicad import (M6, M6_FLAT, M10, Assembly, Box, Cylinder, Datum, Extrude, Fillet, Holes, Length, Part, Sketch,
-                   Thread, build_order, deg, hex_key, hole, mm, no_interference, reach, screw_fits, thread,
-                   threads_mate)
+from aicad import (M6, M6_FLAT, M10, Assembly, Box, Cylinder, Datum, Extrude, Fillet, Holes, Length, N, Part, Sketch,
+                   Thread, build_order, check, deg, hex_key, hole, kN, mm, no_interference, reach, screw_fits,
+                   thread, threads_mate)
 from aicad.kits import mech
+from aicad.structure.data import METAL
 
 TR16 = thread.trapezoidal("Tr16x4")
 DRAFT = 1.5 * deg  # the pattern's draft on every cast wall
@@ -71,6 +81,11 @@ BAR = 18  # the handle bar's: its distance out from the face
 END = 170  # the end block's inner face (x): the screw's thrust face
 BACK, FRONT = -45, 195  # the body's ends (x)
 LUG = 28  # the base flange's reach past the body's sides
+NUT_FACE, NUT_LEN = 60, 50  # the moving jaw's nut: its face (x, in the jaw's axes) and its engaged length
+COLLAR_D = (28 + 16) / 2  # the thrust collar's bearing face on the end block: its mean diameter (Ø28 on a Ø16 bore)
+KNOB = 82 + 7  # a knob's middle, out from the screw's axis along the bar
+HAND, PEAK = 300 * N, 600 * N  # a firm one-handed pull on a knob, and both hands or a body leaned on the bar (assumed)
+RATED = 5 * kN  # the clamping force it is rated for (assumed, the module's docstring says why)
 
 
 def shrink(h):
@@ -150,8 +165,8 @@ class MovingJaw(Part):
         self.side_r = Extrude(rect(10, 60, SLOT - 1, SLOT + 5, WAYS), (WAYS - 13) * mm, cut=True)
         self.machined(self.block.start, self.seat, self.side_l, self.side_r, self.tongue.start)
         # drilled square to the screw, not to the tongue's drafted end
-        self.nut_at = Datum.frame(at=(60 * mm, 0 * mm, SCREW_Z * mm), normal="+x")
-        self.nut = Holes(hole.tapped(TR16), depth=50 * mm).through(self.nut_at)
+        self.nut_at = Datum.frame(at=(NUT_FACE * mm, 0 * mm, SCREW_Z * mm), normal="+x")
+        self.nut = Holes(hole.tapped(TR16), depth=NUT_LEN * mm).through(self.nut_at)
         self.plate_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=16 * mm,
                                 at=[(x * mm, (PLATE_Z - (JAW_TOP + WAYS) / 2) * mm) for x in (-35, 35)]
                                 ).through(self.seat.side["+u"])
@@ -279,6 +294,24 @@ class Vise(Assembly):
         # the plates' screws face each other across the open jaw: driven with the key's short arm (DIN 911 l2)
         yield reach([self.fixed_plate.screws, self.moving_plate.screws], hex_key(room=25 * mm), at=slide.to(OPEN * mm))
         yield build_order(self, at=slide.to(OPEN * mm))
+        yield from self.strength()
+
+    def strength(self):
+        """The screw by the power-screw equation, and the jaws' bending: each jaw a cantilever from where it leaves
+        the body (the fixed jaw's block on the rails) or its tongue (the moving jaw's), loaded at the plates' middle.
+        The longest free length in compression is at the smallest opening (1mm): the collar's face to the nut's."""
+        torque, peak = HAND * KNOB * mm, PEAK * KNOB * mm
+        yield from thread.clamp_checks(TR16, torque=torque, rated=RATED, peak=peak, collar=COLLAR_D * mm,
+                                       engaged=NUT_LEN * mm, free_length=(END - (1 + NUT_FACE)) * mm, ends="pinned",
+                                       screw=Screw.material, nut="grey_iron")
+        force = thread.clamp_force(TR16, torque=peak, collar=COLLAR_D * mm)
+        iron = METAL["grey_iron"].yield_  # EN-GJL-250's Rp0.1, standing for a yield grey iron does not have
+        t = shrink(WAYS - LIP)
+        for jaw, width, depth in (("fixed jaw", W - 2 * t, SEAT + 3 - (BACK + t)), ("moving jaw", 2 * (SLOT + 2), 40)):
+            arm = PLATE_Z - WAYS  # the plates' middle above the ways, where the jaw's root section is
+            sigma = 6 * force * (arm * mm) / (width * mm * (depth * mm) ** 2)
+            yield check(f"{jaw} bending at {peak.value:.3g}N·m (a cantilever estimate)", sigma <= iron,
+                        measured=sigma, expected=f"<= {iron} (grey iron's Rp0.1)")
 
     def slide(self):
         return mech.Slide(self.jaw, along="+x", range=(1 * mm, OPEN * mm), at=self.opening,

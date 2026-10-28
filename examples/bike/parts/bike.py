@@ -9,7 +9,8 @@ Intake:
   rake. The stack is solved so both axles sit 70mm above the bottom bracket.
 - Process: every tube is straight-gauge 4130 cut from a stockist's sizes (given: "welds"; assumed: TIG, chromoly);
   the dropouts are 5mm 4130 plate and the fork crown a 4130 block, machined; the wheels are bought (envelopes only).
-- Tubes (OD x wall): top and seat tube 1-1/8 x .035in, down tube 1-1/4 x .035in, head tube 1-1/2 x .083in (reamed
+- Tubes (OD x wall): top tube 1-1/8 x .035in, seat tube 1-1/8 x .049in, down tube 1-3/8 x .049in (oversized:
+  first 1-1/8 and 1-1/4 x .035in, which the pedalling fatigue check below read as short), head tube 1-1/2 x .083in (reamed
   for a 34mm external-cup headset, assumed), chainstays 7/8 x .035in ovalised to 16mm across at the shell, seat stays
   5/8 x .035in ovalised to 11mm across at the seat tube (so they sit side by side on it), steerer 1-1/8 x .065in,
   fork blades 7/8 x .049in, raked: straight from the crown and bent forward 30mm over their lower part. The bottom bracket shell is Ø40 x 2.6mm (a BSA shell, its threads not modelled), not a
@@ -35,8 +36,19 @@ tacked in a jig and TIG welded; the down tube, seat tube and chainstays are vent
 top tube and seat stays into the seat tube, and the fork's blades carry a 2mm vent each. What aicad checks: every
 joint touches and leaves no stub, each cope's dihedral angle (the narrowest, 45deg, at the seat stays' toe), every
 tube has a vent, the tires clear the stays, the fork crown and the down tube, and the fork turns in the head tube.
-What it does not check: the frame's stiffness and fatigue under riding loads, the welds' strength, the alignment
-after welding, the headset, bottom bracket and seat post fits, and brake reach."""
+
+The frame's strength (`weld.frame_checks`): its tubes as a space frame of rigidly welded round beams, held at the
+rear axle (both dropouts) and the head tube's foot (up and sideways: the test's fork on its roller), under ISO
+4210-6's pedalling test (1100N on each pedal in turn, the chain taking the crank's torque; from memory, unread) and
+1200N down on the seat tube's top (its vertical test). Each case's tubes against 4130's yield; the pedalling's
+left-to-right stress range over 100,000 cycles and the saddle's over 50,000 against a fillet weld's FAT 71 (EN
+1993-1-9, from memory) at each welded end and 4130's S-N line elsewhere; the bottom bracket's sideways stiffness
+under a pedal, for information (rigid welds: a real frame is softer). With 1-1/8 and 1-1/4 x .035in seat and down
+tubes the pedalling range at the bottom bracket was 270MPa against the weld's 193MPa: the two are .049in, the down
+tube oversized, and the frame's mass rose from 2.26kg to 2.68kg (its limit from 2.4kg to 2.8kg): butted tubes,
+thick only at their ends, are how real frames have both, and aicad does not model them. Nominal stresses only: a joint's hot-spot stress and 4130's softer heat-affected zone are not read.
+What it does not check: the fork, the welds' own throat, the alignment after welding, the headset, bottom bracket
+and seat post fits, and brake reach."""
 import math
 
 from aicad import (
@@ -48,6 +60,7 @@ from aicad import (
     Extrude,
     Holes,
     Length,
+    N,
     Part,
     Revolve,
     Sketch,
@@ -77,14 +90,17 @@ TAB = 28.0  # a stay's end, from the axle along its tab
 TIRE_R, TIRE_W, RIM_R = 337.0, 28.0, 311.0  # a 700 x 28c tire's outside radius and width; ISO 622's bead seat
 
 # 4130 tube (OD, wall), mm: the stockist's inch sizes
-TT = ST = (28.575, 0.889)  # 1-1/8 x .035
-DT = (31.75, 0.889)  # 1-1/4 x .035
+TT = (28.575, 0.889)  # 1-1/8 x .035
+ST = (28.575, 1.245)  # 1-1/8 x .049: .035 is short of the pedalling test's fatigue at the bottom bracket (below)
+DT = (34.925, 1.245)  # 1-3/8 x .049, oversized: likewise
 HEAD = (38.1, 2.108)  # 1-1/2 x .083
 CHAIN = (22.225, 0.889)  # 7/8 x .035
 SEATSTAY = (15.875, 0.889)  # 5/8 x .035
 STEERER = (28.575, 1.651)  # 1-1/8 x .065
 BLADE = (22.225, 1.245)  # 7/8 x .049
 SHELL = (40.0, 2.6)  # a BSA bottom bracket shell, 68mm wide
+BOSS_HOLE = ("drilled through the curved wall into the bore for a brazed-on boss: past the wall's thinnest line the lint's "
+             "rays meet the bore, not an edge (a .049in wall's holes read so, a .035in wall's did not)")
 
 
 def _v(*c):
@@ -173,6 +189,7 @@ class DownTube(weld.Tube):
         r = self.od.value / 2
         self.boss_at = Datum.frame(at=(r * mm, 0 * mm, 0.45 * self.length), normal="+x")
         self.bosses = Holes(6.5 * mm, depth=2 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 64 * mm)]).through(self.boss_at)
+        self.allow("hole-edge", on=self.bosses, reason=BOSS_HOLE)
 
 
 class SeatTube(weld.Tube):
@@ -183,6 +200,7 @@ class SeatTube(weld.Tube):
         r = self.od.value / 2
         self.boss_at = Datum.frame(at=(r * mm, 0 * mm, 0.3 * self.length), normal="+x")
         self.bosses = Holes(6.5 * mm, depth=2 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 64 * mm)]).through(self.boss_at)
+        self.allow("hole-edge", on=self.bosses, reason=BOSS_HOLE)
 
 
 class Blade(weld.Tube):
@@ -241,10 +259,25 @@ class Frame(Assembly):
 
     def checks(self):
         yield from weld.checks(self)
+        yield from self.strength()
         yield no_interference(self.chain_l, self.seat)
         yield no_interference(self.chain_r, self.seat)
         yield no_interference(self.stay_l, self.stay_r)
         yield no_interference(self.stay_l, self.top)
+
+
+    def strength(self):
+        """ISO 4210-6's pedalling and vertical tests on the frame (from memory: `weld.pedalling`'s source)."""
+        mid = REAR_OLD / 2 + PLATE / 2  # the dropouts' mid-planes, where the axle bears
+        holds = [weld.Hold(mm3(_v(REAR[0], mid, REAR[2])), on=self.drop_l),
+                 weld.Hold(mm3(_v(REAR[0], -mid, REAR[2])), on=self.drop_r),
+                 weld.Hold(mm3(HEAD_BOTTOM), fix="yz")]
+        cases = {**weld.pedalling(mm3(BB), mm3(REAR)),
+                 "saddle": [weld.Load(mm3(ST_TOP), (0 * N, 0 * N, -1200 * N))]}
+        yield from weld.frame_checks(self, holds=holds, cases=cases,
+                                     fatigue=[weld.Cycles(("pedal left", "pedal right"), 100_000),
+                                              weld.Cycles(("saddle",), 50_000)],
+                                     stiffness=[weld.Stiffness("pedal right", at=mm3(BB), along=(0, 1, 0))])
 
 
 class Crown(Part):
@@ -341,8 +374,10 @@ class Bike(Assembly):
         yield no_interference(self.rear, self.frame)  # the axle in the dropouts' slots
         yield no_interference(self.front, self.fork)
         m = mass(self.frame)
-        yield check("frame mass under 2.4kg (a straight-gauge steel road frame)", m < 2.4 * kg, measured=m,
-                    expected="< 2.4kg")
+        # 2.4kg with .035in seat and down tubes, which the pedalling fatigue check read as short; at .049in, the down
+        # tube oversized, it is 2.68kg: butted tubes (not modelled) are how a real frame has both
+        yield check("frame mass under 2.8kg (a plain-gauge steel road frame)", m < 2.8 * kg, measured=m,
+                    expected="< 2.8kg")
 
 
 __main_part__ = Bike

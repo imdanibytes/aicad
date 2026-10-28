@@ -47,13 +47,27 @@ between the two tubes' surfaces along the weld, which a fillet weld fills: under
 fails, Dowswell / AWS D1.1); and `weld vents`: a tube both of whose ends are sealed by welds, with no hole into it,
 warns `weld-vent` (the air in it blows through the closing weld).
 
+**The frame's stiffness and strength** (`aicad.kits.weld_frame`). `weld.frame_checks(self, holds=, cases=,
+fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams welded rigidly
+(`aicad.structure.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
+and loads it (`weld.Load(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
+pedalling test, from memory): each case's tubes against yield, each `weld.Cycles((a, b), count)`'s stress ranges
+against a weld's FAT 71 and the tube's S-N line, each `weld.Stiffness(case, at=, along=)` the load per mm a point
+moves.
+
+        yield from weld.frame_checks(self, holds=[weld.Hold(axle_l, on=self.drop_l), ...],
+                                     cases={**weld.pedalling(bb, axle), "saddle": [weld.Load(top, (0*N, 0*N, -1200*N))]},
+                                     fatigue=[weld.Cycles(("pedal left", "pedal right"), 100_000)],
+                                     stiffness=[weld.Stiffness("pedal right", at=bb)])
+
 **The fab pack** (`aicad export --format fab`) writes `welds.md` (the cut list: each tube's stock, its cut length,
 each end's cope; the weld schedule; the tube to buy) and `welds/<id>-<tube>-<end>.svg`, each cope's template at 1:1
 to print, wrap round the tube on its 0deg line and grind to.
 
 Not modelled: butted walls, a cope onto a run's bend or ovalised stretch (read as its straight round leg), the weld
 beads' own metal, lugs, mitres between tubes of one OD
-(a saddle at beta 1 is a knife edge), and the frame's distortion as it cools (alignment).
+(a saddle at beta 1 is a knife edge), and the frame's distortion as it cools (alignment); in the frame's checks, a
+joint's flexibility and its hot-spot stress, and the heat-affected zone's softening.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -71,8 +85,9 @@ from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
 
-__all__ = ["End", "Oval", "Tube", "TubeEnvelope", "Vent", "WeldJoint", "WeldVents", "checks", "cope", "slot",
-           "socket", "tube", "tube_ends", "tube_spine"]
+__all__ = ["Cycles", "End", "Hold", "Load", "Oval", "Stiffness", "Tube", "TubeEnvelope", "Vent", "WeldJoint",
+           "WeldVents", "checks", "cope", "frame_checks", "pedalling", "slot", "socket", "tube", "tube_ends",
+           "tube_frame", "tube_spine"]
 
 KINDS = ("cope", "slot", "socket")
 FIT = 0.01  # mm: a cope's and a socket's fit-up gap, each side: a branch as wide as its run (beta 1) cuts clean,
@@ -560,3 +575,14 @@ def checks(assembly: Assembly) -> tuple:
     out = [WeldJoint(kind, branch, onto, name, source=source) for name, kind, branch, onto, _ in found]
     out.append(WeldVents(tuple((kind, branch, onto, vent) for _, kind, branch, onto, vent in found), source=source))
     return tuple(out)
+
+
+from aicad.kits.weld_frame import (  # the frame checks, which read this module (imported last)
+    Cycles,
+    Hold,
+    Load,
+    Stiffness,
+    frame_checks,
+    pedalling,
+    tube_frame,
+)

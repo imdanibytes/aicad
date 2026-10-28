@@ -80,7 +80,7 @@ def test_the_fab_pack_has_the_cut_list(root):
     assert main(["export", "parts/table.py", "--root", str(root), "--format", "fab", "--no-skills"]) == 0
     pack = next((root / "out").glob("**/wood.md")).parent
     wood = (pack / "wood.md").read_text()
-    assert "| 12/4 |" in wood and "Lumber to buy" in wood and "Seasonal movement" in wood
+    assert "| 12/4 |" in wood and "Boards to buy" in wood and "Seasonal movement" in wood
     cut = (pack / "wood" / "cutlist.csv").read_text().splitlines()
     assert cut[0].startswith("id,part,qty,wood") and len(cut) > 5
     bom = next(pack.glob("**/bom.csv")).read_text()

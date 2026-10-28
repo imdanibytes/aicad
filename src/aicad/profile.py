@@ -46,7 +46,10 @@ FDM printer's settings, the fit allowances and the materials.
   "65%"]`, the indoor relative humidity's range over the year (a heated home's dry winter to a humid summer,
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
   furniture stock): a board shrinks from `made` to the driest season's equilibrium moisture content and swells to
-  the dampest's.
+  the dampest's. `stock = [{ quarter = "5/4", width = "200mm", length = "3m", species = "white_oak" }, ...]`, the
+  rough boards the yard sells that the cut list lays the blanks out on (`aicad.wood_layout`): each a quarter (4/4 to
+  16/4), a width and a length, and optionally the species (a material name) it is sold in, else any; unset, 150, 200
+  and 250mm wide by 2.4, 3.0 and 3.6m in every quarter (`wood_rules.STOCK_SOLD`, typical).
 - `[timber]` (the shed): `longest = "4.8m"`, the longest length the timber cut list buys (`framing_rules.lay_out`), a
   length that is easy to carry home; unset, any length the timber card sells. A piece longer than it is still bought,
   on the shortest length sold that holds it, and the pack says so.
@@ -202,6 +205,9 @@ class Profile:
     wood_rh: tuple = (30.0, 65.0)
     wood_temperature: float = 21.0
     wood_made: float = 8.0
+    # the boards sold: `(quarter, width, length, species or None)` each, widths and lengths Quantities (None: the
+    # defaults, `wood_rules.STOCK_WIDTHS` by `STOCK_LENGTHS` in every quarter)
+    wood_stock: tuple | None = None
     # `[timber]` (the shed): the longest length the cut list buys (None: any length sold)
     timber_longest: Quantity | None = None
     # `[board]` (sheet goods): the sheet sizes sold, `(length, width)` pairs (None: each product's own, else
@@ -325,7 +331,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "mould_shutoff", "sheet_radius", "sheet_k_factor",
                                                             "sheet_size", "sheet_brake", "cut_method", "cut_kerf",
                                                             "cut_thickest", "wood_rh",
-                                                            "wood_temperature", "wood_made", "timber_longest",
+                                                            "wood_temperature", "wood_made", "wood_stock",
+                                                            "timber_longest",
                                                             "board_sheets", "board_kerf", "sewn_roll"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
@@ -337,7 +344,7 @@ _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
 _CUT_KEYS = ("method", "kerf", "thickest")
-_WOOD_KEYS = ("rh", "temperature", "made")
+_WOOD_KEYS = ("rh", "temperature", "made", "stock")
 _TIMBER_KEYS = ("longest",)
 _BOARD_KEYS = ("sheets", "kerf")
 _SEWN_KEYS = ("roll_width",)
@@ -951,12 +958,50 @@ def _bad_made(value) -> str | None:
     return None
 
 
+_STOCK_TEXT = ("expected the boards sold, each a table of quarter (4/4 to 16/4), width and length (lengths over 0, "
+               "a width up to 1m, a length up to 12m) and optionally species (a material name), like "
+               "[{ quarter = \"5/4\", width = \"200mm\", length = \"3m\" }]")
+
+
+def _bad_wood_stock(value) -> str | None:
+    """Why a `[wood] stock` is not one: None, or one or more `(quarter, width, length, species or None)`."""
+    from aicad.wood_rules import QUARTERS
+
+    if value is None:
+        return None
+
+    def bad_length(q, most):
+        return not isinstance(q, Quantity) or q.dim != "length" or not math.isfinite(q.value) or \
+            not 0 < q.value <= most
+
+    if not isinstance(value, tuple) or not value or any(
+            not isinstance(b, tuple) or len(b) != 4 or b[0] not in [q[0] for q in QUARTERS]
+            or bad_length(b[1], 1000) or bad_length(b[2], 12000)
+            or not (b[3] is None or (isinstance(b[3], str) and b[3])) for b in value):
+        return _STOCK_TEXT
+    return None
+
+
+def _read_wood_stock(raw, filename: str) -> tuple:
+    if not isinstance(raw, list) or not raw or not all(
+            isinstance(b, dict) and set(b) <= {"quarter", "width", "length", "species"}
+            and {"quarter", "width", "length"} <= set(b) for b in raw):
+        raise _bad(filename, "wood.stock", _STOCK_TEXT)
+    return tuple((b["quarter"], _parse_quantity(b["width"], "length", filename, "wood.stock"),
+                  _parse_quantity(b["length"], "length", filename, "wood.stock"), b.get("species"))
+                 for b in raw)
+
+
 def _read_wood(section: dict, filename: str) -> dict:
     kwargs = {}
     for key, raw in section.items():
         if key not in _WOOD_KEYS:
             raise _bad(filename, f"wood.{key}", f"unknown key (keys: {', '.join(_WOOD_KEYS)})")
-        if key == "rh":
+        if key == "stock":
+            value = _read_wood_stock(raw, filename)
+            problem = _bad_wood_stock(value)
+            field_name = "wood_stock"
+        elif key == "rh":
             value = tuple(_percent(r) for r in raw) if isinstance(raw, list) else None
             problem = _bad_rh(value)
             field_name = "wood_rh"
@@ -976,7 +1021,7 @@ def _read_wood(section: dict, filename: str) -> dict:
 
 def _check_wood(get) -> tuple:
     return (("rh", _bad_rh(get("wood_rh"))), ("temperature", _bad_wood_temperature(get("wood_temperature"))),
-            ("made", _bad_made(get("wood_made"))))
+            ("made", _bad_made(get("wood_made"))), ("stock", _bad_wood_stock(get("wood_stock"))))
 
 
 def _bad_longest(value) -> str | None:

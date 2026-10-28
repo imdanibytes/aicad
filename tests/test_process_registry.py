@@ -29,6 +29,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "turn": (True, False, None, True, None),
         "tube": (True, False, None, False, "aicad.kernel.fab_welds"),
         "sheet": (False, False, "step", False, "aicad.kernel.fab_sheet"),
+        "cut": (False, False, "step", False, "aicad.kernel.fab_cut"),
         "timber": (True, False, None, False, "aicad.kernel.fab_timber"),
         "wood": (False, False, "step", False, "aicad.kernel.fab_wood"),
         "wound": (False, False, "step", False, None),
@@ -121,3 +122,14 @@ def test_every_registry_hook_names_a_function():
                 assert callable(named(hook)), (kind, hook)
     assert {k for k, p in PROCESSES.items() if p.part_check} == {"mould", "wood"}
     assert {k: p.unframed for k, p in PROCESSES.items() if p.unframed != "printed"} == {"mould": "moulded"}
+
+
+def test_the_processes_of_plan_rev_2_item_10():
+    """Profile cutting (`cut`): its `[cut]` section, its four lints and hole-edge, the face and hole ones scopable,
+    a made row from its STEP and its BOM blank, and its own folder of the fab pack (`cut.md`, `cut/`)."""
+    cut = PROCESSES["cut"]
+    assert (cut.settings, cut.lints_module, cut.blank) == ("cut", "aicad.kernel.cut_lints",
+                                                           "aicad.kernel.cut_lints:blank")
+    assert cut.lints == ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge")
+    assert cut.scopable == ("cut-profile", "cut-small-hole", "hole-edge")
+    assert LINTS["cut-profile"].level == "error" and LINTS["cut-stock"].level == "info"

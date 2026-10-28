@@ -173,6 +173,15 @@ PROCESSES = {
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                                "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
                      blank="aicad.kernel.sheet_lints:blank"),
+    # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
+    # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the
+    # fab pack's `cut/` (`aicad.kernel.fab_cut`)
+    "cut": Process("cut", "profile cut from plate (laser, waterjet or plasma): a 2D outline and its holes through the "
+                          "plate's thickness", "cut",
+                   ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge"),
+                   lints_module="aicad.kernel.cut_lints", part_file="step", fab_module="aicad.kernel.fab_cut",
+                   colour="#6F8FAF", scopable=("cut-profile", "cut-small-hole", "hole-edge"),
+                   blank="aicad.kernel.cut_lints:blank"),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "

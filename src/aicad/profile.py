@@ -31,6 +31,11 @@ FDM printer's settings, the fit allowances and the materials.
   part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
   6935's figure from each bend's radius over its thickness); `sheet_size = ["1250mm", "2500mm"]`, the stock sheet
   the flat patterns are nested on; `brake_length = "1250mm"`, the longest bend the press brake makes.
+- `[cut]` (profile cutting from plate; `aicad.cut_rules` gives the sources): `method = "laser"` ("waterjet" or
+  "plasma"), what the cut lints read the least hole and the thickest plate for; `kerf = "0.2mm"` (else the method's
+  typical), which `cut.md` names (the shop offsets its path by half of it) and no hole may be narrower than;
+  `thickest = { steel = "12mm" }`, the thickest plate the shop cuts, by material name or family (steel, stainless,
+  aluminium, brass), over the method's typical.
 - `[wood]` (the table): solid wood's seasonal movement (`aicad.wood_rules` gives the sources): `rh = ["30%",
   "65%"]`, the indoor relative humidity's range over the year (a heated home's dry winter to a humid summer,
   typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
@@ -174,6 +179,11 @@ class Profile:
     sheet_k_factor: float | None = None
     sheet_size: tuple = (1250 * mm, 2500 * mm)
     sheet_brake: Quantity = 1250 * mm
+    # `[cut]` (profile cutting): the method ("laser", "waterjet", "plasma"), its kerf (None: the method's typical) and
+    # the thickest plate the shop cuts, `(name, Quantity)` pairs by material or family (`aicad.cut_rules`)
+    cut_method: str = "laser"
+    cut_kerf: Quantity | None = None
+    cut_thickest: tuple = ()
     # `[wood]` (the table): the indoor humidity's seasonal range (%), the temperature (°C) and the moisture content the
     # wood is worked at (%) (`aicad.wood_rules`)
     wood_rh: tuple = (30.0, 65.0)
@@ -293,7 +303,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
                                                             "mould_pull", "sheet_radius", "sheet_k_factor",
-                                                            "sheet_size", "sheet_brake", "wood_rh",
+                                                            "sheet_size", "sheet_brake", "cut_method", "cut_kerf",
+                                                            "cut_thickest", "wood_rh",
                                                             "wood_temperature", "wood_made", "timber_longest"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
@@ -304,6 +315,7 @@ DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS 
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
+_CUT_KEYS = ("method", "kerf", "thickest")
 _WOOD_KEYS = ("rh", "temperature", "made")
 _TIMBER_KEYS = ("longest",)
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
@@ -952,12 +964,78 @@ def _check_timber(get) -> tuple:
     return (("longest", _bad_longest(get("timber_longest"))),)
 
 
+def _bad_cut_method(value) -> str | None:
+    from aicad.cut_rules import METHODS
+
+    if not isinstance(value, str) or value not in METHODS:
+        return f"expected one of {', '.join(METHODS)}, got {value!r}" if isinstance(value, str) else \
+            f"expected one of {', '.join(METHODS)}, got {type(value).__name__}"
+    return None
+
+
+def _bad_kerf(value) -> str | None:
+    """Why a `[cut] kerf` is not one: a length over 0, at most 5mm (None: the method's typical)."""
+    if value is None:
+        return None
+    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
+            not 0 < value.value <= 5:
+        return "expected a length over 0 and at most 5mm, like \"0.2mm\""
+    return None
+
+
+_THICKEST_TEXT = ("expected a table of lengths over 0 by material or family, like { steel = \"12mm\", aluminium = "
+                  "\"8mm\" }")
+
+
+def _bad_thickest(value) -> str | None:
+    """Why a `[cut] thickest` is not one: `(name, length over 0)` pairs."""
+    if not isinstance(value, tuple) or any(
+            not (isinstance(pair, tuple) and len(pair) == 2 and isinstance(pair[0], str)
+                 and isinstance(pair[1], Quantity) and pair[1].dim == "length" and math.isfinite(pair[1].value)
+                 and pair[1].value > 0) for pair in value):
+        return _THICKEST_TEXT
+    return None
+
+
+def _read_cut(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _CUT_KEYS:
+            raise _bad(filename, f"cut.{key}", f"unknown key (keys: {', '.join(_CUT_KEYS)})")
+        if key == "method":
+            problem = _bad_cut_method(raw)
+            if problem is not None:
+                raise _bad(filename, "cut.method", problem)
+            kwargs["cut_method"] = raw
+        elif key == "kerf":
+            value = _parse_quantity(raw, "length", filename, "cut.kerf")
+            problem = _bad_kerf(value)
+            if problem is not None:
+                raise _bad(filename, "cut.kerf", problem)
+            kwargs["cut_kerf"] = value
+        else:
+            if not isinstance(raw, dict):
+                raise _bad(filename, "cut.thickest", _THICKEST_TEXT)
+            value = tuple((str(name), _parse_quantity(v, "length", filename, f"cut.thickest.{name}"))
+                          for name, v in raw.items())
+            problem = _bad_thickest(value)
+            if problem is not None:
+                raise _bad(filename, "cut.thickest", problem)
+            kwargs["cut_thickest"] = value
+    return kwargs
+
+
+def _check_cut(get) -> tuple:
+    return (("method", _bad_cut_method(get("cut_method"))), ("kerf", _bad_kerf(get("cut_kerf"))),
+            ("thickest", _bad_thickest(get("cut_thickest"))))
+
+
 # Each process section's reader and check, by section, in the registry's order (a test holds every section a process
 # names, but [fdm], to a reader here)
 _READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet,
-            "wood": _read_wood, "timber": _read_timber}
-_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "wood": _check_wood,
-           "timber": _check_timber}
+            "cut": _read_cut, "wood": _read_wood, "timber": _read_timber}
+_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "cut": _check_cut,
+           "wood": _check_wood, "timber": _check_timber}
 _PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
 _PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
 _PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}

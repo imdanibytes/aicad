@@ -64,7 +64,7 @@ GEAR_DEFLECTION = Source("Shaft deflection at a gear", "0.01 m_n (Shigley's 0.01
                          "slope under 0.0005rad is given in the note, against ISO 6336's K_Hbeta (the reducer's 1.3)")
 TWIST_LIMIT = Source("Torsional stiffness of a machine shaft", "0.25deg per metre", "typical",
                      note="the usual limit for transmission shafts (Roloff/Matek's 0.25 to 0.5deg/m), from memory; an "
-                          "information unless a design asks it (twist=)")
+                          "information unless a design asks it (twist_per_m=)")
 TOOL_NOSE = Source("A turned shoulder's fillet radius", "0.4mm: a turning insert's nose radius", "typical",
                    note="the model's shoulders are sharp corners; a shaft is turned with a nose radius of 0.2 to "
                         "1.2mm (ISO 1832's nose radii), 0.4 the common finishing insert. Give fillet= the drawn one")

@@ -4,7 +4,8 @@ random helical gears, places, frames and loads,
 - the beam is in equilibrium: the gears' forces and the bearings' reactions add to nothing, so do their moments,
   and the moment past the shaft's far end is nothing;
 - `Shaft.of` reads what the typed form takes, for any frame of the train, link direction, input turn, gear place
-  and bearing places: each gear's middle along the shaft and its direction to its mate, the bearings' places, the
+  (either way up on its shaft) and bearing places:
+  each gear's middle along the shaft and its direction to its mate, the bearings' places, the
   turning sense, and so the same reactions;
 - the deflections and slopes go as the load (a linear beam), the twist as the torque.
 
@@ -59,18 +60,21 @@ normals = st.sampled_from(["+x", "-x", "+y", "-y", "+z", "-z", (1, 1, 0), (0.3, 
 
 
 @given(normals, st.floats(-180, 180), st.floats(0, 360), st.floats(-90, 90), st.floats(0, 30), st.floats(0, 30),
-       st.floats(-40, -20), st.floats(30, 46), st.floats(12, 26), st.floats(12, 26), st.booleans())
+       st.floats(-40, -20), st.floats(30, 46), st.floats(12, 26), st.floats(12, 26), st.booleans(), st.booleans(),
+       st.booleans())
 def test_shaft_of_reads_what_the_typed_form_takes(normal, turn, link_at, input_turn, n_gear, n_wheel, b0, b1,
-                                                  wp, wg, wheel_side):
+                                                  wp, wg, wheel_side, flip_p, flip_g):
     r = rig(normal=normal, at=(3.0, -4.0, 20.0), turn=turn, link_at=link_at, input_turn=input_turn, n_gear=n_gear,
-            n_wheel=n_wheel, bearings=(b0, b1), wheel_bearings=(b0, b1), width_p=wp, width_g=wg)
+            n_wheel=n_wheel, bearings=(b0, b1), wheel_bearings=(b0, b1), width_p=wp, width_g=wg, flip_pinion=flip_p,
+            flip_wheel=flip_g)
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=min(wp, wg) * mm)
     shaft, bearings = (r.shaft_g, [r.bearing_g0, r.bearing_g1]) if wheel_side else (r.shaft_p,
                                                                                      [r.bearing_p0, r.bearing_p1])
     read = mech.Shaft.of(r, shaft, train=r.train(), ratings=[rating], bearings=bearings)
     poses = r.train().poses(input_turn * deg)
     # by hand: both faces start on the train's n 0, the gear n along its shaft: the overlap's middle n + w/2; the
-    # mate in the link's direction (the wheel's back toward the pinion), less the shaft's own turn
+    # mate in the link's direction (the wheel's back toward the pinion), less the shaft's own turn; a gear flipped on
+    # its shaft spans the same face and turns with the shaft
     if wheel_side:
         z, toward, role, turning = n_wheel + min(wp, wg) / 2, link_at + 180 - poses[r.wheel].turn.value, "b", "cw"
     else:

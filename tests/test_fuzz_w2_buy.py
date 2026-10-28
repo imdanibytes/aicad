@@ -6,6 +6,7 @@ length (MxL) engages all its thread past the clip's base even at the clip's full
 something stops (a blind hole, a T-nut's slot floor, an insert's hole) is length to suit, the range past the base
 given."""
 from collections import Counter
+from dataclasses import replace
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -69,7 +70,7 @@ SCREWED = sorted(n for n, c in CLIPS.items() if c.fixing is not None)
 @given(st.sampled_from(SCREWED), st.sampled_from(["fdm", "cnc", "none"]), st.floats(0.5, 40.0),
        st.sampled_from([None, 6.0, 8.0]))
 def test_a_screwed_mount_buys_each_item_by_its_kind_and_never_a_short_screw(name, process, wall, slot):
-    spec = CLIPS[name]
+    spec = replace(CLIPS[name], base=None)  # the unpublished base's rules (a catalogue base: test_fuzz_buying.py)
     plan = clr.mount_plan(spec, "screw", TIES["HT_T50R"] if spec.tie_max is not None else None, process, wall,
                           slot=slot if process == "none" else None)
     if plan.refused is not None:

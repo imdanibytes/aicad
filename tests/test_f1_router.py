@@ -38,8 +38,17 @@ W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and 
 W4 = {  # W4's screws over W3's (the mains box): designation: qty
     "ISO 4762 M3x10": 6,    # the inlet's two into the case's rear wall, the cover's four into its rim
 }
+SHEET2 = {  # sheet metal round two's over W4's (the bay's cover and Z's sheet motor bracket): designation: qty
+    "ISO 4762 M4x10": 8,    # the cover's four into its posts; Z's motor's four into the bracket's clinch nuts
+    "ISO 4762 M4x16": 0,    # the posts' four up through the base, Z's motor's four (M4x16 into the 12mm plate) gone
+    "ISO 4762 M5x20": -4,   # Z's bracket's four into the bed's end: M5x16 now (the 2mm bracket for the 12mm plate)
+    "ISO 4762 M5x16": 4,
+    "ISO 4762 M3x12": -2,   # Z's switch plate's two: M3x8 into the shelf's clinch nuts
+    "ISO 4762 M3x8": 2,
+}
 DECLARED = {  # the docstring's bought-not-modelled lines, now buy(...) in the checks: designation -> (qty, used on)
     "35N gas strut": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
+    "edge grommet strip, for 1mm sheet": (0.1, ""),  # sheet metal round two: the bay cover's notch, in metres
 }  # W3 Task 11: the "48V stepper driver" buy is gone: the three DM556T are modelled (bought rows)
 TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"
 
@@ -59,9 +68,10 @@ def _rows(pack):
 
 
 def test_the_fasteners_match_the_probes_hand_count(pack):
-    """The probe's hand count, plus W3 Task 11's screws (each named in `W3`) and W4's (`W4`)."""
+    """The probe's hand count, plus W3 Task 11's screws (each named in `W3`), W4's (`W4`) and sheet metal round
+    two's (`SHEET2`)."""
     got = {r["designation"]: r["qty"] for r in _rows(pack) if r["kind"] == "fastener" and not r.get("comes_with")}
-    want = {k: HAND.get(k, 0) + W3.get(k, 0) + W4.get(k, 0) for k in {*HAND, *W3, *W4}}
+    want = {k: HAND.get(k, 0) + W3.get(k, 0) + W4.get(k, 0) + SHEET2.get(k, 0) for k in {*HAND, *W3, *W4, *SHEET2}}
     assert {k: got.get(k) for k in want} == want, {k: (got.get(k), v) for k, v in want.items() if got.get(k) != v}
 
 
@@ -98,9 +108,11 @@ def test_alike_parts_share_a_row(pack):
 def test_the_machined_parts_are_thirty_one_with_their_files(pack):
     """F1's twenty, and W3 Task 11's seven: the LRS-350's panel, the governor's two straps, X's switch block, Y's
     switch post and the two dogs; W3 fix batch 14's two, the X and Z switches' slotted plates; and W4's two, the mains
-    box's case and cover."""
+    box's case and cover. Sheet metal round two: the bay cover's four posts, and Z's motor plate gone (a sheet
+    bracket now, `sheet/`)."""
     made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
-    assert sum(r["qty"] for r in made) == 31  # sheaths: 30, Z's cable bridge; crossings: 29, the bridge gone; W4: 31
+    assert sum(r["qty"] for r in made) == 34  # sheaths: 30, Z's cable bridge; crossings: 29, the bridge gone; W4: 31;
+    # sheet metal round two: 34
     assert all((pack[0] / r["file"]).is_file() for r in made)
 
 
@@ -118,12 +130,13 @@ W3_HOLES = {
     # taps and holes, the switch post's, the new clips' and the moved ones
     # sheaths: H3 x_cable_c1's tap (an adhesive HT_MB3A now, 5mm further out); added: the bridge's two taps, less zc's
     # (35); crossings: 34, the bridge's two gone, zc's back (a screwed HT_MB4A on the base again); W4: 44, the sixth
-    # foot's tap and the nine taps of the cords' clips under the base (the cords' three slots are cut-outs, no holes)
-    "base": ({"H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 44),
+    # foot's tap and the nine taps of the cords' clips under the base (the cords' three slots are cut-outs, no holes);
+    # sheet metal round two: 48, the bay cover's four posts' holes
+    "base": ({"H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 48),
     "left": (set(), 3),        # X's switch block's two M4 taps, the zv clip's
     "x.plate": (set(), 2),     # X's dog's two M3 taps
     "y.plate": (set(), 2),     # Y's dog's two M3 taps
-    "x.z.mplate": (set(), 2),  # Z's switch's M3 tap and its locating post's hole
+    "x.z.bed": (set(), 2),     # sheet metal round two: the pockets for Z's bracket's two lower clinch nuts' heads
 }
 
 
@@ -135,6 +148,8 @@ def test_every_probe_hole_table_lines_up(pack):
     that one table."""
     tables = sorted((PROBE / "holes").glob("router.*.holes.csv"))
     assert len(tables) == 18, tables
+    # sheet metal round two: Z's motor plate is a sheet bracket now, its holes on its flat (`sheet/`), no table
+    tables = [p for p in tables if p.name != "router.x.z.mplate.holes.csv"]
     got = {}
     for probe in tables:
         path = probe.name[len("router."):-len(".holes.csv")]
@@ -145,7 +160,7 @@ def test_every_probe_hole_table_lines_up(pack):
         if missing or extra:
             got[path] = (set(missing), len(extra))
     assert got == W3_HOLES, got
-    assert len({_table_of(pack, p.name[len("router."):-len(".holes.csv")]) for p in tables}) == 16
+    assert len({_table_of(pack, p.name[len("router."):-len(".holes.csv")]) for p in tables}) == 15
 
 
 def test_the_assembly_step_reads_back_as_the_study_found(pack):
@@ -160,14 +175,16 @@ def test_the_assembly_step_reads_back_as_the_study_found(pack):
     # W3 fix batch 14: 80 products and 131 instances, 65 names: the two switch plates
     # sheaths: 100, the 19 sheaths and Z's cable bridge; crossings: 99, the bridge gone
     # W4: 123, the mains box (its case, cover, inlet, buttons and their heads, contactor, rail, stud, glands and
-    # nuts, its wires) and the three cords
-    assert len(products) == 123 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    # nuts, its wires) and the three cords; sheet metal round two: 128, the bay's cover, its posts and fan, Z's six
+    # clinch nuts (one product each kind) and Z's sheet bracket for its plate
+    assert len(products) == 128 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
     assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
     tree = read_back(pack[0] / "router.step")
     nodes = list(tree.walk())
     got = (len(nodes) - 1, len({n.product for n in nodes}))
-    assert got == (189, 98), got  # sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel clip); crossings:
-    # the bridge gone; W4: the mains box's parts and wires, the three cords, their nine clips and the sixth foot
+    assert got == (201, 103), got  # sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel clip); crossings:
+    # the bridge gone; W4: the mains box's parts and wires, the three cords, their nine clips and the sixth foot;
+    # sheet metal round two: the cover, its four posts and fan, Z's six clinch nuts
     assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
 
 
@@ -223,15 +240,17 @@ def test_no_unlisted_hole_and_every_hole_listed(pack):
     # sheaths: 475 on 25, Z's cable bridge (its two M4, and the base's two taps for them), Y's clip's tap in the
     # supply's panel, less zc's tap in the base (on the bridge now) and x_cable_c1's (adhesive now); crossings: 472 on
     # 24, the bridge's two M4 and the base's two taps gone, zc's tap back in the base; W4: 508 on 26, the mains case's
-    # 18 and its cover's 4, the panel's four taps for the case, the base's ten (`W3_HOLES`)
-    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (508, 26), reply["counts"]
+    # 18 and its cover's 4, the panel's four taps for the case, the base's ten (`W3_HOLES`); sheet metal round two:
+    # 504 on 26, Z's motor plate's gone (a sheet bracket), the posts' two taps, the base's four holes for them and
+    # Z's bed's two pockets
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (504, 26), reply["counts"]
     per_instance = 0
     for r in _rows(pack):
         table = out / "holes" / f"{Path(r['file']).stem}.csv"
         if r["kind"] == "made" and table.is_file():
             per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
-    assert per_instance == 525  # sheaths: 492, the three more (above); crossings: 489; W4: the 36 more
-    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 508  # 26 tables (sheaths: 25, the bridge's; crossings: gone; W4: the case's, the cover's)
+    assert per_instance == 527  # sheet metal round two: the four posts' two each; sheaths: 492, the three more (above); crossings: 489; W4: the 36 more
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 504  # 26 tables (sheaths: 25, the bridge's; crossings: gone; W4: the case's, the cover's)
     assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
 
 

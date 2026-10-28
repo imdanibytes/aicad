@@ -32,7 +32,8 @@ def _input(check, name):
     return i
 
 
-ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "hole-edge", "cable-apart")  # sheaths: mates
+ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "hole-edge", "cable-apart",  # sheaths: mates
+           "sheet-hole-bend")  # sheet metal round two: Z's bracket's upper motor nut beside its shelf's bend
 
 
 def test_it_builds_clean(router):
@@ -108,8 +109,9 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
     # straps, the three switches and the X block and Y post, and the two dogs. W3 fix batch 14: 68 and 71, the X and
     # Z switches' plates' two M3 through their slots into their hosts. Sheaths: 69 and 72, Z's cable bridge's two M4.
     # Crossings: 68 and 71, the bridge gone (Z's cable humped round the converter's feed, over=). W4: 69 and 72, the
-    # mains box's four M5 into the LRS-350's panel
-    assert (len(fits), len(reaches)) == (69, 72), (len(fits), len(reaches))
+    # mains box's four M5 into the LRS-350's panel. Sheet metal round two: 71 and 74, the bay cover's four M4 into its
+    # posts and the posts' four up through the base
+    assert (len(fits), len(reaches)) == (71, 74), (len(fits), len(reaches))
     assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
@@ -230,8 +232,9 @@ def test_the_feet_carry_the_machine(router):
     # X's and Y's cables, the riser for the post and the mast down the plate's back face. W2 Task 7: 49.5kg, the base
     # 10mm wider at the front and the mast's shelf higher and longer for its clip. W3 Task 11: 52.5kg with the bay
     # (the supplies, drivers, governor, converter, their mounts), the switches, the dogs and the new cables. W4:
-    # 54.7kg with the mains box (its case, cover, inlet, buttons, contactor) and the cords' clips
-    assert c.message.startswith("54.7kg on 6 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    # 54.7kg with the mains box (its case, cover, inlet, buttons, contactor) and the cords' clips. Sheet metal round
+    # two: 55.3kg with the bay's cover, its posts and fan (Z's sheet bracket lighter than its 12mm plate)
+    assert c.message.startswith("55.3kg on 6 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
 
 
@@ -289,7 +292,7 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # W3 fix batch 14: 9.28kg, the two switch plates; hole-edge: 11.8kg, the boards' pcb_assembly density refit;
     # sheaths: 11.9kg, the bridge and Y's panel clip; crossings: 11.8kg, the bridge gone. W4: on five, feet[1] 13.2kg
     # here with the mains box (over its 12kg): six feet, 8.25 to 10.2kg
-    assert feet.passed and not feet.warns and "8.25kg to 10.2kg per foot" in feet.message, feet.message
+    assert feet.passed and not feet.warns and "8.44kg to 10.3kg per foot" in feet.message, feet.message
     assert "within its window at the moved pose too" in _flat(DOC)
 
 
@@ -785,9 +788,11 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     # the hole-edge lint: nine holes open through an edge by design (the clamp's half-bores in the cradle and its two
     # caps; in each motor plate the coupler's key channel and the pilot it comes down into). Sheaths: fifteen
     # cable-apart (the bundle mates). W4: twenty-one, the mains box's wires and two cords converging on the
-    # contactor's shared terminals
-    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 9,
-                      "cable-apart": 21}, counts
+    # contactor's shared terminals. Sheet metal round two: eight hole-edge (Z's sheet bracket has no key channel or
+    # pilot through an edge; Z's bed's pockets for its clinch nuts' heads break into its trench), and one
+    # sheet-hole-bend (the bracket's upper motor nut beside its shelf's bend, across its relief)
+    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 8,
+                      "cable-apart": 21, "sheet-hole-bend": 1}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
     assert (f"Its {len(router.checks)} checks pass, its forty-two warnings allowed" in guide and len(allowed) == 42
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))

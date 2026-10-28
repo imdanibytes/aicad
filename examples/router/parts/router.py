@@ -56,14 +56,14 @@ radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.
 and 15.7N (17.5N: x1.17 at the 15N).
 
 The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
-The Onsrud 63-620 at 0.04mm a tooth reads X 44.6 to 119, Y 28.6 to 89.1 (a pass), Z 36.2 to 71.7. At three times
-that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.1 to 235, Y 44.1 to
+The Onsrud 63-620 at 0.04mm a tooth reads X 45.3 to 119, Y 28.6 to 89.1 (a pass), Z 36.3 to 71.8. At three times
+that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.8 to 235, Y 44.1 to
 205; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's
-0.05mm and peaks at 81.9N too: X 103 to 524, Y 87.2 to 495; X fails there even at its stiff end; under 20µm of
-runout (a better collet) its three flutes all cut, 27.3N: X 58.9 to 215, Y 42.9 to 186, level with the Onsrud at
+0.05mm and peaks at 81.9N too: X 104 to 524, Y 87.2 to 495; X fails there even at its stiff end; under 20µm of
+runout (a better collet) its three flutes all cut, 27.3N: X 59.5 to 215, Y 42.9 to 186, level with the Onsrud at
 that feed rate. So the choice rests on the runout: on
 the DC52's listed 0.05mm the Onsrud at 0.04mm a tooth is the stiffest by far, its price a third of the #201's feed
-rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.6 with the #201: along the
+rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.7 with the #201: along the
 tool the cutter is a fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as
 the #201's three.
 
@@ -208,9 +208,9 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode 38.9Hz, Dunkerley 24.7 to
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 45.3 to 119µm (its first mode 38.9Hz, Dunkerley 24.6 to
 Rayleigh 63.5), the cutter at its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm
-(41.6Hz, 25.8 to 191); Z passes even at its soft end, 36.2 to 71.7µm (38.9Hz, 24.7 to 45.4) (W4: the sixth
+(41.6Hz, 25.8 to 191); Z passes even at its soft end, 36.3 to 71.8µm (38.9Hz, 24.6 to 45.3) (W4: the sixth
 foot holds the base at a fourth node; 34.2, 35.2 and 34.2Hz on five). The first mode is the
 lumped model's own (R3), between Dunkerley's and Rayleigh's bounds: every part on the loop but the spoilboard a mass at
 its centre with its rotary inertia, carried from its own nodes (their mean: a plate's attach nodes, a member's along
@@ -218,7 +218,7 @@ it), the machine held where the bench holds it (the spoilboard, and the base at 
 the research's 30Hz, so no low-first-mode. R3 reads the five flat plates (the base, the left upright, X's motor
 plate, X's and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the screws
 grip, where R2 banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the aluminium
-point every axis straddles: X 23 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
+point every axis straddles: X 23.3 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
 upright's joint to it at their stiff ends it is still 31.2µm against 25), Y 14.9 to 48.9µm (the cutter settles it),
 Z 18.2 to 36µm (no three terms settle it: with the base, its foot joints and a foot bracket at their stiff ends it
 is still 25.7µm); and
@@ -1074,13 +1074,12 @@ class Router(Assembly):
             for bracket in (left, right):
                 yield reach(bracket.across)
                 yield reach(bracket.down)
-        # (the bay's cover, its posts and its fan go on after the tray and the board, as the build order has it: no
-        # screw is in the posts' holes in the base yet)
-        bay_cover = [self.cover, self.fan, *self.cover_posts]  # off in this order
+        # (the bay's cover and its fan come off for them; its posts stand clear of both)
+        bay_cover = [self.cover, self.fan]  # off in this order
         yield screw_fits(M4, 10 * mm, through=self.tray.screws, into=self.base.tray_taps)
-        yield reach(self.tray.screws, tool=ball_key(), without=bay_cover, empty=[self.base.cover_holes])
+        yield reach(self.tray.screws, tool=ball_key(), without=bay_cover)
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
-        yield reach(self.board.mounting_holes, without=bay_cover, empty=[self.base.cover_holes])
+        yield reach(self.board.mounting_holes, without=bay_cover)
         # W3 Task 11: the switches' screws
         yield screw_fits(M3, 12 * mm, through=self.x_switch.case.holes, into=self.x_sw_plate.sw_tap)
         yield reach(self.x_switch.case.holes, tool=ball_key())

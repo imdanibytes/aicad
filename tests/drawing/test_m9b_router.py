@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from aicad.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
 from aicad.project import build_file
 
 pytestmark = pytest.mark.slow
@@ -86,6 +87,8 @@ def rederive(result, node, frame, rec: dict) -> float | None:
     `measure` path names what it measures (a clip's mount)."""
     from aicad.kernel.drawing_dims import _Shop
 
+    if rec.get("view") == FLAT:  # sheet metal round two: a sheet part's flat pattern, read off its unfold, not measure
+        return None
     shop = _Shop(node, frame)
     if not rec.get("auto"):
         return _declared(result, rec)
@@ -222,8 +225,9 @@ BODIES: set = set()
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
-    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27)
-    assert len(sheets) == 27
+    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27);
+    # sheet metal round two: the bay cover and its posts (29; Z's motor plate a sheet bracket, still drawn)
+    assert len(sheets) == 29
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
     # fix batch 8: a body joined from solids whose steps nothing dimensions says so
@@ -260,7 +264,7 @@ def test_every_dimension_equals_measure(drawn):
     checked, unmeasured = 0, []
     for i, (path, node, frame, sheet) in sheets.items():
         for rec in (*sheet.auto, *sheet.dims):
-            if rec["kind"] not in MEASURED:
+            if rec["kind"] not in MEASURED or rec.get("view") == FLAT:  # a flat pattern's: its unfold's, not measure's
                 continue
             got = rederive(result, node, frame, rec)
             if got is None:

@@ -128,8 +128,7 @@ Built:
     constraint (OCCT-470), so `g2-corner` reports the patch's curvature jump.
 - **Draft on curved faces.** OCCT drafts cylinders. A spline outline's side, ruled along the pull, is drafted as the
   ruled face between its rims' offsets (`kernel/ruled_draft.py`). The offsets are fitted to 1e-7mm first (OCCT-473).
-  The faces must run round a smooth loop, and their caps must be planes square to the pull. The mouse's base and the
-  drill's scoop use it.
+  The faces must run round a smooth loop, and their caps must be planes square to the pull. The mouse's base uses it.
 - **Drafted lettering.** Each glyph's outline is inset by its own offset, past OCCT-200. The drill's letters are
   drafted, and its `mould-draft` findings on them are gone.
 - **`Wrap`.** It lays a flat sketch or text on a curved face by arc length from an anchor, raised or sunk, tapered and
@@ -170,7 +169,7 @@ Tests:
 Carry-overs:
 - OCCT-474. The drill's bosses stay off the seam. A pure-OCP repro without the saved shells is still to be found.
 - A true G2 corner patch, which needs a filling that keeps curvature.
-- The tire's tread pattern as a `Wrap`: its sipes are still cut by the earlier method. The roots of the letters on the
+- The tire's tread slots as a `Wrap` (they are still cut as twisted and pitched cuts; the tread has no sipes). The roots of the letters on the
   casing are not filleted: a 155-edge fillet failed, so `mould-inside-corner` is allowed with a reason.
 - `Sweep(sections=)` through spline sections on shared parameters.
 - From the review, plausible and not yet shown:

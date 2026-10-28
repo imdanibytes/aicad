@@ -577,6 +577,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     cut by a `Tool`, an `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`: its centre nearer the plate's outline
     than `EDGE_D` x its own diameter d0 (EN 1993-1-8 Table 3.3's e1, e2 >= 1.2 d0), the least distance round it at
     the plate's mid-depth (no load direction is known here: `mech.stands` reads a pin's along its force)."""
+    from aicad.core.features import Holes
     from aicad.kernel.cnc_lints import _diag, _feature_faces
     from aicad.kernel.holes import Outline
     from aicad.kernel.lint import _face_sources
@@ -585,7 +586,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
         return []
     shape = node.local_body.shape
     table = node.local_body.table.faces
-    listed = [f for h in holes for f in _feature_faces(table, h)]
+    listed = [f for h in node.part.features if isinstance(h, Holes) for f in _feature_faces(table, h)]  # nut traps too
     near = near or _Near(shape)
     found = plate_holes(shape, listed, near)
     if not found:

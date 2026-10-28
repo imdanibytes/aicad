@@ -6,6 +6,9 @@ grain along its declared `grain` axis or its longest (`aicad.wood_rules`).
   from, its board feet with the cut list's allowances, and its seasonal movement across its width.
 - `wood-blank` (warning): no one board gives it: thicker than the thickest quarter dresses to, or wider than the
   widest board (`WIDEST_BOARD`) with `boards = 1`.
+- `wood-mixed` (info): a glue-up whose boards are sawn differently (`sawn` a tuple): each board's sawing and width,
+  its width's movement (the sum of its boards'), and the step at each glue line over the year between neighbours that
+  move differently through their thickness (flush when it is made).
 - `wood-grain` (warning): its declared grain runs across its length (its longest extent 3 times or more its extent
   along the grain): short grain, it snaps along the grain.
 
@@ -17,7 +20,8 @@ from OCP.BRepBndLib import BRepBndLib
 from aicad import wood_rules as rules
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 
-CODES = ("wood-stock", "wood-blank", "wood-grain")  # the process registry's interface (`Process.lints_module`)
+# the process registry's interface (`Process.lints_module`)
+CODES = ("wood-stock", "wood-blank", "wood-mixed", "wood-grain")
 SHORT_GRAIN = 3.0  # a part's longest extent over its extent along a declared grain at or above which it is short grain
 _AXES = "xyz"
 
@@ -34,8 +38,10 @@ def describe(part, shape, profile) -> dict:
     """The board `part` is, as the lints, the checks and the cut list read it: `material`, `species` (a
     `rules.Species`, or None), `sawn`, `grain` (its own axis index), `declared` (whether `grain` was), `extents`,
     `thickness`, `width`, `length` (mm: across the grain the thinner and the wider, along it), `width_axis`,
-    `thickness_axis`, `boards`, `quarter` (`rules.quarter_for`, None for a sheet or a blank no quarter gives),
-    `board_feet` (with the allowances; None for a sheet), and `moves` (`(shrink, swell)` of its width, mm, or None)."""
+    `thickness_axis`, `boards`, `board_widths` (each board's finished width, mm), `quarter` (`rules.quarter_for`, None
+    for a sheet or a blank no quarter gives), `board_feet` (with the allowances; None for a sheet), and `moves`
+    (`(shrink, swell)` of its width, mm, or None; a glue-up of mixed sawings, `sawn` a `rules.Sawings`, the sum of its
+    boards')."""
     from aicad.process import material_of
 
     material = material_of(part, profile).value
@@ -44,9 +50,12 @@ def describe(part, shape, profile) -> dict:
     grain, declared = rules.grain_axis(part, ext)
     width_axis, thickness_axis = rules.axes_across(grain, ext)
     sawn, boards = rules.sawn_of(part), rules.boards_of(part)
+    widths = rules.board_widths(part, ext[width_axis])
+    sawn = rules.with_shares(sawn, widths)
     d = {"material": material, "species": sp, "sawn": sawn, "grain": grain, "declared": declared, "extents": ext,
          "thickness": ext[thickness_axis], "width": ext[width_axis], "length": ext[grain], "width_axis": width_axis,
-         "thickness_axis": thickness_axis, "boards": boards, "quarter": None, "board_feet": None, "moves": None}
+         "thickness_axis": thickness_axis, "boards": boards, "board_widths": widths, "quarter": None,
+         "board_feet": None, "moves": None}
     if sp is not None and sp.stable:
         return d
     d["quarter"] = rules.quarter_for(d["thickness"])
@@ -71,6 +80,8 @@ def what_text(d: dict) -> str:
         return f"{d['material']} (no movement data: not one of aicad.wood_rules.SPECIES)"
     if sp.stable:
         return sp.title
+    if not isinstance(d["sawn"], str):
+        return f"{sp.title}, {rules.sawn_text(d['sawn'])}"
     return f"{sp.title}, {d['sawn']}sawn"
 
 
@@ -95,6 +106,42 @@ def moves_text(d: dict, profile) -> str:
             f"{swell:.2g}mm: {rules.season(profile).text()})")
 
 
+def glue_steps(d: dict, profile) -> list:
+    """`[(i, step mm)]`: for each glue line of a described glue-up, between board `i` and `i + 1` (from 0), the most
+    its faces step apart over the year (flush at `made`) when the two boards' thicknesses move differently; only the
+    glue lines that step."""
+    sp = d["species"]
+    if sp is None or sp.stable or isinstance(d["sawn"], str):
+        return []
+    season = rules.season(profile)
+    strains = [season.strains(rules.coefficient(sp, s, "thickness")) for s in d["sawn"]]
+    out = []
+    for i in range(len(strains) - 1):
+        (a0, a1), (b0, b1) = strains[i], strains[i + 1]
+        step = d["thickness"] * max(abs(a0 - b0), abs(a1 - b1))
+        if step > 1e-9:
+            out.append((i, step))
+    return out
+
+
+def mixed_text(d: dict, profile) -> str:
+    """The `wood-mixed` finding's words: each board, its width's movement and the glue lines' steps."""
+    sp = d["species"]
+    season = rules.season(profile)
+    boards = []
+    for i, (s, w) in enumerate(zip(d["sawn"], d["board_widths"]), 1):
+        shrink, swell = season.strains(rules.coefficient(sp, s, "width"))
+        boards.append(f"{i} {s}sawn {w:.0f}mm (moves {w * (shrink + swell):.2g}mm)")
+    steps = glue_steps(d, profile)
+    step_text = ("; its glue lines step over the year where neighbours move differently through the "
+                 f"{d['thickness']:.3g}mm thickness (flush when made): "
+                 + ", ".join(f"boards {i + 1}-{i + 2} {step:.2g}mm" for i, step in steps)
+                 + " (plane or sand it flush after a season, or match the sawings)") if steps else ""
+    moves = sum(d["moves"]) if d["moves"] is not None else 0.0
+    return (f"glued up from boards sawn differently: {'; '.join(boards)}; its {d['width']:.4g}mm width moves "
+            f"{moves:.2g}mm over the year, the sum of its boards' ({season.text()}){step_text}")
+
+
 def _source(part):
     return part.__dict__.get("_call_source") or part._source
 
@@ -110,6 +157,11 @@ def findings(part, shape, profile) -> list[Diagnostic]:
                           source=_source(part), measured=size_text(d),
                           expected=None if d["quarter"] is None else d["quarter"][0]))
     sp = d["species"]
+    if sp is not None and not sp.stable and not isinstance(d["sawn"], str):
+        steps = glue_steps(d, profile)
+        out.append(Diagnostic(INFO, "wood-mixed", part.path, f"{part.path} is {mixed_text(d, profile)}",
+                              source=_source(part), measured=rules.sawn_text(d["sawn"]),
+                              expected=None if not steps else f"steps up to {max(s for _, s in steps):.2g}mm"))
     if sp is None or not sp.stable:
         if d["quarter"] is None:
             out.append(Diagnostic(WARNING, "wood-blank", part.path,
@@ -118,9 +170,9 @@ def findings(part, shape, profile) -> list[Diagnostic]:
                                   f"{rules.NHLA.title.split(',')[0]}); laminate it from thinner boards, or make it "
                                   f"thinner", source=_source(part), measured=f"{d['thickness']:.4g}mm",
                                   expected=f"<= {rules.QUARTERS[-1][2]:.0f}mm"))
-        each = d["width"] / d["boards"]
+        each = max(d["board_widths"])
         if each > rules.WIDEST_BOARD + 1e-6:
-            how = "" if d["boards"] == 1 else f" (each of its {d['boards']} boards {each:.0f}mm)"
+            how = "" if d["boards"] == 1 else f" (its widest of {d['boards']} boards {each:.0f}mm)"
             need = int(-(-d["width"] // rules.WIDEST_BOARD))
             out.append(Diagnostic(WARNING, "wood-blank", part.path,
                                   f"{part.path} is {d['width']:.0f}mm wide{how}: wider than one board aicad takes "

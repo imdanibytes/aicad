@@ -565,6 +565,13 @@ for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_r
         "'wood-blank', reason=...) naming the stock",
     ),
     LintInfo(
+        "wood-mixed", "info", _WOOD,
+        "a glue-up whose boards are sawn differently (sawn = a tuple, one per board): each board's sawing and width, "
+        "its width's movement (the sum of its boards'), and the step at each glue line over the year between "
+        "neighbours whose thicknesses move differently",
+        "nothing to fix: plane or sand the top flush after a season, or match the boards' sawings",
+    ),
+    LintInfo(
         "wood-grain", "warning", _WOOD,
         "a wood part whose declared grain runs across its length (its longest extent 3 times or more its extent "
         "along the grain): short grain, it snaps along the grain",

@@ -452,7 +452,7 @@ def test_each_registered_lint_matches_its_implementation():
             # the garden shed: the framing members' stock
             "timber-stock", "timber-length",
             # the table: the wood lints
-            "wood-stock", "wood-blank", "wood-grain",
+            "wood-stock", "wood-blank", "wood-mixed", "wood-grain",
             # the shed's sheet goods: the boards' stock and size
             "board-stock", "board-size",
             # plan rev 2 item 10: the profile-cutting lints

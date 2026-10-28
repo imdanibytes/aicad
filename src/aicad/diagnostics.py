@@ -317,8 +317,10 @@ STOPPING = frozenset({
 # Through cuts stop at their wall (2026-10-27, `kernel.walls`): `hole-stops-at-wall` covers a diameter hole too, and
 # `cut-stops-at-wall` is a through cut Extrude's (give until="all" to go through everything); the warning
 # `cut-second-wall` is a blind hole's or cut's depth running out of its wall and into more material.
+# Freeform round two (2026-10-28, `kernel.evaluate._apply_wrap`): `wrap-stretch`, a Wrap on a face that is not
+# developable, its lengths stretched away from the anchor by the amount it says.
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
-                        "batch-fallback", "cut-stops-at-wall"})
+                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch"})
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the

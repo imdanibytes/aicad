@@ -321,6 +321,7 @@ def _blends(shape, fillet_faces: list, pairs: dict, feature: Hashable, head: str
     faces `pairs` names and the faces at its ends) and the corner patches (a face a vertex generated: where three
     rounds meet)."""
     ancestors = _edge_owners(shape)
+    fset = {FaceKey(f) for f in fillet_faces}
     out, corners = [], []
     for face in fillet_faces:
         pair = pairs.get(FaceKey(face))
@@ -328,21 +329,27 @@ def _blends(shape, fillet_faces: list, pairs: dict, feature: Hashable, head: str
             corners.append(face)
             continue
         springs: dict[int, tuple] = {}
-        ends = []
+        ends, kept = [], []
         for edge in edges_of(face):
             if BRep_Tool.Degenerated_s(edge) or BRep_Tool.IsClosed_s(edge, face):
                 continue  # a periodic face's seam
             owners = _owners(ancestors, edge, face)
             owner = owners[0] if owners else None
+            if owner is not None and FaceKey(owner) not in fset:
+                kept.append((owner, edge))
             side = next((k for k in (0, 1) if owner is not None and FaceKey(owner) in pair[k]), None)
             if side is not None and side not in springs:
                 springs[side] = (owner, edge)
             else:
                 ends.append((edge, owner))
+        if len(springs) != 2 and len(kept) == 2:  # OCCT's history lost a face's image: its two kept faces are its own
+            springs = {0: kept[0], 1: kept[1]}
+            ends = [(e, o) for e, o in ends if not any(e.IsSame(k[1]) for k in kept)]
         if len(springs) != 2:
             raise KernelOpError(feature, f"{head}: a rolling-ball face does not run between the two faces of its "
                                          "edge (OCCT split it), so it cannot be rebuilt G2")
-        (a, ea), (b, eb) = springs[0], springs[1]
+        order = [e for e in edges_of(face)]  # A is the spring met first round the face's outline
+        (a, ea), (b, eb) = sorted(springs.values(), key=lambda s: next(i for i, e in enumerate(order) if e.IsSame(s[1])))
         blend = _Blend(face, a, ea, b, eb)
         blend.ends = ends
         out.append(blend)

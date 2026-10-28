@@ -24,7 +24,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
-    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature,
+    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
@@ -591,7 +591,7 @@ _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "sh
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
                 HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut",
                 Corner: "corner", Embosses: "embosses", ExtrudedHoles: "extruded_holes", Perforation: "perforation",
-                WrenchFlats: "flats"}
+                WrenchFlats: "flats", Wrap: "wrap"}
 
 
 def _derived_op(feature) -> str | None:
@@ -1442,6 +1442,42 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
     return out
 
 
+def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: list | None = None) -> TaggedShape:
+    """A `Wrap` (`aicad.kernel.wrap`): its sketch, drawn on the owner's XY, laid by lengths along the one face
+    `onto` names and raised off it (fused) or sunk into it (cut). A wrap that stretches lengths by more than
+    `WRAP_STRETCH` adds a `wrap-stretch` note saying by how much."""
+    from aicad.kernel import lettering, wrap
+    from aicad.kernel.faces import faces_of
+    from aicad.kernel.frames import WORLD
+
+    if body is None:
+        raise ModelError(f"needs an existing body to wrap onto {feature.onto}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    key = _nonempty(_face(body, feature.onto, feature, roles)).one()
+    face = next((f for f in faces_of(body.shape) if f.IsSame(key.face)), key.face)  # its orientation in the solid
+    sketch = feature.sketch
+    what = "wrap cut" if feature.cut else "wrap"
+    head = f"{what} onto {feature.onto} failed"
+    with _kernel_errors(feature, head):
+        if sketch.kind == "text":
+            dims = sketch.dims
+            flats = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], WORLD)
+        else:
+            flats = [_sketch_face_of(sketch.kind, sketch.dims, WORLD, feature).face]
+        tool, stretch = wrap.wrap_tool(feature, face, flats, feature.depth, feature.cut, feature.at, head,
+                                       lean=math.tan(math.radians(feature.taper)))
+    if notes is not None and stretch > WRAP_STRETCH:
+        notes.append((feature, "wrap-stretch", f"lengths along {feature.onto} stretch up to {100 * stretch:.1f}% "
+                                               "away from the anchor (the face is not developable there)"))
+    _note_tool(feature, None, tool.shape, curved=True)
+    if feature.cut:
+        return cut_body(body, tool, None)
+    return fuse(body, tool, feature)
+
+
+WRAP_STRETCH = 0.005  # a wrap stretching lengths by more than this (0.5%) says so
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -1524,6 +1560,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         if drilled is not None:  # its axis, which the drawing's AF callout reads
             drilled[(feature, None)] = frame
         return flats(body, frame, feature)
+    if isinstance(feature, Wrap):
+        return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
         from aicad.kernel import sheet
 

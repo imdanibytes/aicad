@@ -403,9 +403,6 @@ class Extrude(Feature):
         if turned and angle:
             raise ModelError("Extrude twist and taper together are not supported: give one of them",
                              code="bad-feature-args", source=src)
-        if sketch.kind == "text" and angle:
-            raise ModelError("lettering cannot be tapered: OCCT's draft fails on font outlines (OCCT-200); raise or "
-                             "sink it square to the face", code="bad-feature-args", source=src)
         mode = until if isinstance(until, str) else None
         if mode is not None:
             _through_mode("Extrude", until, depth, src)
@@ -1434,3 +1431,44 @@ class Draft(Feature):
         """The faces' refs (with the refs they are derived from) and the
         neutral plane's: the timeline and encapsulation checks apply to them."""
         return _plane_inputs(self, self.face_refs, self.neutral, "Draft neutral")
+
+
+class Wrap(Feature):
+    """Lay a flat sketch on a curved face and raise it `depth` off the face, or sink it (`cut=True`): text on a
+    tire's sidewall, sipes across a tread block, a grip's pattern on a handle (freeform round two, 2026-10-28;
+    `aicad.kernel.wrap`). The sketch's (x, y) are lengths along the face from the anchor `at` (lengths along it from
+    the face's middle, (0, 0) by default): x along the face's u, y along its v, each by arc length. On a cylinder or a
+    cone's band that is the face unrolled; on a doubly curved face lengths away from the anchor stretch, and the build
+    says by how much (the `wrap-stretch` note). The sketch is drawn unplaced (on its own XY); a `Sketch.text` is laid
+    glyph by glyph. `taper` leans the sides in by that angle from the face's normal (a mould's draft): the far
+    outline is the sketch's inset by depth·tan(taper), as a drafted letter's is (`lettering.inset_wire`).
+
+    Faces: `top` (a raised pattern's top, a sunk one's floor) and `side`. Refused: `onto` naming other than one face,
+    a sketch or anchor off the face (`off-face`), a placed sketch."""
+
+    ROLES = ("top", "side")
+
+    def __init__(self, sketch: Sketch, onto: Ref, depth: Quantity, *, cut: bool = False,
+                 at: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), taper: Quantity = 0 * deg):
+        super().__init__()
+        src = self._source
+        if not isinstance(sketch, Sketch):
+            raise ModelError(f"Wrap needs a Sketch, got {value_text(sketch)}", code="bad-feature-args", source=src)
+        if sketch.placement is not None:
+            raise ModelError("Wrap lays its sketch by lengths along the face from `at`: draw it unplaced (no .at() or "
+                             ".on())", code="bad-feature-args", source=src)
+        self.sketch = sketch
+        self.onto = onto
+        self.depth = positive(depth, "Wrap depth", src)
+        self.cut = bool(cut)
+        if not isinstance(at, tuple) or len(at) != 2:
+            raise ModelError(f"Wrap at must be (x, y) lengths, got {value_text(at)}", code="bad-feature-args",
+                             source=src)
+        self.at = tuple(to_mm(a, "Wrap at", src) for a in at)
+        self.taper = float(require(taper, "angle", "Wrap taper", src).value)
+        if not 0 <= self.taper < 45:
+            raise ModelError(f"Wrap taper must be from 0deg up to 45deg, got {self.taper:g}deg",
+                             code="bad-feature-args", source=src)
+
+    def inputs(self) -> list[Ref]:
+        return _face_refs(self, self.onto)

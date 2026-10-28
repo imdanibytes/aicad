@@ -89,6 +89,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
     "flats": frozenset({"flat", "shoulder"}),  # wrench flats: every flat, and where they stop in material
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
+    "wrap": frozenset({"top", "side"}),  # a Wrap's pattern on a curved face (freeform round two): no nominal frame
 }
 
 
@@ -2293,12 +2294,14 @@ def _tagged_tool(shape, tag: Tag) -> TaggedShape:
     return TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)}))
 
 
-def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape, ToolBox]:
+def _cut(body: TaggedShape, shapes: list, tags: list[Tag], keep: bool = False) -> tuple[TaggedShape, ToolBox]:
     """`(cut body, removed region)`: `body` cut by every shape in `shapes`
     (tagged `tags`), and the region it lost (`body ∩ tools`) as a `ToolBox`
-    (its tight box, holding the region's solid)."""
+    (its tight box, holding the region's solid). `keep`: `shapes` are
+    `TaggedShape`s whose own tags their faces keep (`tags` only names the
+    feature)."""
     feature = tags[0].feature
-    tools = [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
+    tools = list(shapes) if keep else [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
     before = body.shape
     with _kernel_errors(feature, "boolean cut failed"):
         volumes = _tool_volumes(tools)
@@ -2347,5 +2350,7 @@ def cut_body(body: TaggedShape, tool, tag: "Tag | list[Tag]") -> TaggedShape:
     the result fails the boolean guards."""
     shapes = tool if isinstance(tool, list) else [tool]
     tags = tag if isinstance(tag, list) else [tag] * len(shapes)
+    if all(t is None for t in tags):  # tools that carry their own tags (a Wrap's top and side)
+        return _cut(body, shapes, [next(iter(s.table.all_tags())) for s in shapes], keep=True)[0]
     shapes = [s.shape if isinstance(s, TaggedShape) else s for s in shapes]
     return _cut(body, shapes, tags)[0]

@@ -22,6 +22,8 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
          # the tire example: the moulding lints
          "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+         # mould tooling: core pins, sink, ribs
+         "mould-core-pin", "mould-sink", "mould-rib",
          # the vise's gaps: the turning lints
          "turn-stock", "turn-off-axis", "tube-stock", "wound-cut",
          # the PC case: the sheet lints

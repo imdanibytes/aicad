@@ -250,6 +250,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                              # the tire example: the moulding lints flag the faces they read
                              "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                             # mould tooling: core pins, sink and ribs flag the faces they read
+                             "mould-core-pin", "mould-sink", "mould-rib",
                              "turn-off-axis", "wound-cut",
                              # the PC case: the sheet lints flag the flange, hole or louvre they read (not the whole
                              # part's unfold and blank)

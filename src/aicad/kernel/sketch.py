@@ -278,6 +278,8 @@ def _edges(
         ]
     if kind == "polygon":
         return [(k, _line(frame, a, b)) for k, a, b in _polygon(dims["points"])]
+    if kind == "stroke":  # `Sketch.stroke`: its outline's edges under its own keys
+        return [(key, _line(frame, a, b)) for key, (_, a, b) in zip(dims["keys"], _polygon(dims["points"]))]
     if kind == "d_shape":
         r = float(dims["d"]) / 2
         flat = float(dims["across_flat"]) - r  # the flat's v: across_flat above the circle's -v edge

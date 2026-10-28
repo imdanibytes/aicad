@@ -11,6 +11,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.slot(length, width)` | `+u`, `-u` (the round ends), `+v`, `-v` (the flats) |
 | `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
+| `Sketch.stroke(points, width)` (an open polyline drawn `width` wide: a `Rib`'s footprint) | `right0` …, `left0` … (each segment's sides, walking from the first point), `cap0`, `cap1` (the ends) |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
 | `Sketch.path(start=(u, v))…close()` (lines, arcs, `spline_through`) | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 | `Sketch.text(text, size, font="sans-bold")` (lettering: an Extrude only) | none: its sides are plain `side` |
@@ -111,13 +112,51 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
         )
 
 
+STROKE_TURN = 150.0  # deg: a stroke's corner may turn at most this (an inside angle of 30deg)
+
+
+def _stroke_outline(path: tuple[Point, ...], w: float, source: str | None) -> tuple[tuple[Point, ...], tuple]:
+    """`Sketch.stroke`'s outline (counterclockwise) round the polyline `path`, `w` wide, and its edge keys."""
+    h = w / 2
+    dirs, lefts = [], []
+    for i in range(len(path) - 1):
+        (a, b), (c, d) = path[i], path[i + 1]
+        length = math.hypot(c - a, d - b)
+        if length <= 1e-9 * max(1.0, *map(abs, (a, b, c, d))):
+            raise InvalidSketchError(f"Sketch.stroke points {i} and {i + 1} coincide", source=source)
+        t = ((c - a) / length, (d - b) / length)
+        dirs.append(t)
+        lefts.append((-t[1], t[0]))
+    for i in range(1, len(dirs)):
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, dirs[i - 1][0] * dirs[i][0] + dirs[i - 1][1] * dirs[i][1]))))
+        if turn > STROKE_TURN:
+            raise InvalidSketchError(f"Sketch.stroke turns {turn:.4g}deg at point {i}, more than {STROKE_TURN:g}deg "
+                                     "(an inside angle under 30deg): its mitre would run far past the corner",
+                                     source=source)
+
+    def offset(sign: float) -> list[Point]:  # the side `sign` h to the left, mitred at each inside point
+        out = [(path[0][0] + sign * h * lefts[0][0], path[0][1] + sign * h * lefts[0][1])]
+        for i in range(1, len(path) - 1):
+            n1, n2 = lefts[i - 1], lefts[i]
+            k = sign * h / (1.0 + n1[0] * n2[0] + n1[1] * n2[1])
+            out.append((path[i][0] + k * (n1[0] + n2[0]), path[i][1] + k * (n1[1] + n2[1])))
+        out.append((path[-1][0] + sign * h * lefts[-1][0], path[-1][1] + sign * h * lefts[-1][1]))
+        return out
+
+    right, left = offset(-1.0), offset(1.0)
+    m = len(dirs)
+    outline = (*right, *reversed(left))
+    keys = (*(f"right{i}" for i in range(m)), "cap1", *(f"left{i}" for i in reversed(range(m))), "cap0")
+    return outline, keys
+
+
 def inradius_of(kind: str, dims) -> float | None:
     """The radius of the largest circle inside a sketch of `kind` with sizes
     `dims` (mm): the half-width at which its section, offset inward, closes,
     so where an inward taper closes it (spec §3.4, §5.5). A rect
     `min(du, dv)/2`; a circle `r`; a slot `width/2`; a regular polygon its
     apothem, `across_flats/2` (`across_corners/2 * cos(180deg/n)`); a D
-    shape `across_flat/2`. None for a `points` polygon."""
+    shape `across_flat/2`; a stroke `width/2`. None for a `points` polygon."""
     if kind == "rect":
         return min(dims["du"], dims["dv"]) / 2
     if kind == "circle":
@@ -128,6 +167,8 @@ def inradius_of(kind: str, dims) -> float | None:
         return dims["width"] / 2
     if kind == "d_shape":
         return dims["across_flat"] / 2
+    if kind == "stroke":
+        return dims["width"] / 2
     if kind == "polygon" and "n" in dims:
         if "across_flats" in dims:
             return dims["across_flats"] / 2
@@ -173,7 +214,7 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
             return -r, flat
         half = r if flat >= 0 else math.sqrt(max(r * r - flat * flat, 0.0))
         return -half, half
-    if kind == "polygon":
+    if kind in ("polygon", "stroke"):
         values = [p[k] for p in dims["points"]]
         return min(values), max(values)
     if kind == "text":
@@ -331,6 +372,27 @@ class Sketch(Placeable):
         _check_points(pts, source)
         return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
 
+    @classmethod
+    def stroke(cls, points: list, width: Quantity) -> "Sketch":
+        """The outline round an open polyline (a rib's footprint, `Rib`): `points` [(u, v), ...], at least two, drawn
+        `width` wide about it, its ends square and its corners mitred. Keys, walking from the first point to the last:
+        `right0` … and `left0` …, the sides of segment i on that hand, and `cap0` (at the first point) and `cap1`
+        (at the last). A corner turning more than 150deg (an inside angle under 30deg) is `invalid-sketch`: its mitre
+        would run far past the corner; so is an outline that crosses itself."""
+        source = caller_source()
+        w = to_mm(width, "Sketch.stroke width", source)
+        if not w > 0:
+            raise ModelError(f"Sketch.stroke width must be more than 0mm, got {_mm(w)}", code="bad-feature-args",
+                             source=source)
+        if not isinstance(points, (list, tuple)) or len(points) < 2 or not all(
+                isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
+            raise ModelError(f"Sketch.stroke points must be a list of at least two (u, v) pairs of lengths, got "
+                             f"{value_text(points)}", code="bad-feature-args", source=source)
+        path = tuple((to_mm(u, f"Sketch.stroke point {i} u", source), to_mm(v, f"Sketch.stroke point {i} v", source))
+                     for i, (u, v) in enumerate(points))
+        outline, keys = _stroke_outline(path, w, source)
+        _check_points(outline, source)
+        return cls("stroke", {"points": outline, "path": path, "width": w, "keys": keys}, keys, source=source)
 
     @classmethod
     def text(cls, text: str, size: Quantity, *, font: str = "sans-bold") -> "Sketch":

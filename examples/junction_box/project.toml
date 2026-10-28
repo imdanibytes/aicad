@@ -1,0 +1,12 @@
+# An electrical junction box's base, injection moulded in ABS: its mould is modelled, a two-plate mould parted at the
+# rim, stepped where the rim steps up at the hinge end, with a slide for the cable entry and a lifter for the lid's catch.
+[project]
+process = "mould"
+material = "abs"
+
+# An ABS injection moulding's rules, not [mould]'s rubber defaults (sources: aicad.mould_rules)
+[mould]
+min_wall = "1.1mm"  # Protolabs: ABS 1.14 to 3.56mm
+draft = "1deg"  # Fabcon: 1 to 2deg on a smooth face
+fillet = "1mm"  # Fabcon: an inside corner at least half the nominal wall (2.5mm), aicad rounds to 1mm
+shrinkage = 0.005  # Fabcon: ABS shrinks 0.4 to 0.7%

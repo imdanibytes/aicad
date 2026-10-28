@@ -21,7 +21,7 @@ import inspect
 from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import (
-    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
+    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Rib, Shell, Split, Sweep,
 )
 from aicad.core.freeform import Skin
 from aicad.core.sheet import Flange, Louvres
@@ -34,8 +34,8 @@ from aicad.thread.feature import Thread
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread, Holes,
-                                        Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Rib, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -72,6 +72,10 @@ METHODS = {
               "until=\"all\" through everything on its axis; a blind depth that runs out of its wall into more "
               "material is the warning cut-second-wall; "
               "a tapered spline outline gets ruled sides (smooth) or a drafted sweep (with corners; no holes yet)"),
+    Rib: ("a moulding's stiffener: an Extrude (an add) of a Sketch.stroke, an open polyline drawn its thickness "
+          "wide, to depth or until= the faces it meets (until=\"next\": the wall above it); taper > 0 drafts its sides "
+          "narrower toward end; thickness is the stroke's width, which the moulding lints read against the wall it "
+          "stands on: Rib(Sketch.stroke([(0*mm, 0*mm), (40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg)"),
     Fillet: ("continuity=\"G2\" (curvature continuous, a moulding's or a casting's smooth rim) in place of the "
              "rolling ball's G1, whose curvature jumps 1/r at each edge: each round face between two kept faces is "
              "rebuilt as one B-spline blend; it must close its loop (a rim all round, edges_between=(body.end, "
@@ -259,6 +263,10 @@ _KEY_NOTES = {
               "five-lobed knob"),
     "fourier": ("none (its one side is side): Sketch.polar of r0 + the cosine and sine harmonics given, dicts of "
                 "harmonic (1 or more) to amplitude: Sketch.fourier(30*mm, cos={3: 4*mm}, sin={5: 1.5*mm})"),
+    "stroke": ("right0 … and left0 … (the sides of segment i, on that hand walking from the first point to the "
+               "last), cap0 (the end at the first point), cap1 (at the last): an open polyline drawn width wide, square "
+               "ends, mitred corners (none turning over 150deg); a Rib's footprint: Rib(Sketch.stroke([(0*mm, 0*mm), "
+               "(40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg)"),
     "text": ("none: Sketch.text(\"AICAD\", 8*mm, font=\"sans-bold\") (fonts sans-bold, sans, serif, mono: DejaVu) is "
              "one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, "
              "sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's "

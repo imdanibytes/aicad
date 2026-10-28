@@ -595,11 +595,12 @@ def all_items() -> list[object]:
     from aicad.parts.elec_data import ITEMS as ELECTRICS
     from aicad.parts.fastener_data import ITEMS as FASTENERS
     from aicad.parts.frame_data import ITEMS as FRAMES
+    from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
     from aicad.parts.mains_data import ITEMS as MAINS
     from aicad.parts.screw_data import ITEMS as SCREWS
     from aicad.parts.tool_data import ITEMS as TOOLS
 
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS]
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS, *GEARBOX]
 
 
 def lookup(query: str) -> list[object]:

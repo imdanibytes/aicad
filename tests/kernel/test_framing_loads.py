@@ -191,6 +191,35 @@ def test_point_load_refusals():
         assert any(words in m for m in refused), (cls.__name__, refused)
 
 
+def test_a_continuous_beam_by_hand():
+    # two equal 1000mm bays, 1 N/mm: the middle bearing's moment -wL^2/8, the reactions 3/8, 10/8 and 3/8 of wL
+    two = kf.continuous([0.0, 1000.0, 2000.0], 2000.0, [(1.0, 0.0, 2000.0)], [])
+    assert two["M"][1] == pytest.approx(-125000)
+    assert kf.reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx({0.0: 375, 1000.0: 1250, 2000.0: 375})
+    # three equal bays: 0.4, 1.1, 1.1, 0.4 wL
+    assert list(kf.reactions([0.0, 1e3, 2e3, 3e3], 3e3, 1.0, []).values()) == pytest.approx([400, 1100, 1100, 400])
+    # P at the middle of the first of two bays: M_1 = -3PL/32, so R = 13/32, 22/32, -3/32 of P
+    r = kf.reactions([0.0, 1000.0, 2000.0], 2000.0, 0.0, [(1000.0, 500.0)])
+    assert list(r.values()) == pytest.approx([406.25, 687.5, -93.75])
+    # the imposed load patterned: an end bearing's most with its own bay loaded alone, 7/16 wL
+    assert kf.pattern_reactions([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0.0] == pytest.approx(437.5)
+    # bending: the hogging over the middle bearing wL^2/8 equals each bay's own sagging; shear 5/8 wL beside it
+    assert kf.bending([0.0, 1000.0, 2000.0], 2000.0, 1.0, [])[0] == pytest.approx(125000)
+    assert kf.shear([0.0, 1000.0, 2000.0], 2000.0, 1.0, []) == pytest.approx(625)
+
+
+def test_an_overhangs_tip_by_hand():
+    # bearings at 200 and 1000, 1 N/mm, EI 1e10: the 200mm overhang's own w a^4 / 8EI, plus its bearing's turn as
+    # the 800mm bay bends under its moment w a^2 / 2 alone (M L / 3EI) times a; its limit 2 x 200 / 300
+    (tip, twice), = kf.tips([200.0, 1000.0], 1000.0, 1.0, [], 1e10)
+    assert tip == pytest.approx((200 ** 4 / 8 + 20000 * 800 / 3 * 200) / 1e10) and twice == 400
+
+
+def test_packed_nail_rows():
+    # five nails in rows of room 3, 2 and 4: the roomiest filled first, the least favourable for n_ef
+    assert kf.packed(5, [3, 2, 4]) == [4, 1] and kf.packed(2, [1, 1, 1]) == [1, 1] and kf.packed(9, [2, 2]) == [2, 2]
+
+
 class NotchedBeam(Assembly):
     """A beam on edge along y over two plates on edge, notched 20mm over each."""
 
@@ -205,6 +234,25 @@ class NotchedBeam(Assembly):
         yield from framing.checks(self)
         yield framing.span(self.beam, supports=[self.p0, self.p1], dead=0.3 * kPa, imposed=1.5 * kPa,
                            spacing=600 * mm, on_plan=False)
+
+
+class Cleated(NotchedBeam):
+    """The beam also notched 30mm over a cleat against the first plate's outer face."""
+
+    def build(self):
+        super().build()
+        self.cleat = framing.member(at(-300, -397, 60), at(300, -397, 60), spec=S, up=(0, 0, 1))
+        self.nc = framing.notch(self.beam, onto=self.cleat)
+
+
+def test_the_deepest_notch_at_a_support_governs():
+    c = named(build(Cleated()), "framing span")[0]
+    # the cleat's notch (110 - 80 = 30mm) reaches the plate's stretch along the beam: h_ef 70; the corner the plate
+    # notch's, toward the bay, 23.5mm from the bearing
+    assert "notched 30.0mm over p0 and cleat (h_ef 70.0 of 100mm, its corner 24mm from the reaction)" in c.message, \
+        c.message
+    assert f"k_v {rules.k_v(100, 70, 23.5):.2f}" in c.message
+    assert "notched 20.0mm over p1 (h_ef 80.0" in c.message  # the other end, the plate's alone
 
 
 def test_the_notch_at_each_support_by_hand():
@@ -251,8 +299,10 @@ def test_a_face_nailed_joints_shear_by_hand():
     fax = rules.withdrawal(3.35, 37, 38, 310)
     fv, mode = rules.johansen(fh, fh, 38, 37, 3.35, my, fax)
     assert f"each nail F_v,Rk {fv:.0f}N (Johansen mode {mode}" in c.message, c.message
-    # two nails, short-term k_mod 0.9, gamma_M 1.3; their rows across the contact (each its own row: n_ef 2)
-    rd = 0.9 * 2 * fv / 1.3
+    # two nails, short-term k_mod 0.9, gamma_M 1.3; laid the least favourable way, both in one row along the
+    # board's grain at 10d (k_ef 0.85): n_ef 2^0.85 = 1.80
+    assert "n_ef 1.80 of 2 (rows of 2 along upper's grain, k_ef 0.85; each row filled before the next" in c.message
+    rd = 0.9 * 2 ** 0.85 * fv / 1.3
     assert f"shear 1.00kN of {rd / 1000:.2f}kN ({1000 / rd:.0%})" in c.message and c.passed, c.message
     loud = _hold(shear=2.0)
     assert not loud.passed and "the nails are short of the load" in loud.message
@@ -263,7 +313,7 @@ def test_shear_and_withdrawal_combine_linearly():
     fh, my = rules.embedment(3.35, 310), rules.yield_moment(3.35)
     fax = rules.withdrawal(3.35, 37, 38, 310)
     fv, _ = rules.johansen(fh, fh, 38, 37, 3.35, my, fax)
-    use = 500 / (0.9 * 2 * fv / 1.3) + 50 / (0.9 * 2 * fax / 1.3)
+    use = 500 / (0.9 * 2 ** 0.85 * fv / 1.3) + 50 / (0.9 * 2 * fax / 1.3)  # n_ef for shear, every nail pulls
     assert c.measured == f"{use:.0%}", c.message
 
 
@@ -318,6 +368,49 @@ class Rafter(Assembly):
         yield framing.nails_hold(self.rp, shear=framing.thrust(e))
 
 
+class RafterOnPlate(Rafter):
+    """The rafter's plate is a beam on two blocks, carrying the rafter's reaction; `top_kind` its span's ridge=."""
+    top_kind, at_top = "board", False
+
+    def build(self):
+        super().build()
+        self.b0 = framing.member(at(-250, -300, -50), at(-250, 300, -50), spec=S, up=(0, 0, 1))
+        self.b1 = framing.member(at(250, -300, -50), at(250, 300, -50), spec=S, up=(0, 0, 1))
+
+    def checks(self):
+        e = framing.span(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,
+                         spacing=600 * mm, ridge=self.top_kind)
+        yield e
+        on = self.ridge if self.at_top else self.plate
+        yield framing.span(self.plate, supports=[self.b0, self.b1], dead=0 * kPa, imposed=0 * kPa, spacing=47 * mm,
+                           point=[(framing.reaction(e, at=on), self.raf)])
+        yield framing.nails_hold(self.rp, shear=framing.thrust(e))
+
+
+def test_a_leaning_rafters_reaction_agrees_with_its_thrust():
+    r = build(RafterOnPlate())
+    plate = named(r, "framing span")[1]
+    # a rafter pair leaning on each other at a ridge board: the plate takes the rafter's whole vertical load, the
+    # ridge none (the thrust's moment equation about the plate assumes it). Its length 1100 / cos 30; G its dead load
+    # 0.3kPa x 600 along the slope and its own weight, Q 0.6kPa x 600 on plan (x cos 30 along it)
+    c = math.cos(math.radians(30))
+    length = 1100 / c
+    own = 47 * 100 * 370e-9 * 9.81
+    g, q = (0.3e-3 * 600 + own) * length, 0.6e-3 * 600 * c * length
+    assert f"{(1.35 * g + 1.5 * q) / 1000:.2f}kN at 300mm" in plate.message, plate.message
+    top = named(build(type("R", (RafterOnPlate,), {"at_top": True})()), "framing span")[1]
+    assert not top.passed and 'takes only its thrust, no vertical load; give its span ridge="beam"' in top.message
+
+
+def test_a_rafter_on_a_ridge_beam_has_no_thrust():
+    r = build(type("R", (RafterOnPlate,), {"top_kind": "beam"})())
+    plate, hold = named(r, "framing span")[1], named(r, "framing nails_hold")[0]
+    assert plate.passed, plate.message  # a beam's share now, less than the whole
+    assert not hold.passed and 'ridge="beam": its top is carried as a beam\'s, so it has no thrust' in hold.message
+    with_top = named(build(type("R", (RafterOnPlate,), {"top_kind": "beam", "at_top": True})()), "framing span")[1]
+    assert with_top.passed, with_top.message
+
+
 def test_a_rafters_thrust_on_its_skew_nails():
     r = build(Rafter())
     span, hold = named(r, "framing span")[0], named(r, "framing nails_hold")[0]
@@ -350,7 +443,7 @@ def test_nails_hold_refusals():
 class Wall(Assembly):
     """A wall panel 1200 long, 1900 high, of 47 x 75 studs at 600 between a sole and a top plate, sheathed on its -y
     face with one 9mm OSB sheet (or none)."""
-    sheathed, spacing, wide = True, 150.0, 1200.0
+    sheathed, spacing, wide, tied = True, 150.0, 1200.0, True
 
     def build(self):
         stud = timber.metric(47, 75)
@@ -362,6 +455,8 @@ class Wall(Assembly):
             setattr(self, f"stud_{j}", s)
             setattr(self, f"ss_{j}", framing.nail(self.sole, s, size="3.75x90", predrill=True))
             setattr(self, f"ts_{j}", framing.nail(self.top, s, size="3.75x90", predrill=True))
+            if self.tied and j != 1:  # the end studs held down to the sole, on the unsheathed face
+                setattr(self, f"hd_{j}", framing.tie(s, self.sole, anchor="SSP", face=(0, 1, 0)))
         if self.sheathed:
             self.sheet = framing.sheet(at(0, -37.5, 0), at(L, -37.5, H), out=(0, -1, 0), spacing=self.spacing * mm)
 
@@ -371,10 +466,11 @@ class Wall(Assembly):
 
 class Box(Assembly):
     """The wall and a board square to it the wind blows on, 1000 wide from the wall's half height up 950."""
-    sheathed, spacing, wide = True, 150.0, 1200.0
+    sheathed, spacing, wide, tied = True, 150.0, 1200.0, True
 
     def build(self):
-        self.wall = type("W", (Wall,), {"sheathed": self.sheathed, "spacing": self.spacing, "wide": self.wide})()
+        self.wall = type("W", (Wall,), {"sheathed": self.sheathed, "spacing": self.spacing, "wide": self.wide,
+                                        "tied": self.tied})()
         self.face = framing.member(at(-500, -2000, 950), at(-500, -1000, 950), spec=timber.metric(47, 100),
                                    up=(1, 0, 0))
         self.board = framing.member(at(-500, -2000, 1900), at(-500, -1000, 1900), spec=timber.metric(47, 100),
@@ -421,11 +517,26 @@ def test_racking_method_a_by_hand():
     rd = 1.2 * math.sqrt(1.1 * 0.9) * fv / 1.3
     r = rd * 1200 / 150
     assert "0.97m2 of face" in c.message and "0.97kN, 1.46kN design" in c.message, c.message
-    assert f"racking resistance {r / 1000:.2f}kN" in c.message and c.measured == f"{1460.25 / r:.0%}", c.message
-    # a narrow wall, 600 wide: c = 600 / 950
+    assert f"racking resistance {r / 1000:.2f}kN" in c.message
+    # the hold-downs: the sheet's ends lift F h / b = 973.5 x 1900 / 1200 = 1541N, characteristic (the SSP's rating is
+    # a safe working load, against W - 0.6G, G not counted), on one SSP at each end (1779N): 87%, which governs
+    ssp = rules.anchor_resists(rules.anchor("SSP"))
+    t_k = 973.5 * 1900 / 1200
+    assert f"stud_0 to sole: 1 x SSP resist {ssp / 1000:.2f}kN of {t_k / 1000:.2f}kN" in c.message, c.message
+    assert c.measured == f"{max(1460.25 / r, t_k / ssp):.0%}", c.message
+    # a narrow wall, 600 wide: c = 600 / 950; its ends lift 973.5 x 1900 / 600 = 3083N, over one SSP
     narrow = _rack(wide=600.0)
     r2 = rd * 600 * (600 / 950) / 150
     assert f"racking resistance {r2 / 1000:.2f}kN" in narrow.message and "(c 0.63)" in narrow.message
+    assert not narrow.passed and "the hold-down at the sheathed run's end at 0mm (stud_0): 1 x SSP resist" in \
+        narrow.message
+
+
+def test_a_run_with_nothing_holding_its_end_down_fails():
+    c = _rack(tied=False)  # the studs end-nailed through the sole: a smooth nail in end grain withdraws nothing
+    assert not c.passed and "nothing holds the sheathed run's end at 0mm (stud_0) down to sole" in c.message, \
+        c.message
+    assert "a framing.tie from the end stud to the sole" in c.message
 
 
 def test_a_bare_wall_has_no_racking_resistance():

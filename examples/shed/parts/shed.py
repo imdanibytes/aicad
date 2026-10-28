@@ -46,14 +46,16 @@ the ground; the floor's top at 200mm. Every member is placed by its centreline a
 
 What aicad checks: each nail joint (its members touch, the nails reach 8d into the second member and fit the contact
 at Eurocode 5's spacings), each birdsmouth (a third of the rafter's depth at most) and trim (one piece, bearing on
-what it is cut to); the rafters, a joist, the ridge and the door header as beams (bending, shear and sag), the
-ridge under the end rafters' reactions and the header under the ridge post's, each read from the model
-(`framing.reaction`), and each rafter's birdsmouth for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails and
-the end rafters' skew nails against the rafters' thrust (`framing.thrust`, `framing.nails_hold`); each rafter's
-uplift under the wind, down through its hurricane tie, the stud under it and that stud's ties to both plates; each
-sheet's nails landing in the framing, and each wall's racking under the wind (method A); no two members share volume;
-every member is a stock section and length. What it does not check: the hold-downs racking needs at each sheathed
-run's ends (stated), the fixings below the sole plate (to the floor and the base), the roof as a diaphragm.
+what it is cut to); the rafters, a joist, the ridge and the door header as beams (bending, shear, sag and an
+overhang's tip), the ridge under the end rafters' tops (on its short overhangs past the gables' posts: the end rafters
+bear on it as on a beam) and the header under the ridge post's reaction, each read from the model
+(`framing.reaction`), and each rafter's notches at its plate (the birdsmouth and the heel over the sheathing, the
+deeper governing) for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails against the inner rafter pairs'
+thrust (`framing.thrust`, `framing.nails_hold`); each rafter's uplift under the wind, down through its hurricane tie,
+the stud under it and that stud's ties to both plates; each sheet's nails landing in the framing, and each wall's
+racking under the wind (method A), each sheathed run's ends held down to the sole by stud ties (two SSPs at each end
+of a gable's runs); no two members share volume; every member is a stock section and length. What it does not check:
+the fixings below the sole plate (to the floor and the base), the roof as a diaphragm.
 
     uv run aicad build parts/shed.py --root examples/shed
     uv run aicad export parts/shed.py --root examples/shed --format fab"""
@@ -282,6 +284,24 @@ class GableWall(Assembly):
         else:
             ranges, spacing = sheets_along(0.0, Lg, xs), EDGE_NAILS
         _sheathe(self, ranges, self.outside, H, spacing)
+        # hold-downs: each sheathed run's ends tied down to the sole against the racking's uplift (`Shed.checks`): an
+        # SSP on each face of a corner stud (the outside one under the sheathing), and one on the inside of each king
+        # and jack stud beside the door
+        inside, outside = (0, -self.outside, 0), (0, self.outside, 0)
+        holds = [(studs[0], (inside, outside), 0.0), (studs[-1], (inside, outside), 0.0)]
+        if door:  # a king's and its jack's plate legs (60mm along the sole) set apart either side of their 47mm faces
+            apart = framing_rules.ANCHORS["SSP"].legs[1][0] / 2 - T / 2 + 1
+            holds += [(studs[1], (inside,), -apart), (self.jack_l, (inside,), apart),
+                      (studs[2], (inside,), apart), (self.jack_r, (inside,), -apart)]
+        for k, (stud, faces, shift) in enumerate(holds):
+            for i, face in enumerate(faces):
+                setattr(self, f"hd_{k}_{i}", framing.tie(stud, self.sole, anchor="SSP", face=face,
+                                                         offset=(0 * mm, shift * mm),
+                                                         reason="holds the sheathed run's end down"))
+                if face == outside:
+                    for leg in ("anchor", "leg"):
+                        self.allow("parts-overlap", on=getattr(self, f"hd_{k}_{i}_{leg}"),
+                                   reason="the sheathing is nailed on over the stud tie's 1.2mm leg")
 
     def checks(self):
         yield from framing.checks(self)
@@ -427,18 +447,21 @@ class Shed(Assembly):
         for j in range(1, last):
             for side in ("l", "r"):
                 yield framing.nails_hold(getattr(self, f"t{side}_{j}"), shear=framing.thrust(middle))
-        # an end rafter (half a bay of roof, to the gable's face) has no ceiling tie: its skew nails to the plate
-        # carry its thrust, and the ridge board carries it at the top, onto the gable's post
+        # an end rafter (half a bay of roof, to the gable's face) has no ceiling tie, but its top bears on the ridge
+        # right over the gable's post: the ridge carries it as a beam would (ridge="beam"), so it pushes out no
+        # thrust and its top's reaction goes down the post
         share = spacing / 2 + T / 2
         ends = {}
         for j in (0, last):
             for side in ("l", "r"):
                 rafter = getattr(self, f"{side}_rafter_{j}")
                 top = getattr(self, f"{side}_wall").top
-                e = framing.span(rafter, supports=[top, self.ridge], spacing=share * mm, **roof)
+                e = framing.span(rafter, supports=[top, self.ridge], spacing=share * mm, ridge="beam", **roof)
                 ends[side, j] = e
                 yield e
-                yield framing.nails_hold(getattr(self, f"{side}_rp_{j}"), shear=framing.thrust(e))
+        # the ridge board on the gables' posts: its own weight over the 2.9m between them, and the end rafter pairs'
+        # tops, which land just outside the posts, on its short overhangs (the inner pairs lean on each other and put
+        # no vertical load on it)
         ridge = framing.span(self.ridge, supports=[self.f_gable_1, self.k_gable_1], dead=0 * kPa, imposed=0 * kPa,
                              spacing=T * mm, point=[
                                  (framing.reaction(ends["l", j], at=self.ridge)

@@ -1,8 +1,11 @@
 """Fuzz the framing loads read from the model (plan rev 2 item 6, C): a nail's lateral capacity (Johansen, rope effect
 included) and its withdrawal never fall as its point goes deeper or the timber gets denser; a span's reactions and a
-rafter's thrust are linear in its loads (superposition) and the reactions sum to them; a notch's k_v stays in (0, 1]
-and the notched end's capacity never rises as it deepens; and a sheathed panel's racking capacity never falls as it
-widens or its nails close up. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
+rafter's thrust are linear in its loads (superposition) and the reactions sum to them; the imposed load patterned
+never gives a bearing less than every bay loaded; a rafter's thrust is the same read from either end, and with its
+lower bearing taking the whole vertical load it balances the moments about its top too, overhangs and all; an
+overhang's tip drops more under more load; a notch's k_v stays in (0, 1] and the notched end's capacity never rises
+as it deepens; and a sheathed panel's racking capacity never falls as it widens, its nails close up or each nail
+carries more, in proportion to the nail. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 
 import math
 
@@ -84,6 +87,42 @@ def test_a_rafters_thrust_is_linear_in_its_loads(length, pitch, l1, l2):
     assert h1 >= 0
 
 
+@given(beams, st.lists(st.floats(0.1, 0.9), max_size=2), loads)
+def test_the_imposed_load_patterned_never_gives_a_bearing_less(beam, interior, l1):
+    bs, length = _layout(beam, interior)
+    assume(all(b - a > 50 for a, b in zip(bs, bs[1:])))
+    w, p = _points(l1, length)
+    full, pattern = kf.reactions(bs, length, w, p), kf.pattern_reactions(bs, length, w, p)
+    for b in bs:
+        assert pattern[b] >= full[b] - 1e-6 * (1 + abs(full[b]))
+
+
+ends = st.tuples(st.floats(0, 0.4), st.floats(0.6, 1.0))  # the lower and upper bearings, as fractions of its length
+
+
+@given(st.floats(500, 4000), st.floats(10, 60), ends, loads)
+def test_a_rafters_thrust_reads_the_same_from_either_end_and_balances_about_its_top(length, pitch, at, l1):
+    c, s = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
+    low, high = at[0] * length, at[1] * length
+    w, p = _points(l1, length)
+    h = kf.thrust(low, high, length, w, p, c, s)
+    # the member reversed: its start at the top end, every distance measured from the other end
+    back = kf.thrust(length - low, length - high, length, w, [(q, length - t) for q, t in p], c, s)
+    assert back == pytest.approx(h, rel=1e-9, abs=1e-6)
+    # the lower bearing takes the whole vertical load V; about the top bearing, V's lever (high - low) cos less the
+    # thrust's (high - low) sin balances the loads' (high - t) cos, the overhangs' loads included
+    v = w * length + sum(q for q, _ in p)
+    loads_about_top = (w * (high ** 2 - (length - high) ** 2) / 2 + sum(q * (high - t) for q, t in p)) * c
+    assert v * (high - low) * c - h * (high - low) * s == pytest.approx(loads_about_top, rel=1e-9, abs=1e-3)
+
+
+@given(beams, st.floats(0.01, 5), st.floats(1, 3), st.floats(1e9, 1e12))
+def test_an_overhangs_tip_drops_more_under_more_load(beam, w, k, ei):
+    bs, length = _layout(beam, [])
+    for (t1, l1), (t2, l2) in zip(kf.tips(bs, length, w, [], ei), kf.tips(bs, length, k * w, [], ei)):
+        assert t1 >= 0 and l1 == l2 and t2 == pytest.approx(k * t1, rel=1e-9)
+
+
 @given(st.floats(50, 400), st.floats(0.25, 1.0), st.floats(0.25, 1.0), st.floats(0, 400))
 def test_k_v_stays_in_0_1_and_the_notched_end_weakens_as_it_deepens(h, a1, a2, x):
     # k_v itself is not monotone in h_ef / h (its sqrt(a (1 - a)) peaks at a half), but the notched end's shear
@@ -101,3 +140,10 @@ def test_racking_never_falls_as_a_panel_widens_or_its_nails_close(b1, b2, h, s1,
     near, far = sorted((s1, s2))
     assert rules.racking_panel(500, hi, h, near) >= rules.racking_panel(500, lo, h, near) - 1e-9
     assert rules.racking_panel(500, lo, h, near) >= rules.racking_panel(500, lo, h, far) - 1e-9
+
+
+@given(st.floats(50, 2000), st.floats(1000, 3000), st.floats(50, 300), st.floats(50, 2000), st.floats(1, 4))
+def test_racking_is_in_proportion_to_each_nails_capacity(b, h, spacing, f, k):
+    one = rules.racking_panel(f, b, h, spacing)
+    assert rules.racking_panel(k * f, b, h, spacing) == pytest.approx(k * one, rel=1e-12)
+    assert rules.racking_panel(k * f, b, h, spacing) >= one

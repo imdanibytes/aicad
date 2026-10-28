@@ -15,20 +15,24 @@ something; a notch's depth is its extent across the member's depth (its own x) w
 over a third of that depth warns `framing-notch`.
 
 **A span** (`run_span`, `span_facts`): the member's line, the bearing of each support (the stretch of the line its
-vertices project onto, its middle the support's point), the member hinged over each interior bearing (`pieces`), its
-end bays overhanging their outer bearings: the gravity load square to the member (the dead load over the slope, the
-imposed on plan or along it, the member's own weight) and its point loads (`span_of`, each `framing.Load` read by
-`load_gq` from the spans it names). The worst bending stress M/W (each bay's sagging, or an overhang's hogging)
-against the spec's strength, the shear 1.5V / (k_cr b h) against f_v,d, each bay's sag by superposition against L/300;
-each support's reaction (G, Q) and a two-bearing sloped member's thrust (`thrust`: the vertical loads' moment about
-the lower bearing over the rise). A `framing.notch` at a support (`notch_facts`): its depth from the bearing face
-(`notch_box`), the shear on the h_ef left against k_v f_v,d (EN 1995-1-1 6.5.2, `framing_rules.k_v`).
+vertices project onto, its middle the support's point), its end bays overhanging their outer bearings: the gravity
+load square to the member (the dead load over the slope, the imposed on plan or along it, the member's own weight)
+and its point loads (`span_of`, each `framing.Load` read by `load_gq` from the spans it names). The worst bending
+stress M/W (each bay's sagging simply supported, `pieces`; an overhang's hogging; a continuous member's hogging over
+an interior bearing, `continuous`) against the spec's strength, the shear 1.5V / (k_cr b h) against f_v,d (the worse
+of the two readings), each bay's sag by superposition against L/300 and each overhang's tip (`tips`) against twice
+its length/300; each support's reaction (G, Q): the member continuous over its bearings by the three-moment equation,
+the imposed load patterned (`pattern_reactions`); a two-bearing sloped member's thrust (`thrust`: the vertical loads'
+moment about the lower bearing over the rise, that bearing taking the whole vertical load; none with
+`ridge="beam"`). The notches at a support (`notch_facts`): the deepest of the member's notches reaching the bearing's
+stretch (`notch_box`), the shear on the h_ef left against k_v f_v,d (EN 1995-1-1 6.5.2, `framing_rules.k_v`).
 
 **Nails under a load** (`run_nails_hold`, `nail_capacity`): each nail's Johansen capacity from the joint's facts (its
 diameter, the head side's thickness, the point's penetration, each member's density, pre-drilled or not), its
 withdrawal, the rows' n_ef, k_mod for each combination's duration (`combos`). **A sheet** (`run_sheet`): its
 perimeter nails (`perimeter`) that land in a member. **Racking** (`run_racking`): the wind on the convex outline of
-the face parts above the wall's half height (`face_area`) against the wall's full-height sheets by method A.
+the face parts above the wall's half height (`face_area`) against the wall's full-height sheets by method A, and each
+sheathed run's ends held down to the sole against F h / b (their anchors, or their nails' withdrawal).
 
 **A framing anchor** (`run_tie`): the members touch, and each of its legs lies flush on its member and runs into
 neither. **Uplift** (`run_uplift`): the wind's net pressure over the member's share of the roof (its length by the
@@ -162,8 +166,8 @@ def row_counts(poly: list, along: float, across: float) -> list:
 
 def spread(nails: int, rows: list) -> list:
     """`nails` laid out over rows that hold `rows` each, as evenly as they go (one to each row in turn): the nails in
-    each row along the grain, for n_ef. Rows past what they hold get none; nails over every row's room are left
-    out (the fit check fails them)."""
+    each row along the grain. Rows past what they hold get none; nails over every row's room are left out (the fit
+    check fails them)."""
     out, left = [0] * len(rows), nails
     while left > 0 and any(o < r for o, r in zip(out, rows)):
         for i, r in enumerate(rows):
@@ -171,6 +175,19 @@ def spread(nails: int, rows: list) -> list:
                 out[i] += 1
                 left -= 1
     return [n for n in out if n > 0]
+
+
+def packed(nails: int, rows: list) -> list:
+    """`nails` laid out over rows that hold `rows` each the least favourable way for n_ef (EN 1995-1-1 8.3.1.1: each
+    row along the grain counts n^k_ef): the roomiest row filled first, then the next, so that as many as fit stand
+    in one line. Nails over every row's room are left out (the fit check fails them)."""
+    out, left = [], nails
+    for r in sorted(rows, reverse=True):
+        if left <= 0:
+            break
+        out.append(min(r, left))
+        left -= out[-1]
+    return out
 
 
 # --- a nail joint --------------------------------------------------------------------------------------------
@@ -288,7 +305,7 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
         words.append("into end grain: a smooth nail there carries no withdrawal load, and Eurocode 5 counts no "
                      "lateral load on it either (secondary members at a third)")
     return {"problems": problems, "warns": warns, "words": words, "d": d, "t1": t1, "pen": pen,
-            "t2": min(pen, available), "end_grain": end_grain, "rows": spread(nails, rows) or [nails],
+            "t2": min(pen, available), "end_grain": end_grain, "rows": packed(nails, rows) or [nails],
             "along": along, "predrill": predrill}
 
 
@@ -422,7 +439,9 @@ def merged(bearings: list) -> list:
 def pieces(bs: list, length: float) -> list:
     """A beam on bearings `bs` (sorted, at least two) read as one simply supported piece per bay, hinged over each
     interior bearing, each end bay holding its overhang to the member's end: `[(lo, hi, left bearing, right
-    bearing)]`. Statically determinate: a continuous member's reactions over interior supports are near it."""
+    bearing)]`. Statically determinate, and the safe side for a bay's sagging and an end bay's shear (a pattern of
+    the imposed load on one bay alone comes near it); a continuous member's reactions are `continuous`'s, its
+    interior reactions about a quarter more than these."""
     out, n = [], len(bs)
     for i in range(n - 1):
         lo = min(0.0, bs[0]) if i == 0 else bs[i]
@@ -444,15 +463,110 @@ def _piece_reactions(piece: tuple, w: float, pts: list) -> tuple:
     return total - right, right
 
 
+def _udl_term(w: float, c: float, d: float, span: float) -> float:
+    """The three-moment equation's load term of `w` (N/mm) from `c` to `d` (mm from the bay's far end from the
+    support solved for): the integral of w a (L^2 - a^2) / L."""
+    return w / span * (span * span * (d * d - c * c) / 2 - (d ** 4 - c ** 4) / 4)
+
+
+def _bay_loads(segs: list, points: list, lo: float, hi: float, last: bool) -> tuple:
+    """`(segs, points)` of a bay from `lo` to `hi` (mm along the member), in its own coordinate from `lo`: each
+    `(w, c, d)` part of `segs` inside it, and each point load in it (one at `hi` only in the `last` bay)."""
+    s = [(w, max(a, lo) - lo, min(b, hi) - lo) for w, a, b in segs if min(b, hi) > max(a, lo) + 1e-12]
+    p = [(q, t - lo) for q, t in points if lo - 1e-9 <= t < hi - 1e-9 or (last and abs(t - hi) <= 1e-9)]
+    return s, p
+
+
+def overhang_loads(bs: list, segs: list, points: list) -> tuple:
+    """`((segs, points), (segs, points))`: the loads on the overhangs before the first bearing and past the last, each
+    as distances from its bearing outward (`(w, c, d)`, `(P, a)`); a point load at a bearing is the bay's."""
+    b0, bn = bs[0], bs[-1]
+    left = ([(w, b0 - min(b, b0), b0 - a) for w, a, b in segs if a < b0 - 1e-12],
+            [(p, b0 - t) for p, t in points if t < b0 - 1e-9])
+    right = ([(w, max(a, bn) - bn, b - bn) for w, a, b in segs if b > bn + 1e-12],
+             [(p, t - bn) for p, t in points if t > bn + 1e-9])
+    return left, right
+
+
+def continuous(bs: list, length: float, segs: list, points: list) -> dict:
+    """A member `length` long, continuous over bearings `bs` (sorted, at least two) and overhanging the outer ones,
+    under uniform loads `segs` (`[(w N/mm, from mm, to mm)]`) and `points` (`[(P N, t mm)]`), by the three-moment
+    (Clapeyron) equation, EI the same along it: `{"M": [the bending moment over each bearing, Nmm, sagging +],
+    "R": {bearing: reaction N}, "bays": [(lo, hi, V just right of lo N, its segs, its points)]}`. The reactions sum to
+    the loads and are linear in them."""
+    n = len(bs)
+    left, right = overhang_loads(bs, segs, points)
+    # the overhangs' hogging over the outer bearings: their loads' moments about them (distances from the bearing)
+    m0 = -(sum(w * (d * d - c * c) / 2 for w, c, d in left[0]) + sum(p * a for p, a in left[1]))
+    mn = -(sum(w * (d * d - c * c) / 2 for w, c, d in right[0]) + sum(p * a for p, a in right[1]))
+    bays = []
+    for k in range(n - 1):
+        s, p = _bay_loads(segs, points, bs[k], bs[k + 1], k == n - 2)
+        bays.append((bs[k + 1] - bs[k], s, p))
+    m = [0.0] * n
+    m[0], m[-1] = m0, mn
+    inner = n - 2
+    if inner > 0:  # the tridiagonal system for the interior bearings' moments
+        a = [[0.0] * inner for _ in range(inner)]
+        rhs = [0.0] * inner
+        for i in range(1, n - 1):
+            (l1, s1, p1), (l2, s2, p2) = bays[i - 1], bays[i]
+            r = sum(_udl_term(w, c, d, l1) for w, c, d in s1) + sum(q * t * (l1 * l1 - t * t) / l1 for q, t in p1)
+            r += sum(_udl_term(w, l2 - d, l2 - c, l2) for w, c, d in s2) + sum(
+                q * (l2 - t) * (l2 * l2 - (l2 - t) ** 2) / l2 for q, t in p2)
+            row = i - 1
+            a[row][row] = 2 * (l1 + l2)
+            rhs[row] = -r
+            if row > 0:
+                a[row][row - 1] = l1
+            else:
+                rhs[row] -= l1 * m0
+            if row < inner - 1:
+                a[row][row + 1] = l2
+            else:
+                rhs[row] -= l2 * mn
+        for i in range(1, inner):  # Thomas: forward sweep, then back substitution
+            f = a[i][i - 1] / a[i - 1][i - 1]
+            a[i][i] -= f * a[i - 1][i]
+            rhs[i] -= f * rhs[i - 1]
+        x = [0.0] * inner
+        for i in range(inner - 1, -1, -1):
+            x[i] = (rhs[i] - (a[i][i + 1] * x[i + 1] if i < inner - 1 else 0.0)) / a[i][i]
+        m[1:-1] = x
+    reactions = {b: 0.0 for b in bs}
+    reactions[bs[0]] += sum(w * (d - c) for w, c, d in left[0]) + sum(p for p, _ in left[1])
+    reactions[bs[-1]] += sum(w * (d - c) for w, c, d in right[0]) + sum(p for p, _ in right[1])
+    out_bays = []
+    for k, (span, s, p) in enumerate(bays):
+        total = sum(w * (d - c) for w, c, d in s) + sum(q for q, _ in p)
+        about = sum(w * (d * d - c * c) / 2 for w, c, d in s) + sum(q * t for q, t in p)
+        r0 = about / span
+        v_left = total - r0 + (m[k + 1] - m[k]) / span
+        reactions[bs[k]] += v_left
+        reactions[bs[k + 1]] += total - v_left
+        out_bays.append((bs[k], bs[k + 1], v_left, s, p))
+    return {"M": m, "R": reactions, "bays": out_bays, "overhangs": (left, right)}
+
+
 def reactions(bs: list, length: float, w: float, points: list) -> dict:
-    """`{bearing: reaction}` (N) of a beam `length` long on bearings `bs` (`pieces`) under a uniform `w` (N/mm) over
-    its length and `points` (`[(P N, t mm)]`): the reactions sum to the loads."""
-    ps = pieces(bs, length)
+    """`{bearing: reaction}` (N) of a beam `length` long, continuous over bearings `bs` (`continuous`), under a uniform
+    `w` (N/mm) over its length and `points` (`[(P N, t mm)]`): the reactions sum to the loads."""
+    return continuous(bs, length, [(w, 0.0, length)], points)["R"]
+
+
+def pattern_reactions(bs: list, length: float, w: float, points: list) -> dict:
+    """`{bearing: reaction}` (N) of an imposed load patterned (EN 1990 A1: a variable load where it is unfavourable):
+    for each bearing, the sum of the positive reactions of each bay's and each overhang's share of `w`, and each point
+    load, on its own (`continuous`). A two-bearing member's are its reactions."""
+    if len(bs) < 3:
+        return reactions(bs, length, w, points)
+    cuts = [min(0.0, bs[0]), *bs, max(length, bs[-1])]
+    parts = [([(w, a, b)], []) for a, b in zip(cuts, cuts[1:]) if b > a + 1e-9 and w]
+    parts += [([], [pt]) for pt in points]
     out = {b: 0.0 for b in bs}
-    for k, pc in enumerate(ps):
-        left, right = _piece_reactions(pc, w, _loads_on(pc, points, k == len(ps) - 1))
-        out[pc[2]] += left
-        out[pc[3]] += right
+    for segs, pts in parts:
+        for b, r in continuous(bs, length, segs, pts)["R"].items():
+            out[b] += max(r, 0.0)
     return out
 
 
@@ -474,12 +588,26 @@ def bending(bs: list, length: float, w: float, points: list) -> tuple:
         m = w * max(over, 0.0) ** 2 / 2 + sum(p * a for p, a in pts)
         if m > best[0] + 1e-9:
             best = (m, "overhang")
+    if len(bs) > 2:  # a continuous member's hogging over its interior bearings, every bay loaded
+        for m in continuous(bs, length, [(w, 0.0, length)], points)["M"][1:-1]:
+            if -m > best[0] + 1e-9:
+                best = (-m, "support")
     return best
 
 
 def shear(bs: list, length: float, w: float, points: list) -> float:
-    """The largest shear force (N) along the beam (`pieces`'s statics)."""
-    ps, top = pieces(bs, length), 0.0
+    """The largest shear force (N) along the beam: the larger of each bay read on its own (`pieces`'s statics, an end
+    bay loaded alone) and the continuous member's (`continuous`, every bay loaded: more beside an interior
+    bearing)."""
+    top = 0.0
+    if len(bs) > 2:
+        got = continuous(bs, length, [(w, 0.0, length)], points)
+        for lo, hi, v, s, p in got["bays"]:
+            load = sum(q * (d - c) for q, c, d in s) + sum(q for q, _ in p)
+            top = max(top, abs(v), abs(v - load))
+        for segs, pts in got["overhangs"]:
+            top = max(top, sum(q * (d - c) for q, c, d in segs) + sum(q for q, _ in pts))
+    ps = pieces(bs, length)
     for k, pc in enumerate(ps):
         lo, hi, bl, br = pc
         pts = _loads_on(pc, points, k == len(ps) - 1)
@@ -513,6 +641,23 @@ def sags(bs: list, w: float, points: list, ei: float) -> list:
     return out
 
 
+def tips(bs: list, length: float, w: float, points: list, ei: float) -> list:
+    """`[(tip mm, 2 x overhang mm)]` of each overhang past an outer bearing: its own bending as a cantilever
+    (w a^4 / 8EI and each point load's P c^2 (3a - c) / 6EI) and its bearing's turn as the bay next to it bends
+    under the overhang's moment alone, simply supported (M L / 3EI times a: the overhang loaded and its bay not, the
+    worst case), so that its limit is the bay's own span/300 rule with a cantilever's span twice its length."""
+    out = []
+    left, right = overhang_loads(bs, [(w, 0.0, length)], points)
+    for (segs, pts), over, bay in ((left, bs[0], bs[1] - bs[0]), (right, length - bs[-1], bs[-1] - bs[-2])):
+        if over <= 1e-6:
+            continue
+        own = sum(q * (d ** 4 - c ** 4) / 8 for q, c, d in segs)  # exact for a full-length load: c = 0, d = a
+        own += sum(p * a * a * (3 * over - a) / 6 for p, a in pts)
+        m = sum(q * (d * d - c * c) / 2 for q, c, d in segs) + sum(p * a for p, a in pts)
+        out.append(((own + m * bay / 3 * over) / ei, 2 * over))
+    return out
+
+
 def thrust(low: float, high: float, length: float, w: float, points: list, cos: float, sin: float) -> float:
     """The horizontal thrust (N) at the bearings of a member sloped at cosine `cos` (sine `sin`), its lower bearing
     `low` and its upper `high` (mm along it), under vertical loads `w` (N/mm along it) and `points`, read as one of a
@@ -523,13 +668,19 @@ def thrust(low: float, high: float, length: float, w: float, points: list, cos: 
 
 
 def span_facts(m_built, supports: list, part, dead: float, imposed: float, spacing: float, on_plan: bool,
-               density: float | None, points: tuple = ()) -> dict:
+               density: float | None, points: tuple = (), ridge: str = "board") -> dict:
     """What a span check reads (loads in MPa, `spacing` mm, `density` g/cm3, `points` `[(G N, Q N, t mm)]` the
     characteristic point loads, vertical, along the member): `problems`, `bearings` (mm along the member), `span`
-    (the bay bending governs in, or "overhang"), `w_k` and `w_d` (N/mm square to it), `sigma` and `f` (MPa), `tau`
-    and `fv` (MPa: shear), `sag` and `limit` (mm), `rule`, `reactions` (each support's `(G, Q)` vertical, N, or None),
-    `thrust` (`(G, Q)` N, a sloped member on two bearings, else None), `found` (each support's bearing or None),
-    `cos`, `h`, `b`, `factors` (G's and Q's)."""
+    (the bay bending governs in, "overhang" or "support": an interior bearing's hogging), `w_k` and `w_d` (N/mm
+    square to it), `sigma` and `f` (MPa), `tau` and `fv` (MPa: shear), `sag` and `limit` (mm), `sag_where` ("span"
+    or "overhang": its tip against twice its length/300), `rule`, `reactions` (each support's `(G, Q)` vertical, N,
+    or None: the continuous member's, the imposed load patterned), `beam_reactions` (the same as a beam: what its
+    seats bear), `thrust` (`(G, Q)` N), `leans` (each support whether it is the top a rafter pair leans on), `found`
+    (each support's bearing or None), `cos`, `h`, `b`, `factors` (G's and Q's). A sloped member on two bearings with
+    `ridge="board"` is one of a pair leaning on each other at the top: its thrust is the vertical loads' moment about
+    the lower bearing over the rise, and the lower bearing takes the whole vertical load (the top only the thrust);
+    with `ridge="beam"` (a structural ridge, or one propped under the pair) both bearings take their share as a
+    beam's, and there is no thrust."""
     from aicad.cards.timber import GAMMA_G, GAMMA_M, GAMMA_Q, KMOD, Dimensional, Metric
 
     o, ex, ey, ez = _axes(m_built)
@@ -569,7 +720,10 @@ def span_facts(m_built, supports: list, part, dead: float, imposed: float, spaci
     sigma = moment / (b * h * h / 6)
     tau = 1.5 * shear(bs, length, w_d, p_d) / (kcr * b * h)
     e = spec.e.value
-    sag, sag_span = max(sags(bs, w_k, p_k, e * b * h ** 3 / 12), key=lambda s: s[0] / s[1])
+    ei = e * b * h ** 3 / 12
+    sag, sag_span, sag_where = max([(s, L, "span") for s, L in sags(bs, w_k, p_k, ei)]
+                                   + [(s, L, "overhang") for s, L in tips(bs, length, w_k, p_k, ei)],
+                                   key=lambda s: s[0] / s[1])
     limit = sag_span / rules.SAG
     if sigma > f + 1e-9:
         problems.append(f"its bending stress {sigma:.2f}MPa is over {f:.2f}MPa: a deeper section, closer spacing or "
@@ -577,32 +731,56 @@ def span_facts(m_built, supports: list, part, dead: float, imposed: float, spaci
     if tau > fv + 1e-9:
         problems.append(f"its shear stress {tau:.2f}MPa is over f_v,d {fv:.2f}MPa: a deeper or wider section")
     if sag > limit + 1e-9:
-        problems.append(f"it sags {sag:.1f}mm, over span/{rules.SAG:g} ({limit:.1f}mm): a deeper section or a "
-                        f"shorter span")
+        if sag_where == "overhang":
+            problems.append(f"its overhang's tip drops {sag:.1f}mm, over twice its length/{rules.SAG:g} "
+                            f"({limit:.1f}mm): a shorter overhang or a deeper section")
+        else:
+            problems.append(f"it sags {sag:.1f}mm, over span/{rules.SAG:g} ({limit:.1f}mm): a deeper section or a "
+                            f"shorter span")
+    # the reactions, vertical: the dead load on every bay, the imposed patterned where it is unfavourable
     r_g = reactions(bs, length, w_gv, [(pg, t) for pg, _, t in points])
-    r_q = reactions(bs, length, w_qv, [(pq, t) for _, pq, t in points])
+    r_q = pattern_reactions(bs, length, w_qv, [(pq, t) for _, pq, t in points])
     shared = {}
     for x in found:
         if x is not None:
             k = min(bs, key=lambda y: abs(y - x))
             shared[k] = shared.get(k, 0) + 1
-    out_r = []
-    for x in found:
-        if x is None:
-            out_r.append(None)
-            continue
-        k = min(bs, key=lambda y: abs(y - x))
-        out_r.append((r_g[k] / shared[k], r_q[k] / shared[k]))
-    push = None
+
+    def each(rg, rq):
+        out = []
+        for x in found:
+            if x is None:
+                out.append(None)
+                continue
+            k = min(bs, key=lambda y: abs(y - x))
+            out.append((rg[k] / shared[k], rq[k] / shared[k]))
+        return out
+
+    beam_r = each(r_g, r_q)  # square to the member, over cos: what its seats and notches bear
+    out_r, push, leans = beam_r, None, None
     if len(bs) == 2 and sin > 0.05:
         z_of = [ez[2] * x for x in bs]
         low, high = (bs[0], bs[1]) if z_of[0] <= z_of[1] else (bs[1], bs[0])
-        push = (thrust(low, high, length, w_gv, [(pg, t) for pg, _, t in points], cos, sin),
-                thrust(low, high, length, w_qv, [(pq, t) for _, pq, t in points], cos, sin))
+        if ridge == "board":
+            # a pair leaning on each other at the top (a ridge board): the top takes only the thrust, the lower
+            # bearing the whole vertical load
+            push = (thrust(low, high, length, w_gv, [(pg, t) for pg, _, t in points], cos, sin),
+                    thrust(low, high, length, w_qv, [(pq, t) for _, pq, t in points], cos, sin))
+            total = (w_gv * length + sum(pg for pg, _, _ in points), w_qv * length + sum(pq for _, pq, _ in points))
+            lo_k = low
+            out_r = []
+            for x in found:
+                if x is None:
+                    out_r.append(None)
+                    continue
+                k = min(bs, key=lambda y: abs(y - x))
+                out_r.append((total[0] / shared[k], total[1] / shared[k]) if k == lo_k else (0.0, 0.0))
+            leans = [x is not None and min(bs, key=lambda y: abs(y - x)) == high for x in found]
     return {"problems": problems, "bearings": bs, "span": span, "w_k": w_k, "w_d": w_d, "sigma": sigma, "f": f,
-            "tau": tau, "fv": fv, "kcr": kcr, "sag": sag, "limit": limit, "sag_span": sag_span, "rule": rule, "h": h,
-            "b": b, "deep": deep, "reactions": out_r, "thrust": push, "found": found, "cos": cos,
-            "factors": (fg, fq), "length": length, "metric": isinstance(spec, Metric)}
+            "tau": tau, "fv": fv, "kcr": kcr, "sag": sag, "limit": limit, "sag_span": sag_span, "sag_where": sag_where,
+            "rule": rule, "h": h, "b": b, "deep": deep, "reactions": out_r, "beam_reactions": beam_r, "thrust": push,
+            "leans": leans, "ridge": ridge, "found": found, "cos": cos, "factors": (fg, fq), "length": length,
+            "metric": isinstance(spec, Metric)}
 
 
 class Unread(Exception):
@@ -638,7 +816,7 @@ def span_of(node, span, decl, depth: int = 0) -> dict:
         pg, pq = load_gq(node, load, decl, depth + 1)
         points.append((pg, pq, _point_at(node, at, m, span.member, decl)))
     f = span_facts(m, sups, span.member, span.dead.value, span.imposed.value, span.spacing.value, span.on_plan,
-                   density, tuple(points))
+                   density, tuple(points), getattr(span, "ridge", "board"))
     f["built"], f["sups"], f["points"] = m, sups, points
     return f
 
@@ -659,62 +837,94 @@ def load_gq(node, load, decl, depth: int = 0) -> tuple:
             got = f["reactions"][i]
             if got is None:
                 raise Unread(f"{b.name} lies beyond {a.member.name}'s ends: it takes no reaction")
+            if f["leans"] and f["leans"][i]:
+                raise Unread(f"{a.member.name} leans on its pair at {b.name} (a ridge board, the span's ridge="
+                             f"\"board\"): {b.name} takes only its thrust, no vertical load; give its span "
+                             f"ridge=\"beam\" where {b.name} is a beam that carries the rafters")
         else:
             got = f["thrust"]
             if got is None:
+                if f.get("ridge") == "beam" and f["leans"] is None and len(f["bearings"]) == 2:
+                    raise Unread(f"{a.member.name}'s span has ridge=\"beam\": its top is carried as a beam's, so it "
+                                 f"has no thrust")
                 raise Unread(f"{a.member.name} is not a sloped member on two supports: it has no thrust")
         g, q = g + k * got[0], q + k * got[1]
     return g, q
 
 
-def _notched_onto(assembly, member, support) -> bool:
-    """Whether a `framing.notch` of `assembly` or a sub-assembly of it notches `member` over `support`."""
+def notches_of(assembly, member) -> list:
+    """What each `framing.notch` of `assembly` or a sub-assembly of it notches `member` over."""
     from aicad.kits.framing import joints_of
 
-    stack = [assembly]
+    out, stack = [], [assembly]
     while stack:
         level = stack.pop()
-        if any(kind == "notch" and p is member and q is support for _, kind, p, q, _ in joints_of(level)):
-            return True
+        out += [q for _, kind, p, q, _ in joints_of(level) if kind == "notch" and p is member]
         stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
-    return False
+    return out
 
 
-def notch_facts(f: dict, part, sup_part, sup_built, i: int) -> dict | None:
-    """A notch at a support, checked as EN 1995-1-1 6.5.2 does (`framing_rules.EC5_NOTCH`; NDS 3.4.3.2's
-    (d/d_n)^2 for US stock): `{"h_ef", "x", "k_v", "tau", "limit", "words", "problem"}`, or None for one that cuts
-    through the member's depth or is not in the plane it bends in."""
-    got = notch_box(f["built"], sup_built)
-    if got is None or not f["deep"]:
+def _notched_onto(assembly, member, support) -> bool:
+    """Whether a `framing.notch` of `assembly` or a sub-assembly of it notches `member` over `support`."""
+    return any(q is support for q in notches_of(assembly, member))
+
+
+def stretch(m_built, s_built, part) -> tuple:
+    """`(lo, hi)`: the stretch of a member's line (mm from its start) a part's vertices project onto."""
+    o, _, _, ez = _axes(m_built)
+    ts = [_dot(tuple(c - q for c, q in zip(p, o)), ez) for p in vertices(s_built.body.shape)]
+    return max(min(ts), 0.0), min(max(ts), part.length.value)
+
+
+def notch_facts(f: dict, part, sup_part, sup_built, i: int, others: list = ()) -> dict | None:
+    """The notches at a support, checked as EN 1995-1-1 6.5.2 does (`framing_rules.EC5_NOTCH`; NDS 3.4.3.2's
+    (d/d_n)^2 for US stock): the notch over the support and each of `others` (`[(part, built)]`: the member's other
+    notches) that reaches the support's stretch along the member, the deepest leaving h_ef, its corner the farthest
+    toward the bay: `{"h_ef", "x", "k_v", "tau", "limit", "words", "problem"}`, or None where none is in the plane
+    the member bends in (or each cuts through its depth)."""
+    if not f["deep"]:
         return None
-    x0, x1, z0, z1 = got
-    t_b = f["found"][i]
     w = part.width.value
-    if x0 <= -w / 2 + 0.01 and x1 >= w / 2 - 0.01:
+    lo, hi = stretch(f["built"], sup_built, part)
+    found = []
+    for q, q_built in [(sup_part, sup_built), *others]:
+        got = notch_box(f["built"], q_built)
+        if got is None:
+            continue
+        x0, x1, z0, z1 = got
+        if x0 <= -w / 2 + 0.01 and x1 >= w / 2 - 0.01:
+            continue
+        if q is not sup_part and (z1 < lo - 1.0 or z0 > hi + 1.0):
+            continue
+        found.append((min(x1 + w / 2 if x0 <= -w / 2 + 0.01 else w / 2 - x0, x1 - x0), z0, z1, q))
+    if not found:
         return None
-    depth = min(x1 + w / 2 if x0 <= -w / 2 + 0.01 else w / 2 - x0, x1 - x0)
+    depth = max(d for d, _, _, _ in found)
+    t_b = f["found"][i]
     h, b = f["h"], f["b"]
     h_ef = h - depth
     later = [x for x in f["bearings"] if x > t_b + 1e-3]
     sooner = [x for x in f["bearings"] if x < t_b - 1e-3]
-    x = max([z1 - t_b] * bool(later) + [t_b - z0] * bool(sooner) + [0.0])
+    x = max([z1 - t_b for _, _, z1, _ in found] * bool(later) + [t_b - z0 for _, z0, _, _ in found] * bool(sooner)
+            + [0.0])
+    over = " and ".join(q.name for _, _, _, q in found)
     fg, fq = f["factors"]
-    rg, rq = f["reactions"][i]
+    rg, rq = f["beam_reactions"][i]
     v = (fg * rg + fq * rq) * f["cos"]
     if f["metric"]:
         kv = rules.k_v(h, h_ef, x)
         tau = 1.5 * v / (f["kcr"] * b * h_ef)
         limit = kv * f["fv"]
-        words = (f"notched {depth:.1f}mm over {sup_part.name} (h_ef {h_ef:.1f} of {h:g}mm, its corner {x:.0f}mm from "
+        words = (f"notched {depth:.1f}mm over {over} (h_ef {h_ef:.1f} of {h:g}mm, its corner {x:.0f}mm from "
                  f"the reaction): {v / 1000:.2f}kN shear {tau:.2f}MPa of k_v {kv:.2f} x f_v,d {f['fv']:.2f}MPa "
                  f"({tau / limit:.0%}, EN 1995-1-1 6.5.2)")
     else:
         kv = None
         tau = 1.5 * v / (b * h_ef) * (h / h_ef) ** 2
         limit = f["fv"]
-        words = (f"notched {depth:.1f}mm over {sup_part.name}: {v / 1000:.2f}kN shear (3V/2bd_n)(d/d_n)^2 "
+        words = (f"notched {depth:.1f}mm over {over}: {v / 1000:.2f}kN shear (3V/2bd_n)(d/d_n)^2 "
                  f"{tau:.2f}MPa of Fv {limit:.2f}MPa ({tau / limit:.0%}, NDS 3.4.3.2)")
-    problem = (f"the notch over {sup_part.name} leaves {h_ef:.1f}mm: its shear {tau:.2f}MPa is over "
+    problem = (f"the notch over {over} leaves {h_ef:.1f}mm: its shear {tau:.2f}MPa is over "
                f"{limit:.2f}MPa; a shallower notch or a deeper section" if tau > limit + 1e-9 else None)
     return {"h_ef": h_ef, "x": x, "k_v": kv, "tau": tau, "limit": limit, "words": words, "problem": problem}
 
@@ -729,17 +939,26 @@ def run_span(node, decl, call) -> CheckResult:
     if "span" not in f:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
     problems = list(f["problems"])
-    where = f"span {f['span']:.0f}mm" if f["span"] != "overhang" else "its overhang"
+    from aicad.kernel.measure import _child
+
+    where = {"overhang": "its overhang", "support": "over an interior bearing"}.get(
+        f["span"], f"span {f['span']:.0f}mm" if not isinstance(f["span"], str) else "")
+    bs = f["bearings"]
     text = (f"{where} on a {f['h']:g}mm deep section; {f['w_d']:.3g}N/mm design load square to it"
             + "".join(f" and {(fg_p * f['factors'][0] + fq_p * f['factors'][1]) / 1000:.2f}kN at {t:.0f}mm"
+                      + (" (on its overhang)" if t < bs[0] - 1e-6 or t > bs[-1] + 1e-6 else "")
                       for fg_p, fq_p, t in f["points"])
             + f": bending {f['sigma']:.2f}MPa of {f['f']:.2f} ({f['sigma'] / f['f']:.0%}, {f['rule']}); shear "
-              f"{f['tau']:.2f}MPa of {f['fv']:.2f} ({f['tau'] / f['fv']:.0%}); sag {f['sag']:.1f}mm of "
-              f"span/{rules.SAG:g} {f['limit']:.1f}mm under {f['w_k']:.3g}N/mm")
+              f"{f['tau']:.2f}MPa of {f['fv']:.2f} ({f['tau'] / f['fv']:.0%}); "
+            + (f"sag {f['sag']:.1f}mm of span/{rules.SAG:g} {f['limit']:.1f}mm" if f["sag_where"] == "span" else
+               f"its overhang's tip {f['sag']:.1f}mm of 2 x its length/{rules.SAG:g} {f['limit']:.1f}mm")
+            + f" under {f['w_k']:.3g}N/mm")
+    notched = notches_of(node.part, decl.member)
     for i, (s, s_built, t_b) in enumerate(zip(decl.supports, f["sups"], f["found"])):
-        if t_b is None or not _notched_onto(node.part, decl.member, s):
+        if t_b is None or not any(q is s for q in notched):
             continue
-        got = notch_facts(f, decl.member, s, s_built, i)
+        others = [(q, _child(node, q, decl)) for q in notched if not any(q is x for x in decl.supports)]
+        got = notch_facts(f, decl.member, s, s_built, i, others)
         if got is None:
             continue
         text += f"; {got['words']}"
@@ -923,7 +1142,8 @@ def nail_capacity(f: dict, a_part, b_part, nails: int, service: int = 2, seconda
         k = rules.k_ef(f["along"], f.get("predrill", False))
         nef = rules.n_ef(f["rows"], k)
     words.append(f"n_ef {nef:.2f} of {nails} (rows of {', '.join(str(n) for n in f['rows'])} along "
-                 f"{a_part.name}'s grain, k_ef {k:.2f})" if f["along"] is not None else
+                 f"{a_part.name}'s grain, k_ef {k:.2f}; each row filled before the next, the least favourable "
+                 f"layout)" if f["along"] is not None else
                  f"{nails} skew nails, each counted")
     words.append(f"each F_ax,Rk {fax:.0f}N" + (" (none in end grain)" if f["end_grain"] else
                                                f" ({t2:.0f}mm in, {t2 / d:.1f}d)"))
@@ -1145,11 +1365,18 @@ def face_area(builts: list, u: tuple, above: float) -> float:
     return area(poly) if len(poly) >= 3 else 0.0
 
 
-def racking_facts(wall_built, face_builts: list, wind: float, shared: int, duration: str, service: int) -> dict:
+HOLD_REACH = 100.0  # mm: a stud this near a sheathed run's end holds it down
+
+
+def racking_facts(wall_built, face_builts: list, wind: float, shared: int, duration: str, service: int,
+                  hold_of=None) -> dict:
     """What a racking check reads (`wind` MPa): the wall's line and height from its members, its sheets as
     EN 1995-1-1 9.2.4.2's method A panels (`framing_rules.EC5_RACKING`), the wind's characteristic and design shear
     on it (the face area above half the wall's height, over `shared` walls, 1.5 on the wind): `problems`, `words`,
-    `f_d`, `r_d`, `use`."""
+    `f_d`, `r_d`, `use`. Each sheathed run's ends are held down against F_v h / b (its share of the shear, the
+    wall's height over the run's width; the dead load on it not counted): `hold_of(studs, sole, T_k)` gives `(load,
+    resists, words)` of what ties the studs within `HOLD_REACH` of the end down to the sole (lowest plate) against
+    the characteristic uplift `T_k` N, or None where nothing does."""
     from aicad.kits.framing import Member, Sheet
 
     kids = [c for c in wall_built.children.values() if c.body is not None]
@@ -1171,12 +1398,15 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
     zs = [p[2] for m in members for p in vertices(m.body.shape)]
     z0, h = min(zs), max(zs) - min(zs)
     rho = _rho(members[0].part)
-    studs = []
+    studs, posts = [], []
     for m in members:
         _, _, _, mz = _axes(m)
         if abs(mz[2]) > 0.9:
             us = [_dot(p, u) for p in vertices(m.body.shape)]
             studs.append((min(us), max(us)))
+            posts.append((min(us), max(us), m))
+    sole = min((m for m in members if abs(_axes(m)[3][2]) < 0.2),
+               key=lambda m: min(p[2] for p in vertices(m.body.shape)))
     panels, total = [], 0.0
     for s in sheets:
         us = [_dot(p, u) for p in vertices(s.body.shape)]
@@ -1220,6 +1450,29 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
         else:
             runs.append((s0, s1, r))
     holds = [f"{(f_d * r / total) * h / (s1 - s0) / 1000:.2f}kN" for s0, s1, r in runs] if total > 0 else []
+    held, hold_use = [], 0.0
+    for s0, s1, r in runs if total > 0 and hold_of is not None else []:
+        t_k = f_k * r / total * h / (s1 - s0)
+        for edge, near in ((s0, lambda a, c: a < s0 + HOLD_REACH and c > s0 - 1.0),
+                           (s1, lambda a, c: c > s1 - HOLD_REACH and a < s1 + 1.0)):
+            at = [p for a, c, p in posts if near(a, c)]
+            names = ", ".join(p.part.name for p in at) or "no stud"
+            got = hold_of(at, sole, t_k) if at else None
+            if got is None:
+                hold_use = math.inf
+                problems.append(f"nothing holds the sheathed run's end at {edge:.0f}mm ({names}) down to "
+                                f"{sole.part.name} against its {rules.GAMMA_W * t_k / 1000:.2f}kN design uplift (F_v h/b): "
+                                f"a framing.tie from the end stud to the sole (an SSP stud plate tie, or a hold-down)")
+                continue
+            load, resists, what = got
+            use = load / resists if resists > 0 else math.inf
+            hold_use = max(hold_use, use)
+            held.append(f"{names} to {sole.part.name}: {what} resist {resists / 1000:.2f}kN of {load / 1000:.2f}kN "
+                        f"({use:.0%})")
+            if load > resists + 1e-9:
+                problems.append(f"the hold-down at the sheathed run's end at {edge:.0f}mm ({names}): {what} resist "
+                                f"{resists / 1000:.2f}kN, under its {load / 1000:.2f}kN uplift: more or stronger "
+                                f"anchors")
     if not panels:
         problems.append(f"{wall_built.part.name} has no full-height sheathing: studs nailed between plates carry no "
                         f"racking (a nail's moment capacity counts as none); sheathe it (framing.sheet); a diagonal "
@@ -1229,10 +1482,12 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
                         f"closer (spacing=), sheathe more of it or both faces")
     words = [lead, f"racking resistance {total / 1000:.2f}kN (EN 1995-1-1 9.2.4.2 method A)"] + words
     if holds:
-        words.append("each sheathed run's ends take " + ", ".join(holds) + " up and down (F_v h/b: hold-downs not "
-                     "checked)")
-    return {"problems": problems, "words": words, "f_d": f_d, "r_d": total,
-            "use": f_d / total if total > 0 else math.inf}
+        words.append("each sheathed run's ends take " + ", ".join(holds) + " design up and down (F_v h/b; the dead "
+                     "load on them not counted, the stud's bearing on the sole under the down force not checked)")
+    if held:
+        words.append("held down: " + "; ".join(held))
+    use = f_d / total if total > 0 else math.inf
+    return {"problems": problems, "words": words, "f_d": f_d, "r_d": total, "use": max(use, hold_use)}
 
 
 def run_racking(node, decl, call) -> CheckResult:
@@ -1240,7 +1495,28 @@ def run_racking(node, decl, call) -> CheckResult:
 
     wall = _child(node, decl.wall, decl)
     faces = [_child(node, p, decl) for p in decl.face]
-    f = racking_facts(wall, faces, decl.wind.value, decl.shared, decl.duration, decl.service)
+    def hold_of(studs, sole, t_k):
+        """What ties `studs` (built) down to `sole`: their anchors, or else their nails' withdrawal."""
+        anchors = [a for st in studs for a in _ties(node.part, st.part, sole.part)]
+        if anchors:
+            return _held(anchors, t_k, 0.0)
+        total, words = 0.0, []
+        for st in studs:
+            builts = {id(st.part): st, id(sole.part): sole}
+            for p, q, args in _nail_joints(node.part, st.part, sole.part):
+                f = nail_facts(builts[id(p)], builts[id(q)], p, q, args["nails"], args["size"], args["skew"],
+                               args.get("predrill", False))
+                if f["problems"] or "d" not in f:
+                    continue
+                total += args["nails"] * nail_capacity(f, p, q, args["nails"])["fax"] * rules.K_MOD_WIND / \
+                    rules.GAMMA_M_CONN
+                words.append(f"{args['nails']} x {args['size']} nails' withdrawal"
+                             + (" (end grain: none)" if f["end_grain"] else ""))
+        if total <= 0:
+            return None
+        return rules.uplift_load(t_k, 0.0, "characteristic"), total, " + ".join(words)
+
+    f = racking_facts(wall, faces, decl.wind.value, decl.shared, decl.duration, decl.service, hold_of)
     text = "; ".join(f["words"])
     if "f_d" not in f:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")

@@ -156,7 +156,9 @@ def _made(node, profile) -> list[Diagnostic]:
             from aicad.parts.clinch_data import sheet_findings
 
             centre = ring.centroid
-            edge = centre.distance(outline) if outline is not None else None
+            # an edge is the blank's outline or any other cutout's (a vent, a window): the clinch bulges either
+            edges = ([outline] if outline is not None else []) + [r for r, _, _ in flat.holes if r is not ring]
+            edge = min((centre.distance(e) for e in edges), default=None)
             bend_gap = min((centre.distance(zone) for zone, _ in zones), default=None)
             for found in sheet_findings(clinched, t, edge, bend_gap, material):
                 diag(WARNING, "sheet-clinch", f"{what}: {found.message}", feature, _role(feature), where,

@@ -120,6 +120,20 @@ def test_the_lint_reads_the_edge_and_the_sheet():
     assert sorted("thicker" in d.message for d in thin) == [False, True, True]  # each hole's sheet, one's edge
 
 
+class Windowed(Lip):
+    """The lip with a 6mm cutout 7mm beside its lower nut's centreline: 4mm of sheet, under the CLS-M3-1's 4.8mm."""
+
+    def build(self):
+        super().build()
+        self.window = Holes(6 * mm, 1 * mm, at=[xyz(y=-3 * mm, z=9 * mm)]).through(self.side.outer)
+
+
+def test_the_lints_edge_is_an_inner_cutouts_too():
+    found = _clinch_diags(build(Windowed(), SHEET))
+    assert len(found) == 2, [d.message for d in found]  # the top nut by the outline, the lower one by the window
+    assert sorted(round(d.measured, 1) for d in found) == [3.0, 4.0]
+
+
 # --- as parts, and their screws -------------------------------------------------------------------------------------
 
 def test_a_standoff_name_is_not_a_nut():

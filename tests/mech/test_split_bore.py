@@ -5,6 +5,8 @@ hole table lists its half with its fit, bored with the other bolted on, and its 
 import pytest
 
 from aicad import M6, Assembly, Box, Holes, Part, build, hole, mm, xyz
+from aicad.core.features import Extrude
+from aicad.core.sketch import Sketch
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.profile import Profile
@@ -123,3 +125,85 @@ def test_a_part_bored_with_itself_or_outside_an_assembly_is_refused():
     assert any("can't be bored with itself" in d.message for d in r.diagnostics if d.level == "error")
     with pytest.raises(ModelError, match="belongs in an Assembly's build"):
         mech.split_bore(Base(), Cap(), start=(0 * mm, 0 * mm, 0 * mm), end=(0 * mm, 1 * mm, 0 * mm), d=3 * mm)
+
+
+class TwoWallBase(Part):  # a gearbox's base: front and back walls, a gap between them the bar crosses
+    def build(self):
+        self.body = Box(90 * mm, 40 * mm, SPLIT * mm)
+        self.gap = Extrude(Sketch.rect(90 * mm, 20 * mm).at(0 * mm, 0 * mm, SPLIT * mm), 15 * mm, cut=True)
+
+
+class TwoWallCap(Part):
+    def build(self):
+        self.body = Box(90 * mm, 40 * mm, 25 * mm)
+        self.gap = Extrude(Sketch.rect(90 * mm, 20 * mm).at(0 * mm, 0 * mm, 20 * mm), 20 * mm, cut=True)
+
+
+def gearbox(off: float = 0.0):
+    class Gearbox(Assembly):
+        def build(self):
+            self.base = TwoWallBase()
+            self.cap = TwoWallCap().at(0 * mm, 0 * mm, SPLIT * mm)
+            self.seat = mech.split_bore(self.base, self.cap, start=(0 * mm, -25 * mm, (SPLIT + off) * mm),
+                                        end=(0 * mm, 25 * mm, (SPLIT + off) * mm), d=D * mm)
+
+        def checks(self):
+            yield from mech.split_bores(self)
+
+    return Gearbox()
+
+
+def test_a_bar_through_two_walls_reads_each_wall_as_its_own_half():
+    """Review: the front and back seats of one part summed read 360deg and failed; each stretch is its own half."""
+    from aicad.kernel.fab_holes import hole_rows
+    from aicad.kernel.shop_frame import shop_frame
+    from aicad.kernel.split_bores import stretches
+
+    r = build(gearbox(), CNC)
+    [c] = [c for c in r.checks if c.name.startswith("split bore")]
+    assert c.passed, c.message
+    assert "base's half spans 180.0deg and 180.0deg" in c.message and "one per stretch" in c.message, c.message
+    got = stretches(r.built.children["base"], (0, -25, SPLIT), (0, 1, 0), D / 2)
+    assert [(round(h.t0, 6), round(h.t1, 6)) for h in got] == [(5, 15), (35, 45)], got
+    assert all(abs(h.turn - 3.141592653589793) < 1e-6 for h in got), got
+    for name in ("base", "cap"):
+        node = r.built.children[name]
+        rows, found = hole_rows(node, shop_frame(node, CNC), CNC, {}, assembly=r.built)
+        split = [x for x in rows if x.kind == "split bore"]
+        assert len(split) == 2 and all(x.depth == "thru" for x in split), split  # one row per wall, each through
+        assert not found
+    r = build(gearbox(off=3), CNC)  # off the axis it still fails, by how far
+    [c] = [c for c in r.checks if c.name.startswith("split bore")]
+    assert not c.passed and "passes 3mm off the bore's axis" in c.message, c.message
+
+
+def _rows(r, name="base"):
+    from aicad.kernel.fab_holes import hole_rows
+    from aicad.kernel.shop_frame import shop_frame
+
+    node = r.built.children[name]
+    rows, _ = hole_rows(node, shop_frame(node, CNC), CNC, {}, assembly=r.built)
+    return [x for x in rows if x.kind == "split bore"]
+
+
+def test_a_bar_ending_flush_with_the_part_reads_through_and_one_ending_inside_reads_its_depth():
+    """Review: `through` compared the faces' stretch with the bar's ends, so a bar ending flush with the block's
+    faces read blind; it reads the part's own extent. A bar stopping 10mm into the 30mm block is blind, 20 deep,
+    its mouth on the face it enters by."""
+    def plummer(y0, y1):
+        class Plummer(Assembly):
+            def build(self):
+                self.base = Base()
+                self.cap = Cap().at(0 * mm, 0 * mm, SPLIT * mm)
+                self.seat = mech.split_bore(self.base, self.cap, start=(0 * mm, y0 * mm, SPLIT * mm),
+                                            end=(0 * mm, y1 * mm, SPLIT * mm), d=D * mm)
+
+        return build(Plummer(), CNC)
+
+    [row] = _rows(plummer(-15, 15))
+    assert row.depth == "thru", row
+    [row] = _rows(plummer(-20, 5))
+    assert row.depth == "20", row
+    assert row.face == "-Y", row  # the mouth: where the bar comes in
+    [row] = _rows(plummer(20, -5))  # the bar the other way: the same blind bore, from +Y
+    assert row.depth == "20" and row.face == "+Y", row

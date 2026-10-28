@@ -129,9 +129,10 @@ master merged in and re-tested. No OCCT issues (450-459 unused).
   .083in (the seat rail and the front frame failed their new load cases); its own weight is in every case.
 - **C. Timber.** EN 1995-1-1 nails in shear (Johansen) and withdrawal, `framing.nails_hold`, `span(point=)` with
   `reaction()` passing loads between members, continuous members by the three-moment equation, overhang tips,
-  `ridge="board"|"beam"`, birdsmouth notch shear (6.5.2, the deepest notch at the bearing), `framing.sheet` and
-  `framing.racking` (method A) with hold-downs, uplift counting nails' withdrawal. The shed is sheathed in 9mm
-  OSB/3 and its gables tied down by 12 stud ties; front gable racking at 87%.
+  `ridge="board"|"beam"`, birdsmouth notch shear (6.5.2, the deepest notch at the bearing), and `framing.racking`
+  (method A, reading nailed boards as sheathing) with hold-downs, uplift counting nails' withdrawal. The shed's
+  cladding now runs over the top plate and braces its walls, its gables tied down by 12 stud ties; front gable
+  racking at 88%.
 - **D. Plate holes.** The hole-edge lint reads round holes through plates that no `Holes` feature lists (cut by a
   Tool or a Cut), and a radial hole in a thin tube no longer reads as breaking out (the bike's allows are gone).
   `stands`' pins read each tab: Table 3.3's edge distances, Table 3.4's bearing, Table 3.9's eye geometry, and each

@@ -392,6 +392,23 @@ for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card
 ):
     register(_info)
 
+for _info in (  # the board lints (`aicad.kernel.board_lints`, `aicad.board_rules`, the timber card's sheets)
+    LintInfo(
+        "board-stock", "info", ("board",),
+        "the sheet a board part is cut from: its product (the timber card's plywood or OSB, else its material), its "
+        "thickness, its cut size (length along its grain by width), its cut-outs (a raked or shaped outline, "
+        "openings) and its mass",
+        "nothing: it is the sheet cut list's line (boards.md)",
+    ),
+    LintInfo(
+        "board-size", "warning", ("board",),
+        "a board part bigger than every sheet sold ([board] sheets, else its product's), turned across the sheet "
+        "only where its grain lets it",
+        "split it into pieces that meet over a member, or allow('board-size', reason=...) naming the larger sheet",
+    ),
+):
+    register(_info)
+
 _SHEET = ("sheet",)
 
 for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.sheet_rules`): read off the flat pattern

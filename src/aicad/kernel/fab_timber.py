@@ -219,9 +219,12 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
             lines.append(f"| {spec.title} | {n} | {spec.uplift / 1000:.2f} ({kind}) | {spec.source.title} |")
         lines += ["", "Each anchor's nails come with it or are bought to its maker's list (galvanised, as the anchor "
                       "is); `framing.uplift` checks what each carries."]
+    from aicad.kernel.fab_boards import board_nodes
+
+    sheets = "" if board_nodes(root, profile) else " the cladding, roof sheathing and floor deck,"
     lines += ["", "Not given: the timber's moisture content and preservative treatment (outdoor framing is pressure "
-                  "treated), the order of erection, the cladding, roof sheathing and floor deck, and any fixing "
-                  "to the ground.", ""]
+                  f"treated), the order of erection,{sheets} and any fixing to the ground."
+              + (" The sheets' cut list is `boards.md`." if not sheets else ""), ""]
     return "\n".join(lines), gaps
 
 

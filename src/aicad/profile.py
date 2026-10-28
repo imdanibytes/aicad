@@ -39,6 +39,10 @@ FDM printer's settings, the fit allowances and the materials.
 - `[timber]` (the shed): `longest = "4.8m"`, the longest length the timber cut list buys (`framing_rules.lay_out`), a
   length that is easy to carry home; unset, any length the timber card sells. A piece longer than it is still bought,
   on the shortest length sold that holds it, and the pack says so.
+- `[board]` (sheet goods: the shed's deck, cladding and sheathing): `sheets = [["2440mm", "1220mm"], ["2400mm",
+  "1200mm"]]`, the sheet sizes the cut list nests on and buys (`board_rules.nest`; each the length and width, either
+  order); unset, each product's own (the timber card's plywood and OSB sheets), else those two. `kerf = "3mm"`, the
+  saw's kerf between pieces on a sheet.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -181,6 +185,10 @@ class Profile:
     wood_made: float = 8.0
     # `[timber]` (the shed): the longest length the cut list buys (None: any length sold)
     timber_longest: Quantity | None = None
+    # `[board]` (sheet goods): the sheet sizes sold, `(length, width)` pairs (None: each product's own, else
+    # `board_rules.SHEETS`), and the saw's kerf (`aicad.board_rules`)
+    board_sheets: tuple | None = None
+    board_kerf: Quantity = 3 * mm
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -294,7 +302,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
                                                             "mould_pull", "sheet_radius", "sheet_k_factor",
                                                             "sheet_size", "sheet_brake", "wood_rh",
-                                                            "wood_temperature", "wood_made", "timber_longest"}
+                                                            "wood_temperature", "wood_made", "timber_longest",
+                                                            "board_sheets", "board_kerf"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
@@ -306,6 +315,7 @@ _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
 _WOOD_KEYS = ("rh", "temperature", "made")
 _TIMBER_KEYS = ("longest",)
+_BOARD_KEYS = ("sheets", "kerf")
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
 _SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
                          for s in ((p, "printer") if p == "fdm" else (p,))),
@@ -952,12 +962,53 @@ def _check_timber(get) -> tuple:
     return (("longest", _bad_longest(get("timber_longest"))),)
 
 
+def _bad_board_sheets(value) -> str | None:
+    """Why a `[board] sheets` is not one: None, or one or more pairs of lengths over 0."""
+    if value is None:
+        return None
+    if not isinstance(value, tuple) or not value or any(
+            not isinstance(s, tuple) or len(s) != 2 or any(_bad_positive(v) for v in s) for s in value):
+        return "expected sheet sizes, each two lengths over 0, like [[\"2440mm\", \"1220mm\"], [\"2400mm\", \"1200mm\"]]"
+    return None
+
+
+def _bad_kerf(value) -> str | None:
+    """Why a `[board] kerf` is not one: a length from 0 to 20mm."""
+    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
+            not 0 <= value.value <= 20:
+        return "expected a saw kerf from 0mm to 20mm, like \"3mm\""
+    return None
+
+
+def _read_board(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _BOARD_KEYS:
+            raise _bad(filename, f"board.{key}", f"unknown key (keys: {', '.join(_BOARD_KEYS)})")
+        if key == "sheets":
+            if not isinstance(raw, list) or not raw or not all(isinstance(r, list) and len(r) == 2 for r in raw):
+                raise _bad(filename, "board.sheets", _bad_board_sheets(()))
+            value = tuple(tuple(_parse_quantity(v, "length", filename, "board.sheets") for v in r) for r in raw)
+            problem, field_name = _bad_board_sheets(value), "board_sheets"
+        else:
+            value = _parse_quantity(raw, "length", filename, "board.kerf")
+            problem, field_name = _bad_kerf(value), "board_kerf"
+        if problem is not None:
+            raise _bad(filename, f"board.{key}", problem)
+        kwargs[field_name] = value
+    return kwargs
+
+
+def _check_board(get) -> tuple:
+    return (("sheets", _bad_board_sheets(get("board_sheets"))), ("kerf", _bad_kerf(get("board_kerf"))))
+
+
 # Each process section's reader and check, by section, in the registry's order (a test holds every section a process
 # names, but [fdm], to a reader here)
 _READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet,
-            "wood": _read_wood, "timber": _read_timber}
+            "wood": _read_wood, "timber": _read_timber, "board": _read_board}
 _CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "wood": _check_wood,
-           "timber": _check_timber}
+           "timber": _check_timber, "board": _check_board}
 _PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
 _PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
 _PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}

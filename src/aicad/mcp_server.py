@@ -148,6 +148,7 @@ from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
+from aicad.kits.flex import flex_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.controller import controller_text
@@ -203,6 +204,8 @@ For a supply, stepper drivers, a spindle controller, limit switches and the curr
 aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips.
 For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl and FluidNC files),
 aicad://reference/controller: controller_ok.
+For a part that moves by bending (a printed flexure, a compliant gripper or guide), aicad://reference/flex:
+flex.Mechanism, flex.make at a pose, flex.checks.
 For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
 assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
 step_note(...), build_order(self), aicad export --format fab. To read a made part back as a machinist would (its
@@ -1012,6 +1015,7 @@ FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
+FLEX_URI = "aicad://reference/flex"  # aicad help flex (the gripper)
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
@@ -1198,6 +1202,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="the tool tip's stiffness: mech.tip_ok, its loop, springs, the joint table, bands, "
                                 "break-evens, play and the accuracy evidence (the text of aicad help stiffness)"
                     )(stiffness_text)
+    server.resource(FLEX_URI, name="flex", mime_type="text/plain",
+                    description="flexures: flex.Mechanism's bodies, leaves, drive and jaws, flex.make at a pose, and "
+                                "the six flex checks (the text of aicad help flex)")(flex_text)
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

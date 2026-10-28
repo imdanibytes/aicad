@@ -482,6 +482,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "weld-acute", "weld-vent",
                                            # the garden shed: a passing framing.checks nail or notch
                                            "framing-nail-through", "framing-nail-split", "framing-notch",
+                                           # the gripper: flex.checks' warnings, not lints
+                                           "flex-fatigue", "flex-layers", "flex-root",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

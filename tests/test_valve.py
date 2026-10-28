@@ -34,7 +34,7 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 37
+    assert len(result.checks) == 39
 
 
 def test_its_chambers(result):

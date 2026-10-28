@@ -70,7 +70,8 @@ a sling's pull, the same stress against the same limit; `buckling`: each tube in
 6.3.1's flexural buckling resistance chi A f_y / `safety` (Euler's N_cr = pi^2 E I / L^2 with L the length between
 the forces holding it, k = 1 between pins; `curve` "c", Table 6.2's for cold-formed hollow sections, a stockist's
 welded or drawn tube; "a" for hot-finished); `pins`: each pin (`Pin(d=)`) in shear across the gap between its links
-(`f_ub`: an 8.8 bolt's 800MPa, 0.6 f_ub / 1.25, EN 1993-1-8 Table 3.4); in each tube it passes (through both
+(0.6 f_ub / 1.25, EN 1993-1-8 Table 3.4, `f_ub` read from the property class of the pin's bolt, a `Pivot`'s
+fastener, or an 8.8's 800MPa); in each tube it passes (through both
 walls, along the plane's normal): each wall's bearing (1.5 f_y, a pin's, its Table 3.10), each wall's tear-out
 toward the tube's end its force points to (Table 3.4's k1 alpha_b f_u d t / gamma_M2, alpha_b = e1 / (3 d0) with e1
 the end's distance along the force, k1 at its 2.5: no edge across, the wall goes on round the tube; d0 taken as the
@@ -1193,7 +1194,6 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     3.4, the tab's e1 read along the pin's force on it); the worst pin and side reported."""
     from aicad.check_run import current
 
-    allow_shear = 0.6 * F_UB / GAMMA_M2
     f_u = F_U.get(material)
     run = current()
     reader = None if run is None else run.mass
@@ -1226,7 +1226,9 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
             share = 1 if both else sides
             r = math.hypot(g[0], g[1]) / share
             shear = r / (math.pi * pin.d ** 2 / 4)
-            items = [(shear / allow_shear, f"shear {shear:.3g}MPa against {allow_shear:.3g}MPa")]
+            f_ub, bolt = _bolt_grade(pin)
+            allow_shear = 0.6 * f_ub / GAMMA_M2
+            items = [(shear / allow_shear, f"shear {shear:.3g}MPa against {allow_shear:.3g}MPa{bolt}")]
             for link, sign in ((pin.a, -1.0), (pin.b, 1.0)):
                 p_local = pin.pa if link is pin.a else pin.pb
                 f = solved[k][1].poses[id(link)][2]
@@ -1261,6 +1263,20 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     return check_of(f"{label}: pins", ratio <= 1.0, f"{ratio:.3g}", "<= 1",
                     fix=f"{text}: a larger pin, a thicker or wider tab, or a sleeve in the tube",
                     note=f"most loaded: {text}")
+
+
+def _bolt_grade(pin) -> tuple:
+    """`(f_ub, text)`: the ultimate strength (MPa) of the bolt in `pin`, read from its fastener's property class (a
+    `Pivot`'s fastener or a bolt part's spec, its `grade` "8.8": 8 x 100MPa, EN ISO 898-1), and a note naming it; an
+    8.8's 800MPa when the pin holds no graded bolt."""
+    for b in pin.bolts:
+        spec = getattr(b, "fastener", None) or getattr(b, "spec", None)
+        grade = getattr(spec, "grade", None)
+        if isinstance(grade, str) and "." in grade:
+            whole = grade.partition(".")[0]
+            if whole.isdigit():
+                return float(whole) * 100.0, f" (its {spec.name} {grade} bolt's f_ub {whole}00MPa)"
+    return F_UB, " (an 8.8's f_ub 800MPa: no graded bolt on the pin)"
 
 
 def _parts_under(part) -> list:

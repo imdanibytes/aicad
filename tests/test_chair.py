@@ -70,6 +70,8 @@ def test_the_load_cases_read_the_canvas_the_sides_and_the_new_failure_modes(resu
     assert "the tab seat.tab_r (5mm, Ø8.4mm hole): e1 12.0mm along the force, e2 12.0mm across" in pins.message, \
         pins.message
     assert "a pin plate's a 7.8mm ahead of the hole" in pins.message, pins.message
+    # the bolt's shear is held to its Pivot's property class, read from the hardware
+    assert "(its ISO 4014 M8 8.8 bolt's f_ub 800MPa)" in pins.message, pins.message
     # the worst case: pin b's 3.77kN off the middle, a >= 3770 / (2 x 5 x 250) + 2 x 8.4 / 3 = 7.108mm: 7.108 / 7.8;
     # the front frame's tab is 24mm wide too (20mm left a = 5.8mm and e1 10mm, under Table 3.3's 10.08mm)
     edge = by["front edge 1300N off the middle: pins"]

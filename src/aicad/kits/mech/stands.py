@@ -81,7 +81,10 @@ its bearing, Table 3.4's F_b,Rd = k1 alpha_b f_u d t / gamma_M2 (alpha_b = min(e
 min(2.8 e2 / d0 - 1.7, 2.5): an end and edge bolt), the tabs of a link on a side sharing its force by thickness;
 f_u from `F_U` by `material` (S235's 360MPa for "steel"; a metal without one: the tab's bearing not read). The
 pin's ratio is the worst of these; its outline is the tab's own, so a tab welded to its tube reads its fishmouth as
-an edge (on the safe side). A pin connection's eye-plate rules (EN 1993-1-8 3.13, Table 3.9) are not read.
+an edge (on the safe side). Each tab is also a pin plate of given thickness (EN 1993-1-8 3.13.1 Table 3.9, type
+A, `eye_plate`): a = e1 - d0 / 2 ahead of the hole along the force at least F gamma_M0 / (2 t f_y) + 2 d0 / 3, c =
+e2 - d0 / 2 beside it at least F gamma_M0 / (2 t f_y) + d0 / 3, F the tab's share of the pin's force, f_y the
+metal's yield (ratios need / have). Table 3.10's pin bending is not read (the bolts' bending across the layers).
 
 **Reading it.** Every force is in the plane on each side; the out-of-plane forces are a sling's pull and the
 cross rails' loads, read as beams, not solved with the frame. Not modelled: the members' beam-column interaction
@@ -121,7 +124,9 @@ EN_1993_1_8_BOLTS = Source("EN 1993-1-8:2005 Eurocode 3, design of joints", "Tab
                            "distance e1, e2 = 1.2 d0; Table 3.4: bearing F_b,Rd = k1 alpha_b f_u d t / gamma_M2, "
                            "alpha_b = min(alpha_d, f_ub / f_u, 1), alpha_d = e1 / (3 d0) for an end bolt, k1 = "
                            "min(2.8 e2 / d0 - 1.7, 2.5) for an edge bolt (inner: min(1.4 p2 / d0 - 1.7, 2.5)); "
-                           "Table 3.10: a pin's bearing 1.5 f_y t d / gamma_M0", "standard",
+                           "Table 3.9: a pin plate of given thickness t, a >= F_Ed gamma_M0 / (2 t f_y) + 2 d0 / 3 "
+                           "and c >= F_Ed gamma_M0 / (2 t f_y) + d0 / 3; Table 3.10: a pin's bearing 1.5 f_y t d / "
+                           "gamma_M0", "standard",
                            note="from memory, unread; a pin in one hole read as an end and edge bolt")
 EN_1993_1_1_SHEAR = Source("EN 1993-1-1:2005 Eurocode 3, general rules", "6.2.6 (6.18) V_pl,Rd = A_v (f_y / "
                            "sqrt 3) / gamma_M0; (3)(g) a circular hollow section's A_v = 2 A / pi", "standard",
@@ -1189,7 +1194,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                 along = tuple(fb[0] * a + fb[1] * b for a, b in zip(linkage.u, linkage.v))
                 size = math.hypot(*fb)
                 for pl in mine:
-                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, pin.d, linkage.n, f_u))
+                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, pin.d, linkage.n, f_u, yield_))
             ratio, _ = max(items, key=lambda x: x[0])
             if worst is None or ratio > worst[0]:
                 worst = (ratio, pin, r, items, names[k])
@@ -1269,10 +1274,11 @@ def _tube_at_pin(m: Member, p, force, d: float, yield_: float, f_u: float | None
     return out
 
 
-def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None) -> tuple:
+def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None, f_y: float = 250.0) -> tuple:
     """`(ratio, text)` of a pin in plate tab `pl` (`kernel.hole_edge.PinPlate`) pushed `force` (N) along `along`
     (the force's direction on the tab, in the assembly's axes): its e1 the outline's distance along it, e2 the least
-    square to it either way; EN 1993-1-8 Table 3.3's least e1, e2 (1.2 d0) and Table 3.4's bearing."""
+    square to it either way; EN 1993-1-8 Table 3.3's least e1, e2 (1.2 d0), Table 3.9's pin plate (`eye_plate`,
+    the tab's yield `f_y`) and Table 3.4's bearing."""
     h = pl.hole
     d0, t = h.d0, h.t
     name = short_name(pl.part)
@@ -1288,14 +1294,28 @@ def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None) ->
         e1 = pl.reach(e)
         e2 = min(pl.reach(across), pl.reach(tuple(-c for c in across)))
     edges = need / min(e1, e2) if min(e1, e2) > 0 else math.inf
+    a, c = e1 - d0 / 2, e2 - d0 / 2
+    need_a, need_c = eye_plate(force, t, d0, f_y)
+    eye = max(need_a / a if a > 0 else math.inf, need_c / c if c > 0 else math.inf)
+    edges = max(edges, eye)
     text = (f"the tab {name} ({t:g}mm, Ø{d0:g}mm hole): e1 {e1:.1f}mm along the force, e2 {e2:.1f}mm across, at least "
-            f"{need:.3g}mm (1.2 d0, EN 1993-1-8 Table 3.3)")
+            f"{need:.3g}mm (1.2 d0, EN 1993-1-8 Table 3.3); a pin plate's a {a:.1f}mm ahead of the hole, c {c:.1f}mm "
+            f"beside it, at least {need_a:.3g}mm and {need_c:.3g}mm (F / (2 t f_y) + 2 d0 / 3, + d0 / 3; f_y "
+            f"{f_y:g}MPa; Table 3.9)")
     if f_u is None:
         return edges, text + "; its bearing not read (no f_u for the metal)"
     rd, k1, alpha = bearing_resistance(d, d0, t, e1, e2, f_u)
     ratio = force / rd if rd > 0 else math.inf
     return max(edges, ratio), (text + f", bearing {_kn(force)} against {_kn(rd)} (k1 {k1:.3g}, alpha_b {alpha:.3g}, "
                                       f"f_u {f_u:g}MPa; Table 3.4)")
+
+
+def eye_plate(force: float, t: float, d0: float, f_y: float) -> tuple:
+    """`(a, c)` (mm): EN 1993-1-8 3.13.1 Table 3.9's least pin plate of given thickness `t` round a pin's hole `d0`
+    under `force` (N, the design force on the plate) of yield `f_y` (MPa): a = F gamma_M0 / (2 t f_y) + 2 d0 / 3 from
+    the hole's edge to the plate's end along the force, c = F gamma_M0 / (2 t f_y) + d0 / 3 beside it."""
+    k = force * GAMMA_M0 / (2 * t * f_y)
+    return k + 2 * d0 / 3, k + d0 / 3
 
 
 def _side_names(lk: Linkage) -> tuple:
@@ -1366,4 +1386,4 @@ def _inverse(pose: _Pose, link, p) -> tuple:
 
 
 __all__ = ["Cross", "Member", "Push", "Sling", "Stop", "bearing_resistance", "buckling", "chi", "crossings_of",
-           "members_of", "sling_pull", "stands", "tube_shear"]
+           "eye_plate", "members_of", "sling_pull", "stands", "tube_shear"]

@@ -21,6 +21,7 @@ from aicad.core.units import N, Quantity, g, m, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
 from aicad.parts.drive_data import Factor
+from aicad.parts.stock_data import SCREW_CUTS, CutStock
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -143,6 +144,7 @@ class BallScrewSpec(_BoughtIn):
     # FLOATING_ENDS (`fixed`, `floating` then just name them); a FixedEnd as `floating_end` makes it fixed-fixed
     fixed_end: "FixedEnd | None" = None
     floating_end: "FloatingEnd | FixedEnd | None" = None
+    cut: CutStock | None = field(default=None, compare=False)  # spec §6: its cut-to-length order (stock_data)
 
     def __post_init__(self):
         """R2 fix H1 (the after-probe's stuck point #4): every value names where it comes from, as R2's checks read it
@@ -232,7 +234,8 @@ def _screw(name, d, lead, ball, pd, root, ratings, alt, k, play, play_src, kg_m,
                          sourced(ca * 1000 * N, src), sourced(c0a * 1000 * N, src),
                          sourced(ca2 * 1000 * N, src2), sourced(c0a2 * 1000 * N, src2),
                          sourced(Quantity(k * 1000, "stiffness"), TBI_NUTS), sourced(play * mm, play_src),
-                         sourced(0.05 * mm, C7_LEAD), sourced(kg_m * 1000 * g / m, TBI_NUTS), nut, fixed, floating)
+                         sourced(0.05 * mm, C7_LEAD), sourced(kg_m * 1000 * g / m, TBI_NUTS), nut, fixed, floating,
+                         cut=SCREW_CUTS.get(name))
 
 
 _K = 9.80665e-3  # kN per kgf

@@ -156,3 +156,34 @@ def test_a_screw_up_through_a_base_is_found_and_sized_by_rule_c(from_top):
     [row], gaps = _stack(from_top)
     assert (row.screw.name, row.length, row.grip, row.source) == ("M5", 12.0, pytest.approx(6.0), "derived"), row
     assert row.path_a.endswith("base") and row.path_b.endswith("block") and not gaps
+
+
+def test_a_wood_screw_longer_than_50mm_is_still_found():
+    # a #8 through a 50mm rail into a pilot: 50 + 3·d (12.5mm) wants a 2-1/2in screw, past the metric 50mm stock
+    class Rail(Part):
+        process = "wood"
+        material = "oak"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 50 * mm)
+            self.holes = Holes(hole.clearance(WOOD_8_PAN), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    class Leg(Part):
+        process = "wood"
+        material = "oak"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 40 * mm).at(0 * mm, 0 * mm, -40 * mm)
+            self.pilot = Holes(hole.pilot(WOOD_8_PAN, "hardwood"), 25 * mm,
+                               at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+    class Joint(Assembly):
+        def build(self):
+            self.rail = Rail()
+            self.leg = Leg()
+
+    from aicad.kernel.fab_screws import screw_rows
+
+    r = build(Joint(), checks=False)
+    [row], gaps = screw_rows(r.built, r.profile)
+    assert row.screw is WOOD_8_PAN and row.length == pytest.approx(63.5) and row.grip == pytest.approx(50.0), row

@@ -12,7 +12,8 @@ outward (`_wall`: the material from the hole's side to where the ray leaves the 
 the hole's side, in a slice that meets material, is where the hole breaks out):
 
 - a stage whose wall is under `BREAKOUT` somewhere breaks out of the body: a warning on every process (a bought-in
-  part's model too: a maker's hole lies inside its part);
+  part's model too: a maker's hole lies inside its part), except a slice past the material that way where the hole
+  ends in a cavity (`_beyond`, `_past`: a bottle boss's hole drilled through a tube's wall into its bore, the bike's);
 - a made part's (any process but "none") fastener hole (a clearance or tapped hole) whose centre lies nearer the
   edge than `EDGE_D` x its diameter (a tapped hole's nominal: the screw's) is an info: EN 1993-1-8's least edge
   distance for a bolt's hole (`EDGE_SOURCE`), written for steel plate and applied to every material as a pointer,
@@ -24,7 +25,7 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   plate's mid-depth, as no load direction is known here. `mech.stands` reads a pin's tab along the pin's force
   (`pin_plates`, `PinPlate.reach`): Table 3.3's e1 and e2, and Table 3.4's bearing. The chair's seat tab (2026-10-28
   findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
-  costs about 0.03s of the lint's 0.94s (182 parts, 5 plate holes found).
+  costs about 0.03s of the lint's 1s (182 parts; every round hole there is a Holes feature's, so none is read twice).
 
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`cnc_lints.SKIPPED`).
 `allow("hole-edge", on=self.holes, reason=...)` accepts one. A cnc part's findings are made with its CNC ones and kept
@@ -291,13 +292,14 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
     """The thinnest wall round hole `a` between `start` and `end` along its axis: `(wall, point, reach)`, `reach` the
     least distance from the axis to where a ray leaves the body (the centre's edge distance); wall 0 where
     the hole breaks out (a ray from the axis meets no wall at the hole's side, in a slice that meets material, unless
-    the slice lies past the material that way: `_past`); None
+    the hole runs on past the material all round, `_beyond`, and the slice lies past it that way, `_past`); None
     where no slice meets material. A slice where most rays meet their first face past the side (a wider section: a
     chamfer, a counterbore above) is not read. `rays` holds only the faces within `pad` of the hole (`_Near`): a ray
     that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round."""
     angles = [2 * math.pi * k / count for k in range(count)]
     sides = [outline.extent(t) for t in angles]
     best, reach = (None, None), None
+    memo: dict = {}
     for share in DEPTHS:
         depth = start + (end - start) * share
         centre = a.at(depth)
@@ -309,7 +311,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
         for k, f in enumerate(found):
             if late[k] and flare:
                 continue
-            if (not f or late[k]) and _past(rays, a, sides[k] + OFF, angles[k], depth):
+            if (not f or late[k]) and _beyond(rays, a, outline, end, memo) and \
+                    _past(rays, a, sides[k] + OFF, angles[k], depth, end):
                 continue  # the slice lies past the material that way (a radial hole into a tube's bore)
             if not f or late[k]:
                 wall, out = 0.0, 0.0
@@ -322,13 +325,37 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
     return (*best, reach)
 
 
-def _past(rays, a, r: float, angle: float, depth: float) -> bool:
+def _beyond(rays, a, outline, end: float, memo: dict) -> bool:
+    """Whether hole `a` runs on past the material beside it all round: none of 8 lines `OFF` outside its side,
+    parallel to its axis, is still in material at the stage's `end` (a radial hole drilled 2mm into a tube whose
+    wall is 1.2mm: it ends in the bore). Kept in `memo` for the stage."""
+    if "beyond" not in memo:
+        stop = end + 1.0
+        reached = False
+        for k in range(8):
+            t = k * math.pi / 4
+            for t_in, out in rays.runs(a.at(-1.0, outline.extent(t) + OFF, t), a.direction, end + 2.0):
+                if t_in < stop - 0.01 and (out is None or out > stop - 0.01):
+                    reached = True
+                    break
+            if reached:
+                break
+        memo["beyond"] = not reached
+    return memo["beyond"]
+
+
+def _past(rays, a, r: float, angle: float, depth: float, end: float) -> bool:
     """Whether hole `a`'s slice at `depth` lies past the material at `angle`: the line `r` out from its axis that way,
-    parallel to it, met material from the mouth on and left it before `depth` (a hole drilled radially through a
-    tube's wall into its bore: its deeper slice lies in the bore, where a ray along the tube meets nothing, which is
-    not a break-out). A line that meets no material above the slice is a hole open at its side there: a break-out."""
-    runs = rays.runs(a.at(-1.0, r, angle), a.direction, depth + 1.0)
-    return bool(runs) and runs[-1][1] is not None and runs[-1][1] < depth + 1.0 - SEAM
+    parallel to it, met material above the slice and meets none from the slice down to the stage's `end` (a hole
+    drilled radially through a tube's wall into its bore: its deeper slice lies in the bore, where a ray along the
+    tube meets nothing, which is not a break-out). A line that meets no material above the slice (a hole open at its
+    side there), or meets material again below it (a channel crossing the hole's side: the router's motor plates'
+    key channel into the pilot), leaves it a break-out."""
+    runs = rays.runs(a.at(-1.0, r, angle), a.direction, end + 2.0)
+    at, stop = depth + 1.0, end + 1.0  # along the line, from its start 1mm above the mouth
+    above = any(out is not None and out < at - SEAM for _, out in runs)
+    below = any(t_in < stop and (out is None or out > at + SEAM) for t_in, out in runs)
+    return above and not below
 
 
 class _Near:

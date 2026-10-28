@@ -40,6 +40,15 @@ def length_tolerance(length: float) -> float:
 STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
 
 
+def stock_lengths(screw) -> tuple | None:
+    """The stock lengths (mm) rule C picks from for `screw`: its own `lengths` (a thread-forming screw's, hardware spec
+    §5), else `STOCK_MM` for a metric screw; None for an inch screw (no metric length)."""
+    own = getattr(screw, "lengths", None)
+    if own:
+        return tuple(own)
+    return STOCK_MM if screw.name.upper().startswith("M") else None
+
+
 def size_name(bolt) -> str:
     """`M3` for a metric screw, whatever its head (`M3_FLAT`); an inch screw's name (`6-32`)."""
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
@@ -63,7 +72,11 @@ def min_engagement(spec) -> tuple[Quantity, str]:
     if spec.purpose == "insert":
         return spec.item.depth - 1 * mm, "the insert's length less 1mm, aicad's judgment: its thread runs its " \
                                          "whole length"
+    if spec.purpose == "clinch_thread":  # hardware spec §5: a PEM nut's whole thread, a standoff's 1·d
+        return spec.engagement, spec.item.engagement()[2]
     if spec.purpose == "pilot":
+        if getattr(spec, "engagement", None) is not None:  # hardware spec §5: EJOT PT's, by the plastic
+            return spec.engagement, f"EJOT PT: {spec.engagement.value / spec.item.d.value:g}·d in {spec.plastic}"
         return spec.item.d * 2, "EJOT: 2·d in plastic"
     return spec.item.d * 1, "Nord-Lock: 1·d in steel"
 
@@ -80,9 +93,10 @@ def nearest_lengths(low: float, high: float, lo: float, hi: float | None) -> tup
 def fitting_length(screw, grip: float, lo: float, hi: float | None) -> float | None:
     """The shortest stock length (mm) of a metric `screw` that engages `lo` to `hi` (None: no limit) past `grip`;
     None for an inch screw, or when none does."""
-    if not screw.name.upper().startswith("M"):
+    lengths = stock_lengths(screw)
+    if lengths is None:
         return None
-    for length in STOCK_MM:
+    for length in lengths:
         engaged = length - grip
         if engaged >= lo - 1e-9 and (hi is None or engaged <= hi + 1e-9):
             return float(length)
@@ -98,7 +112,8 @@ def derived_length(screw, grip: float, target: float, least: float, cap: float |
     n = fitting_length(screw, grip, target, cap)
     if n is not None:
         return n, False
-    if not screw.name.upper().startswith("M"):
+    lengths = stock_lengths(screw)
+    if lengths is None:
         return None, True
-    fits = [float(L) for L in STOCK_MM if L - grip >= least - 1e-9 and (cap is None or L - grip <= cap + 1e-9)]
+    fits = [float(L) for L in lengths if L - grip >= least - 1e-9 and (cap is None or L - grip <= cap + 1e-9)]
     return (fits[-1], True) if fits else (None, True)

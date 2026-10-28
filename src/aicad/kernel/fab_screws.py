@@ -116,6 +116,9 @@ def designation_of(r) -> str:
     from aicad.hole.checks import size_name
 
     size = size_name(r.screw)
+    if hasattr(r.screw, "designation_for"):  # hardware spec §5: a thread-forming screw names its own
+        own = r.screw.designation_for(r.length)
+        return own if r.length is not None else f"{own}, no stock length (GAP)"
     standard = STANDARDS.get(r.head, r.head)
     return (f"{standard} {size}x{r.length:g}" if r.length is not None else
             f"{standard} {size}, length to suit" if r.source == "clip" else
@@ -137,6 +140,9 @@ def _target(b, s, profile) -> tuple:
     target = least
     if kind == "tapped" and str(material_of(b.part, profile).value or "").startswith("aluminium"):
         target = max(least, ENGAGE_ALU.value * s.screw.d.value)
+    if kind == "clinch_thread":  # hardware spec §5: a PEM nut's whole thread, a standoff's 1·d to its thread's end
+        most = into.spec.engage_most
+        return least, least, None if most is None else most.value, kind
     tl = getattr(into.spec, "thread_length", None)
     cap = tl.value if tl is not None else into.depth
     if cap is None and kind == "tapped":
@@ -173,12 +179,13 @@ def _derive(root, s, profile) -> _Derived:
     kind = into.spec.purpose if into.spec is not None else "plain"
     nut = ((("nut", f"{NUT} {size} nut", 1),) if kind in ("nut_trap", "clearance") else
            (("insert", f"{into.spec.item.name} heat-set insert", 1),) if kind == "insert" else ())
-    if kind in ("tapped", "insert", "pilot"):
+    if kind in ("tapped", "insert", "pilot", "clinch_thread"):
         target, least, cap, kind = _target(b, s, profile)
         grip = along - bear
         n, short = derived_length(s.screw, grip, target, least, cap)
         if n is None:
-            hole = {"tapped": "tap", "insert": "insert", "pilot": "pilot hole"}[kind]
+            hole = {"tapped": "tap", "insert": "insert", "pilot": "pilot hole",
+                    "clinch_thread": f"{into.spec.item.name}'s thread"}[kind]
             where = (f"a {_mm(cap)}mm blind {hole}" if cap is not None and into.depth is not None else
                      f"a {hole} through its {_mm(cap)}mm part" if cap is not None else f"a {hole}")
             shortest = fitting_length(s.screw, grip, least, None)
@@ -248,6 +255,8 @@ def declared_for(decls, s):
 def _screw_of(s):
     """Screw `s`'s catalogue `Bolt` as its head's hole names it (a countersunk `hole.clearance(M5_FLAT, ...)`: the
     flat head, ISO 10642), else the graph's (the hole it is driven into names its thread only)."""
+    if hasattr(s.screw, "designation_for"):  # hardware spec §5: a pilot naming a thread-forming screw names the screw
+        return s.screw
     item = getattr(getattr(s.through, "spec", None), "item", None)
     if getattr(item, "kind", None) == "bolt" and abs(item.d.value - s.screw.d.value) < 1e-9:
         return item
@@ -434,7 +443,7 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
     joints: dict = {}
     for r in [*rows, *clips]:
         size = size_name(r.screw)
-        standard = STANDARDS.get(r.head, r.head)
+        standard = getattr(r.screw, "standard", None) or STANDARDS.get(r.head, r.head)
         suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
         key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:

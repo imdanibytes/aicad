@@ -32,6 +32,15 @@ _LINES = (
     "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
     "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
     "screw's hole, which explain() notes; hole.tapped records the thread)",
+    "    material=, wall= (a moulded boss): a thread-forming screw for plastics (PT_K22 to PT_K50, EJOT PT / Plastite) "
+    "or material= with kind=\"forming\" reads EJOT's table by plastic (ABS: pilot 0.8·d, boss 2·d, 2·d engaged; PA 6, "
+    "PC, PP, POM ...): the pilot, a pilot wall of the boss's, the engagement; wall= the part's nominal wall, so a boss "
+    "wall over 60% of it notes mould-boss-sink (hole.pilot(PT_K30, \"forming\", material=\"abs\", wall=2*mm))",
+    "  hole.clinch(item)  a PEM self-clinching nut or standoff (CLS-M3-1, SO-M3-8, BSO-M3-10, TSO-M3-8) pressed into a "
+    "sheet: the maker's mounting hole, nothing added; the sheet-clinch lint holds the sheet to its least thickness and "
+    "the hole's centre to its least distance from an edge or a bend. Place it with aicad.parts' ClinchNut(name) or "
+    "Standoff(name) (riding on the sheet: self.ride(nut, on=self.chassis)); a screw into its thread "
+    "(hole.clinch_thread(item), the part's own) is found and sized by the fab pack as into a tap",
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
     "  hole.bore(shaft, fit=\"snug\", shoulder=None, flat=None)  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a "
     "Bearing's OD (aicad.parts' ball_bearing(\"608\") too), a linear bearing's (LM8UU, or a LinearBearing part) or a "
@@ -105,7 +114,7 @@ _LINES = (
     "(kit.case.inserts hole 0 at (-11mm, -11mm), the worked case's below), or a pattern instance's path[i] "
     "(enclosure.case.inserts[2]: one at= through a pattern's faces)",
     "  insert wall  material round an insert's hole >= the insert's min_wall (Ruthex: M3 1.6mm)",
-    "  pilot wall  material round a pilot >= 0.5·d",
+    "  pilot wall  material round a pilot >= 0.5·d (with material=: EJOT's boss wall, ABS 0.6·d)",
     "  under seat  material under a counterbore or countersink >= the profile's [fdm] min_wall (a machined part is "
     "held to it too; the message says so)",
     "  panel  the wall at a panel part's hole within its panel_min to panel_max",

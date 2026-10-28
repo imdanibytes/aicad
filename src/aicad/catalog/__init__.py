@@ -593,13 +593,16 @@ def all_items() -> list[object]:
     from aicad.parts.data import ITEMS as BOUGHT_IN
     from aicad.parts.drive_data import ITEMS as DRIVES
     from aicad.parts.elec_data import ITEMS as ELECTRICS
+    from aicad.parts.clinch_data import ITEMS as CLINCH
     from aicad.parts.fastener_data import ITEMS as FASTENERS
+    from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
     from aicad.parts.frame_data import ITEMS as FRAMES
     from aicad.parts.mains_data import ITEMS as MAINS
     from aicad.parts.screw_data import ITEMS as SCREWS
     from aicad.parts.tool_data import ITEMS as TOOLS
 
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS]
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES, *ELECTRICS, *MAINS, *FASTENERS,
+            *CLINCH, *PLASTIC_SCREWS]
 
 
 def lookup(query: str) -> list[object]:
@@ -667,7 +670,7 @@ def lookup(query: str) -> list[object]:
             whole = True  # R1 batch 8: a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
         if bought and q in getattr(item, "not_alone", ()):
             continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
-        needs = getattr(item, "needs", ()) if bought else ()
+        needs = getattr(item, "needs", ())  # bought, or a thread-forming screw (hardware spec §5)
         if needs and not any(t in needs for w in words for t in re.split(r"[^a-z0-9]+", w)):
             continue  # hardware spec §2: pivot hardware is found by a word naming it ("m8 nyloc"); "m8" stays the bolt
         if whole or (words and all(hit(w) for w in words)):

@@ -448,7 +448,9 @@ def test_each_registered_lint_matches_its_implementation():
             # the garden shed: the framing members' stock
             "timber-stock", "timber-length",
             # the table: the wood lints
-            "wood-stock", "wood-blank", "wood-grain"} == set(LINTS)
+            "wood-stock", "wood-blank", "wood-grain",
+            # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
+            "sheet-clinch", "mould-boss-sink"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

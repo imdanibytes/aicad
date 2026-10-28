@@ -103,3 +103,16 @@ be modelled as a shelled solid, but it had sharp corners, no blank, and nothing 
 - An expansion slot or riser, a drive mount, and dust filters.
 - The board's real outline and I/O shield, the cooler's real shape, and the supply's cables.
 - Earthing: the cover and the chassis are bare galvanised steel, joined only by the four screws.
+
+## Follow-up 2026-10-28: the PEM hardware (finding 6)
+
+The hardware-fits spec (`2026-10-28-aicad-hardware-fits-buying-design.md` §5) adds PEM self-clinching hardware to `aicad.parts`. The CLS/CLSS nuts and the SO/BSO/TSO standoffs come from PennEngineering's tables: each carries its mounting hole, its least sheet thickness and its least centreline-to-edge distance. Figures with no table read are marked `typical`.
+- `hole.clinch(item)` cuts the hole.
+- The sheet lint `sheet-clinch` warns about a sheet that is too thin, or a hole too near an edge or a bend.
+- `ClinchNut` and `Standoff` are placed parts that ride on their sheet in the build order.
+
+The case now presses four CLS-M3-1 nuts into the chassis's side lips and four TSO-M3-8 standoffs into its floor, under the board. A plain SO-M3 needs a 1.02mm sheet, which the 1mm case is just short of. The cover's four M3 screws and the board's four are found by the fab pack, as into a tap, and sized by rule C:
+- the cover's are ISO 4762 M3x4, a 1.53mm grip with the nut's 2.47mm thread;
+- the board's are M3x5.
+
+The BOM lists the nuts, the standoffs and both screw sizes. The build order fits the hardware with the chassis and then screws the cover into the nuts. The supply's screws, the board's and the supply's sources, and the feet are still open.

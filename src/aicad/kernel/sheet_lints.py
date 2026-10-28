@@ -15,6 +15,9 @@ the typical rules of `aicad.sheet_rules`.
 - `sheet-bend-relief` (warning): a flange inset from an end of its edge (`ends=`) with no `relief=` there.
 - `sheet-louvre` (warning): a louvre taller than `LOUVRE_HEIGHT`·t, nearer the blank's edge than `LOUVRE_EDGE`·t, or
   nearer a bend's zone than `LOUVRE_BEND`·t + r.
+- `sheet-clinch` (warning, hardware spec §5): a PEM clinch nut's or standoff's hole (`hole.clinch`) in a sheet thinner
+  than the fastener's least, its centreline nearer the blank's edge or a bend's zone than the fastener's least edge
+  distance, or in a sheet too hard for it (stainless): `aicad.parts.clinch_data.sheet_findings`.
 - `sheet-blank` (info): the blank: its size and area, the parts a stock sheet holds, its bends, and its mass against
   the part's.
 
@@ -27,7 +30,7 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.refs.tags import Tag
 
 CODES = ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-         "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank")
+         "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch")
 
 
 def flat_of(node, profile):
@@ -147,6 +150,17 @@ def _made(node, profile) -> list[Diagnostic]:
                 diag(WARNING, "sheet-hole-edge", f"{what} is {_mm(gap)} from the blank's edge: under "
                                                  f"{rules.HOLE_EDGE:g}t = {_mm(need)} ({rules.HOLE_TO_EDGE.title})",
                      feature, _role(feature), where)
+        clinched = next((f.spec.item for f in features if getattr(getattr(f, "spec", None), "purpose", None) ==
+                         "clinch"), None)
+        if clinched is not None:  # hardware spec §5: the PEM fastener's own sheet, edge and bend rules
+            from aicad.parts.clinch_data import sheet_findings
+
+            centre = ring.centroid
+            edge = centre.distance(outline) if outline is not None else None
+            bend_gap = min((centre.distance(zone) for zone, _ in zones), default=None)
+            for found in sheet_findings(clinched, t, edge, bend_gap, material):
+                diag(WARNING, "sheet-clinch", f"{what}: {found.message}", feature, _role(feature), where,
+                     **({} if found.measured is None else {"measured": found.measured, "expected": found.least}))
         for zone, bend in zones:
             gap = ring.distance(zone)
             need = rules.HOLE_BEND * t + bend.radius

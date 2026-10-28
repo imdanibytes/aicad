@@ -168,6 +168,13 @@ class HoleSpec:
     # "+z" of the part, as it lies in the face)
     slot_length: Quantity | None = None
     slot_along: str | None = None
+    # hardware spec §5: the least and most thread a screw engages in a pilot (a thread-forming screw's, by its plastic)
+    # or a clinch fastener's thread (`hole.clinch_thread`), None: the purpose's own rule (`hole.checks.min_engagement`);
+    # a forming pilot's plastic (EJOT PT's table) and the nominal wall its boss stands on (`mould-boss-sink`)
+    engagement: Quantity | None = None
+    engage_most: Quantity | None = None
+    plastic: str | None = None
+    wall: Quantity | None = None
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"
@@ -225,7 +232,11 @@ class HoleSpec:
             lines.append(f"  fit: {fit_class} (ISO 286)")
         if self.thread is not None:
             lines.append(f"  thread: {self.thread} (cosmetic: the tap drill is modelled, not the thread)")
-        if self.purpose == "pilot" and not fdm:
+        if self.purpose == "pilot" and self.plastic is not None:
+            lines.append(f"  engagement: at least {mm_text(self.engagement.value)} (EJOT PT in {self.plastic})"
+                         + (f"; the boss stands on a {mm_text(self.wall.value)} wall (mould-boss-sink)"
+                            if self.wall is not None else ""))
+        elif self.purpose == "pilot" and not fdm:
             lines.append(f"  note: a pilot is sized for a print; on a {process} part this is a tap drill (machine) or "
                          f"a thread-forming screw's hole; hole.tapped({_who(self.item)}) records the thread")
         lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]

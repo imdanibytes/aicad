@@ -63,3 +63,16 @@ It builds with its one check passing (the halves do not interfere). The moulding
 - The battery's rails and latch, and the belt clip.
 - A rubber overmould on the grip (a two-shot moulding).
 - The screws themselves. The pilots and counterbores are sized for 3mm plastite screws, but no fastener part is placed.
+
+## Follow-up 2026-10-28: the screws and the bosses (finding 6, "the screws themselves")
+
+The hardware-fits spec (§5) adds thread-forming screws for plastics, EJOT PT / Plastite sizes `PT_K22` to `PT_K50`, with EJOT's design table by plastic: pilot, boss outside diameter and engagement, each as a multiple of d.
+
+`hole.pilot(PT_K30, "forming", material="abs", wall=2*mm)` reads the table:
+- a 2.4mm pilot;
+- a boss wall of at least 1.8mm, checked as `pilot wall`;
+- 6mm engaged.
+
+The left half's clearance holes are `hole.clearance(PT_K30)`, drilled 3mm from the counterbores' floors. The fab pack now finds the five screws and sizes them from the PT series' own lengths: "PT K30x10 (EJOT WN 1452 pan head)", a 3mm grip and 7mm engaged.
+
+The sink rule is read too. The new info lint `mould-boss-sink` notes that the bosses' 3.3mm walls are over 60% of the 2mm wall they stand on. Coring is the fix, and it is not modelled. The lint is info level because the table's own 2·d boss usually exceeds 60% of a thin wall, so the risk is cosmetic. Ribs are still not a feature.

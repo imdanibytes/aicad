@@ -68,3 +68,25 @@ def checks(self):
 A failing message names the stock length that fits, or says none does and suggests another washer under the nut. With `length` left out, `Pivot` picks the length that fits. `nut_washers="auto"` packs one to four washers under the nut until a stock length takes the stack, which an ISO 4014 bolt's thread window often needs.
 
 In the fab BOM, every placed bolt, nut, washer and sleeve is a bought row with its standard, size, length and source (a sleeve gives its cut length). A placed bolt is not counted again as a screw inferred from the holes it passes through.
+
+## Sheet and moulded hardware
+
+**PEM self-clinching nuts and standoffs** (`CLS`/`CLSS` nuts, `SO`/`BSO`/`TSO` standoffs) are pressed into a sheet's punched hole. `aicad.parts` holds PennEngineering's figures for each: the mounting hole, the least sheet thickness and the least distance from the hole's centreline to an edge. Figures with no table read are marked `typical`. Look one up with `clinch("CLS-M3-1")`, or with `aicad lookup "clinch nut"` and `"m3 standoff"`.
+
+```python
+self.nut_holes = Holes(hole.clinch(NUT), at=[...]).through(self.lip.outer)      # the sheet
+self.nut = ClinchNut("CLS-M3-1").at(x, y, z, axis="+x")                           # the assembly
+self.ride(self.nut, on=self.chassis)                                              # fitted with the sheet
+```
+
+- `hole.clinch(item)` cuts the maker's hole, with nothing added.
+- The sheet's `sheet-clinch` lint warns when the sheet is thinner than the part needs, or when the hole sits too near an edge or a bend. It also notes a stainless sheet, which needs the SP (400-series) hardware.
+- `ClinchNut` and `Standoff` carry their own thread (`hole.clinch_thread`). The fab pack finds a screw driven into that thread as it would one into a tap, sizes it by rule C (a nut engages its whole thread, a standoff 1·d), and lists it in the BOM. The nut or standoff is a bought row of its own.
+- A plain SO needs a 1.02mm sheet. On 1mm steel, use the thin-sheet TSO.
+
+**Thread-forming screws for plastics** (EJOT PT / Plastite: `PT_K22` to `PT_K50`) cut their own thread in a moulded boss. `hole.pilot(PT_K30, "forming", material="abs", wall=2*mm)` reads EJOT's design table for the plastic:
+- the pilot;
+- a boss of the outside diameter (2–2.5·d), checked as `pilot wall`;
+- the engagement (1.7–2.2·d) that rule C sizes the screw to.
+
+The screw's BOM row uses the PT series' own lengths ("PT K30x10 (EJOT WN 1452 pan head)"). `wall=` is the part's nominal wall. A boss wall over 60% of it may sink the face behind it, and the mould lint `mould-boss-sink` notes this at info level. Coring the boss, or thinning it to the table's least, is the fix. The worked examples are `examples/pc_case` (the clinch nuts and the board's standoffs), `examples/drill` (the housing's PT K30 screws) and `examples/mouse` (the base screwed into two bosses in the shell).

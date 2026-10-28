@@ -97,7 +97,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the casting lints (`kernel.cast_lints`): draft, undercuts, walls and inside corners of a cast part
              "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
              # the moulding lints (`kernel.mould_lints`): draft, undercuts, walls and inside corners of a moulded part
-             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink",
              # the turning lints (`kernel.turn_lints`): the bar a turned part is cut from, what is not turned
              "turn-stock", "turn-off-axis",
              # the tube lint (`kernel.tube_lints`): the stock a welded frame's tube is cut from; the weld kit's
@@ -111,7 +111,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "flex-fatigue", "flex-layers", "flex-root",
              # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
              "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
+             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
              # the solid-wood lints (`kernel.wood_lints`): the stock a part is dressed from, a blank no stock gives, short
              # grain; the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
              "wood-stock", "wood-blank", "wood-grain", "wood-tenon",
@@ -141,11 +141,11 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
             "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
-            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink",
             "turn-off-axis", "wound-cut",
             # the sheet-metal lints that flag a feature (a Flange, a Holes or cut, a Louvres)
             "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend", "sheet-hole-edge",
-            "sheet-bend-relief", "sheet-louvre",
+            "sheet-bend-relief", "sheet-louvre", "sheet-clinch",
             # the hole-edge lint, by the Holes feature it flags; parts-overlap, by either part (on= a child holding it)
             "hole-edge", "parts-overlap",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags

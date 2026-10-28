@@ -6,9 +6,28 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Cut, Cylinder, Length, N, Part, Tool, build, deg, kg, mm
+from aicad import (
+    Assembly,
+    Box,
+    Cut,
+    Cylinder,
+    Length,
+    N,
+    Part,
+    Tool,
+    build,
+    deg,
+    kg,
+    mm,
+)
 from aicad.kits import mech, weld
-from aicad.kits.mech.stands import bearing_resistance, buckling, chi, sling_pull, tube_shear
+from aicad.kits.mech.stands import (
+    bearing_resistance,
+    buckling,
+    chi,
+    sling_pull,
+    tube_shear,
+)
 from aicad.profile import Profile
 
 G = 9.80665

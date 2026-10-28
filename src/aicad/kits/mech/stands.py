@@ -3,8 +3,9 @@
 its pins passing forces between links, its stops (one link bearing on another, which only pushes) and the floor under
 its feet (which only pushes up, and grips as far as its friction) holding it. Each link's tubes are then read as
 beams between the forces on them, in bending and in buckling, its cross rails as beams between its sides, a canvas
-slung between two rails as their pull, and each pin in shear, in bearing on the tubes it passes through and in the
-tube's crushing. Pure Python.
+slung between two rails as their pull, and each pin in shear, in bearing and tear-out on the tubes it passes through
+and their shear beside it, and in bearing on the plate tabs it passes through (read from the build's bodies by
+`kernel.hole_edge.pin_plates`: the one call out of pure Python, made only inside a build's checks()).
 
     seat = mech.Sling(self.seat, self.seat.rail_l, self.seat, self.seat.rail_r, load=1300 * N, sag=60 * mm,
                       at=(280, 447), pad=360 * mm, name="seat canvas")
@@ -66,16 +67,26 @@ a sling's pull, the same stress against the same limit; `buckling`: each tube in
 6.3.1's flexural buckling resistance chi A f_y / `safety` (Euler's N_cr = pi^2 E I / L^2 with L the length between
 the forces holding it, k = 1 between pins; `curve` "c", Table 6.2's for cold-formed hollow sections, a stockist's
 welded or drawn tube; "a" for hot-finished); `pins`: each pin (`Pin(d=)`) in shear across the gap between its links
-(`f_ub`: an 8.8 bolt's 800MPa, 0.6 f_ub / 1.25, EN 1993-1-8 Table 3.4), in bearing on each tube wall it passes (1.5
-f_y, its Table 3.10) and in the tube's crushing: the pin's push across the tube (square to its axis), shared by its
-two walls, against EN 1993-1-8 Table 7.2's chord face resistance of a round tube, gamma^0.2 k_p f_y t^2 (2.8 + 14.2
-beta^2) / gamma_M5 (beta = d / D, gamma = D / 2t, k_p from the tube's own compression there), the ring-bending
-resistance of a tube's wall under a load across it over the pin's footprint, taken as a brace's on its face.
+(`f_ub`: an 8.8 bolt's 800MPa, 0.6 f_ub / 1.25, EN 1993-1-8 Table 3.4); in each tube it passes (through both
+walls, along the plane's normal): each wall's bearing (1.5 f_y, a pin's, its Table 3.10), each wall's tear-out
+toward the tube's end its force points to (Table 3.4's k1 alpha_b f_u d t / gamma_M2, alpha_b = e1 / (3 d0) with e1
+the end's distance along the force, k1 at its 2.5: no edge across, the wall goes on round the tube; d0 taken as the
+pin's, the tube's hole not read; Table 3.3's least e1, 1.2 d0, as a ratio 1.2 d0 / e1), and the tube's shear beside
+the pin under the force's part across it (EN 1993-1-1 6.2.6, A_v = 2 A / pi less the two holes, all of it through the
+section beside the pin: the upper bound); in each plate tab it passes (any part of the link that is no tube, holding
+a round hole through a plate on the pin's axis, however cut: `kernel.hole_edge.plate_holes`, read only inside a
+build): the tab's e1, its outline's distance from the hole's axis along the pin's force on it (as built, at the
+plate's mid-depth), and e2, the least square to it, against Table 3.3's 1.2 d0 (a ratio 1.2 d0 / min(e1, e2)) and
+its bearing, Table 3.4's F_b,Rd = k1 alpha_b f_u d t / gamma_M2 (alpha_b = min(e1 / (3 d0), f_ub / f_u, 1), k1 =
+min(2.8 e2 / d0 - 1.7, 2.5): an end and edge bolt), the tabs of a link on a side sharing its force by thickness;
+f_u from `F_U` by `material` (S235's 360MPa for "steel"; a metal without one: the tab's bearing not read). The
+pin's ratio is the worst of these; its outline is the tab's own, so a tab welded to its tube reads its fishmouth as
+an edge (on the safe side). A pin connection's eye-plate rules (EN 1993-1-8 3.13, Table 3.9) are not read.
 
 **Reading it.** Every force is in the plane on each side; the out-of-plane forces are a sling's pull and the
 cross rails' loads, read as beams, not solved with the frame. Not modelled: the members' beam-column interaction
 (EN 1993-1-1 6.3.3: bending and buckling are separate checks here), lateral-torsional and out-of-plane buckling
-lengths other than between the forces, the bolts' bending across the layers, a tab's strength, and fatigue."""
+lengths other than between the forces, the bolts' bending across the layers, a tab's welds, and fatigue."""
 import math
 
 from aicad.cards._core import Source
@@ -1218,7 +1229,8 @@ def bearing_resistance(d: float, d0: float, t: float, e1: float, e2: float | Non
 def tube_shear(od: float, wall: float, d0: float, yield_: float) -> tuple:
     """`(V_Rd, A_v)` (N, mm^2): a round tube's plastic shear resistance beside a pin through both its walls, EN
     1993-1-1 6.2.6: A_v f_y / (sqrt(3) gamma_M0), A_v = 2 A / pi (6.2.6(3)(g)) less the two holes' d0 t, which lie
-    where an in-plane shear's flow is greatest (the walls square to the plane's normal)."""
+    where an in-plane shear's flow is greatest (the walls square to the plane's normal): 2 t (D - t - d0), for a pin
+    narrower than the tube's bore."""
     area = math.pi * (od ** 2 - (od - 2 * wall) ** 2) / 4
     a_v = max(0.0, 2 * area / math.pi - 2 * d0 * wall)
     return a_v * yield_ / (math.sqrt(3) * GAMMA_M0), a_v

@@ -18,6 +18,13 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   distance for a bolt's hole (`EDGE_SOURCE`), written for steel plate and applied to every material as a pointer,
   not a rule (a boss round a hole, a standoff, reads near its edge by design). An insert's own wall is its
   `insert wall` check's.
+- a round hole through a plate that no `Holes` feature lists (`plate_holes`: one cut by a `Tool`, as a welded pivot
+  tab's pin hole is, or by `Extrude(cut=True)`), on a part of `PLATE_PROCESSES`, whose centre lies nearer the
+  plate's outline than `EDGE_D` x its own diameter d0 is an info (`_plates`): the least distance round it at the
+  plate's mid-depth, as no load direction is known here. `mech.stands` reads a pin's tab along the pin's force
+  (`pin_plates`, `PinPlate.reach`): Table 3.3's e1 and e2, and Table 3.4's bearing. The chair's seat tab (2026-10-28
+  findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
+  costs about 0.03s of the lint's 0.94s (182 parts, 5 plate holes found).
 
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`cnc_lints.SKIPPED`).
 `allow("hole-edge", on=self.holes, reason=...)` accepts one. A cnc part's findings are made with its CNC ones and kept

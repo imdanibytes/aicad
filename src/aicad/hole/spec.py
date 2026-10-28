@@ -168,6 +168,9 @@ class HoleSpec:
     # "+z" of the part, as it lies in the face)
     slot_length: Quantity | None = None
     slot_along: str | None = None
+    # hardware spec §3: a bore's ISO 286 class where it is no machining default (`hole.dowel`'s reamed H7, its slip
+    # bore's F7): the drawing's class on a part not printed, in place of MACHINED_FITS' by `fit`
+    iso_fit: str | None = None
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"
@@ -220,12 +223,12 @@ class HoleSpec:
             lines.append(_line(s, r, add, why))
         depth = self.depth
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
-        fit_class = MACHINED_FITS.get(self.fit) if self.purpose == "bore" and not fdm else None
+        fit_class = (self.iso_fit or MACHINED_FITS.get(self.fit)) if self.purpose == "bore" and not fdm else None
         if fit_class is not None:
             lines.append(f"  fit: {fit_class} (ISO 286)")
         if self.thread is not None:
             lines.append(f"  thread: {self.thread} (cosmetic: the tap drill is modelled, not the thread)")
-        if self.purpose == "pilot" and not fdm:
+        if self.purpose == "pilot" and not fdm and getattr(self.item, "kind", None) != "wood_screw":
             lines.append(f"  note: a pilot is sized for a print; on a {process} part this is a tap drill (machine) or "
                          f"a thread-forming screw's hole; hole.tapped({_who(self.item)}) records the thread")
         lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]

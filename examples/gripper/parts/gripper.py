@@ -9,7 +9,8 @@ Intake:
   printed material aicad has S-N data for (Kim and Huang 2021). Nylon flexes better still but warps and needs drying.
 - Drive: a micro servo, the MG90S (its drive train is metal, which a gripper held stalled on an object wears less
   than the SG90's nylon), turning a horn whose 2mm pin rides in a slot across the shuttle (a Scotch yoke): the
-  shuttle moves along y by the pin's radius times the sine of the horn's turn.
+  shuttle moves along y by the pin's radius times the sine of the horn's turn. The pin is a bought ISO 8734 dowel,
+  pressed into the horn's arm (drilled and reamed H7 for it).
 
 Options considered:
 1. Two parallelogram fingers (two parallel leaves each, so the jaw translates and stays parallel), each pulled in
@@ -31,13 +32,14 @@ assembly checks that the servo, its horn and the pin clear the print. Not checke
 the pin's wear in the slot, creep under a long grip, and gripping off-centre (the shuttle has no guide of its own)."""
 import math
 
-from aicad import Assembly, Box, Cylinder, Extrude, Holes, Length, Part, Sketch, deg, mm, no_interference, sim, xyz
+from aicad import Assembly, Box, Extrude, Holes, Length, Part, Sketch, deg, mm, no_interference, sim, xyz
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M2, M3
 from aicad.core.units import N
-from aicad.hole import clearance, pilot
+from aicad.hole import clearance, dowel, pilot
 from aicad.kits import flex
-from aicad.parts.drive_data import MG90S
+from aicad.parts import DowelPin, dowel_pin
+from aicad.parts.drive_data import MG90S, horn
 from aicad.parts.servos import Servo, ServoHorn
 
 DEPTH = 10.0  # mm: the print's height (its leaves' depth)
@@ -158,18 +160,25 @@ class Bracket(Part):
         mid = sy - (L / 2 - end)
         self.tab_screws = Holes(pilot(M2, "forming"), at=[xyz(x=sx * mm, y=(mid - half) * mm),
                                                           xyz(x=sx * mm, y=(mid + half) * mm)]).through(self.plate.top)
-        self.base_screws = Holes(pilot(M3, "forming"), at=[xyz(x=x * mm, y=-11 * mm) for x in BRACKET_SCREWS]
-                                 ).through(self.plate.top)
+        # the base's two M3 thread-forming screws come up through the fingers' base into blind pilots in the post's
+        # foot (the fab pack finds them, either way up, and sizes them by rule C)
+        self.base_screws = Holes(pilot(M3, "forming"), 10 * mm, at=[xyz(x=x * mm, y=-11 * mm) for x in BRACKET_SCREWS]
+                                 ).through(self.post.bottom)
 
 
-class Pin(Part):
-    """The horn's pin: a 2mm steel dowel pressed into the horn's arm, riding in the shuttle's slot."""
+PIN = dowel_pin("ISO 8734 2")  # the horn's pin: a hardened 2mm dowel, m6
+PIN_LENGTH = 12 * mm  # the slot's depth under the horn's arm and the arm's own 1.5mm
+HORN = horn("single")
+# z of its foot: its head flush with the horn's arm's top (the horn hangs from the servo's case, its hub down)
+PIN_Z = SERVO_BASE - MG90S.case_h.value - HORN.hub_h.value + HORN.thickness.value - PIN_LENGTH.value
 
-    process = "none"
-    material = "steel"
+
+class Horn(ServoHorn):
+    """The MG90S's single horn, its arm drilled and reamed H7 at `PIN_R` for the pin, which is pressed in."""
 
     def build(self):
-        self.body = Cylinder(1 * mm, (DEPTH + 1 - 1.5) * mm)
+        super().build()
+        self.pin_hole = Holes(dowel(PIN, fit="press"), at=[xyz(x=PIN_R * mm, y=0 * mm)]).through(self.arm_0.top)
 
 
 class Gripper(Assembly):
@@ -186,10 +195,11 @@ class Gripper(Assembly):
         self.bracket = Bracket()
         # upside down: its shaft down (-z), its body back along -y
         self.servo = Servo("MG90S").at(sx * mm, sy * mm, SERVO_BASE * mm, turn=90 * deg, axis="-z")
-        self.horn = ServoHorn("MG90S", "single").at(sx * mm, sy * mm, (SERVO_BASE - MG90S.case_h.value) * mm,
+        self.horn = Horn("MG90S", "single").at(sx * mm, sy * mm, (SERVO_BASE - MG90S.case_h.value) * mm,
                                                      turn=turn * deg, axis="-z")
         a = math.radians(-turn)
-        self.pin = Pin().at((sx + PIN_R * math.cos(a)) * mm, (sy + PIN_R * math.sin(a)) * mm, 1.5 * mm)
+        self.pin = DowelPin(PIN, length=PIN_LENGTH).at((sx + PIN_R * math.cos(a)) * mm,
+                                                       (sy + PIN_R * math.sin(a)) * mm, PIN_Z * mm)
 
     def checks(self):
         yield no_interference(self.servo, self.bracket)

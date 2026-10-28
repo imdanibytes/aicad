@@ -129,3 +129,15 @@ data, no stock sizes and no mortise and tenon. Its skill said grain, glue and mo
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 1: a glue-up taken off as one now prints its bench order ("leg_1 and leg_2 to apron_e"), and each step says what it is glued to.
+
+## Follow-up: the buttons' screws (hardware spec §3, 2026-10-28)
+
+This closes half of finding 6 and the "buttons' screws" line of "Not modelled".
+- **Buttons:** each one is `wood.Button(screw=WOOD_8_PAN)`, with a #8 shank hole up through its body.
+- **Top:** it has a 16mm hardwood pilot over each button (`Top(button_y=, button_x=)`, from the same places by `wood.Button.screw_at`).
+- **Hole specs:** `hole.clearance` and `hole.pilot` now take a `WoodScrew`, so the connection graph finds the 14 screws as it finds machine screws.
+- **Length:** rule C sizes them from the stock inch lengths. A wood screw's thread goes at least 3·d into the holding piece (typical, a screw in withdrawal; the Wood Handbook's 7·d is a joint's full lateral load, which a 25mm top can't give). That makes each one a 1-1/4in screw: 19mm through the button and 12.75mm into the top, the tip 12mm short of the top's face.
+- **BOM:** the row reads `ASME B18.6.1 #8 pan head wood screw x 1-1/4in (31.75mm)`, 14 of them.
+- **Movement:** the screws join each button to the top only, so the tongue stays free in the apron's groove and `wood.movement` passes as before.
+
+Still open from finding 6: `wood.movement` still finds a tongue in its groove by bounding boxes, and the pegs' fit is not modelled.

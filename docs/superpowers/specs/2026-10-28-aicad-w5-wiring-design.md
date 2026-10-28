@@ -60,6 +60,13 @@ prints them (pin 1 first). `name` is what is printed on the part (`"PUL+"`, `"+V
   (its chassis).
 - **Derived pins.** A port with `power=` and no `pins=` gets pins from its Power (DC: `+`, `-`; a contact: `com`,
   `no` or `nc` by the switch's `wiring`; a logic input: `in`, `-`), each named by its role and labelled assumed.
+  A derived signal pin has no net: it matches any single signal pin of the other direction at the far end. A pole
+  (`passes=`, or `Power.into(None, feeds=)`) is one conductor: `L` or `N` when mains, one `+` or `-` when DC.
+- **Needed pins** (`needed`, `wired_pins`): what a cable must land. Never an `unused` pin; a contact's `com` and the
+  contact its `wiring` selects (the other optional); not a signal port's `+` (a header's 5V); not an ac load's `N`
+  (a carry-over: W4 models one line a circuit) or `PE` (held by `electrics_ok`'s `pe=` cores); everything else.
+- **Forwarding.** A forwarded port keeps its child's pins and may not give its own (`bad-pin`); nets key nodes on
+  `(port_origin(port), pin.name)`.
 
 ## 2. Cores on pins (`Cable(..., wiring=)`)
 

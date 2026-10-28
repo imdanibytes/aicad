@@ -91,7 +91,7 @@ class Port:
     load: tuple[float, float, float] | None = None
     own_load: bool = False  # a forwarding port that gave `load=` itself, in its assembly's axes
     power: Power | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
-    pins: tuple = ()  # W5: its terminals (`aicad.Pin`), forwarded like `power`
+    pins: tuple = ()  # W5: its terminals (`aicad.Pin`), a forwarded port's always its child's
     isolated: bool = False  # W5: its `-` pins are not its part's internal common
 
     def __post_init__(self):
@@ -1440,8 +1440,8 @@ class Part(Node):
         `pins` (W5 spec §1) are its terminals in the part's order, `aicad.Pin`s (`pins=(Pin("+V", "+"), Pin("GND",
         "-"))`), held against its `power` and its hardware's `poles` (`bad-pin`); left out, `pins_of` derives them
         from its `power`, labelled assumed. `isolated=True`: its `-` pins are not its part's common (a supply's
-        isolated output, an opto input). A forwarded port keeps its child's pins and isolation unless given; an export
-        takes neither."""
+        isolated output, an opto input). A forwarded port keeps its child's pins and isolation and may give neither
+        (one terminal, one pin set: declare them on the child's own port); an export takes neither."""
         source = caller_source()
         if power is not None and not isinstance(power, Power):
             raise PowerError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
@@ -1498,13 +1498,18 @@ class Part(Node):
             forwarded = hardware if hardware is not None else ref.hardware
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
             made = Export if ref.kind in ("part", "motion") else Port  # B4: a re-exported part stands for it
+            for what, given in (("pins", pins), ("isolated", isolated)):  # one terminal, one pin set: the child's
+                if given is not None:
+                    raise PinError(f"{what}= on a forwarded port would give the child's terminal a second {what}: "
+                                   f"declare them on the child's own port {ref.owner.path}.{ref.name}",
+                                   path=f"{self.path}.{name}", code="bad-pin", source=source)
             powered = ref.power if power is None else power
-            pinned = ref.pins if pins is None else pins
-            if pins is not None or (pinned and (power is not None or hardware is not None)):  # held against the new
+            pinned = ref.pins
+            if pinned and (power is not None or hardware is not None):  # the child's pins held against the new
                 pinned = check_pins(pinned, powered, forwarded, path=f"{self.path}.{name}")
             self._ports[name] = made(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
                                      load=loaded, own_load=load is not None, power=powered, pins=pinned,
-                                     isolated=ref.isolated if isolated is None else isolated)
+                                     isolated=ref.isolated)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
         loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)

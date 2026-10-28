@@ -6,7 +6,7 @@ import pytest
 import aicad
 from aicad import A, Assembly, Box, Part, Pin, Power, V, mm
 from aicad.core.graph import ModelError
-from aicad.core.pins import COIL_NETS, DERIVED, ROLES, commons, derived_pins, pins_of
+from aicad.core.pins import COIL_NETS, DERIVED, ROLES, commons, derived_pins, needed, pins_of, wired_pins
 from aicad.parts.elec_data import Socket
 
 DC = (Pin("+V", "+"), Pin("GND", "-"))
@@ -36,6 +36,7 @@ def test_pin_is_exported_and_carries_its_fields():
     (lambda: Pin("A+", "coil"), "net", 'net="A+"'),
     (lambda: Pin("A+", "coil", net="C+"), "net", "'A+', 'A-', 'B+', 'B-'"),
     (lambda: Pin("S", "out"), "net", 'net="step"'),
+    (lambda: Pin("IO", "in"), "net", 'net="step"'),  # net None only on a derived pin
     (lambda: Pin("PUL+", "in+", net=""), "net", 'net="step"'),
     (lambda: Pin("+V", "+", net="rail"), "net", "leave net out"),
     (lambda: Pin("C", "com", net=""), "net", 'net="limit"'),
@@ -43,6 +44,10 @@ def test_pin_is_exported_and_carries_its_fields():
     (lambda: Pin("S", "out", net="step", level=-1 * V), "level", "level=5*V"),
     (lambda: Pin("IO", "in", net="limit", level=3.3 * V), "level", "level=(2.4*V, 5.5*V)"),
     (lambda: Pin("IO", "in", net="limit", level=(3.3 * V, 1 * V)), "level", "the low end is over the high"),
+    (lambda: Pin("IO", "in", net="limit", level=(-1 * V, 10 * V)), "level", "low a voltage 0 or over"),
+    (lambda: Pin("IO", "in", net="limit", level=(0 * V, 0 * V)), "level", "high a voltage over 0"),
+    (lambda: Pin("S", "out", net="step", level=0 * V), "level", "a voltage over 0"),
+    (lambda: Pin("PUL+", "in+", net="step", level=(0 * V, (0.007 * A, 0.016 * A))), "level", "volts a voltage over 0"),
     (lambda: Pin("PUL+", "in+", net="step", level=5 * V), "level", "level=(5*V, (0.007*A, 0.016*A))"),
     (lambda: Pin("PUL+", "in+", net="step", level=(5 * V, (16 * V, 7 * V))), "level", "each current over 0"),
     (lambda: Pin("PUL+", "in+", net="step", level=(5 * V, (0.016 * A, 0.007 * A))), "level", "i_min is over i_max"),
@@ -111,26 +116,18 @@ def test_a_forwarded_port_keeps_its_childs_pins_and_isolation_two_levels_up():
     assert pins_of(o.ports["rail"]) == DC
 
 
-def test_a_forwarding_port_may_give_its_own_pins_and_they_are_checked():
-    named = (Pin("V+", "+"), Pin("V-", "-"))
-
+@pytest.mark.parametrize("given", [{"pins": (Pin("V+", "+"), Pin("V-", "-"))}, {"isolated": False}])
+def test_a_forwarding_port_may_not_give_its_own_pins_or_isolation(given):
+    """One physical terminal, one pin set: a forwarding port that renamed the pins would escape the child's commons."""
     class Over(Assembly):
         def build(self):
             self.brick = Brick()
-            self.port("rail", self.brick.dc_out, pins=named, isolated=False)
-
-    o = Over()
-    o.record()
-    assert o.ports["rail"].pins == named and o.ports["rail"].isolated is False
-
-    class Bad(Assembly):
-        def build(self):
-            self.brick = Brick()
-            self.port("rail", self.brick.dc_out, pins=(Pin("V+", "+"),))
+            self.port("rail", self.brick.dc_out, **given)
 
     with pytest.raises(ModelError) as err:
-        Bad().record()
-    assert err.value.code == "bad-pin" and "a - pin" in str(err.value)
+        Over().record()
+    assert err.value.code == "bad-pin" and "declare them on the child's own port" in str(err.value), str(err.value)
+    assert ".brick.dc_out" in str(err.value) and err.value.source.startswith(__file__)
 
 
 def test_a_forwarding_port_with_a_new_power_holds_its_childs_pins_against_it():
@@ -161,7 +158,11 @@ def test_an_export_refuses_pins_and_isolated(given):
     ({"pins": Pin("+V", "+")}, "a tuple of aicad Pins"),
     ({"pins": ("+V", "GND")}, 'Pin("+V", "+")'),
     ({"pins": ()}, "at least one Pin"),
-    ({"pins": (Pin("V+", "+"), Pin("V+", "-"))}, "twice"),
+    ({"pins": (Pin("+V", "+"), Pin("+V", "+"), Pin("+V", "+"), Pin("-V", "-"))}, '"+V(1)", "+V(2)", "+V(3)"'),
+    ({"pins": (Pin("V+", "+"), Pin("V+", "-"))}, '"V+(1)", "V+(2)"'),
+    ({"pins": (Pin("IO1", "in", net="limit"), Pin("IO2", "in", net="limit"))}, "two 'in' pins on net 'limit'"),
+    ({"pins": (Pin("S", "out", net="step"), Pin("S2", "out", net="step"))}, "two 'out' pins on net 'step'"),
+    ({"pins": (Pin("P1", "in+", net="step"), Pin("P2", "in+", net="step"))}, "two 'in+' pins on net 'step'"),
     ({"pins": (Pin("A+", "coil", net="A+"), Pin("A1", "coil", net="A+"))}, "two coil pins on net 'A+'"),
     ({"isolated": "yes"}, "isolated="),
 ])
@@ -191,6 +192,12 @@ MOTOR = tuple(Pin(n, "coil", net=n) for n in COIL_NETS)
       Pin("G", "-"))),
     (Power.into((90 * V, 264 * V), ac=True), (Pin("L", "L"), Pin("N", "N"), Pin("FG", "PE"))),
     (Power.out(None, 10 * A, ac=True, passes="line"), (Pin("2", "L"),)),
+    (Power.out(None, 10 * A, passes="line"), (Pin("2", "+"),)),  # a DC switch's pole
+    (Power.into(None, feeds=("load",), share=1.0), (Pin("1", "-"), Pin("FG", "PE"))),  # a DC fuse in the return
+    (Power.into(None, feeds=("load",), share=1.0, ac=True), (Pin("1/L1", "L"),)),
+    (Power.signal("in", form="analog"), (Pin("AI", "in", net="speed", level=(0 * V, 10 * V)), Pin("GND", "-"))),
+    (Power.signal("in"), (Pin("P+", "in+", net="step"), Pin("P-", "in-", net="step"), Pin("D+", "in+", net="dir"),
+                          Pin("D-", "in-", net="dir"))),  # in+ and in- share a net: only same-role pins may not
     (Power.earth(), (Pin("FG", "PE"),)),
 ])
 def test_pins_that_agree_with_their_power_are_accepted(power, pins):
@@ -216,6 +223,10 @@ def test_pins_that_agree_with_their_power_are_accepted(power, pins):
     (Power.into((90 * V, 264 * V), ac=True), DC, "'+' pin on a mains port"),
     (Power.out(None, 10 * A, ac=True, passes="line"), (Pin("PE", "PE"),), "an L (or N) pin"),
     (Power.earth(), (Pin("L", "L"),), "'L' pin on a protective earth"),
+    (Power.out(None, 10 * A, passes="line"), (Pin("1", "+"), Pin("2", "-")), "exactly one of a + or a - pin"),
+    (Power.out(None, 10 * A, passes="line"), (Pin("PE", "PE"),), "a + (or -) pin"),
+    (Power.out(None, 10 * A, passes="line"), (Pin("1", "L"),), "'L' pin on a DC switch's or fuse's pole"),
+    (Power.out(None, 10 * A, passes="line", ac=True), (Pin("1", "+"),), "'+' pin on a mains switch's pole"),
     (Power.earth("source"), (Pin("x", "unused"),), "needs a PE pin"),
 ])
 def test_pins_that_disagree_with_their_power_are_refused_naming_the_fix(power, pins, words):
@@ -248,6 +259,8 @@ def test_a_socket_has_at_least_as_many_poles_as_its_pins():
     (Power.into((90 * V, 264 * V), ac=True), ("L", "N")),
     (Power.out(230 * V, 6.3 * A, ac=True), ("L", "N")),
     (Power.into(None, feeds=("load",), share=1.0, ac=True), ("L",)),
+    (Power.into(None, feeds=("load",), share=1.0), ("+",)),  # a DC pole: one conductor
+    (Power.out(None, 10 * A, passes="line"), ("+",)),
     (Power.earth("source"), ("PE",)),
 ])
 def test_derived_pins_follow_the_power_and_are_labelled_assumed(power, roles):
@@ -256,6 +269,7 @@ def test_derived_pins_follow_the_power_and_are_labelled_assumed(power, roles):
     assert tuple(p.role for p in got) == roles
     assert all(p.derived and p.source.startswith(DERIVED) for p in got)
     assert all(p.name == (p.net if p.role == "coil" else p.role) for p in got)  # named by its role
+    assert all(p.net is None for p in got if p.role in ("out", "in"))  # the port's one signal, unnamed
     assert [p.net for p in got if p.role == "coil"] == ([*COIL_NETS] if "coil" in roles else [])
     # the derived pins agree with their Power, as declared ones must
     assert _part(power, got).ports["p"].pins == got
@@ -320,3 +334,94 @@ def test_a_forwarding_port_with_new_hardware_holds_its_childs_pins_to_its_poles(
     with pytest.raises(ModelError) as err:
         Bad().record()
     assert err.value.code == "bad-pin" and "ONE_POLE_TEST has 1 pole:" in str(err.value)
+
+
+def test_an_input_window_may_start_at_0v():
+    assert Pin("AI", "in", net="speed", level=(0 * V, 10 * V)).level == (0 * V, 10 * V)  # a 0-10V analog input
+
+
+def test_a_derived_signal_pin_carries_no_net_and_a_declared_one_must():
+    got = derived_pins(Power.signal("in", form="logic"))
+    assert [(p.role, p.net) for p in got] == [("in", None), ("-", None)]
+    assert Pin("in", "in", derived=True).net is None
+    with pytest.raises(ModelError) as err:
+        Pin("in", "in")
+    assert err.value.code == "bad-pin"
+
+
+def _wired(power, pins=None):
+    port = _part(power, pins).ports["p"]
+    return [p.name for p in wired_pins(port)], [p.name for p in pins_of(port) if not needed(port, p)]
+
+
+def test_needed_pins_leave_out_what_a_cable_need_not_land():
+    # unused: never needed
+    assert _wired(Power.out(24 * V, 2 * A), (*DC, Pin("NC1", "unused"))) == (["+V", "GND"], ["NC1"])
+    # a header's 5V supply pin is optional, its signal and ground needed
+    assert _wired(Power.signal("in", volts=3.3 * V, supply=5 * V, form="logic"),
+                  (Pin("5V", "+"), Pin("GND", "-"), Pin("IO", "in", net="limit"))) == (["GND", "IO"], ["5V"])
+    assert _wired(Power.signal("out", form="npn", supply=(6 * V, 36 * V))) == (["out", "-"], ["+"])
+    # an ac load's N and PE are optional: W4 holds its earth by `pe=` cores, its neutral a carry-over
+    assert _wired(Power.into((90 * V, 264 * V), ac=True), (Pin("L", "L"), Pin("N", "N"), Pin("FG", "PE"))) == \
+        (["L"], ["N", "FG"])
+    # an ac source's are needed
+    assert _wired(Power.out(230 * V, 6.3 * A, ac=True), (Pin("L", "L"), Pin("N", "N"))) == (["L", "N"], [])
+    # a DC port and a pole: all needed
+    assert _wired(Power.out(None, 10 * A, passes="line")) == (["+"], [])
+    # no Power: every pin but an unused one
+    assert _wired(None, (Pin("1", "com"), Pin("2", "+"), Pin("3", "unused"))) == (["1", "2"], ["3"])
+
+
+def test_a_contacts_needed_pins_follow_its_switchs_wiring():
+    from aicad.parts import LimitSwitch
+    three = (Pin("C", "com"), Pin("NO", "no"), Pin("NC", "nc"))
+    assert _wired(Power.signal("out", form="contact"), three) == (["C", "NO"], ["NC"])  # no wiring: NO assumed
+    assert _wired(Power.signal("out", form="contact"), (Pin("C", "com"), Pin("NC", "nc"))) == (["C", "NC"], [])
+    nc = LimitSwitch("D2HW_ROLLER")
+    nc.record()
+    port = nc.ports["contacts"]
+    assert [p.role for p in wired_pins(port)] == ["com", "nc"]
+
+    class Wired(Part):
+        wiring = "nc"
+
+        def build(self):
+            self.body = Box(20 * mm, 10 * mm, 5 * mm)
+            self.port("p", self.body.top, power=Power.signal("out", form="contact"), pins=three)
+
+    w = Wired()
+    w.record()
+    assert [p.name for p in wired_pins(w.ports["p"])] == ["C", "NC"]
+
+    class Holds(Assembly):
+        def build(self):
+            self.switch = Wired()
+            self.port("contacts", self.switch.p)
+
+    h = Holds()
+    h.record()
+    assert [p.name for p in wired_pins(h.ports["contacts"])] == ["C", "NC"]  # read through the forwarding
+
+
+def test_a_wiring_other_than_nc_or_no_is_passed_over():
+    """Another part's `wiring` (not a contact's) never stops the walk: the switch's own is found below it."""
+    from aicad.core.pins import _wiring
+
+    class Switch(Part):
+        wiring = "nc"
+
+        def build(self):
+            self.body = Box(20 * mm, 10 * mm, 5 * mm)
+            self.port("p", self.body.top, power=Power.signal("out", form="contact"))
+
+    class Harness(Assembly):
+        wiring = "star"
+
+        def build(self):
+            self.switch = Switch()
+            self.port("contacts", self.switch.p)
+
+    h = Harness()
+    h.record()
+    assert _wiring(h.ports["contacts"]) == "nc"
+    assert [p.role for p in pins_of(h.ports["contacts"])] == ["com", "nc"]

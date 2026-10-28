@@ -78,14 +78,15 @@ from dataclasses import dataclass, field, fields
 from functools import partial
 from pathlib import Path
 
-from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi
+from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, psi, um
 from aicad.errors import AicadError
 from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
 from aicad.store_gc import SizeError, parse_size
 
-# simulation mode: a force, pressure or torque param's units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
-_UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa, "kPa": kPa, "bar": bar, "psi": psi,
-         "Nm": N * m, "N*m": N * m, "N·m": N * m}
+# every length unit the DSL names (the shed: `-o length=3.6m`); simulation mode: a force, pressure or torque param's
+# units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
+_UNIT = {"mm": mm, "cm": cm, "m": m, "um": um, "µm": um, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa,
+         "kPa": kPa, "bar": bar, "psi": psi, "Nm": N * m, "N*m": N * m, "N·m": N * m}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _VALUE = re.compile(rf"({_NUMBER})\s*({'|'.join(re.escape(u) for u in sorted(_UNIT, key=len, reverse=True))})")
 # A number followed only by a (possibly unknown) unit word: its number is
@@ -522,8 +523,8 @@ _FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
 
 def parse_quantity(text: str) -> Quantity | None:
     """A string like `"1.2mm"`, `"1.2 mm"`, `"1e-1cm"` or `"30deg"` as a
-    Quantity (units: mm, cm, in, deg; and for simulation mode's load params N, kN, MPa, kPa, bar, psi, Nm), or
-    None if it is not one (a bare
+    Quantity (units: mm, cm, m, um or µm, in, deg; and for simulation mode's load params N, kN, MPa, kPa, bar, psi,
+    Nm), or None if it is not one (a bare
     number, an unknown unit, anything else)."""
     match = _VALUE.fullmatch(text.strip()) if isinstance(text, str) else None
     if match is None:

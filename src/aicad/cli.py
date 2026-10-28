@@ -151,7 +151,7 @@ side by side, at one scale, each labelled with its name),
 (option, status, size, mass, parts, checks, lints), each option's errors
 and failed checks, and the differences (`aicad.compare.sheet_text`), then
 the files written. `-o` overrides only Length and Angle params (a length
-in mm, cm or in, an angle in deg; and a catalog type by name): a different
+in mm, cm, m, um or in, an angle in deg; and a catalog type by name): a different
 structure is a subclass in a second file passed to `compare`. `--json` prints `{"schema": 1, "options": [...],
 "differences": [...], "sheet": <path>}`. A failed build is a row; the
 command exits 0 once the sheet is written, 2 for fewer than two options.
@@ -971,7 +971,7 @@ def parser() -> argparse.ArgumentParser:
                         "file, to the working directory): parts/enclosure.py, or parts/enclosure.py:Lid")
     builds.add_argument("-o", "--override", action="append", default=[], type=parse_override, metavar="KEY=VALUE",
                         help="override a parameter, e.g. wall=3mm or enclosure.lid.thickness=2mm (repeatable); "
-                        "a length takes mm, cm or in (slat_t=1.5in), an angle deg (a bare number is refused)")
+                        "a length takes mm, cm, m, um or in (slat_t=1.5in, length=3.6m), an angle deg (a bare number is refused)")
     builds.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
     builds.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
@@ -1146,7 +1146,7 @@ def parser() -> argparse.ArgumentParser:
                      metavar="\"NAME FILE [-o K=V ...]\"",
                      help="an option: a name, a part file and its overrides, in one quoted string "
                      "(repeatable), e.g. --option \"thick parts/box.py -o wall=3mm\". -o overrides only "
-                     "Length and Angle params (a length in mm, cm or in, as -o wall=0.125in; an angle in deg; "
+                     "Length and Angle params (a length in mm, cm, m, um or in, as -o wall=0.125in; an angle in deg; "
                      "and a catalog type by name, -o bolt=M4): a plain attribute "
                      "(corner=finger) is unknown-param, and a feature sized to 0mm is no-effect. A different "
                      "structure (a finger joint or a rebate) is a subclass in a second file, given as another "

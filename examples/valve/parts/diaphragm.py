@@ -161,6 +161,8 @@ class DiaphragmRegulator(Assembly):
         self.spring = mech.CoilSpring(SPRING, (SHUT + self.lift.value) * mm).at(0 * mm, 0 * mm, 42 * mm)
         self.rod_ring = fluid.ORing(ROD_X, 32.5 * mm)
         self.static_ring = fluid.ORing(STATIC, 36.2 * mm)
+        self.ride(self.rod_ring, on=self.guide)  # each ring rides the part whose groove holds it
+        self.ride(self.static_ring, on=self.guide)
 
     def checks(self):
         inlet = fluid.opening(self.body.inlet, 24 * mm)

@@ -103,8 +103,8 @@ def springback(od: float, wall: float, radius: float, angle: float, e: float, yi
     strain (the fully plastic section stands for a bend well past yield). Refused (`ValueError`): a bend that never
     yields (its outer fibre's strain under the yield's: it springs back straight)."""
     if not (od / 2) / radius > yield_ / e:
-        raise ValueError(f"a bend of {radius:g}mm centreline radius in a Ø{od:g}mm tube never yields: it springs "
-                         f"back straight")
+        text = f"a bend of {radius:g}mm centreline radius in a Ø{od:g}mm tube never yields: it springs back straight"
+        raise ValueError(text)  # builtin-ok: a pure rule; the tube-bend lint catches it
     d = od - 2 * wall
     zp = (od ** 3 - d ** 3) / 6
     i = math.pi * (od ** 4 - d ** 4) / 64

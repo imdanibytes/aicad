@@ -82,4 +82,40 @@ shed gets its floor deck, wall cladding and roof sheathing, nailed to the member
 
 ## Outcome
 
-(Filled in at the close.)
+Landed 2026-10-28 (thread "Add more processes and extend the weld kit"), four parallel tasks and one review fix batch.
+
+- **`cut`** (laser, waterjet, plasma): `[cut] method / kerf / thickest`, `aicad.cut_rules`, lints `cut-profile`,
+  `cut-small-hole`, `cut-thickness`, `cut-stock`; `cut.md` and `cut/<id>.dxf` (via `fab_sheet.flat_dxf`). The bike's
+  dropouts and the chair's tabs and stop pads are cut parts.
+- **`weld.tab(tab, onto=tube, normal=)`**: a joint of kind "tab", fitted by the tube's outside seen square to the
+  plate (a profile a laser cuts), checked by `weld.checks` and listed in `welds.md`. Fitting the chair's stop pads
+  showed each old pad only grazed its rail (about 1.5mm of weld); they now carry 20mm.
+- **`sewn`**: `aicad.kits.sewn` (`panel`, `sleeve`, `pattern`, `roll_length`), `[sewn] roll_width`, lints
+  `sewn-stock`, `sewn-width`, `sewn.md` and 1:1 SVG cut patterns; `polyester_canvas`. The chair's seat and back are
+  sewn, sleeved round their rails and uprights 1mm clear.
+- **`board`** (sheet goods): `[board] sheets / kerf`, `aicad.board_rules` (a guillotine first-fit-decreasing nest,
+  EC5 sheathing nail rows), `timber.osb`, lints `board-stock`, `board-size`, `boards.md` and per-sheet SVG layouts,
+  `framing.sheet`/`framing.under` and `framing.nail` on a sheet. The shed has an OSB/3 deck, plywood cladding and
+  OSB/3 roof sheathing: 24 sheets, 86 nail joints.
+- **Weld kit**: butted tubes (`weld.Butt`), the `tube-bend` lint (die by D of bend, Tingley's mandrel rule of thumb)
+  with springback (Δκ = σy·Zp/(E·I)) and a "Bends" table in `welds.md`, and weld beads as bodies (`weld.Bead`, g =
+  L/√2, counted in the mass, no BOM row, trimmed by nearby tubes and tab plates). The bike's main triangle is
+  double-butted with 2mm beads (2116g); its cold build went from about 39s to 48s.
+- **`gear`**: a turned blank whose teeth are hobbed or shaped (`gear_method`, `aicad.gear_rules`), lints
+  `gear-runout` (allowable error), `gear-keyway`, `gear-teeth`; internal teeth are shaped, never hobbed; a "TEETH"
+  drawing note. The reducer's wheels and pinion shafts are gear parts.
+- **`mech.split_bore(a, b, start=, end=, d=, fit=)`** and `mech.split_bores(self)`: one bar bored through two parts
+  bolted together, 180deg per part per wall; hole tables and drawings call out "bored with ... bolted on". Proved on
+  a test plummer block; the reducer keeps its one-piece box (a split housing is two new castings and a new build
+  order).
+
+Review fixes: split bores through two walls, a flush bar read as through, beads overlapping tab plates (a Cut may now
+pass over a part tool it doesn't reach, `Cut._may_miss`), ring gears' root and tip, bead mass for project materials,
+butted walls at the weld for legs and the thinnest wall for `stands`, the process help line generated from the
+registry, the gear drawing note wired in.
+
+Carry-overs: no outline nesting for `cut` (area only; `board_rules.nest` is rectangles), beads on slots and sockets,
+a cope onto a bend or oval read as straight round, the butts' position after coping, a bend's ovalising and
+thinning, the tabs' strength (item 6), the canvas's sag and pull, a sleeve round a closed frame in the build order,
+low sheet yields (51 to 71%) and no racking or sheet span checks, ground or shaved teeth, the reducer as a split
+housing. OCCT 460-469 unused.

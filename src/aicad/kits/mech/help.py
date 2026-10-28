@@ -120,6 +120,14 @@ _LINES = (
     "frozenset({\"gear\"}) and spec = its GearSpec, its teeth about its own +z) slide out of mesh along their axis, "
     "a helical pair turning; a herringbone does not",
     "",
+    "Compression springs (EN 13906-1, typical; examples/valve; aicad help fluid has the whole API)",
+    "  SPRING = mech.CompressionSpring(1.9*mm, 17*mm, 6, 46*mm)   wire d, mean D, active coils, free length; "
+    "yield from SPRING.checks(shortest, longest) the static range; self.spring = mech.CoilSpring(SPRING, length) "
+    "the part",
+    "  yield from SPRING.fatigue_checks(shortest, longest, cycles=1e7, peened=False)   the corrected stroke "
+    "tau_k2 - tau_k1 against the wire's Goodman line (EN 13906-1 by VDFI L-001: 10^7, 10^6 x 1.1 to 1.17; "
+    "stainless_302, music_wire); under 10^4 cycles a spring is loaded statically",
+    "",
     "Worm and wheel (G2a)",
     "  DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)   module is the worm's axial "
     "module (KHK); or lead_angle= in place of worm_d",

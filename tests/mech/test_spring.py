@@ -61,3 +61,61 @@ def test_a_coil_spring_is_drawn_to_its_length():
     shape = result.built.local_body.shape
     assert extent_along(shape, (0, 0, 0), (0, 0, 1)) == pytest.approx((0.0, 26.0), abs=0.02)
     assert extent_along(shape, (0, 0, 0), (1, 0, 0))[1] == pytest.approx(17 / 2 + 1.9 / 2, abs=0.02)
+
+
+def test_the_valves_spring_fatigue_by_hand():
+    """EN 13906-1 by VDFI L-001's Goodman lines (1.4310, not peened, 10^7): at d 1.9, TU = 335 - 138 lg 1.9 = 296.5
+    and TO = 900 - 305 lg 1.9 = 815.0MPa. Rate 3.868N/mm: 85.1N at 24mm, 61.9N at 30; k 1.1525, so tau = 7.274 F:
+    tau_k1 450.1, tau_k2 619.0, a stroke of 168.8MPa against min(296.5 + 0.911 x 450.1, 815.0) - 450.1 = 256.5."""
+    lg = math.log10(1.9)
+    t1, t2 = SPRING.stress(30 * mm), SPRING.stress(24 * mm)
+    allow = min(335 - 138 * lg + 0.911 * t1, 900 - 305 * lg) - t1
+    assert SPRING.fatigue_strength(t1) == pytest.approx(allow)
+    assert allow == pytest.approx(256.5, abs=0.1) and t2 - t1 == pytest.approx(168.8, abs=0.1)
+    [c] = SPRING.fatigue_checks(24 * mm, 30 * mm, cycles=1e7, name="spring")
+    assert c.ok and c.name == "spring: fatigue" and c.measured == "169MPa"
+    assert c.expected == "<= 256MPa (tau_kH from tau_k1 450MPa)"
+    # 10^6: 1.17 x the stroke; between, log-linear; past 10^7 the 10^7 line; under 10^6 the 10^6 one
+    assert SPRING.fatigue_strength(t1, cycles=1e6) == pytest.approx(1.17 * allow)
+    assert SPRING.fatigue_strength(t1, cycles=10 ** 6.5) == pytest.approx(1.17 ** 0.5 * allow)
+    assert SPRING.fatigue_strength(t1, cycles=1e9) == pytest.approx(allow)
+    assert SPRING.fatigue_strength(t1, cycles=1e4) == pytest.approx(1.17 * allow)
+    # shot-peened: TU 595 - 172 lg 1.9, slope 0.804
+    assert SPRING.fatigue_strength(t1, peened=True) == pytest.approx(
+        min(595 - 172 * lg + 0.804 * t1, 900 - 305 * lg) - t1)
+    # the cut-off: from a lower stress at TO no stroke is left
+    assert SPRING.fatigue_strength(900) == 0.0
+
+
+def test_music_wire_fatigue_and_a_spring_that_tires():
+    # DH at d 1 (lg 0): TU 430, slope 0.879, TO 1195: from tau_k1 300, min(430 + 263.7, 1195) - 300 = 393.7
+    dh = mech.CompressionSpring(1 * mm, 8 * mm, 5, 20 * mm, material="music_wire")
+    assert dh.fatigue_strength(300) == pytest.approx(430 + 0.879 * 300 - 300)
+    # a wire under 1mm reads the 1mm line
+    thin = mech.CompressionSpring(0.5 * mm, 5 * mm, 5, 10 * mm, material="music_wire")
+    assert thin.fatigue_strength(300) == pytest.approx(dh.fatigue_strength(300))
+    # the valve's spring stroked from 34mm to 22: tau_k1 337.7, tau_k2 675.3, a stroke of 337.6 over
+    # min(296.5 + 0.911 x 337.7, 815) - 337.7 = 266.4: it tires; shot-peened, min(547.0 + 0.804 x 337.7, 815) - 337.7
+    # = 477.3: it holds
+    [c] = SPRING.fatigue_checks(22 * mm, 34 * mm, cycles=1e7)
+    assert not c.ok and c.measured == "338MPa" and c.expected.startswith("<= 266MPa")
+    assert "shot-peened spring (peened=True)" in c.fix
+    [p] = SPRING.fatigue_checks(22 * mm, 34 * mm, cycles=1e7, peened=True)
+    assert p.ok and p.expected.startswith("<= 477MPa") and "shot-peened" in p.note
+
+
+@pytest.mark.parametrize("kwargs, words", [
+    ({"cycles": 5000}, r"10\^4 or more"),
+    ({"cycles": float("inf")}, r"10\^4 or more"),
+    ({"cycles": 1e6, "peened": "yes"}, "peened= is True or False"),
+])
+def test_fatigue_refusals(kwargs, words):
+    with pytest.raises(mech.SpringError, match=words):
+        list(SPRING.fatigue_checks(24 * mm, 30 * mm, **kwargs))
+
+
+def test_fatigue_lengths_refused():
+    with pytest.raises(mech.SpringError, match="the shortest length, then the longer one"):
+        list(SPRING.fatigue_checks(30 * mm, 24 * mm, cycles=1e6))
+    with pytest.raises(mech.SpringError, match="at most the free length"):
+        list(SPRING.fatigue_checks(24 * mm, 50 * mm, cycles=1e6))

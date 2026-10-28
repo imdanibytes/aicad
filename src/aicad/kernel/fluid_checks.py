@@ -14,7 +14,15 @@ normal to where it comes out; where the part's far side there is the outside air
 face turned about an axis, the ray radial, is read as a thick cylinder of bore radius r_i (the spot's distance from
 the axis): sigma = p (r_o^2 + r_i^2) / (r_o^2 - r_i^2), r_o = r_i + t (Lamé). Anything else as a round plate clamped
 at its edge, a its radius (the face's centroid to its box's corners over sqrt 2): sigma = 0.75 p (a/t)^2 (Roark).
-Each part's worst spot is held against its material's yield over the safety."""
+Each part's worst spot is held against its material's yield over the safety.
+
+With `cycles=`, each spot is also read for fatigue (`aicad.kits.fluid.fatigue`): its stress, Kt 1, or 3 where a drilled
+port pierces the wall (a turned face meeting a cylinder whose axis crosses its own; a flat face with a hole through
+it, a second wire); and where a thread's root bounds the wall, the wall to that root (an outside thread the ray comes
+out on: its minor radius; a wetted tapped bore: its major one) read twice, its hoop stress at the bore (Kt 1: the
+groove runs along it) and a closed end's axial stress, p r_i^2 / (r_o^2 - r_i^2), times the root's Kt. A thread is a
+face tagged by a `Thread` or a tapped `Holes` feature. Each part's least Goodman safety is held against the declared
+one; a metal with no endurance figure fails, naming the ones aicad has."""
 import math
 
 from OCP.Bnd import Bnd_Box
@@ -27,19 +35,26 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.collections import (
+    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap,
+)
 from OCP.collections import List_TopoDS_Shape as TopTools_ListOfShape
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_SurfaceOfRevolution
 from OCP.gp import gp_Ax2, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
-from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED, TopAbs_WIRE
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
 
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import faces_of, solids_of
+from aicad.kernel.faces import FaceKey, faces_of, solids_of
+from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
+from aicad.kits.fluid import fatigue
 from aicad.kits.fluid.passages import CAP, INSET, PROBE
 from aicad.process import mechanical_of
 from aicad.profile import active_profile
@@ -278,8 +293,8 @@ class _Classifiers:
 
 def _walls_of(ch: Chambers, cls: _Classifiers, shape, wet: set, p: float):
     """Each wetted spot of `shape` whose wall, along its inward normal, comes out in the outside air: `(stress,
-    thickness, point, how)`, the hoop stress of a thick cylinder at a face turned about an axis, else a clamped round
-    plate's bending stress, 0.75 p (a/t)^2."""
+    thickness, point, how, face, exit face, r_i)`, the hoop stress of a thick cylinder at a face turned about an axis
+    (r_i its bore radius), else a clamped round plate's bending stress, 0.75 p (a/t)^2 (r_i None)."""
     rays = IntCurvesFace_ShapeIntersector()
     rays.Load(shape, 1e-6)
     out = []
@@ -297,6 +312,7 @@ def _walls_of(ch: Chambers, cls: _Classifiers, shape, wet: set, p: float):
             k = min(range(1, rays.NbPnt() + 1), key=rays.WParameter)
             t = rays.WParameter(k)
             q = rays.Pnt(k)
+            exit_face = rays.Face(k)
             beyond = (q.X() - OFF * n[0], q.Y() - OFF * n[1], q.Z() - OFF * n[2])
             if not cls.inside(ch.outside, beyond):
                 continue
@@ -306,9 +322,144 @@ def _walls_of(ch: Chambers, cls: _Classifiers, shape, wet: set, p: float):
                 sigma, how = p * (r_o ** 2 + r_i ** 2) / (r_o ** 2 - r_i ** 2), f"a cylinder of bore r {r_i:.1f}mm"
             else:
                 a = _plate_radius(face)
-                sigma, how = 0.75 * p * (a / t) ** 2, f"a clamped plate {2 * a:.1f}mm across"
-            out.append((sigma, t, pt, how))
+                sigma, how, r_i = 0.75 * p * (a / t) ** 2, f"a clamped plate {2 * a:.1f}mm across", None
+            out.append((sigma, t, pt, how, face, exit_face, r_i))
     return out
+
+
+def _axis_of(face):
+    """A turned face's axis direction, None for any other."""
+    surf = BRepAdaptor_Surface(face)
+    kind = surf.GetType()
+    if kind == GeomAbs_Cylinder:
+        return surf.Cylinder().Axis().Direction()
+    if kind == GeomAbs_Cone:
+        return surf.Cone().Axis().Direction()
+    if kind == GeomAbs_SurfaceOfRevolution:
+        return surf.AxeOfRevolution().Direction()
+    return None
+
+
+class _Ported:
+    """Whether a wetted face is pierced by a drilled port: a turned face that shares an edge with a cylinder whose
+    axis crosses its own (by more than 30deg), a flat face with more than one wire (a hole through it)."""
+
+    def __init__(self, shape):
+        self.edges = AncestorMap()
+        TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, self.edges)
+        self.known = {}
+
+    def __call__(self, face) -> bool:
+        key = FaceKey(face)
+        if key not in self.known:
+            self.known[key] = self._pierced(face)
+        return self.known[key]
+
+    def _pierced(self, face) -> bool:
+        axis = _axis_of(face)
+        if axis is None:
+            wires = TopExp_Explorer(face, TopAbs_WIRE)
+            count = 0
+            while wires.More():
+                count += 1
+                wires.Next()
+            return count > 1
+        edges = TopExp_Explorer(face, TopAbs_EDGE)
+        while edges.More():
+            edge = edges.Current()
+            edges.Next()
+            if not self.edges.Contains(edge):
+                continue
+            for other in shapes_of(self.edges.FindFromKey(edge)):
+                other = TopoDS.Face(other)
+                if other.IsSame(face):
+                    continue
+                surf = BRepAdaptor_Surface(other)
+                if surf.GetType() != GeomAbs_Cylinder:
+                    continue
+                if abs(surf.Cylinder().Axis().Direction().Dot(axis)) < math.cos(math.radians(30)):
+                    return True
+        return False
+
+
+def _thread_on(built: Built, face):
+    """`(spec, external)` of the thread a face of `built`'s placed body belongs to (a `Thread`'s, a tapped `Holes`
+    feature's), else None."""
+    from aicad.core.features import Holes
+    from aicad.thread.feature import Thread
+    from aicad.thread.spec import thread_of
+
+    for tag in built.body.table.faces.get(FaceKey(face), ()):
+        feature = tag.feature
+        if isinstance(feature, Thread):
+            return feature.spec, True
+        if isinstance(feature, Holes) and getattr(feature.spec, "purpose", None) == "tapped":
+            spec = feature.spec.thread_spec if feature.spec.thread_spec is not None else thread_of(feature.spec.item)
+            return spec, False
+    return None
+
+
+def _readings(wall, p: float, ported: _Ported, thread_at):
+    """A wall spot's fatigue readings, `(stress, Kt, load, thickness, how)`: its own stress (Kt 3 at a drilled port),
+    and where a thread's root bounds a turned wall, the wall to that root's hoop stress at the bore and its axial
+    stress times the root's Kt."""
+    sigma, t, _, how, face, exit_face, r_i = wall
+    load = "bending" if r_i is None else "tension"
+    pierced = ported(face)
+    if pierced:
+        how += ", a cross-drilled port" if r_i is not None else ", pierced by a hole"
+    out = [(sigma, fatigue.PORT_KT if pierced else 1.0, load, t, how)]
+    if r_i is None:
+        return out
+    r_o = r_i + t
+    inner, outer = thread_at(face), thread_at(exit_face)
+    inner = inner if inner is not None and not inner[1] else None  # a wetted tapped bore: from its major diameter
+    outer = outer if outer is not None and outer[1] else None  # an outside thread it comes out on: to its minor
+    if inner is not None:
+        r_i = max(r_i, inner[0].major_d.value / 2)
+    if outer is not None:
+        r_o = min(r_o, outer[0].minor_d.value / 2)
+    for spec, _ in (x for x in (inner, outer) if x is not None):
+        if r_o - r_i <= 1e-6:
+            continue
+        hoop = p * (r_o ** 2 + r_i ** 2) / (r_o ** 2 - r_i ** 2)
+        axial = p * r_i ** 2 / (r_o ** 2 - r_i ** 2)
+        at = f"the {spec.label} thread's root, the wall r {r_i:.2f} to {r_o:.2f}mm"
+        out.append((hoop, 1.0, "tension", r_o - r_i, f"{at}: its hoop stress"))
+        out.append((axial, fatigue.thread_kt(spec), "tension", r_o - r_i, f"{at}: the end load's axial stress"))
+    return out
+
+
+def _fatigue(decl, metal_name: str, walls, built: Built, shape):
+    """The part's worst fatigue reading, `(safety, text, point)`, or None when aicad has no endurance figure for its
+    metal."""
+    if metal_name not in fatigue.ENDURANCE:
+        return None
+    sut = fatigue.ENDURANCE[metal_name][0]
+    p, cycles = decl.pressure.value, decl.cycles
+    ported = _Ported(shape)
+    known = {}
+    # a part moved by moved= is its placed body's faces at a new location: its tags are the placed faces'
+    placed = (None if shape is built.body.shape else
+              {FaceKey(m): f for m, f in zip(faces_of(shape), faces_of(built.body.shape))})
+
+    def thread_at(face):
+        key = FaceKey(face)
+        if key not in known:
+            known[key] = _thread_on(built, face if placed is None else placed.get(key, face))
+        return known[key]
+
+    worst = None
+    for wall in walls:
+        for sigma, kt, load, t, how in _readings(wall, p, ported, thread_at):
+            half = kt * sigma / 2
+            strength = fatigue.fatigue_strength(metal_name, cycles, surface=decl.surface, t=t, load=load)
+            n = fatigue.goodman_safety(half, half, strength, sut)
+            if worst is None or n < worst[0]:
+                text = (f"{how}, Kt {kt:.2g}: {half:.2f}MPa amplitude and mean against Sf {strength:.0f}MPa and "
+                        f"Sut {sut:.0f}MPa")
+                worst = (n, text, wall[2])
+    return worst
 
 
 def _radial(face, point):
@@ -333,7 +484,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
     p = decl.pressure.value
     profile = active_profile()
     cls = _Classifiers(ch)
-    rows, worst, faults = [], None, []
+    rows, worst, faults, tired = [], None, [], []
     for built, shape in ch.bodies:
         if has(built.part, "seal", "spring"):
             continue
@@ -343,7 +494,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
         walls = _walls_of(ch, cls, shape, wet, p)
         if not walls:
             continue
-        sigma, t, point, how = max(walls)
+        sigma, t, point, how = max(walls, key=lambda w: w[0])[:4]
         part = _name(node, built)
         allow = metal.yield_.value / decl.safety
         rows.append(f"{part} {t:.2f}mm at {_local_text(node, point)} ({how}): {sigma:.1f}MPa against {allow:.0f}MPa "
@@ -354,10 +505,30 @@ def run_walls(node: Built, decl, call) -> CheckResult:
         ratio = sigma / allow
         if worst is None or ratio > worst[0]:
             worst = (ratio, point)
+        if decl.cycles is None:
+            continue
+        read = _fatigue(decl, name, walls, built, shape)
+        if read is None:
+            faults.append(f"{part} is {name}, with no endurance figure for its fatigue (aicad has "
+                          f"{', '.join(fatigue.ENDURANCE)}): one of those, or leave out cycles=")
+            continue
+        n, why, at = read
+        tired.append(f"{part} at {_local_text(node, at)} ({why}): Goodman safety {n:.1f}")
+        if n < decl.fatigue_safety:
+            faults.append(f"{part}'s wall tires at {_local_text(node, at)} ({why}): Goodman safety {n:.2f}, under "
+                          f"{decl.fatigue_safety:g}, for {fatigue.cycles_text(decl.cycles)} cycles of 0 to "
+                          f"{p * 10:g}bar: a thicker wall, a rounder port or root, or a stronger metal")
+        if decl.fatigue_safety / n > worst[0]:
+            worst = (decl.fatigue_safety / n, at)
     if not rows:
         return _result(node, decl, FAIL, f"{decl.label}: no metal part both wetted and in the air")
     text = "; ".join(rows)
+    if decl.cycles is not None:
+        text += (f". Fatigue, {fatigue.cycles_text(decl.cycles)} cycles of 0 to {p * 10:g}bar, {decl.surface}, "
+                 f"safety {decl.fatigue_safety:g} ({fatigue.SHIGLEY.title}; {fatigue.PETERSON.title}; typical): "
+                 + ("; ".join(tired) or "no part read"))
     if faults:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. All: {text}", location=worst[1])
-    return _result(node, decl, PASS, f"{decl.label}: {text}", f"{worst[0]:.2f}", "<= 1 (stress over allowable)",
-                   location=worst[1])
+    expected = ("<= 1 (stress over allowable; the fatigue safety wanted over Goodman's)" if decl.cycles is not None
+                else "<= 1 (stress over allowable)")
+    return _result(node, decl, PASS, f"{decl.label}: {text}", f"{worst[0]:.2f}", expected, location=worst[1])

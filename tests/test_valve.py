@@ -1,6 +1,7 @@
 """The hose pressure regulator example (`examples/valve`): it builds clean, every check passing; its chambers join the
 inlet to the outlet through the piston, sealed, the spring chamber vented, and the piston on its seat parts them; its
-wetted walls hold 15 bar; the three glands, the spring, the bonnet's thread and the regulation pass. Without the
+wetted walls hold 15 bar and 10^6 cycles of 10; the three glands, the spring (its 10^7 strokes too), the bonnet's
+thread and the regulation pass. Without the
 head's O-ring the outlet leaks into the vented spring chamber."""
 import shutil
 from pathlib import Path
@@ -32,7 +33,7 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 31
+    assert len(result.checks) == 33
 
 
 def test_its_chambers(result):
@@ -48,6 +49,21 @@ def test_its_walls_hold_15_bar(result):
     for part in ("body", "guide", "bonnet", "piston"):
         assert f"{part} " in walls
     assert "a clamped plate 28.0mm across" in walls  # the bonnet's top wall over the outlet chamber
+
+
+def test_its_walls_and_spring_are_cycled(result):
+    """Task E (findings 9 and 11): the walls over 10^6 cycles of 0 to 10 bar, the spring over 10^7 strokes."""
+    walls = _named(result, "walls at 10bar, 10^6 cycles")
+    assert walls.passed, walls.message
+    # the bonnet's top wall, a clamped plate 28 across and 6 thick pierced by the outlet's bore: 0.75 x 1 x (14/6)^2
+    # = 4.08MPa, Kt 3, so 6.13 amplitude and mean; brass at 10^6 in bending 149MPa: 1/n = 6.13/149 + 6.13/330
+    assert ("bonnet at (-9.33, -9.33, 80)mm (a clamped plate 28.0mm across, pierced by a hole, Kt 3: 6.13MPa "
+            "amplitude and mean against Sf 149MPa and Sut 330MPa): Goodman safety 16.8") in walls.message
+    for part in ("body", "guide", "piston"):
+        assert f"{part} at (" in walls.message
+    spring = _named(result, "spring: fatigue")
+    assert spring.passed and spring.measured == "169MPa"
+    assert spring.expected == "<= 256MPa (tau_kH from tau_k1 450MPa)"
 
 
 def test_its_regulation(result):

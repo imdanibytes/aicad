@@ -329,7 +329,10 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
     refused (`bad-hole`): a print cannot take a tap drill. R2: `thread_length` the thread's length from the mouth of a
     blind hole drilled deeper (`Holes(hole.tapped(M3, thread_length=8*mm), 9.5*mm)`: Hubs' 0.5·D unthreaded below the
     thread, which the `cnc-tap-depth` lint asks for); None: the thread runs the hole's whole depth. A screw engages
-    the thread only (`screw_fits`)."""
+    the thread only (`screw_fits`). A pipe thread's drill is its standard's table's (G, Rc, Rp, NPT; NH its least
+    minor diameter); a taper (Rc, NPT: the drill for tapping without a taper reamer) is cosmetic on every machined
+    process (`modelled=True` refused, `bad-thread`), and refused on FDM with the sealing threads; an R (external) is
+    refused: its sockets are Rc and Rp."""
     from aicad.thread.spec import ThreadSpec
 
     source = caller_source()
@@ -337,11 +340,22 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
         raise HoleError(f"hole.tapped modelled= is True, False or left out, got {value_text(modelled)}",
                         source=source)
     if isinstance(screw, ThreadSpec):
-        hand = ', hand="left"' if screw.hand == "left" else ""
-        item, spec, who = screw, screw, f'thread.{screw.family}("{screw.designation}"{hand})'
+        from aicad.thread.spec import ThreadError
+
+        item, spec, who = screw, screw, screw.call
+        if screw.sides == "external":
+            raise ThreadError(f"{screw.label} is ISO 7-1's external taper: its socket is an Rc (taper) or an Rp "
+                              f'(parallel), hole.tapped(thread.pipe("Rc{screw.size}"))', source=source)
+        if screw.tapered and modelled:
+            raise ThreadError(f"{screw.label} is a taper: its tapped hole is cosmetic (the tap drill, the thread as "
+                              f"metadata), never modelled; leave modelled out", source=source)
         drill, thread = screw.tap_drill, screw.label
-        note = (f"ISO 228-1's tap drill for {screw.designation}" if screw.family == "pipe"
-                else f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}")
+        note = {"pipe": f"ISO 228-1's tap drill for {screw.designation}",
+                "iso7": (f"ISO 7-1 {screw.designation}'s tap drill" + (", for tapping without a taper reamer"
+                                                                         if screw.tapered else "")),
+                "npt": f"{screw.designation}'s tap drill, for tapping without a taper reamer (ASME B1.20.1)",
+                "nh": f"{screw.designation}'s least minor diameter, class 2B (ASME B1.20.7)"}.get(
+            screw.family, f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}")
     else:
         item = _bolt(screw, "hole.tapped", source)
         spec, who, drill, thread = None, _name(item), tap_drill(item, "hole.tapped", source), designation(item)
@@ -353,7 +367,8 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
             raise HoleError(f"hole.tapped thread_length must be positive, got {thread_length}", source=source)
     call = (f"hole.tapped({who}" + (f", modelled={modelled}" if modelled is not None else "")
             + (f", thread_length={_py(thread_length)}" if thread_length is not None else "") + ")")
-    return HoleSpec("tapped", item, None, (segment,), thread=thread, sources=(TAP,), call=call, thread_spec=spec,
+    return HoleSpec("tapped", item, None, (segment,), thread=thread, call=call, thread_spec=spec,
+                    sources=(spec.source,) if spec is not None and spec.drill is not None else (TAP,),
                     modelled=modelled, thread_length=thread_length)
 
 

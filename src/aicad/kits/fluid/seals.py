@@ -1,7 +1,9 @@
-"""O-rings and their glands (the hose valve, 2026-10-28): an O-ring as a value (`oring(d1, d2)`, ISO 3601-1's
-cross-sections), a radial gland that sizes its groove from the ring and the cylinder it seals on (`Gland`), the
-gland's checks (squeeze, stretch or compression, fill, extrusion gap, friction) and the ring as a part (`ORing`).
-Pure Python: never imports OCP or aicad.kernel.
+"""O-rings and their glands (the hose valve, 2026-10-28; fluids round two): an O-ring as a value (`oring(d1, d2)`,
+ISO 3601-1's cross-sections) or an X-ring (`xring(d1, d2)`, the four-lobed ring Minnesota Rubber sells as the
+Quad-Ring), a gland that sizes its groove from the ring and the cylinder or face it seals on (`Gland`: radial,
+"piston" or "rod", or axial, "face"), with back-up rings or without, the gland's checks (squeeze, stretch or
+compression, fill, extrusion gap, friction) and the ring as a part (`ORing`). Pure Python: never imports OCP or
+aicad.kernel.
 
 Every rule is the O-ring handbooks' (Parker ORD 5700's gland tables and charts), first written from memory and read
 on 2026-10-28 against the copies of Parker's charts and the makers' guides that open (Parker's own PDFs did not read):
@@ -35,6 +37,39 @@ E_70 = 5.5  # MPa, the Young's modulus of a 70 Shore A NBR
 # (bar, the largest radial extrusion gap, mm) for a 70 Shore A ring without a back-up ring, up to that pressure: the
 # chart's steps (500, 1000, 1500, 2000 and 3000psi; .016, .010, .006, .004, .002in of diametral clearance), halved
 EXTRUSION_70 = ((34.5, 0.20), (68.9, 0.13), (103.4, 0.075), (137.9, 0.05), (206.8, 0.025))
+# X-rings (Quad-Rings): Minnesota Rubber's gland table (read 2026-10-28) for the AS568 sections 1.78 to 6.99: groove
+# width 2.03, 2.92, 3.94, 6.10, 7.87mm (1.11 to 1.14 x the section) and gland depth 1.42, 2.26, 3.10, 4.78, 6.20mm
+# (squeeze 10.5 to 20%), stretch at most about 3%, fill under about 90%
+X_SECTIONS = (1.78, 2.62, 3.53, 5.33, 6.99)
+X_SQUEEZE = {"static": (0.10, 0.25), "dynamic": (0.10, 0.20)}
+X_DEFAULT_SQUEEZE = {"static": 0.15, "dynamic": 0.12}
+X_WIDTH = 1.14
+X_MAX_FILL = 0.90
+X_MAX_STRETCH = 0.03
+# a face gland (axial squeeze, static only): Parker's face-seal squeeze is at the top of the static range
+FACE_SQUEEZE = (0.15, 0.30)
+FACE_DEFAULT_SQUEEZE = 0.25
+MAX_FACE_COMPRESSION = 0.03  # internal pressure: the ring's outside pressed into the groove's outer wall, at most
+# a back-up ring's thickness (mm) by the ring's section (Parker's Parbak 8-xxx: .055in up to the -2xx sections, .070
+# for -3xx, .095 for -4xx; from memory): the groove widens by it per back-up ring
+BACKUP_T = ((3.6, 1.40), (5.4, 1.78), (99.0, 2.41))
+# (bar, the largest radial gap, mm) for a 70 Shore A ring with back-up rings (PTFE): aicad's typical figure, unread
+EXTRUSION_BACKUP = ((138.0, 0.20), (345.0, 0.13), (690.0, 0.08))
+QUAD = Source("Minnesota Rubber, Quad-Ring groove design", "Quad-Ring (X-ring) glands for AS568's sections: groove "
+              "width 1.11 to 1.14 x the section, gland depth 80 to 89.5% of it (squeeze 10.5 to 20%), stretch at most "
+              "about 3%, fill under about 90%; a face gland's depth is the gland depth less the faces' gap; a back-up "
+              "ring widens the groove by its thickness", "typical",
+              url="https://www.mnrubber.com/tools-resources/design-guide/rubber-standard-parts/groove-design-quad-ring-seals/",
+              note="read 2026-10-28 (the table's column heads were garbled; read as width then depth). Its squeeze "
+                   "ranges are taken as 10 to 20% dynamic and 10 to 25% static, aicad's; the X-ring's section area "
+                   "is taken as its circle's (an estimate: the lobes and the hollow sides about cancel), and its "
+                   "friction by Lindley's O-ring formula (an O-ring's, an upper bound: the makers claim less)")
+BACKUP = Source("Parker Parbak back-up rings", "a back-up ring .055in thick for the -0xx to -2xx sections, .070 for "
+                "-3xx, .095 for -4xx, the groove widened by it; with PTFE back-up rings a 70 Shore A ring holds a "
+                "0.20mm radial gap to 138bar, 0.13 to 345, 0.08 to 690", "typical",
+                note="from memory: the thicknesses are Parker's catalogue's as recalled, the pressures aicad's figure "
+                     "(the makers' pages that opened gave no numbers); one back-up ring on the side away from the "
+                     "pressure, two where it changes side")
 HANDBOOK = Source("Parker O-Ring Handbook ORD 5700", "radial glands: squeeze 15 to 30% static and 10 to 20% "
                   "reciprocating, groove width about 1.4 x the section, fill at most 85%, a piston ring stretched at most "
                   "5%, a rod ring compressed round at most 3%; the extrusion chart (figure 3-2) for 70 Shore A without "
@@ -66,17 +101,19 @@ class SealError(AicadError):
 
 @dataclass(frozen=True)
 class ORingSpec:
-    """An O-ring: inside diameter `d1`, section `d2`, compound `material` (NBR 70 Shore A). `d` is its outside
-    diameter."""
+    """An O-ring (`profile` "o") or an X-ring ("x", four-lobed: the Quad-Ring): inside diameter `d1`, section `d2`,
+    compound `material` (NBR 70 Shore A). `d` is its outside diameter."""
 
     d1: Quantity
     d2: Quantity
     material: str = "nbr"
     hardness: int = 70
+    profile: str = "o"
 
     @property
     def name(self) -> str:
-        return f"O-ring {self.d1.value:g} x {self.d2.value:g} {self.material.upper()} {self.hardness}"
+        what = "X-ring" if self.profile == "x" else "O-ring"
+        return f"{what} {self.d1.value:g} x {self.d2.value:g} {self.material.upper()} {self.hardness}"
 
     @property
     def d(self) -> Quantity:
@@ -86,41 +123,81 @@ class ORingSpec:
         return self.name
 
 
+def _ring(d1, d2, material, hardness, what: str, sections, words: str, source) -> tuple:
+    d1 = require(d1, "length", f"{what} d1", source)
+    d2 = require(d2, "length", f"{what} d2", source)
+    if not d1.value > 0:
+        raise SealError(f"an {what}'s inside diameter is more than 0mm, got {d1}", source=source)
+    if not any(abs(d2.value - s) < 1e-6 for s in sections):
+        near = min(sections, key=lambda s: abs(s - d2.value))
+        raise SealError(f"an {what}'s section is one of {words} ({', '.join(f'{s:g}' for s in sections)}mm), got "
+                        f"{d2}; the nearest is {near:g}mm", source=source)
+    if hardness != 70:
+        raise SealError(f"aicad's extrusion chart is 70 Shore A's; got hardness {value_text(hardness)}", source=source)
+    return d1, d2
+
+
 def oring(d1, d2, *, material: str = "nbr", hardness: int = 70) -> ORingSpec:
     """An O-ring `d1` x `d2` (inside diameter x section), NBR 70 Shore A: `fluid.oring(23.52*mm, 2.62*mm)`. The section
     must be one of `SECTIONS` (AS568's, ISO 3601-1's or a maker's round metric one); the inside diameter is not checked against a maker's list."""
     source = caller_source()
-    d1 = require(d1, "length", "oring d1", source)
-    d2 = require(d2, "length", "oring d2", source)
-    if not d1.value > 0:
-        raise SealError(f"an O-ring's inside diameter is more than 0mm, got {d1}", source=source)
-    if not any(abs(d2.value - s) < 1e-6 for s in SECTIONS):
-        near = min(SECTIONS, key=lambda s: abs(s - d2.value))
-        raise SealError(f"an O-ring's section is one of AS568's, ISO 3601-1's or the makers' metric ones ({', '.join(f'{s:g}' for s in SECTIONS)}mm), "
-                        f"got {d2}; the nearest is {near:g}mm", source=source)
-    if hardness != 70:
-        raise SealError(f"aicad's extrusion chart is 70 Shore A's; got hardness {value_text(hardness)}", source=source)
+    d1, d2 = _ring(d1, d2, material, hardness, "O-ring", SECTIONS, "AS568's, ISO 3601-1's or the makers' metric ones",
+                   source)
     return ORingSpec(d1, d2, material, hardness)
 
 
-def _extrusion_gap(bar: float) -> float | None:
-    """The largest radial gap (mm) a 70 Shore A ring holds at `bar` without a back-up ring: the step of
-    `EXTRUSION_70` that holds it; None above its last row."""
-    return next((g for p, g in EXTRUSION_70 if bar <= p + 1e-9), None)
+def xring(d1, d2, *, material: str = "nbr", hardness: int = 70) -> ORingSpec:
+    """An X-ring `d1` x `d2`, the four-lobed ring sold as the Quad-Ring (one profile, two names): it seals on two lips
+    a side, does not roll in a sliding gland, and takes a narrower groove and less squeeze than an O-ring
+    (`QUAD`). The section is one of AS568's (`X_SECTIONS`: 1.78 to 6.99mm)."""
+    source = caller_source()
+    d1, d2 = _ring(d1, d2, material, hardness, "X-ring", X_SECTIONS, "AS568's", source)
+    return ORingSpec(d1, d2, material, hardness, "x")
+
+
+quad_ring = xring
+
+
+def _extrusion_gap(bar: float, backups: int = 0) -> float | None:
+    """The largest radial gap (mm) a 70 Shore A ring holds at `bar`: the step of `EXTRUSION_70` that holds it
+    without a back-up ring, of `EXTRUSION_BACKUP` with one or two; None above the table's last row."""
+    table = EXTRUSION_BACKUP if backups else EXTRUSION_70
+    return next((g for p, g in table if bar <= p + 1e-9), None)
+
+
+def backup_thickness(d2: float) -> float:
+    """A back-up ring's thickness (mm) for a ring of section `d2` (mm), `BACKUP_T`."""
+    return next(t for top, t in BACKUP_T if d2 <= top)
+
+
+SIDES = ("piston", "rod", "face")
 
 
 @dataclass(frozen=True, init=False)
 class Gland:
-    """A radial O-ring gland: `ring` in a groove, sealing on a cylinder of diameter `d` across a radial `gap`.
+    """An O-ring or X-ring gland: `ring` in a groove, sealing on a cylinder or a face across a `gap`.
 
-    `kind="piston"` (its `side`): the groove is in the inner part (a piston, a plug), `d` is the bore it seals in;
-    `kind="rod"`: the groove is in the bore of the outer part, `d` is the rod. `service` is "static" or "dynamic" (the parts slide);
-    `squeeze` the share of the section the ring is pressed by (13% dynamic, 20% static by default). The groove's floor
-    diameter, width and depth follow (`groove_d`, `width`, `depth`), and `section(z)` is the groove's half-section to
-    cut (`Revolve(gland.section(z).on(Datum.axial("+z")), cut=True)`); `ORing(gland, z)` places the ring in it.
+    Radial glands. `kind="piston"` (its `side`): the groove is in the inner part (a piston, a plug), `d` is the bore it
+    seals in; `kind="rod"`: the groove is in the bore of the outer part, `d` is the rod. `service` is "static" or
+    "dynamic" (the parts slide); `gap` the radial clearance.
 
-    `checks(pressure)`: the squeeze within its range, the ring's stretch (piston) or compression (rod), the groove's
-    fill, the gap against the extrusion chart at `pressure`; `friction(pressure)` the ring's sliding friction."""
+    Face (axial) glands, `kind="face"`: the groove is cut in a flat face (a flange, a cap's end) and the ring is
+    squeezed along the axis onto the face that closes it; static only, `gap` the axial gap between the two faces (0 when
+    they are clamped metal to metal). `pressure="internal"` (the fluid inside the ring: it pushes the ring outward, so
+    `d` is the groove's outside diameter and the ring's outside sits against it) or `"external"` (`d` the groove's
+    inside diameter, the ring stretched onto it). `opens` is "+z" or "-z": the way the groove opens, in the grooved
+    part's axis (its face's outward normal).
+
+    `squeeze` the share of the section the ring is pressed by (O-ring: 13% dynamic, 20% static, 25% face; X-ring 12%
+    dynamic, 15% static and face). `backups` (0, 1 or 2) back-up rings widen the groove by their thickness each and
+    raise the pressure the gap holds (`BACKUP`). The groove's floor diameter (radial), its width and depth follow
+    (`groove_d`, `groove_id`, `groove_od`, `width`, `depth`), and `section(z)` is the groove's half-section to cut
+    (`Revolve(gland.section(z).on(Datum.axial("+z")), cut=True)`; for a face gland `z` is the face's height);
+    `ORing(gland, z)` places the ring in it.
+
+    `checks(pressure)`: the squeeze within its range, the ring's stretch (piston, external face) or compression (rod,
+    internal face), the groove's fill, the gap against the extrusion chart at `pressure`; `friction(pressure)` the
+    ring's sliding friction."""
 
     kind: ClassVar[str] = "gland"  # a Part param type, as catalog items are (`core.part` reads `kind`)
 
@@ -130,58 +207,132 @@ class Gland:
     gap: Quantity
     service: str
     squeeze_target: float
+    pressure: str
+    opens: str
+    backups: int
 
-    def __init__(self, ring: ORingSpec, kind: str, d, *, gap=0.05 * mm, service: str = "dynamic",
-                 squeeze: float | None = None):
+    def __init__(self, ring: ORingSpec, kind: str, d, *, gap=None, service: str | None = None,
+                 squeeze: float | None = None, pressure: str = "internal", opens: str = "+z", backups: int = 0):
         source = caller_source()
         if not isinstance(ring, ORingSpec):
-            raise SealError(f"Gland takes an O-ring, fluid.oring(d1, d2), got {value_text(ring)}", source=source)
-        if kind not in ("piston", "rod"):
-            raise SealError(f'a gland\'s kind is "piston" (the groove in the inner part) or "rod" (in the bore), got '
-                            f"{value_text(kind)}; face glands are not in aicad yet", source=source)
+            raise SealError(f"Gland takes an O-ring, fluid.oring(d1, d2), or an X-ring, fluid.xring(d1, d2), got "
+                            f"{value_text(ring)}", source=source)
+        if kind not in SIDES:
+            raise SealError(f'a gland\'s kind is "piston" (the groove in the inner part), "rod" (in the bore) or '
+                            f'"face" (in a flat face, squeezed along the axis), got {value_text(kind)}', source=source)
+        face = kind == "face"
+        if service is None:
+            service = "static" if face else "dynamic"
         if service not in SQUEEZE:
             raise SealError(f'a gland\'s service is "static" or "dynamic", got {value_text(service)}', source=source)
+        if face and service != "static":
+            raise SealError('a face gland is static: its ring is squeezed between two clamped faces (a rotating or '
+                            'sliding face seal is not in aicad)', source=source)
+        if pressure not in ("internal", "external"):
+            raise SealError(f'a face gland\'s pressure is "internal" (the fluid inside the ring) or "external", got '
+                            f"{value_text(pressure)}", source=source)
+        if opens not in ("+z", "-z"):
+            raise SealError(f'a face gland opens "+z" or "-z" (its face\'s outward normal along the part\'s axis), '
+                            f"got {value_text(opens)}", source=source)
+        if backups not in (0, 1, 2) or isinstance(backups, bool):
+            raise SealError(f"a gland's backups is 0, 1 or 2 back-up rings, got {value_text(backups)}", source=source)
         d = require(d, "length", "Gland d", source)
-        gap = require(gap, "length", "Gland gap", source)
+        gap = require(0 * mm if gap is None and face else 0.05 * mm if gap is None else gap, "length", "Gland gap",
+                      source)
         if not 0 <= gap.value < ring.d2.value / 2:
-            raise SealError(f"a gland's radial gap is 0mm to half the section, got {gap}", source=source)
-        target = DEFAULT_SQUEEZE[service] if squeeze is None else squeeze
+            raise SealError(f"a gland's gap is 0mm to half the section, got {gap}", source=source)
+        if face:
+            default = FACE_DEFAULT_SQUEEZE if ring.profile == "o" else X_DEFAULT_SQUEEZE["static"]
+        else:
+            default = (DEFAULT_SQUEEZE if ring.profile == "o" else X_DEFAULT_SQUEEZE)[service]
+        target = default if squeeze is None else squeeze
         if not (isinstance(target, (int, float)) and 0 < target < 0.5):
             raise SealError(f"a gland's squeeze is a share of the section, over 0 and under 0.5, got "
                             f"{value_text(squeeze)}", source=source)
         for k, v in (("ring", ring), ("side", kind), ("d", d), ("gap", gap), ("service", service),
-                     ("squeeze_target", float(target))):
+                     ("squeeze_target", float(target)), ("pressure", pressure), ("opens", opens),
+                     ("backups", backups)):
             object.__setattr__(self, k, v)
         if self.depth.value - gap.value <= 0:
             raise SealError(f"the gap {gap} leaves no groove at a squeeze of {target:.0%}", source=source)
+        if face and self.groove_id.value <= 0:
+            raise SealError(f"a face groove {self.width.value:g}mm wide does not fit inside Ø{d.value:g}",
+                            source=source)
 
     def __str__(self) -> str:
-        return f"{self.side} gland, {self.ring.name} on Ø{self.d.value:g} ({self.service})"
+        what = f"{self.side} gland, {self.ring.name} "
+        if self.side == "face":
+            return what + f"in a face groove Ø{self.groove_id.value:g} to Ø{self.groove_od.value:g} ({self.pressure})"
+        return what + f"on Ø{self.d.value:g} ({self.service})"
+
+    @property
+    def _x(self) -> bool:
+        return self.ring.profile == "x"
 
     @property
     def depth(self) -> Quantity:
-        """The gland's radial depth: from the groove's floor to the cylinder it seals on (the gap included)."""
+        """The gland's depth: from the groove's floor to the cylinder or face it seals on (the gap included)."""
         return self.ring.d2 * (1 - self.squeeze_target)
 
     @property
     def groove_d(self) -> Quantity:
-        """The groove's floor diameter: `d - 2 depth` (piston), `d + 2 depth` (rod)."""
+        """The groove's floor diameter: `d - 2 depth` (piston), `d + 2 depth` (rod); a face groove's `d`."""
+        if self.side == "face":
+            return self.d
         return self.d - 2 * self.depth if self.side == "piston" else self.d + 2 * self.depth
 
     @property
+    def groove_id(self) -> Quantity:
+        """A face groove's inside diameter (`d` under external pressure, `d - 2 width` under internal)."""
+        return self.d - 2 * self.width if self.pressure == "internal" else self.d
+
+    @property
+    def groove_od(self) -> Quantity:
+        """A face groove's outside diameter (`d` under internal pressure, `d + 2 width` under external)."""
+        return self.d if self.pressure == "internal" else self.d + 2 * self.width
+
+    @property
+    def groove_depth(self) -> Quantity:
+        """How deep the groove is cut into its part: the gland's depth less the gap."""
+        return self.depth - self.gap
+
+    @property
+    def backup_t(self) -> float:
+        """One back-up ring's thickness (mm) for this ring (`BACKUP`)."""
+        return backup_thickness(self.ring.d2.value)
+
+    @property
+    def _wall(self) -> tuple[float, float]:
+        """A face gland's (inside, outside) diameters the ring sits between: the groove's, a back-up ring's thickness
+        in from its low-pressure wall (the outside under internal pressure) when it has any."""
+        t = 2 * self.backup_t if self.backups else 0.0
+        if self.pressure == "internal":
+            return self.groove_id.value, self.groove_od.value - t
+        return self.groove_id.value + t, self.groove_od.value
+
+    @property
     def width(self) -> Quantity:
-        """The groove's axial width, 1.4 x the section rounded up to 0.05mm."""
-        return math.ceil(WIDTH * self.ring.d2.value / 0.05 - 1e-9) * 0.05 * mm
+        """The groove's width (axial for a radial gland, radial for a face one): 1.4 x the section (an O-ring) or 1.14
+        (an X-ring), plus each back-up ring's thickness, rounded up to 0.05mm."""
+        w = (X_WIDTH if self._x else WIDTH) * self.ring.d2.value + self.backups * self.backup_t
+        return math.ceil(w / 0.05 - 1e-9) * 0.05 * mm
 
     @property
     def part_d(self) -> Quantity:
-        """The grooved part's diameter at the gland: the piston's outside (`d - 2 gap`) or the bore (`d + 2 gap`)."""
+        """The grooved part's diameter at the gland: the piston's outside (`d - 2 gap`) or the bore (`d + 2 gap`);
+        a face gland's `d`."""
+        if self.side == "face":
+            return self.d
         return self.d - 2 * self.gap if self.side == "piston" else self.d + 2 * self.gap
 
     @property
     def stretch(self) -> float:
-        """A piston ring's stretch onto its groove floor (groove_d / d1 - 1); a rod ring's round compression into
-        its groove, negative (groove_d / d - 1)."""
+        """A piston ring's stretch onto its groove floor (groove_d / d1 - 1), or an external face ring's onto the
+        groove's inside; a rod ring's round compression into its groove, negative (groove_d / d - 1), or an internal
+        face ring's into the groove's outside wall."""
+        if self.side == "face":
+            inside, outside = self._wall
+            return outside / self.ring.d.value - 1 if self.pressure == "internal" else inside / self.ring.d1.value - 1
         if self.side == "piston":
             return self.groove_d.value / self.ring.d1.value - 1
         return self.groove_d.value / self.ring.d.value - 1
@@ -198,75 +349,156 @@ class Gland:
 
     @property
     def fill(self) -> float:
-        """The ring's section over the groove's (its width by its depth to the sealed cylinder)."""
-        return math.pi / 4 * self.section_d ** 2 / (self.width.value * self.depth.value)
+        """The ring's section over the groove's (its width by its depth to the sealed surface), the back-up rings'
+        thickness taken out of the width (an X-ring's section taken as its circle's: `QUAD`)."""
+        room = self.width.value - self.backups * self.backup_t
+        return math.pi / 4 * self.section_d ** 2 / (room * self.depth.value)
 
     @property
     def ring_r(self) -> Quantity:
-        """The radius of the ring's centre line as fitted: on the groove floor (piston), against it (rod)."""
+        """The radius of the ring's centre line as fitted: on the groove floor (piston), against it (rod); against
+        the groove's outside wall (internal face) or on its inside (external face), or against the back-up ring there."""
+        if self.side == "face":
+            inside, outside = self._wall
+            if self.pressure == "internal":
+                return (outside / 2 - self.section_d / 2) * mm
+            return (inside / 2 + self.section_d / 2) * mm
         r = self.groove_d.value / 2
         return (r + self.section_d / 2 if self.side == "piston" else r - self.section_d / 2) * mm
 
+    def ring_centre(self, z) -> tuple[float, float]:
+        """The fitted ring's section centre (r, v) in mm, for the groove cut by `section(z)`: a radial gland's in the
+        middle of the width the back-up rings leave (one: at the `z + width` side; two: one each side), a face gland's
+        on the groove's floor."""
+        z = require(z, "length", "Gland.ring_centre z", caller_source()).value
+        if self.side == "face":
+            sign = 1.0 if self.opens == "+z" else -1.0
+            return self.ring_r.value, z - sign * (self.groove_depth.value - self.section_d / 2)
+        free = self.width.value - (self.backup_t if self.backups == 1 else 0.0)
+        return self.ring_r.value, z + free / 2
+
     @property
     def seal_d(self) -> Quantity:
-        """The diameter the pressure acts inside of across this gland: the sealed cylinder `d`."""
+        """The diameter the pressure acts inside of across this gland: the sealed cylinder `d`; a face gland's
+        ring's outside under internal pressure (the groove's outside, or a back-up ring's inside), its inside under
+        external."""
+        if self.side == "face":
+            inside, outside = self._wall
+            return (outside if self.pressure == "internal" else inside) * mm
         return self.d
 
     def section(self, z) -> Sketch:
-        """The groove's half-section in the axial plane (u the radius, v along the axis), from `z` up by its width:
-        cut it from a part turned about z, `Revolve(gland.section(z).on(Datum.axial("+z")), cut=True)`."""
+        """The groove's half-section in the axial plane (u the radius, v along the axis): a radial gland's from `z`
+        up by its width; a face gland's from the face at `z` into the part by its groove depth (against `opens`),
+        standing 0.5mm proud of the face. Cut it from a part turned about z,
+        `Revolve(gland.section(z).on(Datum.axial("+z")), cut=True)`."""
         z = require(z, "length", "Gland.section z", caller_source()).value
-        r0, r1 = sorted((self.groove_d.value / 2, self.part_d.value / 2 + (0.5 if self.side == "piston" else -0.5)))
-        z1 = z + self.width.value
-        return Sketch.polygon(points=[(r0 * mm, z * mm), (r1 * mm, z * mm), (r1 * mm, z1 * mm), (r0 * mm, z1 * mm)])
+        if self.side == "face":
+            sign = 1.0 if self.opens == "+z" else -1.0
+            r0, r1 = self.groove_id.value / 2, self.groove_od.value / 2
+            v0, v1 = sorted((z - sign * self.groove_depth.value, z + sign * 0.5))
+        else:
+            r0, r1 = sorted((self.groove_d.value / 2,
+                             self.part_d.value / 2 + (0.5 if self.side == "piston" else -0.5)))
+            v0, v1 = z, z + self.width.value
+        return Sketch.polygon(points=[(r0 * mm, v0 * mm), (r1 * mm, v0 * mm), (r1 * mm, v1 * mm), (r0 * mm, v1 * mm)])
 
     def friction(self, pressure) -> Quantity:
         """The ring's sliding friction at `pressure` (a stress): mu (F/L + p w) pi D, F/L Lindley's load per length
-        at its squeeze, w its contact width (about d2 sqrt(squeeze)); typical (`LINDLEY`)."""
+        at its squeeze, w its contact width (about d2 sqrt(squeeze)); typical (`LINDLEY`). An X-ring's by the same
+        formula, an upper bound (`QUAD`)."""
         p = require(pressure, "stress", "Gland.friction pressure", caller_source()).value
         e, d2 = max(self.squeeze, 0.0), self.section_d  # a ring thinned past its gland's depth does not touch
         per_length = E_70 * d2 * (1.25 * e ** 1.5 + 50 * e ** 6)
         contact = d2 * math.sqrt(e)
         return FRICTION * (per_length + p * contact) * math.pi * self.d.value * Quantity(1.0, "force")
 
+    def _ranges(self) -> tuple:
+        """(squeeze range, most stretch, most compression, most fill, source) for this ring and gland."""
+        if self.side == "face":
+            squeeze = FACE_SQUEEZE if not self._x else X_SQUEEZE["static"]
+        else:
+            squeeze = (X_SQUEEZE if self._x else SQUEEZE)[self.service]
+        stretch = X_MAX_STRETCH if self._x else MAX_STRETCH
+        compression = MAX_FACE_COMPRESSION if self.side == "face" else MAX_COMPRESSION
+        return squeeze, stretch, compression, X_MAX_FILL if self._x else MAX_FILL, QUAD if self._x else HANDBOOK
+
     def checks(self, pressure, *, name: str | None = None):
         """The gland's checks at `pressure` (a stress, the most it seals: `10*bar`)."""
         p = require(pressure, "stress", "Gland.checks pressure", caller_source()).value
-        label = name or f"{self.side} gland {self.ring.d1.value:g} x {self.ring.d2.value:g} on Ø{self.d.value:g}"
-        lo, hi = SQUEEZE[self.service]
+        what = "X-ring " if self._x else ""
+        if self.side == "face":
+            default = f"face gland {what}{self.ring.d1.value:g} x {self.ring.d2.value:g} ({self.pressure})"
+        else:
+            default = f"{self.side} gland {what}{self.ring.d1.value:g} x {self.ring.d2.value:g} on Ø{self.d.value:g}"
+        label = name or default
+        (lo, hi), most_stretch, most_compression, most_fill, book = self._ranges()
+        service = "face" if self.side == "face" else self.service
         yield check_of(f"{label}: squeeze", lo - 1e-9 <= self.squeeze <= hi + 1e-9, measured=f"{self.squeeze:.1%}",
-                       expected=f"{lo:.0%} to {hi:.0%} ({self.service})",
+                       expected=f"{lo:.0%} to {hi:.0%} ({service})",
                        fix="a gland depth nearer the section (Gland(squeeze=)), or the next section",
                        note=f"depth {self.depth.value:.2f}mm against the fitted section {self.section_d:.2f}mm "
-                            f"({HANDBOOK.title}, typical)")
-        if self.side == "piston":
-            ok = -1e-9 <= self.stretch <= MAX_STRETCH + 1e-9
-            yield check_of(f"{label}: stretch", ok, measured=f"{self.stretch:.1%}", expected=f"0 to {MAX_STRETCH:.0%}",
-                           fix=(f"a ring nearer the groove floor's Ø{self.groove_d.value:.2f}mm: its inside diameter "
-                                f"{self.groove_d.value / (1 + 0.02):.2f}mm stretches it 2%"))
+                            f"({book.title}, typical)")
+        stretched = self.side == "piston" or (self.side == "face" and self.pressure == "external")
+        if stretched:
+            ok = -1e-9 <= self.stretch <= most_stretch + 1e-9
+            floor = self._wall[0] if self.side == "face" else self.groove_d.value
+            yield check_of(f"{label}: stretch", ok, measured=f"{self.stretch:.1%}",
+                           expected=f"0 to {most_stretch:.0%}",
+                           fix=(f"a ring nearer the groove's Ø{floor:.2f}mm: its inside diameter "
+                                f"{floor / (1 + 0.02):.2f}mm stretches it 2%"))
         else:
             c = -self.stretch
-            ok = -1e-9 <= c <= MAX_COMPRESSION + 1e-9
-            yield check_of(f"{label}: compression", ok, measured=f"{c:.1%}", expected=f"0 to {MAX_COMPRESSION:.0%}",
-                           fix=(f"a ring whose outside diameter is nearer the groove floor's Ø{self.groove_d.value:.2f}"
-                                f"mm: inside {self.groove_d.value * 1.01 - 2 * self.ring.d2.value:.2f}mm presses it 1%"))
-        yield check_of(f"{label}: fill", self.fill <= MAX_FILL + 1e-9, measured=f"{self.fill:.0%}",
-                       expected=f"<= {MAX_FILL:.0%}", fix="a wider groove (the ring swells in water and heat)")
-        limit = _extrusion_gap(p * 10)
+            ok = -1e-9 <= c <= most_compression + 1e-9
+            wall = self._wall[1] if self.side == "face" else self.groove_d.value
+            yield check_of(f"{label}: compression", ok, measured=f"{c:.1%}", expected=f"0 to {most_compression:.0%}",
+                           fix=(f"a ring whose outside diameter is nearer the groove's Ø{wall:.2f}mm: inside "
+                                f"{wall * 1.01 - 2 * self.ring.d2.value:.2f}mm presses it 1%"))
+        yield check_of(f"{label}: fill", self.fill <= most_fill + 1e-9, measured=f"{self.fill:.0%}",
+                       expected=f"<= {most_fill:.0%}", fix="a wider groove (the ring swells in water and heat)")
+        limit = _extrusion_gap(p * 10, self.backups)
         ok = limit is not None and self.gap.value <= limit + 1e-9
-        shown = "none (a back-up ring, or a harder ring)" if limit is None else f"{limit:.2f}mm"
+        if limit is None:
+            shown = "none (a harder ring)" if self.backups else "none (a back-up ring, or a harder ring)"
+        else:
+            shown = f"{limit:.2f}mm"
+        backed = (f"with {self.backups} back-up ring{'s' if self.backups > 1 else ''} ({BACKUP.title}, typical)"
+                  if self.backups else f"without a back-up ring ({HANDBOOK.title}'s chart, typical)")
         yield check_of(f"{label}: extrusion gap", ok, measured=f"{self.gap.value:.3f}mm", expected=f"<= {shown}",
-                       fix="a closer fit across the gland, or a back-up ring",
-                       note=f"at {p * 10:g}bar, 70 Shore A without a back-up ring ({HANDBOOK.title}'s chart, typical)")
+                       fix="a closer fit across the gland" + ("" if self.backups else ", or a back-up ring "
+                                                                                       "(Gland(backups=1))"),
+                       note=f"at {p * 10:g}bar, 70 Shore A {backed}")
 
 
 _SAMPLE = Gland(ORingSpec(10 * mm, 2 * mm), "piston", 14 * mm)
 
 
+def _x_section(cu: float, cv: float, size: float) -> Sketch:
+    """An X-ring's four-lobed section `size` across, centred on (cu, cv): a lobe at each corner, the sides between
+    them hollowed (a drawing of the profile, not a maker's)."""
+    h, a, c, dip = size / 2, 0.2 * size, 0.4 * size, 0.06 * size
+    pts = []
+    for k in range(4):  # each side: its lobe's end, the hollow's middle, the next lobe's start
+        cs, sn = math.cos(k * math.pi / 2), math.sin(k * math.pi / 2)
+
+        def turn(u, v, cs=cs, sn=sn):
+            return cu + u * cs - v * sn, cv + u * sn + v * cs
+
+        pts.append((turn(h, -a), turn(h - dip, 0.0), turn(h, a), turn(c, c)))
+    path = Sketch.path(start=(pts[0][0][0] * mm, pts[0][0][1] * mm))
+    for k, (start, hollow, end, corner) in enumerate(pts):
+        path = path.arc_to((end[0] * mm, end[1] * mm), through=(hollow[0] * mm, hollow[1] * mm))
+        nxt = pts[(k + 1) % 4][0]
+        if k < 3:
+            path = path.arc_to((nxt[0] * mm, nxt[1] * mm), through=(corner[0] * mm, corner[1] * mm))
+    return path.arc_to((pts[0][0][0] * mm, pts[0][0][1] * mm), through=(pts[3][3][0] * mm, pts[3][3][1] * mm)).close()
+
+
 class ORing(Part):
-    """An O-ring as fitted in its gland, a torus of its section (`gland.section_d`) on the gland's ring radius, at
-    height `z` (the groove's bottom, as `gland.section(z)` was cut) along the owner's axis; bought, NBR. It overlaps
-    both parts it seals between by its squeeze: `no_interference(..., allow=)` or leave the pair unchecked."""
+    """An O-ring or X-ring as fitted in its gland, its section (`gland.section_d` across) turned on the gland's ring
+    radius, at height `z` along the owner's axis (as `gland.section(z)` was cut: a radial groove's bottom, a face
+    groove's face); bought, NBR. It overlaps both parts it seals between by its squeeze: `no_interference(...,
+    allow=)` or leave the pair unchecked."""
 
     process = "none"
     material = "nbr"
@@ -285,7 +517,11 @@ class ORing(Part):
 
     def build(self):
         g = self.gland
-        r, w = g.section_d / 2, g.width.value
+        r, v = g.ring_centre(self.z)
         self.axial = Datum.axial("+z")
-        self.body = Revolve(Sketch.circle(r * mm).on(self.axial, offset=(g.ring_r, self.z + w / 2 * mm)),
-                            offset=-g.ring_r)
+        if g.ring.profile == "x":
+            self.body = Revolve(_x_section(0.0, 0.0, g.section_d).on(self.axial, offset=(r * mm, v * mm)),
+                                offset=-r * mm)
+        else:
+            self.body = Revolve(Sketch.circle(g.section_d / 2 * mm).on(self.axial, offset=(r * mm, v * mm)),
+                                offset=-r * mm)

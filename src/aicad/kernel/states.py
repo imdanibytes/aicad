@@ -587,7 +587,7 @@ def _thread_pair(a, b) -> tuple | None:
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
     from aicad.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
-    from aicad.thread import thread_of
+    from aicad.thread import mate_fault, thread_of
     from aicad.thread.feature import Thread
 
     for screw, nut in ((a, b), (b, a)):
@@ -604,7 +604,7 @@ def _thread_pair(a, b) -> tuple | None:
                     hs = h.spec.thread_spec if h.spec.thread_spec is not None else thread_of(h.spec.item)
                 except Exception:  # noqa: BLE001 (a tapped hole with no thread aicad can name: not this pair)
                     continue
-                if (t.spec.designation, t.spec.hand) != (hs.designation, hs.hand):
+                if mate_fault(t.spec, hs) is not None:
                     continue
                 reach = _mm(t.length) + (_mm(h.depth) if getattr(h, "depth", None) is not None else math.inf)
                 for ax in hole_axes(nut, h):

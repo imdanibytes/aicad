@@ -19,7 +19,15 @@ _LINES = (
     "compression (0-3%, rod), fill (<= 85%), the gap against the 70 Shore A extrusion chart at that pressure",
     "  HEAD.friction(2 * fluid.bar)   its sliding friction, an estimate (Lindley's load per length, mu 0.3): a piston "
     "regulator's dead band is the rings' friction over its area",
-    "  not in aicad yet: face glands, back-up rings, other hardnesses, rotary seals, lip seals, diaphragms",
+    '  fluid.Gland(RING, "face", 36 * mm)   a face (axial) gland: the groove cut in a flat face, the ring squeezed '
+    'along the axis (static, 25%); pressure="internal" (d the groove\'s outside, the ring pressed against it) or '
+    '"external" (d its inside); opens="+z" or "-z"; gap= the faces\' axial gap (0); section(z) from the face at z',
+    "  backups=1 or 2   back-up rings: the groove widens by each one's thickness (Parbak, 1.40mm to the 3.53 section), "
+    "and the gap holds 0.20mm to 138bar, 0.13 to 345, 0.08 to 690 (typical)",
+    "  fluid.xring(24.2 * mm, 1.78 * mm)   an X-ring (the Quad-Ring: one profile, two names), AS568's sections: a "
+    "groove 1.14 x the section, squeeze 12% dynamic, 15% static, stretch at most 3%, fill 90% (Minnesota Rubber); "
+    "ORing draws it four-lobed",
+    "  not in aicad yet: other hardnesses, rotary seals, lip seals",
     "",
     "Chambers (in an assembly's checks(): the placed model, aicad.kernel.fluid_checks)",
     "  inlet = fluid.opening(self.body.inlet, 24 * mm)   at a frame port of a child, its n out of the fluid; a disc of "
@@ -32,6 +40,37 @@ _LINES = (
     "  yield fluid.walls(inlet, outlet, pressure=15 * fluid.bar, safety=4)   each wetted metal part: a ray from each "
     "wetted spot through its wall; where it comes out in the air, Lamé's hoop stress (a turned face) or a clamped "
     "plate's (anything else), against the yield / safety",
+    "",
+    "Flat seals (a hose washer, a gasket, a diaphragm's rim)",
+    "  WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)   EPDM; fluid.Washer(WASHER, z) the part, drawn free",
+    "  yield from WASHER.checks(1.5 * mm, 10 * fluid.bar)   clamped to a gap: compression 15 to 35%, seating stress "
+    "E x strain at least ASME's m 0.5 x the pressure",
+    "  yield fluid.seated(self.washer, pressure=10 * fluid.bar)   measured: lines along its axis find the parts "
+    "overlapping it each side; the clamped height over its thickness, the same limits (a diaphragm's rim and centre too)",
+    "",
+    "Diaphragms",
+    "  DIA = fluid.diaphragm(44 * mm, 30 * mm, 1.2 * mm, depth=3 * mm)   clamped at Ø44 (its inside), a Ø30 plate, "
+    "1.2mm fabric NBR, a 3mm convolution (at most half the annulus) bulging -z (bulge=, away from the pressure)",
+    "  DIA.effective_area(x)   pi r_e^2, r_e where the loop is square to the axis ((D + d)/4 at mid); x the plate's "
+    "travel from the rim's plane; .curve(x0, x1), .rate(p) (p dA/dx), .stroke (to taut: the flat formula "
+    "pi/12 (D^2 + Dd + d^2) then), .tension(p, x) (p rho / t)",
+    "  yield from DIA.checks(10 * fluid.bar, (-1 * mm, 3 * mm))   rolling (slack) over the travel, the area's change "
+    "within 10%, the membrane's stress under 8MPa / 2",
+    "  self.diaphragm = fluid.Diaphragm(DIA, z, travel=x, rim=58 * mm, hole=12 * mm)   the part (trait seal): its rim's "
+    "mid-plane at z, its centre at z + x",
+    "",
+    "Regulators and lines",
+    "  LINE = fluid.Line(fluid.holes(6, 3 * mm, 4 * mm), fluid.pipe(8 * mm, 38 * mm), fluid.fitting(1.0, 8 * mm), "
+    "fluid.orifice(7 * mm))   elements in turn: Darcy-Weisbach with Swamee-Jain (laminar 64/Re), holes in parallel, "
+    "Cd 0.62, K velocity heads",
+    "  LINE.drop(15 * fluid.lpm), LINE.rows(...), LINE.flow_at(0.3 * fluid.bar); yield from LINE.checks(15 * "
+    "fluid.lpm, most=0.2 * fluid.bar)",
+    "  REG = fluid.regulator(HEAD or DIA, seat_d=11.7 * mm, stem_d=12 * mm, spring=SPRING, shut=24 * mm, "
+    "glands=[HEAD, (ROD, \"inlet\")], upstream=, between=, downstream= LINEs)   a hollow-stem regulator: p_out = (spring + "
+    "p_in (pi/4)(stem^2 - seat^2)) / (A_sense - (pi/4) seat^2)",
+    "  yield from REG.checks(inlet=(3 * bar, 8 * bar), target=(1.5 * bar, 2 * bar), drift=0.1 * bar, flow=15 * "
+    "fluid.lpm, stop=6 * mm, droop=0.3 * bar, band=0.6 * bar)   the drift's fix names the stem diameters that hold "
+    "it (the seat line's balances it); the dead band is the sliding seals' friction both ways",
     "",
     "By hand",
     "  fluid.orifice_flow(area, dp), fluid.orifice_drop(15 * fluid.lpm, area)   Q = Cd A sqrt(2 dp / rho), Cd 0.62, water",
@@ -51,7 +90,8 @@ _LINES = (
     "Pipe threads (aicad.thread)",
     '  G34 = thread.pipe("G3/4")   ISO 228-1 (BSPP): 55deg Whitworth, G1/16 to G2; Thread(G34, 12 * mm), '
     "hole.tapped(G34) (its drill from the standard's table, 24.5mm); class A on a drawing (G3/4A)",
-    "  not in aicad yet: tapers (ISO 7-1's R and Rp, NPT), the US garden hose thread (NH)",
+    '  thread.pipe("R3/4"), "Rc3/4", "Rp3/4"   ISO 7-1 sealing threads (taper 1:16; R into Rc or Rp); '
+    'thread.npt("3/4") (ASME B1.20.1); thread.nh("3/4") the US garden hose thread 3/4-11.5 NH (aicad help threads)',
 )
 
 

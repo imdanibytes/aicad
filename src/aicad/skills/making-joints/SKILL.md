@@ -105,25 +105,7 @@ it moves; `wood-blank` a part thicker than 16/4 or wider than one board;
 gap that lets a board move with `wood.seasonal(material, size, sawn=...)`;
 check with `yield from wood.checks(self)` (tenon grain, glue across the
 grain) and `yield wood.movement(board, held_by=[...], moves_with=[...])`.
-
-A glue-up may mix sawings, one per board: `sawn = ("quarter", "flat",
-"quarter")` with `boards = 3`, and `board_widths = (150 * mm, ...)` when
-they differ. Its width moves by the sum of its boards'; `wood-mixed` (info)
-names the step at each glue line over the year.
-
-## The cut list (the fab pack's wood.md)
-
-`aicad export --format fab` writes `wood.md`, `wood/cutlist.csv` and
-`wood/boards.svg`. "Boards to buy" lays every rough blank (each glued-up
-board its own, grain along the board) on the boards sold, per species and
-quarter, first fit decreasing with a 3mm kerf. Each board is the smallest
-sold that holds its blanks. A thin blank may come from a thicker board's
-offcut, planed down. The waste is the offcuts plus 10% for defects. A
-glued-up panel's boards come in sequence from one board where they fit
-(`matched`). The boards sold are `[wood] stock` in `project.toml`:
-`stock = [{ quarter = "5/4", width = "200mm", length = "3m" }, ...]`
-(`species = "white_oak"` optional). Unset: 150, 200 and 250mm wide by 2.4,
-3.0 and 3.6m in every quarter.
+Mixed sawings and the boards to buy: `resources/cut-list.md`.
 
 ## What aicad does not check
 
@@ -144,4 +126,5 @@ a plinth, spans, anchoring a tall case), frames and tables are in
 - `resources/decisions.md`: which joint where, by tools and material; lids, notches, hinges and stays; carcass layout, frames and tables.
 - `resources/numbers.md`: depths, clearances and spans, with sources.
 - `resources/sounds-like.md`: a user's words, and the joint they mean.
+- `resources/cut-list.md`: a glue-up of mixed sawings; wood.md's boards to buy and `[wood] stock`.
 - `example/`: a pine drawer, finger-jointed, its 6mm plywood bottom in a groove.

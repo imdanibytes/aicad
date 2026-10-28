@@ -338,6 +338,7 @@ class Off:
     unplaced: int = 0  # its fastening screws whose clearance hole's axis was not found: not reached, said so
     empty: int = 0  # the screw places joining it to what remains that `empty=` leaves empty: not fastening
     guide: str = ""  # F1: the guide it slid along until clear of (its name), when it rides one
+    lift: tuple | None = None  # a compound way out: `(world d1, mm)` it was lifted first, `direction` the second leg
 
 
 @dataclass(frozen=True)
@@ -385,7 +386,7 @@ def mover_name(node, part) -> str:
 def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
     """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
     (`g`, the flat graph), or a key (`aicad.traits` "key": pressed into its shaft, it slides through its hub with it),
-    to a fixed point; and the clips on any of them."""
+    to a fixed point; the clips on any of them, and what rides on them (`Assembly.ride`, `_riding`)."""
     from aicad.parts.clips import is_clip
 
     found = set()
@@ -399,10 +400,29 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
             break
         found |= more
     gone = movers | found
-    for key, unit in _units_of(node).items():
+    every = _units_of(node)
+    for key, unit in every.items():
         if is_clip(unit.part) and key not in left and rel(node, unit.part.host) in gone:
             found.add(key)
+    found |= _riding(every, movers | found, left)
     return frozenset(found)
+
+
+def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
+    """The units' keys (`every`: `units`) that ride on those in `gone` (`Assembly.ride`: an O-ring in its piston's
+    groove), not in `left`: each a rider's own unit or one below a rider that is a sub-assembly."""
+    from aicad.core.part import _below_of, riders_on
+
+    riders = riders_on(tuple(every[k].part for k in gone if k in every))
+    if not riders:
+        return set()
+    out = set()
+    for key, unit in every.items():
+        if key in gone or key in left:
+            continue
+        if any(unit.part is r or _below_of(r, unit.part) for r in riders):
+            out.add(key)
+    return out
 
 
 @dataclass(frozen=True)
@@ -506,15 +526,18 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     return out
 
 
+TUBE_IN = 0.05  # mm: a thread's envelope reaches this far inside its minor diameter, into the part's own body
+
+
 def _envelope(unit, shape):
     """`shape` as a sweep reads `unit`: a part with a modelled `Thread` (the vise's lead screw) with each thread filled
-    to a cylinder at its major diameter over its length, made once and kept on the unit. The tooth is a helical sweep:
+    to a tube from its minor diameter to its major over its length, made once and kept on the unit. The tooth is a helical sweep:
     each step's cut against it took seconds, and a lead screw sliding along its bore and nut is stepped and cut its
     whole way out. The cylinder holds every tooth, so the sweep reads no less than the thread."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-    from aicad.kernel.nondestructive import nd_fuse
+    from aicad.kernel.nondestructive import nd_cut, nd_fuse
     from aicad.kernel.thread_checks import _direction
     from aicad.thread.feature import Thread
 
@@ -530,8 +553,14 @@ def _envelope(unit, shape):
         if frame is None:
             continue
         o, d = unit.to_world(frame.origin), _direction(unit, frame.n)
-        cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, o)), gp_Dir(*map(float, d))),
-                                       _mm(t.spec.major_d) / 2, _mm(t.length)).Shape()
+        axis = gp_Ax2(gp_Pnt(*map(float, o)), gp_Dir(*map(float, d)))
+        cyl = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.major_d) / 2, _mm(t.length)).Shape()
+        # a tube from the thread's minor diameter out, not a solid: a thread on a hollow part (the valve's body round
+        # its bore) leaves the bore open to what slides through it
+        core = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.minor_d) / 2 - TUBE_IN, _mm(t.length)).Shape()
+        cut = nd_cut(cyl, core)
+        if cut.IsDone():
+            cyl = cut.Shape()
         op = nd_fuse(out, cyl)
         if op.IsDone():
             out = op.Shape()
@@ -544,9 +573,17 @@ def _mm(q) -> float:
 
 
 def _threaded(a, b) -> tuple | None:
-    """The world axis of a modelled `Thread` of one of `a` and `b` in a tapped `Holes` of the other on the same
-    thread (designation and hand), its hole coaxial with it as `threads_mate` holds them: a made lead screw in its
-    nut, which a turn of the screw takes it out of along that axis (the vise's screw in its jaw); else None."""
+    """The world axis of `_thread_pair(a, b)` (a made screw in its tapped hole), else None."""
+    pair = _thread_pair(a, b)
+    return None if pair is None else pair[0]
+
+
+def _thread_pair(a, b) -> tuple | None:
+    """`(world axis, the screw unit)` of a modelled `Thread` of one of `a` and `b` in a tapped `Holes` of the other on
+    the same thread (designation and hand), its hole coaxial with it as `threads_mate` holds them and its mouth within
+    the thread's length and the hole's depth of the thread's start along the axis (a part may carry two threads on one
+    axis, as the valve's bonnet does): a made lead screw in its nut, which a turn of the screw takes it out of along
+    that axis (the vise's screw in its jaw); else None."""
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
     from aicad.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
@@ -569,11 +606,14 @@ def _threaded(a, b) -> tuple | None:
                     continue
                 if (t.spec.designation, t.spec.hand) != (hs.designation, hs.hand):
                     continue
+                reach = _mm(t.length) + (_mm(h.depth) if getattr(h, "depth", None) is not None else math.inf)
                 for ax in hole_axes(nut, h):
                     hp, hd, _ = _world(nut, ax)
                     if abs(_dot(sd, hd)) >= COAX and _off_axis(sp, sd, hp) <= COAXIAL + 1e-9:
                         n = math.sqrt(_dot(sd, sd))
-                        return tuple(c / n for c in sd)
+                        u = tuple(c / n for c in sd)
+                        if abs(sum((p - q) * c for p, q, c in zip(hp, sp, u))) <= reach + 1e-6:
+                            return u, screw
     return None
 
 
@@ -801,6 +841,39 @@ def _sweep(movers: list, others: list, d, length: float):
     return None
 
 
+LIFT_MIN = 1.0  # mm: a first leg shorter than this lifts nothing past what it stands in
+LIFT_BACK = 0.1  # mm: a first leg stops this short of its last clear step (a sweep's hit is a `STEP` past it)
+ACROSS = 1e-6  # |cos| at most: a second leg square to the first
+
+
+def _moved(body: _Body, d, t: float) -> _Body:
+    """`body` moved `t` along `d` (a sweep's second leg starts from there)."""
+    move = _shift(d, t)
+    return _Body(body.key, body.unit, body.shape.Moved(TopLoc_Location(move)), body.box.Transformed(move))
+
+
+def _two_legs(mine: list, others: list, tried: list, ways: list):
+    """A compound way out where no straight one is clear: `(d1, lift, d2, length)`, the movers `mine` lifted `lift`
+    along `d1` (to its straight sweep's last clear step, `tried`'s `(d, (where, mover, obstacle))`, `LIFT_BACK` short)
+    then slid clear along `d2` (one of `ways`, square to `d1`), past `others`; else None. A cover lifted off its
+    pins, then slid out from under a ledge; a wheel lifted out of its seat, then out sideways."""
+    seen = set()
+    for d1, (where, _, _) in tried:
+        k = tuple(round(c, 6) for c in d1)
+        lift = where - STEP - LIFT_BACK
+        if k in seen or lift < LIFT_MIN:
+            continue
+        seen.add(k)
+        up = [_moved(b, d1, lift) for b in mine]
+        for d2 in ways:
+            if abs(_dot(d1, d2)) > ACROSS:
+                continue
+            length = _extent(up, d2) + CLEAR
+            if _sweep(up, others, d2, length) is None:
+                return d1, lift, d2, length
+    return None
+
+
 def _extent(movers: list, d) -> float:
     lo, hi = _span(movers, d)
     return hi - lo
@@ -820,13 +893,15 @@ def _local_way(node, d) -> str:
     return _direction_text(_local(node, d))
 
 
-def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None) -> Verdict:
+def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False
+           ) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
     verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
     own trials). `tools` (W3 Task 11, build_order's): a Holes' path to the `(tool, room)` its screws are driven with
-    (`_screw_heads`)."""
+    (`_screw_heads`). `compound` (build_order's, when its plan needed one): a part with no straight way out may come
+    off in two legs (`_two_legs`)."""
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -915,7 +990,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
         # its straight way out, at the first position it clears in
         way = declared.get(id(part))
         tried = []
-        clear, note, broke = None, "", None
+        clear, note, broke, lift = None, "", None, None
         for at in positions:
             try:
                 moves, bodies = _scene_bodies(node, decl, at, left)
@@ -941,12 +1016,19 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                 plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
             if ride and world is None:  # the nearer clear end first: the shorter slide
                 plans.sort(key=lambda p: p[1])
+            here = []
             for d, length, past, along in plans:
                 hit = _sweep(mine, past, d, length)
                 if hit is None:
                     clear = (d, length, along)
                     break
-                tried.append((d, hit))
+                here.append((d, hit))
+            tried += here
+            if clear is None and compound and not ride and way is None:
+                two = _two_legs(mine, others, here, ways)
+                if two is not None:
+                    d1, h, d, length = two
+                    clear, lift = (d, length, ""), (d1, h)
             if clear is not None:
                 break
         if clear is None and not tried and broke is not None:
@@ -979,7 +1061,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
             return fail(i, message, "no-straight-escape", keys)
         d, length, along = clear
         offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced,
-                        len(emptied), along))
+                        len(emptied), along, lift))
         left = left | gone
     return Verdict(tuple(offs), left=left)
 

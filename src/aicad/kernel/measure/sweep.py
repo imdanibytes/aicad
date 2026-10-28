@@ -1272,6 +1272,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                     value <= decl.clear.value and not slack)
                 per_step[k].append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit,
                                           recheck))
+    _bearing(decl, groups, steps, per_step, values, touching)
     later: dict[int, list[Sample]] = {}  # step k -> the touches found between it and step k + 1
     if continuous:
         for i, (a, b) in enumerate(groups):
@@ -1290,6 +1291,45 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
+
+
+BEAR = 1.0  # mm: a `bears` pair this close at its bearing pose bears there (a stop pad modelled clear of its rail)
+
+
+def _bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values: dict, touching: dict) -> None:
+    """`RigidSweep.bears`' pairs (a linkage's stop and its rail) read as they bear: where one touches (or is within
+    `BEAR`) in the run of
+    samples from the range's first step, or to its last (its bearing pose), those samples are dropped and their
+    distances read as apart, so the continuous refine never bisects into the pose either (the interval next to the
+    run included). A touch anywhere else stands."""
+    n = len(steps)
+    for i, (a, b) in enumerate(groups):
+        if i not in decl.bears:
+            continue
+        for x, y in _pairs(a, b):
+            key = (id(x), id(y))
+            touch, near = touching.get(key), values.get(key)
+            if not touch and not near:
+                continue
+
+            def bears(k):  # touching, or a stop modelled a hair clear of what it bears on
+                return bool((touch and touch[k]) or (near and near[k] <= BEAR))
+
+            ends = set()
+            k = 0
+            while k < n and bears(k):
+                ends.add(k)
+                k += 1
+            k = n - 1
+            while k >= 0 and bears(k):
+                ends.add(k)
+                k -= 1
+            for k in ends:
+                per_step[k] = [s for s in per_step[k] if (s.a, s.b) != (x.part.path, y.part.path)]
+                if near:
+                    near[k] = math.inf
+                if touch:
+                    touch[k] = False
 
 
 def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,

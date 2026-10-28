@@ -117,3 +117,7 @@ Every choice is in the part file's docstring with why (the duty, the ratio split
 - The seals, circlips, oil, plugs, breather, sight glass, nameplate and lifting eye.
 - The motor and its coupling, the output's coupling or sprocket, and a torque arm or feet bolted to a frame.
 - Paint, the casting's machining allowances and datums (the fab pack's casting drawing is the finished part).
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Finding 9: when no straight order exists the plan tries ways out in two moves (lifted as far as it goes, then slid out square to that), and a step says how it goes on ("screwed into", "turned into mesh with", `step_note(..., how="heated on")`). A shaft tilted in and the caps' shims stay a note.

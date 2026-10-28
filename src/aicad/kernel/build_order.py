@@ -192,7 +192,8 @@ class Step:
     (`_in_the_way`: it stays ahead of them); `()`: none, it stands as a base does; None: a record from before them), `extent` its size along its way off (mm, its and its companions' bounding box; None: no direction,
     or an older record), and `passes` the steps fitted before it whose boxes its swept box meets, each `(part, the
     distance along its way off that clears that part's box as placed, mm)` (`_passes`; None: an older record), so an
-    exploded view never leaves it through or around one."""
+    exploded view never leaves it through or around one. `how` how it goes on, in a few words ("screwed into body",
+    "slid onto rail_y", "nailed to floor", a `step_note`'s `how=`; "": nothing more than its way and screws), `_how`."""
 
     part: str
     pose: str
@@ -209,13 +210,14 @@ class Step:
     supports: tuple | None = None
     extent: float | None = None
     passes: tuple | None = None
+    how: str = ""
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
                 tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at),
                 None if self.direction is None else tuple(self.direction), self.travel,
                 None if self.supports is None else tuple(self.supports), self.extent,
-                None if self.passes is None else tuple((n, float(c)) for n, c in self.passes))
+                None if self.passes is None else tuple((n, float(c)) for n, c in self.passes), self.how)
 
 
 @dataclass(frozen=True)
@@ -265,7 +267,8 @@ def _step_of(s) -> Step:
                 travel=float(s[11]) if len(s) > 11 else 0.0,
                 supports=tuple(s[12]) if len(s) > 12 and s[12] is not None else None,
                 extent=None if e is None else float(e),
-                passes=tuple((n, float(c)) for n, c in s[14]) if len(s) > 14 and s[14] is not None else None)
+                passes=tuple((n, float(c)) for n, c in s[14]) if len(s) > 14 and s[14] is not None else None,
+                how=s[15] if len(s) > 15 else "")
 
 
 # --- the step ------------------------------------------------------------------------------------------------------
@@ -283,6 +286,7 @@ class _Off:
     along: str
     at: object
     screws_at: tuple = ()
+    lift: tuple | None = None  # a compound way: `(world d1, mm)` lifted first, then along `direction`
 
 
 class _Ctx:
@@ -294,6 +298,7 @@ class _Ctx:
         self.g = graph(self.flat)
         self.positions = S._positions(decl)
         self.cables = _cables(node, decl) | S._belts(node)
+        self.compound = False  # two-leg ways out tried (`states._two_legs`): only once no straight order is found
         self.tools = {}  # W3 Task 11: each step's screws driven with the tool the model's reach() gives their holes
         for d in _reaches(node, declared):
             if d.tool is not None or d.room is not None:
@@ -346,7 +351,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
             return Try(False, gone, f"{name}: its screw {label} is blocked by {key}{more}", keys)
     else:
         used = []
-    tried, clear, broke = [], None, None
+    tried, clear, broke, lift = [], None, None, None
     for at in ctx.positions:
         try:
             _, bodies = S._scene_bodies(node, decl, at, left)
@@ -369,12 +374,19 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
             plans.append((d, length, [b for b in others if b.key not in free], S._names(along)))
         if ride:  # the nearer clear end first: the shorter slide
             plans.sort(key=lambda p: p[1])
+        here = []
         for d, length, past, along in plans:
             hit = S._sweep(mine, past, d, length)
             if hit is None:
                 clear = (d, length, along, at)
                 break
-            tried.append((d, hit, at))
+            here.append((d, hit))
+        tried += [(d, hit, at) for d, hit in here]
+        if clear is None and ctx.compound and not ride:
+            two = S._two_legs(mine, others, here, [p[0] for p in plans])
+            if two is not None:
+                d1, h, d, length = two
+                clear, lift = (d, length, "", at), (d1, h)
         if clear is not None:
             break
     if clear is None and not tried and broke is not None:
@@ -393,7 +405,9 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
         return Try(False, gone, f"{name}: no straight way out: it comes off " + "; ".join(said), tuple(keys))
     d, length, along, at = clear
     way = "no body to sweep" if d is None else f"along {S._local_way(node, d)}"
-    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used)))
+    if lift is not None:
+        way = f"lifted {lift[1]:.1f}mm along {S._local_way(node, lift[0])}, then {way}"
+    return Try(True, gone, way, (), _Off(tuple(screws), d, length, along, at, tuple(used), lift))
 
 
 # --- the declaration's reading -------------------------------------------------------------------------------------
@@ -451,6 +465,92 @@ def _notes(node) -> dict:
         if isinstance(r, StepNote):
             out.setdefault(r.part.name, []).append(r.text)
     return out
+
+
+def _hows(node) -> dict:
+    """Each child's `step_note(..., how=)` words, by its name (the first given)."""
+    from aicad.fab.declare import StepNote
+    from aicad.kernel.measure import records_of
+
+    out: dict = {}
+    for r in records_of(node):
+        if isinstance(r, StepNote) and r.how:
+            out.setdefault(r.part.name, r.how)
+    return out
+
+
+GUIDE_VERBS = {"thread": ("screwed into", "screwed onto"), "screw": ("screwed into", "screwed onto"),
+               "rail": ("slid into", "slid onto"), "rod": ("slid along", "slid along"),
+               "mesh": ("turned into mesh with", "turned into mesh with")}
+# a guide's kind (`states.Guide`) -> how a part goes on along it: (the part the male one, the part the female one)
+
+
+def _male(unit, other, kind) -> bool:
+    """Whether `unit` (a placed child) is the male one of its guide pair with `other`: the screw of a modelled
+    `Thread` in a tapped hole of the other's on the same thread, coaxial (`states._thread_pair`: a part may carry
+    threads of both kinds, as the valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
+    from aicad.traits import has
+
+    if kind == "thread":
+        pair = S._thread_pair(unit, other)
+        return pair is not None and pair[1] is unit
+    trait = {"screw": "ball-screw", "rail": "rail"}.get(kind)
+    return trait is not None and has(unit.part, trait)
+
+
+GUIDE_NOTES = {  # what a bought guide's runner needs on the way on (its maker's handling notes)
+    "rail": "a carriage ships on a dummy rail (the strip that keeps its balls in): butt the dummy rail's end to the "
+            "rail's and slide the carriage across, never off the dummy rail loose",
+    "screw": "a ball nut ships on its screw or a sleeve: run it on from that, never loose (its balls fall out); bought "
+             "with its screw, the two go on as one unit, the nut's flange screwed on once the screw is in place"}
+GUIDE_RUNNER = {"rail": "carriage", "screw": "ball-nut"}  # the trait of the part a `GUIDE_NOTES` note is for
+JOIN_VERBS = ("nailed", "tied", "glued", "welded")  # `aicad.kits.joined_pairs`' verbs, in the order a step says them
+
+
+def _joins(node) -> dict:
+    """`{(part, onto): verb}` of the children `node`'s kit calls join (`aicad.kits.joined_pairs`), both ways round,
+    by their direct children's names (a member exported up from a sub-assembly is its sub-assembly's)."""
+    from aicad.kits import joined_pairs
+
+    out: dict = {}
+    for a, b, verb in joined_pairs(node.part):
+        x, y = a.split(".")[0], b.split(".")[0]
+        if x != y:
+            out.setdefault((x, y), verb)
+            out.setdefault((y, x), verb)
+    return out
+
+
+def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
+    """`Step.how`: how part `k` (its units `gone`) goes on, with the steps `done` (`(part, units, ...)`) fitted:
+    `said` (its `step_note`'s `how=`) first, else the kit joints onto fitted parts ("nailed to floor"), else the
+    guides it rides (`kinds`: `(its unit, guide unit, kind)`; "screwed onto body", "slid onto rails[0]": the verb by
+    which of the pair is the male one, `_male`), else, held by no screw (`screwed` False), a bore of a fitted part it
+    touches ("fitted to hub (a rod in its bore)": a `Link.touch`, a close or press bore: aicad doesn't tell which of
+    the two is the rod); "": nothing said past its way and screws."""
+    if said:
+        return said
+    before = [d[0] for d in done]
+    by: dict = {}
+    for p in before:
+        verb = joins.get((k, p))
+        if verb is not None:
+            by.setdefault(verb, []).append(p)
+    if by:
+        return ", ".join(f"{v} to {', '.join(by[v])}" for v in JOIN_VERBS if v in by)
+    owner = {u: d[0] for d in done for u in d[1]}
+    g = ctx.g
+    for mover, unit, kind in kinds:
+        if unit in owner:
+            male = mover in g.kids and unit in g.kids and _male(g.kids[mover], g.kids[unit], kind)
+            return f"{GUIDE_VERBS[kind][0 if male else 1]} {owner[unit]}"
+    if screwed:  # its screws say how it is held
+        return ""
+    mine = [u for u in gone if u in g.kids]
+    for p, units, *_ in done:
+        if any(g.link(a, b).touch is not None for a in mine for b in units if b in g.kids and b not in gone):
+            return f"fitted to {p} (a rod in its bore)"
+    return ""
 
 
 def _is_last(part) -> bool:
@@ -531,10 +631,11 @@ GROUND = 1.0  # mm: a child whose bottom is this close to the lowest child's sta
 
 def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
     """`(stander, support)` pairs of `stands` (`_stands_on`) where the support holds the stander up: it stands on a
-    child other than the stander, or is screwed to one, or is ground (it stands on nothing, and no screw joins it to
-    anything or its bottom is the assembly's lowest, `bottoms`: a base, a foot). A part that only hangs from the
-    stander (a bracket under a plate, screwed to it alone, clear of the ground: X's mast and riser under its plate) is
-    fitted after it, not before (review T11 I1)."""
+    child other than the stander, or is screwed to one, or is ground (it stands on nothing and its bottom is the
+    assembly's lowest, `bottoms`: a base, a foot; with no `bottoms`, it stands on nothing and no screw joins it to
+    anything). A part that only hangs from the stander (a bracket under a plate, screwed to it alone, clear of the
+    ground: X's mast and riser under its plate; a washer pushed up into the valve's socket) is fitted after it, not
+    before (review T11 I1)."""
     under: dict = {}
     for a, b in stands:
         under.setdefault(a, set()).add(b)
@@ -544,7 +645,7 @@ def _holds_up(stands: set, screwed: dict, bottoms: dict | None = None) -> set:
     for s, t in stands:
         mine, partners = under.get(t, set()), screwed.get(t, set())
         low = floor is not None and t in bottoms and bottoms[t] <= floor + GROUND
-        if mine - {s} or partners - {s} or (not mine and (not partners or low)):
+        if mine - {s} or partners - {s} or (not mine and (low or (floor is None and not partners))):
             out.add((s, t))
     return out
 
@@ -564,6 +665,24 @@ def _riders(node, g, keys: dict, left: frozenset) -> dict:
             if any(gd.guide in keys[j] for gd in S.guides(node, g, keys[k], left)):
                 continue
             out[k] = j
+    return out
+
+
+def _declared_riders(cand: dict, riders: dict) -> dict:
+    """Each child that rides on another (`Assembly.ride`: an O-ring on its piston), to the child it rides: it goes on
+    with that one, never a step of its own (as a part held by `joint()` alone, `_riders`). One already riding by
+    `joint()` keeps that host."""
+    from aicad.core.part import riders_on
+
+    by_id = {id(p): k for k, p in cand.items() if not isinstance(p, tuple)}
+    out: dict = {}
+    for j, p in sorted(cand.items()):
+        if isinstance(p, tuple):
+            continue
+        for r in riders_on((p,)):
+            k = by_id.get(id(r))
+            if k is not None and k != j and k not in riders and k not in out:
+                out[k] = j
     return out
 
 
@@ -645,6 +764,51 @@ def glue_ups(assembly, names: list) -> list:
     return [tuple(sorted(g, key=order.get)) for g in ranked]
 
 
+def _bench(node, members) -> str:
+    """A glue-up's bench order in words: each of `members` joined to those before it, from the one with the most
+    joints in the group, by its kit joints' verbs ("leg_1 and leg_2 glued to apron_e")."""
+    from aicad.kits import permanent_pairs
+
+    near: dict = {m: [] for m in members}
+    for a, b in permanent_pairs(node.part):
+        if a in near and b in near and a != b:
+            near[a].append(b)
+            near[b].append(a)
+    first = max(members, key=lambda m: (len(near[m]), -members.index(m)))
+    done, said = [first], []
+    while len(done) < len(members):
+        nxt = [m for m in members if m not in done and any(n in done for n in near[m])]
+        if not nxt:  # not one connected group (it is: `glue_ups`); the rest as listed
+            nxt = [m for m in members if m not in done]
+        onto = sorted({n for m in nxt for n in near[m] if n in done}, key=members.index)
+        said.append(f"{' and '.join(nxt)} to {' and '.join(onto) or 'it'}")
+        done += nxt
+    return ", then ".join(said)
+
+
+def weldment(node) -> bool:
+    """Whether `node`'s direct children (two or more) are one weldment: every one welded to the rest
+    (`aicad.kits.weld.joints_of`, one connected set)."""
+    from aicad.kits import weld
+
+    kids = [k for k, c in node.children.items() if getattr(c.part, "bought", True)]
+    if len(kids) < 2:
+        return False
+    near: dict = {k: set() for k in kids}
+    for _, _, branch, onto, _ in weld.joints_of(node.part):
+        for o in onto:
+            if branch.name in near and o.name in near:
+                near[branch.name].add(o.name)
+                near[o.name].add(branch.name)
+    seen, todo = {kids[0]}, [kids[0]]
+    while todo:
+        for n in near[todo.pop()]:
+            if n not in seen:
+                seen.add(n)
+                todo.append(n)
+    return len(seen) == len(kids)
+
+
 def plan_order(node, decl, profile, declared=None) -> tuple:
     """`(Plan, failure)`: `decl`'s (a `BuildOrder`) build order of `node`'s direct children, planned and verified
     (the module's docstring); `failure` None, or `(code, message)`."""
@@ -683,7 +847,14 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
     riders = _riders(node, ctx.g, keys, start)
+    riders.update(_declared_riders(cand, riders))
     found = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+    if found.stuck is not None:  # no straight order: ways out in two legs too (lifted, then slid)
+        ctx.compound = True
+        freed.clear()
+        again = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+        if again.stuck is None or len(again.stuck) < len(found.stuck):
+            found = again
     groups = {}  # a glue-up's kid name -> its members' names, when no part alone frees the rest (`glue_ups`)
     if found.stuck is not None:
         for members in glue_ups(node.part, sorted(found.stuck)):
@@ -712,7 +883,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     plan = _plan(node, decl, ctx, found, last, seconds)
     if glued:
         plan = replace(plan, steps=tuple(
-            replace(st, notes=(*st.notes, f"{_made_up(node.part, glued[st.part])} first ({', '.join(glued[st.part])}), "
+            replace(st, notes=(*st.notes, f"{_made_up(node.part, glued[st.part])} first ({_bench(node, glued[st.part])}), "
                                           f"then fitted as one: no part of it comes off alone"))
             if st.part in glued else st for st in plan.steps))
     if found.broken is not None:
@@ -731,7 +902,8 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         return plan, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
     if found.stuck is not None:
         return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
-    verdict = S.verify(node, replace(ctx.decl, without=tuple(movers)), profile, fixes=False, tools=ctx.tools)
+    verdict = S.verify(node, replace(ctx.decl, without=tuple(movers)), profile, fixes=False, tools=ctx.tools,
+                       compound=ctx.compound)
     if not verdict.ok:
         return replace(plan, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
                                                f"({verdict.result.message}); fix: give build_order(self, order=[...])"
@@ -740,7 +912,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 
 
 def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
-    notes = _notes(node)
+    notes, hows, joins = _notes(node), _hows(node), _joins(node)
     steps, fitted = [], []
     done = []  # (part, its units) of the steps fitted so far
     boxes = _Boxes(ctx)
@@ -752,19 +924,61 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         at = () if o is None else tuple("as placed" if m is None else m.label for m in o.screws_at)
         off, travel = _off_way(node, o)
         u = None if off is None else o.direction  # the world way off
-        rides = frozenset() if u is None else frozenset(gd.guide for gd in S.guides(node, ctx.g, r.gone, frozenset()))
+        ridden = [] if u is None else S.guides(node, ctx.g, r.gone, frozenset())
+        rides = frozenset(gd.guide for gd in ridden)
+        how = _how(ctx, k, r.gone, done, [(gd.mover, gd.guide, gd.kind) for gd in ridden], joins, hows.get(k, ""),
+                   bool(joints))
+        on = {u for d in done for u in d[1]}
+        said = list(notes.get(k, ()))
+        for kind in dict.fromkeys(gd.kind for gd in ridden if gd.guide in on and gd.kind in GUIDE_NOTES
+                                  and S.has(ctx.g.kids[gd.mover].part, GUIDE_RUNNER[gd.kind])):
+            said.append(GUIDE_NOTES[kind])
+        if o is not None and o.lift is not None:  # on: the second leg's way, then the first's back
+            down = S._local_way(node, tuple(-c for c in o.lift[0]))
+            two = f"in two moves: along {way}, then {o.lift[1]:.1f}mm along {down}"
+            how = f"{how}, {two}" if how else two
         ups = _supports(ctx, r.gone, done, u)
         if u is not None:  # then the guide it slides along, and the parts it stands in the way of
             ups += tuple(k2 for k2, units, *_ in done if units & rides and k2 not in ups)
             ups += tuple(k2 for k2 in _in_the_way(boxes, r.gone, done, u) if k2 not in ups)
         ext = None if u is None else _extent(boxes, r.gone, u)
         by = () if u is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], u, travel)
-        steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(notes.get(k, ())), tuple(comps), way, words,
-                          at, off, travel, ups, ext, by))
+        steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(said), tuple(comps), way, words,
+                          at, off, travel, ups, ext, by, how))
         fitted += [k, *comps]
         done.append((k, r.gone, u, o.travel if u is not None else 0.0))
+    steps = _held(ctx, boxes, steps, done)
+    if steps and weldment(node):  # the order to tack it: one unit from here up
+        steps = [replace(st, how=st.how.replace("welded to", "tacked to")) for st in steps]
+        steps[0] = replace(steps[0], notes=(*steps[0].notes, "a weldment: the order to tack its parts, each to those "
+                                            "before it in a jig, then weld it out; it goes on as one unit above"))
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
                 tuple(last))
+
+
+HELD = 1.0  # mm: a part resting on nothing fitted with its bottom this far over the lowest is held up while it waits
+
+
+def _held(ctx, boxes, steps, done) -> list:
+    """`steps` with a note on each that rests on nothing fitted (`supports` `()`, past the first) and is clear of the
+    ground (its bottom over the lowest part's by `HELD`): the later step that joins it holds it up (a ridge board on
+    its gable posts' tops, propped until the rafters are nailed to it), or nothing does."""
+    up = S._turn((0.0, 0.0, 1.0), ctx.node.placement)
+    lows = [(_span(b, up)[0] if (b := boxes(units)) is not None else None) for _, units, *_ in done]
+    known = [x for x in lows if x is not None]
+    if not known:
+        return steps
+    ground = min(known)
+    out = list(steps)
+    for i, st in enumerate(steps):
+        if i == 0 or st.supports != () or st.direction is None or lows[i] is None or lows[i] - ground <= HELD:
+            continue
+        later = next((s2.part for s2 in steps[i + 1:] if s2.supports and st.part in s2.supports), None)
+        said = (f"nothing fitted holds it up yet: hold or prop it until {later} is on (it joins it)"
+                if later is not None else "nothing fitted under it or joined to it holds it up (no screw or joint is "
+                "modelled for it): fix it in place, or prop it")
+        out[i] = replace(st, notes=(*st.notes, said))
+    return out
 
 
 def _off_way(node, o) -> tuple:
@@ -946,6 +1160,10 @@ def _stuck_text(node, decl, ctx, found: Greedy, profile) -> str:
                "tool reaches past what moves")
     else:
         fix = "; fix: open a straight way out for one of them, or move what blocks it"
+    seals = sorted(k for k in found.stuck if k in node.children and S.has(node.children[k].part, "seal"))
+    if seals:  # an O-ring squeezed in its groove: it goes on with its grooved part
+        fix += (f"; a seal ({', '.join(seals)}) goes on with the part whose groove holds it: ride it on that part in "
+                f"build() (self.ride(self.{seals[0]}, on=self.piston))")
     return (f"{decl.label}: no order frees {', '.join(sorted(found.stuck))} (taken off first: {off}): {said}{fix}; "
             f"checked: {S.LIMITS}")
 
@@ -958,6 +1176,8 @@ def _text(decl, plan: Plan) -> str:
     lines = [head]
     for i, s in enumerate(plan.steps, 1):
         bits = [s.words, f"along {s.way}" if s.way != "no body to sweep" else s.way]
+        if s.how:
+            bits.insert(0, s.how)
         if s.pose != "as placed":
             bits.append(f"at {s.pose}")
         if s.screws_at and s.screws_at != (s.pose,):  # not all where it goes on: where each screw is driven

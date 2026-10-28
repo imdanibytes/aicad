@@ -465,11 +465,17 @@ def run_tie(node, decl, call) -> CheckResult:
 
 
 def _ties(assembly, a, b) -> list:
-    """The anchors (`framing_rules.Anchor`) of every `framing.tie` between parts `a` and `b`, either way round."""
+    """The anchors (`framing_rules.Anchor`) of every `framing.tie` between parts `a` and `b`, either way round, made by
+    `assembly` or a sub-assembly of it (a wall panel ties its own studs to its plates)."""
     from aicad.kits.framing import joints_of
 
-    return [rules.anchor(args["anchor"]) for _, kind, p, q, args in joints_of(assembly)
-            if kind == "tie" and {id(p), id(q)} == {id(a), id(b)}]
+    out, stack = [], [assembly]
+    while stack:
+        level = stack.pop()
+        out += [rules.anchor(args["anchor"]) for _, kind, p, q, args in joints_of(level)
+                if kind == "tie" and {id(p), id(q)} == {id(a), id(b)}]
+        stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
+    return out
 
 
 def _held(anchors: list, wind: float, dead: float) -> tuple[float, float, str] | None:

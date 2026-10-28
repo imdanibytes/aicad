@@ -61,6 +61,14 @@ def _moved(moved, what: str, source) -> tuple:
             raise ModelError(f"{what} moved: a shift is three lengths (dx, dy, dz), got {value_text(vector)}",
                              code="bad-check-args", source=source)
         out.append((part, tuple(require(v, "length", f"{what} moved", source).value for v in vector)))
+    from aicad.core.part import riders_on
+
+    listed = {id(p) for p, _ in out}
+    for part, shift in list(out):  # what rides on a moved part (`Assembly.ride`: its O-rings) moves with it
+        for r in riders_on((part,)):
+            if id(r) not in listed:
+                listed.add(id(r))
+                out.append((r, shift))
     return tuple(out)
 
 
@@ -112,7 +120,7 @@ def passages(*openings: Opening, joined=None, apart=(), vents=(), moved=None, na
     """The assembly's chambers (see the module): `joined`, groups of opening names that must share a chamber (all
     the openings, by default; `()` for none); `apart`, pairs that must not; `vents`, frame ports of children (their
     origin in a chamber, or 0.3mm inside a vent hole's mouth along -n) that must reach the outside air; `moved`,
-    {child: (dx, dy, dz)} shifted first (list a moved part's O-rings too: they are parts of their own). Every
+    {child: (dx, dy, dz)} shifted first, what rides on each (`self.ride(ring, on=piston)`) with it. Every
     opening's chamber must be sealed from the outside."""
     source = caller_source()
     openings = _openings(openings, "passages", source)

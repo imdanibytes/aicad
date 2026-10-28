@@ -80,3 +80,32 @@ def test_a_sweep_of_the_inlet(tmp_path):
     assert by["outlet pressure"].values == pytest.approx([1.0, 1.688, 1.994], abs=0.005)
     assert by["lift for 15 L/min"].values[0] is None and by["lift for 15 L/min"].values[1] > 0
     assert csv_text(out).splitlines()[0].startswith("inlet (bar),outlet pressure (bar),")
+
+
+def test_its_build_order(tmp_path_factory):
+    """Item 2 of plan rev 2: the O-rings ride their parts (`ride`), a thread's sweep envelope is a tube, so the valve
+    has a build order again, each step saying how it goes on."""
+    root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("v") / "valve", ignore=IGNORE))
+    r = build_file("parts/valve.py", root=root, deferred=True, only=["build_order"])
+    [c] = [c for c in r.checks if c.name.startswith("build_order")]
+    assert c.passed, c.message
+    steps = {line.split()[1]: line for line in c.message.splitlines() if line[:2].strip().isdigit()}
+    assert len(steps) == 8 and set(steps) >= {"body", "guide", "piston", "bonnet", "spring"}, c.message
+    assert "with head_ring" in steps["piston"] and "with rod_ring, static_ring" in steps["guide"], c.message
+    assert "(screwed onto body; " in steps["bonnet"], c.message  # its tapped bore on the body's thread
+    assert not {"head_ring", "rod_ring", "static_ring"} & set(steps)  # no O-ring has a step of its own
+
+
+def test_a_seal_left_loose_names_ride(tmp_path_factory):
+    """Without its rides the O-rings are parts of their own, squeezed in their grooves: no order frees them, and the
+    message says to ride each on its grooved part."""
+    root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("v") / "valve", ignore=IGNORE))
+    src = root / "parts" / "valve.py"
+    text = src.read_text()
+    loose = "\n".join(line for line in text.splitlines() if "self.ride(" not in line)
+    assert loose != text
+    src.write_text(loose)
+    r = build_file("parts/valve.py", root=root, deferred=True, only=["build_order"])
+    [c] = [c for c in r.checks if c.name.startswith("build_order")]
+    assert not c.passed and c.code == "no-build-order", c.message
+    assert "goes on with the part whose groove holds it: ride it on that part" in c.message, c.message

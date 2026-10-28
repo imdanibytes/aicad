@@ -792,6 +792,10 @@ class RigidSweep(Declaration):
     # w, s), ...))`: each link's units turn at most w (rad) and their frame moves at most s (mm) per unit of t, so the
     # kernel bounds the bisection by w·reach + s; and a pair whose extents along the normal never overlap is apart
     planar: tuple | None = None
+    # the indices into `pairs` of pairs that bear on each other by design at one pose (`mech.Linkage(rides=)`: a stop
+    # and the rail it bears on): each is swept as any pair but where it touches in the run of samples at an end of the
+    # range (its bearing pose), and the interval next to that run, which no bisection reads
+    bears: tuple = ()
 
     def default_name(self) -> str:
         return "sweep"

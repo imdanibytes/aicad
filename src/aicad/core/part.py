@@ -624,6 +624,7 @@ class Part(Node):
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
         object.__setattr__(self, "_follows", [])
+        object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
         # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
@@ -1122,6 +1123,7 @@ class Part(Node):
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
         object.__setattr__(self, "_follows", [])
+        object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
@@ -1280,6 +1282,8 @@ class Part(Node):
         object.__setattr__(joint, "kit", call)
         self._kit_calls.append(call)
         object.__setattr__(self, name, joint)
+        for rider, host in getattr(joint, "rides", ()):  # a kit's parts that ride on each other (a tie's two legs)
+            self._rides.append((getattr(self, f"{name}_{rider}"), getattr(self, f"{name}_{host}"), joint.source))
 
     def _add_instances(self, pattern: "PartPattern") -> None:
         """Register one child per instance of `pattern` (just assigned):
@@ -2393,6 +2397,40 @@ class Assembly(Part):
     def kind(self) -> str:
         return "assembly"
 
+    def ride(self, rider: "Part", *, on: "Part") -> None:
+        """Inside `build()`: `rider` rides on `on`, a part of this assembly that carries it wherever it moves: an O-ring
+        in a piston's groove, a bolt in its link, a shim on its bearing, a pad on its seat. `self.ride(self.head_ring,
+        on=self.piston)`. Each is a direct child or a part exported up to one (`self.wall.sole`).
+
+        Wherever `on` is moved, `rider` moves with it: `fluid.passages` and `fluid.walls`' `moved=`, a `mech` motion's
+        parts (a `Slide`, a `Swing`, a `Linkage`'s link: their strokes, poses and `reach(at=)` positions), and a build
+        step (`build_order`: it goes on with `on`, in that step, never one of its own; a seal pressed by its squeeze
+        against what `on` slides in is no obstacle there). A rider's own riders ride too. Moving a rider alone (it
+        listed in `moved=` with its own shift) moves it by that, not its host's.
+
+        Refused (`bad-feature-args`): outside this assembly's build(), either not a part of it, a part on itself, or
+        a ride round in a circle."""
+        source = caller_source()
+        if _recording.get() is not self:
+            raise ModelError("ride() is called inside build(), on the assembly being built: self.ride(self.ring, "
+                             "on=self.piston)", path=self.path, code="bad-feature-args", source=source)
+        got = []
+        for what, value in (("rider", rider), ("on", on)):
+            part = export_target(value)
+            if isinstance(part, PartPattern) or not isinstance(part, Part) or not _below_of(self, part):
+                raise ModelError(f"ride() {what} is a part of {self.path} (a direct child, or one exported up to one: "
+                                 f"self.wall.sole), got {value_text(value)}", path=self.path,
+                                 code="bad-feature-args", source=source)
+            got.append(part)
+        rider, on = got
+        if rider is on:
+            raise ModelError(f"ride(): {rider.name} can't ride on itself", path=self.path, code="bad-feature-args",
+                             source=source)
+        if any(r is on for r in riders_on((rider,))):
+            raise ModelError(f"ride(): {on.name} already rides on {rider.name}, so {rider.name} can't ride on it: "
+                             f"rides go one way", path=self.path, code="bad-feature-args", source=source)
+        self._rides.append((rider, on, source))
+
     @property
     def cuts(self) -> list:
         """The cuts this assembly's `build()` recorded, in recording order
@@ -2438,3 +2476,41 @@ def __getattr__(name: str):
     if name == "BODY_FEATURES":
         return _body_features()
     raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
+
+
+def _below_of(assembly: "Part", part: "Part") -> bool:
+    """Whether `part` lies below `assembly` (a child, or a child's descendant)."""
+    p = part.__dict__.get("_owner")
+    while p is not None:
+        if p is assembly:
+            return True
+        p = p.__dict__.get("_owner")
+    return False
+
+
+def riders_on(parts) -> tuple:
+    """The riders (`Assembly.ride`) of `parts` and of their riders, once each, in the order found, none of `parts`: a
+    ride declared by any assembly above its host, the host one of `parts` or a part below one of them (a sub-assembly
+    moved carries what rides on its parts)."""
+    seen = {id(p) for p in parts}
+    hosts = list(parts)
+    out = []
+    i = 0
+    while i < len(hosts):
+        host = hosts[i]
+        i += 1
+        owner = host.__dict__.get("_owner")
+        while owner is not None:
+            for rider, on, _ in owner.__dict__.get("_rides", ()):
+                if (on is host or _below_of(host, on)) and id(rider) not in seen:
+                    seen.add(id(rider))
+                    out.append(rider)
+                    hosts.append(rider)
+            owner = owner.__dict__.get("_owner")
+    return tuple(out)
+
+
+def rides_of(assembly: "Part") -> list:
+    """`(rider, host)` of each ride `assembly`'s build() declared (`Assembly.ride`), in order."""
+    return [(r, h) for r, h, _ in assembly.__dict__.get("_rides", ())]
+

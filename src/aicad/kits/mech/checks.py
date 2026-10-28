@@ -848,7 +848,8 @@ LINKAGE_FIX = ("the links meet as it folds: move a link to another layer along t
 def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     """`turns(self, linkage)` (the folding chair): every link moved to its solved pose from the range's low end to
     its high, continuous; every pair of units of two links (or a link and a still unit) kept apart, but a pin's bolt
-    and the link it turns in (their motion is a turn about the bolt's own axis: checked as built) and `rides` pairs.
+    and the link it turns in (their motion is a turn about the bolt's own axis: checked as built); a `rides` pair is
+    swept too but at the pose where it bears (`RigidSweep.bears`: the run of touching samples at a range end).
     A pair side by side along the normal is proved apart at once (`kernel.measure`), and the kernel bisects the rest
     by each link's rate (`Linkage.rates`)."""
     ground = (linkage.ground,)
@@ -867,10 +868,11 @@ def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     for pin in linkage.pins:
         for bolt in _leaves(pin.bolts):
             skip |= {(id(bolt), id(u)) for u in _leaves(linkage.members(pin.b))}
+    ride = set()  # a rides pair bears at one pose: swept everywhere else (`RigidSweep.bears`)
     for x, y in linkage.rides:
         for a in _leaves((x,)):
             for b in _leaves((y,)):
-                skip |= {(id(a), id(b)), (id(b), id(a))}
+                ride |= {(id(a), id(b)), (id(b), id(a))}
     pairs = []
     for i, (la, ua) in enumerate(groups):
         for lb, ub in groups[i + 1:]:
@@ -881,12 +883,13 @@ def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     pairs += list(_also(also, assembly, source, set(_leaves(moving))))
     if not pairs:
         raise _bad("turns: a linkage with nothing to sweep its links against", source)
+    bears = tuple(i for i, (a, b) in enumerate(pairs) if (id(a), id(b)) in ride)
     rates = linkage.rates()
     bound = tuple((_leaves(linkage.members(link)), *rates[id(link)]) for link in linkage.links
                   if link is not linkage.ground)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=tuple(pairs), between=at, ts=ts, stroke=1.0,
                       fix=LINKAGE_FIX, source=source, planar=(linkage.origin, linkage.n, linkage.frame, bound),
-                      named=own_axis(assembly, linkage),
+                      named=own_axis(assembly, linkage), bears=bears,
                       name=name if name is not None else f"turns({linkage.name})")
 
 

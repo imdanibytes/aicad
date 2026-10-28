@@ -437,8 +437,10 @@ def test_holds_up_keeps_ground_and_parts_held_elsewhere_and_drops_a_hanger():
     bottoms = {"base": -10.0, "lid": 20.0, "hanger": 15.0, "riser": 30.0, "plate": 40.0, "chain": 35.0, "box": 5.0,
                "loose": 2.0}
     # the base, screwed to the lid alone, is ground (the lowest); the hanger, screwed to the lid alone, hangs from it;
-    # the riser holds up the chain (it is screwed to the plate), not the plate; a loose block, no screw, is ground
-    assert _holds_up(stands, screwed, bottoms) == {("lid", "base"), ("chain", "riser"), ("box", "loose")}
+    # the riser holds up the chain (it is screwed to the plate), not the plate; a loose block, no screw, clear of the
+    # ground holds nothing up (it hangs: the valve's washer pushed up into its socket), but on the ground it does
+    assert _holds_up(stands, screwed, bottoms) == {("lid", "base"), ("chain", "riser")}
+    assert ("box", "loose") in _holds_up(stands, screwed, {**bottoms, "loose": -9.5})
     assert ("lid", "base") not in _holds_up(stands, screwed, {**bottoms, "base": 12.0})  # off the ground: it hangs
 
 

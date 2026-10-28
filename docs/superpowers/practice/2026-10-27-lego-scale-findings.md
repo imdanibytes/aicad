@@ -103,3 +103,7 @@ No new OpenCascade bug was found. OCP's missing `BRepAlgoAPI_Cut.HasErrors` is a
 - `tests/test_build.py`: an assembly against itself checks each pair of its parts.
 
 Renders, the exploded view, the assembly drawing and the BOM are in `/mnt/project-files/renders/lego/`.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Finding 9: `build-order.md` prints consecutive like steps (the same BOM row, words and notes) as one line, "12–19. 8 x P03 brick_0..brick_7 (...)", keeping the step numbers the pictures use.

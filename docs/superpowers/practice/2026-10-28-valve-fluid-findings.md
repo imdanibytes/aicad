@@ -68,3 +68,7 @@ Renders are in `/mnt/project-files/renders/valve/`, with a half section that sho
 - The fab pack and drawings were not tried on it; the body's drawing would need the G3/4A callout and the gland grooves' tolerances.
 - A pressure gauge port, a filter screen in the inlet, a dirt trap.
 - A test fixture: a proof-pressure test step in the build order.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Findings 8 and 12: the O-rings ride their parts (`self.ride(self.head_ring, on=self.piston)`), so `moved=` carries them and `build_order` fits them in their host's step. A thread's sweep envelope is a tube from its minor diameter out, not a solid, so the body's and the bonnet's bores are open. The example calls `build_order` again: 8 steps in about 40s (was stuck after 123s), the bonnet "screwed onto body".

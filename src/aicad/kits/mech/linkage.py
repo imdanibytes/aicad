@@ -118,8 +118,9 @@ class Pin:
 class Linkage(Exported):
     """`Linkage(ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None, carried=None,
     rides=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move with it (a strap's
-    bushes); `rides` pairs `(x, y)` that touch by design (a stop and the rail it bears on), never swept against each
-    other. `name` labels its poses ("fold at 40deg")."""
+    bushes; what rides on a link's parts, `Assembly.ride`, moves with it too); `rides` pairs `(x, y)` that touch by
+    design at one end of the range (a stop and the rail it bears on), swept against each other everywhere but at
+    that pose (where they touch at the range's end, and just before). `name` labels its poses ("fold at 40deg")."""
 
     port_name = "linkage"
 
@@ -363,20 +364,28 @@ class Linkage(Exported):
     def moving(self) -> tuple:
         out = []
         for link in self._moving():
-            out.extend(_link_parts(link))
-            out.extend(self.carried.get(id(link), ()))
+            out.extend(self.members(link))
         return tuple(out)
+
+    def _carried(self, link) -> tuple:
+        """The parts carried with `link`: `carried=`'s, its pins' bolts, and what rides on them and on the link's own
+        parts (`Assembly.ride`), but a part of another link."""
+        own = _link_parts(link) + tuple(self.carried.get(id(link), ()))
+        links = {id(p) for other in self.links for p in _link_parts(other)}
+        from aicad.core.part import riders_on
+
+        return tuple(self.carried.get(id(link), ())) + tuple(r for r in riders_on(own) if id(r) not in links)
 
     def link_of(self, part) -> object | None:
         """The link `part` is (or moves with), else None."""
         for link in self.links:
-            if any(part is p for p in _link_parts(link)) or any(part is p for p in self.carried.get(id(link), ())):
+            if any(part is p for p in _link_parts(link)) or any(part is p for p in self._carried(link)):
                 return link
         return None
 
     def members(self, link) -> tuple:
-        """The parts that move as `link`: its own and those carried with it."""
-        return _link_parts(link) + tuple(self.carried.get(id(link), ()))
+        """The parts that move as `link`: its own and those carried with it (and what rides on them)."""
+        return _link_parts(link) + self._carried(link)
 
     def ported_parts(self) -> tuple:
         out = []

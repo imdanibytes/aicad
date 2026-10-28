@@ -373,7 +373,16 @@ register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rule
     "the round tube a tube part is cut from: its OD and wall against the 4130 sizes a stockist lists (inch ODs in "
     "eighths, walls .028 to .120in), its cut length (the longest generator plus 3mm), each end square or coped, and "
     "its mass",
-    "a listed OD and wall, or allow('tube-stock', reason=...) naming the stock (a bought shell, a butted tube)",
+    "a listed OD and wall (or a butted set's profile), or allow('tube-stock', reason=...) naming the stock (a "
+    "bought shell)",
+))
+register(LintInfo(  # the tube's bends on a rotary-draw bender (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
+    "tube-bend", "warning", ("tube",),
+    "each bend of a bent tube: its D of bend (centreline radius over OD) against a shop's standard rotary-draw die "
+    "(1.5 D; 3/4 D the tightest with special tooling), its wall factor (OD over wall) and the mandrel and wiper the "
+    "two want (Tingley's chart, a rule of thumb), and its springback (a fully plastic section's elastic recovery: "
+    "the overbend and the die to set); info unless too tight",
+    "a larger bend=, or allow('tube-bend', reason=...) naming the bender and die that make it",
 ))
 
 for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card, `aicad.framing_rules`)

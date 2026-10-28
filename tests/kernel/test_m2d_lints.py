@@ -440,7 +440,7 @@ def test_each_registered_lint_matches_its_implementation():
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis", "wound-cut",
             # the bicycle example: the welded tubes' stock
-            "tube-stock",
+            "tube-stock", "tube-bend",
 
             # the PC case: the sheet lints, read off the flat pattern
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",

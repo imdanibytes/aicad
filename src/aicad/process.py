@@ -160,7 +160,7 @@ PROCESSES = {
     # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
-                    None, ("tube-stock", "hole-edge"),
+                    None, ("tube-stock", "tube-bend", "hole-edge"),
                     lints_module="aicad.kernel.tube_lints", machined=True, fab_module="aicad.kernel.fab_welds",
                     scopable=("hole-edge",), blank="aicad.kernel.tube_lints:blank"),
     # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.kernel.sheet_lints`,

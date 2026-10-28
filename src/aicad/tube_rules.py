@@ -3,6 +3,8 @@ each on its source: the tube sizes a stockist carries, the dihedral angles a fil
 vent a sealed tube needs. Every number is typical: a stockist's list or a welding procedure replaces it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+
 from aicad.cards._core import Source
 
 INCH = 25.4  # mm
@@ -12,7 +14,29 @@ CHROMOLY_TUBE = Source("4130 chromoly round tube a stockist carries (seamless an
                        ".095 and .120in", "typical",
                        note="the common inch sizes aircraft and frame builders buy; bicycle tube sets (Columbus, "
                             "Reynolds, True Temper) use the same ODs (22.2, 25.4, 28.6, 31.8, 34.9mm) with butted "
-                            "walls, which aicad does not model: a straight gauge stands for each tube")
+                            "walls: `BUTTED_TUBE`")
+BUTTED_TUBE = Source("4130 butted bicycle frame tube as framebuilders' suppliers list it (True Temper, Reynolds 520 "
+                     "and 4130 sets, Kaisei 8630R, Nova Cycles 4130)", "ODs 22.2, 25.4, 28.6, 31.8 and 34.9mm (the "
+                     "inch ODs); butts 0.8 to 1.2mm, middles 0.5 to 0.9mm, the butt at least 0.2mm over the "
+                     "middle; butts about 80 to 150mm, tapers 30 to 60mm", "typical",
+                     note="the ranges the common 4130 and chromoly sets fall in, not one catalogue's list: a set is "
+                          "sold by its tubes' profiles and lengths, and a builder's supplier's sheet replaces these")
+BEND_DIES = Source("Tingley, Selecting the right mandrel and wiper (The Fabricator, Tube & Pipe Journal, 2010)",
+                   "wall factor = the tube's OD over its wall; D of bend = the bend's centreline radius over the OD; "
+                   "3/4 D is the tightest tube bend suitable for rotary draw bending; a chart of the two picks no "
+                   "mandrel, a standard mandrel, a mandrel and wiper, or high-pressure tooling; its example, a "
+                   "wall factor of 30.8 at 2D, needs a two-ball mandrel and a wiper", "public",
+                   url="https://www.thefabricator.com/tubepipejournal/article/tubepipefabrication/"
+                       "selecting-the-right-mandrel-and-wiper",
+                   note="the chart's zones are not given in numbers: aicad's lines are a rule of thumb fitted to "
+                        "its example (`MANDREL_PER_D`), and `LEAST_D` is a shop's standard die, not the 3/4 D "
+                        "limit")
+SPRINGBACK = Source("aicad's springback of a bent tube", "the elastic recovery of a fully plastic section: on release "
+                    "the curvature falls by σy·Zp / (E·I) (Zp the plastic section modulus, I the second moment); the "
+                    "bend opens by that times its arc, so it is overbent by it, on a die that much tighter",
+                    "typical", note="beam theory's upper bound for a section bent well past yield (a rotary-draw "
+                                    "bend is, at a few D); the tube's ovalising and the strain hardening are left "
+                                    "out: a test bend on the shop's bender sets the real figure")
 DOWSWELL = Source("Dowswell, Weld Clearances for Skewed Joints (AISC Faculty Research Report 2016-03)",
                   "acute-angle welds can be problematic when the dihedral angle is less than 30deg (AWS D1.1:2015 "
                   "9.15.4.2 asks tubular joints under 30deg to be qualified); a fabricator's welder: under 15deg "
@@ -39,6 +63,56 @@ CUT_ALLOWANCE = 3.0  # mm over the longest generator, `AICAD_TUBE_ALLOWANCE`
 ACUTE_WARN = 30.0  # deg: a fillet weld's dihedral under this warns (`DOWSWELL`)
 ACUTE_FAIL = 15.0  # deg: under this a torch can't reach the root (`DOWSWELL`)
 VENT = 2.0  # mm: the vent a `weld.cope(vent=True)` drills, `AICAD_VENT`
+BUTTED_ODS = (22.225, 25.4, 28.575, 31.75, 34.925)  # mm, `BUTTED_TUBE`
+BUTT_WALLS = (0.8, 1.2)  # mm, a butt's least and most, `BUTTED_TUBE`
+MIDDLE_WALLS = (0.5, 0.9)  # mm, a middle's least and most
+BUTT_STEP = 0.2  # mm: a butt at least this over its middle
+LEAST_D = 1.5  # a bend's centreline radius over its OD: tighter than a shop's standard rotary-draw die (`BEND_DIES`:
+# 3/4 D is the limit with special tooling); a rule of thumb
+MANDREL_PER_D = 8.0  # a wall factor (OD/wall) over this times the D of bend wants a mandrel: a rule of thumb fitted to
+# `BEND_DIES`' example (30.8 at 2D: a mandrel; 16 or less at 2D would bend empty)
+WIPER_PER_D = 15.0  # a wall factor over this times the D of bend wants a wiper too (thin wall, tight bend)
+
+
+def butted_for(od: float, walls: tuple) -> bool:
+    """Whether a butted tube of `od` and `walls` (start, middle, end; mm) is in the ranges a 4130 butted set's tubes
+    fall in (`BUTTED_TUBE`): a listed OD, each butt and the middle in range, each butt `BUTT_STEP` over the middle
+    (an end at the middle's wall is single-butted there)."""
+    t0, tm, t1 = walls
+    if not any(abs(o - od) <= OD_TOL for o in BUTTED_ODS) or not MIDDLE_WALLS[0] - 1e-9 <= tm <= MIDDLE_WALLS[1] + 1e-9:
+        return False
+    return all(abs(t - tm) < 1e-9 or (BUTT_WALLS[0] - 1e-9 <= t <= BUTT_WALLS[1] + 1e-9 and t >= tm + BUTT_STEP - 1e-9)
+               for t in (t0, t1))
+
+
+def bend_tooling(od: float, wall: float, radius: float) -> tuple[float, float, str]:
+    """`(wall factor, D of bend, tooling)` of a bend of centreline `radius` in a tube `od` x `wall` (mm): "none",
+    "a mandrel", "a mandrel and a wiper" (`BEND_DIES`, a rule of thumb: `MANDREL_PER_D`, `WIPER_PER_D`)."""
+    wf, d = od / wall, radius / od
+    tooling = ("a mandrel and a wiper" if wf > WIPER_PER_D * d else "a mandrel" if wf > MANDREL_PER_D * d else "none")
+    return wf, d, tooling
+
+
+def springback(od: float, wall: float, radius: float, angle: float, e: float, yield_: float) -> dict:
+    """A bend's springback (`SPRINGBACK`): a tube `od` x `wall` (mm) bent to centreline `radius` (mm) through `angle`
+    (deg), of modulus `e` and yield `yield_` (MPa). The fully plastic section's moment σy·Zp released elastically
+    takes Δκ = σy·Zp / (E·I) off its curvature (the arc's length kept): `dk` (1/mm); `opens` (deg: a bend made on a
+    die of `radius` opens by `angle`·Δκ·R, to a radius 1/(1/R − Δκ), `relaxed`); `die` (mm: the die's centreline
+    radius R/(1 + Δκ·R) that springs back to `radius`) and `bend_to` (deg: the angle to bend on it, `angle`·(1 + Δκ·R),
+    so it springs back to `angle`), `overbend` (`bend_to` − `angle`); `strain` the outer fibre's over the yield
+    strain (the fully plastic section stands for a bend well past yield). Refused (`ValueError`): a bend that never
+    yields (its outer fibre's strain under the yield's: it springs back straight)."""
+    if not (od / 2) / radius > yield_ / e:
+        raise ValueError(f"a bend of {radius:g}mm centreline radius in a Ø{od:g}mm tube never yields: it springs "
+                         f"back straight")
+    d = od - 2 * wall
+    zp = (od ** 3 - d ** 3) / 6
+    i = math.pi * (od ** 4 - d ** 4) / 64
+    dk = yield_ * zp / (e * i)
+    k = dk * radius
+    relaxed = math.inf if k >= 1 else radius / (1 - k)
+    return {"dk": dk, "opens": angle * k, "relaxed": relaxed, "die": radius / (1 + k), "bend_to": angle * (1 + k),
+            "overbend": angle * k, "strain": (od / 2) / radius / (yield_ / e)}
 
 
 def stock_for(od: float, wall: float) -> tuple[float, float] | None:

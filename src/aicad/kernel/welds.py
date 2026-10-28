@@ -339,8 +339,33 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
                   _mouth(target, call))
         welds.append({"onto": names[0], "length": length, "end": _sealed_end(branch, onto[0]), "psi": None,
                       "beta": None})
-    leg = min([branch.part.wall.value] + [o.part.wall.value for o in onto if hasattr(o.part, "wall")])
-    return {"problems": problems, "welds": welds, "least": least, "leg": leg}
+    legs = _kit_args(node, call).get("legs")
+    beads = beads_of(node, call)
+    if legs:  # a cope's, per run: `weld.cope` reads each from the walls where it is welded (a butted tube's), or leg=
+        leg = min(legs)
+    else:
+        leg = min([branch.part.wall.value] + [o.part.wall.value for o in onto if hasattr(o.part, "wall")])
+    for w in welds:
+        i = names.index(w["onto"]) if w["onto"] in names else None
+        w["leg"] = legs[i] if legs and i is not None else leg
+        w["bead"] = beads.get(onto[i].part.name) if i is not None else None
+    return {"problems": problems, "welds": welds, "least": least, "leg": leg, "beads": list(beads.values())}
+
+
+def _kit_args(node, call: str) -> dict:
+    """The arguments the weld kit recorded for its call `call` in `node`'s assembly (`KitCall.args`)."""
+    return next((c.args for c in node.part.__dict__.get("_kit_calls", ()) if c.name == call), {})
+
+
+def beads_of(node, call: str) -> dict:
+    """`{run name: (bead's built node, volume mm³)}` of each bead the cope `call` made in `node`'s assembly
+    (`weld.Bead`), as built."""
+    out = {}
+    for role in _kit_args(node, call).get("beads", ()):
+        b = node.children.get(f"{call}_{role}")
+        if b is not None and b.local_body is not None:
+            out[role.removeprefix("bead_")] = (b, volume(b.local_body.shape))
+    return out
 
 
 def weld_text(w: dict) -> str:
@@ -359,7 +384,12 @@ def run_joint(node, decl, call) -> CheckResult:
     f = joint_facts(node, decl.kind, branch, onto, decl.call, _name(node, decl.branch),
                     [_name(node, p) for p in decl.onto])
     problems, least = list(f["problems"]), f["least"]
-    text = "; ".join([*(weld_text(w) for w in f["welds"]), f"fillet, leg about the thinner wall ({f['leg']:.3g}mm)"])
+    if decl.kind == "cope":
+        beads = "".join(f", its bead {v:.0f}mm³" for _, v in f["beads"])
+        leg = f"fillet, leg {f['leg']:.3g}mm (the thinner wall where it is welded, or leg=){beads}"
+    else:
+        leg = f"fillet, leg about the thinner wall ({f['leg']:.3g}mm)"
+    text = "; ".join([*(weld_text(w) for w in f["welds"]), leg])
     if least is not None and least < rules.ACUTE_FAIL:
         problems.append(f"its smallest dihedral {least:.1f}deg is under {rules.ACUTE_FAIL:g}deg: a torch can't reach "
                         f"the weld's root ({rules.DOWSWELL.title.split(',')[0]}); meet the run more squarely, or join "

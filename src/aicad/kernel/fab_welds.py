@@ -9,11 +9,13 @@
   stock's square end the cope runs), with a 10mm square to check the print's scale. Print at 100%, wrap round the
   tube with the 0deg line on a line scribed along it, trace, and grind to the line. Both ends of a tube share the
   0deg line, so their phase is kept by the one scribed line.
-- **The weld schedule**: each joint, what it joins, its weld length (`kernel.welds.joint_facts`), its dihedral range
-  and the fillet's leg.
+- **The weld schedule**: each joint, what it joins, its weld length (`kernel.welds.joint_facts`), its dihedral range,
+  the fillet's leg and its bead's metal (a cope's `weld.Bead`, g).
+- **The bends**: each bent tube's bends on a rotary-draw bender: D of bend, wall factor, the tooling and the springback
+  (the angle to bend to and the die to set: `kernel.tube_lints.bends`).
 - **The tube to buy**: each stock size's total cut length.
 
-The weld beads, the frame's distortion and the order of tacking are not given: `welds.md` says so."""
+The frame's distortion and the order of tacking are not given: `welds.md` says so."""
 import math
 from pathlib import Path
 
@@ -104,8 +106,8 @@ def cut_ends(root, bom) -> tuple[dict, list, list]:
         for w in facts["welds"]:
             psi = "" if w["psi"] is None else f"{w['psi'][0]:.0f} to {w['psi'][1]:.0f}"
             schedule.append((short(asm.part) + "." + name if asm is not root else name, short(branch), kind,
-                             w["onto"], f"{w['length']:.0f}", psi, f"{facts['leg']:.2g}",
-                             "; ".join(facts["problems"])))
+                             w["onto"], f"{w['length']:.0f}", psi, f"{w.get('leg', facts['leg']):.2g}",
+                             "; ".join(facts["problems"]), w.get("bead")))
         if kind == "cope":
             runs.setdefault(branch, []).extend(onto)
         else:
@@ -195,7 +197,8 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
     tubes = [n for n in _walk(root) if isinstance(n.part, Tube) and n.local_body is not None]
     lines = [f"# Welds of {root_path}", "",
              "The welded tubes' cut list, the cope templates and the weld schedule, read from the checked model "
-             "(`aicad.kits.weld`). Each tube is cut from straight-gauge stock; butted walls are not modelled. "
+             "(`aicad.kits.weld`). Each tube is cut from its stock: straight gauge, or a butted tube's profile "
+             "(its butts at its ends: cut a butted tube from the end with the longer butt to spare). "
              "Templates are at 1:1: print at 100% and check the 10mm square.", "",
              "## Cut list", "",
              "| id | tube | stock | cut (mm) | start | end | mass (g) |", "|---|---|---|---|---|---|---|"]
@@ -227,17 +230,64 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
               "(its end leg's 0deg line is that line where it reaches the end), then coped; an ovalised end is "
               "squashed before its cope is marked.", "",
               "## Weld schedule", "",
-              "| joint | tube | kind | onto | weld (mm) | dihedral (deg) | leg (mm) | problem |",
-              "|---|---|---|---|---|---|---|---|"]
-    lines += [f"| {j} | `{t}` | {k} | `{o}` | {length} | {psi} | {leg} | {prob} |"
-              for j, t, k, o, length, psi, leg, prob in schedule]
-    lines += ["", "Fillet welds (TIG on 4130), the leg about the thinner wall. A dihedral under 30deg is a narrow "
-              "toe (Dowswell, AISC FRR 2016-03): a gas lens and a small cup. Not given: the beads' own metal, the "
-              "tacking and welding order, and the distortion as it cools (align the frame after welding).", "",
-              "## Tube to buy", "", "| stock | total cut (mm) |", "|---|---|"]
+              "| joint | tube | kind | onto | weld (mm) | dihedral (deg) | leg (mm) | bead (g) | problem |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    metal = 0.0
+    for j, t, k, o, length, psi, leg, prob, bead in schedule:
+        grams = _bead_grams(bead, profile)
+        metal += grams or 0.0
+        lines.append(f"| {j} | `{t}` | {k} | `{o}` | {length} | {psi} | {leg} | "
+                     f"{'' if grams is None else f'{grams:.1f}'} | {prob} |")
+    lines += ["", "Fillet welds (TIG on 4130), the leg the thinner wall where it is welded (a butted tube's butt), or "
+              "the cope's leg=. A dihedral under 30deg is a narrow toe (Dowswell, AISC FRR 2016-03): a gas lens and "
+              "a small cup. A cope's bead is modelled as a body (`weld.Bead`: the metal within g = leg/√2 of both "
+              "tubes, outside both, a fillet's L²/2 of section at a square joint; more where the dihedral is far "
+              "from 90deg) and counted in the mass" + (f": {metal:.1f}g of weld metal in all" if metal else "") +
+              "; a slot's and a socket's are not. Not given: the tacking and welding order, and the distortion as "
+              "it cools (align the frame after welding).", ""]
+    lines += _bends_table(tubes, short, profile)
+    lines += ["## Tube to buy", "", "| stock | total cut (mm) |", "|---|---|"]
     lines += [f"| {k} | {v:g} |" for k, v in buy.items()]
     lines.append("")
     return files, "\n".join(lines), gaps
+
+
+def _bead_grams(bead, profile) -> float | None:
+    """A bead's metal (g): its volume as built times its material's density; None for a weld with no bead."""
+    from aicad.process import MATERIALS, material_of
+
+    if bead is None:
+        return None
+    node, vol = bead
+    density = MATERIALS.get(material_of(node.part, profile).value)
+    return vol * density / 1000 if isinstance(density, (int, float)) else None
+
+
+def _bends_table(tubes, short, profile) -> list:
+    """`welds.md`'s bends: each bend of every bent tube on its bender (`kernel.tube_lints.bends`): its angle and
+    centreline radius, D of bend and wall factor, the tooling they want, and its springback: the angle to bend to
+    and the die to set so it springs back to the model's."""
+    from aicad import tube_rules as rules
+    from aicad.kernel.tube_lints import bends
+
+    rows = []
+    for n in tubes:
+        for i, b in enumerate(bends(n.part, profile)):
+            s = b["spring"]
+            spring = ("", "", "") if s is None else (f"{s['bend_to']:.1f}", f"{s['die']:.0f}",
+                                                     f"{s['opens']:.1f}")
+            rows.append(f"| `{short(n.part)}` | {i + 1} | {b['angle']:.1f} | {b['radius']:g} | {b['d']:.2g} | "
+                        f"{b['wf']:.3g} | {b['tooling']} | {spring[2]} | {spring[0]} | {spring[1]} |")
+    if not rows:
+        return []
+    return (["## Bends", "", "Each bend on a rotary-draw bender: its D of bend (centreline radius over OD) and "
+             f"wall factor (OD over the wall there) pick the tooling ({rules.BEND_DIES.title.split(',')[0]}'s chart, "
+             "a rule of thumb); its springback is a fully plastic section's elastic recovery "
+             f"(σy·Zp / (E·I), {rules.SPRINGBACK.title}): on a die of the model's radius the bend opens by "
+             "'opens'; bend it to 'bend to' on a die of 'die' and it springs back to the model's angle and radius. "
+             "Bend a test piece first: the tube's ovalising and strain hardening are left out.", "",
+             "| tube | bend | angle (deg) | radius (mm) | D of bend | wall factor | tooling | opens (deg) | "
+             "bend to (deg) | die (mm) |", "|---|---|---|---|---|---|---|---|---|---|", *rows, ""])
 
 
 def pack(root, bom, out: Path, profile) -> tuple:

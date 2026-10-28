@@ -5,7 +5,8 @@ the sheet's edge (`sheet_findings`, which the `sheet-clinch` lint reads). Every 
 no page read gave sits on a `typical` source that says what it was drawn from.
 
 Read on 2026-10-28 (WebFetch): PennEngineering's product pages (CLS-M3-1, TSO-M3-8), its SO/BSO bulletin (a
-distributor's copy, IBS Electronics) and a distributor's PEM pages (Swaco: CLS-M3-0, CLS-M3-1, CLS-M4-1).
+distributor's copy, IBS Electronics) and distributors' PEM pages (Swaco: CLS-M3-0, CLS-M3-1, CLS-M4-1; Zygology:
+CLS-M3-1, CLS-M3-2, the code 1 sheet).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
@@ -30,6 +31,12 @@ PEM_CLS_SHEET = Source("PennEngineering, self-clinching nuts bulletin (DirectInd
                        "steel or aluminium sheets up to HRB 70 or HB 125", "maker",
                        url="https://pdf.directindustry.com/pdf/penn-engineering/self-clinching-nuts/9040-65995.html",
                        note=f"{_DAY}; a stainless sheet is harder: PEM's type SP nuts are for it")
+ZYGOLOGY_CLS = Source("Zygology, PEM CLS self-clinching nuts (CLS-M3-1, CLS-M3-2 pages)", "min sheet thickness "
+                     "1.0mm (code 1), 1.4mm (code 2); hole size 4.22mm", "public",
+                     url="https://zygology.com/self-clinching-fasteners/m3-self-clinching-nut-stainless-steel-cls--m3--1",
+                     note=f"{_DAY}; a PEM distributor's restatement of PEM's metric table. Swaco prints 0.97mm for "
+                          "code 1's sheet, the same as its shank A max: a copy of A, not PEM's 1.0. M4 and M5's code 1 "
+                          "taken as the same 1.0 (PEM's code 1 is its sheet range, whatever the thread)")
 CLS_TYPICAL = Source("PEM CLS self-clinching nuts, values not read on the day", "the M4 edge distance, the M5 "
                      "row and the code 2 shanks, as remembered from PEM's CL catalogue", "typical",
                      note=f"{_DAY}: the catalogue's table did not read (its PDF previews held only headers); check "
@@ -149,11 +156,11 @@ STANDOFF_TYPES = ("SO", "BSO", "TSO")
 #         thread, shank code, hole, min sheet, A, C, E, T, edge, sources (sheet, dims, edge)
 _NUTS = (
     (M3, "0", 4.22, 0.80, 0.77, 4.2, 6.35, 1.5, 4.8, SWACO_CLS, SWACO_CLS, PEM_CLS_M3_1),
-    (M3, "1", 4.22, 0.97, 0.97, 4.2, 6.35, 1.5, 4.8, SWACO_CLS, PEM_CLS_M3_1, PEM_CLS_M3_1),
+    (M3, "1", 4.22, 1.00, 0.97, 4.2, 6.35, 1.5, 4.8, ZYGOLOGY_CLS, PEM_CLS_M3_1, PEM_CLS_M3_1),
     (M3, "2", 4.22, 1.40, 1.38, 4.2, 6.35, 1.5, 4.8, CLS_TYPICAL, CLS_TYPICAL, PEM_CLS_M3_1),
-    (M4, "1", 5.41, 0.97, 0.97, 5.38, 7.87, 2.0, 6.9, SWACO_CLS, SWACO_CLS, CLS_TYPICAL),
+    (M4, "1", 5.41, 1.00, 0.97, 5.38, 7.87, 2.0, 6.9, ZYGOLOGY_CLS, SWACO_CLS, CLS_TYPICAL),
     (M4, "2", 5.41, 1.40, 1.38, 5.38, 7.87, 2.0, 6.9, CLS_TYPICAL, CLS_TYPICAL, CLS_TYPICAL),
-    (M5, "1", 6.35, 0.97, 0.97, 6.33, 8.75, 2.0, 7.1, CLS_TYPICAL, CLS_TYPICAL, CLS_TYPICAL),
+    (M5, "1", 6.35, 1.00, 0.97, 6.33, 8.75, 2.0, 7.1, ZYGOLOGY_CLS, CLS_TYPICAL, CLS_TYPICAL),
 )
 #         thread, hole, min sheet, C, H, edge, lengths
 _SO = (

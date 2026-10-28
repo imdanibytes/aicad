@@ -35,11 +35,14 @@ class _Clinched(Part):
     def designation(self) -> str:
         return self.spec.designation
 
-    def _common(self, top):
+    def _common(self, top=None):
+        """The shank, the thread and the ports. The thread is drilled from where its screw comes: a standoff's from
+        `top`, its end; a nut's (`top` None) from its shank's far end, since its screw comes from the sheet's other
+        face up through the shank (so `screw_fits` sees it face the screw's way and reach puts the tool there)."""
         s = self.spec
         a = _plain(s.shank)
         self.shank = Cylinder(_plain(s.shank_d) / 2, a).at(0 * mm, 0 * mm, -a)
-        self.thread = Holes(_thread(s)).through(top)
+        self.thread = Holes(_thread(s)).through(self.shank.bottom if top is None else top)
         self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("face", self.face_frame, hardware=s)
@@ -55,15 +58,15 @@ def _thread(spec):
 class ClinchNut(_Clinched):
     """A PEM self-clinching nut (`ClinchNut("CLS-M3-1")`): its head `E` across and `T` high from z = 0 up, its shank
     (`A` long) below, into the sheet's `hole.clinch("CLS-M3-1")` hole; place it with z = 0 on the sheet's face the head
-    bears on and +z out of the sheet (`.at(x, y, z, axis="+x")`). Its thread runs through it: a screw from the sheet's
-    other face is driven through it. Ports `face` (n -z, its hardware the spec) and `axis` (n +z)."""
+    bears on and +z out of the sheet (`.at(x, y, z, axis="+x")`). Its thread runs through it, drilled from its shank's end:
+    a screw from the sheet's other face is driven through it. Ports `face` (n -z, its hardware the spec) and `axis` (n +z)."""
 
     spec: ClinchSpec = clinch("CLS-M3-1")
 
     def build(self):
         s = self.spec
         self.head = Cylinder(_plain(s.head_d) / 2, _plain(s.height))
-        self._common(self.head.top)
+        self._common()
 
 
 class Standoff(_Clinched):

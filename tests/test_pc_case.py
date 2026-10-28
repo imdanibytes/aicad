@@ -78,6 +78,6 @@ def test_the_clinch_hardware_sits_in_its_holes_and_its_sheet_passes(result, root
     assert not [d for d in result.diagnostics if d.code == "sheet-clinch"]
     built = result.built.children
     assert sum(name.startswith("nut_") for name in built) == 4 and sum(name.startswith("standoff_") for name in built) == 4
-    # the CLS-M3-1's 1mm lip is over its 0.97mm; its hole 6mm under the lip's top edge, over its 4.8mm
-    assert clinch("CLS-M3-1").min_sheet.value < 1.0 and clinch("TSO-M3-8").min_sheet.value < 1.0
+    # the CLS-M3-1's 1mm lip is its 1.0mm least; its hole 6mm under the lip's top edge, over its 4.8mm
+    assert clinch("CLS-M3-1").min_sheet.value <= 1.0 and clinch("TSO-M3-8").min_sheet.value < 1.0
     assert clinch("SO-M3-8").min_sheet.value > 1.0  # why the board stands on TSOs

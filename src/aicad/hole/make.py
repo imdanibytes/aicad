@@ -383,6 +383,10 @@ def pilot(screw: Bolt, kind: str, material: str | None = None, wall: Quantity | 
     if kind not in PILOT_KINDS:
         raise HoleError(f"hole.pilot kind is 'forming' (a thread-forming screw for plastic) or 'machine' (a machine "
                         f"screw), got {value_text(kind)}", source=source)
+    if wall is not None and kind != "forming":  # the boss-sink lint reads a forming boss's wall, never a tap drill's
+        raise HoleError(f"hole.pilot wall= is the nominal wall a thread-forming screw's boss stands on "
+                        f"(kind='forming'); a machine screw's pilot is its tap drill, got kind={kind!r}",
+                        source=source)
     if wall is not None:
         wall = require(wall, "length", "hole.pilot wall", source)
         if not wall.value > 0:

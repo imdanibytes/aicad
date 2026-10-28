@@ -18,6 +18,7 @@ MOULD = Profile(process="mould", material="abs")
 def test_the_sizes_and_the_table_with_their_sources():
     assert (PT_K30.d, PT_K30.pitch, PT_K30.head_d, PT_K30.head_h) == (3 * mm, 1.34 * mm, 5.6 * mm, 1.3 * mm)
     assert PT_K25.pitch.typical and not PT_K30.pitch.typical
+    assert PT_K30.head_h.typical and "WN 1452" in PT_K30.head_h.source.note  # which head block is the pan head: unread
     assert plastic_screw("pt k30") is PT_K30 and PT_K30.kind == "bolt" and PT_K30.nut_h is None
     assert PT_K30.lengths[0] == 4.5 and 10.0 in PT_K30.lengths and stock_lengths(PT_K30) == PT_K30.lengths
     assert PT_BOSS["ABS"] == (0.8, 2.0, 2.0) and PT_BOSS["PA 6"] == (0.75, 1.85, 1.7)
@@ -57,6 +58,8 @@ def test_hole_pilot_reads_the_table():
         hole.pilot(PT_K30, "forming", material="steel")
     with pytest.raises(HoleError, match="hole.pilot wall is the nominal wall"):
         hole.pilot(PT_K30, "forming", wall=0 * mm)
+    with pytest.raises(HoleError, match=r"wall= is the nominal wall a thread-forming screw's boss stands on"):
+        hole.pilot(M3, "machine", wall=2 * mm)  # mould-boss-sink must not read a tap drill as a boss
 
 
 def test_rule_c_takes_a_forming_screws_own_lengths():

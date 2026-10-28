@@ -19,7 +19,10 @@ SHEET = Profile(process="sheet", material="steel")
 def test_the_tables_hold_pems_figures_with_their_sources():
     n = clinch("CLS-M3-1")
     assert (n.hole, n.min_sheet, n.shank, n.shank_d, n.head_d, n.height, n.edge) == (
-        4.22 * mm, 0.97 * mm, 0.97 * mm, 4.2 * mm, 6.35 * mm, 1.5 * mm, 4.8 * mm)
+        4.22 * mm, 1.0 * mm, 0.97 * mm, 4.2 * mm, 6.35 * mm, 1.5 * mm, 4.8 * mm)
+    # code 1's sheet is PEM's 1.0mm, not its shank's 0.97mm A (a distributor's copy)
+    assert all(clinch(f"CLS-{t}-1").min_sheet == 1.0 * mm for t in ("M3", "M4", "M5"))
+    assert "Zygology" in n.min_sheet.source.title
     assert n.bolt is M3 and not n.standoff and n.through and n.kind == "clinch_nut"
     assert "pemnet.com" in n.hole.source.url and not n.typical
     assert clinch("cls m3 0").min_sheet == 0.8 * mm and clinch("CLS-M4-1").hole == 5.41 * mm
@@ -82,7 +85,8 @@ def test_sheet_findings_name_each_broken_rule():
     assert sheet_findings(n, 1.0, 10, 10, "steel") == []
     found = sheet_findings(n, 0.8, 3.0, 2.0, "stainless_316")
     assert [f.rule for f in found] == ["sheet", "edge", "bend", "hard"]
-    assert "0.97mm or thicker" in found[0].message and "4.8mm" in found[1].message and "SP" in found[3].message
+    assert [f.rule for f in sheet_findings(n, 0.97)] == ["sheet"]  # under its 1.0mm
+    assert "1mm or thicker" in found[0].message and "4.8mm" in found[1].message and "SP" in found[3].message
     assert sheet_findings(clinch("TSO-M3-8"), 0.7) == []
     assert [f.rule for f in sheet_findings(clinch("SO-M3-8"), 1.0)] == ["sheet"]  # SO wants 1.02mm
 
@@ -114,6 +118,20 @@ def test_the_lint_reads_the_edge_and_the_sheet():
     assert found[0].level == "warning" and found[0].measured == pytest.approx(3.0, abs=0.05)
     thin = _clinch_diags(build(ThinLip(), SHEET))
     assert sorted("thicker" in d.message for d in thin) == [False, True, True]  # each hole's sheet, one's edge
+
+
+class Windowed(Lip):
+    """The lip with a 6mm cutout 7mm beside its lower nut's centreline: 4mm of sheet, under the CLS-M3-1's 4.8mm."""
+
+    def build(self):
+        super().build()
+        self.window = Holes(6 * mm, 1 * mm, at=[xyz(y=-3 * mm, z=9 * mm)]).through(self.side.outer)
+
+
+def test_the_lints_edge_is_an_inner_cutouts_too():
+    found = _clinch_diags(build(Windowed(), SHEET))
+    assert len(found) == 2, [d.message for d in found]  # the top nut by the outline, the lower one by the window
+    assert sorted(round(d.measured, 1) for d in found) == [3.0, 4.0]
 
 
 # --- as parts, and their screws -------------------------------------------------------------------------------------
@@ -180,3 +198,51 @@ def test_the_screws_into_their_threads_are_found_and_sized_and_the_bom_lists_the
     assert screws.qty == 2 and "grip 1.6 to 2.53 + engagement 2.47 to 3.4" in screws.source
     assert set(screws.used_on.split(", ")) == {"lid–nut x 1", "card–standoff x 1"}
     assert not any(r.designation.startswith("ISO 4032") for r in rows)  # no loose nut: the clinch nut is its row
+
+
+class FitIntoTheNut(Clinched):
+    length = 5
+
+    def checks(self):
+        from aicad import screw_fits
+
+        yield screw_fits(M3, self.length * mm, through=self.lid.screw, into=self.nut.thread)
+
+
+@pytest.mark.parametrize("length, passed", [(4, False), (5, True), (6, True)])
+def test_screw_fits_up_into_a_clinch_nut_from_the_sheets_other_face(length, passed):
+    # the nut's thread is drilled from its shank's end, the face its screw comes from: not "face opposite ways"
+    fit = FitIntoTheNut()
+    fit.length = length
+    [c] = [c for c in build(fit, SHEET).checks if c.name.startswith("screw_fits")]
+    assert c.passed is passed, c.message
+    assert "opposite ways" not in c.message
+    if not passed:
+        assert "engages only 1.5mm < 2.47mm" in c.message
+
+
+def test_a_clinch_nuts_thread_opens_on_its_shank_a_standoffs_on_its_top():
+    nut, standoff = ClinchNut("CLS-M3-1"), Standoff("SO-M3-8")
+    assert (nut.thread.target.node, nut.thread.target.role) == (nut.shank, "bottom")
+    assert (standoff.thread.target.node, standoff.thread.target.role) == (standoff.body, "top")
+
+
+class FitIntoTheStandoff(Clinched):
+    length = 8
+
+    def checks(self):
+        from aicad import screw_fits
+
+        yield screw_fits(M3, self.length * mm, through=self.card.screw, into=self.standoff.thread)
+
+
+@pytest.mark.parametrize("length, passed", [(8, True), (10, True), (12, False)])
+def test_a_screw_down_a_through_standoff_may_not_run_out_of_its_far_end(length, passed):
+    # the TSO-M3-8's thread is its 8mm and 0.63mm shank: past 8.63mm the tip stands out of the sheet's far face, though
+    # the through hole has no depth
+    fit = FitIntoTheStandoff()
+    fit.length = length
+    [c] = [c for c in build(fit, SHEET).checks if c.name.startswith("screw_fits")]
+    assert c.passed is passed, c.message
+    if not passed:
+        assert "out of the TSO-M3-8's far end" in c.message and "10.4mm" in c.message

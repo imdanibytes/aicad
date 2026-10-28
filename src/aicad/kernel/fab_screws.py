@@ -81,14 +81,15 @@ def _quiet(err):
     return str(err), None
 
 
-def head_side(unit, s, profile=None):
-    """`(where screw s's head bears, whether it runs against its clearance hole)` on `unit` (world), the hole on its
-    axis; None when none is. A hole drilled the screw's way: its mouth (W3 fix batch 14: along a slot, where the screw
-    sits in it). Hardware spec §3: a hole drilled from the other face (a screw driven up through a base into a part
-    above, the hole drilled down from the base's top) bears the head on its far end, the part's thickness along the
-    hole past its mouth (`hole_checks.through_depth_at`)."""
+BLIND_TOL = 0.05  # mm: a clearance hole this much shorter than its part is through it (a depth= drawn to the face)
+
+
+def _side(unit, s, profile=None):
+    """`head_side`'s finding, or a string: why there is none where the hole on its axis is drilled from the far face
+    but stops short of the screw's side (a blind clearance hole: the screw meets the part's material first)."""
     from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth, through_depth_at
 
+    why = None
     for a in hole_axes(unit, s.through):
         _, into, _ = _world(unit, a)
         along = _dot(into, s.axis)
@@ -102,8 +103,41 @@ def head_side(unit, s, profile=None):
         depth = through_depth_at(unit, s.through, a, profile)
         if depth is None:
             continue
+        drilled = s.through.depth
+        if drilled is not None and drilled < depth - BLIND_TOL:
+            why = (f"its clearance hole is blind, {_mm(drilled)}mm into the {_mm(depth)}mm part from its far face: "
+                   f"a screw from this side meets {_mm(depth - drilled)}mm of material first")
+            continue
         return tuple(m + depth * d for m, d in zip(mouth, into)), True
-    return None
+    return why
+
+
+def head_side(unit, s, profile=None):
+    """`(where screw s's head bears, whether it runs against its clearance hole)` on `unit` (world), the hole on its
+    axis; None when none is. A hole drilled the screw's way: its mouth (W3 fix batch 14: along a slot, where the screw
+    sits in it). Hardware spec §3: a hole drilled from the other face (a screw driven up through a base into a part
+    above, the hole drilled down from the base's top) bears the head on its far end, the part's thickness along the
+    hole past its mouth (`hole_checks.through_depth_at`); None when that hole is blind, short of the far end (the
+    screw cannot pass the material left: `_side` says so)."""
+    got = _side(unit, s, profile)
+    return None if isinstance(got, str) else got
+
+
+def head_at(unit, s, profile=None):
+    """`(its head's top, its axis outward)` (world) of screw `s` on `unit`, for reach and the build order's steps:
+    `head_side`'s bearing point, the head standing out of it (`access.head_top` for a hole drilled the screw's way;
+    driven against its hole, the head bears on the plain far end, its top a head's height out); None as `head_side`."""
+    from aicad.access import head_top
+
+    got = head_side(unit, s, profile)
+    if got is None:
+        return None
+    point, against = got
+    spec = s.through.spec
+    top = 0.0 if spec is None or spec.purpose != "clearance" else (
+        s.screw.head_h.value if against else head_top(spec, s.screw))
+    out = tuple(-c for c in s.axis)
+    return tuple(m + top * o for m, o in zip(point, out)), out
 
 
 def mouth_of(unit, s, profile=None):
@@ -210,6 +244,7 @@ class _Derived:
     note: str = ""
     gap: str = ""  # what is missing, where no length is found
     goes_into: tuple = ()
+    fill: str = ""  # its fix, where the usual one (a deeper tap, a thinner part) is not it
 
 
 def _derive(root, s, profile) -> _Derived:
@@ -221,8 +256,12 @@ def _derive(root, s, profile) -> _Derived:
     from aicad.kernel.units import _below
 
     a, b = _below(root, s.through.owner), _below(root, s.into.owner)
-    side = head_side(a, s, profile) if a is not None else None
+    side = _side(a, s, profile) if a is not None else None
     size = size_name(s.screw)
+    if isinstance(side, str):
+        return _Derived(None, None, None, gap=f"{size}: {side}",
+                        fill="drill the clearance hole through its part (no depth=), or from the face the screw "
+                             "comes from")
     if side is None or b is None:
         return _Derived(None, None, None, gap=f"{size}: its clearance hole's axis is not found on its part")
     mouth, against = side
@@ -395,8 +434,8 @@ def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow]
             rows[key] = ScrewRow(row.screw, row.length, row.head, a, b, row.count + 1, row.grip, row.engaged,
                                  row.source, row.note, row.goes_into, holes=(*row.holes, *keys))
         if length is None:
-            fill = (f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, through=..., "
-                    f"into=...) for a length you choose")
+            fill = got.fill or (f"a deeper tap, a thinner clamped part, or screw_fits({bolt.name}, <length>, "
+                                f"through=..., into=...) for a length you choose")
             if diags is None:
                 gaps.setdefault((where, got.gap), Gap(where, got.gap, fill))
             else:

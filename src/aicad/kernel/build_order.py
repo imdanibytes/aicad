@@ -323,7 +323,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
     gone = movers | comps
     screws = [s for s in S._holding(g, gone, left) if not S._empty(s, decl)]
     if screws:
-        heads, count = S._screw_heads(node, ctx.flat, screws, ctx.tools)
+        heads, count = S._screw_heads(node, ctx.flat, screws, ctx.tools, ctx.profile)
         blocked, broke, used = None, None, []
         for at in ctx.positions:  # each position measures only the screws none before it reached
             one = _reach(node, replace(decl, at=at, tool=None, room=None), ctx.profile, brief=True,

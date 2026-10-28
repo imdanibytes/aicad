@@ -21,10 +21,10 @@ from aicad.parts.data import PartError, _refuse
 _DAY = "read 2026-10-28 (hardware spec §5)"
 
 IRWIN_PT = Source("Irwin Industrial, PT screws (EJOT PT design recommendations)", "Hole Ø, External Ø, Minimum "
-                  "insertion depth by plastic, as x d; the sizes K30 to K100, d and pitch; WN 1452 pan head dk, k",
+                  "insertion depth by plastic, as x d; the sizes K30 to K100, d and pitch",
                   "public", url="https://www.irwin-ind.com/pdf/PT_SCREWS.pdf",
                   note=f"{_DAY}; EJOT's own figures restated by a distributor ('a guideline: actual application "
-                       "conditions may vary'); the pan head's columns read unclearly, check before tooling")
+                       "conditions may vary'); its head columns name no head: PT_HEAD")
 EJOT_PT = Source("EJOT, PT flyer 08.23", "sizes K10 to K100 (K22 2.2mm, K25 2.5mm), pilot 0.7 to 0.8 x d by "
                  "material, lengths 3 to 100mm", "maker",
                  url="https://www.ejot.de/medias/sys_master/Industry_Flyer/Industry_Flyer/h54/h3c/9331729760286/"
@@ -36,6 +36,13 @@ PT_HOLES = Source("Hole size recommendations for EJOT Type-PT alternatives (a di
 PT_SMALL = Source("PT K22 and K25", "the pitch at PT's 0.447 x d (K30's 1.34, K40's 1.79 read) and the pan head at "
                   "K30's proportions (dk 1.87d, k 0.43d)", "typical",
                   note="the K22 and K25 rows were not in the tables read; scaled from K30 to K50")
+PT_HEAD = Source("PT K30 to K50 pan heads (dk, k)", "dk 5.6 to 9.2mm, k 1.3 to 2.1mm (about 0.43·d)", "typical",
+                 url=IRWIN_PT.url,
+                 note="re-read 2026-10-28: IRWIN_PT prints three K30 to K70 head blocks with no head named on each "
+                      "(dk 6.0 / total k 2.1; dk 5.3 / k 2.0; dk 5.5 / k 1.3 at K30): which is WN 1452's pan head did "
+                      "not read. k 1.3mm at K30 matches the third, likely a countersunk head's; a pan head's is more "
+                      "like 2 to 2.4mm (ISO 7045's M3 2.4mm). Check EJOT's WN 1452 sheet before a head's height "
+                      "matters (a counterbore's depth, a reach's stand-off)")
 SINK = Source("a boss's wall against the wall it stands on", "at most about 60% of the nominal wall, else it sinks "
               "on the face behind it; core the boss, or stand it on ribs", "typical",
               note="the moulders' common rule (Protolabs and Fabcon give 40 to 60% for ribs and bosses): a "
@@ -90,7 +97,7 @@ class PlasticScrew(Bolt):
 _SIZES = (("PT_K22", 2.2, PT_SMALL), ("PT_K25", 2.5, PT_SMALL), ("PT_K30", 3.0, IRWIN_PT), ("PT_K35", 3.5, IRWIN_PT),
           ("PT_K40", 4.0, IRWIN_PT), ("PT_K50", 5.0, IRWIN_PT))
 _PITCH = {3.0: 1.34, 3.5: 1.57, 4.0: 1.79, 5.0: 2.24}
-_HEAD = {3.0: (5.6, 1.3), 3.5: (6.5, 1.5), 4.0: (7.5, 1.8), 5.0: (9.2, 2.1)}
+_HEAD = {3.0: (5.6, 1.3), 3.5: (6.5, 1.5), 4.0: (7.5, 1.8), 5.0: (9.2, 2.1)}  # PT_HEAD: typical, k likely low
 _LENGTHS = (3, 3.5, 4, 4.5, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50)  # EJOT_PT's list
 
 
@@ -98,8 +105,9 @@ def _screw(name: str, d: float, src: Source) -> PlasticScrew:
     pitch = _PITCH.get(d, round(PITCH_SHARE * d, 2))
     dk, k = _HEAD.get(d, (round(1.87 * d, 1), round(0.43 * d, 1)))
     lengths = tuple(float(v) for v in _LENGTHS if 1.5 * d - 1e-9 <= v <= 12 * d + 1e-9)  # assumed: 1.5d to 12d
-    return PlasticScrew(name=name, d=sourced(d * mm, EJOT_PT), head_d=sourced(dk * mm, src),
-                        head_h=sourced(k * mm, src), nut_af=None, nut_h=None, pitch=sourced(pitch * mm, src),
+    head = PT_HEAD if d in _HEAD else src
+    return PlasticScrew(name=name, d=sourced(d * mm, EJOT_PT), head_d=sourced(dk * mm, head),
+                        head_h=sourced(k * mm, head), nut_af=None, nut_h=None, pitch=sourced(pitch * mm, src),
                         source=str(IRWIN_PT), lengths=lengths)
 
 

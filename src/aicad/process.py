@@ -184,6 +184,15 @@ PROCESSES = {
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                                "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
                      blank="aicad.kernel.sheet_lints:blank"),
+    # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
+    # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the
+    # fab pack's `cut/` (`aicad.kernel.fab_cut`)
+    "cut": Process("cut", "profile cut from plate (laser, waterjet or plasma): a 2D outline and its holes through the "
+                          "plate's thickness", "cut",
+                   ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge"),
+                   lints_module="aicad.kernel.cut_lints", part_file="step", fab_module="aicad.kernel.fab_cut",
+                   colour="#6F8FAF", scopable=("cut-profile", "cut-small-hole", "hole-edge"),
+                   blank="aicad.kernel.cut_lints:blank"),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
@@ -211,6 +220,13 @@ PROCESSES = {
                      "(the timber card's; aicad.kits.framing.sheet)", "board", ("board-stock", "board-size", "hole-edge"),
                      lints_module="aicad.kernel.board_lints", part_file="step", fab_module="aicad.kernel.fab_boards",
                      colour="#D6B97C", scopable=("hole-edge",), blank="aicad.kernel.board_lints:blank"),
+    # cut from a roll of fabric and sewn: a panel whose edges are hemmed or sewn into sleeves round rails
+    # (`aicad.kits.sewn`, `aicad.kernel.sewn_lints`); its cut patterns at 1:1 in the fab pack's `sewn/`
+    # (`aicad.kernel.fab_sewn`)
+    "sewn": Process("sewn", "sewn textile: fabric panels cut from a roll, hemmed, and sewn into sleeves round their "
+                            "rails (aicad.kits.sewn)", "sewn", ("sewn-stock", "sewn-width", "hole-edge"),
+                    lints_module="aicad.kernel.sewn_lints", part_file="step", fab_module="aicad.kernel.fab_sewn",
+                    colour="#8C7B55", scopable=("hole-edge",), blank="aicad.kernel.sewn_lints:blank"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
@@ -272,6 +288,10 @@ MATERIALS = {
     # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
     "polyester": 1.38,
     "pa66": 1.14,
+    # typical: a 12oz/yd² polyester (or cotton) duck canvas, about 407 g/m² and about 1mm thick, so about 0.40g/cm³
+    # over its thickness (assumed: no maker's sheet read; 10 to 12oz duck runs 340 to 410 g/m², 0.8 to 1.1mm): a
+    # sewn panel's (`aicad.kits.sewn`) weight per area is this times its thickness
+    "polyester_canvas": 0.40,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
     # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
     # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the

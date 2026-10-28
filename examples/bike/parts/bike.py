@@ -8,8 +8,8 @@ Intake:
   angle, a 70mm bottom bracket drop, 410mm chainstays, a 150mm head tube; a 370mm axle-to-crown fork with 45mm of
   rake. The stack is solved so both axles sit 70mm above the bottom bracket.
 - Process: every tube is 4130 cut from a stockist's sizes, the main triangle's three butted (given: "welds"; assumed:
-  TIG, chromoly);
-  the dropouts are 5mm 4130 plate and the fork crown a 4130 block, machined; the wheels are bought (envelopes only).
+  TIG, chromoly); the dropouts are 5mm 4130 plate, laser cut (`process = "cut"`), and the fork crown a 4130 block,
+  machined; the wheels are bought (envelopes only).
 - Tubes (OD x wall): top tube 1-1/8in x 0.8/0.5/0.8mm and seat tube 1-1/8in x 0.9/0.6/0.9mm, down tube 1-1/4in x
   0.9/0.6/0.9mm, each double-butted (100mm butts, the seat tube's top one 150mm for the seat post's clamp, 40mm
   tapers: a 4130 road set's sizes, typical), head tube 1-1/2 x .083in (reamed
@@ -157,9 +157,10 @@ class Dropout(Part):
     """A 5mm 4130 plate dropout, in its own axes with the axle's centre at its origin, the side view in its x and y
     (the world's x and z) and its thickness along its own +z (the world's -y): a boss round the axle, a slot open
     downward for the 9mm axle, and a tab along each stay (`a` and `b`, deg in the side view; equal for a fork's one
-    blade), slotted into the stay's end. Laser cut and machined; welded to the stays."""
+    blade), slotted into the stay's end. Laser cut from plate (`process = "cut"`: its profile in the fab pack's
+    `cut/`); welded to the stays."""
 
-    process = "cnc"
+    process = "cut"
     a: Angle = 0 * deg
     b: Angle = 0 * deg
 
@@ -169,8 +170,6 @@ class Dropout(Part):
         if abs(self.b.value - self.a.value) > 1e-9:
             self.tab_b = self._tab(self.b, SEATSTAY[0] + 6)
         self.slot = Extrude(Sketch.rect(10 * mm, 25 * mm).at(0 * mm, -7.5 * mm, PLATE * mm), PLATE * mm, cut=True)
-        self.allow("cnc-inside-corner", reason="laser cut from 5mm plate, not milled: the beam leaves a kerf's radius "
-                                               "in an inside corner, not a cutter's")
 
     def _tab(self, angle, width):
         a = math.radians(angle.value)

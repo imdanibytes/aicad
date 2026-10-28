@@ -89,7 +89,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips",
              # every process's body lints (`aicad.process.PROCESSES`: the CNC, casting, moulding, turning, tube, timber,
-             # sheet-metal and solid-wood lints; `hole-edge` on every process)
+             # sheet-metal, profile-cutting and solid-wood lints; `hole-edge` on every process)
              *dict.fromkeys(c for p in PROCESSES.values() for c in p.lints),
              # R2: the face a rail is screwed to
              "rail-datum",
@@ -138,7 +138,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
                               "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
                               # a gear's shoulder in its cutter's way (`aicad.kernel.gear_lints`)
-                              "gear-runout"})
+                              "gear-runout",
+                              # plan rev 2 item 10: a profile-cut part's face off its profile, machined after
+                              "cut-profile"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

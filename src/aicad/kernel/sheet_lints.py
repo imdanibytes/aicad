@@ -415,16 +415,7 @@ def blank(node, frame, text: str, material: str, profile) -> str:
 
     if profile is None:
         return text
-    corners = [f for f in part.features if isinstance(f, Corner)]
     flat = flat_of(node, profile)
-    t_part = flat.thickness if not isinstance(flat, NotASheet) else None
-    for c in corners:
-        lo, hi = rules.CORNER_GAP
-        top = hi * t_part if t_part is not None else None
-        if c.gap < lo - 1e-9 or (top is not None and c.gap > top + 1e-9):
-            diag(WARNING, "sheet-corner", f"{c} leaves a {_mm(c.gap)} gap between its legs: "
-                                          f"{'under ' + _mm(lo) + ', the second leg binds on the first as it is bent' if c.gap < lo else 'over the thickness, ' + _mm(top) + ': the corner is open'} "
-                                          f"({rules.CORNER.title})", c, "faces")
     if isinstance(flat, NotASheet):
         return text
     w, h = (round(v, 1) + 0.0 for v in flat.size)

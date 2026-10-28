@@ -25,8 +25,14 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
 | `Draft(faces, angle, neutral)` | `faces` |  |
-| `Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
+| `Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
 | `Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
+| `Corner(a, b, *, kind="overlap", gap=0.2*mm, relief=None)` | `faces`, `relief` |  |
+| `Hem(edge, length, *, toward, gap=0*mm)` | `inner`, `outer`, `end`, `bend`, `side` |  |
+| `Jog(edge, length, *, toward, offset, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None)` | `inner`, `outer`, `end`, `bend`, `side`, `rise` |  |
+| `Embosses(face, height, *, d=None, size=None, at=None, angle=60*deg, radius=None)` | `top`, `wall` |  |
+| `ExtrudedHoles(face, d, height, *, at=None)` | `collar`, `wall` |  |
+| `Perforation(face, d, pitch, *, size, at=(0*mm, 0*mm), pattern="staggered", margin=0*mm)` | `wall` |  |
 | `WrenchFlats(af, length, *, flats=2, angle=0*deg)` | `flat`, `shoulder` |  |
 
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.

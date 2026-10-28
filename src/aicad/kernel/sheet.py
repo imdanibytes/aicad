@@ -551,12 +551,17 @@ def _common(a, b):
     return op.Shape() if op.IsDone() else None
 
 
-def _run_on(side_face, toward_n, toward_p, keep_n, keep_p, keep_off: float, size: float, feature, what: str):
+def _run_on(side_face, toward_n, toward_p, keep_n, keep_p, keep_off: float, size: float, feature, what: str,
+            short: str | None = None):
     """A leg's run-on past its end `side_face`: the face's prism along its normal, as far as the plane (`keep_p`,
-    `keep_n`) offset `keep_off` along `keep_n` lets it, the part on `keep_n`'s side kept."""
+    `keep_n`) offset `keep_off` along `keep_n` lets it, the part on `keep_n`'s side kept. `short` is the refusal when
+    the plane lies behind the end but the face does face it (the gap asked for leaves no run-on)."""
     n, c = _plane(side_face)
-    reach = float((toward_p - c) @ toward_n) / float(n @ toward_n) if abs(float(n @ toward_n)) > 0.2 else -1.0
+    facing = abs(float(n @ toward_n)) > 0.2
+    reach = float((toward_p - c) @ toward_n) / float(n @ toward_n) if facing else -1.0
     if reach <= TOL:
+        if facing and short is not None and reach > -float(feature.gap) - TOL:
+            raise KernelOpError(feature, short)
         raise KernelOpError(feature, f"{what} does not reach the other flange: {feature.a} and {feature.b} must be "
                                      f"bent off two edges of the sheet that meet at a corner, toward the same side")
     long = BRepPrimAPI_MakePrism(side_face, gp_Vec(*map(float, (reach + size / 8) * n))).Shape()
@@ -599,7 +604,10 @@ def corner(body: TaggedShape, feature) -> TaggedShape:
     g = feature.gap
     if feature.kind == "overlap":
         run_a = _run_on(sa, n_bo, p_bo, -n_bo, p_bo, 0.0, size, feature, f"{a}'s leg")
-        run_b = _run_on(sb, n_ai, p_ai + g * n_ai, n_ai, p_ai, g, size, feature, f"{b}'s leg")
+        run_b = _run_on(sb, n_ai, p_ai + g * n_ai, n_ai, p_ai, g, size, feature, f"{b}'s leg",
+                        f"gap={g:g}mm leaves {b}'s leg nothing to run on: {a}'s inside face is nearer its end than "
+                        f"that (an overlap corner's gap is under the bend's inside radius; a gap that wide is an open "
+                        f"corner: leave the Corner out, or make it a mitre)")
     else:  # mitre: each to the other's outside, cut on the plane between their outer faces
         m = n_ao - n_bo
         if float(np.linalg.norm(m)) < 1e-6:

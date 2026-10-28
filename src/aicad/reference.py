@@ -50,7 +50,9 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 METHODS = {
     Flange: ("sheet metal (process = \"sheet\", aicad help project's [sheet]): bends a leg off an edge face "
              "(an Extrude's side[\"+u\"], a flange's end) toward a face of the sheet; height= the outside height (up "
-             "to 90deg), or length the leg past the bend; side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
+             "to 90deg), or length the leg past the bend, or outline= a Sketch of the leg in its own frame (origin at the "
+             "root's middle on its inner face, u along the edge, v along the leg: a tapered tab, a notched leg); "
+             "side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
              "runs into the sheet is feature-failed; on a bent sheet give a hole or cut depth= the thickness, or it "
              "goes on through the far wall"),
     Louvres: ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "

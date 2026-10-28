@@ -217,6 +217,9 @@ STOPPING = frozenset({
     "follows-rule",
     # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
     "bad-gear",
+    # a planar linkage or its statics refused at its line, with the fix (the folding chair, aicad.kits.mech.Linkage,
+    # stands): its degrees of freedom, pins that do not meet, a range past a toggle or out of reach
+    "bad-linkage",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
     "bad-part",
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp

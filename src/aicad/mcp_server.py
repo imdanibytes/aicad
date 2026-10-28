@@ -664,6 +664,13 @@ class AicadTools:
             show_flexible: Annotated[bool, Field(
                 description="with explode, draw the cables and belts (hidden by default), riding with their "
                             "assembly, not pulled off")] = False,
+            animate: Annotated[str | None, Field(
+                description="an animated GIF a view, written as <part>-animate-<view>.gif: the build moved through "
+                            "a motion port's whole range and back (its path from the root: folding, x.travel; "
+                            "several comma-separated move together), the first frame returned as the image. Only "
+                            "views and size combine with it")] = None,
+            frames: Annotated[int | None, Field(
+                description="with animate, the poses one way (2 to 240, default 24)")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
@@ -671,7 +678,7 @@ class AicadTools:
         `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
         The model's checks do not run unless `checks`, or `highlight=['diagnostics']` (it marks the failed
         checks) without `checks=false`. `explode` draws an exploded view from the build orders (with `steps`,
-        numbered), written to <root>/out/<part>-explode-<view>.png.
+        numbered), written to <root>/out/<part>-explode-<view>.png. `animate` draws a motion's range as a GIF a view.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled, then each `not exploded: <path> (<why>)` and `overlaps in the exploded view: <a> / <b>` when
@@ -688,11 +695,20 @@ class AicadTools:
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
                               labels=labels, section=cut, print_pose=print_pose, checks=checks,
-                              explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible)
+                              explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible,
+                              **({"animate": animate} if animate else {}), **({"frames": frames} if frames else {}))
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
-            for shown in output["views"]:
+            for shown in output.get("animations", ()):
+                png = shown.pop("png")
+                path = directory / f"{name}-animate-{shown['view']}.gif"
+                failed = write_png(shown.pop("gif"), path)
+                if failed:
+                    return pngs, failed
+                shown["path"] = str(path)
+                pngs.append(png)
+            for shown in output.get("views", ()):
                 png = shown.pop("png")
                 path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None)
                 failed = write_png(png, path)
@@ -704,7 +720,11 @@ class AicadTools:
 
         def text(output, _):
             lines = []
-            for shown in output["views"]:
+            for shown in output.get("animations", ()):
+                spans = ", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])
+                lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames "
+                             f"({spans})  {shown['path']}")
+            for shown in output.get("views", ()):
                 lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['path']}")
                 lines += legend_text(shown["legend"], steps=steps)
             return lines + not_exploded_text(output)

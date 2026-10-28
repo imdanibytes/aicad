@@ -1449,3 +1449,5 @@ The maintainer approved running milestones in parallel, each in its own cloud th
 - **Next:** pose animation (X1's carry-over).
 
 **2026-10-26:** W4 (the mains side) ran alongside the controller settings and a second object, gap 1 of the buildability assessment (`/mnt/project-files/renders/buildable/STATUS.md`). The router now has a fused, switched inlet, an e-stop that cuts all three supplies through a latched contactor (`estop_ok`), and protective earth to every supply (`earthed`). The electronics bay's cover is carried over, with the enclosure. OCCT IDs 120 to 129 were unused.
+
+**2026-10-28:** Pose animation, X1's carry-over, landed with the folding chair (`examples/chair`, a generality test): `aicad render --animate MOTION` draws a motion port's range as a GIF a view, each frame the built solids moved rigidly (no rebuild, no checks), the camera fitted to every frame. The chair also brought planar linkages (`mech.Linkage`: closed loops solved at any pose, swept by `turns`) and their statics (`mech.stands`). Findings: `docs/superpowers/practice/2026-10-28-chair-linkage-findings.md`. OCCT 280–289 unused.

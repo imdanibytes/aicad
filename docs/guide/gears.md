@@ -168,7 +168,32 @@ A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mec
 | `mech.Belt(..., tensioner=)` | Not yet: the Slide that moves one of the belt's idlers |
 | `mech.turns` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
 
-Each "not yet" refuses a Swing at the call, naming what it takes. `mech.planar_motion(p0, p1)` returns `(turn deg, du mm, dv mm)`, the rigid motion in the plane that takes one `Pose` to another: `turns` of a planetary moves the sun and planets by it. It moves nothing itself and solves no linkage, so place parts at their poses instead (`GB.planet_poses(crank)`, `m.pose_b(...)`).
+Each "not yet" refuses a Swing at the call, naming what it takes. `mech.planar_motion(p0, p1)` returns `(turn deg, du mm, dv mm)`, the rigid motion in the plane that takes one `Pose` to another: `turns` of a planetary moves the sun and planets by it. It moves nothing itself and solves no linkage: for a closed loop of links, use a `mech.Linkage`.
+
+### Linkages
+
+A `mech.Linkage` is links pinned into closed loops in one plane, one turn driving them all: a four-bar, a folding chair. Each link (a child part or sub-assembly) is built at drive 0 in its own frame, its points in its own x and y; `mech.Pin(name, a, pa, b, pb, d=8*mm, bolt=[...])` says link `a`'s point `pa` turns on link `b`'s `pb`. The linkage solves where every link stands at any drive angle, places them, and is a motion like a Slide or a Swing:
+
+```python fragment
+self.lk = mech.Linkage(self.front, [
+    mech.Pin("a", self.front, A, self.rear, A, d=8 * mm, bolt=[self.bolt_a_l, self.bolt_a_r]),
+    mech.Pin("b", self.front, B, self.seat, B, d=8 * mm),
+    mech.Pin("c", self.rear, C, self.struts, C, d=8 * mm),
+    mech.Pin("d", self.struts, D, self.seat, D, d=8 * mm),
+], drive="a", range=(0 * deg, 86.6 * deg), at=self.fold, normal="-y",
+    rides=[(self.seat.pad_l, self.rear)], name="fold")
+self.lk.place()                    # every link .at() its pose for `fold`
+self.port("folding", self.lk)      # aicad render --animate folding
+```
+
+| Call | What it does |
+|---|---|
+| `mech.turns(self, lk)` | Sweeps every pair of parts on two links (and each moving part against the still ones) over the whole range, continuously: a pair side by side along the plane's normal is proved apart at once, the rest bisected between steps. A pin's bolt is not swept against the link it turns in, nor a `rides` pair (a stop and what it bears on) |
+| `lk.pose(link, angle)`, `lk.point(link, p, angle)`, `lk.pin_point(name)` | A link's frame (u, v, turn), a point of it, a pin, at an angle: for placing bolts and for a `check()` |
+| `lk.to(angle)` | A pose for `reach(..., at=)` |
+| `mech.stands(lk, loads=, feet=, stops=, friction=0.3)` | Its statics at one pose (`at=`, default as built): held, each stop pushing, on its feet, the feet's grip (shared by how hard each presses; `friction=None` for feet blocked by a test rig), each link's in-plane `weld.tube`s as beams against the metal's yield over 1.1, each pin in shear and in bearing on the tube walls (EN 1993-1-8) |
+
+A linkage must have one degree of freedom (3(links - 1) = 2 pins + 1), its pins must meet at drive 0, and its range must run through 0 and stop short of a toggle; each is `bad-linkage` at its line, naming the fix. [examples/chair/](../../examples/chair/) is a folding camp chair: four welded frames, its fold swept and its open pose loaded.
 
 Steel gears carrying power are rated, not only meshed. [examples/reducer/](../../examples/reducer/) is a two-stage helical reducer (19/67 twice, 12.4:1) in a grey-iron housing, its gears cut on and keyed to three shafts on 62xx ball bearings:
 

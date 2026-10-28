@@ -1,0 +1,445 @@
+"""A folding camp chair: four welded steel tube frames pinned into a four-bar that folds flat, with a canvas seat and
+back: aicad's linkage example.
+
+Intake:
+- Purpose: a folding chair for camping and the garden, for one adult (assumed: the user asked for "a folding camp
+  chair" that tests "linkages that change shape": a four-bar that folds is the common one).
+- Size: a 440mm seat height at its rear, 400mm deep and 450mm wide between the rails, the back 860mm off the floor;
+  it folds to about 120mm thick (assumed: a typical camp chair's).
+- Load: a 100kg sitter with margin (EN 581-2 and EN 12520's static seat load is about 1300N in their lighter
+  classes; the back and the front edge loads below are of the same kind; recalled, not read from the standards).
+- Process: every frame is straight-gauge steel tube cut from a stockist's inch sizes and welded (assumed: TIG, mild
+  steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs are 5mm plate, laser cut; the
+  pivots are M8 hex bolts with nuts, bought; the seat and back are sewn polyester canvas, bought.
+- Tubes (OD x wall): the front frame's and rear legs' 1 x .065in (`mech.stands` sized them: 7/8 x .049in, the
+  first pick, yields at the front frame's bend under the seat load), the seat rails 7/8 x .065in (.049 yields at `d` under the
+  seat and back load), the struts and
+  every cross rail 3/4 x .049in.
+
+Options considered:
+1. A four-bar ("director's" side fold): the front legs and back are one bent tube a side (the ground link), the rear
+   legs pivot on it where they cross, the seat pivots on its back, and a strut joins the rear legs to the seat.
+   Chosen: one fold turns every link, so one drive angle names every pose; it folds flat in its own plane, and it is
+   the planar linkage `mech.Linkage` solves.
+2. An X-frame camp chair (the "quad" chair): legs scissored in two planes, folding sideways as well as front to back.
+   Its links move in more than one plane, which `Linkage` does not solve (a spatial linkage: a later step).
+3. A sling chair on two U-frames with a single pivot each side: one pin, so nothing to solve; it tests less.
+
+The linkage (the side view, mm, x forward and z up, the open chair): the front frame (ground) runs from its front foot
+up through the crossing pin `a` to a bend at the seat's back, then up to the top of the back; the rear legs run from
+their foot up through `a` to the stop under the seat's front; the seat turns on `b`, a tab in front of the back; the
+strut joins `c` (a tab on the rear legs, above `a`) to `d` on the seat rail. It was synthesised for the fold: the
+rear legs turned 86.6deg on `a` lie along the front legs, and the seat then lies along the back; of the tabs that
+reach that, these keep the strut's transmission angle at 30deg or more over the fold (so it never nears a toggle)
+and its pin `d` 50mm clear of the back when folded.
+
+Layers (y, centre outward, each side): the seat at 225, the front frame at 251.8, the rear legs at 280.2 (a 3mm gap
+between each, for washers, not modelled), the struts outside at 305.4. Each pin is an M8 bolt a side; `d`'s spans the
+front frame's and rear legs' layers inside a spacer sleeve.
+
+What aicad checks: the fold (every pair of links, and the bolts, kept apart over the whole range, `mech.turns`);
+the open chair standing under three load cases, held by its pins, the stop where the rear legs' tops bear under the
+seat and the floor (`mech.stands`: the stop pushes, both feet stay down, the feet's grip, each frame's tubes in
+bending and each bolt in shear and bearing); the welds (`weld.checks`); the bolts in their holes. What it does not:
+the canvas's pull on the rails, a load off the middle, buckling, fatigue, the welded tabs (the weld kit has no
+tab-on-tube joint), and the chair's own weight in its statics."""
+import math
+
+from aicad import (
+    Angle,
+    Assembly,
+    Box,
+    Cut,
+    Cylinder,
+    Length,
+    N,
+    Part,
+    Tool,
+    check,
+    deg,
+    kg,
+    mass,
+    mm,
+    no_interference,
+)
+from aicad.kits import mech, weld
+
+# steel tube (OD, wall), mm: a stockist's inch sizes
+RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
+LEG = (25.4, 1.651)  # 1 x .065: the front frame and the rear legs (sized by `stands`: 7/8 x .049 yields)
+SIDE = (22.225, 1.651)  # 7/8 x .065: the seat rails (7/8 x .049 yields at `d` under the seat and back load)
+PLATE = 5.0  # the pivot tabs
+BEND = 60.0  # the front frame's bend, centreline radius (a bender's die, 2.7 x OD)
+TAB_START = LEG[0] / 2 - LEG[1] / 2  # a tab's foot from a leg's axis, mid-wall
+HOLE = 8.4  # an M8 bolt's clearance hole (ISO 273, medium)
+BOLT = 8.0
+
+# the layers, each side of the middle (world y), mm
+GAP_Y = 3.0  # between layers: a washer's room
+YS = 225.0
+YF = YS + SIDE[0] / 2 + GAP_Y + LEG[0] / 2
+YR = YF + LEG[0] + GAP_Y
+YK = YR + LEG[0] / 2 + GAP_Y + RAIL[0] / 2
+
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1])
+
+
+def _along(a, b, t):
+    """The point `t` of the way from `a` to `b`."""
+    return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+
+
+def _unit(v):
+    n = math.hypot(*v)
+    return (v[0] / n, v[1] / n)
+
+
+def _at_z(a, b, z):
+    """The point on line `a`-`b` at height `z`."""
+    return _along(a, b, (z - a[1]) / (b[1] - a[1]))
+
+
+def _floor_end(foot, top, r):
+    """Where a leg along `foot`-`top` (its line meeting the floor at `foot`) ends, cut square, so its end's lowest
+    edge stands on the floor: `(end, contact)`."""
+    d = _unit(_sub(top, foot))
+    end = _at_z(foot, top, r * abs(d[0]))
+    side = (d[1], -d[0]) if d[0] > 0 else (-d[1], d[0])  # square to the leg, downward
+    return end, (end[0] + r * side[0], 0.0)
+
+
+def _cross(p1, p2, p3, p4):
+    """Where line p1-p2 meets line p3-p4."""
+    d1, d2 = _sub(p2, p1), _sub(p4, p3)
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    t = ((p3[0] - p1[0]) * d2[1] - (p3[1] - p1[1]) * d2[0]) / den
+    return _along(p1, p2, t)
+
+
+# the side view, the open chair (x forward, z up), mm
+F_FLOOR, F_BEND, F_TOP = (430.0, 0.0), (90.0, 430.0), (10.0, 860.0)  # the front frame's line: floor, bend, top
+R_FLOOR, R_TOP = (-40.0, 0.0), (420.0, 410.0)  # the rear legs' line
+S_BACK, S_FRONT = (70.0, 440.0), (470.0, 452.0)  # the seat rails' ends
+UP = _unit(_sub(F_TOP, F_BEND))  # up the back
+FWD = (UP[1], -UP[0])  # square to it, forward
+A = _cross(F_FLOOR, F_BEND, R_FLOOR, R_TOP)  # the rear legs cross the front legs
+B = (F_BEND[0] + 25 * UP[0] + 34 * FWD[0], F_BEND[1] + 25 * UP[1] + 34 * FWD[1])  # the seat's pivot, on a tab
+C = (304.5, 273.6)  # the strut on the rear legs' tab
+D = (172.4, 446.4)  # the strut on the seat rail
+FOLD = math.degrees(math.atan2(F_BEND[1] - F_FLOOR[1], F_BEND[0] - F_FLOOR[0])
+                    - math.atan2(R_TOP[1] - R_FLOOR[1], R_TOP[0] - R_FLOOR[0]))  # the rear legs along the front's
+F_END, F_FOOT = _floor_end(F_FLOOR, F_BEND, LEG[0] / 2)
+R_END, R_FOOT = _floor_end(R_FLOOR, R_TOP, LEG[0] / 2)
+R_UP = _unit(_sub(R_TOP, R_FLOOR))
+R_STOP = (R_TOP[0] - LEG[0] / 2 * R_UP[1], R_TOP[1] + LEG[0] / 2 * R_UP[0])  # the rear legs' top edge: the stop
+F_STRETCH = _at_z(F_FLOOR, F_BEND, 90.0)  # the front legs' stretcher
+R_STRETCH = (R_END[0] + 30 * R_UP[0], R_END[1] + 30 * R_UP[1])  # the rear legs', by the feet: clear of the front's
+BACK_RAIL = (F_TOP[0] - 30 * UP[0], F_TOP[1] - 30 * UP[1])
+SEAT_TOP = (280.0, 447.0)  # the seat's middle, on the canvas
+
+
+def _rail_z(x):
+    """The seat rails' axis's height at `x`."""
+    return S_BACK[1] + (x - S_BACK[0]) * (S_FRONT[1] - S_BACK[1]) / (S_FRONT[0] - S_BACK[0])
+
+
+def P(p, y=0.0):
+    """A side-view point `p` (x, z) at world `y`, in a link's own axes: its x and y the side view's, its +z the world's
+    -y (every link is built open, in the plane `Linkage(normal="-y")` turns it in)."""
+    return (p[0] * mm, p[1] * mm, -y * mm)
+
+
+class Tab(Part):
+    """A 5mm steel pivot tab, laser cut, in its link's plane at `z` (its own z the link's): a bar `width` wide from
+    `x0, y0` (on its tube's axis) to the pin at `x1, y1`, round there, the tube's round cut from its foot (`Cut(tab,
+    by=tube)`) and its pin's hole by the pin's room. Welded to the tube's side."""
+
+    process = "cnc"
+    x0: Length = 0 * mm
+    y0: Length = 0 * mm
+    x1: Length = 30 * mm
+    y1: Length = 0 * mm
+    z: Length = 0 * mm
+    width: Length = 24 * mm
+    start: Length = 10.5 * mm  # from the tube's axis: inside its wall, so the cut leaves it on the tube's round
+    # (10.5 for a 7/8 x .065 tube's wall, 9.5 to 11.1; TAB_START for the legs')
+
+    def build(self):
+        dx, dy = (self.x1 - self.x0).value, (self.y1 - self.y0).value
+        length = math.hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        s = self.start.value
+        mid = (length + s) / 2
+        z0 = self.z - PLATE / 2 * mm
+        self.bar = Box((length - s) * mm, self.width, PLATE * mm).at(
+            self.x0 + mid * ux * mm, self.y0 + mid * uy * mm, z0, turn=math.degrees(math.atan2(uy, ux)) * deg)
+        self.eye = Cylinder(self.width / 2, PLATE * mm).at(self.x1, self.y1, z0)
+
+
+class PinRoom(Tool):
+    """An M8 bolt's clearance hole, Ø8.4, along its link's own z from `z0` to `z1` at `(x, y)`: cut through each tube
+    and tab the pin passes (`Cut(tube, by=room)`)."""
+
+    x: Length = 0 * mm
+    y: Length = 0 * mm
+    z0: Length = -10 * mm
+    z1: Length = 10 * mm
+
+    def build(self):
+        self.body = Cylinder(HOLE / 2 * mm, self.z1 - self.z0).at(self.x, self.y, self.z0)
+
+
+class Canvas(Part):
+    """A sewn polyester canvas panel, `length` x `width`, 1.5mm thick, bought: modelled flat between its rails (its
+    hems wrapped round them are not), its own x along `turn` (deg) in its link's plane, centred at `(x, y)`."""
+
+    process = "none"
+    material = "polyester"
+    x: Length = 0 * mm
+    y: Length = 0 * mm
+    turn: Angle = 0 * deg
+    length: Length = 300 * mm
+    width: Length = 400 * mm
+
+    def build(self):
+        # its length along `turn` in the plane, its width along the link's z (the chair's width)
+        self.panel = Box(self.length, 1.5 * mm, self.width).at(self.x, self.y, -self.width / 2, turn=self.turn)
+
+
+class StopPad(Part):
+    """A steel block welded under a seat rail: the rear legs' tops bear on its flat underside when the chair is open
+    (the stop that holds it open under a sitter). From the rail's layer out across the front frame's to the rear
+    legs'."""
+
+    process = "cnc"
+    x: Length = 0 * mm
+    top: Length = 0 * mm  # its top, just inside the rail's wall (the rail's round cut from it)
+    bottom: Length = 0 * mm
+    z0: Length = 0 * mm
+    z1: Length = 0 * mm
+
+    def build(self):
+        h = self.top - self.bottom
+        self.block = Box(32 * mm, h, self.z1 - self.z0).at(self.x, (self.top + self.bottom) / 2, self.z0)
+
+
+class PivotBolt(Part):
+    """An M8 hex bolt and nut, bought: modelled as the shank from its own z 0 to `grip`, a Ø13 head below 0 and a
+    nut above `grip`; a Ø14 spacer tube on the shank from `sleeve0` to `sleeve1` between its links (none when they
+    are equal)."""
+
+    process = "none"
+    material = "steel"
+    grip: Length = 50 * mm
+    sleeve0: Length = 0 * mm
+    sleeve1: Length = 0 * mm
+
+    def build(self):
+        self.shank = Cylinder(BOLT / 2 * mm, self.grip + 8 * mm).at(0 * mm, 0 * mm, -1 * mm)
+        self.head = Cylinder(6.5 * mm, 5.3 * mm).at(0 * mm, 0 * mm, -5.3 * mm)
+        self.nut = Cylinder(6.5 * mm, 6.5 * mm).at(0 * mm, 0 * mm, self.grip)
+        if self.sleeve1.value > self.sleeve0.value:
+            self.spacer = Cylinder(7 * mm, self.sleeve1 - self.sleeve0).at(0 * mm, 0 * mm, self.sleeve0)
+
+
+def _room(at, y0, y1):
+    """A `PinRoom` at side-view point `at` through world y from `y0` to `y1` (in a link's own z, -y)."""
+    return PinRoom(x=at[0] * mm, y=at[1] * mm, z0=-y1 * mm, z1=-y0 * mm)
+
+
+class FrontFrame(Assembly):
+    """The front legs and back, one bent 1in tube a side, with the back's top rail, the front legs' stretcher, the
+    seat's pivot tabs and the back canvas: the linkage's ground."""
+
+    def build(self):
+        od, wall = LEG[0] * mm, LEG[1] * mm
+        for side, y in (("l", YF), ("r", -YF)):
+            setattr(self, f"leg_{side}", weld.tube(P(F_END, y), P(F_TOP, y), via=[P(F_BEND, y)], bend=BEND * mm,
+                                                   od=od, wall=wall))
+        self.back_rail = weld.tube(P(BACK_RAIL, -YF), P(BACK_RAIL, YF), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.stretcher = weld.tube(P(F_STRETCH, -YF), P(F_STRETCH, YF), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.bl = weld.cope(self.back_rail, onto=self.leg_l, vent=True)
+        self.br = weld.cope(self.back_rail, onto=self.leg_r)
+        self.sl = weld.cope(self.stretcher, onto=self.leg_l, vent=True)
+        self.sr = weld.cope(self.stretcher, onto=self.leg_r)
+        foot = (F_BEND[0] + 25 * UP[0], F_BEND[1] + 25 * UP[1])  # the tab's foot, on the back's axis
+        for side, y in (("l", YF), ("r", -YF)):
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, start=TAB_START * mm)
+            setattr(self, f"tab_{side}", tab)
+            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"leg_{side}")))
+        self.room_a = _room(A, -YF - 15, YF + 15)
+        self.room_b = _room(B, -YF - 5, YF + 5)
+        for side in ("l", "r"):
+            setattr(self, f"hole_a_{side}", Cut(getattr(self, f"leg_{side}"), by=self.room_a))
+            setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
+        lo = (F_BEND[0] + 70 * UP[0], F_BEND[1] + 70 * UP[1])
+        hi = (BACK_RAIL[0] - 25 * UP[0], BACK_RAIL[1] - 25 * UP[1])
+        mid = _along(lo, hi, 0.5)
+        self.back = Canvas(x=mid[0] * mm, y=mid[1] * mm, turn=math.degrees(math.atan2(UP[1], UP[0])) * deg,
+                           length=math.dist(lo, hi) * mm, width=2 * (YF - LEG[0] / 2 - 4) * mm)
+
+    def checks(self):
+        yield from weld.checks(self)
+
+
+class RearLegs(Assembly):
+    """The rear legs, a straight 1in tube a side, their stretcher by the feet and the struts' tabs above the
+    crossing pin."""
+
+    def build(self):
+        od, wall = LEG[0] * mm, LEG[1] * mm
+        for side, y in (("l", YR), ("r", -YR)):
+            setattr(self, f"leg_{side}", weld.tube(P(R_END, y), P(R_TOP, y), od=od, wall=wall))
+        self.stretcher = weld.tube(P(R_STRETCH, -YR), P(R_STRETCH, YR), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.sl = weld.cope(self.stretcher, onto=self.leg_l, vent=True)
+        self.sr = weld.cope(self.stretcher, onto=self.leg_r)
+        # the tab's foot: C's foot on the legs' axis
+        t = (C[0] - R_FLOOR[0]) * R_UP[0] + (C[1] - R_FLOOR[1]) * R_UP[1]
+        foot = (R_FLOOR[0] + t * R_UP[0], R_FLOOR[1] + t * R_UP[1])
+        for side, y in (("l", YR), ("r", -YR)):
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=C[0] * mm, y1=C[1] * mm, z=-y * mm, start=TAB_START * mm)
+            setattr(self, f"tab_{side}", tab)
+            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"leg_{side}")))
+        self.room_a = _room(A, -YR - 15, YR + 15)
+        self.room_c = _room(C, -YR - 5, YR + 5)
+        for side in ("l", "r"):
+            setattr(self, f"hole_a_{side}", Cut(getattr(self, f"leg_{side}"), by=self.room_a))
+            setattr(self, f"hole_c_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_c))
+
+    def checks(self):
+        yield from weld.checks(self)
+
+
+class Seat(Assembly):
+    """The seat rails, a 7/8 x .065in tube a side, the front and back rails, the pivot tabs at `b`, the stop pads under the
+    rails' fronts and the seat canvas."""
+
+    def build(self):
+        od, wall = SIDE[0] * mm, SIDE[1] * mm
+        for side, y in (("l", YS), ("r", -YS)):
+            setattr(self, f"rail_{side}", weld.tube(P(S_BACK, y), P(S_FRONT, y), od=od, wall=wall))
+        front, back = (455.0, _rail_z(455.0)), (85.0, _rail_z(85.0))
+        self.front = weld.tube(P(front, -YS), P(front, YS), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.back = weld.tube(P(back, -YS), P(back, YS), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.fl = weld.cope(self.front, onto=self.rail_l, vent=True)
+        self.fr = weld.cope(self.front, onto=self.rail_r)
+        self.bl = weld.cope(self.back, onto=self.rail_l, vent=True)
+        self.br = weld.cope(self.back, onto=self.rail_r)
+        foot = (B[0], _rail_z(B[0]))  # the tab rises from the rail's axis to `b`
+        r = SIDE[0] / 2
+        for side, y in (("l", YS), ("r", -YS)):
+            # 16mm wide: its eye clears the rail's top (b is 19.3mm over the rail's axis)
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=16 * mm)
+            setattr(self, f"tab_{side}", tab)
+            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"rail_{side}")))
+            # the stop pad: its top inside the rail's wall, its underside 0.2mm over the rear legs' top edge
+            sign = 1 if y > 0 else -1
+            z0, z1 = sorted((-sign * (YS + 3), -sign * (YR + r + 1.5)))
+            pad = StopPad(x=R_STOP[0] * mm, top=(_rail_z(R_STOP[0]) - 10.5) * mm, bottom=(R_STOP[1] + 0.2) * mm,
+                          z0=z0 * mm, z1=z1 * mm)
+            setattr(self, f"pad_{side}", pad)
+            setattr(self, f"seat_{side}", Cut(pad, by=getattr(self, f"rail_{side}")))
+        self.room_b = _room(B, -YS - 5, YS + 5)
+        self.room_d = _room(D, -YS - 15, YS + 15)
+        for side in ("l", "r"):
+            setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
+            setattr(self, f"hole_d_{side}", Cut(getattr(self, f"rail_{side}"), by=self.room_d))
+        lo, hi = 85.0 + RAIL[0] / 2 + 0.5, 455.0 - RAIL[0] / 2 - 0.5
+        mid = (lo + hi) / 2
+        self.canvas = Canvas(x=mid * mm, y=_rail_z(mid) * mm,
+                             turn=math.degrees(math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0])) * deg,
+                             length=(hi - lo) * mm, width=400 * mm)  # short of the bolts' heads inside the rails
+
+    def checks(self):
+        yield from weld.checks(self)
+
+
+class Struts(Assembly):
+    """The struts, a straight 3/4in tube a side from the rear legs' tab `c` to the seat rail's `d`, 15mm past each
+    pin."""
+
+    def build(self):
+        u = _unit(_sub(D, C))
+        a = (C[0] - 15 * u[0], C[1] - 15 * u[1])
+        b = (D[0] + 15 * u[0], D[1] + 15 * u[1])
+        for side, y in (("l", YK), ("r", -YK)):
+            setattr(self, f"strut_{side}", weld.tube(P(a, y), P(b, y), od=RAIL[0] * mm, wall=RAIL[1] * mm))
+        self.room_c = _room(C, -YK - 12, YK + 12)
+        self.room_d = _room(D, -YK - 12, YK + 12)
+        for side in ("l", "r"):
+            setattr(self, f"hole_c_{side}", Cut(getattr(self, f"strut_{side}"), by=self.room_c))
+            setattr(self, f"hole_d_{side}", Cut(getattr(self, f"strut_{side}"), by=self.room_d))
+
+
+# each pin's bolt: (pin, the head's world y, the nut's, the sleeve's y span or None), the left side's (+y)
+GAP = 0.2  # a bolt's head and nut off the faces they clamp (the washers are not modelled)
+BOLTS = {
+    "a": (YF - LEG[0] / 2 - GAP, YR + LEG[0] / 2 + GAP, None),
+    "b": (YS - PLATE / 2 - GAP, YF + PLATE / 2 + GAP, None),
+    "c": (YR - PLATE / 2 - GAP, YK + RAIL[0] / 2 + GAP, None),
+    "d": (YS - SIDE[0] / 2 - GAP, YK + RAIL[0] / 2 + GAP, (YS + SIDE[0] / 2 + GAP, YK - RAIL[0] / 2 - GAP)),
+}
+
+
+class Chair(Assembly):
+    """The four frames pinned into the fold (`fold` 0 is open, 86.6deg folded flat), and the pivot bolts."""
+
+    fold: Angle = 0 * deg
+
+    def build(self):
+        self.front = FrontFrame()
+        self.rear = RearLegs()
+        self.seat = Seat()
+        self.struts = Struts()
+        bolts = {}
+        for name, (y0, y1, sleeve) in BOLTS.items():
+            grip = y1 - y0
+            s0, s1 = (0.0, 0.0) if sleeve is None else (sleeve[0] - y0, sleeve[1] - y0)
+            for side in ("l", "r"):
+                bolt = PivotBolt(grip=grip * mm, sleeve0=s0 * mm, sleeve1=s1 * mm)
+                setattr(self, f"bolt_{name}_{side}", bolt)
+                bolts.setdefault(name, []).append(bolt)
+        d = BOLT * mm
+        self.lk = mech.Linkage(self.front, [
+            mech.Pin("a", self.front, A, self.rear, A, d=d, bolt=bolts["a"]),
+            mech.Pin("b", self.front, B, self.seat, B, d=d, bolt=bolts["b"]),
+            mech.Pin("c", self.rear, C, self.struts, C, d=d, bolt=bolts["c"]),
+            mech.Pin("d", self.struts, D, self.seat, D, d=d, bolt=bolts["d"]),
+        ], drive="a", range=(0 * deg, FOLD * deg), at=self.fold, normal="-y",
+            rides=[(self.seat.pad_l, self.rear), (self.seat.pad_r, self.rear)], name="fold")
+        self.lk.place()
+        for name, (y0, y1, _) in BOLTS.items():
+            u, v = self.lk.pin_point(name)
+            x, _, z = self.lk.world(u, v)
+            left, right = bolts[name]
+            left.at(x * mm, y0 * mm, z * mm, axis="+y")  # the head inside, the nut out
+            right.at(x * mm, -y0 * mm, z * mm, axis="-y")
+        self.port("folding", self.lk)
+
+    def checks(self):
+        yield mech.turns(self, self.lk)
+        feet = [(self.front, F_FOOT), (self.rear, R_FOOT)]
+        stop = [mech.Stop(self.rear, R_STOP, self.seat, (0, 1), name="rear legs under the seat")]
+        if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's
+            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, SEAT_TOP, (0 * N, -1300 * N))], feet=feet,
+                                   stops=stop, name="seat 1300N")
+            back = _at_z(F_BEND, F_TOP, 760.0)
+            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, SEAT_TOP, (0 * N, -1300 * N)),
+                                                   mech.Push(self.front, back, (-450 * N, 0 * N))],
+                                   feet=feet, stops=stop, friction=None,  # EN 1728's rig blocks the feet for it
+                                   name="seat 1300N and back 450N")
+            edge = (455.0 + RAIL[0] / 2 - 60, _rail_z(400.0))
+            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, edge, (0 * N, -600 * N))], feet=feet,
+                                   stops=stop, name="front edge 600N")
+        m = mass(self)
+        yield check("chair mass under 8kg (a steel camp chair's)", m < 8 * kg, measured=m, expected="< 8kg")
+        for name in BOLTS:
+            pin = next(p for p in self.lk.pins if p.name == name)
+            for bolt in pin.bolts:
+                yield no_interference(bolt, pin.a)
+                yield no_interference(bolt, pin.b)
+
+
+__main_part__ = Chair

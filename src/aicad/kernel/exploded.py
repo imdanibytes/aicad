@@ -11,6 +11,9 @@ moved by their world offsets, for an exploded render.
   part it rides with) and its `extent` and `passes` (which set how far it is shown moved); one whose `build_order`
   check failed is `passed=False`; one with no plan and one child besides its cables and belts (no default order is
   given one part) has that child as its only step, a base that stays put, unreported; any other is `has_plan=False`.
+  A step that rests on nothing fitted before it and passes nothing, but whose box reaches into an earlier step's
+  (`_held`: the table's buttons, their tongues in the aprons' grooves, touching neither), is given that step as its
+  support: it rides with it and comes off its own way from there, not left a co-base inside a part pulled away.
 - **The bodies** (`exploded_bodies`): `Built.bodies()`'s list, each moved (`ops.moved`) by its node's world offset;
   the bodies of a flexible child's subtree are left out where its assembly is exploded, or (`show_flexible`, or
   below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object).
@@ -28,7 +31,7 @@ moved by their world offsets, for an exploded render.
   there are no units."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -72,6 +75,33 @@ def _size(box: Bnd_Box) -> float | None:
     return float(max(hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()))
 
 
+HELD = 0.1  # mm: how far a step's box must reach into an earlier step's, every way, to be held by it (`_held`)
+
+
+def _held(steps: tuple, boxes: dict) -> tuple:
+    """`steps`, each that rests on nothing fitted before it and passes nothing (a co-base) but whose world box reaches
+    more than `HELD` into an earlier step's part's every way given those parts as its `supports` (the table's buttons
+    in the aprons' grooves): it rides with what holds it, then comes off its own way."""
+    out = []
+    for i, s in enumerate(steps):
+        own = boxes.get(s.part)
+        if i and s.supports == () and not s.passes and s.direction is not None and own is not None and \
+                not own.IsVoid():
+            held = tuple(e.part for e in steps[:i] if e.part in boxes and _reaches(own, boxes[e.part]))
+            if held:
+                s = replace(s, supports=held)
+        out.append(s)
+    return tuple(out)
+
+
+def _reaches(a: Bnd_Box, b: Bnd_Box) -> bool:
+    """Whether boxes `a` and `b` overlap by more than `HELD` along every axis."""
+    if b.IsVoid():
+        return False
+    a0, a1, b0, b1 = (p.Coord() for p in (a.CornerMin(), a.CornerMax(), b.CornerMin(), b.CornerMax()))
+    return all(min(a1[k], b1[k]) - max(a0[k], b0[k]) > HELD for k in range(3))
+
+
 def _failed(result) -> set:
     """The paths whose `build_order` check ran and failed."""
     return {c.path for c in getattr(result, "checks", ()) if c.name.startswith(TAG) and not c.passed}
@@ -108,10 +138,13 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
             steps = (ExplodeStep(alone[0]),)
         at = len(nodes)
         nodes.append(None)  # its size needs its children's boxes: filled in after them, in this place
+        boxes = {}
         for k, c in b.children.items():
             sub = walk(c, f"{path}.{k}")
+            boxes[k] = sub
             if c.part.kind != "tool" and k not in soft and not sub.IsVoid():  # a cable or belt sizes nothing
                 box.Add(sub)
+        steps = _held(steps, boxes)
         nodes[at] = ExplodeNode(path, _rotation(b), steps, passed=plan is not None or b.part.path not in failed,
                                 has_plan=plan is not None or bool(steps) or b.part.path in failed,
                                 children=names,

@@ -20,6 +20,10 @@
                                               ISO drawings of the made parts (M9), written to
                                               <out>/drawings/<id>-<part>.svg, .pdf and .png (.dxf);
                                               --assembly the assembly sheet, balloons and BOM table
+    aicad sim     TARGET --sweep KEY=START..STOP [--steps N] [--probe PREFIX,...] [--measure EXPR] [--checks]
+                                              simulation mode: the model built at each step of a
+                                              param (a pose, a load, a size), its probes read; a
+                                              table, and <out>/sim/<part>-<key>.csv, .json, .svg, .png
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -870,6 +874,73 @@ def cmd_cache(args) -> int:
     return 0
 
 
+def cmd_sim(args) -> int:
+    """Simulation mode: the sweep's table, then the files written (`<out>/sim/<part>-<key>.csv`, `.json`, `.svg`,
+    `.png`); exit 1 when a step's build, a probe or a measure failed (a check failing at a step is a reading, not a
+    failure: the chart and the table mark it)."""
+    from aicad.project import resolve_target
+    from aicad.sim import chart
+    from aicad.sim.sweep import SweepError, csv_text, file_stem, parse_range, run, table_lines, to_dict
+
+    try:
+        sweep = parse_range(args.sweep, args.steps)
+    except SweepError as err:
+        print(f"aicad sim: {err.message}", file=sys.stderr)
+        return 2
+    target, root = resolve_target(args.target, args.root)
+    overrides = dict(args.override)
+    if sweep.key in overrides:
+        print(f"aicad sim: {sweep.key} is both swept and overridden (-o {sweep.key}=...); drop the -o", file=sys.stderr)
+        return 2
+
+    def progress(k, n, step):
+        if not args.json:
+            said = f"{len(step.errors)} error(s)" if step.errors else "ok" if step.ok is not False else (
+                f"{len(step.failed)} check(s) fail")
+            print(f"step {k + 1}/{n}  {sweep.key}={step.text}  {step.seconds:.1f}s  {said}", file=sys.stderr)
+
+    out = run(target, root, sweep, overrides=overrides, cache=_cache(root), checks=args.checks,
+              only=_prefixes(args.probe), measures=args.measure, debug=args.debug, progress=progress)
+    reply = to_dict(out)
+    part = Path(target.partition(":")[0]).stem
+    stem = file_stem(part, sweep.key)
+    directory = _out_dir(args, root) / "sim"
+    written = []
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        title = f"{part}: {len(out['series'])} reading(s) over {sweep.key}"
+        files = {"csv": csv_text(out), "json": json.dumps(reply, indent=1) + "\n"}
+        if not args.no_chart:
+            files["svg"] = chart.svg(out, title)
+        for ext, text in files.items():
+            path = directory / f"{stem}.{ext}"
+            path.write_text(text, encoding="utf-8")
+            written.append(path)
+        if not args.no_chart:
+            path = directory / f"{stem}.png"
+            path.write_bytes(chart.png(out, title))
+            written.append(path)
+    except OSError as err:
+        print(f"aicad sim: cannot write under {directory}: {err.strerror or err}", file=sys.stderr)
+        return 1
+    reply["files"] = [str(p) for p in written]
+    failed = [st for st in out["steps"] if st.errors]
+    if args.json:
+        _print_json(reply)
+    else:
+        _print(table_lines(out))
+        if not out["series"]:
+            print("no probes read: give the parts probes() (aicad help sim), or --measure an expression")
+        for st in failed:
+            for e in st.errors[:3]:
+                print(f"{sweep.key}={st.text}: {e['code']}: {e['message']}")
+            if len(st.errors) > 3:
+                print(f"{sweep.key}={st.text}: (+{len(st.errors) - 3} more errors in the JSON)")
+        for p in written:
+            print(f"wrote {p}")
+    return 1 if failed else 0
+
+
 def cmd_mcp_serve(args) -> int:
     try:
         import mcp  # noqa: F401
@@ -1046,6 +1117,24 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--width", type=int, metavar="PX", help="the PNG's width in pixels (default: 1600 for A3, "
                      "scaled for the others)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
+
+    cmd = add("sim", cmd_sim, "simulation mode: step one param over a range (a pose, a load, a size), build the model "
+              "at each step and read its probes (each part's probes(): sim.probe(name, value)) and any measure "
+              "expressions; writes <out>/sim/<part>-<key>.csv, .json and a chart (.svg, .png: a panel per unit). "
+              "Quasi-static: each step is a solved state, no time-stepping", [builds, limit, writes])
+    cmd.add_argument("--sweep", required=True, metavar="KEY=START..STOP",
+                     help="the param to step: KEY=START..STOP, --steps values both ends included (inlet=3bar..8bar, "
+                     "travel=-2.4mm..2.4mm), or KEY=V1,V2,... (inlet=3bar,5bar,8bar; bolt=M3,M4,M5); KEY as -o takes it")
+    cmd.add_argument("--steps", type=int, metavar="N", help="the values a START..STOP range takes (default 11)")
+    cmd.add_argument("--probe", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
+                     help="keep only the probes whose names start with one of these prefixes (default: every probe)")
+    cmd.add_argument("--measure", action="append", default=[], metavar="EXPR",
+                     help="also read an aicad measure expression at each step, one number with a unit "
+                     "(distance(a, b), volume(x), x.mass); repeatable")
+    cmd.add_argument("--checks", action="store_true", help="run the model's checks at every step too: a step whose "
+                     "checks fail is shaded on the chart and counted in the table (slower: a cold build is mostly "
+                     "checks)")
+    cmd.add_argument("--no-chart", action="store_true", help="write the CSV and JSON only")
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "

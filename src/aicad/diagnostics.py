@@ -192,6 +192,8 @@ STOPPING = frozenset({
     "not-a-check", "unsupported-check",
     # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs
     "unknown-check",
+    # simulation mode (`aicad.sim`): a malformed probe or sweep range
+    "bad-probe", "bad-sweep",
     # `follows()` (M2e): outside build(), a spec that is not one, an unknown role, a value of the wrong kind or
     # of another part, or a required role left unbound
     "bad-follows",

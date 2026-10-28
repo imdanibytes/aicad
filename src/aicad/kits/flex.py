@@ -66,6 +66,10 @@ turned with their bodies). So a param that sets `travel` renders the mechanism o
 - `flex drive`: the force the actuator must give along the travel and in each grip, under its `force=`; and the
   jaws' gap over the travel and each grip's force, reported.
 
+**Probes** (`flex.probes(self, leaves=None)`, simulation mode: `aicad.sim`): in the part's `probes()`, the pose's
+readings: the drive's force, the jaws' gap, and each leaf's peak stress and strain, so `aicad sim --sweep
+travel=...` plots them over the drive's travel.
+
 Not modelled: leaves of varying thickness, notch hinges (a leaf with roots stands in), out-of-plane loads and twist,
 contact between bodies beyond the jaws' grip, creep and stress relaxation in a held grip, and the drive's own guide (a
 body the drive moves is held only along `along` and by the leaves).
@@ -82,11 +86,11 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _recording
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
-from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.units import MPa, N, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.structure import flexure as fx
 
-__all__ = ["Design", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces"]
+__all__ = ["Design", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces", "probes"]
 
 EMBED = 0.5  # mm: a leaf runs this far into each body past its edge, so the two fuse
 NOMINAL_E = 1000.0  # MPa: the build's solve (a displacement drive's shape does not depend on the modulus)
@@ -569,6 +573,7 @@ def make(part: Part, mechanism: Mechanism, *, travel: Quantity = 0 * mm) -> Desi
         for k, s in enumerate(b.cuts):
             setattr(part, f"{b.name}_cut_{k}", Extrude(_moved(s, moves[b.name], design.depth), cut=True))
     object.__setattr__(part, "_flex", design)
+    object.__setattr__(part, "_flex_travel", t)  # the pose built, which `probes` reads
     return design
 
 
@@ -619,6 +624,50 @@ def checks(part, *, cycles: float = 1e5, grip=(), safety: float | None = None) -
         raise ModelError(f"flex.checks safety is a factor of at least 1, got {value_text(safety)}",
                          code="bad-check-args", source=source)
     return tuple(FlexCheck(kind, float(cycles), widths, safety, source=source) for kind in KINDS)
+
+
+def probes(part, *, leaves=None) -> tuple:
+    """Simulation mode's readings of the mechanism `flex.make` built in `part`, at the travel it was built at (its
+    pose), solved at the printed material's modulus as the checks are: the `drive force` (N, the actuator's push
+    along its direction; negative, a pull), the jaws' `jaw gap` (mm, with two jaws), and for each leaf (or
+    those named in `leaves`) its peak surface `stress` (MPa, its roots' Kt counted, as `flex stress` reads it) and
+    `strain` (%, that stress over the modulus: the material read as linear). In the part's `probes()`:
+    `yield from flex.probes(self)`; swept with `aicad sim parts/x.py --sweep travel=-2mm..2mm`."""
+    from aicad import flex_rules as rules
+    from aicad.process import mechanical_of
+    from aicad.profile import active_profile
+    from aicad.sim import probe
+
+    source = caller_source()
+    design = design_of(part) if isinstance(part, Part) else None
+    if design is None:
+        raise ModelError(f"flex.probes takes the part whose build() called flex.make (self), got {value_text(part)}",
+                         code="bad-probe", source=source)
+    names = [x.name for x in design.leaves]
+    chosen = names if leaves is None else list(leaves)
+    unknown = [n for n in chosen if n not in names]
+    if unknown:
+        raise ModelError(f"flex.probes leaves: no leaf {', '.join(map(repr, unknown))} (leaves: {', '.join(names)})",
+                         code="bad-probe", source=source)
+    material, data = mechanical_of(part, active_profile())
+    if data is None:
+        raise ModelError(f"flex.probes: aicad has no stiffness for {material!r}: give the part a printed material it "
+                         f"has (aicad help materials)", code="bad-probe", source=source)
+    e = data.e.value
+    travel = part.__dict__.get("_flex_travel", 0.0)
+    model = design.model(e)
+    state = solve_at(design, travel, e)
+    out = [probe("drive force", (0.0 if state is None else state.force) * N)]
+    gap = design.jaw_gap(state, model)
+    if gap is not None:
+        out.append(probe("jaw gap", gap * mm))
+    for x in design.leaves:
+        if x.name not in chosen:
+            continue
+        stress = 0.0 if state is None else rules.peak_stress(state.leaves[x.name].fibres, rules.kt_root(x.t, x.root))[0]
+        out.append(probe(f"{x.name} stress", stress * MPa))
+        out.append(probe(f"{x.name} strain", stress / e * 100, unit="%"))
+    return tuple(dataclasses.replace(p, source=source) for p in out)
 
 
 def flex_text() -> str:

@@ -153,6 +153,7 @@ from aicad.help_pages import addressing_text, api_text, help_index_text, materia
 from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
 from aicad.kits.flex import flex_text
+from aicad.sim import sim_text
 from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.controller import controller_text
@@ -210,6 +211,8 @@ For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl
 aicad://reference/controller: controller_ok.
 For a part that moves by bending (a printed flexure, a compliant gripper or guide), aicad://reference/flex:
 flex.Mechanism, flex.make at a pose, flex.checks.
+To plot a reading (a pressure, a strain, a force, a gap) as a pose, a load or a size changes, aicad://reference/sim:
+a part's probes() and the aicad sim command.
 For what a builder needs from the model (a BOM with every screw's length, a file per made part in its shop frame, the
 assembly STEP, hole tables, a cut list, a verified build order, and a GAPS list), aicad://reference/fab: buy(...),
 step_note(...), build_order(self), aicad export --format fab. To read a made part back as a machinist would (its
@@ -1042,6 +1045,7 @@ PROJECT_URI = "aicad://reference/project"  # aicad help project
 FLEX_URI = "aicad://reference/flex"  # aicad help flex (the gripper)
 FLUID_URI = "aicad://reference/fluid"  # aicad help fluid
 COMPOSITE_URI = "aicad://reference/composite"  # aicad help composite (the COPV)
+SIM_URI = "aicad://reference/sim"  # aicad help sim: simulation mode
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
@@ -1237,6 +1241,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(COMPOSITE_URI, name="composite", mime_type="text/plain",
                     description="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage "
                                 "and liner fatigue (the text of aicad help composite)")(composite_text)
+    server.resource(SIM_URI, name="sim", mime_type="text/plain",
+                    description="simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the "
+                                "CSV and chart (the text of aicad help sim)")(sim_text)
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

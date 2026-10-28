@@ -57,3 +57,22 @@ def test_it_passes_fully_open_and_fully_closed(root, travel):
     assert posed.built is not None
     assert all(c.passed for c in posed.checks), [c.message for c in posed.checks if not c.passed]
     assert not [d for d in posed.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
+
+
+def test_its_probes_read_the_flex_checks_numbers(root):
+    """Simulation mode: the fingers' probes at a pose are the flex checks' own numbers there (guide0_r's stress fully
+    open is `flex stress`'s 5.88MPa, the jaws 36mm apart), and the servo's torque stays under half its stall."""
+    from aicad.sim import read_probes
+    from aicad.sim.sweep import parse_range, run
+
+    out = run("parts/gripper.py", root, parse_range("travel=-2.4mm,0mm,2.4mm"))
+    by = {s.name: s for s in out["series"]}
+    assert not [st.errors for st in out["steps"] if st.errors]
+    assert by["guide0_r stress"].unit == "MPa" and by["guide0_r stress"].values[0] == pytest.approx(5.88, abs=0.01)
+    assert by["jaw gap"].values == pytest.approx([36.0, 28.0, 19.25], abs=0.05)
+    assert by["guide0_r stress"].values[1] == 0 and by["drive force"].values[1] == 0
+    assert by["hinge_in_r strain"].unit == "%" and 0 < by["hinge_in_r strain"].values[2] < 1
+    assert all(t < by["half the MG90S's stall torque"].values[0] for t in by["servo torque"].values)
+    posed = build_file("parts/gripper.py", root=root, overrides={"travel": "2.4mm"}, checks=False)
+    probes, errors = read_probes(posed.built, posed.profile)
+    assert not errors and {p.path for p in probes} == {"gripper", "gripper.fingers"}

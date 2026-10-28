@@ -54,3 +54,29 @@ def test_its_regulation(result):
     assert _named(result, "set point at 3bar").measured == "1.69bar"
     assert _named(result, "set point at 8bar").measured == "1.99bar"
     assert _named(result, "dead band").measured == "±0.21bar"
+
+
+def test_its_probes_read_the_regulation(result):
+    """Simulation mode: at the default inlet (3 bar) the outlet probe is the set point check's 1.69bar, the dead band
+    either side of it, and the lift the full flow needs is the check's."""
+    from aicad.sim import read_probes
+
+    probes, errors = read_probes(result.built, result.profile)
+    by = {p.name: p for p in probes}
+    assert not errors
+    assert by["outlet pressure"].unit == "bar" and f"{by['outlet pressure'].value:.2f}bar" == "1.69bar"
+    assert by["outlet, rising (closes)"].value - by["outlet pressure"].value == pytest.approx(0.21, abs=0.01)
+    assert f"{by['lift for 15 L/min'].value:.2f}mm" == _named(result, "lift for 15 L/min at 3bar").measured
+
+
+def test_a_sweep_of_the_inlet(tmp_path):
+    """Below the set point the outlet follows the inlet (the piston stands open, no lift is read); above it the
+    outlet holds about 1.7 bar, rising a little with the inlet; only the root's param changes, so the parts hit."""
+    from aicad.sim.sweep import csv_text, parse_range, run
+
+    root = Path(shutil.copytree(VALVE, tmp_path / "valve", ignore=IGNORE))
+    out = run("parts/valve.py", root, parse_range("inlet=1bar,3bar,8bar"))
+    by = {s.name: s for s in out["series"]}
+    assert by["outlet pressure"].values == pytest.approx([1.0, 1.688, 1.994], abs=0.005)
+    assert by["lift for 15 L/min"].values[0] is None and by["lift for 15 L/min"].values[1] > 0
+    assert csv_text(out).splitlines()[0].startswith("inlet (bar),outlet pressure (bar),")

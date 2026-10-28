@@ -346,7 +346,7 @@ def test_55_a_bool_param_refusal_names_the_allowed_types():
         Wall(grooved=True)
     text = str(err.value)
     assert "grooved: bool is a plain class attribute, not a parameter" in text
-    assert "Length, Angle or a catalog type" in text and "class Other(Wall): grooved = ..." in text
+    assert "Length, Angle, Force, Pressure, Torque or a catalog type" in text and "class Other(Wall): grooved = ..." in text
     with pytest.raises(ParamError) as err:
         Wall(carries=True)
     assert "a bool, int, str or tuple option is a plain class attribute" in str(err.value)

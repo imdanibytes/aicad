@@ -367,6 +367,9 @@ s = Quantity(1.0, "time")
 N = Quantity(1.0, "force")
 kN = 1000 * N  # the shed: building loads
 kPa = Quantity(0.001, "stress")  # a building's area load (snow 0.6*kPa), 1kN/m²
+MPa = Quantity(1.0, "stress")
+bar = Quantity(0.1, "stress")  # simulation mode: a pressure param's (`inlet: Pressure = 3*bar`)
+psi = Quantity(0.00689475729, "stress")
 rpm = Quantity(1.0, "angular speed")
 Hz = Quantity(1.0, "frequency")
 W = Quantity(1.0, "power")  # R1
@@ -384,6 +387,30 @@ class Angle:
     """Annotation marker for an angle parameter: `draft: Angle = 3*deg`."""
 
     dim = "angle"
+
+
+# simulation mode: the loads a sweep varies (`aicad sim --sweep inlet=3bar..8bar`) are params too, each its marker
+class Force:
+    """Annotation marker for a force parameter: `load: Force = 600*N` (an override `-o load=0.8kN`)."""
+
+    dim = "force"
+
+
+class Pressure:
+    """Annotation marker for a pressure (or a stress) parameter: `inlet: Pressure = 3*bar` (an override
+    `-o inlet=45psi`, `0.3MPa`, `300kPa`)."""
+
+    dim = "stress"
+
+
+class Torque:
+    """Annotation marker for a torque parameter: `drive: Torque = 0.4*N*m` (an override `-o drive=0.4Nm`)."""
+
+    dim = "torque"
+
+
+QUANTITY_PARAMS = (Length, Angle, Force, Pressure, Torque)  # the annotation markers of a quantity param
+PARAM_NAMES = {"length": "Length", "angle": "Angle", "force": "Force", "stress": "Pressure", "torque": "Torque"}
 
 
 _EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*deg", "mass": "1.2*kg",

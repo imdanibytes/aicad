@@ -19,7 +19,7 @@ from aicad.core.graph import (
 from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets, point_poses_alone
-from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import _PACKAGE, ADDRESSING, UnknownRoleError, caller_source, kit_recording
@@ -323,7 +323,7 @@ def _snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-_MARKERS = {"Length": Length, "Angle": Angle}
+_MARKERS = {m.__name__: m for m in QUANTITY_PARAMS}
 
 
 def _by_name(annotation: object) -> object:
@@ -556,7 +556,7 @@ class Part(Node):
     # inherited, so a catalogue subclass keeps its class's
     traits: frozenset = frozenset()
 
-    # Each spec is ("quantity", dim, default) for a Length/Angle param, or
+    # Each spec is ("quantity", dim, default) for a Length/Angle/Force/Pressure/Torque param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
     _param_specs: dict[str, tuple[str, object, object]] = {}
 
@@ -570,7 +570,7 @@ class Part(Node):
         cls._defining_module = sys.modules.get(cls.__module__)
         specs = dict(cls._param_specs)
         for name, annotation in _annotations(cls).items():
-            if annotation in (Length, Angle):
+            if annotation in QUANTITY_PARAMS:
                 specs[name] = ("quantity", annotation.dim, cls.__dict__.get(name))
             elif isinstance(annotation, type) and "kind" in vars(annotation):
                 # A catalog item type (Bolt, Insert, Bearing, ...): these
@@ -606,8 +606,8 @@ class Part(Node):
                 what = f"{attrs[0]}{kind} is a plain class attribute of {type(self).__name__}, not a parameter"
             else:
                 what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
-            hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "
-                    f"Connector, Contact, WoodScrew); vary a plain attribute with a subclass (class "
+            hint = (f"; {what}: a parameter is annotated Length, Angle, Force, Pressure, Torque or a catalog type "
+                    f"(Bolt, Insert, Bearing, Connector, Contact, WoodScrew); vary a plain attribute with a subclass (class "
                     f"Other({type(self).__name__}): "
                     f"{(plain or sorted(unknown))[0]} = ...)")
             raise ParamError(
@@ -937,6 +937,13 @@ class Part(Node):
         opened directly."""
         return ()
 
+    def probes(self):
+        """Simulation mode's readings (`aicad.sim`): override to yield `sim.probe(name, value)`s, each a named value
+        of the part as built (an outlet pressure, a leaf's peak strain, a jaw gap), which `aicad sim` reads at every
+        step of a sweep and plots. Runs after evaluation, as `checks()` does, and only when `aicad sim` asks; never
+        a pass or a fail. The default has none."""
+        return ()
+
     def drawing(self):
         """The part's drawing declarations (M9 spec §7): override to yield `Dim.distance(a, b)`,
         `Dim.diameter(ref, fit="H7")`, `Dim.angle(a, b)`, `Section(...)`, `Detail(...)`, `Note(text)` and
@@ -1076,7 +1083,7 @@ class Part(Node):
         """The parameter `name` as its declaration reads, with its current
         value: `hub: Length = 24mm`."""
         kind, meta, _ = self._param_specs[name]
-        annotation = meta.capitalize() if kind == "quantity" else meta.__name__
+        annotation = PARAM_NAMES[meta] if kind == "quantity" else meta.__name__
         return f"{name}: {annotation} = {self.__dict__.get(name)}"
 
     def _frozen_error(self, name: str, value) -> ModelError:

@@ -131,8 +131,10 @@ _AREAS = {
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
     "aicad.fab.declare": FAB_AREA,
     "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
+    "aicad.sim": "simulation mode (a part's probes(): aicad help sim)",
 }
-_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards",
+                "aicad.sim")
 
 
 def api_text() -> str:
@@ -427,6 +429,8 @@ TOPICS = (
      "holds(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
     ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
      "tip_ok: the tip's loop, springs, joints, plates and sections, bands, the first mode, a dial, validation"),
+    ("sim", "aicad.sim:sim_text",
+     "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart"),
     ("project", "aicad.help_pages:project_text",
      "every project.toml key: its default and the lint or check that reads it"),
 )

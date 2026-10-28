@@ -31,7 +31,7 @@ assembly checks that the servo, its horn and the pin clear the print. Not checke
 the pin's wear in the slot, creep under a long grip, and gripping off-centre (the shuttle has no guide of its own)."""
 import math
 
-from aicad import Assembly, Box, Cylinder, Extrude, Holes, Length, Part, Sketch, deg, mm, no_interference, xyz
+from aicad import Assembly, Box, Cylinder, Extrude, Holes, Length, Part, Sketch, deg, mm, no_interference, sim, xyz
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M2, M3
 from aicad.core.units import N
@@ -121,6 +121,11 @@ class Fingers(Part):
     def checks(self):
         yield from flex.checks(self, cycles=1e5, grip=[20 * mm, 30 * mm])
 
+    def probes(self):
+        """Simulation mode (`aicad sim parts/gripper.py --sweep travel=-2.4mm..2.4mm`): the drive's force, the jaws'
+        gap and the right-hand leaves' stress and strain at this pose (the left-hand ones mirror them)."""
+        yield from flex.probes(self, leaves=["guide0_r", "guide1_r", "hinge_in_r", "hinge_out_r"])
+
 
 # the servo hangs upside down over the print, its horn's arm 1mm over the print's top (z = 10), on a bracket that
 # stands on the base; heights from the MG90S's drawing (aicad.parts.drive_data)
@@ -193,6 +198,15 @@ class Gripper(Assembly):
         yield no_interference(self.horn, self.bracket)
         yield no_interference(self.pin, self.fingers)
         yield no_interference(self.bracket, self.fingers)
+
+    def probes(self):
+        """Simulation mode: the twist the servo must give at this pose, the shuttle's force over the pin's lever, and
+        the half of its stall torque the design allows (`servo_force`)."""
+        t = self.travel.value
+        lever = PIN_R * math.cos(math.asin(t / PIN_R))
+        force = next(p.value for p in flex.probes(self.fingers, leaves=[]) if p.name == "drive force")
+        yield sim.probe("servo torque", abs(force) * N * (lever * mm))
+        yield sim.probe("half the MG90S's stall torque", MG90S.stall / 2)
 
 
 def servo_force():

@@ -35,11 +35,12 @@ What aicad checks: the chambers (`fluid.passages`: the inlet reaches the outlet 
 holding water is sealed from the outside, the spring chamber is vented; with the piston moved onto its seat, the
 inlet and the outlet are apart), every wetted wall at 15 bar (`fluid.walls`), the three O-ring glands at 10 bar, the
 spring over its working range (EN 13906-1), the bonnet's thread holding the end load, and the regulation: the set
-point at 3 and 8 bar, its dead band from the O-rings' friction, and the lift the full flow needs. What it does not:
-the flow through the passages beyond the seat's curtain (no CFD), cavitation and noise, water hammer, the rubber's
+point at 3 and 8 bar, its dead band from the O-rings' friction, and the lift the full flow needs. Its probes
+(simulation mode) read the outlet over the tap's pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it
+does not: the flow through the passages beyond the seat's curtain (no CFD), cavitation and noise, water hammer, the rubber's
 ageing, and the threads' sealing (the hose washers do it)."""
-from aicad import (Assembly, Datum, Holes, Length, N, Part, Revolve, Sketch, Thread, check, hole, mm, no_interference,
-                   polar, thread, threads_mate)
+from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, check, hole, mm,
+                   no_interference, polar, sim, thread, threads_mate)
 from aicad.kits import fluid, mech
 
 bar = fluid.bar
@@ -63,6 +64,23 @@ TUBE_OD, TUBE_ID = 12.0, 8.0
 RIM_SEAL = 10.0  # the seal line's diameter on the rim, the rim's middle
 HEAD_AREA = 3.14159265 / 4 * (HEAD.d.value ** 2 - TUBE_ID ** 2)
 RIM_AREA = 3.14159265 / 4 * (TUBE_OD ** 2 - RIM_SEAL ** 2)
+
+
+def set_point(p1: float) -> float:
+    """The outlet pressure (bar) the piston holds at a tap pressure `p1` (bar), regulating: the spring's force on its
+    seat and the inlet's on the tube's rim balanced by the outlet's on the head."""
+    return (SPRING.force(CLOSED * mm).value + p1 / 10 * RIM_AREA) / HEAD_AREA * 10
+
+
+def dead_band() -> float:
+    """The O-rings' friction over the head (bar): the outlet moves this far between opening and closing."""
+    return (HEAD.friction(1.7 * bar) + ROD.friction(3 * bar)).value / HEAD_AREA * 10
+
+
+def lift_for(flow: float, drop: float) -> float:
+    """The lift (mm) the rim's curtain (pi x bore x lift) needs to pass `flow` L/min at a pressure `drop` (bar)."""
+    area = flow * fluid.lpm / fluid.orifice_flow(1 * mm * mm, drop * bar).value  # mm²
+    return area.value / (3.14159265 * TUBE_ID)
 
 
 def ring(points):
@@ -176,9 +194,11 @@ class Bonnet(Turned):
 
 
 class Regulator(Assembly):
-    """The regulator, its piston lifted `lift` off the seat."""
+    """The regulator, its piston lifted `lift` off the seat, fed at the tap's pressure `inlet` (which only its
+    probes read: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`)."""
 
     lift: Length = LIFT * mm
+    inlet: Pressure = 3 * bar
 
     def build(self):
         self.body = Body()
@@ -218,20 +238,32 @@ class Regulator(Assembly):
     def regulation(self):
         """The set point at the tap's lowest and highest pressure, the O-rings' dead band, and the lift 15 L/min
         needs."""
-        spring = SPRING.force(CLOSED * mm).value  # N, the piston on its seat
         for p1 in (3, 8):
-            p2 = (spring + p1 / 10 * RIM_AREA) / HEAD_AREA * 10  # bar
+            p2 = set_point(p1)
             yield check(f"set point at {p1}bar", 1.5 <= p2 <= 2.0, measured=f"{p2:.2f}bar", expected="1.5 to 2.0bar")
-        friction = (HEAD.friction(1.7 * bar) + ROD.friction(3 * bar)).value
-        band = friction / HEAD_AREA * 10
+        band = dead_band()
         yield check("dead band", band <= 0.6, measured=f"±{band / 2:.2f}bar",
                     expected="±0.3bar or less (the O-rings' friction over the head)")
-        drop = 3 * bar - 1.7 * bar  # the lowest tap pressure less the set point
-        area = 15 * fluid.lpm / fluid.orifice_flow(1 * mm * mm, drop).value  # mm² the full flow needs
-        lift = area.value / (3.14159265 * TUBE_ID)  # the rim's curtain: pi x bore x lift
+        lift = lift_for(15, 3 - 1.7)  # the lowest tap pressure less the set point
         yield check("lift for 15 L/min at 3bar", lift <= STOP, measured=f"{lift:.2f}mm", expected=f"<= {STOP:g}mm")
         droop = SPRING.rate.value * lift / HEAD_AREA * 10
         yield check("droop at 15 L/min", droop <= 0.2, measured=f"{droop:.3f}bar", expected="<= 0.2bar")
+
+    def probes(self):
+        """Simulation mode: the outlet at the tap's pressure `inlet`. Below the set point the piston stands open and
+        the outlet follows the inlet; above it the outlet holds the set point, rising a little with the inlet (its
+        push on the tube's rim), within the dead band either side (the outlet rising to close the piston, falling to
+        open it); and the lift 15 L/min needs there, with the outlet's droop at that lift."""
+        p1 = self.inlet.value / bar.value
+        p2 = set_point(p1)
+        band = dead_band()
+        yield sim.probe("outlet pressure", min(p1, p2) * bar, unit="bar")
+        yield sim.probe("outlet, rising (closes)", min(p1, p2 + band / 2) * bar, unit="bar")
+        yield sim.probe("outlet, falling (opens)", min(p1, p2 - band / 2) * bar, unit="bar")
+        if p1 > p2:  # regulating: the full flow's lift, while the curtain can pass it
+            lift = lift_for(15, p1 - p2)
+            yield sim.probe("lift for 15 L/min", min(lift, STOP) * mm)
+            yield sim.probe("droop at 15 L/min", SPRING.rate.value * min(lift, STOP) / HEAD_AREA * 10 * bar, unit="bar")
 
 
 __main_part__ = Regulator

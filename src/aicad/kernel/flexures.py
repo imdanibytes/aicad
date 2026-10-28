@@ -145,14 +145,7 @@ class _Run:
 
 def _peak(leaf, ls, kt: float) -> tuple:
     """`(stress MPa, where 0..1)`: a leaf state's peak surface stress, its end nodes' bending times `kt`."""
-    best, at = 0.0, 0.0
-    last = len(ls.fibres) - 1
-    for k, (left, right) in enumerate(ls.fibres):
-        axial, bend = (left + right) / 2, (right - left) / 2
-        s = abs(axial) + abs(bend) * (kt if k in (0, last) else 1.0)
-        if s > best:
-            best, at = s, k / last
-    return best, at
+    return rules.peak_stress(ls.fibres, kt)
 
 
 def _fibres(ls, kt: float) -> list:

@@ -85,6 +85,19 @@ def kt_root(t: float, r: float) -> float:
     return max(1.0, c[0] + c[1] * x + c[2] * x ** 2 + c[3] * x ** 3)
 
 
+def peak_stress(fibres, kt: float) -> tuple:
+    """`(stress MPa, where 0..1)`: a leaf state's peak surface stress from its nodes' `fibres` (each node's two
+    surface stresses), its end nodes' bending times `kt`."""
+    best, at = 0.0, 0.0
+    last = len(fibres) - 1
+    for k, (left, right) in enumerate(fibres):
+        axial, bend = (left + right) / 2, (right - left) / 2
+        s = abs(axial) + abs(bend) * (kt if k in (0, last) else 1.0)
+        if s > best:
+            best, at = s, k / last
+    return best, at
+
+
 def reversed_amplitude(amp: float, mean: float, su: float) -> float:
     """Goodman's fully reversed amplitude for `amp` about `mean` (MPa; a compressive mean counts as zero), under the
     strength `su`; infinite at or past it."""

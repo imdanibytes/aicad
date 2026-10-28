@@ -124,9 +124,9 @@ class Plate(Part):
 
 
 class Joint(Assembly):
-    """Two 5mm plates 3mm apart on one M8 pivot."""
+    """Two 5mm plates 3mm apart on one M8 pivot (part threaded: its plain shank through the plates)."""
 
-    fastener = "ISO 4017 M8"
+    fastener = "ISO 4014 M8"
     length = None
     nut_washers = "auto"
 
@@ -147,19 +147,36 @@ def test_a_pivot_lays_out_its_washers_and_picks_the_length_that_fits():
     assert r.ok and all(c.passed for c in r.checks), [c.message for c in r.checks]
     assert {"washer_head", "washer_1", "washer_nut_1", "nut", "bolt"} <= set(r.built.children["p"].children)
     [g] = [c for c in r.checks if c.name == "grip(p.bolt)"]
-    assert "ISO 4017 M8 x 30: grip 16.4mm (head face to nut face)" in g.message
+    assert "ISO 4014 M8 x 40: grip 18.05mm (head face to nut face)" in g.message
     assert "p.washer_1 7.40 to 9.00" in g.message  # the gap's washer, centred, read along the axis
-    assert abs(g.measured.value - 16.4) < 1e-6
+    assert abs(g.measured.value - 18.05) < 1e-6
 
 
 class Short(Joint):
-    length = 25 * mm
+    """Three plates on a 40mm bolt, its shortest stock length: 45mm fits."""
+
+    length = 40 * mm
+
+    def build(self):
+        self.a = Plate().at(0 * mm, 0 * mm, 0 * mm)
+        self.c = Plate().at(0 * mm, 0 * mm, 8 * mm)
+        self.e = Plate().at(0 * mm, 0 * mm, 16 * mm)
+        self.p = Pivot(self.fastener, layers=[(0 * mm, 5 * mm), (8 * mm, 13 * mm), (16 * mm, 21 * mm)],
+                       length=self.length)
 
 
 def test_a_short_bolt_fails_from_the_build_and_names_the_fit():
     r = build(Short(), Profile(process="cnc"))
     [g] = [c for c in r.checks if c.name == "grip(p.bolt)"]
-    assert not g.passed and "ISO 4017 M8 x 30 fits, the shortest stock length that does" in g.message
+    assert not g.passed and "ISO 4014 M8 x 45 fits, the shortest stock length that does" in g.message, g.message
+
+
+def test_a_fully_threaded_bolt_is_refused_as_a_pivot_naming_iso_4014():
+    with pytest.raises(PartError, match=r"threaded to its head \(ISO 4017 M8\).*use ISO 4014"):
+        Pivot("ISO 4017 M8", layers=[(0 * mm, 5 * mm), (8 * mm, 13 * mm)])
+    stack = gr.Stack(nut=16.4, nut_h=9.5, last=16.4, turning=14.7)
+    assert not gr.judge(hex_bolt("ISO 4017 M8"), 30, stack, pivot=True).ok
+    assert gr.judge(hex_bolt("ISO 4017 M8"), 30, stack, pivot=False).ok  # a clamping bolt may be threaded to its head
 
 
 class Shoulder(Joint):
@@ -196,10 +213,10 @@ def test_the_bom_lists_the_placed_hardware_once_with_standard_size_length_and_so
     r = build(Joint(), Profile(process="cnc"))
     rows, _ = bom_rows(r, r.profile)
     bought = {row.designation: row for row in rows if row.kind == "bought"}
-    assert bought["ISO 4017 M8 x 30, property class 8.8"].qty == 1
+    assert bought["ISO 4014 M8 x 40, property class 8.8"].qty == 1
     assert bought["ISO 7040 M8 nyloc nut, property class 8"].qty == 1
-    assert bought["ISO 7089 8 washer, 200 HV"].qty == 3
-    assert "westfieldfasteners" in bought["ISO 4017 M8 x 30, property class 8.8"].source
+    assert bought["ISO 7089 8 washer, 200 HV"].qty == 4
+    assert "westfieldfasteners" in bought["ISO 4014 M8 x 40, property class 8.8"].source
     fasteners = [row.designation for row in rows if row.kind == "fastener"]
     assert not any("M8" in f or "washers" in f for f in fasteners), fasteners  # not also an inferred bolt
     assert not any(row.kind == "stock" for row in rows)
@@ -214,7 +231,7 @@ class Clamped(Assembly):
         self.a = Plate().at(0 * mm, 0 * mm, 0 * mm)
         self.c = Plate().at(0 * mm, 0 * mm, 5 * mm)
         if self.pivot:
-            self.p = Pivot("ISO 4017 M8", layers=[(0 * mm, 5 * mm), (5 * mm, 10 * mm)])
+            self.p = Pivot("ISO 4014 M8", layers=[(0 * mm, 5 * mm), (5 * mm, 10 * mm)])
 
 
 class Bare(Clamped):
@@ -228,5 +245,41 @@ def test_a_placed_bolt_is_not_also_a_bolt_inferred_from_its_holes():
     placed = build(Clamped(), Profile(process="cnc"))
     rows, _ = bom_rows(placed, placed.profile)
     assert not any(r.kind == "fastener" and "M8" in r.designation for r in rows), rows
-    assert [r.designation for r in rows if r.kind == "bought" and "ISO 4017" in r.designation] == [
-        "ISO 4017 M8 x 30, property class 8.8"]
+    assert [r.designation for r in rows if r.kind == "bought" and "ISO 4014" in r.designation] == [
+        "ISO 4014 M8 x 40, property class 8.8"]
+
+
+# --- review fixes: the larger shoulders, a clamping Chicago screw's reach, two checked table cells ------------------
+
+@pytest.mark.parametrize("name, washer_name, nut_name, tube", [
+    ("ISO 7379 13 M10", "ISO 7089 14", "ISO 7040 M10", "TUBE 18x2"),
+    ("ISO 7379 16 M12", "ISO 7089 16", "ISO 7040 M12", "TUBE 20x1.5")])
+def test_the_13_and_16_shoulders_take_a_washer_a_nut_and_a_sleeve(name, washer_name, nut_name, tube):
+    p = Pivot(name, layers=[(0 * mm, 10 * mm), (30 * mm, 40 * mm)], sleeves=(1,))
+    assert (p.washer_spec.name, p.nut_spec.name, p.sleeve_spec.name) == (washer_name, nut_name, tube)
+    assert p.washer_spec.d1.value > p.fastener.shoulder.value and p.sleeve_spec.bore > p.fastener.shoulder.value
+    assert Pivot(name, layers=[(0 * mm, 10 * mm), (13 * mm, 23 * mm)]).sleeve_spec is None  # none asked, none looked up
+
+
+def test_the_m12_to_m16_rows_are_the_standards():
+    assert (washer("ISO 7089 12").d1, washer("ISO 7089 12").d2, washer("ISO 7089 12").h) == (13 * mm, 24 * mm, 2.5 * mm)
+    assert (washer("ISO 7089 14").d2, washer("ISO 7089 16").d1, washer("ISO 7089 16").h) == (28 * mm, 17 * mm, 3 * mm)
+    assert (washer("ISO 7093 12").d2, washer("ISO 7093 14").d2, washer("ISO 7093 16").d2) == (37 * mm, 44 * mm, 50 * mm)
+    n = nut("ISO 7040 M12")
+    assert (n.s, n.height, n.m, n.dw) == (18 * mm, 14.9 * mm, 10.37 * mm, 16.63 * mm)
+    assert nut("ISO 4032 M12").height == 10.8 * mm
+    # checked against the standards: ISO 7093-1 M5 is 1.0 thick (DIN 9021's 1.2 is another table); DIN 660 3's head 5.2
+    from aicad.parts import rivet
+    assert washer("ISO 7093 5").h == 1.0 * mm and rivet("DIN 660 3").dk == 5.2 * mm
+
+
+def test_a_clamping_chicago_screws_post_leaves_its_screw_enough_thread():
+    from aicad.parts import chicago_screw
+
+    spec = chicago_screw("CHICAGO M4")
+    v = gr.judge(spec, 12, gr.Stack(last=40.0))  # 28mm short: past the barrel's 9.5mm thread
+    assert not v.ok and "its screw cannot reach it" in v.message and v.fits == 35.0
+    assert gr.judge(spec, 12, gr.Stack(last=14.0)).ok
+    v = gr.judge(spec, 12, gr.Stack(last=19.0))  # 7mm short: 2.5mm of thread, under one d
+    assert not v.ok and "its screw engages 2.5mm of the barrel's 9.5mm thread (at least one d, 4mm)" in v.message
+    assert gr.fits(spec, gr.Stack(last=13.0)) is None  # no post 2mm shorter

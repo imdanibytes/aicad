@@ -239,3 +239,156 @@ def test_the_tables_new_rows():
     assert F.bearing_od(47) == (0.0, -0.011) and F.bearing_od(52) == (0.0, -0.013)
     assert F.seat_class(25) == "k5" and F.seat_class(150) == "m6" and F.seat_class(15, "light") == "h5"
     assert tab.ISO_492_NORMAL.kind == "standard" and tab.BEARING_SEATS.kind == "maker"
+
+
+# --- review fixes: a tube's two classes, sub-assemblies, an unclassed housing, a dowel pin's own class ------------
+
+
+class Bush(Part):
+    """A turned bush, one Revolve: pressed into its housing on its p6 outside, a shaft running in its H7 bore."""
+
+    process = "turn"
+    material = "brass"
+
+    def build(self):
+        from aicad import Datum, Revolve, Sketch
+
+        self.axial = Datum.frame(normal="-y")
+        self.body = Revolve(Sketch.rect(2.5 * mm, 20 * mm).on(self.axial), offset=-8.75 * mm)
+        self.fit(self.body, "p6", needs="interference")
+        self.fit(self.body, "H7")
+
+
+class Housing(Part):
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.bore = Holes(20 * mm).through(self.body.top)
+        self.fit(self.bore, "H7")
+
+
+class Pin(Part):
+    process = "turn"
+    material = "steel"
+
+    def build(self):
+        self.body = Cylinder(7.5 * mm, 30 * mm).at(0 * mm, 0 * mm, -15 * mm)
+        self.fit(self.body, "g6")
+
+
+class Bushed(Assembly):
+    def build(self):
+        self.housing = Housing()
+        self.bush = Bush().at(8.75 * mm, 0 * mm, 0 * mm)  # its Revolve turns about x = -8.75
+        self.pin = Pin()
+
+    def checks(self):
+        yield mech.fits_ok(self)
+
+
+def test_one_revolve_carries_a_shaft_class_outside_and_a_hole_class_inside():
+    r = build(Bush(), checks=False)
+    assert [c for _, c, _, _ in r.built.part.declared_fits] == ["p6", "H7"]
+    c = _fits(Bushed())
+    assert c.passed, c.message
+    assert "bush.body ⌀20 p6 (+0.035/+0.022) in housing.bore H7 (+0.021/0): an interference fit" in c.message
+    assert "pin.body ⌀15 g6 (-0.006/-0.017) in bush.body H7 (+0.018/0): a clearance fit" in c.message
+
+
+class Inner(Assembly):
+    def build(self):
+        self.shaft = Shaft()
+        self.hub = Hub().at(0 * mm, 0 * mm, 25 * mm)
+
+
+class InnerOwn(Inner):
+    def checks(self):
+        yield mech.fits_ok(self)
+
+
+class Outer(Assembly):
+    inner_kind = Inner
+
+    def build(self):
+        self.inner = self.inner_kind()
+        self.frame = Spacer().at(100 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield mech.fits_ok(self)
+
+
+class OuterOwn(Outer):
+    inner_kind = InnerOwn
+
+
+def test_a_sub_assemblys_pairs_are_read_once():
+    c = _fits(Outer())
+    assert c.passed and "1 fits read (1 transition)" in c.message, c.message
+    assert "inner.shaft.hub_seat ⌀15 k6 (+0.012/+0.001) in inner.hub.bore H7" in c.message
+    r = build(OuterOwn())  # the sub-assembly's own fits_ok reads them: the top one does not again
+    own = [c for c in r.checks if c.name == "fits_ok"]
+    assert len(own) == 2 and sum("hub_seat" in c.message for c in own) == 1, [c.message for c in own]
+    (top,) = [c for c in own if c.path == "outer_own"]
+    assert top.passed and "inner reads its own (fits_ok)" in top.message, top.message
+
+
+class PlainBlock(Block):
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 11 * mm)
+        self.seat = Holes(35 * mm).through(self.body.top)
+
+
+class PrintedBlock(PlainBlock):
+    process = "fdm"
+    material = "pla"
+
+
+class PlainBlockRig(Rig):
+    block_kind = PlainBlock
+
+    def build(self):
+        self.shaft = Shaft()
+        self.bearing = BallBearing("6202").at(0 * mm, 0 * mm, 4 * mm)
+        self.block = self.block_kind().at(0 * mm, 0 * mm, 4 * mm)
+
+
+class PrintedBlockRig(PlainBlockRig):
+    block_kind = PrintedBlock
+
+
+def test_an_outer_ring_in_a_machined_bore_with_no_class_is_a_finding():
+    c = _fits(PlainBlockRig())
+    assert not c.passed
+    assert "bearing's 6202 outer ring (⌀35) sits in block.seat, with no fit declared on the bore" in c.message
+    c = _fits(PrintedBlockRig())  # a printed housing's bore takes no class: not read
+    assert c.passed and "outer ring" not in c.message, c.message
+
+
+class PinPlate(Part):
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 10 * mm)
+        self.hole = Holes(6 * mm).through(self.body.top)
+        self.fit(self.hole, "H7")
+
+
+class Pinned(Assembly):
+    def build(self):
+        from aicad.parts import DowelPin
+
+        self.plate = PinPlate()
+        self.dowel = DowelPin("ISO 8734 6", length=20 * mm).at(0 * mm, 0 * mm, -5 * mm)
+
+    def checks(self):
+        yield mech.fits_ok(self)
+
+
+def test_a_dowel_pin_reads_its_own_class_in_a_declared_bore():
+    c = _fits(Pinned())
+    assert c.passed, c.message
+    assert "dowel's ISO 8734 6 pin ⌀6 m6 (+0.012/+0.004) in plate.hole H7 (+0.012/0): a transition fit" in c.message
+    assert "a dowel pin locates" in c.message

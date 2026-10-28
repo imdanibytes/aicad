@@ -214,3 +214,24 @@ def test_a_catalogue_clip_screw_is_a_stock_length_in_the_bom():
     r = build(One(), checks=False)
     [c] = clip_screws(r.built)
     assert c.length == 6.0 and c.source == "derived", c
+
+
+# --- hardware in the cut list: a bolt is bought by its size, a sleeve is cut from tube ------------------------------
+
+
+def test_hardware_sold_by_size_is_no_cut_row_and_a_sleeve_is_cut_from_its_tube():
+    from aicad.parts import DowelPin, Pivot
+
+    class Hinge(Assembly):
+        def build(self):
+            self.p = Pivot("ISO 4014 M8", layers=[(0 * mm, 5 * mm), (30 * mm, 35 * mm)], sleeves=(1,))
+            self.pin = DowelPin("ISO 8734 6", length=20 * mm).at(40 * mm, 0 * mm, 0 * mm)
+
+    r = build(Hinge(), checks=False)
+    assert r.ok
+    rows, _, gaps = cut_rows(r, {}, r.profile)
+    assert not [g for g in gaps if "stock length" in g.what], gaps
+    assert not [row for row in rows if "ISO 4014" in row.designation or "ISO 8734" in row.designation], rows
+    [s] = rows
+    assert s.designation.startswith("spacer sleeve, steel tube 12 x 1.5 (EN 10305-1), cut ")
+    assert s.stock.startswith("cut from steel tube 12 x 1.5 (EN 10305-1), sold by the 6m length"), s.stock

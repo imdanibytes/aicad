@@ -3,11 +3,11 @@
 
 - A hex bolt (ISO 4014/4017) through a nut: its thread past the nut by at least two pitches (ISO's usual one to
   three); a part-threaded one's thread starting before the nut's face (or the nut is not on thread), and, in a pivot,
-  its plain shank through every layer that turns on it.
+  its plain shank through every layer that turns on it (so a fully threaded ISO 4017 bolt is never a pivot's).
 - A shoulder bolt (ISO 7379) or a Chicago screw used as a pivot: its shoulder (post) longer than the stack it passes by
   at least the pivot's play (the nut, or the screw, seats on the shoulder's end and leaves the layers free); a shoulder
   bolt's thread then takes its nut with two pitches past it. A clamping Chicago screw's post the maker's 2mm shorter
-  than the stack.
+  than the stack, and short of it by no more than its barrel's thread less one d (its screw must still engage).
 - A solid rivet (DIN 660): its length the grip plus 1.3 to 1.6 d for its closing head.
 - A blind rivet (ISO 15977): the grip within its length's range (the maker's table).
 
@@ -70,6 +70,9 @@ def _hex(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
     out.append((past >= 2 * p - TOL, f"its thread runs {_mm(past)} past the nut (at least {_mm(2 * p)}, two "
                                      f"{p:g}mm pitches)"))
     b = spec.b(length)
+    if b is None and pivot and s.turning is not None:
+        out.append((False, f"it is threaded to its head ({spec.name}), so the thread bears in the layers that turn "
+                           f"on it: use ISO 4014 (a plain shank through them) or a shoulder bolt"))
     if b is not None:
         start = length - b
         if start > 0:
@@ -83,7 +86,8 @@ def _hex(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:
                             f"on it (to {_mm(s.turning)}): the thread bears there"))
         elif pivot and s.turning is not None:
             out.append((False, f"it is threaded to its head ({b:g}mm of thread on a "
-                               f"{length:g}mm bolt), so the thread bears in the layers that turn on it"))
+                               f"{length:g}mm bolt), so the thread bears in the layers that turn on it: a longer "
+                               f"ISO 4014 bolt or a shoulder bolt"))
     return out
 
 
@@ -112,8 +116,17 @@ def _chicago(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str
                                        f"({_mm(s.last)}; at least the {_mm(s.play)} play)" if free >= -TOL else
                  f"its {length:g}mm post is {_mm(-free)} shorter than the stack ({_mm(s.last)}): it clamps the pivot")]
     want = s.last - spec.clamp.value
-    return [(length <= want + TOL, f"its {length:g}mm post is {_mm(s.last - length)} shorter than the stack it "
-                                   f"clamps ({_mm(s.last)}; the maker's {spec.clamp.value:g}mm at least)")]
+    out = [(length <= want + TOL, f"its {length:g}mm post is {_mm(s.last - length)} shorter than the stack it "
+                                  f"clamps ({_mm(s.last)}; the maker's {spec.clamp.value:g}mm at least)")]
+    engage = getattr(spec, "engage", None)
+    if engage is not None:  # the screw spans the post's shortfall and still fills one d of the barrel's thread
+        d = spec.thread.d.value
+        left = engage.value - (s.last - length)
+        out.append((left >= d - TOL, f"its screw engages {_mm(left)} of the barrel's {engage.value:g}mm thread (at "
+                                     f"least one d, {_mm(d)})" if left > 0 else
+                    f"its post is {_mm(s.last - length)} short of the stack, past the barrel's {engage.value:g}mm "
+                    f"thread: its screw cannot reach it"))
+    return out
 
 
 def _rivet(spec, length: float, s: Stack, pivot: bool) -> list[tuple[bool, str]]:

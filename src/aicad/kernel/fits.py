@@ -7,8 +7,11 @@ along it by more than `TOUCH`), one convex (a shaft's) in one concave (a bore's)
 - a bore of a machined `hole.bore` (its ISO 286 class, H7; a printed part's has none);
 - a bought ball bearing's inner ring (its bore) or outer ring (its outside): ISO 492's normal class.
 
-A pair is read where the shaft has a class and the bore has one, or a bearing is in it: a classed shaft in an
-unclassed bore is a finding, as is a bearing's ring on a diameter with no declared fit. Pure reading: the model's
+The pairs are those of two children, then of two children of each sub-assembly below that yields no `fits_ok` of
+its own (one that does reads its own). A pair is read where the shaft has a class and the bore has one, or a bearing
+is in it: a classed shaft in an unclassed bore is a finding, as is a bearing's ring on a diameter with no declared
+fit (an outer ring in a machined bore with no class among them; a printed part's bore, which takes no class, is not).
+A catalogue part's implicit class counts as declared: a dowel pin's m6 or h8 (`DowelPinSpec.fit`). Pure reading: the model's
 nominal sizes are not used, only the classes at the shared nominal diameter."""
 from dataclasses import dataclass
 
@@ -30,7 +33,8 @@ class _Round:
     """One cylindrical face of a child (`kid`), world: a point `o` on its axis, unit `axis`, radius `r`, its span
     `lo`..`hi` along the axis from `o`, `convex` (a shaft's) or not (a bore's); `what` names it, `cls` its class
     (None: none), `needs` a declared fit's own kinds, `ring` "inner"/"outer" for a bearing's, `spec` that bearing's,
-    `leaf` the Built it is of and `target` the fit's or the feature's identity (a pair's key)."""
+    `leaf` the Built it is of and `target` the fit's or the feature's identity (a pair's key), `declared` whether its
+    class was declared (or is a catalogue part's own), `machined` whether its part is cut on a machine."""
 
     kid: str
     leaf: object
@@ -47,6 +51,7 @@ class _Round:
     spec: object
     target: object
     declared: bool = False
+    machined: bool = False  # its part is cut on a machine (`process.machined`): a bore there takes a class
 
 
 def _vec(v) -> np.ndarray:
@@ -58,6 +63,14 @@ def _bearing_spec(part):
 
     spec = getattr(part, "spec", None)
     return spec if isinstance(spec, BallBearingSpec) else None
+
+
+def _pin_spec(part):
+    """A catalogue part's own class on its round (a dowel pin's m6 or h8: `DowelPinSpec.fit`), None for none."""
+    from aicad.parts.pin_data import DowelPinSpec
+
+    spec = getattr(part, "spec", None)
+    return spec if isinstance(spec, DowelPinSpec) else None
 
 
 def _key(target) -> object:
@@ -79,6 +92,15 @@ def _bore_class(leaf, f, profile) -> str | None:
     return cls if cls is not None and ":" not in cls else None
 
 
+def _machined(part, profile) -> bool:
+    from aicad.process import machined
+
+    try:
+        return machined(part, profile)
+    except Exception:  # noqa: BLE001 - a part whose process cannot be read is not known to be machined
+        return False
+
+
 def _rounds(kid: str, leaf, profile) -> list[_Round]:
     """Every cylindrical face of `leaf` (world), classified."""
     from aicad.core.part import allow_covers
@@ -89,9 +111,11 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
         return []
     fits = leaf.part.declared_fits
     spec = _bearing_spec(leaf.part)
+    pin = _pin_spec(leaf.part)
     owner = kid if leaf.part.__dict__.get("_owner") is None or kid.endswith(leaf.part.name or "") else \
         f"{kid}.{leaf.part.name}"
     out = []
+    cut = _machined(leaf.part, profile)
     for key, tags in body.table.faces.items():
         face = key.face if isinstance(key, FaceKey) else key
         s = BRepAdaptor_Surface(face)
@@ -113,6 +137,10 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
             for name, size in (("inner", spec.bore.value), ("outer", spec.od.value)):
                 if abs(2 * r - size) <= 2 * TOUCH and convex == (name == "outer"):
                     ring = name
+        if pin is not None and convex and abs(2 * r - pin.d.value) <= 2 * TOUCH:  # its class is its spec's
+            out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, f"{kid}'s {pin.name} pin", pin.fit, F.PINNED, None,
+                              pin, "pin", True, False))
+            continue
         if ring is not None:
             what = f"{kid}'s {spec.name} {'bore' if ring == 'inner' else 'outer ring'}"
             out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, what, None, None, ring, spec, ring))
@@ -127,14 +155,16 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
             flo, fhi = (lo, hi) if span is None else (max(lo, span[0]), min(hi, span[1]))
             if fhi - flo <= TOUCH:
                 continue
-            got = next((f for f in fits if any(allow_covers(f[0], t) for t in ftags)), None)
-            if got is not None and got[1][0].islower() == convex:
+            # the fit of this face's case: a tube's outside takes its shaft class, its inside its hole's
+            got = next((f for f in fits if f[1][0].islower() == convex and any(allow_covers(f[0], t) for t in ftags)),
+                       None)
+            if got is not None:
                 out.append(_Round(kid, leaf, o, d, r, flo, fhi, convex, f"{owner}.{_short(got[0])}", got[1], got[2],
-                                  None, None, got[0], True))
+                                  None, None, got[0], True, cut))
                 continue
             cls = _bore_class(leaf, feature, profile) if not convex else None
             out.append(_Round(kid, leaf, o, d, r, flo, fhi, convex, f"{owner}.{_short(feature)}", cls, None, None,
-                              None, feature))
+                              None, feature, False, cut))
     return out
 
 
@@ -193,8 +223,12 @@ def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     """The verdict of `shaft` in `bore`, None when there is nothing to read (neither side classed nor a bearing)."""
     d = round(2 * (shaft.r + bore.r) / 2, 3)
     if shaft.ring == "outer":  # a bearing's outer ring in its housing
-        if bore.cls is None:
-            return None
+        if bore.cls is None:  # a machined housing's bore takes a class; a printed or bought one's is its own
+            if not bore.machined:
+                return None
+            return _Read(False, f"{shaft.what} (⌀{num(d, 3)}) sits in {bore.what}, with no fit declared on the bore: "
+                                f"declare it, self.fit(self.<bore>, \"H7\") (a stationary outer ring, JTEKT's H7), "
+                                f"or bore it with hole.bore", point)
         shaft_dev, shaft_text = F.bearing_od(d), f"{shaft.what} (ISO 492 normal, 0/{signed(F.bearing_od(d)[1])})"
         wanted, why = F.STATIONARY_OUTER, "a stationary outer ring asks a clearance or transition fit (JTEKT: H7)"
     elif shaft.cls is None:
@@ -213,6 +247,8 @@ def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
             best = F.seat_class(d)
             why = (f"a rotating inner ring asks {F.needs_text(wanted)}" +
                    (f" (JTEKT gives {best} at ⌀{num(d, 3)} for normal loads)" if best else ""))
+        elif isinstance(shaft.target, str) and shaft.target == "pin":
+            wanted, why = shaft.needs, f"a dowel pin locates: it asks {F.needs_text(shaft.needs)}"
         elif shaft.needs:
             wanted, why = shaft.needs, f"its fit() asks {F.needs_text(shaft.needs)}"
         elif _keyed(shaft, point):
@@ -234,11 +270,38 @@ def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     return _Read(ok, f"{shaft_text} in {hole_text}: {got.text()}{verdict}; {why}", point, got.kind)
 
 
-def _pairs(node, profile) -> list[_Read]:
+def _own_fits_ok(kid) -> bool:
+    """Whether sub-assembly `kid`'s own checks() yield a `mech.fits_ok` (read again, not run), which then reads the
+    pairs among its children itself."""
+    from aicad.checks import _CHECKING, Declaration
+    from aicad.kits.mech.fits import FitsOk
+
+    token = _CHECKING.set(kid.part)
+    try:
+        made = kid.part.checks()
+        return any(isinstance(d, FitsOk) for d in
+                   (() if made is None else [made] if isinstance(made, Declaration) else made))
+    except (Exception, SystemExit):  # noqa: BLE001 - the build reports a failing checks() at its own part
+        return False
+    finally:
+        _CHECKING.reset(token)
+
+
+def _pairs(node, profile, seen=None, cache=None, prefix="", own=None) -> list[_Read]:
+    """Each pair of rounds of two of `node`'s children (their descendants' rounds among them), then, the same way,
+    of the children of each sub-assembly below it that yields no `fits_ok` of its own (one that does reads them, and
+    its path goes in `own`)."""
+    seen = {} if seen is None else seen
+    cache = {} if cache is None else cache
     g = graph(node)
-    rounds = {name: [r for leaf in _leaves(kid) for r in _rounds(name, leaf, profile)] for name, kid in g.kids.items()}
+
+    def rounds_of(name, kid):
+        if (id(kid), name) not in cache:
+            cache[(id(kid), name)] = [r for leaf in _leaves(kid) for r in _rounds(name, leaf, profile)]
+        return cache[(id(kid), name)]
+
+    rounds = {name: rounds_of(prefix + name, kid) for name, kid in g.kids.items()}
     names = sorted(n for n in rounds if rounds[n])
-    seen: dict = {}
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             if g.boxes[a].IsOut(g.boxes[b]):
@@ -260,6 +323,13 @@ def _pairs(node, profile) -> list[_Read]:
                     except ToleranceError as err:
                         got = _Read(False, f"{shaft.what} in {bore.what}: {err.message}", point)
                     seen[key] = got
+    for name, kid in g.kids.items():
+        if len([c for c in kid.children.values() if c.part.kind != "tool"]) > 1:
+            if _own_fits_ok(kid):
+                if own is not None:
+                    own.append(prefix + name)
+            else:
+                _pairs(kid, profile, seen, cache, f"{prefix}{name}.", own)
     return [r for r in seen.values() if r is not None]
 
 
@@ -267,7 +337,12 @@ def run_fits_ok(node, decl, call):
     """`mech.fits_ok`'s measurer (`aicad.checks.Measured`)."""
     from aicad.kernel.measure import _result
 
-    reads = _pairs(node, call.profile)
+    own: list = []
+    reads = _pairs(node, call.profile, own=own)
+    if not reads and own:
+        return _result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children; "
+                                         f"{', '.join(own)} read{'s' if len(own) == 1 else ''} its own (fits_ok)",
+                       "0 of 0 fits as asked", "0 of 0")
     if not reads:
         return _result(node, decl, FAIL, f"{decl.label}: no declared fit and no bearing's ring touches a round of "
                                          f"another child: declare the fits, self.fit(self.<feature>, \"k6\")")

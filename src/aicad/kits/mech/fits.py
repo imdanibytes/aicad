@@ -37,6 +37,7 @@ ROTATING_INNER = ("transition", "interference")  # a rotating inner ring's seat 
 STATIONARY_OUTER = ("clearance", "transition")  # a stationary outer ring's housing (JTEKT Table 9-4 (2): H7, JS6)
 KEYED = ("transition",)  # a hub on a keyed seat: the key carries the torque, the fit centres the hub
 DEFAULT = ("clearance",)  # a spacer, a sleeve, anything else that slides on
+PINNED = ("transition", "interference")  # a dowel pin locates: its m6 in an H7 bore, or pressed in
 
 DIN_6885_DEPTH = Source("DIN 6885-1:1968 parallel keys, form A", "the keyseat depth t1's tolerance: +0.1 for h up to 6, "
                         "+0.2 for h 7 to 18, +0.3 above (as BS 4235-1:1972, its metric twin, prints it)", "standard",

@@ -362,9 +362,10 @@ class Pivot(Assembly):
         self.nut_spec = None
         if kind in ("hex", "shoulder"):
             self.nut_spec = nut if isinstance(nut, NutSpec) else nut_of(nut, spec)
-        self.sleeve_spec = sleeve if isinstance(sleeve, SleeveSpec) else (
-            _sleeve_over(body) if sleeve is None else sleeve_named(sleeve))
         self.sleeves = tuple(sleeves)
+        self.sleeve_spec = sleeve if isinstance(sleeve, SleeveSpec) else (  # looked up only for a stack that has one
+            None if sleeve is None and not self.sleeves else _sleeve_over(body) if sleeve is None
+            else sleeve_named(sleeve))
         self.head_washer = bool(head_washer) and self.washer_spec is not None
         given = None if length is None else (length.value if isinstance(length, Quantity) else float(length))
         counts = ((nut_washers,) if nut_washers != "auto" else

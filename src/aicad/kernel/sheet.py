@@ -835,7 +835,10 @@ def perforation(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
     from OCP.gp import gp_Ax2, gp_Circ, gp_Dir
 
     (cu, cv), = _offsets(feature, frame)
-    lu, lv = feature.size[0] / 2, feature.size[1] / 2
+    # the window a little past the field's rectangle, so a hole whole inside it but touching its edge (a field a
+    # whole number of pitches across) is not tangent to the window's side: that fuse is no valid solid (OCCT-480)
+    grow = min(0.1, (feature.pitch - feature.d) / 4)
+    lu, lv = feature.size[0] / 2 + grow, feature.size[1] / 2 + grow
     corners = [(cu + su * lu, cv + sv * lv) for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     t = None
     for u, v in [(cu, cv), *[((cu + x) / 2, (cv + y) / 2) for x, y in corners]]:

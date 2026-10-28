@@ -354,6 +354,7 @@ from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLE
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
+from lib.bay_cover import COVER_FOOT, COVER_TOP, COVER_T, FAN, NOTCHES, POSTS, BayCover, BayFan, BayPost
 from lib.mains_box import CASE_SCREWS, GLANDS_AT, MainsBox
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
@@ -773,6 +774,9 @@ class Base(Part):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
                                                                          for sx in (-1, 1)]).through(self.top))
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
+        # sheet metal round two: the bay cover's four posts, an M4 up from under the base into each, counterbored
+        self.cover_holes = Holes(hole.clearance(M4, seat="counterbore"), at=[xyz(x=x, y=y) for x, y in POSTS]
+                                 ).through(self.under)
         for name, (x, y, slot, along) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
             if slot.value > 0:
                 setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).on(
@@ -844,6 +848,11 @@ class Router(Assembly):
         self.y_sw_post = YSwitchPost(sw_z=Y_SW[2]).at(Y_SW[0], Y_SW[1], 0 * mm)
         self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT, 0 * mm, turn=180 * deg)
         self.converter = PwmConverter().at(*CONV_AT, 0 * mm, turn=90 * deg)
+        # sheet metal round two: the bay's cover over the controller, the LRS-50-24 and the governor, on its four
+        # posts, its fan under its top over the controller
+        self.cover_posts = BayPost().at_each([Pose(x, y, 0 * mm) for x, y in POSTS])
+        self.cover = BayCover()
+        self.fan = BayFan().at(*FAN, COVER_TOP - COVER_T)
         # the cables (W3 Task 11: first, each straight between its ends)
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
         self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
@@ -994,10 +1003,13 @@ class Router(Assembly):
             for bracket in (left, right):
                 yield reach(bracket.across)
                 yield reach(bracket.down)
+        # (the bay's cover, its posts and its fan go on after the tray and the board, as the build order has it: no
+        # screw is in the posts' holes in the base yet)
+        bay_cover = [self.cover, self.fan, *self.cover_posts]  # off in this order
         yield screw_fits(M4, 10 * mm, through=self.tray.screws, into=self.base.tray_taps)
-        yield reach(self.tray.screws, tool=ball_key())
+        yield reach(self.tray.screws, tool=ball_key(), without=bay_cover, empty=[self.base.cover_holes])
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
-        yield reach(self.board.mounting_holes)
+        yield reach(self.board.mounting_holes, without=bay_cover, empty=[self.base.cover_holes])
         # W3 Task 11: the switches' screws
         yield screw_fits(M3, 12 * mm, through=self.x_switch.case.holes, into=self.x_sw_plate.sw_tap)
         yield reach(self.x_switch.case.holes, tool=ball_key())
@@ -1031,6 +1043,14 @@ class Router(Assembly):
         for i, strap in enumerate((self.strap_a, self.strap_b)):
             yield screw_fits(M4, 16 * mm, through=strap.screws, into=getattr(self.base, f"strap_taps_{i}"))
             yield reach(strap.screws, tool=ball_key(room=20 * mm))
+        # sheet metal round two: the bay cover on its posts, the posts on the base from under it
+        yield screw_fits(M4, 10 * mm, through=self.cover.posts, into=[p.top_tap for p in self.cover_posts])
+        yield reach(self.cover.posts)
+        yield screw_fits(M4, 16 * mm, through=self.base.cover_holes, into=[p.foot_tap for p in self.cover_posts])
+        yield reach(self.base.cover_holes, desk=False, without=[self.feet[0]])
+        grommet = sum((2 * (z - COVER_FOOT) + (n1 - n0) for (n0, n1), z in NOTCHES.values()), 0 * mm)
+        yield buy("edge grommet strip, for 1mm sheet", round(float(grommet.value) / 1000 + 0.05, 2), unit="m",
+                  why="round the bay cover's cable notch, so its edge does not cut the cables through it")
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
@@ -1045,7 +1065,8 @@ class Router(Assembly):
                                        self.psu24, self.governor, self.strap_a, self.strap_b, self.converter,
                                        self.y_sw_post, self.y_switch, self.y, self.x, self.brackets_r[0],
                                        self.brackets_r[1], self.left, self.brackets_l[0], self.brackets_l[1],
-                                       self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch],
+                                       self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch,
+                                       *self.cover_posts, self.fan, self.cover],
                           at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 

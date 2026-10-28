@@ -439,6 +439,8 @@ def test_each_registered_lint_matches_its_implementation():
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis", "wound-cut",
+            # plan rev 2 item 10: the gear-cutting lints
+            "gear-runout", "gear-keyway", "gear-teeth",
             # the bicycle example: the welded tubes' stock
             "tube-stock",
 

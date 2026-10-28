@@ -117,8 +117,10 @@ class Turned(Part):
 
 class InputShaft(Turned):
     """The input shaft with its pinion P1 cut on it (hobbed), along its own z from the pinion's start: the 6202 seats
-    at each end (k6), shoulders for them, and the Ø12 end with its 4x4 key for the motor's coupling."""
+    at each end (k6), shoulders for them, and the Ø12 end with its 4x4 key for the motor's coupling. A gear part:
+    turned, then hobbed (its collars stay under the pinion's root, so the hob runs out over them: `gear-runout`)."""
 
+    process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G1's along its axis (the build order)
     spec = P1
 
@@ -130,14 +132,15 @@ class InputShaft(Turned):
         self.seat_b = self.step(15, 31, 54)
         self.end = self.step(12, 54, 84)
         self.keyseat("key", 12, 58, 78)
-        self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
         self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
 
 
 class IntermediateShaft(Turned):
     """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end,
-    a collar G1 is held against and G1's keyed seat (Ø25), the spacer's run, then the far seat."""
+    a collar G1 is held against and G1's keyed seat (Ø25), the spacer's run, then the far seat. A gear part, as the
+    input shaft."""
 
+    process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G2's along its axis (the build order)
     spec = P2
 
@@ -150,7 +153,6 @@ class IntermediateShaft(Turned):
         self.seat_g1 = self.step(25, S1 + o, 28 + o)
         self.seat_b = self.step(20, 28 + o, B_FACE - SHORT + o)
         self.keyseat("key", 25, S1 + 2 + o, S1 + W1.value - 2 + o)
-        self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
         self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
 
 
@@ -173,14 +175,11 @@ class OutputShaft(Turned):
 
 
 class Wheel(mech.SpurGear):
-    """A wheel bored for its shaft (H7) with a DIN 6885-1 keyway: turned, then hobbed and the keyway broached."""
+    """A wheel bored for its shaft (H7) with a DIN 6885-1 keyway: turned, then hobbed and the keyway broached (a gear
+    part: its keyway runs through the bore along the axis, so `gear-keyway` reads it broachable)."""
 
-    process = "turn"
+    process = "gear"
     material = "steel"
-
-    def build(self):
-        super().build()
-        self.allow("turn-off-axis", reason="the teeth are hobbed and the keyway broached")
 
 
 class Spacer(Turned):

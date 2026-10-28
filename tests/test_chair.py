@@ -1,7 +1,7 @@
 """The folding camp chair example (`examples/chair`): it builds with every check passing and no warning; the fold
 sweeps every pair of links clear over its whole range; the open chair stands under its four load cases with its own
 weight, held by the stop under the seat, each side read on its own, the canvases' pull, the cross rails, buckling and
-the pins' tabs and tube walls checked (EN 1993-1-8 Tables 3.3, 3.4); the strut is synthesised, a stop and a clip hold
+the pins' tabs and tube walls checked (EN 1993-1-8 Tables 3.3, 3.4, 3.9); the strut is synthesised, a stop and a clip hold
 each end of the fold, and it folds under 180mm; and it builds folded."""
 import shutil
 from pathlib import Path
@@ -57,12 +57,17 @@ def test_the_load_cases_read_the_canvas_the_sides_and_the_new_failure_modes(resu
             assert by[f"{case}: {what}"].passed, by[f"{case}: {what}"].message
     assert "pulls each rail in" in by["seat 1300N: seat canvas"].message
     assert "out of it (the sling's pull)" in by["seat 1300N: members"].message
-    # the pins read each tab along its pin's force: the seat's tab, 20.4mm wide, 10.2mm round its 8.4mm hole, is the
-    # nearest Table 3.3's 1.2 d0 = 10.08mm comes (16mm wide it left 8mm and failed)
+    # the pins read each tab along its pin's force: the seat's tab, 24mm wide, 12mm round its 8.4mm hole, a = 12 - 4.2
+    # = 7.8mm ahead of it as Table 3.9's pin plate (16mm wide it left 8mm, under Table 3.3's 10.08mm; 20.4mm left a =
+    # 6.0mm, under Table 3.9's)
     pins = by["seat 1300N: pins"]
-    assert "the tab seat.tab_r (5mm, Ø8.4mm hole): e1 10.2mm along the force, e2 10.2mm across" in pins.message, \
+    assert "the tab seat.tab_r (5mm, Ø8.4mm hole): e1 12.0mm along the force, e2 12.0mm across" in pins.message, \
         pins.message
-    assert float(pins.measured) == pytest.approx(10.08 / 10.2, abs=2e-3), pins.message
+    assert "a pin plate's a 7.8mm ahead of the hole" in pins.message, pins.message
+    # the worst case: pin b's 3.78kN off the middle, a >= 3780 / (2 x 5 x 250) + 2 x 8.4 / 3 = 7.112mm: 7.112 / 7.8
+    edge = by["front edge 1300N off the middle: pins"]
+    assert "3.78kN a side" in edge.message and float(edge.measured) == pytest.approx(7.112 / 7.8, abs=2e-3), \
+        edge.message
     tabs = [d for d in result.diagnostics if d.code == "hole-edge" and ".seat.tab_" in d.path]
     assert len(tabs) == 2 and all(d.suppressed_reason for d in tabs), [d.message for d in tabs]
     # off the middle the sides part: the stop bears more on the side the load leans to

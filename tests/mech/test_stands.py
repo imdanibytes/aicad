@@ -11,6 +11,7 @@ from aicad import (
     Box,
     Cut,
     Cylinder,
+    Force,
     Length,
     N,
     Part,
@@ -25,6 +26,7 @@ from aicad.kits.mech.stands import (
     bearing_resistance,
     buckling,
     chi,
+    eye_plate,
     sling_pull,
     tube_shear,
 )
@@ -182,10 +184,11 @@ class TabPlate(Part):
     material = "steel"
     left: Length = 11 * mm
     top: Length = 12 * mm
+    t: Length = 5 * mm
 
     def build(self):
         w, h = self.left + 60 * mm, self.top + 10 * mm
-        self.body = Box(w, h, 5 * mm).at(30 * mm - self.left / 2, (self.top - 10 * mm) / 2, -2.5 * mm)
+        self.body = Box(w, h, self.t).at(30 * mm - self.left / 2, (self.top - 10 * mm) / 2, -self.t / 2)
 
 
 class Room(Tool):
@@ -198,28 +201,32 @@ class TabLink(Assembly):
 
     left: Length = 11 * mm
     top: Length = 12 * mm
+    t: Length = 5 * mm
 
     def build(self):
-        self.plate = TabPlate(left=self.left, top=self.top)
+        self.plate = TabPlate(left=self.left, top=self.top, t=self.t)
         self.room = Room()
         self.hole = Cut(self.plate, by=self.room)
 
 
 class Lever(Assembly):
-    """A ground block pinned at (0, 0) to a tab resting on the ground's stop at (40, 0); 2000N down at (20, 0)."""
+    """A ground block pinned at (0, 0) to a tab `t` thick resting on the ground's stop at (40, 0); `load` (2000N)
+    down at (20, 0)."""
 
     left: Length = 11 * mm
     top: Length = 12 * mm
+    t: Length = 5 * mm
+    load: Force = 2000 * N
 
     def build(self):
         self.ground = Block()
-        self.tab = TabLink(left=self.left, top=self.top)
+        self.tab = TabLink(left=self.left, top=self.top, t=self.t)
         self.lk = mech.Linkage(self.ground, [mech.Pin("a", self.ground, (0, 0), self.tab, (0, 0), d=8 * mm)],
                                drive="a", range=(0 * deg, 10 * deg), normal="-y", name="lever")
         self.lk.place()
 
     def checks(self):
-        yield from mech.stands(self.lk, loads=[mech.Push(self.tab, (20, 0), (0 * N, -2000 * N))], sides=1,
+        yield from mech.stands(self.lk, loads=[mech.Push(self.tab, (20, 0), (0 * N, -self.load))], sides=1,
                                weight=False, feet=[(self.ground, (0, -100)), (self.ground, (400, -100))],
                                stops=[mech.Stop(self.ground, (40, 0), self.tab, (0, 1))], name="lever")
 
@@ -239,6 +246,23 @@ def test_a_pins_tab_is_read_along_its_force():
     assert "the tab tab.plate (5mm, Ø8.4mm hole): e1 12.0mm along the force, e2 11.0mm across" in pins.message, pins.message
     assert "bearing 1kN against 10.8kN" in pins.message, pins.message
     assert float(pins.measured) == pytest.approx(10.08 / 11, abs=2e-3)
+
+
+def test_eye_plate_follows_table_3_9():
+    # 1000N on a 5mm S235-ish plate (f_y 250), d0 8.4: F / (2 t f_y) = 1000 / 2500 = 0.4mm; a >= 0.4 + 5.6 = 6.0mm,
+    # c >= 0.4 + 2.8 = 3.2mm
+    a, c = eye_plate(1000.0, 5.0, 8.4, 250.0)
+    assert a == pytest.approx(6.0) and c == pytest.approx(3.2)
+
+
+def test_a_tab_meeting_table_3_3_can_fail_table_3_9():
+    # its top 10.2mm over the hole: Table 3.3's 10.08 / 10.2 = 0.988 passes; at 4000N the pin holds 2000N up:
+    # a = 10.2 - 4.2 = 6.0mm ahead of the hole against 2000 / (2 x 5 x 250) + 5.6 = 6.4mm: 6.4 / 6.0 = 1.067
+    pins = _pins(top=10.2 * mm, left=20 * mm, load=4000 * N)
+    assert not pins.passed and float(pins.measured) == pytest.approx(6.4 / 6.0, abs=5e-3), pins.message
+    assert "a pin plate's a 6.0mm ahead of the hole" in pins.message and "Table 3.9" in pins.message
+    # 10mm thick: 2000 / 5000 + 5.6 = 6.0mm, 6.0 / 6.0 = 1.0 (the hole's 2 d0 / 3 stays whatever the thickness)
+    assert float(_pins(top=10.2 * mm, left=20 * mm, load=4000 * N, t=10 * mm).measured) == pytest.approx(1.0, abs=2e-3)
 
 
 def test_a_pins_tab_short_of_table_3_3s_edge_fails():

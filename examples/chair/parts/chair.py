@@ -55,11 +55,11 @@ the open chair standing under four load cases with its own weight, held by its p
 tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
 the feet's grip, each frame's tubes in bending, the canvases' pull bending the seat rails and the front legs out of
 their plane, the cross rails, buckling, and each bolt in shear, in bearing and tear-out on the tubes' walls and
-their shear beside it, and in bearing on the pivot tabs, each tab's e1 read along its pin's force: EN 1993-1-8
-Tables 3.3 and 3.4; the seat's tabs, 20.4mm wide, leave 10.2mm round the 8.4mm hole against Table 3.3's 10.08mm, the
-nearest any check comes, 0.988); the welds (`weld.checks`); the bolts in their holes. What it does not: fatigue, the
-tabs' welds (the weld kit has no tab-on-tube joint), a pin's eye-plate rules (EN 1993-1-8 Table 3.9), and the bolts'
-bending across the layers."""
+their shear beside it, and in bearing on the pivot tabs and as pin plates, each tab read along its pin's force: EN
+1993-1-8 Tables 3.3, 3.4 and 3.9; the seat's tabs, 24mm wide and cut round the rail's whole round, leave a = 7.8mm
+ahead of the 8.4mm hole against Table 3.9's 7.11mm at pin b's 3.78kN, the nearest any check comes, 0.912); the welds
+(`weld.checks`); the bolts in their holes. What it does not: fatigue, the tabs' welds (the weld kit has no
+tab-on-tube joint), and the bolts' bending across the layers (Table 3.10's pin bending)."""
 import math
 
 from aicad import (
@@ -244,6 +244,17 @@ class PinRoom(Tool):
         self.body = Cylinder(HOLE / 2 * mm, self.z1 - self.z0).at(self.x, self.y, self.z0)
 
 
+class RailRod(Tool):
+    """A rail's whole round, `r`, along its own z for `length`: cut from a tab whose eye dips into its rail, so the
+    tab sits on the rail's outside (`Cut(tab, by=[rail, rod])`)."""
+
+    r: Length = 11 * mm
+    length: Length = 100 * mm
+
+    def build(self):
+        self.body = Cylinder(self.r, self.length)
+
+
 class Canvas(Part):
     """A sewn polyester canvas panel, `length` x `width`, 1.5mm thick, bought: modelled flat between its rails (its
     hems wrapped round them are not), its own x along `turn` (deg) in its link's plane, centred at `(x, y)`."""
@@ -423,13 +434,18 @@ class Seat(Assembly):
         foot = (B[0], _rail_z(B[0]))  # the tab rises from the rail's axis to `b`
         r = SIDE[0] / 2
         for side, y in (("l", YS), ("r", -YS)):
-            # 20.4mm wide: its eye's 10.2mm round the 8.4mm hole meets EN 1993-1-8 Table 3.3's 1.2 d0 = 10.08mm
-            # (`stands`' pins: 16mm, 8mm round it, fell short and bore 3.28kN of its 3.54kN), and its foot stays in
-            # the rail's wall, out of its bore (b is 19.3mm over the rail's axis, the bore's wall 9.0mm: 19.3 - 10.2
-            # = 9.1); the eye turns about b with the seat, so it sweeps nothing new
-            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=20.4 * mm)
+            # 24mm wide, as the other tabs: `stands`' pins read it as EN 1993-1-8 Table 3.9's pin plate, a = 12 -
+            # 4.2 = 7.8mm ahead of the hole against F / (2 t f_y) + 2 d0 / 3 = 7.11mm at 3.78kN (16mm wide it left
+            # 8mm round the hole, under Table 3.3's 10.08mm; 20.4mm, a = 6.0mm, fell short of Table 3.9). Its eye
+            # dips 12mm below b, 19.3mm over the rail's axis, into the rail: the rail's whole round (`RailRod`) is cut
+            # from it, so it sits on the rail's top, none of it in the bore; the eye turns about b with the seat, so
+            # it sweeps nothing new
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=24 * mm)
             setattr(self, f"tab_{side}", tab)
-            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"rail_{side}")))
+            rod = RailRod(r=r * mm, length=math.dist(S_BACK, S_FRONT) * mm).at(
+                S_BACK[0] * mm, S_BACK[1] * mm, -y * mm, axis=(S_FRONT[0] - S_BACK[0], S_FRONT[1] - S_BACK[1], 0.0))
+            setattr(self, f"rod_{side}", rod)
+            setattr(self, f"fit_{side}", Cut(tab, by=[getattr(self, f"rail_{side}"), rod]))
             # the stop pad: its top inside the rail's wall, its underside 0.2mm over the rear legs' top edge
             sign = 1 if y > 0 else -1
             z0, z1 = sorted((-sign * (YS + 3), -sign * (YR + r + 1.5)))
@@ -443,7 +459,7 @@ class Seat(Assembly):
             setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
             setattr(self, f"hole_d_{side}", Cut(getattr(self, f"rail_{side}"), by=self.room_d))
             # the lint reads the tab alone: its least edge, 8.3mm below the hole, is its foot's fishmouth, welded
-            # to the rail; `stands`' pins read it along each load's force (e1, e2 10.2mm, Table 3.3's 10.08)
+            # to the rail; `stands`' pins read it along each load's force (e1, e2 12mm; Tables 3.3, 3.9)
             self.allow("hole-edge", on=getattr(self, f"hole_b_{side}"),
                        reason="the 8.3mm below the pin is the tab's welded foot on the rail, not a free edge; "
                               "stands' pins check the tab along the pin's force")

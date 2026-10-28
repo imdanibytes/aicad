@@ -2,16 +2,24 @@
 Table 3.4's bearing (`bearing_resistance`) never falls as e1, e2 or the plate's thickness grows, is linear in the
 thickness and never passes its caps (alpha_b <= 1, k1 <= 2.5); a tube's shear beside a pin (`tube_shear`) never
 falls as its wall thickens (a pin narrower than its bore); and on a built lever the pin's ratio never rises as the
-tab's e1 (its top over the hole) grows.
+tab's e1 (its top over the hole) grows; Table 3.9's pin plate (`eye_plate`) never asks more of a thicker plate, and
+on the lever the pin's ratio never rises as the tab's a or t grows.
 `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 import sys
 from pathlib import Path
 
+import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import build, mm
-from aicad.kits.mech.stands import F_UB, GAMMA_M2, bearing_resistance, tube_shear
+from aicad import N, build, mm
+from aicad.kits.mech.stands import (
+    F_UB,
+    GAMMA_M2,
+    bearing_resistance,
+    eye_plate,
+    tube_shear,
+)
 from aicad.profile import Profile
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -51,3 +59,25 @@ def test_a_tabs_pin_ratio_never_rises_with_its_e1(top, more):
         return float(next(c for c in found.checks if c.name == "lever: pins").measured)
 
     assert ratio(top + more) <= ratio(top) + 1e-3
+
+
+@given(st.floats(10, 20000), T, T, st.floats(4, 30), st.floats(150, 700))
+def test_table_3_9s_pin_plate_never_asks_more_of_a_thicker_plate(force, t, dt, d0, f_y):
+    a, c = eye_plate(force, t, d0, f_y)
+    a2, c2 = eye_plate(force, t + dt, d0, f_y)
+    assert a2 <= a + 1e-12 and c2 <= c + 1e-12
+    assert a - c == pytest.approx(d0 / 3)  # the end asks d0 / 3 more than the side, whatever the force
+    assert a >= 2 * d0 / 3 and c >= d0 / 3  # the hole's own share stays at any thickness
+
+
+@settings(deadline=None, max_examples=max(4, settings.default.max_examples // 5))
+@given(st.floats(10.2, 16), st.floats(0.1, 6), st.floats(3, 8), st.floats(0.5, 4))
+def test_a_tabs_pin_ratio_never_rises_with_its_a_or_t(top, more, t, dt):
+    # 4000N: the pin holds 2000N, so Table 3.9 governs over Table 3.3 near its top's 10.2mm
+    def ratio(top_, t_):
+        found = build(Lever(top=top_ * mm, left=20 * mm, load=4000 * N, t=t_ * mm), Profile())
+        return float(next(c for c in found.checks if c.name == "lever: pins").measured)
+
+    base = ratio(top, t)
+    assert ratio(top + more, t) <= base + 5e-3
+    assert ratio(top, t + dt) <= base + 5e-3

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from aicad import Assembly, Box, Length, Part, build, mm
+from aicad import Assembly, Box, Length, Part, build, deg, mm
 from aicad.errors import AicadError
 from aicad.flex_rules import kt_root
 from aicad.kernel.fields import SCALE, colour_scale, field_of
@@ -132,3 +132,18 @@ def test_an_assembly_colours_only_its_flex_part():
     assert [s.path for s in fld.spans] == ["rig.guide"]
     (view,) = render(result, views=("top",), size=(300, 240), field="deflection")
     assert view.legend[2].startswith("rig.guide: how far each point moved")
+
+
+@pytest.mark.parametrize("kind, pose, unit, said", [("circular", 2.5, mm, "2.5mm"), ("crank", 12.0, deg, "12deg")])
+def test_a_notch_and_a_crank_read_as_flex_stress_does(kind, pose, unit, said):
+    """Mechanisms round two: the field counts each node's Kt as `flex stress` does (a notch's at every node), and
+    names the pose in its drive's unit (a crank's turn in degrees)."""
+    from tests.kernel.test_flexures import posed as driven
+
+    result = build(driven(kind, pose * unit), PETG)
+    fld = field_of(result.built, "stress", PETG)
+    design = flex.design_of(result.built.part)
+    state = flex.solve_at(design, result.built.part.__dict__["_flex_travel"], 1500.0)
+    want = max(_peak(x, state.leaves[x.name], x.kts())[0] for x in design.leaves)
+    assert fld.hi == pytest.approx(want, rel=1e-9)
+    assert f"at {said}," in fld.note

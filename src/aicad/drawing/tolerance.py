@@ -118,6 +118,11 @@ def deviations_um(fit: str, d_mm) -> tuple[float, float]:
     it = tab.IT[grade][i]
     if letter in ("js", "JS"):
         return it / 2, -it / 2
+    if letter == "j":  # tabulated outright (ISO 286-2 Table 7)
+        return tab.SHAFT_J[grade][i]
+    if letter == "r":  # its ei by the intermediate steps (ISO 286-1 Table 2)
+        ei = next(e for hi, e in tab.SHAFT_R if d <= hi + _EPS)
+        return ei + it, ei
     if letter in tab.SHAFT_ES:
         es = tab.SHAFT_ES[letter][i]
         return es, es - it

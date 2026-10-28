@@ -44,3 +44,14 @@ def test_both_stages_bearings_and_keys_are_rated(result):
 def test_the_gears_turn_clear(result):
     [turns] = [c for c in result.checks if c.name.startswith("turns")]
     assert turns.passed, turns.message
+
+
+def test_its_fits_are_read_against_their_mates(result):
+    """hardware-fits §1: six k6 bearing seats (interference on each rotating inner ring), six outer rings in the
+    housing's H7 bores (clearance), the wheels' H7 bores on keyed k6 seats (transition), the spacers' H7 bores on g6
+    runs (clearance)."""
+    [fits] = [c for c in result.checks if c.name == "fits_ok"]
+    assert fits.passed, fits.message
+    assert "16 fits read (8 clearance, 6 interference, 2 transition)" in fits.message
+    assert "mid.seat_g1 ⌀25 k6 (+0.015/+0.002) in g1.hole H7 (+0.021/0): a transition fit" in fits.message
+    assert "output.spacer_run ⌀30 g6 (-0.007/-0.02) in spacer_g2.bore H7 (+0.021/0): a clearance fit" in fits.message

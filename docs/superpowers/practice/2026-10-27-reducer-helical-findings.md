@@ -121,3 +121,18 @@ Every choice is in the part file's docstring with why (the duty, the ratio split
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 9: when no straight order exists the plan tries ways out in two moves (lifted as far as it goes, then slid out square to that), and a step says how it goes on ("screwed into", "turned into mesh with", `step_note(..., how="heated on")`). A shaft tilted in and the caps' shims stay a note.
+
+## Follow-up (2026-10-28, hardware-fits spec §1)
+
+Findings 2 and 5's keyseat note landed. A part declares a diameter's ISO 286 class on the feature that makes it,
+`self.fit(self.seat_a, "k6")` (metadata: the model stays nominal), and `mech.fits_ok(self)` reads every declared fit
+against its mate, found by the children's coaxial touches: a bearing's rings by ISO 492's normal class, a bore's
+class (a machined `hole.bore`'s H7, or one declared on it). The reducer's bearing seats are k6 (interference on the
+rotating inner rings, 0.001 to 0.020mm tight at Ø15), its wheels' H7 bores sit on keyed k6 seats (transition), and
+its spacers' H7 bores slide on g6 runs (clearance): the wheel seats are split from the spacers' runs, one diameter
+two classes. The housing's H7 bores hold the outer rings in a clearance fit. Each fitted step's drawing dimension
+reads `⌀15 k6 (+0.012/+0.001)`. The reducer's own keyseat helper is gone: `mech.keyseat` mills DIN 6885-1's seat
+with its port, its `turn-off-axis` allowance, and its drawing callout (the width N9, the depth `d - t1` with its
+tolerance). The ISO 286 tables gained j5 to j7 and r; ISO 492's normal class and JTEKT's seat table are read
+sourced (finding 10's "from memory" stays for the rating). Still open: the hub's keyway (JS9) is the reducer's own
+sketch, and the fits do not yet read the load (light, normal, heavy) to pick the makers' class; they check the kind.

@@ -623,6 +623,7 @@ class Part(Node):
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
+        object.__setattr__(self, "_fits", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
@@ -1122,12 +1123,14 @@ class Part(Node):
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
+        object.__setattr__(self, "_fits", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
         self.__dict__.pop("_profile_reads", None)
+        self.__dict__.pop("_keyseats", None)  # `mech.keyseat`'s records
 
     def _check_timeline(self) -> None:
         """Re-check every feature's inputs once `build()` is done: `.on()` or
@@ -1641,6 +1644,43 @@ class Part(Node):
                                  path=self.path, code="bad-allow", source=source)
             self._check_allow_target("machined", target, source)
             self._machined.append((target, source))
+
+    def fit(self, on: object, cls: str, *, needs=None) -> None:
+        """Inside `build()`: the ISO 286 class of a round diameter of this part (`self.fit(self.seat_a, "k6")` on a
+        turned step, `self.fit(self.bore, "H7")` on a bore), on the feature, instance or face ref that makes it.
+        Metadata only: the model stays at its nominal size. `mech.fits_ok(self)` in an assembly's checks() reads each
+        declared fit against what sits on it there (a bearing's ring by ISO 492, a bore's class) and names the fit's
+        kind; the drawing's diameter reads `⌀15 k6 (+0.012/+0.001)`. A lower-case class is a shaft's, an upper-case
+        one a hole's. `needs` (`"clearance"`, `"transition"`, `"interference"` or a tuple of them) is the kind this
+        diameter's mates ask for when no rule of `fits_ok` knows it (a bearing's inner ring: transition or
+        interference; a hub on a keyed seat: transition; anything else: clearance), a pressed-on hub's
+        `needs="interference"`. Anything not of this part is `bad-allow`."""
+        from aicad.drawing.tolerance import ToleranceError, parse_fit
+
+        source = caller_source()
+        if _recording.get() is not self:
+            raise ModelError("fit() can only be called inside build(), on the part being built "
+                             "(self.fit(self.seat_a, \"k6\"))", path=self.path, code="bad-fit", source=source)
+        if isinstance(on, Part):
+            raise ModelError("fit() names this part's own feature, instance or face that makes the diameter, not a "
+                             "part: self.fit(self.seat_a, \"k6\")", path=self.path, code="bad-fit", source=source)
+        try:
+            parse_fit(cls)
+        except ToleranceError as err:
+            raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
+        kinds = ("clearance", "transition", "interference")
+        wanted = (needs,) if isinstance(needs, str) else tuple(needs) if isinstance(needs, (tuple, list)) else needs
+        if wanted is not None and (not wanted or any(k not in kinds for k in wanted)):
+            raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
+                             f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
+        self._check_allow_target("fit", on, source)
+        self._fits[:] = [f for f in self._fits if not same_target(f[0], on)]  # a later declaration replaces
+        self._fits.append((on, cls.strip(), wanted, source))
+
+    @property
+    def declared_fits(self) -> list:
+        """`[(target, class, needs, source)]`: every `fit()` of this part's `build()`, in order."""
+        return list(self.record()._fits)
 
     @property
     def machined_faces(self) -> list:

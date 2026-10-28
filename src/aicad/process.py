@@ -184,11 +184,12 @@ PROCESSES = {
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                       "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
-                      "hole-edge"),
+                      "sheet-corner", "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force", "hole-edge"),
                      lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet",
                      # the flat pattern and the blank read the whole part
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-                               "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-clinch", "hole-edge"),
+                               "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-clinch", "sheet-corner",
+                               "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force", "hole-edge"),
                      blank="aicad.kernel.sheet_lints:blank", places=1),
     # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
     # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the

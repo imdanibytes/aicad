@@ -45,7 +45,8 @@ def flat_view(flat, name: str = "flat") -> View2D:
         prims.append(Text(mid, bend_note(bend), 2.5, "middle", round(angle, 6)))
     for form in flat.forms:
         prims.append(Poly(tuple(form.outline), "thin"))
-        prims.append(Seg(form.lance[0], form.lance[1], "thin"))
+        if form.lance is not None:
+            prims.append(Seg(form.lance[0], form.lance[1], "thin"))
     return View2D.of(name, prims, label=f"flat pattern, {flat.thickness:g}mm")
 
 
@@ -84,7 +85,8 @@ def flat_svg(flat, title: str) -> str:
                    f'text-anchor="middle" transform="rotate({angle:.3f} {x:.3f} {y:.3f})">{_xml(bend_note(bend))}</text>')
     for form in flat.forms:
         out.append(_path(Poly(tuple(form.outline)), pt, 'stroke="#808080" stroke-width="0.2" fill="#e8e8e8"'))
-        out.append(_path(Seg(*form.lance), pt, 'stroke="#404040" stroke-width="0.3"'))
+        if form.lance is not None:
+            out.append(_path(Seg(*form.lance), pt, 'stroke="#404040" stroke-width="0.3"'))
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -125,18 +127,32 @@ def section(flat, title: str, material: str | None, files: list[str]) -> list[st
     else:
         lines += ["No bends: a flat part.", ""]
     if flat.forms:
-        lines += [f"Louvres: {len(flat.forms)}, formed after cutting (THIN layer: outline and lance line):", ""]
+        lines += [f"Forms: {len(flat.forms)}, formed after cutting (THIN layer: each outline, a louvre's lance line):",
+                  ""]
         by: dict = {}
         for form in flat.forms:
             by.setdefault(str(form.feature), []).append(form)
         for name, forms in by.items():
-            f = forms[0].feature
-            lines.append(f"- {name}: {len(forms)} x {f.length:g} x {f.width:g}mm, {f.height:g}mm high")
+            lines.append(f"- {name}: {len(forms)} x {_form_text(forms[0], flat.thickness)}")
         lines.append("")
     if flat.overlap:
         lines += [f"**The flat overlaps itself by {flat.overlap:.3g}mm²: it cannot be cut from one sheet as drawn "
                   f"(sheet-unfold).**", ""]
     return lines
+
+
+def _form_text(form, t: float) -> str:
+    """What one form of a kind is, for `sheet.md`."""
+    f = form.feature
+    if form.kind == "louvre":
+        return f"louvre {f.length:g} x {f.width:g}mm, {f.height:g}mm high"
+    if form.kind == "emboss":
+        what = f"Ø{f.d:g}mm" if f.d is not None else f"{f.size[0]:g} x {f.size[1]:g}mm"
+        return f"emboss {what} at the base, {abs(f.height):g}mm {'out' if f.height > 0 else 'in'}, walls {f.angle:g}deg"
+    from aicad.kernel.sheet import collar_sizes
+
+    _, _, d0 = collar_sizes(f, t)
+    return f"extruded hole Ø{f.d:g}mm inside, {f.height:g}mm high, pre-pierced Ø{d0:.2f}mm (cut on VISIBLE)"
 
 
 def _ordered(bends) -> list:

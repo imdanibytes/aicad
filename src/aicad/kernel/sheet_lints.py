@@ -18,8 +18,19 @@ the typical rules of `aicad.sheet_rules`.
 - `sheet-clinch` (warning, hardware spec §5): a PEM clinch nut's or standoff's hole (`hole.clinch`) in a sheet thinner
   than the fastener's least, its centreline nearer the blank's edge or a bend's zone than the fastener's least edge
   distance, or in a sheet too hard for it (stainless): `aicad.parts.clinch_data.sheet_findings`.
-- `sheet-blank` (info): the blank: its size and area, the parts a stock sheet holds, its bends, and its mass against
-  the part's.
+- `sheet-blank` (info): the blank: its size and area, the parts a stock sheet holds, its bends, its forms, a
+  perforation's open area, the bend order found, and its mass against the part's.
+
+Round two (spec 2026-10-28):
+
+- `sheet-corner` (warning): a `Corner`'s gap under 0.1mm or over the thickness (`sheet_rules.CORNER`).
+- `sheet-hem` (warning): a `Hem`'s leg under `HEM_LEG`·t, or an open hem's gap under `HEM_GAP`·t.
+- `sheet-form` (warning): an emboss over `EMBOSS_HEIGHT`·t high, or nearer the blank's edge than `EMBOSS_EDGE`·t or a
+  bend than `EMBOSS_BEND`·t + r; an extruded hole whose pre-pierced hole is under `FLANGING_MIN` of its collar's mean
+  diameter (its rim splits).
+- `sheet-bend-order` (warning): no order makes every bend with `[sheet] tooling`'s punches (`aicad.kernel.bend_order`),
+  naming the bend no state makes and what it meets.
+- `sheet-brake-force` (warning): a bend whose air-bending force is over `[sheet] brake_force`.
 
 Each finding points at the feature behind it (the `Flange`, the `Holes` or cut, the `Louvres`) and flags it, so
 `allow(code, on=self.<feature>, reason=...)` scopes it."""
@@ -30,7 +41,8 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.refs.tags import Tag
 
 CODES = ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-         "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch")
+         "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch", "sheet-corner",
+         "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force")
 
 
 def flat_of(node, profile):
@@ -46,6 +58,22 @@ def flat_of(node, profile):
         flat = err
     node.__dict__["_sheet_flat"] = (profile, flat)
     return flat
+
+
+def plan_of(node, profile):
+    """`node`'s bend order (`bend_order.plan`), or None when it does not unfold: made once per node and profile."""
+    memo = node.__dict__.get("_sheet_plan")
+    if memo is not None and memo[0] is profile:
+        return memo[1]
+    from aicad.kernel.bend_order import plan
+    from aicad.kernel.unfold import NotASheet
+    from aicad.process import material_of
+
+    flat = flat_of(node, profile)
+    got = None if isinstance(flat, NotASheet) else plan(flat, profile.sheet_tooling,
+                                                        material_of(node.part, profile).value)
+    node.__dict__["_sheet_plan"] = (profile, got)
+    return got
 
 
 def findings(node, profile) -> list[Diagnostic]:
@@ -74,7 +102,7 @@ def _mm(x: float) -> str:
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.core.sheet import Flange
+    from aicad.core.sheet import Corner, ExtrudedHoles, Flange, Hem, Jog
     from aicad.kernel.unfold import NotASheet
     from aicad.process import material_of
 
@@ -95,7 +123,16 @@ def _made(node, profile) -> list[Diagnostic]:
                      f"{f} is inset {_mm(f.ends[i])} from its edge's {key} end with no bend relief: the sheet beside "
                      f"the bend tears or bulges there; give it relief= (at least the thickness wide, cut r + t deep; "
                      f"{rules.BEND_RELIEF.title})", f, "side")
+    corners = [f for f in part.features if isinstance(f, Corner)]
     flat = flat_of(node, profile)
+    t_part = flat.thickness if not isinstance(flat, NotASheet) else None
+    for c in corners:
+        lo, hi = rules.CORNER_GAP
+        top = hi * t_part if t_part is not None else None
+        if c.gap < lo - 1e-9 or (top is not None and c.gap > top + 1e-9):
+            diag(WARNING, "sheet-corner", f"{c} leaves a {_mm(c.gap)} gap between its legs: "
+                                          f"{'under ' + _mm(lo) + ', the second leg binds on the first as it is bent' if c.gap < lo else 'over the thickness, ' + _mm(top) + ': the corner is open'} "
+                                          f"({rules.CORNER.title})", c, "faces")
     if isinstance(flat, NotASheet):
         diag(WARNING, "sheet-unfold", f"the part does not unfold into a flat pattern: {flat.message}",
              location=flat.face_at if flat.face_at is None else tuple(float(c) for c in flat.face_at))
@@ -112,7 +149,7 @@ def _made(node, profile) -> list[Diagnostic]:
     for bend in flat.bends:
         if bend.flange is not None:
             by_flange[id(bend.flange)] = bend
-        if bend.radius < least - 1e-6:
+        if bend.radius < least - 1e-6 and not isinstance(bend.flange, Hem):
             diag(WARNING, "sheet-bend-radius",
                  f"a bend of inside radius {_mm(bend.radius)} in {_mm(t)} {material or 'sheet'}: under its least, "
                  f"{rules.min_radius(material):g}t = {_mm(least)} ({rules.BEND_RADIUS.title}); it cracks on the "
@@ -120,8 +157,23 @@ def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel.sheet import leg_of, radius_of
 
     for f in flanges:
+        if isinstance(f, Hem):
+            if f.length < rules.HEM_LEG * t - 1e-6:
+                diag(WARNING, "sheet-hem", f"{f}'s leg is {_mm(f.length)}: under {rules.HEM_LEG:g}t = "
+                                           f"{_mm(rules.HEM_LEG * t)}, too short to fold flat ({rules.HEM.title})",
+                     f, "outer", by_flange.get(id(f)).where if id(f) in by_flange else None)
+            if not f.closed and f.gap < rules.HEM_GAP * t - 1e-6:
+                diag(WARNING, "sheet-hem", f"{f}'s open gap is {_mm(f.gap)}: under {rules.HEM_GAP:g}t = "
+                                           f"{_mm(rules.HEM_GAP * t)} ({rules.HEM.title}); close it (gap=0) or open "
+                                           f"it to the thickness", f, "outer")
+            continue
+        if isinstance(f, Jog) and f.offset < rules.FLANGE_MIN * t - 1e-6:
+            diag(WARNING, "sheet-flange-length", f"{f} steps {_mm(f.offset)}: under {rules.FLANGE_MIN:g}t = "
+                                                 f"{_mm(rules.FLANGE_MIN * t)}, two hits on the brake cannot make it; "
+                                                 f"it takes an offset (jog) tool ({rules.FLANGE_LENGTH.title})",
+                 f, "rise", measured=f.offset, expected=rules.FLANGE_MIN * t)
         if f.angle > 90 + 1e-9:
-            continue  # a hem or a closed bend: its own rules, not the brake's least flange
+            continue  # a closed bend: its own rules, not the brake's least flange
         r = radius_of(f, t)
         leg = leg_of(f, t, r)
         a = math.radians(f.angle)
@@ -139,7 +191,8 @@ def _made(node, profile) -> list[Diagnostic]:
         feature = features[-1] if features else None
         what = ", ".join(map(str, features)) or "a hole"
         width = _width(ring)
-        if width < rules.HOLE_MIN * t - 1e-6:
+        pierced = any(isinstance(x, ExtrudedHoles) for x in features)  # its size is sheet-form's
+        if width < rules.HOLE_MIN * t - 1e-6 and not pierced:
             diag(WARNING, "sheet-hole-edge", f"{what} is {_mm(width)} across: under the thickness ({_mm(t)}), the "
                                              f"least a punch makes ({rules.HOLE_TO_EDGE.title})",
                  feature, _role(feature), where)
@@ -173,8 +226,11 @@ def _made(node, profile) -> list[Diagnostic]:
                                                  f"bends ({rules.HOLE_TO_BEND.title})", feature, _role(feature), where)
     from shapely.geometry import Polygon
 
+    _forms(flat, zones, outline, t, diag)
     for form in flat.forms:
         f = form.feature
+        if form.kind != "louvre":
+            continue
         if form.height > rules.LOUVRE_HEIGHT * t + 1e-6:
             diag(WARNING, "sheet-louvre", f"{f} rises {_mm(form.height)}: over {rules.LOUVRE_HEIGHT:g}t = "
                                           f"{_mm(rules.LOUVRE_HEIGHT * t)}, the sheet tears as the tool draws it "
@@ -219,10 +275,102 @@ def _made(node, profile) -> list[Diagnostic]:
     ups = sum(1 for b in flat.bends if b.up)
     bends = (f"{len(flat.bends)} bend{'s' if len(flat.bends) != 1 else ''} ({ups} up, {len(flat.bends) - ups} down)"
              if flat.bends else "no bends")
+    order = _order(node, profile, diag)
+    kinds = {}
+    for form in flat.forms:
+        kinds[form.kind] = kinds.get(form.kind, 0) + 1
+    names = {"louvre": "louvres", "emboss": "embosses", "collar": "extruded holes"}
+    formed = ", ".join(f"{n} {names[k]}" for k, n in kinds.items())
     diag(INFO, "sheet-blank", f"flat pattern {_mm(w)} x {_mm(h)} in {_mm(t)} {material or 'sheet'}, "
                               f"{flat.area / 100:.0f}cm² cut; {per} to a {_mm(sw)} x {_mm(sh)} sheet; {bends}"
-                              f"{', ' + str(len(flat.forms)) + ' louvres formed' if flat.forms else ''}{mass}")
+                              f"{', ' + formed + ' formed' if formed else ''}{_open_area(part)}{order}{mass}")
     return out
+
+
+def _forms(flat, zones, outline, t: float, diag) -> None:
+    """`sheet-form`: each emboss's height and places, each extruded hole's flanging ratio."""
+    from shapely.geometry import Polygon
+
+    from aicad.kernel.sheet import collar_sizes
+
+    seen = set()
+    for form in flat.forms:
+        f = form.feature
+        if form.kind == "collar":
+            if id(f) in seen:
+                continue
+            seen.add(id(f))
+            big_d, _, d0 = collar_sizes(f, t)
+            if d0 < rules.FLANGING_MIN * big_d - 1e-6:
+                diag(WARNING, "sheet-form", f"{f}'s collars ({_mm(f.d)} inside, {_mm(f.height)} high) draw from a "
+                                            f"{_mm(max(d0, 0.0))} pre-pierced hole, {max(d0, 0.0) / big_d:.2f} of their "
+                                            f"{_mm(big_d)} mean diameter: under {rules.FLANGING_MIN:g}, the rim splits "
+                                            f"({rules.FLANGING.title}); lower them or widen the hole", f, "collar",
+                     form.where)
+            continue
+        if form.kind != "emboss":
+            continue
+        if abs(form.height) > rules.EMBOSS_HEIGHT * t + 1e-6:
+            diag(WARNING, "sheet-form", f"{f} stands {_mm(abs(form.height))}: over {rules.EMBOSS_HEIGHT:g}t = "
+                                        f"{_mm(rules.EMBOSS_HEIGHT * t)}, the sheet tears as the die draws it "
+                                        f"({rules.EMBOSS.title})", f, "top", form.where)
+        poly = Polygon(form.outline[:-1])
+        if outline is not None:
+            gap = poly.distance(outline)
+            need = rules.EMBOSS_EDGE * t
+            if gap < need - 1e-6:
+                diag(WARNING, "sheet-form", f"an emboss of {f} is {_mm(gap)} from the blank's edge: under "
+                                            f"{rules.EMBOSS_EDGE:g}t = {_mm(need)} ({rules.EMBOSS.title})", f, "wall",
+                     form.where)
+        for zone, bend in zones:
+            gap = poly.distance(zone)
+            need = rules.EMBOSS_BEND * t + bend.radius
+            if gap < need - 1e-6:
+                diag(WARNING, "sheet-form", f"an emboss of {f} is {_mm(gap)} from a bend: under "
+                                            f"{rules.EMBOSS_BEND:g}t + r = {_mm(need)} ({rules.EMBOSS.title})", f,
+                     "wall", form.where)
+
+
+def _order(node, profile, diag) -> str:
+    """`sheet-bend-order` and `sheet-brake-force`, and the bend order's words for `sheet-blank`."""
+    got = plan_of(node, profile)
+    if got is None or not got.readable:
+        return "" if got is None else f"; {got.reason}"
+    if got.steps is None:
+        bend = got.blocked
+        diag(WARNING, "sheet-bend-order", f"{got.reason} ({rules.PUNCHES_SRC.title}); bend it another way, shorten "
+                                          f"or move the leg in the way, add a punch to [sheet] tooling, or make it "
+                                          f"two parts", None if bend is None else bend.flange,
+             None if bend is None else "bend", None if bend is None else bend.where)
+        return ""
+    brake = float(profile.sheet_brake_force.value)
+    for step in got.steps:
+        if step.force > brake + 1e-6:
+            b = step.bend
+            diag(WARNING, "sheet-brake-force", f"a bend {_mm(b.length)} long needs {step.force / 1000:.0f}kN to air "
+                                               f"bend ({rules.BEND_FORCE.title}): over the brake's "
+                                               f"{brake / 1000:.0f}kN ([sheet] brake_force)", b.flange, "bend", b.where)
+    if not got.steps:
+        return ""
+    needs = sorted({s.punch for s in got.steps})
+    top = max(s.force for s in got.steps)
+    return (f"; bent in {len(got.steps)} hits ({', '.join(needs)}; the bend table's order), at most "
+            f"{top / 1000:.1f}kN")
+
+
+def _open_area(part) -> str:
+    """A perforation's share of `sheet-blank`: its holes and the open share of its field."""
+    import math
+
+    from aicad.core.sheet import Perforation
+
+    out = []
+    for f in part.features:
+        if isinstance(f, Perforation):
+            n = len(f.centres())
+            share = n * math.pi * f.d ** 2 / 4 / (f.size[0] * f.size[1])
+            out.append(f"{f}: {n} holes, {share:.0%} open")
+    return "; " + "; ".join(out) if out else ""
 
 
 def _zone(bend):
@@ -267,7 +415,16 @@ def blank(node, frame, text: str, material: str, profile) -> str:
 
     if profile is None:
         return text
+    corners = [f for f in part.features if isinstance(f, Corner)]
     flat = flat_of(node, profile)
+    t_part = flat.thickness if not isinstance(flat, NotASheet) else None
+    for c in corners:
+        lo, hi = rules.CORNER_GAP
+        top = hi * t_part if t_part is not None else None
+        if c.gap < lo - 1e-9 or (top is not None and c.gap > top + 1e-9):
+            diag(WARNING, "sheet-corner", f"{c} leaves a {_mm(c.gap)} gap between its legs: "
+                                          f"{'under ' + _mm(lo) + ', the second leg binds on the first as it is bent' if c.gap < lo else 'over the thickness, ' + _mm(top) + ': the corner is open'} "
+                                          f"({rules.CORNER.title})", c, "faces")
     if isinstance(flat, NotASheet):
         return text
     w, h = (round(v, 1) + 0.0 for v in flat.size)

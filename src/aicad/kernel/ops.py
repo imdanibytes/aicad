@@ -81,6 +81,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "louvres": frozenset({"hood", "slot"}),  # the PC case: each louvre's hood and the opening under it
     "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
+    "flats": frozenset({"flat", "shoulder"}),  # wrench flats: every flat, and where they stop in material
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
 }
 

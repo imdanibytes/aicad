@@ -43,3 +43,41 @@ class Clamp(Assembly):
 
 __main_part__ = Clamp
 ```
+
+## Wrench flats
+
+A turned part a spanner holds (a valve body, a bonnet, a union nut, a fitting) gets its flats with `WrenchFlats`:
+two opposite flats, or six (a hex), milled across the round by their width across flats, along a length, on the
+placement's axis (`.on(face)` or `.at(x, y, z)`; unplaced, the part's origin along +z), the first flat facing the
+frame's +u turned `angle`.
+
+```python
+from aicad import Cylinder, Part, WrenchFlats, deg, mm, spanner_fits
+
+class Fitting(Part):
+    process = "turn"
+    material = "brass"
+
+    def build(self):
+        self.round = Cylinder(20*mm, 40*mm)
+        self.hex = WrenchFlats(36*mm, 16*mm, flats=6)                                  # a hex 36 from z 0 to 16
+        self.flats = WrenchFlats(27*mm, 12*mm, angle=90*deg).at(0*mm, 0*mm, 26*mm)  # two flats 27 across, facing ±y
+
+    def checks(self):
+        yield spanner_fits(self.hex)  # the flats at least as long as a 36mm spanner's jaw is thick
+```
+
+- **Sizes.** The width across flats is one of ISO 272's (the hexagon products' series: 10, 13, 16, 18, 21, 24, 27,
+  30, 36, 41, ...) or a size ISO 3318 makes an open-end spanner for (17, 19, 22, 32 among them); anything else is
+  refused naming the two nearest. Flats as wide as the diameter they are cut across, or leaving a flat narrower than
+  a quarter of their width across (a spanner bears only on its corners), are refused with the sizes that fit.
+- **Faces:** `flat` (every flat) and `shoulder` (where they stop in material); a hex's corners stay round where the
+  round is smaller than its width across corners.
+- **Turning.** Flats are milled in a second setup: on a `turn` part the `turn-off-axis` lint reports them allowed by
+  themselves ("the wrench flats are milled, a second setup"), no `allow` needed.
+- **Drawing.** `aicad drawing` calls them out, `AF 36 hex` or `AF 41 (2 flats)`, with their length along the axis.
+- **The spanner.** `spanner(36*mm)` is the open-end spanner of that size: ISO 3318's head widths, its head's thickness
+  and length typical (no standard gives them). `spanner_fits(flats)` checks the flats take its jaw. It is not a
+  `reach` tool: `reach` sweeps a tool along a screw's axis, a spanner comes at the flats square to it.
+
+The valve example (`examples/valve`) has a hex 36 on its body and two flats 41 on its bonnet.

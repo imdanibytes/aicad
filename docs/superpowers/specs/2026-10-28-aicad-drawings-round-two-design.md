@@ -74,7 +74,8 @@ Done 2026-10-28 (branch `claude/project-thread-z3x12m`, merged straight to `mast
 - Changed from the brief: the timber kit's notes no longer cover its cuts for the lint (the regions dimension them).
   A rafter turned off the world axes is boxed from its shop-frame shape, not the world box.
 - No OpenCascade bug turned up: OCCT 380-389 unused.
-- Carry-overs: the valve's fab pack is still refused by its build order (plan item 2) and its bought parts lack
-  sources, the spring its stock length (item 4); a slanted drill's angle is not dimensioned (it says "see the
+- The valve's fab pack runs since item 2's build order landed: its drawings carry no warning; its gaps are bought
+  parts' sources and the spring's stock length (item 4).
+- Carry-overs: a slanted drill's angle is not dimensioned (it says "see the
   model"); a gland's mating fits (bore H8, piston f7) are not drawn; the ISO 3601 groove values are typical, from
-  memory, not read against the standard.
+  memory, not read against the standard; a face gland's groove (fluids round two) gets plain diameters only.

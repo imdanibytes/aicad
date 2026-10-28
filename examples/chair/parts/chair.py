@@ -60,10 +60,11 @@ way (`mech.holds`); its folded thickness (`mech.folds`); the strut's transmissio
 the open chair standing under four load cases with its own weight, held by its pins, the stop where the rear legs'
 tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
 the feet's grip, each frame's tubes in bending, the back canvas's pull bending the front legs out of their plane,
-the cross rails, the seat's front and back under the seat canvas's pull, buckling, and each bolt in shear, in bearing and tear-out on the tubes' walls and
-their shear beside it, and in bearing on the pivot tabs and as pin plates, each tab read along its pin's force: EN
-1993-1-8 Tables 3.3, 3.4 and 3.9; the tabs at `b`, 24mm wide on the seat and on the front frame, leave a = 7.8mm
-ahead of the 8.4mm hole against Table 3.9's 7.11mm at pin b's 3.77kN, 0.911); the welds,
+the cross rails, the seat's front and back under the seat canvas's pull, buckling, and each bolt in shear, in
+bearing and tear-out on the tubes' walls and their shear beside it, and in bearing on the pivot tabs and as pin
+plates, each tab read along its pin's force: EN 1993-1-8 Tables 3.3, 3.4 and 3.9; the tabs at `b`, their eyes Ø24
+(the seat's 24mm wide, the front frame's 20mm), leave a = 7.8mm ahead of the 8.4mm hole against Table 3.9's 7.11mm
+at pin b's 3.77kN, 0.911); the welds,
 the tabs' and pads' among them (`weld.checks`); the bolts in their holes. What it does not: fatigue and the
 bolts' bending across the layers (Table 3.10's pin bending)."""
 import math
@@ -218,8 +219,9 @@ def P(p, y=0.0):
 
 class Tab(Part):
     """A 5mm steel pivot tab, laser cut, in its link's plane at `z` (its own z the link's): a bar `width` wide from
-    `x0, y0` (on its tube's axis) to the pin at `x1, y1`, round there, its foot fitted to the tube by `weld.tab` (a
-    profile: the tube's outside seen square to the plate, so a laser cuts it) and its pin's hole by the pin's room.
+    `x0, y0` (on its tube's axis) to the pin at `x1, y1`, round there (its eye `eye_d` across, the bar's width if 0),
+    its foot fitted to the tube by `weld.tab` (a profile: the tube's outside seen square to the plate, so a laser cuts
+    it) and its pin's hole by the pin's room.
     Welded down both sides to the tube's side."""
 
     process = "cut"
@@ -229,6 +231,7 @@ class Tab(Part):
     y1: Length = 0 * mm
     z: Length = 0 * mm
     width: Length = 24 * mm
+    eye_d: Length = 0 * mm  # 0: the bar's width
     start: Length = 10.5 * mm  # from the tube's axis: inside its wall, so the cut leaves it on the tube's round
     # (10.5 for a 7/8 x .083 tube's wall, 9.0 to 11.1; TAB_START for the legs')
 
@@ -241,7 +244,8 @@ class Tab(Part):
         z0 = self.z - PLATE / 2 * mm
         self.bar = Box((length - s) * mm, self.width, PLATE * mm).at(
             self.x0 + mid * ux * mm, self.y0 + mid * uy * mm, z0, turn=math.degrees(math.atan2(uy, ux)) * deg)
-        self.eye = Cylinder(self.width / 2, PLATE * mm).at(self.x1, self.y1, z0)
+        eye = self.eye_d if self.eye_d.value > 0 else self.width
+        self.eye = Cylinder(eye / 2, PLATE * mm).at(self.x1, self.y1, z0)
 
 
 class PinRoom(Tool):
@@ -350,13 +354,14 @@ class FrontFrame(Assembly):
         self.br = weld.cope(self.back_rail, onto=self.leg_r)
         self.sl = weld.cope(self.stretcher, onto=self.leg_l, vent=True)
         self.sr = weld.cope(self.stretcher, onto=self.leg_r)
-        foot = (F_BEND[0] + 28 * UP[0], F_BEND[1] + 28 * UP[1])  # the tab's foot, on the back's axis
+        foot = (F_BEND[0] + 25 * UP[0], F_BEND[1] + 25 * UP[1])  # the tab's foot, on the back's axis
         for side, y in (("l", YF), ("r", -YF)):
-            # 24mm wide, as the seat's: its eye leaves a = 12 - 4.2 = 7.8mm ahead of the hole, EN 1993-1-8 Table
-            # 3.9's pin plate (20mm wide it left 5.8mm against 7.1mm at 3.76kN, and e1 10mm against 1.2 d0 = 10.1mm,
-            # Table 3.3); its foot 28mm up the back, 3mm above `b`'s, so it spans 16 to 40mm and stays on the straight
-            # past the bend's tangent (14.8mm up): its fit is the straight tube's profile
-            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, start=TAB_START * mm)
+            # 20mm wide: its foot (15 to 35mm up the back) stays on the straight past the bend's tangent (14.8mm
+            # up), so its fit is the straight tube's profile; its eye Ø24, as the seat's tab, leaves a = 12 - 4.2 =
+            # 7.8mm ahead of the hole as EN 1993-1-8 Table 3.9's pin plate (the bar's 20mm left 5.8mm against 7.1mm
+            # at 3.76kN, and e1 10mm against Table 3.3's 1.2 d0 = 10.1mm)
+            tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, start=TAB_START * mm,
+                      width=20 * mm, eye_d=24 * mm)
             setattr(self, f"tab_{side}", tab)
             setattr(self, f"fit_{side}", weld.tab(tab, onto=getattr(self, f"leg_{side}")))
         self.room_a = _room(A, -YF - 15, YF + 15)
@@ -415,8 +420,8 @@ class RearLegs(Assembly):
 
 
 class Seat(Assembly):
-    """The seat rails, a 7/8 x .083in tube a side, the front and back rails, the pivot tabs at `b`, the stop pads under the
-    rails' fronts and the seat canvas."""
+    """The seat rails, a 7/8 x .083in tube a side, the front and back rails (7/8 x .120in), the pivot tabs at `b`, the
+    stop pads under the rails' fronts and the seat canvas."""
 
     def build(self):
         od, wall = SIDE[0] * mm, SIDE[1] * mm
@@ -433,12 +438,13 @@ class Seat(Assembly):
         r = SIDE[0] / 2
         slope = math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0])
         for side, y in (("l", YS), ("r", -YS)):
-            # 24mm wide, as the other tabs: `stands`' pins read it as EN 1993-1-8 Table 3.9's pin plate, a = 12 -
+            # 24mm wide, its eye as the front frame's: `stands`' pins read it as EN 1993-1-8 Table 3.9's pin plate,
+            # a = 12 -
             # 4.2 = 7.8mm ahead of the hole against F / (2 t f_y) + 2 d0 / 3 = 7.11mm at 3.78kN (16mm wide it left
             # 8mm round the hole, under Table 3.3's 10.08mm; 20.4mm, a = 6.0mm, fell short of Table 3.9). Its eye
             # dips 12mm below b, 19.3mm over the rail's axis, into the rail: `weld.tab`'s fit (the rail's outside seen
-            # square to the plate, along the whole leg) cuts it, so it sits on the rail's top, none of it in the bore; the eye turns about b with the seat, so
-            # it sweeps nothing new
+            # square to the plate, along the whole leg) cuts it, so it sits on the rail's top, none of it in the bore;
+            # the eye turns about b with the seat, so it sweeps nothing new
             tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=24 * mm)
             setattr(self, f"tab_{side}", tab)
             setattr(self, f"fit_{side}", weld.tab(tab, onto=getattr(self, f"rail_{side}")))

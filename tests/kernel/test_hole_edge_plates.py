@@ -116,7 +116,7 @@ def test_an_allow_on_the_cut_silences_it():
     assert found and all(d.suppressed_reason == "welded foot" for d in found)
 
 
-@pytest.mark.parametrize("process", ["fdm", "sls", "cast"])
+@pytest.mark.parametrize("process", ["fdm", "sls", "cast", "cut"])  # "cut": a laser-cut plate, a welded tab
 def test_the_other_made_processes_read_it(process):
     class Made(Tabbed):
         def build(self):

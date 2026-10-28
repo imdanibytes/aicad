@@ -1199,8 +1199,10 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     reader = None if run is None else run.mass
     plates: dict = {}  # (id(pin), id(link)) -> [PinPlate]
     if reader is not None:
-        from aicad.kernel.hole_edge import pin_plates
         from aicad.kits.weld import Tube
+        from aicad.process import named
+
+        pin_plates = named("aicad.kernel.hole_edge:pin_plates")  # the kernel's, by name: this layer never imports it
 
         for pin in linkage.pins:
             if pin.d is None:

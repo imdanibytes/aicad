@@ -56,7 +56,8 @@ OFF = 0.05  # mm: how far past a stage's side its wall's first face may lie and 
 
 PLATE_D = 2.0  # a round through-hole is read as a plate's when the material it passes is at most this x its diameter
 PLATE_TOL = 0.01  # mm: a plate's faces lie square to its hole's axis at the hole's mouths within this
-PLATE_PROCESSES = ("cnc", "cast", "fdm", "sls")  # the processes whose plates' cut holes are read (`plate_holes`)
+# the processes whose plates' cut holes are read (`plate_holes`): a laser-cut plate's (a welded pivot tab's) among them
+PLATE_PROCESSES = ("cnc", "cast", "fdm", "sls", "cut")
 PLATE_SIDE = 0.25  # mm: the lines beside a plate's hole, parallel to its axis, run this far out from its side
 FULL = 2 * math.pi - 1e-3  # a hole's faces go all the way round its axis
 

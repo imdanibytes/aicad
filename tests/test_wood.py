@@ -127,6 +127,15 @@ def _joined(grain="x", through=False, shoulder=34.0, **sizes):
     return Joined()
 
 
+def _volume(result, name: str) -> float:
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(result.built.children[name].local_body.shape, props)
+    return props.Mass()
+
+
 def _error(asm):
     result = build(asm, OAK)
     errors = [d for d in result.diagnostics if d.level == "error"]
@@ -135,16 +144,12 @@ def _error(asm):
     return errors[0].message
 
 
-def test_a_mortise_and_tenon_cuts_the_mortise_to_the_tenon():
+def test_a_mortise_and_tenon_cuts_the_mortise_to_the_tenon_2mm_deeper():
     result = build(_joined(), OAK)
     assert [c.passed for c in result.checks] == [True], [c.message for c in result.checks]
-    leg = result.built.children["leg"].local_body.shape
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
-
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(leg, props)
-    assert props.Mass() == pytest.approx(68 * 68 * 300 - 40 * 8 * 75, rel=1e-6)
+    # the mortise is the tenon's section, 2mm deeper than its 40mm (wood_rules.MORTISE_EXTRA, for the glue)
+    assert _volume(result, "leg") == pytest.approx(68 * 68 * 300 - (40 + 2) * 8 * 75, rel=1e-6)
+    assert "its mortise 2mm deeper (42mm)" in result.checks[0].message
     # the flatsawn rail's 75mm tenon moves 1.6mm across its glue line over the year: over GLUE_MOVE (1mm)
     assert [d.code for d in result.diagnostics if d.level in ("error", "warning")] == ["wood-tenon-width"]
 

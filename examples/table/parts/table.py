@@ -5,8 +5,9 @@ quartersawn white oak (the Arts and Crafts table's wood), made in a woodshop and
   69.85mm: a 70mm leg would need 16/4, which the `wood-stock` lint names).
 - **Aprons**: a 22 x 100mm apron on each side, set back 6mm from the legs' faces, each end a tenon 8mm thick (about a
   third of the apron), 75mm wide and 40mm long (5 times its thickness), glued into a mortise in the leg
-  (`wood.mortise_tenon`; the leg's mortise is cut by the tenon). Each tenon sits in the middle of its apron, so the
-  two tenons meeting in a leg pass each other. A groove along each apron's inside face takes the buttons.
+  (`wood.mortise_tenon`): the mortise routed, its ends round and 2mm deeper than the tenon for the glue, the tenon's
+  edges rounded to match (`routed=True`). Each tenon sits in the middle of its apron, so the two tenons meeting in a
+  leg pass each other (`wood.checks` reads that they do). A groove along each apron's inside face takes the buttons.
 - **Top**: five quartersawn boards edge-glued into a 25mm panel (`boards = 5`), its grain along the table's length;
   it moves 9mm across its 900mm width between a dry winter and a humid summer (the `[wood]` year: 30% to 65%
   RH at 21°C, made at 8% moisture content). It is never glued or screwed tight to the base.
@@ -167,7 +168,7 @@ class Table(Assembly):
         for i, aprons in enumerate((("s", "w"), ("s", "e"), ("n", "e"), ("n", "w"))):
             for a in aprons:
                 setattr(self, f"mt_{i}{a}", wood.mortise_tenon(getattr(self, f"leg_{i}"), getattr(self, f"apron_{a}"),
-                                                               reason=why))
+                                                               routed=True, reason=why))
         # buttons: on the side aprons each stands off its apron by the top's swell there; on the end aprons the top
         # slides along the groove, 3mm off; each screwed up into the top (#8 pan head, its length by rule C)
         inner_y = ay - APRON_T / 2

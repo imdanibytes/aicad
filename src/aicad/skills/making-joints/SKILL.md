@@ -1,6 +1,6 @@
 ---
 name: making-joints
-description: Use when two wooden boards meet, in a box, a drawer, a frame, a table, a carcass, a bookcase or a cabinet, in solid wood, plywood or MDF: which joint goes where, and how to cut it with the wood kit (wood.finger_joint, rebate, dado, groove, mitre, butt, mortise_tenon for a rail into a leg, and butt_hinge for a hinged lid), and how solid wood's grain and seasonal movement shape it.
+description: Use when two wooden boards meet, in a box, a drawer, a frame, a table, a carcass, a bookcase or a cabinet, in solid wood, plywood or MDF: which joint goes where, and how to cut it with the wood kit (wood.finger_joint, rebate, dado, groove, mitre, butt, dovetail for a drawer's corners, mortise_tenon for a rail into a leg (routed, drawbored or wedged; tenons_meet where two meet in a leg), and butt_hinge for a hinged lid), and how solid wood's grain and seasonal movement shape it.
 ---
 
 # Making joints
@@ -38,6 +38,7 @@ beginner's model, however well it builds.
 | a carcass top flush with the sides (or a bottom that carries nothing) | rebate across each side's end | `wood.rebate(side, top)` |
 | a sliding lid | groove in three walls, the front lowered | `wood.groove(wall, lid, clearance=...)` |
 | boards that must only touch (a hidden, unloaded joint) | butt, with a reason | `wood.butt(a, b, reason=...)` |
+| a drawer's corners, an heirloom box | dovetails: tails on the sides, half-blind at the front | `wood.dovetail(side, front, half_blind=True)` |
 | a table's apron, a frame's rail into a leg or stile | mortise and tenon: a tenon a third of the rail thick, 5 times that long, shoulders all round | `wood.mortise_tenon(leg, apron)` |
 | a solid top on its base | buttons in a groove in the aprons, never glue or screws through; a breadboard end pegged through slots | `wood.Button`, slots sized with `wood.seasonal(...)`; `wood.movement(top, held_by=[...])` |
 | a hinged lid | butt hinges: one leaf in the back's top edge, one in the lid's underside, the mortises open through the back's outside face; a lid stay | `wood.butt_hinge(back, lid)`; name the stay |
@@ -53,36 +54,39 @@ loaded board in an end rebate: the load pulls it out of the joint. More rules in
    `project.toml` as `[materials.birch] density = "0.67g/cm3"`, typical).
    Solid-wood furniture is `process = "wood"` (grain, movement, the cut
    list); a router job is `"cnc"`.
-2. **Size the boards to overlap by the joint's depth.** Cuts cannot add
-   material: the kit cuts where boards overlap. A box's walls each run the
-   full outside length, so they overlap a wall's thickness at every corner;
-   a shelf is longer than the span by two dado depths; a bottom is the
-   inside size plus two groove depths. The typical depths:
-   `wood.dado_depth(t)` (t/3), `wood.groove_depth(t)` (t/3),
-   `wood.rebate_depth(t)` (t/2), `t` the board being cut. In
-   `wood.rebate(a, b)` (and `dado`, `groove`), `a` gets the cut and keeps
-   its length; `b` sits in it, sized to reach in. A rebated box: the
-   two walls that are `a` run the full outside size, the other two (`b`)
-   are shorter by two times `t - wood.rebate_depth(t)` (with t/2: by `t`).
+2. **Size the boards to overlap by the joint's depth.** Cuts cannot add material: the kit cuts where boards
+   overlap. A box's walls each run the full outside length, so they overlap a wall's thickness at every corner; a
+   shelf is longer than the span by two dado depths; a bottom is the inside size plus two groove depths. The typical
+   depths: `wood.dado_depth(t)` (t/3), `wood.groove_depth(t)` (t/3), `wood.rebate_depth(t)` (t/2), `t` the board
+   being cut. In `wood.rebate(a, b)` (and `dado`, `groove`), `a` gets the cut and keeps its length; `b` sits in it,
+   sized to reach in. A rebated box: the two walls that are `a` run the full outside size, the other two (`b`) are
+   shorter by two times `t - wood.rebate_depth(t)` (with t/2: by `t`).
 3. **Name each joint** in the assembly's `build()`, assigned to `self`:
    `self.fl = wood.finger_joint(self.front, self.left, reason="...")`. In a
    loop, `setattr(self, f"dado_{i}", wood.dado(self.left, shelf))`. A
    pattern's instances are `self.shelves.instances` or `self.shelves[i]`.
-4. **Read the refusal.** A joint a woodworker would not cut is `bad-joinery`,
-   with the fix (`lengthen front by 12mm`, `use wood.rebate`). The kit reads
-   a board's thickness as its smallest extent, and a joint's depth along
-   that axis: a piece lower than it is thick (a 9mm rim of 12mm stock) is
-   read across its height, so a rebate, dado or groove in it can be refused
-   as going through or too deep. Cut such a piece with a `Tool` and
-   `Cut(...)` instead.
-5. **Check.** `no_interference` between every pair of boards; a `gap()`
-   for each clearance aicad can measure (a sliding lid's tongue: port the
-   lid's top and underside and a grooved wall's inside face, then
-   `gap(self.lid.top, self.left.inside, at_least=0.1*mm, at_most=0.25*mm)`
-   and the same for the underside); a hinge's mortise by
-   `aicad measure FILE "bbox(box.h_back.cut_by[h_hinge_0])"` (it reaches
-   the back's outside face); a `check()` only for what it cannot. Render a
-   section through a joint to see it: `aicad render FILE --section xz:0`.
+4. **Read the refusal.** A joint a woodworker would not cut is `bad-joinery`, with the fix (`lengthen front by
+   12mm`, `use wood.rebate`). The kit reads a board's thickness as its smallest extent, and a joint's depth along
+   that axis: a piece lower than it is thick (a 9mm rim of 12mm stock) is read across its height, so a rebate, dado
+   or groove in it can be refused as going through or too deep. Cut such a piece with a `Tool` and `Cut(...)`.
+5. **Check.** `no_interference` between every pair of boards; a `gap()` for each clearance aicad can measure (a
+   sliding lid's tongue: port the lid's top and underside and a grooved wall's inside face, then
+   `gap(self.lid.top, self.left.inside, at_least=0.1*mm, at_most=0.25*mm)` and the same for the underside); a
+   hinge's mortise by `aicad measure FILE "bbox(box.h_back.cut_by[h_hinge_0])"` (it reaches the back's outside
+   face); a `check()` only for what it cannot. Render a section through a joint: `aicad render FILE --section xz:0`.
+
+## Dovetails, drawbores, wedges, tenons that meet
+
+- `wood.dovetail(side, front)`: a drawer's corner, tails on the side (its grain toward the joint), pins on the front,
+  the boards overlapped as for a finger joint. `half_blind=True` at a drawer front (its `lap`, default a quarter of
+  the front); `slope` 1:8 in a hardwood, 1:6 in a softwood; `count` from the width (pins 3mm or more at their narrow
+  end). Refused: a slope outside 1:5 to 1:9, tails whose grain runs across them, a lap under 3mm or over half.
+- `wood.mortise_tenon(leg, rail, routed=True)`: a router's round-ended mortise, the tenon's edges rounded to match;
+  a blind mortise runs `extra` (2mm) past its tenon. `drawbore=10*mm`: a peg (`<name>_peg`) through holes offset
+  1.5mm toward the shoulder. `through=True, wedged=True`: two kerfs and wedges, the mortise flared on the far face
+  (the tenon's width must run along the leg's grain).
+- Two tenons that collide in a leg (or come within 0.5mm) fail `wood.checks`: after both joints,
+  `self.tm = wood.tenons_meet(self.mt_a, self.mt_b, how="mitre")` (or `"shorten"`: the second cut back).
 
 ## Sounds like
 
@@ -128,12 +132,9 @@ pegs through it (a breadboard), else its middle. So size for both:
 
 ## What aicad does not check
 
-Plywood, MDF and `process = "none"` boards carry no grain: say it in the
-docstring. Dovetails, drawbored pegs and wedges are not kit joints (write
-them out with `meeting` and `Cut`); a mortise is cut to the tenon's size,
-with no extra depth for glue. A carcass's layout (full-height sides, levels,
-a plinth, spans, anchoring a tall case), frames and tables are in
-`resources/decisions.md`, their numbers in `resources/numbers.md`.
+Plywood, MDF and `process = "none"` boards carry no grain: say it in the docstring. Sliding dovetails and dovetailed
+housings are not kit joints (write them out with `meeting` and `Cut`). A carcass's layout (full-height sides, levels,
+a plinth, spans, anchoring a tall case), frames and tables are in `resources/decisions.md`, numbers in `numbers.md`.
 
 ## Known limits
 

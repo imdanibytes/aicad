@@ -11,10 +11,12 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   for its large long-grain glue area.
 - A show piece where end grain should be hidden: **mitre** with splines or
   keys. A plain glued mitre is weak (end grain to end grain).
-- A skilled maker, an heirloom: **dovetail** (not in the kit yet: write it
-  out with `meeting()` and `Cut`, or say so). On a drawer the tails are on
-  the sides and the pins on the front (and back): pulling the drawer by its
-  front then cannot draw the joint apart.
+- A skilled maker, an heirloom: **dovetail** (`wood.dovetail(tails, pins)`).
+  On a drawer the tails are on the sides and the pins on the front (and
+  back): pulling the drawer by its front then cannot draw the joint apart.
+  Half-blind at the front (`half_blind=True`), so the tails do not show on
+  its face; through at the back. Tails slope 1:8 in a hardwood, 1:6 in a
+  softwood (typical); a pin is never under 3mm at its narrow end.
 - **Never** a plain glued butt for a box corner.
 
 ## By material
@@ -201,7 +203,7 @@ a lid not on the back's top edge, with the fix.
 
 ## Writing a joint out
 
-A joint the kit lacks (a dovetail, a lock mitre, a stopped dado) is
+A joint the kit lacks (a sliding dovetail, a lock mitre, a stopped dado) is
 `meeting(a, b)` and `Cut(a, by=...)` in the assembly: the kit's calls are
 exactly these, recorded. Name it in the docstring.
 

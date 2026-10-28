@@ -18,6 +18,8 @@ Left out, as their own checks read them:
   on by design; its gland's checks read the squeeze (`fluid.Gland.checks`) and `fluid.passages` the seal it makes;
 - a weld bead (`weld.Bead`) against the tubes it was trimmed by and against another bead: it fills between them by
   design, kept `weld.FIT` clear of each, and welds that meet run into one pool;
+- a kit's part that overlaps another by design (`_kit_interferes`: a drawbore's peg in its tenon's offset hole, a
+  wedge driven into its kerf, `aicad.kits.wood`);
 - a part jointed at a port its part lists in `seats_inside` (a spindle's collet nut: the cutter's shank sits in its
   nose).
 - a part with a body of its own and child parts (deprecated, an error from M3) against those children: its children
@@ -139,7 +141,7 @@ def _exempt(built, a, b, held) -> bool:
 
     if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
         return True
-    if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a):
+    if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a) or _declared(a, b) or _declared(b, a):
         return True
     for band, other in ((a, b), (b, a)):
         if isinstance(band, Belt) and any(p is other for p in _sits_on(band, built.part)):
@@ -162,6 +164,12 @@ def _bead(bead, other) -> bool:
     if against is None:
         return False
     return any(other is p for p in against) or other.__dict__.get("_bead_against") is not None
+
+
+def _declared(part, other) -> bool:
+    """A kit's part that overlaps another by design (`_kit_interferes`): a drawbore's peg in its tenon's offset hole,
+    a wedge driven into its kerf (`aicad.kits.wood`); the joint's own check reads it."""
+    return any(other is p for p in part.__dict__.get("_kit_interferes", ()))
 
 
 def _holds(parent, part) -> bool:

@@ -32,8 +32,9 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.kernel.nondestructive import nd_common
-from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionInfo, RegionRef, slab_count
+from aicad.kernel.nondestructive import nd_common, nd_cut
+from aicad.core.boolean import (Cut, MadeFrame, Meeting, MeetingFrame, RegionGeometry, RegionInfo, RegionRef,
+                                slab_count)
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
@@ -44,8 +45,8 @@ from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.refs.tags import Tag
 
-__all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "meeting_records", "meeting_region",
-           "removed_region", "removed_volume", "removed_volumes"]
+__all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "made_frame", "meeting_records",
+           "meeting_region", "removed_region", "removed_volume", "removed_volumes"]
 
 
 def cut_key(target_key, tool_keys, relative, clearance, name: str = "") -> str | None:
@@ -162,6 +163,12 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
             own = None if a.own_key is None or b.own_key is None else (
                 f"{tool.name}:{tool.code(result.counts_view())}:{a.own_key}:{b.own_key}:"
                 f"{[[round(c, 9) + 0.0 for c in row] for row in _matrix(result.b_relative)]}")
+            for other in tool.also:  # a made region reads these meetings too: their parts and places
+                o_res = _result_of(built, other)
+                oa, ob = built.children[other.a.name], built.children[other.b.name]
+                own = None if own is None or oa.own_key is None or ob.own_key is None else (
+                    f"{own}:{oa.own_key}:{ob.own_key}:{_matrix(_relative(_inverse(a.placement), oa.placement))}:"
+                    f"{[[round(c, 9) + 0.0 for c in row] for row in _matrix(o_res.b_relative)]}")
             regions = meeting_region(built, tool, cut.clearance, cut)
             for region in regions:
                 shapes.append(region.Moved(TopLoc_Location(rel)))
@@ -321,6 +328,8 @@ class MeetingResult:
     touched_b: tuple
     b_relative: gp_Trsf
     counts: dict = field(default_factory=dict)
+    a_box: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))  # `a`'s own body's box, in its own axes
+    b_box: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))  # `b`'s body's box, as placed in `a`'s axes
 
     def counts_view(self) -> dict:
         """`{meeting path: counts}`, as `RegionRef.code` reads it."""
@@ -509,7 +518,8 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
                       volume=volume, area=area, meet=meet, a_rest=a_rest, b_rest=b_rest,
                       a_extents=tuple(e + 0.0 for e in a_ext), b_extents=b_in_a, square=square, angle=angle,
                       up=_up_in(a_node.placement))
-    result = MeetingResult(meeting, info, region, (lo, hi), boxed, touched_a, touched_b, rel)
+    result = MeetingResult(meeting, info, region, (lo, hi), boxed, touched_a, touched_b, rel,
+                           a_box=(tuple(a_lo), tuple(a_hi)), b_box=(tuple(b_in_lo), tuple(b_in_hi)))
     built.meetings[meeting] = result
     if meeting.rule is not None:
         refusal = meeting.rule(info)
@@ -542,6 +552,8 @@ def edge_frame(built, ref: MeetingFrame) -> Frame:
     that face, `v` from `a` toward `b`, `u = v x n`. A meeting that is not a
     contact on an edge of `a`, `b` flush with one of `a`'s faces across it,
     is `bad-joinery` at the line that placed on it."""
+    if isinstance(ref, MadeFrame):
+        return made_frame(built, ref)
     m = ref.meeting
     result = _result_of(built, m)
     info, (lo, hi) = result.info, result.box
@@ -609,6 +621,11 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
     if info.kind == "contact":
         raise _cannot_cut(cut, ref, f"{m.call_text()} is where they touch (a face, no overlap): it cannot cut; a "
                                     f"joint needs the boards to overlap")
+    if ref.kind == "made":
+        if clearance:
+            raise _cannot_cut(cut, ref, f"{ref.path} is a kit's made region: its maker sizes it (with the kit's "
+                                        f"clearance); leave the Cut's clearance out")
+        return _made(built, ref, result, cut)
     if clearance and (ref.kind == "half" or not result.boxed):
         what = "a half is not a box" if ref.kind == "half" else (
             f"{ref.path} is not a box (its parts meet at an angle, or are not boxes)")
@@ -653,6 +670,77 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
             with _kernel_errors(m, "meeting slab failed"):
                 out.append(_done(nd_common(result.region, _make_box(a, b)), m, "meeting"))
     return out
+
+
+def geometry(built, meeting: Meeting, also=()) -> RegionGeometry:
+    """The `RegionGeometry` of evaluated `meeting` (and of each of `also`) a kit's maker reads."""
+    result = _result_of(built, meeting)
+    others = tuple(geometry(built, m) for m in also)
+    return RegionGeometry(result.info, tuple(tuple(c) for c in result.box), result.a_box, result.b_box,
+                          result.boxed, others)
+
+
+def _made_refusal(ref, why: str, cut: Cut | None) -> ModelError:
+    kit = getattr(cut, "_kit", None) if cut is not None else None
+    path = kit.path if kit is not None and kit.path else ref.meeting.rule_path()
+    return ModelError(why, path=path, code="bad-joinery", source=kit.source if kit is not None else ref.source)
+
+
+def solid_of(spec, meeting: Meeting):
+    """The solid of one of a maker's plain tuples (`Meeting.made`), in the meeting's `a`'s axes."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir
+
+    kind = spec[0]
+    if kind == "box":
+        return _make_box(spec[1], spec[2])
+    if kind == "prism":
+        polygon = BRepBuilderAPI_MakePolygon()
+        for p in spec[1]:
+            polygon.Add(gp_Pnt(*p))
+        polygon.Close()
+        face = BRepBuilderAPI_MakeFace(polygon.Wire()).Face()
+        return BRepPrimAPI_MakePrism(face, gp_Vec(*spec[2])).Shape()
+    if kind == "cylinder":
+        _, base, axis, radius, height = spec
+        return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*base), gp_Dir(*axis)), radius, height).Shape()
+    if kind == "minus":
+        out = solid_of(spec[1], meeting)
+        for tool in spec[2]:
+            out = _done(nd_cut(out, solid_of(tool, meeting)), meeting, "meeting")
+        return out
+    raise AicadError(f"{meeting.path}: a made region's solid is a box, prism, cylinder or minus, got {kind!r}",
+                     path=meeting.path)  # an aicad bug: a kit's maker returned a bad spec
+
+
+def _made(built, ref: RegionRef, result: MeetingResult, cut: Cut | None) -> list:
+    """The solids of a kit's made region (`Meeting.made`): its maker on the meetings' geometry; a string is the
+    joint's refusal (`bad-joinery`, at the kit call)."""
+    specs = ref.maker(geometry(built, ref.meeting, ref.also))
+    if isinstance(specs, str):
+        raise _made_refusal(ref, specs, cut)
+    with _kernel_errors(ref.meeting, "made region failed"):
+        return [solid_of(spec, ref.meeting) for spec in specs]
+
+
+def made_frame(built, ref: MadeFrame) -> Frame:
+    """The frame of `meeting.frame_at(maker, ...)` in `built` (the meeting's assembly's), in the assembly's axes:
+    the maker's `(origin, u, v, n)` in `a`'s axes, carried by `a`'s placement."""
+    m = ref.meeting
+    made = ref.maker(geometry(built, m))
+    if isinstance(made, str):
+        raise ModelError(made, path=m.rule_path(), code="bad-joinery", source=ref.source or m._source)
+    o, u, v, n = made
+    placement = built.children[m.a.name].placement
+    if placement is None:
+        return Frame(tuple(o), tuple(u), tuple(v), tuple(n))
+    p = gp_Pnt(*o).Transformed(placement)
+
+    def turned(d):
+        w = gp_Vec(*d).Transformed(placement)
+        return (w.X(), w.Y(), w.Z())
+
+    return Frame((p.X(), p.Y(), p.Z()), turned(u), turned(v), turned(n))
 
 
 def _edge_axis(result: MeetingResult) -> int:

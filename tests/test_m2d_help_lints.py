@@ -24,6 +24,8 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
          # the vise's gaps: the turning lints
          "turn-stock", "turn-off-axis", "tube-stock", "tube-bend", "wound-cut",
+         # plan rev 2 item 10: the gear-cutting lints
+         "gear-runout", "gear-keyway", "gear-teeth",
          # the PC case: the sheet lints
          "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
          "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",

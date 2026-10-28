@@ -136,7 +136,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
-                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"})
+                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                              # a gear's shoulder in its cutter's way (`aicad.kernel.gear_lints`)
+                              "gear-runout"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

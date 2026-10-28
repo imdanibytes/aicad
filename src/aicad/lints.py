@@ -178,7 +178,7 @@ for _info in (
     register(_info)
 
 _CNC = ("cnc",)
-_DRILLED = ("cnc", "turn")  # the drilled-hole and wall lints: a turned part's holes and walls too
+_DRILLED = ("cnc", "turn", "gear")  # the drilled-hole and wall lints: a turned part's holes and walls too
 
 for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
     LintInfo(
@@ -342,7 +342,7 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
 ):
     register(_info)
 
-_TURN = ("turn",)
+_TURN = ("turn", "gear")  # a gear's blank is turned
 
 for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rules`)
     LintInfo(
@@ -356,6 +356,34 @@ for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rule
         "the faces a lathe does not turn about the part's turn axis: a plane not square to it, a cylinder, cone, sphere "
         "or torus off it, any other surface but a modelled Thread's (a cross hole, a flat, a keyway)",
         "allow('turn-off-axis', on=..., reason=...) naming the second setup (a drill press, a mill, live tooling)",
+    ),
+):
+    register(_info)
+
+_GEAR = ("gear",)
+
+for _info in (  # the gear-cutting lints (`aicad.kernel.gear_lints`, `aicad.gear_rules`)
+    LintInfo(
+        "gear-runout", "error", _GEAR,
+        "a shoulder wider than a toothed band's root closer along the axis to the teeth's end than the cutter needs: "
+        "a hob's run-out, sqrt(h (D - h)) / cos(helix) for teeth h deep and a hob of outside diameter D (by module, "
+        "typical, or the class's hob_d), or a shaper's over-travel (2.5mm + 0.5 module) into a relief groove",
+        "move the shoulder off, turn it below the root there, shape the teeth (gear_method = \"shape\") over a relief "
+        "groove, or allow('gear-runout', on=..., reason=...) naming how the teeth are cut",
+    ),
+    LintInfo(
+        "gear-keyway", "warning", _GEAR,
+        "a hub keyway (faces neither turned nor teeth that meet a bore on the axis) that does not run the bore's whole "
+        "length or is not parallel to the axis: a broach can't cut it",
+        "run it through the bore along the axis, slot it, or allow('gear-keyway', on=..., reason=...) naming how",
+    ),
+    LintInfo(
+        "gear-teeth", "info", _GEAR,
+        "each toothed band read off the body (faces a lathe does not turn, all round the axis on one stretch and "
+        "ring): its method (gear_method, hob by default), module, teeth and helix (from the part's GearSpec where "
+        "it has one), face width, root and tip, and the room its cutter needs past each end",
+        "nothing: it says how the teeth are cut; a gear part with no teeth found is a turned part (process = "
+        "\"turn\")",
     ),
 ):
     register(_info)

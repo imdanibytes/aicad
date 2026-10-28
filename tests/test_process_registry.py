@@ -27,6 +27,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "cast": (True, False, None, False, "aicad.kernel.fab_cast"),
         "mould": (False, False, "step", False, None),
         "turn": (True, False, None, True, None),
+        "gear": (True, False, None, True, None),  # plan rev 2 item 10: a turned blank, its teeth hobbed or shaped
         "tube": (True, False, None, False, "aicad.kernel.fab_welds"),
         "sheet": (False, False, "step", False, "aicad.kernel.fab_sheet"),
         "timber": (True, False, None, False, "aicad.kernel.fab_timber"),
@@ -120,5 +121,5 @@ def test_every_registry_hook_names_a_function():
         for hook in (p.blank, p.part_check):
             if hook is not None:
                 assert callable(named(hook)), (kind, hook)
-    assert {k for k, p in PROCESSES.items() if p.part_check} == {"mould", "wood"}
+    assert {k for k, p in PROCESSES.items() if p.part_check} == {"mould", "wood", "gear"}
     assert {k: p.unframed for k, p in PROCESSES.items() if p.unframed != "printed"} == {"mould": "moulded"}

@@ -44,3 +44,16 @@ def test_both_stages_bearings_and_keys_are_rated(result):
 def test_the_gears_turn_clear(result):
     [turns] = [c for c in result.checks if c.name.startswith("turns")]
     assert turns.passed, turns.message
+
+
+def test_its_gears_are_cut_as_gears(result):
+    """Plan rev 2 item 10: the wheels and the pinion shafts are `gear` parts: their teeth read as hobbed, no shoulder
+    in a hob's way, the wheels' keyways broachable, and `turn-off-axis` left with the shafts' milled keyseats alone."""
+    teeth = {d.path.rsplit(".", 1)[-1]: d.message for d in result.diagnostics if d.code == "gear-teeth"}
+    assert set(teeth) == {"input", "mid", "g1", "g2"}, teeth
+    assert "hobbed, m1.5, 19 teeth, 15deg right-hand helix" in teeth["input"], teeth["input"]
+    assert "hobbed, m2, 67 teeth, 15deg right-hand helix" in teeth["g2"], teeth["g2"]
+    assert not [d for d in result.diagnostics if d.code in ("gear-runout", "gear-keyway")]
+    off = [d for d in result.diagnostics if d.code == "turn-off-axis" and d.path.rsplit(".", 1)[-1] in teeth]
+    assert {d.path.rsplit(".", 1)[-1] for d in off} == {"input", "mid"}, [d.message[:80] for d in off]
+    assert all(".key." in d.message.split(":")[0] and d.suppressed_reason for d in off), [d.message[:80] for d in off]

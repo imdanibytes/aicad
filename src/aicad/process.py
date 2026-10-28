@@ -157,6 +157,17 @@ PROCESSES = {
                     scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                               "turn-off-axis", "hole-edge"),
                     blank="aicad.kernel.turn_lints:blank"),
+    # a blank turned on a lathe, its teeth then hobbed or shaped (its class's `gear_method`, `aicad.gear_rules`): the
+    # turned part's lints, and the cutter's room and the hub's keyways (`aicad.kernel.gear_lints`)
+    "gear": Process("gear", "a gear: its blank turned on a lathe about its turn_axis (+z by default), its teeth hobbed or "
+                    "shaped (gear_method), a hub's keyway broached", None,
+                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
+                     "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth", "hole-edge"),
+                    lints_module="aicad.kernel.gear_lints", machined=True, tolerance=True,
+                    # the teeth's info reads the whole part
+                    scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
+                              "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),
+                    blank="aicad.kernel.gear_lints:blank", part_check="aicad.gear_rules:check_part"),
     # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
@@ -540,7 +551,7 @@ def _unit3(v) -> tuple:
 
 
 def turn_axis_of(part, profile) -> Resolved:
-    """`part`'s effective turn axis (a turned part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
+    """`part`'s effective turn axis (a turned or gear part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
     line that set it."""
     value, where = _declared(part, "turn_axis")
@@ -596,8 +607,8 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is a machined one (`Process.machined`: cnc, turn, tube
-    and cast, whose holes and marked faces are machined: it gets a machined part's STEP, hole table and drawing), or
+    """Whether `part` is cut on a machine: its effective process is a machined one (`Process.machined`: cnc, turn, gear,
+    tube and cast, whose holes and marked faces are machined: it gets a machined part's STEP, hole table and drawing), or
     its process is neither machined nor not (`none`: bought in) and a part's own `shop = "self"` (the spoilboard, cut
     on the machine as its first job) is declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part
     machined: it says who machines the cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""

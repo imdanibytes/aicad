@@ -5,7 +5,7 @@ The test object after the router, the vise, the tire, the mouse, the PC case, th
 The device was picked, not asked for: a hollow-piston regulator, the kind sold for drip irrigation, because one small turned assembly holds every fluid feature at once. It sets 1.7 bar from a 3 to 8 bar tap (10 bar the most, walls proven at 15 bar) and passes 15 L/min.
 
 - **Body** (CW614N brass, turned): a female G3/4 socket for the tap with its hose washer, a plenum, the seat bore and a male M36x1.5 for the bonnet.
-- **Seat** (brass, pressed in): six Ø3 radial ports from the plenum into the seat chamber, and the EPDM **pad** the piston closes on.
+- **Seat** (brass, pressed in): six Ø3 axial holes on a ring outside the tube, from the plenum up into the chamber round the tube's end, and the EPDM **pad** in the solid centre that the piston's rim closes on.
 - **Guide** (brass): carries the rod O-ring round the piston's tube and the static O-ring that seals it in the body.
 - **Piston** (brass): a Ø12/Ø8 tube whose rim closes on the pad, and a Ø27.9 head with its O-ring in the bonnet. Water goes through the tube; outlet pressure on the head pushes it shut against the spring.
 - **Spring** (stainless 1.4310): d 1.9 x D 17, 6 active coils, 46mm free, 24 to 30mm in service, in a chamber vented to air.

@@ -468,7 +468,7 @@ def _x_section(cu: float, cv: float, size: float) -> Sketch:
     for k in range(4):  # each side: its lobe's end, the hollow's middle, the next lobe's start
         cs, sn = math.cos(k * math.pi / 2), math.sin(k * math.pi / 2)
 
-        def turn(u, v):
+        def turn(u, v, cs=cs, sn=sn):
             return cu + u * cs - v * sn, cv + u * sn + v * cs
 
         pts.append((turn(h, -a), turn(h - dip, 0.0), turn(h, a), turn(c, c)))

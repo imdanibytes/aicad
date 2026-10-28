@@ -21,6 +21,8 @@ In an assembly's checks(), the chambers of the placed model (`aicad.kernel.fluid
 The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds(...)` (a
 threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute). Springs are
 `mech.CompressionSpring` and `mech.CoilSpring`; pipe threads `thread.pipe("G3/4")`."""
+from aicad.kits.fluid.diaphragm import Diaphragm, DiaphragmSpec, diaphragm
+from aicad.kits.fluid.flow import Element, Line, fitting, holes, orifice, pipe
 from aicad.kits.fluid.passages import (
            Opening,
            Passages,
@@ -32,28 +34,56 @@ from aicad.kits.fluid.passages import (
            walls,
 )
 from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds
-from aicad.kits.fluid.seals import SECTIONS, X_SECTIONS, Gland, ORing, ORingSpec, SealError, oring, quad_ring, xring
+from aicad.kits.fluid.regulator import Regulator, regulator
+from aicad.kits.fluid.seals import (
+           SECTIONS,
+           X_SECTIONS,
+           Gland,
+           ORing,
+           ORingSpec,
+           SealError,
+           oring,
+           quad_ring,
+           xring,
+)
+from aicad.kits.fluid.washers import Seated, Washer, WasherSpec, seated, washer
 
 __all__ = [
            "SECTIONS",
            "WATER",
+           "X_SECTIONS",
+           "Diaphragm",
+           "DiaphragmSpec",
+           "Element",
            "Gland",
+           "Line",
            "ORing",
            "ORingSpec",
            "Opening",
            "Passages",
+           "Regulator",
            "SealError",
+           "Seated",
            "Walls",
+           "Washer",
+           "WasherSpec",
            "bar",
+           "diaphragm",
+           "fitting",
+           "holes",
            "lpm",
            "opening",
+           "orifice",
            "orifice_drop",
            "orifice_flow",
            "oring",
            "passages",
+           "pipe",
            "quad_ring",
+           "regulator",
+           "seated",
            "thread_holds",
            "walls",
+           "washer",
            "xring",
-           "X_SECTIONS",
 ]

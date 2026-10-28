@@ -27,6 +27,8 @@ KIND_QUERIES = {
     "hex_bolt": "m8 hex bolt", "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
     "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2
+    "circlip": "circlip 25", "lip_seal": "lip seal 25x40", "shim": "shim 42x52", "screw_plug": "drain plug m16",
+    "sealing_ring": "sealing ring 16", "breather": "breather",  # hardware spec §5
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '

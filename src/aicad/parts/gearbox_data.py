@@ -112,10 +112,14 @@ class CirclipSpec(_BoughtIn):
     def part(self) -> str:
         return f'Circlip("{self.name}")'
 
+    @property
+    def groove(self) -> str:
+        """Its groove, as the catalogue line prints it."""
+        return (f"d2 {self.d2.value:g} x m {self.m.value:g}mm (H13), at least n {self.n.value:g}mm from the "
+                f"{'shaft' if self.external else 'bore'}'s end")
+
     def extra(self) -> dict:
-        return {"groove": f"d2 {self.d2.value:g} x m {self.m.value:g}mm (H13), at least n {self.n.value:g}mm from the "
-                          f"{'shaft' if self.external else 'bore'}'s end",
-                "load": f"its thrust capacity is not read ({CIRCLIP_LOAD.note})"}
+        return {"groove": self.groove, "load": f"its thrust capacity is not read ({CIRCLIP_LOAD.note})"}
 
 
 @dataclass(frozen=True, repr=False)
@@ -159,10 +163,15 @@ class LipSealSpec(_BoughtIn):
         """Its most surface speed, m/s."""
         return self.speed.value / 1000
 
-    def extra(self) -> dict:
+    @property
+    def fitting(self) -> str:
+        """How it is fitted, as the catalogue line prints it: its bore's and its journal's classes, its outside."""
         upper, lower = self.od_limits()
-        return {"fitting": f"bore {self.HOUSING}, journal {self.JOURNAL} Ra 0.2-0.8µm, {SHAFT_HARDNESS.where}; its "
-                           f"outside +{upper:g}/+{lower:g}mm"}
+        return (f"bore {self.HOUSING}, journal {self.JOURNAL} Ra 0.2-0.8µm, {SHAFT_HARDNESS.where}; its outside "
+                f"+{upper:g}/+{lower:g}mm")
+
+    def extra(self) -> dict:
+        return {"fitting": self.fitting}
 
 
 @dataclass(frozen=True, repr=False)

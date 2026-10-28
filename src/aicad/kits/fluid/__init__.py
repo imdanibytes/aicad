@@ -32,7 +32,7 @@ from aicad.kits.fluid.passages import (
            walls,
 )
 from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds
-from aicad.kits.fluid.seals import SECTIONS, Gland, ORing, ORingSpec, SealError, oring
+from aicad.kits.fluid.seals import SECTIONS, X_SECTIONS, Gland, ORing, ORingSpec, SealError, oring, quad_ring, xring
 
 __all__ = [
            "SECTIONS",
@@ -51,6 +51,9 @@ __all__ = [
            "orifice_flow",
            "oring",
            "passages",
+           "quad_ring",
            "thread_holds",
            "walls",
+           "xring",
+           "X_SECTIONS",
 ]

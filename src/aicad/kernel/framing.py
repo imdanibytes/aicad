@@ -18,7 +18,14 @@ over a third of that depth warns `framing-notch`.
 project onto, its middle the support's point), the longest bay between them as a simply supported beam: the
 gravity load square to the member (the dead load over the slope, the imposed on plan or along it, the member's own
 weight), the bending stress M/W on the section as it stands against the spec's strength, the sag 5wL^4/384EI against
-L/300."""
+L/300.
+
+**A framing anchor** (`run_tie`): the members touch, and each of its legs lies flush on its member and runs into
+neither. **Uplift** (`run_uplift`): the wind's net pressure over the member's share of the roof (its length by the
+spacing) lifts it; its dead load and own weight, square to it, hold it down; the lift is shared among the supports
+it is tied to by tributary length (`framing_rules.tributary`), and each tie's anchors, and each link of `path` on
+down, must resist their share (`framing_rules.WIND_UPLIFT`: a safe working load against W - 0.6G, a characteristic
+one, reduced by k_mod / gamma_M, against 1.5W - 0.9G)."""
 import math
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
@@ -333,6 +340,29 @@ def run_cut(node, decl, call) -> CheckResult:
 
 # --- a span ----------------------------------------------------------------------------------------------------
 
+def bearings_of(m_built, supports: list, part) -> tuple[list, list]:
+    """`(bearings, problems)`: where each support bears along the member (mm from its start: the middle of the
+    stretch its vertices project onto, None for one beyond the member's ends) and what is wrong."""
+    o, _, _, ez = _axes(m_built)
+    length = part.length.value
+    out, problems = [], []
+    for s in supports:
+        ts = [_dot(tuple(c - q for c, q in zip(p, o)), ez) for p in vertices(s.body.shape)]
+        lo, hi = max(min(ts), 0.0), min(max(ts), length)
+        if hi < lo:
+            problems.append(f"{s.part.name} lies beyond {part.name}'s ends")
+            out.append(None)
+            continue
+        out.append((lo + hi) / 2)
+    return out, problems
+
+
+def _slope(m_built) -> float:
+    """The cosine of a member's slope: gravity's share square to it."""
+    _, _, _, ez = _axes(m_built)
+    return math.sqrt(max(0.0, 1.0 - ez[2] * ez[2]))
+
+
 def span_facts(m_built, supports: list, part, dead: float, imposed: float, spacing: float, on_plan: bool,
                density: float | None) -> dict:
     """What a span check reads (loads in MPa, `spacing` mm, `density` g/cm3): `problems`, `bearings` (mm along the
@@ -340,16 +370,8 @@ def span_facts(m_built, supports: list, part, dead: float, imposed: float, spaci
     from aicad.cards.timber import Dimensional, Metric
 
     o, ex, ey, ez = _axes(m_built)
-    length = part.length.value
-    bearings, problems = [], []
-    for s in supports:
-        ts = [_dot(tuple(c - q for c, q in zip(p, o)), ez) for p in vertices(s.body.shape)]
-        lo, hi = max(min(ts), 0.0), min(max(ts), length)
-        if hi < lo:
-            problems.append(f"{s.part.name} lies beyond {part.name}'s ends")
-            continue
-        bearings.append((lo + hi) / 2)
-    bearings.sort()
+    found, problems = bearings_of(m_built, supports, part)
+    bearings = sorted(b for b in found if b is not None)
     if len(bearings) < 2:
         return {"problems": problems + ["a span needs two supports along the member"]}
     span = max(q - p for p, q in zip(bearings, bearings[1:]))
@@ -401,6 +423,133 @@ def run_span(node, decl, call) -> CheckResult:
             f"bending {f['sigma']:.2f}MPa of {f['f']:.2f} ({f['sigma'] / f['f']:.0%}, {f['rule']}); sag "
             f"{f['sag']:.1f}mm of span/{rules.SAG:g} {f['limit']:.1f}mm under {f['w_k']:.3g}N/mm")
     shown, expected = f"{f['sigma']:.2f}MPa", f"<= {f['f']:.2f}MPa"
+    if f["problems"]:
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
+    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+
+
+# --- a framing anchor ------------------------------------------------------------------------------------------
+
+def _overlap(a, b) -> float:
+    return volume(BRepAlgoAPI_Common(a, b).Shape())
+
+
+def run_tie(node, decl, call) -> CheckResult:
+    """The members touch, and each of the anchor's legs lies flush on its member (within `TOUCH`) and clear of both
+    members (no more than `CUT` shared)."""
+    from aicad.kernel.measure import _child, _result
+
+    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    legs = ((_child(node, decl.on_a, decl), decl.a, a), (_child(node, decl.on_b, decl), decl.b, b))
+    spec = rules.anchor(decl.anchor)
+    problems = []
+    gap = _distance(a.body.shape, b.body.shape)
+    if gap > TOUCH:
+        problems.append(f"{decl.a.name} is {gap:.3g}mm from {decl.b.name}: an anchor ties members that touch")
+    for leg, part, built in legs:
+        off = _distance(leg.body.shape, built.body.shape)
+        if off > TOUCH:
+            problems.append(f"its leg on {part.name} stands {off:.3g}mm off it: the face there is cut away")
+        for other in (a, b):
+            shared = _overlap(leg.body.shape, other.body.shape)
+            if shared > CUT:
+                problems.append(f"its leg on {part.name} runs into {other.part.name} ({shared:.3g}mm3)")
+    words = (f"{spec.title}: {spec.nails[0]} nails into {decl.a.name}, {spec.nails[1]} into {decl.b.name}; uplift "
+             f"{spec.uplift / 1000:.2f}kN ({'a safe working load' if spec.basis == 'allowable' else 'characteristic'}"
+             f", {spec.source.title.split(',')[0]})")
+    if problems:
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({words})")
+    return _result(node, decl, PASS, f"{decl.label}: {words}")
+
+
+def _ties(assembly, a, b) -> list:
+    """The anchors (`framing_rules.Anchor`) of every `framing.tie` between parts `a` and `b`, either way round."""
+    from aicad.kits.framing import joints_of
+
+    return [rules.anchor(args["anchor"]) for _, kind, p, q, args in joints_of(assembly)
+            if kind == "tie" and {id(p), id(q)} == {id(a), id(b)}]
+
+
+def _held(anchors: list, wind: float, dead: float) -> tuple[float, float, str] | None:
+    """`(load, resists, words)` of anchors holding down `wind` and `dead` (N): the load for their basis and what they
+    resist; None when they are of two bases."""
+    bases = {x.basis for x in anchors}
+    if len(bases) != 1:
+        return None
+    basis = bases.pop()
+    load = rules.uplift_load(wind, dead, basis)
+    resists = sum(rules.anchor_resists(x) for x in anchors)
+    names: dict = {}
+    for x in anchors:
+        names[x.name] = names.get(x.name, 0) + 1
+    return load, resists, " + ".join(f"{n} x {k}" for k, n in names.items())
+
+
+def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, wind: float, dead: float,
+                 spacing: float, path: list, density: float | None) -> dict:
+    """What an uplift check reads (`wind`, `dead` MPa, `spacing` mm, `density` g/cm3): `problems`, `links` (each a
+    `(from, to, load N, resists N, anchors words)`), `wind_n` and `dead_n` (N on the tied supports), `worst` (the
+    largest load over resistance)."""
+    found, problems = bearings_of(m_built, sup_builts, part)
+    tied = [(p, b) for p, b in zip(sup_parts, found) if b is not None and _ties(assembly, part, p)]
+    if not tied:
+        return {"problems": problems + [f"nothing ties {part.name} down to {', '.join(p.name for p in sup_parts)}: "
+                                        f"add a framing.tie"]}
+    length = part.length.value
+    cos = _slope(m_built)
+    h, b = part.width.value, part.thickness.value
+    own = (h * b * density / 1000 * 9.81e-3) if density else 0.0  # N/mm
+    shares = rules.tributary([x for _, x in tied], length)
+    links, worst = [], 0.0
+    reactions = {}
+    for (p, _), share in zip(tied, shares):
+        w, g = wind * spacing * share, (dead * spacing + own) * cos * share
+        reactions[id(p)] = (w, g)
+        got = _held(_ties(assembly, part, p), w, g)
+        if got is None:
+            problems.append(f"the anchors tying {part.name} to {p.name} are of two kinds of rating: one kind")
+            continue
+        links.append((part.name, p.name, *got))
+    w0, g0 = reactions.get(id(path[0][0]), next(iter(reactions.values()))) if path else (0.0, 0.0)
+    for upper, lower in path:
+        anchors = _ties(assembly, upper, lower)
+        if not anchors:
+            problems.append(f"nothing ties {upper.name} down to {lower.name}: add a framing.tie")
+            continue
+        got = _held(anchors, w0, g0)
+        if got is None:
+            problems.append(f"the anchors tying {upper.name} to {lower.name} are of two kinds of rating: one kind")
+            continue
+        links.append((upper.name, lower.name, *got))
+    for src, dst, load, resists, words in links:
+        worst = max(worst, load / resists if resists > 0 else math.inf)
+        if load > resists + 1e-9:
+            problems.append(f"{words} holding {src} to {dst} resist {resists / 1000:.2f}kN, under the "
+                            f"{load / 1000:.2f}kN uplift: more or stronger anchors")
+    total_w = sum(w for w, _ in reactions.values())
+    total_g = sum(g for _, g in reactions.values())
+    return {"problems": problems, "links": links, "wind_n": total_w, "dead_n": total_g, "worst": worst,
+            "length": length}
+
+
+def run_uplift(node, decl, call) -> CheckResult:
+    from aicad.kernel.measure import _child, _result
+    from aicad.process import MATERIALS
+
+    m = _child(node, decl.member, decl)
+    sups = [_child(node, s, decl) for s in decl.supports]
+    name = getattr(decl.member, "material", None)
+    density = MATERIALS.get(name) if isinstance(name, str) else None
+    f = uplift_facts(m, sups, decl.member, list(decl.supports), node.part, decl.wind.value, decl.dead.value,
+                     decl.spacing.value, list(decl.path), density)
+    if "links" not in f:
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
+    text = (f"wind {decl.wind.value * 1000:g}kPa over {decl.spacing.value:g}mm x {f['length']:.0f}mm lifts "
+            f"{f['wind_n'] / 1000:.2f}kN, {f['dead_n'] / 1000:.2f}kN of dead load and its own weight holding it "
+            f"({rules.WIND_UPLIFT.title}); " + "; ".join(
+                f"{src} to {dst}: {words} resist {resists / 1000:.2f}kN of {load / 1000:.2f}kN "
+                f"({load / resists:.0%})" for src, dst, load, resists, words in f["links"]))
+    shown, expected = f"{f['worst']:.0%}", "<= 100%"
     if f["problems"]:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
     return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)

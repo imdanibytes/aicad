@@ -263,3 +263,123 @@ def test_hull_inset_and_fits():
     assert area(inner) == pytest.approx(80 * 80)
     assert fits(inner, 20, 40) == 5 * 3  # x 10..90 every 20, y 10..90 every 40
     assert inset(square, lambda p, q: 60.0) == [] and fits([], 1, 1) == 0
+
+
+# --- framing anchors and uplift -------------------------------------------------------------------------------------
+
+class Tied(Assembly):
+    """A joist on edge across two plates on edge (at y = -500 and 500), tied down with hurricane ties."""
+    wind, both, anchor, route = 1.0, False, "H2.5A", False
+
+    def build(self):
+        self.p0 = framing.member(at(0, -500, 50), at(1200, -500, 50), spec=S, up=(0, 0, 1))
+        self.p1 = framing.member(at(0, 500, 50), at(1200, 500, 50), spec=S, up=(0, 0, 1))
+        self.raf = framing.member(at(600, -600, 150), at(600, 600, 150), spec=S, up=(0, 0, 1))
+        self.t0 = framing.tie(self.raf, self.p0, anchor=self.anchor, face=(0, 1, 0), a_face=(1, 0, 0))
+        if self.both:
+            self.t1 = framing.tie(self.raf, self.p1, anchor=self.anchor, face=(0, -1, 0), a_face=(1, 0, 0))
+        if self.route:
+            self.post = framing.member(at(600, -500, 0), at(600, -500, -1000), spec=S, up=(1, 0, 0))
+            self.pp = framing.tie(self.post, self.p0, anchor="SSP", face=(0, 1, 0))
+
+    def checks(self):
+        yield from framing.checks(self)
+        yield framing.uplift(self.raf, supports=[self.p0, self.p1], wind=self.wind * kPa, dead=0.3 * kPa,
+                             spacing=600 * mm, path=[(self.p0, self.post)] if self.route else [])
+
+
+def _lift(**kw):
+    r = build(type("T", (Tied,), kw)())
+    return r, next(c for c in r.checks if c.name.startswith("framing uplift"))
+
+
+def test_a_tie_lies_flush_and_clear_and_is_a_bought_part():
+    r, _ = _lift()
+    c = next(c for c in r.checks if " tied to " in c.name)
+    assert c.passed and "5 x N3.75x30 square twist nails into raf" in c.message, c.message
+    assert not [d for d in r.diagnostics if d.level == "warning"], [d.message for d in r.diagnostics]
+    anchor = r.built.children["t0_anchor"].part
+    assert anchor.designation == "Simpson Strong-Tie H2.5A hurricane tie" and anchor.bought
+    assert not r.built.children["t0_leg"].part.bought
+
+
+def test_one_tie_carries_the_whole_members_lift():
+    _, c = _lift()
+    own = 47 * 100 * 0.37e-3 * 9.81e-3  # N/mm: C16 at 370kg/m3
+    load = 1e-3 * 600 * 1200 - 0.6 * (0.3e-3 * 600 + own) * 1200
+    assert c.passed and f"resist 2.30kN of {load / 1000:.2f}kN" in c.message, (load, c.message)
+
+
+def test_two_ties_share_it_by_tributary_length():
+    _, c = _lift(both=True)
+    assert c.passed and c.message.count("1 x H2.5A resist 2.30kN of 0.29kN") == 2, c.message
+
+
+def test_too_much_wind_fails():
+    _, c = _lift(wind=5.0)
+    assert not c.passed and "more or stronger anchors" in c.message
+
+
+def test_the_lift_is_carried_down_its_path_and_a_missing_link_fails():
+    _, c = _lift(route=True)
+    assert c.passed and "p0 to post: 1 x SSP resist 1.78kN" in c.message, c.message
+
+    class NoLink(Tied):
+        route = True
+
+        def checks(self):
+            yield framing.uplift(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
+                                 spacing=600 * mm, path=[(self.p0, self.post), (self.post, self.p1)])
+
+    c = next(c for c in build(NoLink()).checks if c.name.startswith("framing uplift"))
+    assert not c.passed and "nothing ties post down to p1" in c.message, c.message
+
+
+def test_a_member_with_no_tie_is_not_held_down():
+    class Loose(Assembly):
+        def build(self):
+            self.p0 = framing.member(at(0, -500, 50), at(1200, -500, 50), spec=S, up=(0, 0, 1))
+            self.raf = framing.member(at(600, -600, 150), at(600, 600, 150), spec=S, up=(0, 0, 1))
+            self.n = framing.nail(self.raf, self.p0, skew=True, size="3.75x90")
+
+        def checks(self):
+            yield from framing.checks(self)
+            yield framing.uplift(self.raf, supports=[self.p0], wind=1 * kPa, dead=0.3 * kPa, spacing=600 * mm)
+
+    c = next(c for c in build(Loose()).checks if c.name.startswith("framing uplift"))
+    assert not c.passed and "nothing ties raf down to p0" in c.message
+
+
+def test_tie_refusals():
+    def wide_leg(s):  # the SP1's 89mm legs on a 47mm face
+        s.a, s.b = _member(s, (0, 0, 0), (0, 0, 1000), up=(1, 0, 0)), _member(s, (-500, 0, 1023.5), (500, 0, 1023.5))
+        s.t = framing.tie(s.a, s.b, anchor="SP1", face=(0, 1, 0), a_face=(1, 0, 0))
+
+    def unknown(s):
+        s.a, s.b = _member(s), _member(s, (500, -500, 100), (500, 500, 100))
+        s.t = framing.tie(s.a, s.b, anchor="H10", face=(0, 1, 0))
+
+    def along(s):
+        s.a, s.b = _member(s), _member(s, (500, -500, 100), (500, 500, 100))
+        s.t = framing.tie(s.a, s.b, face=(1, 0, 0))
+
+    def parallel(s):
+        s.a, s.b = _member(s), _member(s, (0, 0, 100), (1000, 0, 100))
+        s.t = framing.tie(s.a, s.b, face=(0, 1, 0))
+
+    _refused(wide_leg, "doesn't fit")
+    _refused(unknown, "one of 'H2.5A'")
+    _refused(along, "runs along a")
+    _refused(parallel, "run side by side")
+
+
+def test_anchor_rules():
+    assert rules.tributary([100, 1300], 1500) == [700, 800]
+    assert rules.tributary([500], 1200) == [1200]
+    assert rules.uplift_load(1000, 500, "allowable") == pytest.approx(700)
+    assert rules.uplift_load(1000, 500, "characteristic") == pytest.approx(1050)
+    h = rules.ANCHORS["H2.5A"]
+    assert rules.anchor_resists(h) == 2300
+    eta = rules.Anchor("X", "x", ((50, 30), (50, 30)), 1.0, ("", ""), 1300.0, "characteristic", h.source, 1.0)
+    assert rules.anchor_resists(eta) == pytest.approx(1100)  # k_mod 1.1 / gamma_M 1.3
+    assert rules.ANCHORS["SSP"].uplift == pytest.approx(400 * 4.448222, abs=1)

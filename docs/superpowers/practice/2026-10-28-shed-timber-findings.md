@@ -51,7 +51,7 @@ Building scale itself was the easy part. A probe of plain boxes 3m long built, r
 8. **What the checks don't cover:**
    - Nail capacity: shear and withdrawal per nail against the load.
    - Racking under wind (the shed has no bracing or sheathing to resist it).
-   - Uplift on the roof.
+   - Uplift on the roof. *Since (2026-10-28, Daniel noticed the missing hurricane ties):* see "Hurricane ties and uplift" below.
    - Notch shear at a birdsmouth.
    - Point loads on a span. The header carries a gable stud as a point load, so it has no span check.
 9. **What the shed still lacks:**
@@ -60,6 +60,40 @@ Building scale itself was the easy part. A probe of plain boxes 3m long built, r
    - Preservative treatment and moisture content.
    - The order of erection.
    - A base or fixing to the ground.
+
+## Hurricane ties and uplift (2026-10-28)
+
+Daniel noticed the shed had no hurricane ties. Without them, only skew nails held the roof on, and nothing checked the wind's lift.
+
+- **`framing.tie(a, b, anchor=, face=, a_face=, offset=)`** places a bought framing anchor between two members. Each leg sits flush on a side face (the face looking out the way `face` or `a_face` points), where the two members' lines come nearest. The anchor is a bought part with the maker's name and source (a BOM row); its other leg is drawn but not bought. The bend or twist between the legs is not drawn, because a part's body must be one solid and the legs sit on two members' faces.
+- **The anchors, `framing_rules.ANCHORS`:**
+  - The Simpson Strong-Tie **H2.5A** hurricane tie, from its UK data sheet: a 2.3kN short-term safe working load with 5 + 5 N3.75 x 30 square twist nails.
+  - The H2.5A's US catalog figure (540lb in SPF/HF).
+  - The **SSP** stud plate tie (400lb, single plate, SPF/HF).
+  - The **SP1** (535lb). It needs a 2x4's 89mm face and is refused on a 47mm one.
+
+  Both bases are supported: a safe working load (ASD allowable, or a UK SWL) and a characteristic capacity (an ETA's R_k, reduced by k_mod 1.1 / gamma_M 1.3).
+- **`framing.checks`** checks each anchor: the members touch, and each leg lies flush on its member and runs into neither.
+- **`framing.uplift(member, supports=, wind=, dead=, spacing=, path=)`** checks the load path:
+  - The wind's net uplift pressure over the member's share of the roof lifts it. Its dead load and own weight hold it down.
+  - The lift goes to the supports the member is tied to, shared by tributary length. A ridge board with no tie takes none.
+  - Against a safe working load it reads W - 0.6G; against a characteristic capacity, 1.5W - 0.9G.
+  - The same lift is then carried down `path`, each link's anchors resisting it.
+- **For US codes**, give 0.6W from ASCE 7's strength-level pressure. The IRC's prescriptive uplift tables (R802.11) aren't encoded; the check computes the load instead.
+- **The shed now has:**
+  - 12 H2.5A ties, rafter to wall plate, on the rafters' sides away from the ceiling ties.
+  - 24 SSP ties, each side-wall stud to its top plate and to its sole plate.
+
+  Wind is taken as 1.0kPa of net uplift, a typical exposed inland UK site under EN 1991-1-4. Each rafter lifts 0.88kN against 0.26kN of dead load. Its tie carries 0.72kN of the H2.5A's 2.3kN (31%), and each stud tie 41% of 1.78kN.
+- **`timber.md`** lists the anchors, and the BOM has them as bought rows.
+
+Findings from this pass:
+
+1. **Two anchors on one plate face must be set beside each other by hand.** A rafter's H2.5A and the stud tie under it both want the plate's inside face at the same x. The shed offsets them (`offset=`) either side. At the corners the gable wall abuts the plate's inside, so they go outside, past the end rafter's tail. The kit doesn't place anchors around each other; the `parts-overlap` lint caught every clash.
+2. **No UK figure for a stud tie was found.** The stud ties use the US catalog's SSP figure. A UK shed would more often use a galvanised restraint strap, which aicad doesn't list.
+3. **Nails' withdrawal isn't counted.** Skew nails and the anchors' own nails are not checked for withdrawal. The anchor's rating covers its nails, but a joint with nails only (no anchor) reads as not held down.
+4. **Below the sole plate isn't checked.** The sole is nailed to the joists and the joists rest on the bearers, but nothing ties the floor to the base or the ground. A real shed needs ground anchors or its own weight on a base. The uplift path stops at the sole.
+5. **Racking is still unchecked.** Wind sideways on the walls needs sheathing or diagonal braces, which aren't modelled.
 
 ## OpenCascade
 

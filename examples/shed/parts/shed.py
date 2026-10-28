@@ -11,10 +11,17 @@ Intake:
   in 0.6m steps (the card's): the cut list lays the pieces out on them.
 - Fixings: bright round wire nails (galvanised outdoors), 3.35 x 75 and 3.75 x 90mm, face-nailed where a member lies
   flat on another and skew-nailed where it doesn't (a rafter on its plate, a joist on its bearer); members nailed
-  near the end of the member they go through are pre-drilled (Eurocode 5's end distance). Assumed: no screws, bolts
-  or framing anchors.
+  near the end of the member they go through are pre-drilled (Eurocode 5's end distance). Framing anchors hold the
+  roof down against the wind: a Simpson Strong-Tie H2.5A hurricane tie from each rafter to its wall plate (sold in
+  the UK with a published safe working load, 2.3kN, and the commonest rafter tie on both sides of the Atlantic),
+  and an SSP stud-plate tie from each side-wall stud to its top plate and its sole plate (the SSP fits a 47mm
+  stud's narrow face, where the wider SP1 needs a 2x4's 89mm face; no UK-published stud tie value was found, so its
+  US catalog figure), inside the walls but at the corners, where the gable walls abut the plates' insides. No screws
+  or bolts.
 - Loads (assumed, typical UK): the roof's dead load 0.3kPa (felt on 11mm OSB) and snow 0.6kPa on plan; the floor's
-  0.25kPa dead and 1.5kPa imposed (EN 1991-1-1's domestic floor).
+  0.25kPa dead and 1.5kPa imposed (EN 1991-1-1's domestic floor). Wind: 1.0kPa of net uplift on the roof
+  (EN 1991-1-4 for an exposed inland UK site: a peak velocity pressure about 0.8kPa at 3m, times a net pressure
+  coefficient about 1.2 over a 25deg roof's worst zone with internal pressure).
 - Not modelled: the floor deck, the cladding and roof sheathing, the door, windows, felt, fixings to the ground or a
   base, and the timber's preservative treatment.
 
@@ -36,15 +43,16 @@ the ground; the floor's top at 200mm. Every member is placed by its centreline a
 What aicad checks: each nail joint (its members touch, the nails reach 8d into the second member and fit the contact
 at Eurocode 5's spacings), each birdsmouth (a third of the rafter's depth at most) and trim (one piece, bearing on
 what it is cut to); a rafter and a joist as beams (bending against C16's design strength, sag against
-span/300); no two members share volume; every member is a stock section and length. What it does not check: racking
-(the cladding or sheathing braces the walls), uplift (fixings to the base), the nails' capacity under the loads, the
-notched rafter's shear at its seat.
+span/300); each rafter's uplift under the wind, down through its hurricane tie, the stud under it and that stud's
+ties to both plates; no two members share volume; every member is a stock section and length. What it does not
+check: racking (the cladding or sheathing braces the walls), the fixings below the sole plate (to the floor and the
+base), the nails' capacity under the loads, the notched rafter's shear at its seat.
 
     uv run aicad build parts/shed.py --root examples/shed
     uv run aicad export parts/shed.py --root examples/shed --format fab"""
 import math
 
-from aicad import Angle, Assembly, Length, deg, kPa, m, mm
+from aicad import Angle, Assembly, Length, deg, framing_rules, kPa, m, mm
 from aicad.cards import timber
 from aicad.kits import framing
 
@@ -62,6 +70,21 @@ SMALL, LARGE = "3.35x75", "3.75x90"  # the nails
 def at(*c):
     """A point (x, y, z) in mm as lengths."""
     return tuple(v * mm for v in c)
+
+
+def _anchors(side: str, j: int, ends: tuple) -> tuple:
+    """`(face, (rafter tie's shift, stud tie's shift))`: the face of side wall `side`'s top plate the anchors at
+    centre `j` go on and how far along it (mm) each one's plate leg moves from the rafter's and stud's centre. Inside
+    the wall the two legs sit either side of the centre (a ceiling tie is on the rafter's +x side, so the hurricane
+    tie's plate leg goes -x); at a corner (`ends`), where the gable wall abuts the plate's inside, on the outside,
+    both toward the shed's middle past the end rafter's tail, the stud tie's beyond the hurricane tie's."""
+    h25a, ssp = framing_rules.ANCHORS["H2.5A"], framing_rules.ANCHORS["SSP"]
+    inside = 1 if side == "l" else -1
+    if j not in ends:
+        return (0, inside, 0), (-(h25a.legs[1][0] / 2 + 1), ssp.legs[1][0] / 2 + 1)
+    toward = 1 if j == ends[0] else -1
+    first = T / 2 + h25a.legs[1][0] / 2 + 1
+    return (0, -inside, 0), (toward * first, toward * (first + h25a.legs[1][0] / 2 + 1 + ssp.legs[1][0] / 2))
 
 
 def centres(start: float, end: float, most: float = CENTRES) -> list:
@@ -122,6 +145,12 @@ class Shed(Assembly):
                 setattr(self, f"{side}_ts_{j}", framing.nail(plate, stud, size=LARGE, predrill=end))
                 setattr(self, f"{side}_sj_{j}", framing.nail(sole, getattr(self, f"joist_{j}"), size=LARGE,
                                                              predrill=end))
+                # inside the wall, the plate's leg beside the rafter's hurricane tie's (`_roof`); a corner stud's
+                # outside (the gable wall abuts its inside), past the end rafter's tail and its tie
+                face, shift = _anchors(side, j, ends)
+                setattr(self, f"{side}_st_{j}", framing.tie(stud, plate, anchor="SSP", face=face,
+                                                            offset=(0 * mm, shift[1] * mm)))
+                setattr(self, f"{side}_sb_{j}", framing.tie(stud, sole, anchor="SSP", face=face))
 
     # --- the gable walls (along y, between the side walls) ---------------------------------------------------------
 
@@ -194,6 +223,12 @@ class Shed(Assembly):
                                                                                        "wall plate"))
                 setattr(self, f"{side}_rr_{j}", framing.trim(rafter, to=self.ridge))
                 setattr(self, f"{side}_rp_{j}", framing.nail(rafter, plate, size=LARGE, skew=True))
+                # a hurricane tie on the rafter's -x side (a ceiling tie sits on its +x side), its leg on the plate's
+                # inside face
+                face, shift = _anchors(side, j, (0, len(self._xs()) - 1))
+                setattr(self, f"{side}_ht_{j}", framing.tie(rafter, plate, anchor="H2.5A", face=face,
+                                                            a_face=(-1, 0, 0), reason="holds the roof down",
+                                                            offset=(0 * mm, shift[0] * mm)))
             setattr(self, f"rl_{j}", framing.nail(self.ridge, getattr(self, f"l_rafter_{j}"), size=LARGE,
                                                   predrill=j in (0, len(self._xs()) - 1),
                                                   reason="through the ridge into the rafter's plumb cut"))
@@ -226,6 +261,11 @@ class Shed(Assembly):
                            imposed=0.6 * kPa, spacing=spacing * mm)
         yield framing.span(getattr(self, f"joist_{n}"), supports=[self.bearer_0, self.bearer_1, self.bearer_2],
                            dead=0.25 * kPa, imposed=1.5 * kPa, spacing=spacing * mm, on_plan=False)
+        for j in range(len(self._xs())):  # every rafter, down to the floor through the stud under it
+            for side in ("l", "r"):
+                top, stud, sole = (getattr(self, f"{side}_{k}") for k in ("top", f"stud_{j}", "sole"))
+                yield framing.uplift(getattr(self, f"{side}_rafter_{j}"), supports=[top, self.ridge], wind=1.0 * kPa,
+                                     dead=0.3 * kPa, spacing=spacing * mm, path=[(top, stud), (stud, sole)])
 
 
 __main_part__ = Shed

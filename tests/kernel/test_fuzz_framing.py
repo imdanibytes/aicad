@@ -2,7 +2,9 @@
 its kerfs and end trims inside it, buys each length as the shortest sold that holds it, and leaves out only pieces
 longer than the longest stock; `inset` of a convex patch never grows it, and `fits` never counts more nails as the
 spacing or the inset grows; and a face nail through a board flat on another passes exactly when its pointside
-penetration is 8d or more. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
+penetration is 8d or more; `tributary` shares a member's whole length among its bearings, each share holding its
+bearing, and more bearings never raise one; and an anchor's net uplift falls as the dead load rises and rises with
+the wind, for both ratings. `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
@@ -66,3 +68,21 @@ def test_a_face_nail_passes_exactly_at_8d(size):
     room = fits(inset(hull([(0, 0), (100, 0), (100, 89), (0, 89)]), lambda p, q: rules.EDGE_PRE * d),
                 rules.ALONG_PRE * d, rules.ACROSS_PRE * d)
     assert c.passed == (reach >= rules.PENETRATION * d - 1e-9 and room >= 1), (size, c.message)
+
+
+@given(st.floats(100, 3000), st.lists(st.floats(0, 1), min_size=1, max_size=6, unique=True), st.floats(0, 1))
+def test_tributary_shares_the_whole_length(length, at, extra):
+    bearings = [f * length for f in at]
+    shares = rules.tributary(bearings, length)
+    assert abs(sum(shares) - length) < 1e-6 and all(s >= 0 for s in shares)
+    e = extra * length
+    assume(all(abs(e - b) > 1e-3 for b in bearings))
+    more = rules.tributary(bearings + [e], length)
+    assert abs(sum(more) - length) < 1e-6 and all(m <= s + 1e-6 for m, s in zip(more, shares))
+
+
+@given(st.floats(0, 10), st.floats(0, 10), st.floats(0, 5), st.sampled_from(["allowable", "characteristic"]))
+def test_uplift_load_is_monotone(wind, dead, more, basis):
+    base = rules.uplift_load(wind, dead, basis)
+    assert rules.uplift_load(wind + more, dead, basis) >= base - 1e-12
+    assert rules.uplift_load(wind, dead + more, basis) <= base + 1e-12

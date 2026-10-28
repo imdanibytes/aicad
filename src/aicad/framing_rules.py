@@ -9,6 +9,8 @@ EN 1995-1-1 (Eurocode 5) is sold, not read: its nail rules are the ones the desi
 labelled `typical`, never quoted from the standard. A project's engineer replaces them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
 from aicad.cards._core import Source
 
 EC5_NAILS = Source("EN 1995-1-1 (Eurocode 5) on nailed timber joints, as the design guides summarise it",
@@ -112,3 +114,95 @@ def lay_out(pieces: list, stock: list) -> list:
         need = used + 2 * END_TRIM
         out.append((next(s for s in sizes if s >= need - 1e-9), ps))
     return out + out_of
+
+
+# --- framing anchors: hurricane ties and stud-plate ties ----------------------------------------------------------
+
+H25A_UK = Source("Simpson Strong-Tie H2.5A hurricane tie, its UK technical data sheet (TC Fixings)",
+                 "pre-galvanised mild steel 1.2mm thick, 35mm wide, 150mm long (its plate flange 55mm); 5 holes of "
+                 "4.1mm each side for N3.75x30 square twist nails; short-term safe working load R2 (uplift) 2.3kN for "
+                 "one", "maker", url="https://www.tcfixings.co.uk/pdf/Simpson_H2-5A_Technical_Data_Sheet.pdf",
+                 note="a safe working load, permissible-stress practice: set against the characteristic wind")
+H25A_US = Source("Simpson Strong-Tie H2.5A hurricane tie, the US catalog's seismic and hurricane ties table",
+                 "18 ga; (5) 0.131 x 2-1/2in nails to the rafter and (5) to the plates; allowable uplift (160) about "
+                 "540lb in SPF/HF, the least of the table's uplift figures as read", "maker",
+                 url="https://www.fastenersplus.com/cdn/shop/files/H-TSP_Seismic_and_Hurricane_Ties.pdf",
+                 note="the table's columns were read from extracted text: check the printed catalog")
+SSP_US = Source("Simpson Strong-Tie SSP single stud plate tie, the US catalog's stud-plate ties table",
+                "18 ga, 1-3/8 x 6-11/16in; (4) 0.148 x 3in nails to the stud, (1) to a single plate: allowable uplift "
+                "(160) 400lb in SPF/HF", "maker", url="https://www.fastenersplus.com/cdn/shop/files/"
+                "SP-Stud-Plate-Guide.pdf", note="the table's rows were matched by position: check the printed catalog")
+SP1_US = Source("Simpson Strong-Tie SP1 stud-plate tie, the US catalog's stud-plate ties table",
+                "20 ga, 3-1/2 x 5-1/16in, for a 2x4's 3-1/2in face; (6) 0.148 x 3in nails to the stud, (4) to the "
+                "plate: allowable uplift (160) 535lb in SPF/HF", "maker",
+                url="https://www.fastenersplus.com/cdn/shop/files/SP-Stud-Plate-Guide.pdf")
+WIND_UPLIFT = Source("the net uplift a framing anchor carries", "the wind's net pressure on the roof (outside less "
+                     "inside) over the member's share of the roof, less 0.6 of the dead load and the member's own "
+                     "weight (ASCE 7's 0.6D + 0.6W, EN 1990's favourable dead load); a safe working load against the "
+                     "wind as given, a characteristic capacity (an ETA's R_k) against 1.5W - 0.9G with "
+                     "k_mod 1.1 / gamma_M 1.3 (EN 1995-1-1 for a connection under an instantaneous load)", "typical",
+                     note="give the wind as the characteristic (EN 1991-1-4) net uplift pressure; from ASCE 7's "
+                          "strength-level pressure, give 0.6W against an allowable load")
+
+LBF = 4.448222  # N per pound-force
+DEAD_RELIEF = 0.6  # of the dead load against uplift (`WIND_UPLIFT`)
+GAMMA_W, GAMMA_G_FAV = 1.5, 0.9  # the wind's and the favourable dead load's factors against a characteristic capacity
+K_MOD_WIND, GAMMA_M_CONN = 1.1, 1.3  # EN 1995-1-1 table 3.1 (instantaneous, service class 2) and 2.3 (connections)
+
+
+@dataclass(frozen=True)
+class Anchor:
+    """A framing anchor as its maker lists it: `legs` the (length, width) mm of the leg on the member tied
+    (`a`, the rafter or stud) and on the one it is tied to (`b`, the plate), `t` its steel (mm), `nails` the
+    nails in each leg as words, `uplift` its capacity (N), `basis` `"allowable"` (a safe working load, ASD) or
+    `"characteristic"` (an ETA's R_k), `mass` g."""
+
+    name: str
+    title: str
+    legs: tuple
+    t: float
+    nails: tuple
+    uplift: float
+    basis: str
+    source: Source
+    mass: float
+
+
+ANCHORS = {a.name: a for a in (
+    Anchor("H2.5A", "Simpson Strong-Tie H2.5A hurricane tie", ((95.0, 35.0), (55.0, 35.0)), 1.2,
+           ("5 x N3.75x30 square twist", "5 x N3.75x30 square twist"), 2300.0, "allowable", H25A_UK, 60.0),
+    Anchor("H2.5A-US", "Simpson Strong-Tie H2.5A hurricane tie (US)", ((95.0, 35.0), (55.0, 35.0)), 1.2,
+           ("5 x 0.131 x 2-1/2in", "5 x 0.131 x 2-1/2in"), round(540 * LBF), "allowable", H25A_US, 60.0),
+    Anchor("SSP", "Simpson Strong-Tie SSP stud plate tie", ((110.0, 35.0), (60.0, 35.0)), 1.2,
+           ("4 x 0.148 x 3in", "1 x 0.148 x 3in"), round(400 * LBF), "allowable", SSP_US, 55.0),
+    Anchor("SP1", "Simpson Strong-Tie SP1 stud-plate tie", ((80.0, 89.0), (50.0, 89.0)), 0.9,
+           ("6 x 0.148 x 3in", "4 x 0.148 x 3in"), round(535 * LBF), "allowable", SP1_US, 90.0),
+)}
+
+
+def anchor(name: str) -> Anchor | None:
+    """The listed anchor `name` (`"H2.5A"`), or None."""
+    return ANCHORS.get(name) if isinstance(name, str) else None
+
+
+def tributary(bearings: list, length: float) -> list:
+    """Each bearing's share (mm) of a member `length` long, its bearings at `bearings` (mm along it, any order): the
+    stretch nearer it than any other, each end's overhang to the bearing nearest it. The shares sum to `length`."""
+    order = sorted(range(len(bearings)), key=lambda i: bearings[i])
+    out = [0.0] * len(bearings)
+    for k, i in enumerate(order):
+        lo = 0.0 if k == 0 else (bearings[order[k - 1]] + bearings[i]) / 2
+        hi = length if k == len(order) - 1 else (bearings[i] + bearings[order[k + 1]]) / 2
+        out[i] = max(0.0, min(hi, length) - max(lo, 0.0))
+    return out
+
+
+def anchor_resists(a: Anchor) -> float:
+    """What one anchor `a` resists (N) against the load `uplift_load` gives for its basis."""
+    return a.uplift if a.basis == "allowable" else K_MOD_WIND * a.uplift / GAMMA_M_CONN
+
+
+def uplift_load(wind: float, dead: float, basis: str) -> float:
+    """The net uplift (N, or N/mm) from `wind` and `dead` (the same units) that an anchor of `basis` is set
+    against (`WIND_UPLIFT`)."""
+    return wind - DEAD_RELIEF * dead if basis == "allowable" else GAMMA_W * wind - GAMMA_G_FAV * dead

@@ -7,6 +7,7 @@
   fit decreasing, a saw kerf between pieces and an end trim on each length), each length with its pieces and offcut,
   and the metres bought against the metres used.
 - **The nail schedule**: each nail joint, what it joins, its nails, and the nails to buy by size.
+- **The framing anchors**: each `framing.tie`, its anchor, what it ties and its nails, and the anchors by kind.
 
 The members' moisture content, treatment and the order of erection are not given: `timber.md` says so."""
 from pathlib import Path
@@ -16,7 +17,7 @@ from aicad import framing_rules as rules
 INDEX = "timber.md"
 # the pack's README rows for what `pack` writes
 README = (("timber.md", "the timber members' cut list (section, grade, length, ends, notches), the lengths to buy "
-                        "laid out with a saw kerf, and the nail schedule"),)
+                        "laid out with a saw kerf, the nail schedule and the framing anchors"),)
 
 
 def _walk(node):
@@ -194,6 +195,23 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
         lines += ["", f"Bright round wire nails ({rules.NAIL_SIZES.title.split(' (')[0]}); outdoors, galvanised. "
                       f"Each nail's place is checked against the spacings of {rules.EC5_NAILS.title.split(',')[0]} "
                       f"(`framing.checks`)."]
+    anchors = [(asm, name, a, b, args) for asm, name, kind, a, b, args in joints(root) if kind == "tie"]
+    if anchors:
+        lines += ["", "## Framing anchors", "", "| joint | anchor | ties | to | nails |", "|---|---|---|---|---|"]
+        counts: dict = {}
+        for asm, name, a, b, args in anchors:
+            spec = rules.anchor(args["anchor"])
+            joint = _short(root, asm.part) + "." + name if asm is not root else name
+            lines.append(f"| {joint} | {spec.name} | `{_short(root, a)}` | `{_short(root, b)}` | {spec.nails[0]} into "
+                         f"`{_short(root, a)}`, {spec.nails[1]} into `{_short(root, b)}` |")
+            counts[spec.name] = counts.get(spec.name, 0) + 1
+        lines += ["", "| anchor | count | uplift each (kN) | source |", "|---|---|---|---|"]
+        for k, n in counts.items():
+            spec = rules.anchor(k)
+            kind = "safe working load" if spec.basis == "allowable" else "characteristic"
+            lines.append(f"| {spec.title} | {n} | {spec.uplift / 1000:.2f} ({kind}) | {spec.source.title} |")
+        lines += ["", "Each anchor's nails come with it or are bought to its maker's list (galvanised, as the anchor "
+                      "is); `framing.uplift` checks what each carries."]
     lines += ["", "Not given: the timber's moisture content and preservative treatment (outdoor framing is pressure "
                   "treated), the order of erection, the cladding, roof sheathing and floor deck, and any fixing "
                   "to the ground.", ""]

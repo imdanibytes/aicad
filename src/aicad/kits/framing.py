@@ -38,18 +38,26 @@ features after `super().build()`.
 - `trim(member, to=other)`: `member`'s end is cut flush to the face of `other` it reaches first from its start `a`: a
   rafter's plumb cut against the ridge, a gable stud's raking top under a rafter. Run the member to or past that face.
 
+- `tie(a, b, anchor="H2.5A", face=, a_face=None, offset=None)`: a bought framing anchor (`framing_rules.ANCHORS`: a
+  hurricane tie, a stud-plate tie) tying `a` down to `b`, its legs flush on their side faces that look out the way
+  `face` does (`a_face` on `a`), where the members' lines come nearest. It registers `<name>_anchor` (the bought
+  `Anchor`, its leg on `a`) and `<name>_leg` (its leg on `b`).
+
 **Checks.** `framing.checks(self)` declares one check per joint (`aicad.kernel.framing`): a nail joint's members touch,
 its nails go in square to a flat contact (or skew), each reaches 8 diameters into the second member and does not run
 out of it (`framing-nail-through`), the member it goes through is thick enough not to split (7d), and the nails fit
 the contact at Eurocode 5's spacings and edge distances; a notch or trim leaves the member in one piece touching what
 it bears on, and a notch cuts no more than a third of the member's depth (`framing-notch`).
 `framing.span(member, supports=, dead=, imposed=, spacing=)` checks a member as a beam on those supports: bending
-against its spec's design strength and its sag against span/300.
+against its spec's design strength and its sag against span/300. An anchor's legs lie flush on their members and
+clear of both. `framing.uplift(rafter, supports=, wind=, dead=, spacing=, path=[(plate, stud), (stud, sole)])`
+checks the wind's net lift on a member against the anchors that tie it down, and on down `path`.
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
 
-Not modelled: the nails as bodies (a joint's nails are a count and a size), screws, bolts and framing anchors, glue,
+Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
+legs and its own nails' placing, the nails' withdrawal against uplift, screws, bolts, glue,
 sheathing and cladding, the timber's moisture and shrinkage, its preservative treatment, and splices.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -62,13 +70,13 @@ from aicad.core.features import Box
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.spine import cross, square_to
-from aicad.core.units import Length, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
-from aicad.framing_rules import NAILS, nail as nail_size
+from aicad.framing_rules import ANCHORS, NAILS, anchor as anchor_spec, nail as nail_size
 from aicad.kits import KitJoint, check_call, role_of
 
-__all__ = ["Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TrimTool", "checks", "member", "nail",
-           "notch", "span", "trim"]
+__all__ = ["Anchor", "AnchorLeg", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint", "TrimTool",
+           "Uplift", "checks", "member", "nail", "notch", "span", "tie", "trim", "uplift"]
 
 
 class Member(Part):
@@ -117,6 +125,40 @@ class TrimTool(Tool):
     def build(self):
         self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.z1 - self.z0).at(
             (self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2, self.z0)  # a Box stands on its z
+
+
+class AnchorLeg(Part):
+    """A framing anchor's leg flush on a face of the member it is nailed to (a steel plate `run` along the member,
+    `width` across the face, `t` thick standing out of it), in the member's own axes: the face's outward normal at
+    `face` about the member's +z from its +x (0, 90, 180 or 270deg), `h` from the axis, the leg's middle `along` the
+    member. The leg `framing.tie` draws on the member tied to: `bought = False` (it is the `Anchor`'s other leg)."""
+
+    process = "none"
+    bought = False
+    colour = "#5A6068"  # galvanised steel, dark enough to stand out against the timber in a render
+    face: Angle = 0 * deg
+    h: Length = 50 * mm
+    along: Length = 0 * mm
+    run: Length = 60 * mm  # not `length`: the BOM reads a bought part's `length` as stock bought by length
+    width: Length = 35 * mm
+    t: Length = 1.2 * mm
+
+    def build(self):
+        f = math.radians(self.face.value)
+        n = (math.cos(f), math.sin(f), 0.0)
+        h = self.h.value
+        self.body = Box(self.run, self.width, self.t).at(n[0] * h * mm, n[1] * h * mm, self.along,
+                                                             _turn_for(n, (0.0, 0.0, 1.0)) * deg, axis=n)
+
+
+class Anchor(AnchorLeg):
+    """A bought framing anchor (a hurricane tie, a stud-plate tie: `framing_rules.ANCHORS`), drawn as its leg on the
+    member it ties down (its other leg an `AnchorLeg`); the bend or twist between its legs is not drawn. Its
+    `designation` and `bought_source` are its listing's."""
+
+    bought = True
+    designation = None
+    bought_source = None
 
 
 # --- placing a member ---------------------------------------------------------------------------------------------
@@ -339,6 +381,88 @@ def trim(member: Part, *, to: Part, reason: str | None = None) -> KitJoint:
                     source, {"kind": "trim", "a": member.name, "b": to.name})
 
 
+def _anchor_face(m: Part, frame: tuple, d: tuple, what: str, source) -> tuple:
+    """`(face deg, h, across)`: the side face of `m` whose outward normal is nearest the direction `d`: its angle
+    about `m`'s +z from its +x, its distance from the axis, and its width across."""
+    _, _, (ex, ey, _) = frame
+    if not (isinstance(d, (tuple, list)) and len(d) == 3 and all(isinstance(c, (int, float)) for c in d)
+            and math.sqrt(_dot(d, d)) > 1e-9):
+        raise ModelError(f"framing.tie {what} is a direction (x, y, z), the way the anchor's leg on {m.name} faces "
+                         f"out, got {value_text(d)}", code="bad-feature-args", source=source)
+    u = _unit(tuple(float(c) for c in d))
+    faces = [(0.0, _dot(u, ex)), (90.0, _dot(u, ey)), (180.0, -_dot(u, ex)), (270.0, -_dot(u, ey))]
+    angle, best = max(faces, key=lambda f: f[1])
+    if best < 0.5:
+        raise ModelError(f"framing.tie {what}={value_text(d)} runs along {m.name}: name the way its side face "
+                         f"looks, across it", code="bad-feature-args", source=source)
+    deep = angle in (0.0, 180.0)
+    return angle, (m.width.value if deep else m.thickness.value) / 2, (m.thickness.value if deep else m.width.value)
+
+
+def _crossing(fa: tuple, fb: tuple, source) -> tuple:
+    """`(s, u)`: where the lines of two members come nearest, mm along each from its start."""
+    (pa, _, (_, _, ea)), (pb, _, (_, _, eb)) = fa, fb
+    w0 = tuple(x - y for x, y in zip(pa, pb))
+    b, d, e = _dot(ea, eb), _dot(ea, w0), _dot(eb, w0)
+    den = 1 - b * b
+    if den < 1e-9:
+        raise ModelError("framing.tie ties members that cross or meet at an angle, not two that run side by side",
+                         code="bad-feature-args", source=source)
+    return (b * e - d) / den, (e - b * d) / den
+
+
+def _leg(cls, m: Part, frame: tuple, angle: float, h: float, at: float, run: float, width: float, t: float):
+    leg = cls(face=angle * deg, h=h * mm, along=at * mm, run=run * mm, width=width * mm, t=t * mm)
+    object.__setattr__(leg, "_placement", dataclasses.replace(m._placement))
+    object.__setattr__(leg, "_placed_by", m._placed_by)
+    return leg
+
+
+def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=None, reason: str | None = None) -> KitJoint:
+    """Tie `a` down to `b` with a bought framing anchor (`framing_rules.ANCHORS`: `"H2.5A"`, a hurricane tie from a
+    rafter to its wall plate; `"SSP"` or `"SP1"`, a stud-plate tie from a stud to its plate). Its legs lie flush on
+    the side faces of `a` and `b` that look out the way `face` (a direction, `(0, 1, 0)`) does (on `a`, `a_face`'s
+    way where given: a rafter's side, `(1, 0, 0)`, where the plate's leg faces into the shed), each across the middle
+    of its face and along its member where the two members' lines come nearest, kept within the member's ends;
+    `offset=(on_a, on_b)` (lengths) moves each leg on along its member from there (two anchors on one plate face
+    beside each other: a rafter's tie and the stud's under it).
+    Assigned (`self.rt = framing.tie(self.rafter, self.plate, face=(0, 1, 0), a_face=(1, 0, 0))`), it registers
+    `rt_anchor` (the bought `Anchor`, its leg on `a`) and `rt_leg` (its leg on `b`); `framing.checks` checks it lies
+    flush and clear, `framing.uplift` what it carries."""
+    source = caller_source()
+    check_call("framing.tie", a, b, reason, source)
+    fa, fb = frame_of(a, "framing.tie", source), frame_of(b, "framing.tie", source)
+    if a is b:
+        raise ModelError(f"framing.tie: {a.name} can't be tied to itself", code="bad-feature-args", source=source)
+    spec = anchor_spec(anchor)
+    if spec is None:
+        raise ModelError(f"framing.tie anchor={value_text(anchor)}: one of {', '.join(repr(k) for k in ANCHORS)}",
+                         code="bad-feature-args", source=source)
+    s, u = _crossing(fa, fb, source)
+    if offset is not None:
+        if not (isinstance(offset, (tuple, list)) and len(offset) == 2):
+            raise ModelError(f"framing.tie offset= is (on_a, on_b), two lengths, got {value_text(offset)}",
+                             code="bad-feature-args", source=source)
+        s, u = s + to_mm(offset[0], "framing.tie offset", source), u + to_mm(offset[1], "framing.tie offset", source)
+    nodes = {}
+    for role, cls, m, frame, d, at, (run, width) in (("anchor", Anchor, a, fa, a_face if a_face is not None else face,
+                                                       s, spec.legs[0]),
+                                                      ("leg", AnchorLeg, b, fb, face, u, spec.legs[1])):
+        angle, h, across = _anchor_face(m, frame, d, "a_face" if m is a and a_face is not None else "face", source)
+        if width > across + 1e-6 or run > m.length.value + 1e-6:
+            raise ModelError(f"framing.tie: the {spec.name}'s {width:g} x {run:g}mm leg doesn't fit {m.name}'s "
+                             f"{across:g}mm face {m.length.value:g}mm long: a wider face or another anchor",
+                             code="bad-feature-args", source=source)
+        at = min(max(at, run / 2), m.length.value - run / 2)
+        leg = _leg(cls, m, frame, angle, h, at, run, width, spec.t)
+        if cls is Anchor:
+            object.__setattr__(leg, "designation", spec.title)
+            object.__setattr__(leg, "bought_source", spec.source)
+        nodes[role] = leg
+    return KitJoint("framing.tie", reason, nodes, source,
+                    {"kind": "tie", "a": a.name, "b": b.name, "anchor": spec.name})
+
+
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True)
@@ -377,6 +501,24 @@ class CutJoint(Declaration):
         return f"framing {self.call}: {self.a.name} {what} {self.b.name}"
 
 
+@dataclasses.dataclass(frozen=True)
+class TieJoint(Declaration):
+    """One `framing.tie` of the checking assembly (`aicad.kernel.framing.run_tie`): `anchor` (its listing's name)
+    tying `a` to `b`, its legs the parts `on_a` and `on_b`."""
+
+    measured_by = Measured("aicad.kernel.framing:run_tie")
+
+    a: object = None
+    b: object = None
+    anchor: str = ""
+    on_a: object = None
+    on_b: object = None
+    call: str = ""
+
+    def default_name(self) -> str:
+        return f"framing {self.call}: {self.a.name} tied to {self.b.name} ({self.anchor})"
+
+
 def joints_of(assembly: Assembly) -> list:
     """`(call name, kind, a, b, args)` of each framing kit call `assembly` recorded, in order."""
     out = []
@@ -390,7 +532,7 @@ def joints_of(assembly: Assembly) -> list:
 
 @declares(many=True)
 def checks(assembly: Assembly) -> tuple:
-    """A `NailJoint` or `CutJoint` check for each framing kit joint `assembly` made. In the assembly's `checks()`:
+    """A `NailJoint`, `CutJoint` or `TieJoint` check for each framing kit joint `assembly` made. In the assembly's `checks()`:
     `yield from framing.checks(self)`."""
     source = caller_source()
     if not isinstance(assembly, Assembly) or isinstance(assembly, PartPattern):
@@ -405,6 +547,9 @@ def checks(assembly: Assembly) -> tuple:
         if kind == "nail":
             out.append(NailJoint(a, b, args["nails"], args["size"], args["skew"], name, args.get("predrill", False),
                                  source=source))
+        elif kind == "tie":
+            out.append(TieJoint(a, b, args["anchor"], getattr(assembly, f"{name}_anchor"),
+                                getattr(assembly, f"{name}_leg"), name, source=source))
         else:
             out.append(CutJoint(kind, a, b, name, source=source))
     return tuple(out)
@@ -452,3 +597,54 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
         require(q, "stress", f"framing.span {what}", source)
     require(spacing, "length", "framing.span spacing", source)
     return Span(member, sups, dead, imposed, spacing, bool(on_plan), name=name, source=source)
+
+
+@dataclasses.dataclass(frozen=True)
+class Uplift(Declaration):
+    """`framing.uplift` (`aicad.kernel.framing.run_uplift`): the wind lifting `member` off `supports`, held down by
+    the anchors that tie it to them and on down `path` (pairs of members, each tied to the next)."""
+
+    measured_by = Measured("aicad.kernel.framing:run_uplift")
+
+    member: object = None
+    supports: tuple = ()
+    wind: Quantity | None = None
+    dead: Quantity | None = None
+    spacing: Quantity | None = None
+    path: tuple = ()
+
+    def default_name(self) -> str:
+        return f"framing uplift: {self.member.name} on {', '.join(s.name for s in self.supports)}"
+
+
+@declares
+def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Quantity, path=(),
+           name: str | None = None) -> Uplift:
+    """Check that the wind can't lift `member` (placed by `framing.member`, a rafter) off `supports` (the members it
+    bears on): `wind` the net uplift pressure on the roof (kPa, outside less inside, square to the member: the
+    characteristic EN 1991-1-4 value; from ASCE 7's strength-level pressure give 0.6W), `dead` the roof's dead load
+    (kPa over the slope) and the member's own weight holding it down, over `spacing` (the members' centres). The net
+    lift is shared among the supports `member` is tied to (`framing.tie`), each the stretch of the member nearer its
+    bearing than any other's (`framing_rules.tributary`; a support with no anchor takes none: a ridge board), and
+    each tie's anchors must resist its share: a safe working load against the wind less 0.6 of the dead load, a
+    characteristic capacity against 1.5W - 0.9G (`framing_rules.WIND_UPLIFT`). `path`: `[(plate, stud),
+    (stud, sole)]`, the members it is carried down through, each pair's anchors resisting the same lift (no more
+    dead load counted). Nails' withdrawal is not counted: a smooth nail in end grain or skewed holds little."""
+    source = caller_source()
+    frame_of(member, "framing.uplift", source)
+    sups = tuple(supports) if isinstance(supports, (list, tuple)) else (supports,)
+    if not sups:
+        raise ModelError("framing.uplift supports= names the members it bears on", code="bad-check-args",
+                         source=source)
+    for s in sups:
+        if not isinstance(s, Part) or isinstance(s, PartPattern) or s is member:
+            raise ModelError(f"framing.uplift supports= are the parts {member.name} bears on, got {value_text(s)}",
+                             code="bad-check-args", source=source)
+    links = tuple(tuple(p) for p in path) if isinstance(path, (list, tuple)) else None
+    if links is None or not all(len(p) == 2 and all(isinstance(m, Part) for m in p) for p in links):
+        raise ModelError(f"framing.uplift path= is pairs of members, [(plate, stud), (stud, sole)], each tied to the "
+                         f"next, got {value_text(path)}", code="bad-check-args", source=source)
+    for what, q in (("wind", wind), ("dead", dead)):
+        require(q, "stress", f"framing.uplift {what}", source)
+    require(spacing, "length", "framing.uplift spacing", source)
+    return Uplift(member, sups, wind, dead, spacing, links, name=name, source=source)

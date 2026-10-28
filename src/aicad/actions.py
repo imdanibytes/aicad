@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `animate` returns `{"animations": [{"view", "width", "height", "frames", "gif", "png", "motions": [{"motion", "low", "high", "unit"}]}]}` instead |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
 | `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
@@ -428,13 +428,18 @@ def _render(result, params) -> dict:
             raise AicadError(f"highlight: \"diagnostics\" cannot be mixed with paths, got {highlight!r}",
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
-    if params.get("animate"):  # the folding chair: a motion's range as an animated GIF a view
+    if params.get("animate") or params.get("camera"):  # the folding chair: a motion's range as an animation a view
         return _animate(result, params)
+    for key in ("format", "camera"):
+        if params.get(key) is not None:
+            raise AicadError(f"{key} shapes an animation: give animate (a motion port) or camera too",
+                             code="bad-render-args")
     explode, ran = params.get("explode", None), True
     # every refusal before the build orders run: a refused request never waits for them (minutes, cold)
     check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
                labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
-               explode_depth=params.get("explode_depth", None), show_flexible=params.get("show_flexible", False), steps=params.get("steps", False))
+               explode_depth=params.get("explode_depth", None), show_flexible=params.get("show_flexible", False), steps=params.get("steps", False),
+               field=params.get("field"))
     if explode is not None and explode != 0 and result.built is not None and not _ran_orders(result):
         if params["checks"] is False:
             ran = False
@@ -443,7 +448,8 @@ def _render(result, params) -> dict:
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=highlight, labels=params["labels"], section=params["section"],
                    print_pose=params["print_pose"], explode=explode, explode_depth=params.get("explode_depth", None),
-                   steps=params.get("steps", False), show_flexible=params.get("show_flexible", False))
+                   steps=params.get("steps", False), show_flexible=params.get("show_flexible", False),
+                   field=params.get("field"))
     out = {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
@@ -485,11 +491,38 @@ def _animate(result, params) -> dict:
     if result.built is None:
         raise AicadError("nothing to animate: the build failed before any geometry was made", code="needs-body")
     frames = params.get("frames") or FRAMES
-    got = animate(result, params["animate"], views=params["views"], size=tuple(params["size"]), frames=frames)
+    motions, sweep = params["animate"], None
+    if motions and "=" in motions:  # a param swept (`travel=-2.4mm:2.4mm`): a build a frame, each as built
+        sweep, motions = _swept(params, frames), None
+    got = animate(result, motions, views=params["views"], size=tuple(params["size"]), frames=frames,
+                  fmt=params.get("format") or "gif", camera=params.get("camera"), sweep=sweep,
+                  field=params.get("field"))
     return {"animations": [{"view": a.view, "width": a.width, "height": a.height, "frames": a.frames,
-                            "gif": _b64(a.gif), "png": _b64(a.png),
+                            "format": a.format, "data": _b64(a.data), "png": _b64(a.png), "camera": a.camera,
                             "motions": [{"motion": m, "low": lo, "high": hi, "unit": unit}
                                         for m, lo, hi, unit in a.motions]} for a in got]}
+
+
+def _swept(params, frames: int) -> tuple:
+    """`render(animate="travel=-2.4mm:2.4mm")`: `(name, unit, [(value, result)])`, the target built at `frames`
+    values of the param from low to high (checks off, through the action's build cache), as `kernel.animate` takes a
+    sweep; a frame that does not build is `bad-render-args` naming its value and why."""
+    from aicad.kernel.animate import parse_sweep
+    from aicad.project import build_file
+
+    name, lo, hi, unit = parse_sweep(params["animate"])
+    made = []
+    for k in range(frames):
+        value = lo + (hi - lo) * k / (frames - 1)
+        given = {**(params["overrides"] or {}), name: f"{value:.6g}{unit}"}
+        built = build_file(params["target"], overrides=given, root=params["root"], cache=ACTION_CACHE.get(),
+                           checks=False)
+        if built.built is None:
+            errors = [d.message for d in built.diagnostics if d.level == ERROR][:1]
+            raise AicadError(f"animate {params['animate']}: it does not build at {name}={value:.6g}{unit}"
+                             f"{': ' + errors[0] if errors else ''}", code="bad-render-args")
+        made.append((value, built))
+    return name, unit, made
 
 
 NOT_RUN = "build orders not run: checks off"  # X1: an exploded render with checks=false (--no-checks)
@@ -1033,6 +1066,9 @@ ACTIONS: dict[str, Action] = {
         "animate": Param(_optional(_string), "must be a motion port's path (fold, x.travel), several "
                          "comma-separated, or null"),
         "frames": Param(_optional(_int), "must be a whole number from 2 to 240 or null"),
+        "field": Param(_optional(_string), "must be a field's name (stress, deflection) or null"),
+        "format": Param(_optional(_string), "must be an animation format (gif, webp, mp4, webm) or null"),
+        "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
         "checks": CHECKS,
     }, needs_build=True),
     "export": Action(_export, {

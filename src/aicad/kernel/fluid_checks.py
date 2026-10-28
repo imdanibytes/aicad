@@ -18,7 +18,9 @@ Each part's worst spot is held against its material's yield over the safety."""
 import math
 
 from OCP.Bnd import Bnd_Box
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -32,12 +34,17 @@ from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_SurfaceOfRevolut
 from OCP.gp import gp_Ax2, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
-from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import faces_of, solids_of
+from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid.passages import CAP, INSET, PROBE
@@ -96,6 +103,8 @@ class Chambers:
         if not cut.IsDone():
             raise RuntimeError("the chambers' boolean failed")
         self.solids = solids_of(cut.Shape())
+        self.caps = caps
+        self.box = (lo, (x1 + MARGIN, y1 + MARGIN, z1 + MARGIN))
         corner = tuple(c + 0.01 for c in lo)
         self.outside = self.where(corner)
         self._volumes = {}
@@ -162,23 +171,239 @@ def _chamber_parts(node: Built, ch: Chambers, i: int) -> list[str]:
     return out
 
 
+# --- a leak's path (plan item 14, the valve's finding 7: a leak found but not placed) ----------------------------------
+
+ESCAPES = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] + [
+    (x, y, z) for x in (1, -1) for y in (1, -1) for z in (1, -1)]  # the rays a face's point is seen from outside by
+
+
+def _mid(face):
+    """A point on `face` (its parameters' middle) and the face's outward normal there (out of the chamber)."""
+    surf = BRepAdaptor_Surface(face)
+    u = (surf.FirstUParameter() + surf.LastUParameter()) / 2
+    v = (surf.FirstVParameter() + surf.LastVParameter()) / 2
+    props = BRepLProp_SLProps(surf, u, v, 1, 1e-6)
+    p = props.Value()
+    n = props.Normal() if props.IsNormalDefined() else gp_Dir(0, 0, 1)
+    if face.Orientation() == TopAbs_REVERSED:
+        n.Reverse()
+    return (p.X(), p.Y(), p.Z()), (n.X(), n.Y(), n.Z())
+
+
+def _nearest_on(face, point) -> tuple | None:
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    d = BRepExtrema_DistShapeShape(vertex, face)
+    if not d.IsDone() or not d.NbSolution():
+        return None
+    q = d.PointOnShape2(1)
+    return (q.X(), q.Y(), q.Z())
+
+
+def _edge_mid(edge) -> tuple:
+    curve = BRepAdaptor_Curve(edge)
+    p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+    return (p.X(), p.Y(), p.Z())
+
+
+class _Rays:
+    """Rays against every body and opening disc: whether a point sees out of the bodies' box along one."""
+
+    def __init__(self, ch: Chambers):
+        builder, compound = BRep_Builder(), TopoDS_Compound()
+        builder.MakeCompound(compound)
+        for _, shape in ch.bodies:
+            builder.Add(compound, shape)
+        for cap in ch.caps:
+            builder.Add(compound, cap)
+        self.hits = IntCurvesFace_ShapeIntersector()
+        self.hits.Load(compound, 1e-6)
+        self.reach = math.dist(*ch.box)
+        self.box = ch.box  # the bodies' box, `MARGIN` round
+
+    def escape(self, point) -> tuple | None:
+        """Where the first ray (axes first, then diagonals) from `point` that meets nothing leaves the bodies' box
+        (`MARGIN` round them), or None."""
+        for d in ESCAPES:
+            size = math.sqrt(sum(c * c for c in d))
+            u = [c / size for c in d]
+            line = gp_Lin(gp_Pnt(*point), gp_Dir(*u))
+            self.hits.Perform(line, 0.0, self.reach)
+            if self.hits.IsDone() and self.hits.NbPnt() == 0:
+                t = min((h - p) / c if c > 0 else (l - p) / c for p, c, l, h in zip(point, u, *self.box) if c)
+                return tuple(p + t * c for p, c in zip(point, u))
+        return None
+
+
+def trail(ch: Chambers, i: int, start, end=None) -> list:
+    """The way through chamber `i` from point `start` to point `end` (None: out to where a face of it sees the open
+    air along a straight ray), along its walls: `[start, the shared edges' middles..., the last face's point, the
+    escape's far end]` (world mm), or [] when none is found. A Dijkstra over the chamber's faces, two faces joined
+    by an edge they share, each step the distance between the faces' points through that edge's middle."""
+    import heapq
+
+    solid = ch.solids[i]
+    faces = faces_of(solid)
+    if not faces:
+        return []
+    edge_faces = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(solid, TopAbs_EDGE, TopAbs_FACE, edge_faces)
+    index = ShapeMap()
+    for f in faces:
+        index.Add(f)
+    mids = [_mid(f) for f in faces]
+    links: dict = {k: [] for k in range(len(faces))}
+    for e in range(1, edge_faces.Extent() + 1):
+        edge = TopoDS.Edge(edge_faces.FindKey(e))
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        owners = sorted({index.FindIndex(f) - 1 for f in shapes_of(edge_faces.FindFromIndex(e))} - {-1})
+        if len(owners) < 2:
+            continue
+        m = _edge_mid(edge)
+        for a in owners:
+            for b in owners:
+                if a != b:
+                    links[a].append((b, m, edge))
+
+    def nearest(point) -> int:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+        best = (math.inf, 0)
+        for k, f in enumerate(faces):
+            d = BRepExtrema_DistShapeShape(vertex, f)
+            if d.IsDone() and d.Value() < best[0]:
+                best = (d.Value(), k)
+        return best[1]
+
+    rays = _Rays(ch) if end is None else None
+    escapes: dict = {}
+
+    def goal(k):
+        if end is not None:
+            return k == last
+        if k not in escapes:
+            p, n = mids[k]
+            escapes[k] = rays.escape(tuple(x - OFF * c for x, c in zip(p, n)))
+        return escapes[k] is not None
+
+    first = nearest(start)
+    last = nearest(end) if end is not None else None
+    seen, came = {first: 0.0}, {first: None}
+    queue = [(0.0, first)]
+    found = None
+    while queue:
+        cost, k = heapq.heappop(queue)
+        if cost > seen.get(k, math.inf):
+            continue
+        if goal(k):
+            found = k
+            break
+        for j, m, edge in links[k]:
+            c = cost + math.dist(mids[k][0], m) + math.dist(m, mids[j][0])
+            if c < seen.get(j, math.inf):
+                seen[j], came[j] = c, (k, edge)
+                heapq.heappush(queue, (c, j))
+    if found is None:
+        return []
+    edges, k = [], found
+    while came[k] is not None:
+        k, edge = came[k]
+        edges.append(edge)
+    pts = [tuple(start)]
+    for edge in reversed(edges):  # each crossing where its edge comes nearest the last: no chord across a round face
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*pts[-1])).Vertex()
+        d = BRepExtrema_DistShapeShape(vertex, edge)
+        if d.IsDone() and d.NbSolution():
+            q = d.PointOnShape2(1)
+            pts.append((q.X(), q.Y(), q.Z()))
+        else:
+            pts.append(_edge_mid(edge))
+    if end is not None:
+        pts.append(tuple(end))
+    else:  # across the last face to the point its ray leaves from, and out
+        p, n = mids[found]
+        pts += [tuple(x - OFF * c for x, c in zip(p, n)), escapes[found]]
+    return [tuple(float(c) for c in p) for p in pts]
+
+
+GAP_STEP = 0.5  # mm: a trail is read for its narrowest gap this often along it...
+GAP_SAMPLES = 160  # ...at most this many points
+TOUCH = 1e-3  # mm: two bodies this close touch, and no water passes between them there
+
+
+def _gap(ch: Chambers, node: Built, pts: list) -> tuple | None:
+    """`(width, point, a, b)`: the narrowest place along a trail between two bodies, or None. The trail is read at
+    points `GAP_STEP` apart (its first and last legs, into the chamber and out into the air past the bodies' box,
+    left out), each point's gap the distance to the nearest body plus that to the nearest other one."""
+    lo, hi = ch.box
+    inner = [c + MARGIN for c in lo], [c - MARGIN for c in hi]
+    legs = list(zip(pts[1:-1], pts[2:]))
+    length = sum(math.dist(a, b) for a, b in legs)
+    step = max(GAP_STEP, length / GAP_SAMPLES)
+    samples = []
+    for a, b in legs:
+        n = max(1, int(math.dist(a, b) / step))
+        samples += [tuple(x + (y - x) * k / n for x, y in zip(a, b)) for k in range(n + (b is pts[-1]))]
+    best = None
+    for p in samples:
+        if any(c < l - 1e-6 or c > h + 1e-6 for c, l, h in zip(p, *inner)):
+            continue
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
+        near = {}
+        for built, shape in ch.bodies:
+            d = BRepExtrema_DistShapeShape(vertex, shape)
+            if d.IsDone():
+                name = _name(node, built)
+                near[name] = min(d.Value(), near.get(name, math.inf))
+        if len(near) < 2:
+            continue
+        (d1, a), (d2, b) = sorted((d, n) for n, d in near.items())[:2]
+        if d1 + d2 < TOUCH:  # where two bodies touch (a washer on its seat): not the passage
+            continue
+        if best is None or d1 + d2 < best[0] - 1e-9:
+            best = (d1 + d2, p, a, b)
+    return best
+
+
+def _section_hint(pts: list, at) -> str:
+    """`xz:12.5`: the section plane through `at` across which the trail spreads least (it lies nearest that plane)."""
+    spread = [max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)]
+    k = min(range(3), key=lambda a: spread[a])
+    return f"{('yz', 'xz', 'xy')[k]}:{round(at[k], 2) + 0.0:g}"
+
+
 def run_passages(node: Built, decl, call) -> CheckResult:
     ch = chambers(node, decl.openings, decl.moved)
     at = {name: ch.where(p) for name, p in ch.probes.items()}
-    faults, said = [], []
+    faults, said, path, where, named = [], [], (), None, False
+
+    def placed(pts) -> str:
+        """Where a trail's narrowest gap is, in words (and the check's path and location set from it)."""
+        nonlocal path, where, named
+        if not pts:
+            return ""
+        gap = _gap(ch, node, pts)
+        if not path:
+            path, where, named = tuple(pts), (gap[1] if gap else pts[-2]), gap is not None
+        hint = f"; see it: render --highlight diagnostics --section {_section_hint(pts, where)}"
+        if gap is None:
+            return hint
+        return (f"; its way out narrows to {gap[0]:.3g}mm between {gap[2]} and {gap[3]} at "
+                f"{_local_text(node, gap[1])}{hint}")
+
     for name, i in at.items():
         if i is None:
             faults.append(f"opening {name} is blocked: 0.3mm inside it is material, not a chamber")
-        elif i == ch.outside:
+        elif i == ch.outside:  # the first leak is traced (the rest leak into the same air)
             faults.append(f"opening {name}'s chamber reaches the outside air: a gap no seal closes (or a vent) "
-                          f"joins them")
+                          f"joins them{placed(trail(ch, i, ch.probes[name])) if not path else ''}")
     for group in decl.joined:
         rooms = {at[n] for n in group}
         if len(rooms) > 1 or None in rooms:
             faults.append(f"{' and '.join(group)} do not share a chamber: no passage joins them")
     for a, b in decl.apart:
         if at[a] is not None and at[a] == at[b]:
-            faults.append(f"{a} and {b} share a chamber: the passage between them is open")
+            faults.append(f"{a} and {b} share a chamber: the passage between them is open"
+                          f"{placed(trail(ch, at[a], ch.probes[a], ch.probes[b]))}")
     for vent in decl.vents:
         frame = port_frame(node, vent).frame
         i = ch.where(tuple(frame.origin))
@@ -198,7 +423,8 @@ def run_passages(node: Built, decl, call) -> CheckResult:
              if decl.moved else "")
     extra = ("; " + "; ".join(said)) if said else ""
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}")
+        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}",
+                       location=where, trail=path, said=named)
     pockets = len(ch.solids) - 1 - len(rooms)
     others = f"; {pockets} other sealed pocket(s) (behind seals, in grooves)" if pockets else ""
     return _result(node, decl, PASS, f"{decl.label}: sealed; {summary}{others}{extra}{moved}", len(rooms), None)

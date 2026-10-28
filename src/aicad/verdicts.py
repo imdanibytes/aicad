@@ -39,7 +39,8 @@ from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 
-FORMAT = 4  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns
+FORMAT = 5  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
+# 5: a check's trail (plan item 14)
 # and inputs (G2b)
 
 # The project files read while a build lints and checks (`_build` sets a
@@ -87,7 +88,7 @@ def _back(v):
 _DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
                "suppressed_reason", "cause", "detail")
 _CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location", "marks",
-          "local_location", "warns")
+          "local_location", "warns", "trail")
 
 
 def _check_entry(c: CheckResult) -> dict:
@@ -152,7 +153,7 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
 
 # --- one check's result (`aicad.check_cache`) ------------------------------------------------------------------------
 
-CHECK_FORMAT = 1
+CHECK_FORMAT = 2  # 2: a check's trail
 
 
 def dump_check(check: CheckResult, reads: list[list[str | None]]) -> bytes | None:

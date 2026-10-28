@@ -47,7 +47,9 @@ stops where it meets the object, and the drive goes on to its end, pressing them
 co-rotational beams, so a leaf bends as an elastica, and every body moves where the leaves let it) and builds it
 there: each body moved and turned, each leaf its bent centreline offset either side (B-spline sides, its roots
 turned with their bodies). So a param that sets `travel` renders the mechanism open, closed or anywhere between, and
-`aicad render -o travel=...` shows it; the print is the rest pose.
+`aicad render -o travel=...` shows it; the print is the rest pose. `--field stress` (or `deflection`) colours the
+leaves by the solve at that travel, and `--animate travel=LO:HI --field stress` plays it opening and closing
+(`aicad.kernel.fields`).
 
 **Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kernel.flexures`): over the drive's travel
 (each end, and each grip):
@@ -573,7 +575,7 @@ def make(part: Part, mechanism: Mechanism, *, travel: Quantity = 0 * mm) -> Desi
         for k, s in enumerate(b.cuts):
             setattr(part, f"{b.name}_cut_{k}", Extrude(_moved(s, moves[b.name], design.depth), cut=True))
     object.__setattr__(part, "_flex", design)
-    object.__setattr__(part, "_flex_travel", t)  # the pose built, which `probes` reads
+    object.__setattr__(part, "_flex_travel", t)  # the pose built, which `probes` and `render --field` read
     return design
 
 

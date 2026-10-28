@@ -1409,8 +1409,12 @@ class Draft(Feature):
     tapered a smaller angle moves it outward (it builds, with the warning
     `draft-reduces`), and its own angle is `no-effect`. Strictly between
     -90deg and 90deg; a pocket's walls need a negative angle for mould
-    release. A face the neutral plane crosses, one parallel to it, and a
-    curved face cannot be drafted.
+    release. A face the neutral plane crosses and one parallel to it cannot
+    be drafted. A curved face ruled along the pull (a spline outline's or
+    an arc's extruded side) that OCCT cannot tilt is drafted as a ruled face
+    between its rims' offsets (`aicad.kernel.ruled_draft`): the faces drafted
+    together must run round a smooth loop, and a face it meets at a rim off
+    the neutral plane must be a plane square to the pull.
 
     Faces: `faces`, every drafted face (each keeps its own tags too)."""
 

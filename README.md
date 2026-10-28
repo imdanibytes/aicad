@@ -112,6 +112,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [examples/plotter_axis/](examples/plotter_axis/): one belt-driven axis of a pen plotter, with a servo pen lift.
 - [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-axis sub-assembly placed twice.
 - [examples/router/](examples/router/): a machined desktop CNC router, 300 x 300 x 80mm of travel on three ball-screw axes.
+- [examples/chair/](examples/chair/): a folding camp chair, four welded steel frames pinned into a four-bar: its fold swept, its open pose loaded.
 
 ## Documentation
 

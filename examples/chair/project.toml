@@ -1,0 +1,5 @@
+# A folding camp chair: four welded steel tube frames (the front legs and back, the rear legs, the seat, the struts)
+# pinned into a four-bar that folds flat, with a canvas seat and back and shoulder-bolt pivots.
+[project]
+process = "none"
+material = "steel"

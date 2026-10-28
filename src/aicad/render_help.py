@@ -64,6 +64,14 @@ _LINES = (
     "  first (aicad render parts/x.py --explode) or give FACTOR (--explode 1 parts/x.py).",
     "  export --format fab writes the iso exploded view with its steps as fab/explode-iso.png, its numbers",
     "  build-order.md's and each part headed by its BOM id; its README.md lists what it left in place or overlaps.",
+    "",
+    "Animation: --animate MOTION [--frames N] (the folding chair), written as <part>-animate-<view>.gif",
+    "  MOTION names a motion port by its path from the root (folding, x.travel: a mech.Slide, Swing or Linkage a",
+    "  build() exported with self.port); several, comma-separated, move together, each over its own range. N poses",
+    "  (default 24, 2 to 240) from the range's low end to its high, played out and back so it loops. Each frame",
+    "  moves the built solids rigidly, as a sweep's step does: nothing is rebuilt and no check runs. The camera fits",
+    "  the box every frame fills, so it holds still. Cables and belts stay as built (a sweep re-solves them; a frame",
+    "  does not), and a Swing's follower too. Only --views and --size combine with it (bad-render-args otherwise).",
 )
 
 

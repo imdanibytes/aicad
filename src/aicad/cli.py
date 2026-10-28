@@ -515,6 +515,10 @@ def cmd_render(args) -> int:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
     if args.print_pose:
         extra["print_pose"] = True
+    if args.animate:  # the folding chair: a motion's range as a GIF
+        extra.update(animate=args.animate, **({"frames": args.frames} if args.frames else {}))
+    elif args.frames:
+        extra["frames"] = args.frames
     if args.explode is not None:  # X1
         extra.update(explode=args.explode, explode_depth=args.explode_depth, steps=args.steps,
                      show_flexible=args.show_flexible)
@@ -528,7 +532,18 @@ def cmd_render(args) -> int:
     if "error" in out:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
-    for view in out["views"]:
+    for shown in out.get("animations", ()):
+        path = out_dir / f"{name}-animate-{shown['view']}.gif"
+        shown.pop("png")
+        failed = write_png(shown.pop("gif"), path)
+        if failed:
+            out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
+            return _finish(args, result, out, root, error_text(out["error"]))
+        shown["path"] = str(path)
+        moves = ", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])
+        lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames ({moves})  "
+                     f"{path}")
+    for view in out.get("views", ()):
         path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose,
                                      args.explode is not None)
         failed = write_png(view.pop("png"), path)
@@ -975,6 +990,12 @@ def parser() -> argparse.ArgumentParser:
                      "sub-assembly) and print the legend: N  <part>  off along +z, 16mm; not with --labels")
     cmd.add_argument("--show-flexible", action="store_true",
                      help="with --explode, draw the cables and belts (hidden by default), riding with their assembly")
+    cmd.add_argument("--animate", metavar="MOTION",
+                     help="an animated GIF a view, <part>-animate-<view>.gif: the build moved through a motion's whole "
+                     "range and back (a motion port's path from the root: fold, x.travel; several comma-separated "
+                     "move together), each frame the solids moved, nothing rebuilt or checked; cables and belts stay "
+                     "as built. Only with --views, --size and --frames")
+    cmd.add_argument("--frames", type=int, metavar="N", help="with --animate, the poses one way (default 24)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "

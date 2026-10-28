@@ -273,6 +273,7 @@ class _Scene:
     numbering: bool = False  # X1 `steps=True`: with no step to number, the legend says so (`NO_STEPS`)
     step_note: str | None = None  # X1: the legend's first line when the steps are not build-order.md's numbers
     normals: np.ndarray | None = None  # (N, 3) each vertex's surface normal (zeros: that face shades flat)
+    fit_points: np.ndarray | None = None  # (K, 3) more points each view is fitted to (an animation's frames' box)
 
 
 def _unit(v) -> np.ndarray:
@@ -575,7 +576,7 @@ def _turned(normals: np.ndarray, trsf) -> np.ndarray:
 
 
 @timed("render.scene")
-def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
+def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None = None) -> _Scene:
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
     diag = float(np.linalg.norm(np.subtract(box[3:], box[:3]))) or 1.0
@@ -587,7 +588,9 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
 
     vertices, triangles, tri_face, faces, segments, normals = [], [], [], [], [], []
     shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
-    meshes: dict = {}  # `_mesh_key` -> its _Mesh, in the body's own frame
+    # `_mesh_key` -> its _Mesh, in the body's own frame; an animation passes one dict for all its frames' scenes (its
+    # frames list the same bodies in one order, so an unkeyed body's index in each frame's map names the same body)
+    meshes = {} if meshes is None else meshes
     base = 0
     for b, (node, body) in enumerate(bodies):
         colour = _body_colour(node, b)
@@ -897,7 +900,8 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     d, right, up = _camera(name)
     v = scene.vertices
     sx, sy, sz = v @ right, v @ up, v @ d
-    fit = np.concatenate([v, np.array([f.origin for _, f in scene.frames], dtype=float).reshape(-1, 3)])
+    fit = np.concatenate([v, np.array([f.origin for _, f in scene.frames], dtype=float).reshape(-1, 3)]
+                         + ([] if scene.fit_points is None else [np.asarray(scene.fit_points, dtype=float)]))
     fx, fy = fit @ right, fit @ up
     if len(fit):
         lo = np.array([fx.min(), fy.min()])

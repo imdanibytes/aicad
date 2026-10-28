@@ -17,8 +17,8 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.nondestructive import nd_common
-from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, RigidSweep, Roll, Rotate, Shift, Spin,
-                          short_name)
+from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
+                          Spin, short_name)
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import Part
 from aicad.core.units import mm
@@ -73,6 +73,17 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None, memo: dict | No
         rot = gp_Trsf()
         rot.SetRotation(gp_Ax1(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), math.radians(motion.degrees))
         return rot
+    if isinstance(motion, Planar):  # the folding chair: a link's turn about its plane's axis, then its shift
+        move = gp_Trsf()
+        move.SetRotation(gp_Ax1(gp_Pnt(*motion.origin), gp_Dir(*motion.normal)), math.radians(motion.turn))
+        shift = gp_Trsf()
+        shift.SetTranslation(gp_Vec(*motion.shift))
+        move = shift.Multiplied(move)
+        place = frame_of(node, motion).placement
+        if place is not None:
+            move = place.Multiplied(move).Multiplied(memoised("inverted", frame_of(node, motion), place,
+                                                              place.Inverted))
+        return move
     if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes (A1: or its frame's)
         hit = None if memo is None else memo.get(id(motion))
         if hit is not None and hit[0] is motion:
@@ -117,8 +128,8 @@ def _turned(was, now) -> float:
 def _turns(motion) -> bool:
     """Whether a step's motion turns its unit (a gear's spin), not only translates it (a Shift, a Spin with no
     turn: a rack's travel, a nut's lift): the continuous refinement's bound holds for translations only."""
-    if isinstance(motion, (Shift, Rotate)):
-        return False  # a swing's bound is its reach times its turn (`_swing_stroke`)
+    if isinstance(motion, (Shift, Rotate, Planar)):
+        return False  # a swing's bound is its reach times its turn (`_swing_stroke`), a linkage's `_planar_stroke`
     if isinstance(motion, Composed):
         return any(_turns(m) for m in motion.motions)
     if isinstance(motion, Spin):
@@ -976,6 +987,56 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
     return None
 
 
+def _planar_frame(node: Built, decl: RigidSweep) -> tuple:
+    """`(origin, normal)` of a linkage sweep's plane axis in the world (`RigidSweep.planar`)."""
+    origin, normal, frame, _ = decl.planar
+    place = frame_of(node, Planar(frame=frame)).placement
+    o, n = gp_Pnt(*origin), gp_Dir(*normal)
+    if place is not None:
+        o, n = o.Transformed(place), n.Transformed(place)
+    return (o.X(), o.Y(), o.Z()), (n.X(), n.Y(), n.Z())
+
+
+def _corners(box) -> list:
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return [(x, y, z) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y()) for z in (lo.Z(), hi.Z())]
+
+
+def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
+    """A linkage sweep's bisection bound (the folding chair): for each link, its fastest turn w (rad per unit t)
+    times the farthest corner of its units' boxes from the plane's axis, plus s, the fastest its frame moves
+    (`mech.Linkage.rates`, which counts the turn's sweep of the frame's own origin); the largest of them."""
+    o, n = _planar_frame(node, decl)
+
+    def out(c) -> float:
+        rel_ = tuple(a - b for a, b in zip(c, o))
+        along = sum(a * b for a, b in zip(rel_, n))
+        return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
+
+    stroke = 0.0
+    for parts, w, s in decl.planar[3]:
+        reach = 0.0
+        for part in parts:
+            box = _unit(units, _unit_of(node, part, decl)).box_at(None)
+            reach = max([reach] + [out(c) for c in _corners(box)])
+        stroke = max(stroke, w * reach + s)
+    return stroke
+
+
+def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
+    """Whether a linkage sweep's pair lie side by side along its plane's normal, their boxes' extents along it more
+    than the sweep's clearance apart: a planar motion never changes a point's place along the normal, so they never
+    meet (the folding chair's links in their layers, each pin's links beside each other)."""
+    _, n = _planar_frame(node, decl)
+
+    def span(b: Built) -> tuple:
+        values = [sum(a * c for a, c in zip(corner, n)) for corner in _corners(_unit(units, b).box_at(None))]
+        return min(values), max(values)
+
+    (a0, a1), (b0, b1) = span(x), span(y)
+    return max(b0 - a1, a0 - b1) > decl.clear.value
+
+
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
     in radians. A cable re-solved at its steps (W1 fix, soundness review 2): the arc at an end the swing moves turns
@@ -1119,6 +1180,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     axis = _node_axis(node)
     if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
         decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
+    if decl.planar is not None:  # the folding chair: each link's points move at most w x reach + s
+        decl = dataclasses.replace(decl, stroke=_planar_stroke(node, decl, units))
     stepped = None if fresh() else getattr(bands, "stepped", None)
     steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \
         [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
@@ -1141,6 +1204,13 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 resting.add((id(x), id(y)))
                 if rested is not None:
                     rested.append(on)
+    if decl.planar is not None:  # the folding chair: a pair side by side along the normal never meets
+        for a, b in groups:
+            for x, y in _pairs(a, b):
+                if (id(x), id(y)) not in resting and _apart_across(node, decl, units, x, y):
+                    resting.add((id(x), id(y)))
+                    if skipped is not None:
+                        skipped.append((x.part.path, y.part.path))
     for i, (a, b) in enumerate(groups):
         if not prune or (i < len(decl.engaged) and decl.engaged[i] is not None):
             continue  # a meshing pair is measured at every step: its distance may be too far (apart)
@@ -1591,6 +1661,8 @@ def _still_motion(motion) -> bool:
         return all(abs(c) < 1e-9 for c in motion.vector)
     if isinstance(motion, Rotate):
         return abs(motion.degrees) < 1e-9
+    if isinstance(motion, Planar):
+        return abs(motion.turn) < 1e-9 and all(abs(c) < 1e-9 for c in motion.shift)
     if isinstance(motion, Spin):
         return abs(motion.turn) < 1e-9 and all(abs(c) < 1e-9 for c in motion.shift)
     return False

@@ -601,6 +601,19 @@ class Rotate:
 
 
 @dataclass(frozen=True)
+class Planar:
+    """A link's motion in its plane (the folding chair, `mech.Linkage`): its unit turned `turn` degrees about the
+    axis through `origin` along `normal` (right-handed), then shifted `shift` (mm), all in the axes of `frame` (the
+    linkage's assembly; the kernel applies its placement, as a `Shift`'s)."""
+
+    turn: float = 0.0
+    shift: tuple = (0.0, 0.0, 0.0)
+    origin: tuple = (0.0, 0.0, 0.0)
+    normal: tuple = (0.0, 0.0, 1.0)
+    frame: object = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
 class Composed:
     """Motions applied in order (G2b, `reach(at=[...])`: a unit moved by two positions)."""
 
@@ -664,7 +677,7 @@ def sum_shifts(shifts) -> tuple:
 @dataclass(frozen=True, eq=False)
 class Moved:
     """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
-    `Spin`, a `Rotate` or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
+    `Spin`, a `Rotate`, a `Planar` (`mech.Linkage`) or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
     `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one. `motions` (A1 final fixes): the `mech` motions it
     comes from (`combine`: each one's), which the kernel holds to the export rule as `turns` does; the parts a
     hand-made one moves are named, each a direct child or exported up to one."""
@@ -775,6 +788,10 @@ class RigidSweep(Declaration):
     # box's line), so the kernel may prove a rigid pair apart over an interval by its faces' boxes swept between the
     # ends (`kernel.measure._swept_gap`) before bisecting it
     straight: bool = False
+    # the folding chair (`mech.Linkage`): every motion a `Planar` about one normal, `(origin, normal, frame, ((units,
+    # w, s), ...))`: each link's units turn at most w (rad) and their frame moves at most s (mm) per unit of t, so the
+    # kernel bounds the bisection by w·reach + s; and a pair whose extents along the normal never overlap is apart
+    planar: tuple | None = None
 
     def default_name(self) -> str:
         return "sweep"

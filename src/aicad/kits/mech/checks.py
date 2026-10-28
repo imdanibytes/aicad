@@ -840,6 +840,56 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
                       name=name if name is not None else f"turns({short_name(swing.part)})")
 
 
+LINKAGE_STEPS = 12  # a linkage's samples over its range (both ends: 13); the kernel bisects between them
+LINKAGE_FIX = ("the links meet as it folds: move a link to another layer along the pins, offset the part, or end the "
+               "range before they meet (Linkage range=)")
+
+
+def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
+    """`turns(self, linkage)` (the folding chair): every link moved to its solved pose from the range's low end to
+    its high, continuous; every pair of units of two links (or a link and a still unit) kept apart, but a pin's bolt
+    and the link it turns in (their motion is a turn about the bolt's own axis: checked as built) and `rides` pairs.
+    A pair side by side along the normal is proved apart at once (`kernel.measure`), and the kernel bisects the rest
+    by each link's rate (`Linkage.rates`)."""
+    ground = (linkage.ground,)
+    moving = tuple(linkage.moving)
+    _children(assembly, moving + ground, "linkage", source, motion=linkage)
+    n = LINKAGE_STEPS if steps is None else _steps(steps, source)
+    lo, hi = linkage.lo, linkage.hi
+
+    def at(t: float):
+        a = lo + t * (hi - lo)
+        return linkage.label(round(a, 6)), linkage.moves(a)
+
+    ts = tuple(k / n for k in range(n + 1))
+    groups = [(link, _leaves(linkage.members(link))) for link in linkage.links]
+    skip = set()
+    for pin in linkage.pins:
+        for bolt in _leaves(pin.bolts):
+            skip |= {(id(bolt), id(u)) for u in _leaves(linkage.members(pin.b))}
+    for x, y in linkage.rides:
+        for a in _leaves((x,)):
+            for b in _leaves((y,)):
+                skip |= {(id(a), id(b)), (id(b), id(a))}
+    pairs = []
+    for i, (la, ua) in enumerate(groups):
+        for lb, ub in groups[i + 1:]:
+            pairs += [(a, b) for a in ua for b in ub if (id(a), id(b)) not in skip and (id(b), id(a)) not in skip]
+    every = {id(u) for _, units in groups for u in units}
+    still = tuple(c for c in _units(assembly) if id(c) not in every)
+    pairs += [(m, c) for m in _leaves(moving) for c in still if (id(m), id(c)) not in skip]
+    pairs += list(_also(also, assembly, source, set(_leaves(moving))))
+    if not pairs:
+        raise _bad("turns: a linkage with nothing to sweep its links against", source)
+    rates = linkage.rates()
+    bound = tuple((_leaves(linkage.members(link)), *rates[id(link)]) for link in linkage.links
+                  if link is not linkage.ground)
+    return RigidSweep(steps=tuple(at(t) for t in ts), pairs=tuple(pairs), between=at, ts=ts, stroke=1.0,
+                      fix=LINKAGE_FIX, source=source, planar=(linkage.origin, linkage.n, linkage.frame, bound),
+                      named=own_axis(assembly, linkage),
+                      name=name if name is not None else f"turns({linkage.name})")
+
+
 def _relative(a, b, slides, deform) -> frozenset:
     """The slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt also
     deforms along each slide that moves some of its wraps and clamps but not all (`deform`); a drag chain's loop (R1,
@@ -1209,6 +1259,15 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
         if value is not None and isinstance(second, Swing):
             raise _bad(f"turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
                        f"mech.turns(self, swing) or mech.turns(self, [swing, follower])", source)
+    from aicad.kits.mech.linkage import Linkage
+
+    if isinstance(second, Linkage):
+        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
+                            ("over", over), ("allow", allow)):
+            if value is not None:
+                raise _bad(f"turns of a linkage takes no {what}: it sweeps the whole range (Linkage range=), "
+                           f"mech.turns(self, linkage)", source)
+        return _linkage_turns(first, second, steps, also, name, source)
     if isinstance(second, Swing):
         second = [second]
     if isinstance(second, (list, tuple)):  # G2b: two slides, or a swing and its followers

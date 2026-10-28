@@ -195,6 +195,21 @@ shaft's bearing reactions, thrust included, and checks each bearing's L10 life (
     yield from mech.Shaft(gears=[(R1, "a", 10 * mm, 0 * deg)], bearings=[(-44 * mm, B6203), (32 * mm, B6203)],
                           speed=1440 * rpm).checks()
 
+Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
+parts or sub-assemblies, built at drive 0 in their own frames) by `mech.Pin(name, a, pa, b, pb, d=, bolt=)`s into
+closed loops with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed
+from 0 so it keeps to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
+(`lk.place()`), and is one more motion: `mech.turns(self, lk)` sweeps every pair of links over the range,
+`self.port("folding", lk)` exports it, `aicad render --animate folding` draws it. `mech.stands(lk, loads=[mech.Push
+(...)], feet=[...], stops=[mech.Stop(...)])` is its statics at one pose: held, each stop pushing, on its feet, the
+feet's grip, each link's tubes in bending and each pin in shear and bearing (`aicad.kits.mech.linkage`,
+`stands`):
+
+    yield mech.turns(self, self.lk)
+    yield from mech.stands(self.lk, loads=[mech.Push(self.seat, (280, 447), (0 * N, -1300 * N))],
+                           feet=[(self.front, (414, 0)), (self.rear, (-21, 0))],
+                           stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat 1300N")
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -207,6 +222,8 @@ from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.covers import covers
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
+from aicad.kits.mech.linkage import Linkage, LinkageError, Pin
+from aicad.kits.mech.stands import Push, Stop, stands
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
@@ -224,9 +241,9 @@ from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
-           "parallel_key", "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec",
+           "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Slide",
-           "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
+           "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "tip_ok", "trips", "Trips",
+           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",
            "turns"]

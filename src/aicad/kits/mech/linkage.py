@@ -1,0 +1,473 @@
+"""Planar linkages (the folding chair): parts joined by pins into closed loops, one turn driving them all.
+`Linkage` solves where every link stands at any drive angle (Newton's method on the loops' closure, followed from
+the links' own frames by small steps, so it keeps to one branch), places them there, and is one more motion for
+`turns` (the fold swept between its ends), `reach(at=)` and `aicad render --animate`. `stands` is its statics: the
+loads on one pose held by its pins, its stops and the floor, each link's tubes read as beams. Pure Python.
+
+    lk = mech.Linkage(ground=self.front, normal="-y", drive="a", range=(0 * deg, 80 * deg), at=self.fold,
+                      pins=[mech.Pin("a", self.front, (236, 246), self.rear, (236, 246), d=6 * mm),
+                            mech.Pin("b", self.front, (95, 418), self.seat, (95, 418), d=6 * mm), ...])
+    lk.place()                                  # each link .at() its pose for `at` (in build())
+    yield mech.turns(self, lk)                  # the fold, continuous, every pair of links
+    yield from mech.stands(lk, loads=[mech.Push(self.seat, (280, 430), (0 * N, -1300 * N))],
+                           feet=[(self.front, (430, 0)), (self.rear, (-40, 0))],
+                           stops=[mech.Stop(self.seat, (60, 425), self.front, (0, 1))], name="seat load")
+
+**The plane.** Every link moves in one plane, the one square to `normal` ("+z", "-y", ... or a direction, in the
+assembly's axes): its own (u, v) are the plane's axes, `axis_frame(normal)`'s x and y (for "-y", u is +x and v
++z), so a link built in its own x and y, its pins along its own z, is placed `.at(..., turn=, axis=normal)`. A
+point on a link is (u, v) in its own frame (mm, or lengths), and so are the pins: the same numbers its part builds
+its holes from.
+
+**The links' own frames.** At drive angle 0 every link stands where its own frame is (`guess`: (u, v, turn) of its
+frame in the plane, default the plane's origin, unturned): a chair built open has every frame at the origin and the
+pins' points the open chair's. The pins must meet there (within `CLOSE`, else `bad-linkage` naming the pin and how
+far apart); the solve then corrects any rounding.
+
+**The drive.** `drive` names a pin; its second link turns about it relative to its first by the drive angle, 0 where
+the frames are. `range` (low, high) is how far it goes; `at` where the links are built (default low). A linkage
+must move with one degree of freedom: 3 unknowns per link but the ground, 2 equations per pin and 1 for the drive,
+so 3(links - 1) = 2 pins + 1 (else `bad-linkage`, saying how many it has); a pose where the loops will not close, or
+lock (two pins lined up: a toggle), is refused at the angle it happens.
+
+**Pins.** `Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
+point `pb`. `bolt` the pin's own part, or a list (a direct child each: a shoulder bolt a side), moving with `a`; `turns` never sweeps it
+against `b` (their motion is a turn about the bolt's own axis), only against the other links. `d` the pin's
+diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the pin's axis) is checked by `pinned`.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+
+from aicad.checks import Moved, Planar, short_name
+from aicad.core.part import Part, PartPattern
+from aicad.core.placement import axis_frame
+from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.errors import AicadError, caller_source
+from aicad.kits.mech.slide import Exported, expand
+
+CLOSE = 0.05  # mm: the pins meet at drive 0 within this (the frames as typed)
+TOL = 1e-9  # mm: a solve's closure
+STEP = 2.0  # deg: the most one continuation step turns the drive
+SINGULAR = 1e-6  # the Jacobian's smallest singular value against its largest: a toggle below it
+MAX_ITER = 40
+
+
+class LinkageError(AicadError):
+    """A linkage refused at its line, with the fix (`bad-linkage`)."""
+
+    code = "bad-linkage"
+
+
+def _bad(message: str, source) -> LinkageError:
+    return LinkageError(message, source=source)
+
+
+def _mm(value, what: str, source) -> float:
+    if isinstance(value, Quantity):
+        return require(value, "length", what, source).value
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    raise _bad(f"{what} is a length (or mm as a number), got {value_text(value)}", source)
+
+
+def _point(p, what: str, source) -> tuple:
+    if not isinstance(p, (tuple, list)) or len(p) != 2:
+        raise _bad(f"{what} is a point (u, v) in its link's own frame, got {value_text(p)}", source)
+    return (_mm(p[0], what, source), _mm(p[1], what, source))
+
+
+def _deg(value, what: str, source) -> float:
+    return require(value, "angle", what, source).value
+
+
+def _rot(phi: float, p: tuple) -> tuple:
+    c, s = math.cos(phi), math.sin(phi)
+    return (c * p[0] - s * p[1], s * p[0] + c * p[1])
+
+
+def _link_parts(link) -> tuple:
+    return tuple(link.instances) if isinstance(link, PartPattern) else (link,)
+
+
+class Pin:
+    """`Pin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: the module docstring's pins."""
+
+    def __init__(self, name, a, pa, b, pb, *, d=None, bolt=None, ports=None):
+        source = caller_source()
+        if not isinstance(name, str) or not name:
+            raise _bad(f"Pin name is a name (\"a\"), got {value_text(name)}", source)
+        for what, link in (("a", a), ("b", b)):
+            if not isinstance(link, (Part, PartPattern)):
+                raise _bad(f"Pin {name}: {what} is a link, a child part or sub-assembly (self.rear), got "
+                           f"{value_text(link)}", source)
+        if a is b:
+            raise _bad(f"Pin {name} joins {short_name(a)} to itself: a pin joins two links", source)
+        self.name, self.a, self.b, self.source = name, a, b, source
+        self.pa, self.pb = _point(pa, f"Pin {name} pa", source), _point(pb, f"Pin {name} pb", source)
+        self.d = None if d is None else _mm(d, f"Pin {name} d", source)
+        bolts = () if bolt is None else tuple(bolt) if isinstance(bolt, (list, tuple)) else (bolt,)
+        self.bolts = expand(bolts, f"Pin {name} bolt", source)
+        if ports is not None and (not isinstance(ports, (tuple, list)) or len(ports) != 2):
+            raise _bad(f"Pin {name} ports is (a's port, b's port) on the pin's axis, got {value_text(ports)}", source)
+        self.ports = None if ports is None else tuple(ports)
+
+    def __repr__(self) -> str:
+        return f"Pin({self.name}: {short_name(self.a)} on {short_name(self.b)})"
+
+
+class Linkage(Exported):
+    """`Linkage(ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None, carried=None,
+    rides=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move with it (a strap's
+    bushes); `rides` pairs `(x, y)` that touch by design (a stop and the rail it bears on), never swept against each
+    other. `name` labels its poses ("fold at 40deg")."""
+
+    port_name = "linkage"
+
+    def __init__(self, ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None,
+                 carried=None, rides=(), name: str = "linkage"):
+        source = caller_source()
+        if not isinstance(ground, Part):
+            raise _bad(f"Linkage ground is the link that stays, a child part or sub-assembly (self.front), got "
+                       f"{value_text(ground)}", source)
+        pins = list(pins) if isinstance(pins, (list, tuple)) else None
+        if not pins or not all(isinstance(p, Pin) for p in pins):
+            raise _bad("Linkage pins is a list of mech.Pin(name, a, pa, b, pb)", source)
+        names = [p.name for p in pins]
+        twice = next((n for n in names if names.count(n) > 1), None)
+        if twice is not None:
+            raise _bad(f"Linkage: two pins are named {twice!r}", source)
+        self.part, self.ground, self.pins, self.source, self.name = ground, ground, tuple(pins), source, name
+        links = [ground]
+        for p in pins:
+            for link in (p.a, p.b):
+                if not any(link is k for k in links):
+                    links.append(link)
+        self.links = tuple(links)
+        owners = {id(k.owner) for k in links}
+        if len(owners) != 1:
+            raise _bad("Linkage: every link is a direct child of one assembly, the one whose build() makes it", source)
+        n, p = len(links), len(pins)
+        if 3 * (n - 1) != 2 * p + 1:
+            raise _bad(f"Linkage: {n} links and {p} pins move with {3 * (n - 1) - 2 * p} degrees of freedom; a "
+                       f"linkage driven by one turn has 3(links - 1) = 2 pins + 1 (a four-bar: 4 links, 4 pins)",
+                       source)
+        self.drive = next((q for q in pins if q.name == drive), None) if isinstance(drive, str) else (
+            drive if isinstance(drive, Pin) and drive in pins else None)
+        if self.drive is None:
+            raise _bad(f"Linkage drive names one of its pins ({', '.join(names)}), got {value_text(drive)}", source)
+        if not isinstance(range, (tuple, list)) or len(range) != 2:
+            raise _bad(f"Linkage range is (low, high), two angles, got {value_text(range)}", source)
+        self.lo, self.hi = (_deg(r, "Linkage range", source) for r in range)
+        if not self.lo < self.hi:
+            raise _bad(f"Linkage range is (low, high) with low < high, got {value_text(range)}", source)
+        self.at = self.lo if at is None else _deg(at, "Linkage at", source)
+        self.at_value = at  # a parameter's own value, so a pose is named as its -o override
+        if not self.lo - 1e-9 <= self.at <= self.hi + 1e-9:
+            raise _bad(f"Linkage at {self.at:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
+        axes = axis_frame(normal, source)
+        self.normal_value = normal
+        self.u, self.v, self.n = axes
+        if not isinstance(origin, (tuple, list)) or len(origin) != 3:
+            raise _bad(f"Linkage origin is (x, y, z), the plane's origin in the assembly's axes, got "
+                       f"{value_text(origin)}", source)
+        self.origin = tuple(_mm(c, "Linkage origin", source) for c in origin)
+        self.guess = {}
+        for link, g in (guess or {}).items():
+            if not any(link is k for k in links) or not isinstance(g, (tuple, list)) or len(g) != 3:
+                raise _bad(f"Linkage guess maps a link to (u, v, turn) of its frame at drive 0, got "
+                           f"{value_text(g)}", source)
+            self.guess[id(link)] = (_mm(g[0], "guess u", source), _mm(g[1], "guess v", source),
+                                    math.radians(_deg(g[2], "guess turn", source)))
+        self.carried = {}
+        for link, parts in (carried or {}).items():
+            if not any(link is k for k in links):
+                raise _bad(f"Linkage carried maps a link to the parts that move with it; {value_text(link)} is no "
+                           f"link of it", source)
+            self.carried[id(link)] = expand(parts, "Linkage carried", source)
+        for pin in pins:
+            if pin.bolts:
+                self.carried[id(pin.a)] = self.carried.get(id(pin.a), ()) + pin.bolts
+        self.rides = tuple((x, y) for x, y in rides)
+        self._cache: dict = {}
+        self._size = max([1.0] + [math.hypot(*pt) for q in pins for pt in (q.pa, q.pb)])
+        zero = self._close_at_zero(source)
+        self._cache[0.0] = zero
+        if not self.lo - 1e-9 <= 0.0 <= self.hi + 1e-9:
+            raise _bad(f"Linkage range {self.lo:g} to {self.hi:g}deg leaves out 0, where its links stand in their "
+                       f"own frames: a range runs through 0", source)
+        self.solve(self.at)  # refused now, at the line, if the build pose does not close
+
+    def __repr__(self) -> str:
+        return f"Linkage({self.name}: {len(self.links)} links, {self.lo:g} to {self.hi:g}deg)"
+
+    # --- the solve ---------------------------------------------------------------------------------------------
+
+    def _moving(self) -> list:
+        return [k for k in self.links if k is not self.ground]
+
+    def _start(self) -> list:
+        out = []
+        for k in self._moving():
+            out.extend(self.guess.get(id(k), (0.0, 0.0, 0.0)))
+        return out
+
+    def _poses(self, q) -> dict:
+        poses = {id(self.ground): self.guess.get(id(self.ground), (0.0, 0.0, 0.0))}
+        for i, k in enumerate(self._moving()):
+            poses[id(k)] = (q[3 * i], q[3 * i + 1], q[3 * i + 2])
+        return poses
+
+    def _residual(self, q, theta: float, offset: float) -> list:
+        poses = self._poses(q)
+        out = []
+        for pin in self.pins:
+            ax, ay, af = poses[id(pin.a)]
+            bx, by, bf = poses[id(pin.b)]
+            pa, pb = _rot(af, pin.pa), _rot(bf, pin.pb)
+            out += [ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1]]
+        af, bf = poses[id(self.drive.a)][2], poses[id(self.drive.b)][2]
+        # the drive's turn in mm at the pin's own scale, so its row weighs as the closure rows do
+        out.append((bf - af - offset - math.radians(theta)) * self._size)
+        return out
+
+    def _jacobian(self, q, theta, offset) -> list:
+        base = self._residual(q, theta, offset)
+        rows = [[0.0] * len(q) for _ in base]
+        for j in range(len(q)):
+            h = 1e-7 * max(1.0, abs(q[j]))
+            dq = list(q)
+            dq[j] += h
+            r = self._residual(dq, theta, offset)
+            for i in range(len(base)):
+                rows[i][j] = (r[i] - base[i]) / h
+        return rows
+
+    def _newton(self, q, theta, offset):
+        """`(q, ok, conditioning)`: Newton's method from `q` at `theta` (deg), each link's turn scaled by the
+        linkage's size so the Jacobian's columns weigh alike (its conditioning then reads a toggle, not units)."""
+        q = list(q)
+        cond = 1.0
+        scale = [self._size if j % 3 == 2 else 1.0 for j in range(len(q))]
+        for _ in range(MAX_ITER):
+            r = self._residual(q, theta, offset)
+            if max(abs(x) for x in r) < TOL:
+                return q, True, cond
+            jac = [[x / s for x, s in zip(row, scale)] for row in self._jacobian(q, theta, offset)]
+            step, cond = _solve(jac, [-x for x in r])
+            if step is None:
+                return q, False, 0.0
+            q = [a + b / s for a, b, s in zip(q, step, scale)]
+        r = self._residual(q, theta, offset)
+        return q, max(abs(x) for x in r) < 1e-6, cond
+
+    def _close_at_zero(self, source):
+        q0 = self._start()
+        poses = self._poses(q0)
+        for pin in self.pins:
+            ax, ay, af = poses[id(pin.a)]
+            bx, by, bf = poses[id(pin.b)]
+            pa, pb = _rot(af, pin.pa), _rot(bf, pin.pb)
+            gap = math.hypot(ax + pa[0] - bx - pb[0], ay + pa[1] - by - pb[1])
+            if gap > CLOSE:
+                raise _bad(f"Linkage: pin {pin.name}'s points on {short_name(pin.a)} and {short_name(pin.b)} lie "
+                           f"{gap:.3g}mm apart where the links stand in their own frames (drive 0); give each link's "
+                           f"frame there (guess=), or the pin's points in each link's own frame", source)
+        self._offset = poses[id(self.drive.b)][2] - poses[id(self.drive.a)][2]
+        q, ok, cond = self._newton(q0, 0.0, self._offset)
+        if not ok or cond < SINGULAR:
+            raise _bad("Linkage: its pins lock it where the links stand in their own frames (a toggle: two pins in "
+                       "line with a third); start the range where it moves", source)
+        return q
+
+    def solve(self, angle) -> dict:
+        """`{id(link): (u, v, turn rad)}` at drive `angle` (deg, or an angle): followed from 0 in steps of at most
+        `STEP`, so the links keep to the branch they are built on. Refuses an angle outside the range, or one the
+        loops do not reach."""
+        theta = _deg(angle, "Linkage angle", self.source) if isinstance(angle, Quantity) else float(angle)
+        if not self.lo - 1e-9 <= theta <= self.hi + 1e-9:
+            raise _bad(f"Linkage {self.name} at {theta:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
+                       caller_source())
+        key = round(theta, 9) + 0.0
+        if key not in self._cache:
+            grid = sorted(self._cache)
+            near = min(grid, key=lambda g: abs(g - key))
+            q = self._cache[near]
+            n = max(1, math.ceil(abs(key - near) / STEP))
+            for i in range(1, n + 1):
+                t = near + (key - near) * i / n
+                q = self._follow(q, t, near + (key - near) * (i - 1) / n)
+                self._cache[round(t, 9) + 0.0] = q
+        return self._poses(self._cache[key])
+
+    def _follow(self, q, theta, was, depth: int = 0):
+        got, ok, cond = self._newton(q, theta, self._offset)
+        jump = max((abs(a - b) for a, b in zip(got, q)), default=0.0)
+        if ok and cond >= SINGULAR and jump < 200.0:
+            return got
+        if depth < 6:  # halve the step: a turn too far may jump branch or miss
+            mid = (theta + was) / 2
+            return self._follow(self._follow(q, mid, was, depth + 1), theta, mid, depth + 1)
+        what = "lock (a toggle: two pins in line with a third)" if ok else "do not close (a link too short to reach)"
+        raise _bad(f"Linkage {self.name}: its loops {what} at {theta:.3g}deg; end the range before it "
+                   f"(range=), or change the links", self.source)
+
+    def pose(self, link, angle=None) -> tuple:
+        """`(u, v, turn deg)` of `link`'s frame in the plane at drive `angle` (default `at`)."""
+        poses = self.solve(self.at if angle is None else angle)
+        u, v, f = poses[id(link)]
+        return (u, v, math.degrees(f))
+
+    def pin_point(self, pin, angle=None) -> tuple:
+        """Where pin `pin` (its name or the Pin) stands in the plane at drive `angle`, (u, v) mm."""
+        pin = self._pin(pin)
+        poses = self.solve(self.at if angle is None else angle)
+        ax, ay, af = poses[id(pin.a)]
+        p = _rot(af, pin.pa)
+        return (ax + p[0], ay + p[1])
+
+    def point(self, link, p, angle=None) -> tuple:
+        """Where `link`'s point `p` (u, v in its own frame) stands in the plane at drive `angle`, (u, v) mm."""
+        x, y, f = self.solve(self.at if angle is None else angle)[id(link)]
+        q = _rot(f, _point(p, "Linkage.point", caller_source()))
+        return (x + q[0], y + q[1])
+
+    def _pin(self, pin) -> Pin:
+        found = next((p for p in self.pins if p is pin or p.name == pin), None)
+        if found is None:
+            raise _bad(f"Linkage {self.name} has no pin {value_text(pin)}", caller_source())
+        return found
+
+    def world(self, u: float, v: float, across: float = 0.0) -> tuple:
+        """A plane point (u, v mm), `across` along the normal, in the assembly's axes (mm)."""
+        return tuple(o + u * a + v * b + across * c for o, a, b, c in zip(self.origin, self.u, self.v, self.n))
+
+    # --- placing -------------------------------------------------------------------------------------------------
+
+    def place(self) -> None:
+        """Place every link at its pose for `at` (in the assembly's build()): `.at(origin + u·U + v·V, turn=,
+        axis=normal)`, its own z along the normal."""
+        poses = self.solve(self.at)
+        named = isinstance(self.normal_value, str) and self.normal_value == "+z"
+        for link in self.links:
+            u, v, f = poses[id(link)]
+            x, y, z = self.world(u, v)
+            for part in _link_parts(link):
+                if named:
+                    part.at(x * mm, y * mm, z * mm, turn=math.degrees(f) * deg)
+                else:
+                    part.at(x * mm, y * mm, z * mm, turn=math.degrees(f) * deg, axis=self.normal_value)
+
+    # --- motion ------------------------------------------------------------------------------------------------
+
+    @property
+    def moving(self) -> tuple:
+        out = []
+        for link in self._moving():
+            out.extend(_link_parts(link))
+            out.extend(self.carried.get(id(link), ()))
+        return tuple(out)
+
+    def link_of(self, part) -> object | None:
+        """The link `part` is (or moves with), else None."""
+        for link in self.links:
+            if any(part is p for p in _link_parts(link)) or any(part is p for p in self.carried.get(id(link), ())):
+                return link
+        return None
+
+    def members(self, link) -> tuple:
+        """The parts that move as `link`: its own and those carried with it."""
+        return _link_parts(link) + tuple(self.carried.get(id(link), ()))
+
+    def ported_parts(self) -> tuple:
+        out = []
+        for link in self.links:
+            out.extend(self.members(link))
+        return tuple(out)
+
+    @property
+    def frame(self):
+        return self.ground.owner
+
+    @property
+    def span(self) -> Quantity:
+        return Quantity(self.hi - self.lo, "angle")
+
+    def planar(self, link, angle) -> Planar:
+        """`link`'s motion from where it is built (`at`) to drive `angle` (deg): a turn about the plane's origin's
+        axis, then a shift, in the assembly's axes."""
+        b = self.solve(self.at)[id(link)]
+        p = self.solve(angle)[id(link)]
+        turn = p[2] - b[2]
+        moved = _rot(turn, (b[0], b[1]))
+        du, dv = p[0] - moved[0], p[1] - moved[1]
+        shift = tuple(round(du * a + dv * c, 12) + 0.0 for a, c in zip(self.u, self.v))
+        return Planar(round(math.degrees(turn), 12) + 0.0, shift, self.origin, self.n, frame=self.frame)
+
+    def label(self, angle: float) -> str:
+        return f"{self.name} at {angle:g}deg"
+
+    def moves(self, angle: float) -> tuple:
+        """`((part, Planar), ...)` of every moving part at drive `angle` (deg)."""
+        out = []
+        for link in self._moving():
+            motion = self.planar(link, angle)
+            out.extend((part, motion) for part in self.members(link))
+        return tuple(out)
+
+    def to(self, angle) -> Moved:
+        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose."""
+        source = caller_source()
+        a = _deg(angle, "Linkage.to angle", source)
+        if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
+            raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
+        return Moved(self.label(a), self.moves(a), (self,))
+
+    def rates(self, samples: int = 64) -> dict:
+        """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin
+        point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), read from the solve at
+        `samples` steps, with a margin; a sweep's bound between samples (`kernel.measure`)."""
+        span = self.hi - self.lo
+        ts = [self.lo + span * k / samples for k in range(samples + 1)]
+        poses = [self.solve(t) for t in ts]
+        built = self.solve(self.at)
+        out = {}
+        for link in self._moving():
+            w = s = 0.0
+            for a, b in zip(poses, poses[1:]):
+                pa, pb = a[id(link)], b[id(link)]
+                w = max(w, abs(pb[2] - pa[2]) * samples)
+                s = max(s, math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * samples)
+            # a point p of the link moves as O + R(dturn)(p_b - O) + d, d = T - R(dturn)·T_b (`planar`): its speed
+            # is at most w·|p_b - O| + |T'| + w·|T_b|; the kernel adds w times the point's reach from the axis
+            tb = math.hypot(built[id(link)][0], built[id(link)][1])
+            out[id(link)] = (w * RATE_MARGIN, (s + w * tb) * RATE_MARGIN)
+        return out
+
+
+RATE_MARGIN = 1.25  # a sampled rate's margin: between samples a link may turn faster than the chord says
+
+
+def _solve(a: list, b: list):
+    """`(x, conditioning)`: the least-squares solution of a x = b (Gauss-Newton's normal equations, by Gaussian
+    elimination with partial pivoting), and the ratio of the smallest pivot to the largest (a toggle when tiny);
+    `(None, 0)` when singular."""
+    n = len(a[0])
+    ata = [[sum(a[k][i] * a[k][j] for k in range(len(a))) for j in range(n)] for i in range(n)]
+    atb = [sum(a[k][i] * b[k] for k in range(len(a))) for i in range(n)]
+    m = [row[:] + [atb[i]] for i, row in enumerate(ata)]
+    pivots = []
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        if abs(m[p][c]) < 1e-300:
+            return None, 0.0
+        m[c], m[p] = m[p], m[c]
+        pivots.append(abs(m[c][c]))
+        for r in range(c + 1, n):
+            f = m[r][c] / m[c][c]
+            if f:
+                for k in range(c, n + 1):
+                    m[r][k] -= f * m[c][k]
+    x = [0.0] * n
+    for c in range(n - 1, -1, -1):
+        x[c] = (m[c][n] - sum(m[c][k] * x[k] for k in range(c + 1, n))) / m[c][c]
+    return x, math.sqrt(min(pivots) / max(pivots))

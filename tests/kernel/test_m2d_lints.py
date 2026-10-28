@@ -449,6 +449,8 @@ def test_each_registered_lint_matches_its_implementation():
             # the PC case: the sheet lints, read off the flat pattern
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
+            # sheet metal round two: corners, hems, forms, the bend order and the brake's force
+            "sheet-corner", "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force",
             # the garden shed: the framing members' stock
             "timber-stock", "timber-length",
             # the table: the wood lints

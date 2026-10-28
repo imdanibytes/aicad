@@ -31,6 +31,8 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # the PC case: the sheet lints
          "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
          "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
+         # sheet metal, round two: corners, hems, forms, the bend order and the brake's force
+         "sheet-corner", "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force",
          # the garden shed: the timber lints
          "timber-stock", "timber-length",
          # the table: the wood lints

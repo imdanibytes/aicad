@@ -54,7 +54,7 @@ from aicad.refs.faceset import (
 from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
-from aicad.core.sheet import Flange, Louvres
+from aicad.core.sheet import Corner, Embosses, ExtrudedHoles, Flange, Louvres, Perforation
 from aicad.core.freeform import Skin
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
@@ -590,6 +590,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
                 HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut",
+                Corner: "corner", Embosses: "embosses", ExtrudedHoles: "extruded_holes", Perforation: "perforation",
                 WrenchFlats: "flats"}
 
 
@@ -1533,6 +1534,16 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             return sheet.flange(body, _nonempty(_face(body, feature.edge, feature, roles)),
                                 _nonempty(_face(body, feature.toward, feature, roles)), feature)
         return sheet.louvres(body, _local_frame(body, datums, feature.face, feature, roles), feature)
+    if isinstance(feature, (Corner, Embosses, ExtrudedHoles, Perforation)):  # sheet metal, round two
+        from aicad.kernel import sheet
+
+        if body is None:
+            raise ModelError("needs an existing sheet", path=feature.path, code="needs-body", source=feature._source)
+        if isinstance(feature, Corner):
+            return sheet.corner(body, feature)
+        frame = _local_frame(body, datums, feature.face, feature, roles)
+        op = {Embosses: sheet.embosses, ExtrudedHoles: sheet.extruded_holes, Perforation: sheet.perforation}
+        return op[type(feature)](body, frame, feature)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,

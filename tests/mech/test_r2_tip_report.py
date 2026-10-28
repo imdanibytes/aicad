@@ -144,11 +144,11 @@ def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
 
 def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
     """60–70µm of play against 25 (the feasibility study §4): said beside the verdict, which leads. (R3 Task 4: its
-    plates superelements, X with the #201 fails even at its stiff end, 29.3µm (0.14–0.51 N/µm against 0.6), the
-    plates' stiff ends no longer R2's rigid bounds; Y and Z straddle. Was: a pass with the straddle's warning,
+    plates superelements, X with the #201 fails even at its stiff end, 29.6µm (29.3 before Z's sheet bracket;
+    0.14–0.51 N/µm against 0.6), the plates' stiff ends no longer R2's rigid bounds; Y and Z straddle. Was: a pass with the straddle's warning,
     X 21.9µm at its stiff end.)"""
     c = tips["aluminium"]
-    assert not c.passed and c.message.startswith("tip_ok along x even the stiff end moves 29.3µm, over 25µm: "), \
+    assert not c.passed and c.message.startswith("tip_ok along x even the stiff end moves 29.6µm, over 25µm: "), \
         c.message
     # review fix 1: the stiff end takes its plates rigid at their screw centres, not a proven bound: the fail says so
     head = c.message.split("\n")[0]

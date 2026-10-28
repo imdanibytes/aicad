@@ -99,10 +99,10 @@ def two_z(project):
 def test_before_the_move_x_fails_and_y_straddles_on_the_cutter(before):
     """The hand budget's expectation (the feasibility study §4): the #201's band decides both. R3 Task 4 (the router's
     plates superelements, their stiff ends where they are screwed, not R2's x0.284 plate band): X's stiff end reads
-    103µm, over the 0.1mm, so X fails on the cutter even at its stiff end; Y still straddles, the cutter deciding it.
-    (Was `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
+    103µm (104µm with Z's sheet motor bracket, sheet metal round two), over the 0.1mm, so X fails on the cutter even
+    at its stiff end; Y still straddles, the cutter deciding it. (Was `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
     assert not before.passed, before.message
-    assert "along x even the stiff end moves 103µm, over 100µm: the top term is x.z.cutter" in before.message, \
+    assert "along x even the stiff end moves 104µm, over 100µm: the top term is x.z.cutter" in before.message, \
         before.message
     assert "fails even at the stiff end: along x at " in before.message and "straddles: along y at " in before.message
     assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
@@ -146,8 +146,9 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
                                       for i in brackets), [i.name for i in weak.inputs]
     # low-first-mode: R3 Task 7, the lumped mode under 30Hz (was "even the upper bound of its first mode is ")
-    # W4: 6.99 (6.98 on five feet: the router's sixth foot, the mains box's mass)
-    assert "the first mode is 6.28 to 6.99Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
+    # W4: 6.99 (6.98 on five feet: the router's sixth foot, the mains box's mass). Sheet metal round two: 6.98 (Z's
+    # sheet motor bracket, lighter than its 12mm plate)
+    assert "the first mode is 6.28 to 6.98Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
     assert "x3.05" not in weak.message and "x1.02 (1 flute;" in weak.message  # the router's wood check, its cut
 
 

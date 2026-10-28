@@ -486,13 +486,17 @@ class SwitchPlate(Part):
         self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.t).at((self.x0 + self.x1) / 2,
                                                                         (self.y0 + self.y1) / 2, -self.t)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.switch_holes()
+        self.screws = Holes(hole.clearance(M3, seat="counterbore", slot=SW_SLOT, along="x"),
+                            at=[xyz(x=x, y=y) for x, y in self.screws_at]).through(self.top)
+
+    def switch_holes(self):
+        """The switch's M3 tap and its post's hole in the plate's top."""
         tx, ty = self.tap_at
         px, py = self.post_at
         spec = tap(M3, self.thread) if self.thread.value + 1.5 < self.t.value else (hole.tapped(M3), None)
         self.sw_tap = Holes(*spec, at=[xyz(x=tx, y=ty)]).through(self.top)
         self.post_hole = Holes(3 * mm, 3 * mm, at=[xyz(x=px, y=py)]).through(self.top)
-        self.screws = Holes(hole.clearance(M3, seat="counterbore", slot=SW_SLOT, along="x"),
-                            at=[xyz(x=x, y=y) for x, y in self.screws_at]).through(self.top)
 
 
 class XSwitchPlate(SwitchPlate):
@@ -508,11 +512,14 @@ class XSwitchPlate(SwitchPlate):
 
 
 class ZSwitchPlate(SwitchPlate):
-    """W3 fix batch 14: the Z switch's plate in a step 8mm down Z's motor plate's front face (its top edge, 12mm
-    along the travel), 8mm, flush with the face, its slots along x (Z's travel), its two M3 either side of the
-    switch's case (y +/-12), the switch's holes across it (y), as the motor plate's were. In Z's frame, its origin
-    at `Z_SW`."""
+    """W3 fix batch 14: the Z switch's plate, 8mm, its slots along x (Z's travel), the switch's holes across it (y).
+    Sheet metal round two: on Z's motor bracket's shelf, 8mm under the switch's mounting face (where the 12mm motor
+    plate's step had it). Its two M3 (ISO 7380 button heads) go down through slots in a 3mm step behind it, 9.75mm
+    behind the switch (y +/-9), into PEM nuts in the shelf 9.6mm clear of its bend: the step and the heads stay under
+    Z's plate (its underside 13mm up), so the plate's hard stop is still the block's face at x -6.25, where the 12mm
+    plate's was. In Z's frame, its origin at `Z_SW`."""
 
+    STEP = (-15 * mm, 3 * mm)  # the step's far end along x and its thickness
     x0: Length = -6.25 * mm
     x1: Length = 5.75 * mm
     y0: Length = -16.25 * mm
@@ -521,7 +528,19 @@ class ZSwitchPlate(SwitchPlate):
     thread: Length = 8 * mm
     tap_at = (0 * mm, -D2HW_HOLE)
     post_at = (0 * mm, D2HW_HOLE)
-    screws_at = ((-0.25 * mm, -12 * mm), (-0.25 * mm, 12 * mm))
+    screws_at = ((-9.75 * mm, -9 * mm), (-9.75 * mm, 9 * mm))
+
+    def build(self):
+        self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.t).at((self.x0 + self.x1) / 2,
+                                                                        (self.y0 + self.y1) / 2, -self.t)
+        x_end, step_t = self.STEP
+        self.step = Box(self.x0 - x_end, self.y1 - self.y0, step_t).at((x_end + self.x0) / 2,
+                                                                       (self.y0 + self.y1) / 2, -self.t)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.switch_holes()
+        self.step_top = Datum.frame(at=(0 * mm, 0 * mm, step_t - self.t), normal="+z")
+        self.screws = Holes(hole.clearance(M3, slot=SW_SLOT, along="x"),
+                            at=[xyz(x=x, y=y) for x, y in self.screws_at]).through(self.step_top)
 
 
 class XSwitchBlock(Part):

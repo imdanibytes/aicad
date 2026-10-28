@@ -78,14 +78,16 @@ class Bend:
 
 @dataclass(frozen=True)
 class Form:
-    """A louvre on the flat: its `outline` (2D points, closed), its `lance` line (the slit, two points), the
-    `feature` (the `Louvres`) that pressed it, its `height` and `where`, its centre on the part (3D)."""
+    """A form on the flat: its `outline` (2D points, closed), its `lance` line (a louvre's slit, two points; None for
+    another form), the `feature` (the `Louvres`, `Embosses` or `ExtrudedHoles`) that pressed it, its `height`,
+    `where`, its centre on the part (3D), and its `kind` ("louvre", "emboss" or "collar")."""
 
     outline: tuple
-    lance: tuple
+    lance: tuple | None
     feature: object
     height: float
     where: tuple
+    kind: str = "louvre"
 
 
 @dataclass
@@ -112,12 +114,14 @@ class Flat:
 
 
 def formless(node):
-    """`(TaggedShape, [(louvres, frame)])`: `node`'s body with its `Louvres` left out, and each one's face frame (as
-    the timeline reached it). A part with none is its own body."""
-    from aicad.core.sheet import Louvres
+    """`(TaggedShape, [(form feature, frame)])`: `node`'s body with its forms left out (`Louvres`, `Embosses`, and
+    `ExtrudedHoles`, whose pre-pierced holes are cut in their place: `kernel.sheet.pierce`), and each one's face frame
+    (as the timeline reached it). A part with none is its own body."""
+    from aicad.core.sheet import Embosses, ExtrudedHoles, Louvres
 
     part = node.part
-    if not any(isinstance(f, Louvres) for f in part.features):
+    forming = (Louvres, Embosses, ExtrudedHoles)
+    if not any(isinstance(f, forming) for f in part.features):
         return node.local_body, []
     from aicad.core.datums import Datum
     from aicad.kernel import evaluate as ev
@@ -131,15 +135,21 @@ def formless(node):
             if isinstance(feature, Datum):
                 frames = ev.datum_frames(feature, lambda ref: ev._local_frame(body, datums, ref, feature, roles))
                 datums.update(zip(((feature, i) for i in ev.datum_keys(feature)), frames))
-            elif isinstance(feature, Louvres):
-                forms.append((feature, ev._local_frame(body, datums, feature.face, feature, roles)))
+            elif isinstance(feature, forming):
+                frame = ev._local_frame(body, datums, feature.face, feature, roles)
+                forms.append((feature, frame))
+                if isinstance(feature, ExtrudedHoles):
+                    from aicad.kernel.sheet import pierce
+
+                    body = pierce(body, frame, feature)
+                    ev.record_roles(roles, body, feature)
             else:
                 body = ev._apply(feature, body, datums, roles, [], {})
                 body = ev.drop_tilted_frames(body, ev._is_draft_tag)
                 ev.record_roles(roles, body, feature)
     except AicadError as err:
-        raise NotASheet(f"the part does not build without its louvres, so its blank cannot be read: {err.message}") \
-            from err
+        raise NotASheet(f"the part does not build without its forms (louvres, embosses, collars), so its blank cannot "
+                        f"be read: {err.message}") from err
     finally:
         tool_boxes.reset(token)
         resolved_points.reset(points_token)
@@ -559,14 +569,20 @@ def _holes(union, hole_walls) -> list:
     """Each hole of the flat: `(ring polygon, the features its walls carry)`."""
     from shapely.geometry import Point, Polygon
 
+    from shapely.strtree import STRtree
+
     out = []
     geoms = list(union.geoms) if hasattr(union, "geoms") else [union]
+    mids = [Point(_mid(prim)) for prim, _, _ in hole_walls]
+    tree = STRtree(mids) if mids else None  # round two: a perforation's thousands of holes, each matched by its box
     for g in geoms:
         for ring in g.interiors:
             poly = Polygon(ring)
             features, points = {}, []
-            for prim, walls, at in hole_walls:
-                if ring.distance(Point(_mid(prim))) < 1e-3:
+            near = tree.query(poly.buffer(1e-3)) if tree is not None else []
+            for i in sorted(int(j) for j in near):
+                prim, walls, at = hole_walls[i]
+                if ring.distance(mids[i]) < 1e-3:
                     features.update((id(w), w) for w in walls)
                     points.append(at)
             where = tuple(float(c) for c in np.mean(points, axis=0)) if points else None
@@ -614,27 +630,57 @@ def _face_box_points(face) -> list:
     return [_v(BRep_Tool.Pnt_s(v)) for v in vertices_of(face)]
 
 
+def _form_shapes(feature, frame, t: float) -> list:
+    """`(centre, z, outline corners (3D), lance (two indices into them) or None, a point on the sheet under it, kind)`
+    of each form of `feature` on the face `frame` is on: a louvre's box and slit, an emboss's base (a circle as a
+    polygon, or its rectangle), a collar's outside circle."""
+    from aicad.core.sheet import Embosses, Louvres
+    from aicad.kernel.sheet import _louvre_frame, _offsets, collar_sizes
+
+    out = []
+    if isinstance(feature, Louvres):
+        w, length = feature.width, feature.length
+        for du, dv in feature.at:
+            o, x, y, z = _louvre_frame(frame, feature.opening, du, dv)
+            corners = [o + sx * w / 2 * x + sy * length / 2 * y for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            out.append((o, z, corners, (1, 2), o, "louvre"))
+        return out
+    u, v, z = (np.asarray(c, float) for c in (frame.u, frame.v, frame.n))
+    for du, dv in _offsets(feature, frame):
+        o = np.asarray(frame.point(du, dv), float)
+        if isinstance(feature, Embosses) and feature.size is not None:
+            lu, lv = feature.size[0] / 2, feature.size[1] / 2
+            corners = [o + su * lu * u + sv * lv * v for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            out.append((o, z, corners, None, o, "emboss"))
+            continue
+        if isinstance(feature, Embosses):
+            r, probe, kind = feature.d / 2, o, "emboss"
+        else:
+            _, _, d0 = collar_sizes(feature, t)
+            r, kind = feature.d / 2 + t, "collar"
+            probe = o + (d0 / 2 + r) / 2 * u
+        corners = [o + r * (math.cos(a) * u + math.sin(a) * v)
+                   for a in (2 * math.pi * k / SAMPLES for k in range(SAMPLES))]
+        out.append((o, z, corners, None, probe, kind))
+    return out
+
+
 def _form(feature, frame, side, moves, to2d, shift, t: float) -> list:
-    """Each louvre of `feature` (pressed on the face `frame` is on) as a `Form`: its outline and lance line, laid
-    by the move of the walked face under it (through the sheet, when it is pressed from the other side)."""
+    """Each form of `feature` (pressed on the face `frame` is on) as a `Form`: its outline (and a louvre's lance
+    line), laid by the move of the walked face under it (through the sheet, when it is pressed from the other side)."""
     from OCP.BRepClass import BRepClass_FaceClassifier
     from OCP.TopAbs import TopAbs_IN, TopAbs_ON
 
-    from aicad.kernel.sheet import _louvre_frame
-
     out = []
-    w, length = feature.width, feature.length
-    for i, (du, dv) in enumerate(feature.at):
-        o, x, y, z = _louvre_frame(frame, feature.opening, du, dv)
-        corners = [o + sx * w / 2 * x + sy * length / 2 * y for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    for i, (o, z, corners, lance, probe, kind) in enumerate(_form_shapes(feature, frame, t)):
         home = None
         for key, face in side.items():
-            kind, move = moves[key]
-            if kind != "plane":
+            mode, move = moves[key]
+            if mode != "plane":
                 continue
             n = np.asarray(plane_normal(face), float)
             for shift_in in (0.0, t):
-                p = o - shift_in * z
+                p = probe - shift_in * z
                 if abs(float((p - np.asarray(centroid(face), float)) @ n)) > 10 * TOL:
                     continue
                 state = BRepClass_FaceClassifier(face, gp_Pnt(*map(float, p)), 1e-4).State()
@@ -644,7 +690,7 @@ def _form(feature, frame, side, moves, to2d, shift, t: float) -> list:
             if home is not None:
                 break
         if home is None:
-            raise NotASheet(f"{feature}'s louvre {i} lies on no face of the flat", tuple(o))
+            raise NotASheet(f"{feature}'s {kind} {i} lies on no face of the flat", tuple(o))
         move, depth = home
 
         def flat(p):
@@ -652,6 +698,6 @@ def _form(feature, frame, side, moves, to2d, shift, t: float) -> list:
             return (x2 + shift[0], y2 + shift[1])
 
         outline = tuple(flat(c) for c in corners)
-        lance = (flat(corners[1]), flat(corners[2]))
-        out.append(Form(outline + (outline[0],), lance, feature, feature.height, tuple(float(c) for c in o)))
+        line = None if lance is None else (outline[lance[0]], outline[lance[1]])
+        out.append(Form(outline + (outline[0],), line, feature, feature.height, tuple(float(c) for c in o), kind))
     return out

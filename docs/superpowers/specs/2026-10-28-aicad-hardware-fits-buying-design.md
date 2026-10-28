@@ -100,3 +100,16 @@ renders in `/mnt/project-files/renders/hardware-fits/`.
 6. Gearbox hardware (section 5, third bullet), the reducer, after task 1.
 7. Buying (section 6), the router.
 8. Close-out: fuzz tests where a task left none, docs, findings notes, §10, CLAUDE.md, renders.
+
+## Outcome
+
+Landed on master 2026-10-28. Every section done; the router's fab pack lost its crimp-contact, cut-length and "length to suit" gaps (97 to 80 gaps on the base of the day). Two reviews found 15 issues (a fully threaded bolt passing as a pivot, the cut list taking hardware for stock, one fit per feature, a clinch nut's thread drilled from the wrong face, screws over 50mm dropped, upward screws' heads on the wrong face in reach and step visuals, among them); all fixed with tests.
+
+Carry-overs:
+- `reach` with a spanner (an envelope swung square to the axis); `spanner()` data and `spanner_fits` are in.
+- `fits_ok` checks the kind, not the class by load (light, normal, heavy); the hub's keyway is still the reducer's own sketch.
+- Circlip thrust capacity, a sight glass, shim packs from a measured float; the cap and cover screws are still `screw_fits` checks.
+- Typical figures to read against makers' own tables: Chicago screw sizes, rivet lengths, clip bases, the ball screw cut tolerance, BSO thread depths, PT head heights, DIN 988 pairs other than three.
+- The DIN rail's stock length; Mini-Fit Jr and HARWIN contacts (unused by the router).
+- `mould-core-pin` now flags the mouse's 8mm screw pilots (true of the model, left visible).
+

@@ -173,3 +173,21 @@ def test_a_tab_beside_a_coped_joint_trims_its_bead(order):
     v_near, v_far = (volume(r.built.children["c_bead_leg"].local_body.shape) for r in (near, far))
     assert 5.0 < v_far - v_near < 15.0, (v_far, v_near)  # the 8.9mm³ the plate and the bead shared
     assert plate.part in near.built.children["c_bead_leg"].part.__dict__["_bead_against"]
+
+
+@pytest.mark.parametrize("x, leg", [(0.0, 1.0), (-80.0, WALL)])
+def test_a_tab_on_a_butted_tube_takes_the_wall_where_it_sits(x, leg):
+    """Review: the tab's leg read the tube's `wall` (its butts') wherever the tab sat; in the middle of a
+    double-butted tube it is the middle's wall, on a butt the butt's."""
+    class Butted(Assembly):
+        def build(self):
+            self.leg = weld.tube((-100 * mm, 0 * mm, 0 * mm), (100 * mm, 0 * mm, 0 * mm), od=2 * R * mm,
+                                 wall=WALL * mm, butt=weld.Butt(1.0 * mm, length=40 * mm, taper=20 * mm))
+            self.lug = Lug().at(x * mm, 0 * mm, 0 * mm)
+            self.j = weld.tab(self.lug, onto=self.leg)
+
+        def checks(self):
+            yield from weld.checks(self)
+
+    c = _joint(build(Butted(), STEEL))
+    assert c.passed and f"leg about the thinner wall ({leg:.3g}mm)" in c.message, c.message

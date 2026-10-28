@@ -39,7 +39,7 @@ from OCP.TopoDS import TopoDS
 
 from aicad import tube_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of, volume
+from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of, volume, volume_props
 from aicad.kernel.history import shapes_of
 
 SAMPLES = 720  # generators read round a cope
@@ -408,7 +408,9 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
                       "tab": True})
         if tw["psi"] is not None:
             least = tw["psi"][0]
-        leg = min(tw["t"], *(o.part.wall.value for o in onto if hasattr(o.part, "wall")))
+        # the tube's wall where the tab sits (a butted tube's: its butt or its middle), not its butts' everywhere
+        at = node.to_local(_centre(branch.body.shape))
+        leg = min(tw["t"], *(_wall_there(o.part, at) for o in onto if hasattr(o.part, "wall")))
         return {"problems": problems, "welds": welds, "least": least, "leg": leg}
     else:
         target = branch if kind == "slot" else onto[0]
@@ -425,13 +427,31 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
     beads = beads_of(node, call)
     if legs:  # a cope's, per run: `weld.cope` reads each from the walls where it is welded (a butted tube's), or leg=
         leg = min(legs)
-    else:
-        leg = min([branch.part.wall.value] + [o.part.wall.value for o in onto if hasattr(o.part, "wall")])
+    else:  # a slot's or a socket's: the walls at the weld, the branch's at its welded end (a butted tube's butt)
+        from aicad.kits.weld import end_walls
+
+        end = _sealed_end(branch, onto[0])
+        tip = node.to_local(branch.to_world(tips(branch.part)[end]))
+        leg = min([end_walls(branch.part)[end]] + [_wall_there(o.part, tip) for o in onto if hasattr(o.part, "wall")])
     for w in welds:
         i = names.index(w["onto"]) if w["onto"] in names else None
         w["leg"] = legs[i] if legs and i is not None else leg
         w["bead"] = beads.get(onto[i].part.name) if i is not None else None
     return {"problems": problems, "welds": welds, "least": least, "leg": leg, "beads": list(beads.values())}
+
+
+def _wall_there(part, p) -> float:
+    """`part`'s wall (mm) where its centreline passes nearest `p` (its assembly's axes): a butted tube's there
+    (`weld._wall_near`), else its one wall."""
+    from aicad.kits.weld import Tube, _wall_near
+
+    return _wall_near(part, tuple(p)) if isinstance(part, Tube) else part.wall.value
+
+
+def _centre(shape) -> tuple:
+    """`shape`'s centre of mass (its volume's)."""
+    c = volume_props(shape).CentreOfMass()
+    return (c.X(), c.Y(), c.Z())
 
 
 def _kit_args(node, call: str) -> dict:

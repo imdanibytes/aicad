@@ -145,7 +145,8 @@ def test_a_mortise_and_tenon_cuts_the_mortise_to_the_tenon():
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(leg, props)
     assert props.Mass() == pytest.approx(68 * 68 * 300 - 40 * 8 * 75, rel=1e-6)
-    assert not [d for d in result.diagnostics if d.level in ("error", "warning")]
+    # the flatsawn rail's 75mm tenon moves 1.6mm across its glue line over the year: over GLUE_MOVE (1mm)
+    assert [d.code for d in result.diagnostics if d.level in ("error", "warning")] == ["wood-tenon-width"]
 
 
 def test_mortise_and_tenon_refusals():

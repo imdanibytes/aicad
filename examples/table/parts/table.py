@@ -14,14 +14,18 @@ quartersawn white oak (the Arts and Crafts table's wood), made in a woodshop and
   top's end is a tongue, 8 x 25mm, in a groove in the breadboard, unglued; three oak pegs through the breadboard pin
   the tongue: the middle one in a round hole (the top's fixed point at that end), the outer two in slots in the tongue
   as long as the top moves there (`wood.seasonal`), so the top slides under them. The groove runs past each end of the
-  tongue by the top's swell there.
+  tongue by the top's swell there. The breadboard moves too, across its own grain (along the top's) about its pegs:
+  it stands off the top's shoulder by its swell between the pegs and that face, and a margin (0.6mm).
 - **Buttons**: oak buttons screwed to the top's underside, their tongues in the aprons' grooves, hold the top down
   and let it move: on the side aprons the top moves toward and away from the apron, so each button stands off the
   apron and its tongue's tip off the groove's bottom by the top's swell there, and its tongue keeps its bite at the
   driest; on the end aprons the top slides along the groove.
 
-`wood.movement(self.top, ...)` moves the top through its year against everything that holds it and fails if any
-slot, groove or button is short; `wood.checks(self)` checks each mortise and tenon's grain and glue line. The
+`wood.movement(self.top, ...)` moves the top through its year against everything that holds it, across its width
+and in its thickness (0.54mm, from its underside on the aprons), the aprons and breadboards moving too (each about its
+tenons' middle, its pegs), and fails if any slot, groove or button is short; `wood.checks(self)` checks each mortise
+and tenon's grain, glue line and its tenon's movement across its 75mm glued width (0.84mm, under 1mm). Every board
+is quartersawn or riftsawn: none cups. The
 quartersawn top is the choice those checks drove: flatsawn, it moves twice as far and the buttons' tongues leave
 their grooves at the driest (see the findings doc).
 
@@ -176,12 +180,14 @@ class Table(Assembly):
                  "s": [Pose(x, -y0, h, turn=-90 * deg) for x in BUTTON_XS],
                  "e": [Pose(x0, y, h) for y in END_YS], "w": [Pose(-x0, y, h, turn=180 * deg) for y in END_YS]}
         by, bx = wood.Button.screw_at(poses["n"][0])[1], wood.Button.screw_at(poses["e"][0])[0]
-        # the top and its breadboard ends
-        field = self.length - 2 * self.breadboard
+        # the top and its breadboard ends: each stands off the top's shoulder by how far its own width swells between
+        # its pegs and that face (it moves across its grain, along the top's, about its pegs)
+        gap = wood.seasonal(WOOD, Top.peg_x, sawn=Breadboard.sawn).swell + MARGIN
+        field = self.length - 2 * self.breadboard - 2 * gap
         self.top = Top(length=field, width=self.width, button_y=by, button_x=bx).at(0 * mm, 0 * mm, h)
         tongue_w = self.width - 2 * TONGUE_SHOULDER
         room = wood.seasonal(WOOD, tongue_w / 2, sawn=Top.sawn).swell + 1 * mm
-        bx = field / 2 + self.breadboard / 2
+        bx = field / 2 + gap + self.breadboard / 2
         self.end_e = Breadboard(width=self.breadboard, length=self.width, groove=tongue_w + 2 * room).at(bx, 0 * mm, h)
         self.end_w = Breadboard(width=self.breadboard, length=self.width, groove=tongue_w + 2 * room).at(
             -bx, 0 * mm, h, turn=180 * deg)

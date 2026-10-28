@@ -98,13 +98,33 @@ More in `resources/sounds-like.md`.
 
 Give each solid-wood part `process = "wood"`, its `grain` axis ("x", "y",
 "z"; default its longest), `sawn` ("flat", "quarter", "rift") and `boards`
-(a glue-up). Lints: `wood-stock` names its stock (4/4 to 16/4) and how far
-it moves; `wood-blank` a part thicker than 16/4 or wider than one board;
-`wood-grain` grain across its length. The year is `[wood]` in
-`project.toml` (`rh`, `temperature`, `made`). Size every slot, groove and
-gap that lets a board move with `wood.seasonal(material, size, sawn=...)`;
-check with `yield from wood.checks(self)` (tenon grain, glue across the
-grain) and `yield wood.movement(board, held_by=[...], moves_with=[...])`.
+(a glue-up). Lints: `wood-stock` names its stock (4/4 to 16/4), how far
+it moves across its width and in its thickness, and each board's cup;
+`wood-blank` a part thicker than 16/4 or wider than one board;
+`wood-grain` grain across its length; `wood-cup` a flatsawn board cupping
+over 1mm (cup goes as width^2 / thickness: narrower boards, quartersawn,
+or hold it flat). The year is `[wood]` in `project.toml` (`rh`,
+`temperature`, `made`). Size every slot, groove and gap that lets a board
+move with `wood.seasonal(material, size, sawn=..., across="width" or
+"thickness")`; check with `yield from wood.checks(self)` (tenon grain, glue
+across the grain, a tenon moving over 1mm across its glue line warns
+`wood-tenon-width`: twin tenons) and `yield wood.movement(board,
+held_by=[...], moves_with=[...])`.
+
+`wood.movement` moves the board across its width and in its thickness
+(from the face it rests on, a top on its aprons, else its middle), and
+every solid-wood holder and carried part moves too, the same season, about
+its own fixed line: its glued joints' middle (an apron's tenons), else the
+pegs through it (a breadboard), else its middle. So size for both:
+
+- a tongue in a groove: the same wood and sawing either side moves alike in
+  thickness; a groove in other stock needs the difference;
+- a breadboard end: it swells across its own width, about its pegs,
+  toward the top's shoulder: stand it off the shoulder by
+  `wood.seasonal(wood, peg_x, sawn=...).swell` and a margin;
+- a button: its stand-off and its tongue's bite in the groove, as the top
+  and the apron both move;
+- naming a board in `wood.movement` holds it flat (no `wood-cup`).
 
 ## What aicad does not check
 

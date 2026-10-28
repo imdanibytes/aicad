@@ -25,6 +25,10 @@ widths, and boards wider than about 200mm are scarce and cup: a wider part is gl
 (`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`) and
 a waste factor to the total (`WASTE`).
 
+**Cup and glue lines** (round two): a flatsawn board cups as its faces move apart over the year (`cup`, a typical
+model, `CUPPING`): the more than `CUP_LIMIT` a board cups, the more it wants holding flat or sawing narrower; a glue
+line across one part's grain that moves more than `GLUE_MOVE` over the year (a wide tenon in its leg) is warned.
+
 The coefficients are the Wood Handbook's table 13-5 (FPL-GTR-282, 2021; table 12-5 in the 1999 edition) and the
 dressed thicknesses NHLA's (the 1999 Handbook's table 5-4). First written from memory, they were read against
 reprints of the Handbook's chapters on 2026-10-28: the two oaks were the 1999 table's "commercial" rows, now the 2021
@@ -313,5 +317,56 @@ def check_part(part, profile=None) -> None:
     boards_of(part)
 
 
-__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "QUARTERS", "SAWN", "SPECIES", "Season", "Species", "board_feet",
-           "coefficient", "emc", "movement", "quarter_for", "season", "species"]
+# --- seasonal movement, round two: cup, and a glue line's movement across the grain --------------------------------
+
+CUPPING = Source("cup in a flatsawn board (after the Wood Handbook, FPL-GTR-282, chapter 13, 'Dimensional changes "
+                 "in wood' and its figure of the distortions of flats, squares and rounds as they dry)", "a flatsawn "
+                 "board cups away from the pith: its face nearer the bark lies along the growth rings and moves by "
+                 "the tangential coefficient, its face nearer the pith crosses them and moves partly by the radial "
+                 "one; quartersawn and riftsawn boards cup little", "typical",
+                 note="from memory (fs.usda.gov unreachable from the cloud box, 2026-10-28); the Handbook explains "
+                      "cup by the tangential to radial difference and gives no formula. aicad's model: the bark face "
+                      "moves by C_T, the pith face by the mean of C_T and C_R (PITH_FACE = 0.5 of the way to C_R), "
+                      "so over a moisture swing the faces' strains differ by de = PITH_FACE (C_T - C_R) swing; the "
+                      "board bends to the curvature de / t, and its cup (the sagitta across its width w) is "
+                      "w^2 de / (8 t). Quartersawn and riftsawn: none. A 180mm flatsawn white oak board 25mm thick "
+                      "cups about 0.85mm over a 6% to 12% year")
+GLUE_MOVEMENT = Source("a glue line across the grain", "a glued joint whose part moves more than about 1mm across "
+                       "the glue line over the year (a tenon wider than about 75 to 100mm in hardwood) shears the "
+                       "glue or splits the cheek: twin tenons halve it", "typical",
+                       note="from memory, shop practice (the construction conventions research §4 gives 100mm as "
+                            "the widest cross-grain glue line, `CROSS_GRAIN`); aicad takes 1mm of movement")
+CUP_FLAT = Source("how much cup a board may have", "a board that cups more than about 1mm across its width shows on "
+                  "a table top and wants planing, holding flat (breadboard ends, buttons, battens) or sawing "
+                  "narrower", "typical", note="from memory, shop practice; aicad's CUP_LIMIT")
+
+GLUE_MOVE = 1.0  # mm: a glue line moving more than this across the grain over the year warns, `GLUE_MOVEMENT`
+CUP_LIMIT = 1.0  # mm: a board cupping more than this, held flat by nothing, warns, `CUP_FLAT`
+PITH_FACE = 0.5  # how far the pith face's coefficient is from C_T toward C_R in a flatsawn board, `CUPPING`
+
+
+def cup(sp, sawn: str, width: float, thickness: float, swing: float) -> float:
+    """The cup (mm: the sagitta across its width) one board of species `sp` (a `Species`, or a material name in
+    `SPECIES`), sawn `sawn`, `width` x `thickness` mm, takes over a moisture swing of `swing` % (`Season.swing`:
+    the year's): `width^2 de / (8 thickness)`, `de` the two faces' strain difference, `PITH_FACE (C_T - C_R) swing`
+    for a flatsawn board and none for a quartersawn or riftsawn one (`CUPPING`, a typical model). 0 for an
+    engineered sheet. Refused (`bad-profile`) for a size not over 0, an unknown species or sawing."""
+    if isinstance(sp, str):
+        name, sp = sp, species(sp)
+        if sp is None:
+            raise AicadError(f"cup: no movement data for {name!r}; one of {', '.join(SPECIES)}", code="bad-profile")
+    if not isinstance(sp, Species):
+        raise AicadError(f"cup: a Species or a material name, got {sp!r}", code="bad-profile")
+    if sawn not in SAWN:
+        raise AicadError(f"cup: sawn is one of {', '.join(SAWN)}, got {sawn!r}", code="bad-profile")
+    if not (width > 0 and thickness > 0):
+        raise AicadError(f"cup: a board's width and thickness are over 0mm, got {width} x {thickness}",
+                         code="bad-profile")
+    if sawn != "flat" or sp.stable:
+        return 0.0
+    de = PITH_FACE * (sp.tangential - sp.radial) * abs(swing)
+    return width * width * de / (8 * thickness)
+
+
+__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "CUP_LIMIT", "GLUE_MOVE", "QUARTERS", "SAWN", "SPECIES", "Season",
+           "Species", "board_feet", "coefficient", "cup", "emc", "movement", "quarter_for", "season", "species"]

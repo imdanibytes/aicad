@@ -79,16 +79,22 @@ STEPPERONLINE_LEAD = Source("StepperOnline 17HS19-2004S1 drawing (A0842 rev 0, 2
 OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs)", "lead wire length "
                  "300mm", "public", url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
                  note="its tolerance is unpublished: none is taken off it. W3 (2026-10-23): the page is gone from the "
-                      "live site; the figure is archived (the research read it earlier)")
-LEAD_AWG = Source("a stepper motor's stock lead's rating (assumed gauge, then VDE 0298-4 group 2)", "23HS22-2804S: "
-                  "assumed AWG 22 (0.327mm²), group 2 at 0.25mm² 4.5A; 17HS19-2004S1: assumed AWG 24 (0.205mm²), "
+                      "live site; the figure is archived (the research read it earlier). Superseded 2026-10-27 by "
+                      "the maker's drawing, STEPPERONLINE_23HS22_LEAD: 500mm")
+STEPPERONLINE_23HS22_LEAD = Source("StepperOnline 23HS22-2804S drawing (oyostepper.com's copy, its sister store's)",
+                                   "four UL 1007 AWG22 leads, 500 ± 10mm", "maker",
+                                   url="https://www.oyostepper.com/images/upload/File/23HS22-2804S.pdf",
+                                   note="read 2026-10-27 (fetched on theaiserver: omc-stepperonline.com refused it). "
+                                        "Was 300mm, OZ_LEAD's reseller figure")
+LEAD_AWG = Source("a stepper motor's stock lead's rating (its gauge, then VDE 0298-4 group 2)", "23HS22-2804S: "
+                  "AWG 22 (0.327mm²), group 2 at 0.25mm² 4.5A; 17HS19-2004S1: assumed AWG 24 (0.205mm²), "
                   "group 2 at 0.14mm² 2A, both at 30°C", "typical",
                   url="https://www.zeuthen.desy.de/~sulanke/Projects/CTA/Dig_trigger/NectarCam/connectors/"
                       "max_current_vs_mm2.pdf",
-                  note="assumed: neither StepperOnline's 17HS19 drawing (via Maritex) nor Maritex's OMC 23HS22 page "
-                       "states the lead's AWG (W3 Task 2 read both, 2026-10-23; StepperOnline's own page refused the "
-                       "fetch); 22 and 24 are the usual gauges for 2.8A and 2A stock leads. The lead's `mm2` stays "
-                       "unpublished (None) until the drawing's AWG is read; replace this with it")
+                  note="the 23HS22's AWG 22 read 2026-10-27 on its drawing (drive_data.STEPPERONLINE_23HS22, 'UL "
+                       "1007 AWG22'); the 17HS19's assumed: neither its drawing (via Maritex, W3 Task 2, and "
+                       "oyostepper's copy, 2026-10-27) states the lead's AWG; 24 is the usual gauge for a 2A stock "
+                       "lead. That lead's `mm2` stays unpublished (None) until a drawing gives it")
 LEAD_OD = Source("a stepper motor's stock lead's outside", "4mm: four UL1007 cores side by side", "typical",
                  note="assumed: no maker publishes a stock lead's bundle; it draws the lead and sets its 10 x d turn, "
                       "nothing else")
@@ -569,8 +575,9 @@ CABLES = {c.name: c for c in (
            k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=1000, tolerance=15,
            stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-"),
            amps=2.0, amps_src=LEAD_AWG),
-    _cable("LEAD_23HS22", 4.0, 4, None, None, 10.0, OZ_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D, k_fixed=10.0,
-           fixed_src=KABELSCHLEPP_10D, flex=False, stock=300, stock_src=OZ_LEAD, amps=4.5, amps_src=LEAD_AWG),
+    _cable("LEAD_23HS22", 4.0, 4, awg_mm2(22), None, 10.0, STEPPERONLINE_23HS22_LEAD, od_src=LEAD_OD,
+           k_src=KABELSCHLEPP_10D, k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=500, tolerance=10,
+           stock_src=STEPPERONLINE_23HS22_LEAD, amps=4.5, amps_src=LEAD_AWG),
 )}
 
 

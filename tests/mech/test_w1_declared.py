@@ -128,7 +128,7 @@ def test_a_terminal_of_your_own_is_read_as_given():
     rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": plug}))
     _clean(rules)
     need = _lead_need(100) - 10 + 12  # the path and MY_PLUG's 12mm (the exit takes none)
-    assert rules["lead:reaches"].passed and f"{round(need, 1):g}mm needed of LEAD_23HS22's 300mm" in \
+    assert rules["lead:reaches"].passed and f"{round(need, 1):g}mm needed of LEAD_23HS22's 500mm" in \
         rules["lead:reaches"].message, rules["lead:reaches"].message
     length = rules["z:length"]
     assert "+ MY_PLUG 12 (typical) + FERRULE_05 11 (sourced)" in length.message, length.message

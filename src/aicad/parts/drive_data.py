@@ -1203,6 +1203,13 @@ STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' 
                        url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
                        note="the lower holding torque of the two listings is the value; omc-stepperonline.com was "
                             "blocked")
+STEPPERONLINE_23HS22 = Source("StepperOnline 23HS22-2804S drawing (oyostepper.com's copy, its sister store's)",
+                              "2.80A per phase, 0.90Ω ±10%, 2.50mH, 1.26N·m holding; four UL 1007 AWG 22 leads, "
+                              "500 ± 10mm", "maker",
+                              url="https://www.oyostepper.com/images/upload/File/23HS22-2804S.pdf",
+                              note="read 2026-10-27 (fetched on theaiserver: omc-stepperonline.com refused it); its "
+                                   "length and shaft were not read, so they keep STEPPERONLINE's row. Was 1.2N·m, the "
+                                   "lower of two resellers' listings")
 # batch 7 (audit m5): the AA's figures are the research's reading of Proax's listing (frame_motors_chains.md:189)
 ORIENTAL_PKP_AA = Source("Oriental Motor PKP268D28AA (Proax's listing)", "76mm (2.99in), 2.26N·m (320oz-in), 2.8A, "
                          "1.23Ω, 4.4mH, 494g·cm² (2.70oz-in²)", "maker",
@@ -1216,7 +1223,7 @@ ROTOR_23_TYPICAL = Source("a 54 to 56mm NEMA 23's rotor inertia", "260g·cm² (N
 TWIN = Source("a NEMA 23 with no curve of its own", "its closest electrical twin's Novanta curve, as a fraction of "
               "its holding torque", "typical", url=_NOVANTA,
               note="assumed: the 23HS22 (2.5mH) takes the M-2222-3.0's (2.6mH), the 76mm motors the M-2231-3.0's "
-                   "(R1 research); scaled by holding torque, so the 23HS22 is credited 1.18x the M-2222's torque at "
+                   "(R1 research); scaled by holding torque, so the 23HS22 is credited 1.24x the M-2222's torque at "
                    "speed and the PKP268 1.34x the M-2231's: the optimistic end, as pull-out at speed follows the "
                    "winding and the supply more than the holding torque")
 BRAKE_TYPICAL = Source("a stepper's power-off brake", "its static torque taken as the motor's holding torque",
@@ -1271,17 +1278,19 @@ class Nema23Model:
     lead: str = ""  # W1: its stock lead's catalogue name (aicad.parts.cable_data), "" for none published
 
 
-def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False, lead=""):
+def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False, lead="",
+           electrical=None):
     curve_src = NOVANTA_23 if not twin else TWIN
-    torque = MotorTorque(sourced(holding * N * m, src), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh, None,
-                         curve_src, curves=curves, twin=twin, current_source=src)
+    electrical = electrical or src  # the winding's and the holding torque's source, where it is not the body's
+    torque = MotorTorque(sourced(holding * N * m, electrical), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh,
+                         None, curve_src, curves=curves, twin=twin, current_source=electrical)
     return Nema23Model(name, sourced(length * mm, src), sourced(shaft * mm, src), torque,
                        sourced(holding * N * m, BRAKE_TYPICAL) if brake else None, lead)
 
 
 NEMA23_MODELS = {m.name: m for m in (
-    _model("23HS22-2804S", 56, 6.35, 1.2, 2.8, 0.9, 2.5, 260, STEPPERONLINE, ROTOR_23_TYPICAL, M2222_CURVES,
-           "M-2222-3.0", lead="LEAD_23HS22"),
+    _model("23HS22-2804S", 56, 6.35, 1.26, 2.8, 0.9, 2.5, 260, STEPPERONLINE, ROTOR_23_TYPICAL, M2222_CURVES,
+           "M-2222-3.0", lead="LEAD_23HS22", electrical=STEPPERONLINE_23HS22),
     _model("23HS30-2804S", 76.5, 6.35, 1.9, 2.8, 1.17, 4.36, 500, STEPPERONLINE, STEPPERONLINE, M2231_CURVES,
            "M-2231-3.0", lead="LEAD_23HS22"),
     _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP_AA, ORIENTAL_PKP_AA, M2231_CURVES,

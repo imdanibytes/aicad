@@ -210,7 +210,7 @@ def test_the_gate_passes_a_port_forwarded_level_by_level_and_a_childs_own_export
      "got 1mm, sw's parameter lead, not its port lead: a parameter named like a port shadows it (sw.lead reads the "
      "parameter): rename the parameter"),
     (lambda s: Cable("LEAD_23HS22", ends=(s.a.lead, s.b.lead), via=[s.chain]),
-     "LEAD_23HS22 is not chain-rated (Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs): a "
+     "LEAD_23HS22 is not chain-rated (StepperOnline 23HS22-2804S drawing (oyostepper.com's copy, its sister store's): a "
      "plain lead): end it at a port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
      "and run a chain cable (CF10_4X05C) from there through the chain: two Cables"),
     (lambda s: Cable("NOPE", ends=(s.a.lead, s.b.lead)), "Cable 'NOPE': aicad.parts has CF9_3X014"),

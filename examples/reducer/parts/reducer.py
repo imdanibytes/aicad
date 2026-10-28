@@ -3,7 +3,8 @@ generality test, 2026-10-27).
 
 Intake (assumed: this is an example):
 - Duty: a 0.75kW four-pole motor at 1440rpm drives the input (4.97N·m), a conveyor on the output, moderate shocks
-  (K_A 1.25), 8 hours a day for 20000 hours of bearing life.
+  (K_A 1.5, ISO 6336-6 Annex B's guide value; first taken as 1.25, light shocks' value), 8 hours a day for 20000
+  hours of bearing life.
 - Ratio about 12.5: two helical stages of 67/19 teeth, 3.53 each, 12.43 in all, the output at 116rpm and 59N·m.
 - Gears: normal modules 1.5mm (the first stage) and 2mm (the second), 20deg normal pressure angle, 15deg helix, no
   profile shift (19 teeth at 15deg cut no undercut). Steel 42CrMo4 quenched and tempered to about 300HV, hobbed

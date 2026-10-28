@@ -103,12 +103,12 @@ def test_a_screw_drive_gives_four_results(flat):
 
 
 def test_the_torque_at_24_and_48v(flat):
-    """R1 §7: the probe's Y rapid, about 110mN·m at 1500rpm, fails on 24V (75.3mN·m) and passes on 48V (169mN·m)."""
+    """R1 §7: the probe's Y rapid, about 110mN·m at 1500rpm, fails on 24V (79.1mN·m) and passes on 48V (178mN·m): the curves' fractions of the 23HS22's 1.26N·m."""
     ok = flat["drives(motor)"]
-    assert ok.measured.to(N * mm) == pytest.approx(107.8, abs=0.5) and ok.expected.to(N * mm) == pytest.approx(169.4,
+    assert ok.measured.to(N * mm) == pytest.approx(107.8, abs=0.5) and ok.expected.to(N * mm) == pytest.approx(177.9,
                                                                                                                 abs=0.1)
     short = _results(type("A", (Axis,), {"supply": 24})())["drives(motor)"]
-    assert short.status == "fail" and short.expected.to(N * mm) == pytest.approx(75.3, abs=0.1)
+    assert short.status == "fail" and short.expected.to(N * mm) == pytest.approx(79.1, abs=0.1)
     assert "or a higher supply (45V: its pull-out holds to higher speeds)" in short.message, short.message
     names = [i.name for i in ok.inputs]
     assert "J_screw" in names and "η" in names and "μ balls" in names and "supply" in names
@@ -173,7 +173,7 @@ def test_the_thrust_rule_and_the_crash_case(flat, big):
     c = flat["drives(motor): thrust"]
     # the nut's farthest from the BK10 at the range's low end: 300mm (THK's fixed-supported 10, the clone's root 9.7)
     assert "buckling 9.84kN (fixed-supported, 300mm from axis.bk to the farthest nut position" in c.message, c.message
-    assert "a stalled motor's 1.2N·m pushes 1.72kN into axis.bk, BK10 rated 3.1kN axial" in c.message and \
+    assert "a stalled motor's 1.26N·m pushes 1.8kN into axis.bk, BK10 rated 3.1kN axial" in c.message and \
         c.warns is None
     big = big["drives(motor): thrust"]
     assert big.status == "pass" and big.warns == "stall-thrust", big.message
@@ -1088,7 +1088,7 @@ def test_a_rotor_bound_short_torque_names_a_coarser_lead_that_passes():
     assert short.status == "fail" and "a finer lead" not in short.message, short.message
     assert ("a longer motor, less acceleration or a coarser lead (J·α is most of the torque: a coarser lead turns the "
             "rotor slower): an SFU1610 (600rpm at 100mm/s") in short.message, short.message
-    assert "x4.6; its units a BK12 and a BF12)" in short.message and "SFU1605" not in short.message, short.message
+    assert "x4.8; its units a BK12 and a BF12)" in short.message and "SFU1605" not in short.message, short.message
     named = _results(type("A", (Axis,), {"supply": 24, "screw_name": "SFU1610", "units": ("BK12", "BF12"),
                                          "bore": 10 * mm})())["drives(motor)"]
     assert named.status == "pass" and named.measured.to(N * mm) == pytest.approx(71.5, abs=0.5), named.message

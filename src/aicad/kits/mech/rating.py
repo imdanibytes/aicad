@@ -16,9 +16,11 @@ L10 life (ISO 281's basic rating life, deep-groove ball bearings' X and Y) and i
 thrust left on the shaft. `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and `key_checks` its bearing
 pressure.
 
-Every figure that is not computed is a `Source`, kind "standard" or "typical", noting where it is from. The
-standards' tables here were transcribed from memory of them, not re-read this session (the cloud network blocks
-the standards' and makers' sites): each Source says so, as aicad's rule for unread values asks."""
+Every figure that is not computed is a `Source`, kind "standard" or "typical", noting where it is from. The tables
+were first transcribed from memory; on 2026-10-27 they were read against the sources that are open (ISO 6336-5's
+Table 1 in the published sample of its 2003 edition, NSK's printing of ISO 281's X and Y, Ganter's and fasten.it's
+DIN 6885-1 tables, the standards' tables of contents) and each Source names what was read. A figure no open source
+gives still says it is unread, as aicad's rule for unread values asks."""
 import math
 from dataclasses import dataclass, field
 
@@ -35,18 +37,32 @@ from aicad.kits.mech.spec import GearError, check_of, inv
 __all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
            "parallel_key"]
 
-_UNREAD = "transcribed from memory of the standard, not re-read this session (the cloud network blocks it)"
+_UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27)"
+_ITEH_6336_5 = "https://cdn.standards.iteh.ai/samples/32503/46280fdc3865424a8d57a61d036bf354/ISO-6336-5-2003.pdf"
 
 ISO_6336_2 = Source("ISO 6336-2:2006 Calculation of load capacity of spur and helical gears, surface durability",
-                    "Z_H, Z_E, Z_epsilon, Z_beta and the contact stress sigma_H", "standard", note=_UNREAD)
+                    "Z_H, Z_E, Z_epsilon, Z_beta and the contact stress sigma_H", "standard",
+                    note=_UNREAD + "; the textbook spot checks hold: Z_E 189.8, Z_H 2.495 at 20deg")
 ISO_6336_3 = Source("ISO 6336-3:2006 Calculation of load capacity of spur and helical gears, tooth bending strength",
                     "method B: Y_F and Y_S at the outer point of single tooth contact, Y_beta, Y_ST = 2", "standard",
-                    note=_UNREAD)
-ISO_6336_1 = Source("ISO 6336-1:2006 Basic principles and influence factors", "K_A (Annex B's table: a uniform "
-                    "electric motor driving moderate shocks, 1.25), K_Fbeta = K_Hbeta^N_F", "standard", note=_UNREAD)
-ISO_6336_5 = Source("ISO 6336-5:2016 Strength and quality of materials", "Table 1's MQ lines: through-hardened alloy "
-                    "steel sigma_Hlim = 1.313 HV + 373, sigma_Flim = 0.425 HV + 187; case-hardened MQ 1500 and "
-                    "500MPa", "standard", note=_UNREAD)
+                    note="Y_ST = 2.0 read in ISO 6336-5:2003 5.3.2 (sigma_FE = sigma_Flim Y_ST, the reference test "
+                         "gear); method B's formulas " + _UNREAD)
+ISO_6336_1 = Source("ISO 6336-1:2006 Basic principles and influence factors, and ISO 6336-6:2006 Annex B",
+                    "K_A (ISO 6336-6's Annex B guide values, as DIN 3990's: a uniform driver, an electric motor, "
+                    "driving a machine with moderate shocks, 1.50), K_Fbeta = K_Hbeta^N_F", "standard",
+                    url="https://www.ondrives.com/images/uploaded/Ondrives%20General%20Gearbox%20Technical.pdf",
+                    note="read 2026-10-27: the standards' tables of contents put the K_A guide values in ISO "
+                         "6336-6:2006 Annex B (ISO 6336-1:2006's Annex B is crowning; ISO 6336-1:2019 5.3.2 holds "
+                         "them now); the values as Ondrives' table prints them (the standard itself was not open): "
+                         "a uniform driver 1.00, 1.25, 1.50, 1.75 for a uniform, light, moderate and heavy shock "
+                         "driven machine. Was 1.25 for moderate shocks, light shocks' value. K_Fbeta's formula "
+                         + _UNREAD)
+ISO_6336_5 = Source("ISO 6336-5:2003 Strength and quality of materials", "Table 1, MQ: through-hardened wrought "
+                    "alloy steel (V 5, V 6) sigma_Hlim = 1.313 HV + 373, sigma_Flim = 0.425 HV + 187, HV 200 to 360; "
+                    "case-hardened wrought steel (Eh 9, Eh 10) sigma_Hlim 1500MPa (HV 660 to 800), sigma_Flim 500MPa "
+                    "with a core of at least 30HRC (425 and 461MPa at 25HRC)", "standard", url=_ITEH_6336_5,
+                    note="read 2026-10-27 in the published sample of the 2003 edition (Table 1, pp. 6-7); the "
+                         "2016 edition was not open")
 AGMA_KV = Source("AGMA 2001-D04 dynamic factor (as Shigley, 9th ed., eq. 14-27, gives it)",
                  "K_v = ((A + sqrt(200 V))/A)^B, B = 0.25 (12 - Q_v)^(2/3), A = 50 + 56 (1 - B), V in m/s", "standard",
                  note="used in place of ISO 6336-1's K_v, whose methods need the gears' mass and stiffness; " + _UNREAD)
@@ -58,19 +74,32 @@ MIN_SAFETY = Source("Minimum safety factors", "S_Hmin 1.0, S_Fmin 1.4 (DIN 3990'
 MESH_EFFICIENCY = Source("Mesh efficiency", "0.98 per external helical stage, its bearings included", "typical",
                          note="hobbed and ground steel gears run 0.98 to 0.99 (Niemann; KHK)")
 SHIGLEY_X_Y = Source("ISO 281:2007 Table 3 (as Shigley, 9th ed., Table 11-1, gives it with f0 = 12.3)",
-                     "deep-groove ball bearings: e and Y by Fa/C0, X = 0.56 above e", "standard", note=_UNREAD)
+                     "deep-groove ball bearings: e and Y by Fa/C0, X = 0.56 above e", "standard",
+                     url="https://ais-industrialsupply.com/wp-content/uploads/2026/05/NSK-6X04-6X06.pdf",
+                     note="read 2026-10-27 against NSK's catalogue table (ISO 281's): f0 Fa/C0 0.172 to 6.89, e 0.19 "
+                          "to 0.44, Y 2.30 to 1.00, X 0.56; each of its nine rows is a row here at f0 = 12.3. Three "
+                          "rows here (0.021, 0.042, 0.070) are Shigley's, between ISO's. The same pages give f0 13.1 "
+                          "to 13.9 for the 6204 to 6206: at 12.3 the table reads a lower Fa/C0, so Y a little higher "
+                          "and P a little conservative")
 ISO_76 = Source("ISO 76:2006 Static load ratings", "P0 = max(Fr, 0.6 Fr + 0.5 Fa); s0 = C0/P0 at least 1 for quiet "
-                "running under normal loads", "standard", note=_UNREAD)
+                "running under normal loads", "standard",
+                url="https://ais-industrialsupply.com/wp-content/uploads/2026/05/NSK-6X04-6X06.pdf",
+                note="P0 read 2026-10-27 in NSK's catalogue (P0 = 0.6 Fr + 0.5 Fa, P0 = Fr when Fa/Fr <= 0.8); "
+                     "s0 " + _UNREAD)
 LIFE_TARGET = Source("Bearing life targets (Shigley, 9th ed., Table 11-4)", "machines for 8-hour service: 20000 to "
                      "30000 hours", "typical", note=_UNREAD)
 BEARING_LOAD_FACTOR = Source("Bearing load factor for gearing (Shigley, 9th ed., Table 11-5)",
                              "1.1 to 1.3 for commercial gearing: 1.2 taken", "typical", note=_UNREAD)
 DIN_6885 = Source("DIN 6885-1:1968 parallel keys, form A", "b x h and the shaft (t1) and hub (t2) depths by shaft "
-                  "diameter", "standard", note=_UNREAD)
+                  "diameter", "standard", url="https://fasten.it/en/norms/norm/din_6885-1",
+                  note="read 2026-10-27: every row (6 to 65mm, 2x2 to 18x11) matches fasten.it's table of the 1968 "
+                       "edition and, to 44mm, Ganter's GN 6885-1 sheet (live-katalog.ganternorm.com/pdf/ganter/en/"
+                       "6885_1.pdf, its t4 and t2)")
 KEY_PRESSURE = Source("Allowable key pressure", "100MPa on a steel hub, 50MPa on cast iron, steady loads "
                       "(Roloff/Matek's and Decker's ranges, 90 to 150 and 40 to 70MPa)", "typical", note=_UNREAD)
 STEEL_ELASTIC = Source("Steel's elastic constants", "E 206000MPa, Poisson 0.3 (ISO 6336-2's Z_E 189.8 for a steel "
-                       "pair)", "standard", note=_UNREAD)
+                       "pair)", "standard", note="Z_E = sqrt(E / (2 pi (1 - nu^2))) = 189.8 at these, computed; the "
+                       "standard's own wording " + _UNREAD)
 
 MPa = N / mm ** 2
 HOUR = 3600 * s
@@ -97,7 +126,8 @@ def _through_hardened(hv: float) -> tuple[Quantity, Quantity]:
 GEAR_MATERIALS = {
     "42CrMo4": GearMaterial("42CrMo4", *_through_hardened(300), "quenched and tempered to 300HV, hobbed"),
     "34CrNiMo6": GearMaterial("34CrNiMo6", *_through_hardened(330), "quenched and tempered to 330HV, hobbed"),
-    "18CrNiMo7-6": GearMaterial("18CrNiMo7-6", 1500 * MPa, 500 * MPa, "case hardened to 58 to 62HRC, ground"),
+    "18CrNiMo7-6": GearMaterial("18CrNiMo7-6", 1500 * MPa, 500 * MPa, "case hardened to 58 to 62HRC, its core at least "
+                                "30HRC (assumed: the usual core of this steel), ground"),
 }
 
 
@@ -165,7 +195,7 @@ def dynamic_factor(pitch_speed: float, accuracy: int) -> float:
 class Rating:
     """An external gear pair `mesh` carrying `torque` on its a at `speed`, over a common face `width` (ISO 6336,
     method B's tooth factors): `material` (both gears, or `material_b` for b; `GEAR_MATERIALS` or your own
-    `GearMaterial`), `application` K_A (1.25: an electric motor driving moderate shocks), `accuracy` Q_v (8, hobbed),
+    `GearMaterial`), `application` K_A (1.50: an electric motor driving moderate shocks), `accuracy` Q_v (8, hobbed),
     `face_load` K_Hbeta (1.3), `efficiency` (0.98, passed on to b's torque), `life` (hours: its load cycles are
     reported; the limits are the long-life ones, conservative for fewer cycles) and the minimum safety factors.
 
@@ -174,7 +204,7 @@ class Rating:
     `torque_b`, `speed_b`; `inputs` the factors with their sources. A ring or rack pair is not rated yet
     (`bad-gear`)."""
 
-    def __init__(self, mesh: Mesh, *, torque, speed, width, material="42CrMo4", material_b=None, application=1.25,
+    def __init__(self, mesh: Mesh, *, torque, speed, width, material="42CrMo4", material_b=None, application=1.5,
                  accuracy=8, face_load=1.3, efficiency=0.98, life=20000 * HOUR, min_contact=1.0, min_bending=1.4):
         source = caller_source()
         if not isinstance(mesh, Mesh):

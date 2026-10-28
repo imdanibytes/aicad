@@ -90,13 +90,13 @@ def test_each_axis_is_driven_at_its_stated_cut_and_z_is_held(router):
         "held when unpowered: the counterbalance's 35N is within the guides' 2.4N friction of plate's 34.8N weight"), \
         hold.message
     for c in drives:
-        if c.name.endswith(": thrust"):  # a stalled 1.2N·m motor stays under the BK10's 3.1kN and the coupler's 2N·m
-            assert "pushes 1.72kN into" in c.message and "BK10 rated 3.1kN axial" in c.message, c.message
+        if c.name.endswith(": thrust"):  # a stalled 1.26N·m motor stays under the BK10's 3.1kN and the coupler's 2N·m
+            assert "pushes 1.8kN into" in c.message and "BK10 rated 3.1kN axial" in c.message, c.message
 
 
 def test_the_y_rapid_passes_at_48v(router):
     [y] = [c for c in _checks(router, "drives(motor)") if c.path == "router.y" and c.name == "drives(motor)"]
-    assert y.message.startswith("155mN·m needed (x2) at 1500rpm, 169mN·m available: x1.1"), y.message
+    assert y.message.startswith("155mN·m needed (x2) at 1500rpm, 178mN·m available: x1.1"), y.message
     assert "at 45V (for a 48V supply)" in y.message, y.message
 
 
@@ -347,9 +347,9 @@ def test_the_spindle_span_rises_and_falls_with_z(router):
 
 def test_zs_lead_reaches_its_junction(router):
     """Decision 34: Z's motor turned half round on its shaft, its lead leaves toward the junction (W1 Task 9b: on the
-    chain's riser, 60mm behind its moving bracket); 300mm reaches."""
+    chain's riser, 60mm behind its moving bracket); its 500mm reaches (300mm, a reseller's, before 2026-10-27)."""
     reaches = _cable(router, "z_lead", "reaches")
-    assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in reaches.message, \
+    assert reaches.passed and "of LEAD_23HS22's 500mm" in reaches.message and "a coil to stow" in reaches.message, \
         reaches.message
     # W3: the current rule reads every link, and XH does not hold a 0.5mm² core: the junction is a JST_VH (7A), and
     # the conductor comes first, rated at 40°C with the chain's grouping (Z's and the spindle's cables loaded in it)
@@ -486,7 +486,7 @@ def test_its_cut_list_exports(router, tmp_path):
     needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
              for c in _checks(router, f"cables_ok({n}): reaches")]
     said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"
-    assert said in doc and f"each lead reaches ({needs[0]}, {needs[1]} and {needs[2]}mm of its 300mm)" in doc, said
+    assert said in doc and f"each lead reaches ({needs[0]}, {needs[1]} and {needs[2]}mm of its 500mm)" in doc, said
 
 
 # --- W1 Task 9b: nothing floating --------------------------------------------------------------------------------
@@ -589,7 +589,7 @@ def test_x_and_y_motors_leads_reach_their_junctions(router):
     cable carries its stated 10.4A (500W in at 48V), its ferrules unrated (the W1 Task 9 review's minor 4)."""
     for lead, cable in (("x_lead", "x_cable"), ("y_lead", "y_cable")):
         reaches = _cable(router, lead, "reaches")
-        assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in \
+        assert reaches.passed and "of LEAD_23HS22's 500mm" in reaches.message and "a coil to stow" in \
             reaches.message, reaches.message
         current = _cable(router, cable, "current").message
         assert current.startswith("2.8A (") and "CF9_4X05 rated 8.7A at 40°C (igus CF9" in current and \

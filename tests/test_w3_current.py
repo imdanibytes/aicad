@@ -263,7 +263,7 @@ def test_a_socket_with_no_terminal_chosen_says_so_not_a_bare_core():
 
 def test_a_rated_links_input_carries_its_sources_kind():
     """Fix batch 7 (M2): igus' own table is a maker's (datasheet); VDE 0298-4 group 2 from a public copy, read for a
-    cable with no maker's table, is typical, as is a stock lead's rating on an assumed gauge."""
+    cable with no maker's table, is typical, as is a stock lead's rating from VDE's table at its gauge."""
     a = _one("CF9_4X05", 2 * A)
     _, _, _, inputs = _rule(a, a.c)
     [conductor] = [i for k, i in inputs.items() if k.startswith("conductor")]
@@ -275,7 +275,7 @@ def test_a_rated_links_input_carries_its_sources_kind():
     a = _run(lambda: _Lead())
     _, message, _, inputs = _rule(a, a.c)
     [conductor] = [i for k, i in inputs.items() if k.startswith("conductor")]
-    assert conductor.provenance == "typical" and "assumed gauge" in conductor.source, (conductor, message)
+    assert conductor.provenance == "typical" and "then VDE 0298-4" in conductor.source, (conductor, message)
 
 
 class _Lead(Assembly):

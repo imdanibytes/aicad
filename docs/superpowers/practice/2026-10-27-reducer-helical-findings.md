@@ -100,6 +100,9 @@ Every choice is in the part file's docstring with why (the duty, the ratio split
     tables (ISO 6336-5's MQ lines, Shigley's X/Y table, DIN 6885's key sizes, SKF's 62xx ratings) are transcribed
     from memory; each `Source` says so. Spot checks against textbook values pass (Z_E 189.8, Z_H 2.495, Y_F·Y_S about
     2.9 for 20 teeth), but they need a read against the standards on a host that can fetch them.
+    **Checked 2026-10-27** (`2026-10-27-standards-check.md`): ISO 6336-5's MQ lines, NSK's ISO 281 X/Y rows, DIN
+    6885-1's keys and SKF's 62xx figures all match. K_A did not: 1.25 is light shocks' value, so the default and the
+    reducer's moderate-shock duty are now 1.50 (both stages still pass).
 11. **Rating covers external pairs only.** A ring (planetary) or rack pair is refused; no worm rating (efficiency,
     heat, wear), no bevel or crossed-helical gears at all.
 12. **Helical teeth are slow in the kernel.** A pinion cut on its shaft fuses its twisted teeth to the shaft in about

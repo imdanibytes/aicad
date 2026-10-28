@@ -32,10 +32,10 @@ def test_it_builds_clean(result):
     framing = [c for c in result.checks if c.name.startswith("framing ")]
     assert len([c for c in framing if c.name.startswith("framing span")]) == 8  # + 4 end rafters, ridge, header
     assert len([c for c in framing if c.name.startswith("framing sheet")]) == 10
-    assert len([c for c in framing if c.name.startswith("framing nails_hold")]) == 8 + 4
+    assert len([c for c in framing if c.name.startswith("framing nails_hold")]) == 8  # the inner rafters' ties
     assert len([c for c in framing if c.name.startswith("framing racking")]) == 4
     assert len(framing) > 150 and not [c for c in framing if c.warns]
-    assert len([c for c in framing if " tied to " in c.name]) == 12 + 24  # each rafter's, each stud's two
+    assert len([c for c in framing if " tied to " in c.name]) == 12 + 24 + 12  # + hold-downs
 
 
 def test_every_rafter_is_held_down_to_the_sole(result):
@@ -54,7 +54,7 @@ def test_the_anchors_are_bought(result):
     rows = {r.designation: r.qty for r in bom.rows if r.kind == "bought"}
     sheets = {k: n for k, n in rows.items() if k.startswith("OSB/3 9mm sheathing")}
     assert {k: n for k, n in rows.items() if k not in sheets} == {"Simpson Strong-Tie H2.5A hurricane tie": 12,
-                                                                  "Simpson Strong-Tie SSP stud plate tie": 24}, rows
+                                                                  "Simpson Strong-Tie SSP stud plate tie": 36}, rows
     assert sum(sheets.values()) == 10 and "OSB/3 9mm sheathing, cut 725 x 1900mm from a 1220 x 2440mm sheet" in sheets
 
 
@@ -127,18 +127,22 @@ def test_the_nails_carry_the_rafters_thrust(result):
     assert all(c.passed for c in holds.values()), [c.message for c in holds.values() if not c.passed]
     tie = holds["tl_3"]  # 3 x 3.35x75 through the 47mm tie into the rafter: Johansen mode e, 732N each
     assert "F_v,Rk 732N (Johansen mode e" in tie.message and "1.35G + 1.5Q (medium, k_mod 0.8)" in tie.message
-    assert 60 < float(tie.measured.rstrip("%")) < 90, tie.message
-    end = holds["l_rp_0"]  # 2 skew 3.75x90 nails carry the untied end rafter's thrust
-    assert "2 skew nails, each counted" in end.message and float(end.measured.rstrip("%")) < 60, end.message
+    # its three nails in one row along the tie's grain (the least favourable layout): n_ef 3^0.85 = 2.54
+    assert "n_ef 2.54 of 3 (rows of 3" in tie.message and 80 < float(tie.measured.rstrip("%")) < 100, tie.message
+    # an end rafter's top bears on the ridge over the gable's post (ridge="beam"): no thrust, so no nails_hold
+    assert "l_rp_0" not in holds
 
 
 def test_the_birdsmouth_ridge_and_header(result):
     spans = {c.name.split(":")[1].split(" on ")[0].strip(): c for c in result.checks
              if c.name.startswith("framing span")}
-    assert "notched 27.5mm over top (h_ef 72.5 of 100mm" in spans["l_rafter_3"].message
-    assert "k_v 0.71" in spans["l_rafter_3"].message
+    # the deepest notch at the plate: the heel's over the sheathing (31.3mm), deeper than the seat's over the plate
+    assert "notched 31.3mm over top and sheet_1 (h_ef 68.7 of 100mm" in spans["l_rafter_3"].message
+    assert "k_v 0.68" in spans["l_rafter_3"].message
     ridge, header = spans["ridge"], spans["header"]
-    assert re.search(r"0\.5\dkN at 24mm and 0\.5\dkN at 2976mm", ridge.message), ridge.message  # the end pairs
+    # the end pairs' tops land just outside the gables' posts, on the ridge's overhangs
+    assert re.search(r"0\.5\dkN at 24mm \(on its overhang\) and 0\.5\dkN at 2976mm \(on its overhang\)",
+                     ridge.message), ridge.message
     assert re.search(r"0\.\d\dkN at 4\d\dmm: bending", header.message), header.message  # the ridge post
     assert ridge.passed and header.passed
 
@@ -152,3 +156,6 @@ def test_every_wall_resists_racking(result):
     door = racks["f_wall"]  # two 725mm sheets beside the door, nailed at 100mm, govern
     assert "sheet_0 725mm wide (c 0.76), nails at 100mm" in door.message
     assert float(door.measured.rstrip("%")) > float(racks["k_wall"].measured.rstrip("%"))
+    # each sheathed run's ends held down to the sole: by the door, 1.78kN x 1.9 / 0.725 over 1.5 = 3.10kN on two SSPs
+    assert "jack_l, stud_1 to sole: 2 x SSP resist 3.56kN of 3.10kN (87%)" in door.message, door.message
+    assert "stud_0 to sole: 1 x SSP resist 1.78kN of 1.08kN" in racks["l_wall"].message

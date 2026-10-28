@@ -58,17 +58,23 @@ nailed and not tied counts its nails' withdrawal (EN 1995-1-1 8.3.2), which a sm
 run from the spans they name, so a load follows the design:
 - `framing.span(..., point=[(load, at)])` adds point loads, each a `framing.load(dead=, imposed=)` (kN), a bare force
   (imposed), `(dead, imposed, at)`, or another span's `framing.reaction(span, at=support)`; `at` is a length along the
-  member from its start or a part bearing on it (the middle of its bearing). Bending, shear and sag are by
-  superposition on the member hinged over each interior bearing; the span also checks shear (`k_cr` 0.67) and, for each
-  `framing.notch` of the member at a support, its notch shear by EN 1995-1-1 6.5.2 (`k_v`, the notch on the
-  bearing's side, a square notch `i = 0`).
+  member from its start or a part bearing on it (the middle of its bearing). By superposition: bending (each bay
+  simply supported, an overhang's hogging, a continuous member's hogging over an interior bearing), shear (`k_cr`
+  0.67), each bay's sag against span/300 and each overhang's tip against twice its length/300; for each support,
+  EN 1995-1-1 6.5.2's notch shear on the h_ef the deepest `framing.notch` of the member there leaves (`k_v`, a square
+  notch `i = 0`). A reaction is the member's continuous over its bearings (the three-moment equation), its dead
+  load on every bay and its imposed load patterned where it adds to that reaction.
 - `framing.thrust(span)`: the outward push at a sloped span's lower bearing (a rafter pair's, which a ceiling tie or
-  the nails at its foot carry); loads add (`a + b`) and scale (`2 * a`).
+  the nails at its foot carry); loads add (`a + b`) and scale (`2 * a`). With `ridge="board"` (the default) the
+  lower bearing takes the rafter's whole vertical load (`framing.reaction` there; at the top it refuses); with
+  `span(..., ridge="beam")` (a structural ridge, or one propped under the pair) both bearings take a beam's share and
+  there is no thrust.
 - `framing.nails_hold(joint, shear=, withdrawal=, duration="medium", service=2, secondary=False)` checks a
   `framing.nail` joint's nails against a load (a `framing.Load`, a force, or none): Johansen's lateral capacity
   (EN 1995-1-1 8.2.2, the rope effect included), the withdrawal (8.3.2), `n_ef` along a row, `k_mod` for each load
   combination's duration, and shear with withdrawal combined linearly. A smooth nail in end grain takes no lateral
-  load (a third, `secondary=True`, in a secondary structure) and no withdrawal.
+  load (a third, `secondary=True`, in a secondary structure) and no withdrawal. The nails are laid the least
+  favourable way for n_ef: each row along the grain filled before the next.
 
 **Sheathing and racking.** `framing.sheet(a, b, out=, spec="OSB/3 9", nails="2.65x50", spacing=150*mm)` is a bought
 `Sheet` (`framing_rules.SHEETS`) on the framing's face from corner `a` to corner `b` of its back face, standing off
@@ -76,15 +82,17 @@ along `out`, nailed round its edges at `spacing`; its check finds the nails that
 sheet that misses the framing), and the BOM buys each as a cut from a full sheet. `framing.racking(wall, wind=,
 face=, shared=2)` checks a wall panel against the wind's push on the parts in `face` above its half height, `shared`
 among the walls that carry it, by EN 1995-1-1 9.2.4.2 method A: each full-height sheet's nails `F_f,Rd b c / s`, x1.2
-at an edge, a sheet narrower than h/4 not counted. The hold-down each sheathed run's ends need (F h / b) is stated,
-not checked.
+at an edge, a sheet narrower than h/4 not counted. Each sheathed run's ends are held down against F h / b: the
+anchors (`framing.tie`) from the studs within 100mm of the end to the sole, or else their nails' withdrawal, or the
+check fails naming the end (the dead load on it not counted; the stud's bearing under the down force, and the sole's
+fixing below, not checked).
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
 
 Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
-legs and its own nails' placing, screws, bolts, glue, braces, cladding, a roof's diaphragm, hold-downs (stated, not
-checked), racking by method B, the sheets' cut list from whole sheets (each is bought as one), the timber's moisture
+legs and its own nails' placing, screws, bolts, glue, braces, cladding, a roof's diaphragm, the fixing below a sole
+plate, racking by method B, an axial force in a sloped member, the sheets' cut list from whole sheets (each is bought as one), the timber's moisture
 and shrinkage, its preservative treatment, and splices.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -758,6 +766,7 @@ class Span(Declaration):
     spacing: Quantity | None = None
     on_plan: bool = True
     point: tuple = ()  # `(Load, at)`: at mm along the member, or the part bearing on it
+    ridge: str = "board"  # a sloped member on two supports: "board" (a pair leaning at the top) or "beam"
 
     def default_name(self) -> str:
         return f"framing span: {self.member.name} on {', '.join(s.name for s in self.supports)}"
@@ -815,10 +824,13 @@ def _span_decl(span, call: str, source) -> Span:
 
 def reaction(span: Span, *, at) -> Load:
     """The reaction (vertical, characteristic dead and imposed) that the beam `span` checks (a `framing.span`
-    declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: each bay
-    read as simply supported, each overhang carried by its bearing (`aicad.kernel.framing.reactions`). A point load
-    on another span (`point=[(framing.reaction(rafter, at=self.ridge), self.post)]`) or a nail joint's load
-    (`framing.nails_hold(joint, shear=...)`)."""
+    declaration) puts on `at`, one of its supports, read from the model when the check that uses it runs: the member
+    continuous over its bearings (`aicad.kernel.framing.continuous`, the three-moment equation), its dead load on
+    every bay and its imposed load patterned where it adds to this reaction. A sloped member on two supports with
+    `ridge="board"` (the default: one of a rafter pair leaning on each other) puts its whole vertical load on its
+    lower support, as `framing.thrust` reads it, and none on the top, which refuses; with `ridge="beam"` both take
+    their share as a beam's. A point load on another span (`point=[(framing.reaction(rafter, at=self.ridge),
+    self.post)]`) or a nail joint's load (`framing.nails_hold(joint, shear=...)`)."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -834,8 +846,9 @@ def reaction(span: Span, *, at) -> Load:
 def thrust(span: Span) -> Load:
     """The horizontal thrust (characteristic dead and imposed) of the sloped member `span` checks (a rafter on its
     plate and a ridge board), read as one of a pair leaning on each other at the top: the moment of its vertical
-    loads about its lower bearing over the rise between its bearings. What its ceiling tie, or its nails to the plate
-    where it has none, carry (`framing.nails_hold(joint, shear=framing.thrust(e))`)."""
+    loads about its lower bearing over the rise between its bearings, the lower bearing taking the whole vertical
+    load (`framing.reaction`). What its ceiling tie, or its nails to the plate where it has none, carry
+    (`framing.nails_hold(joint, shear=framing.thrust(e))`). A span with `ridge="beam"` has none, and refuses."""
     source = caller_source()
     return Load((("thrust", _span_decl(span, "framing.thrust", source), None, 1.0),))
 
@@ -850,19 +863,23 @@ def _as_load(x, call: str, what: str, source, design: bool):
 
 @declares
 def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: Quantity, on_plan: bool = True,
-         point=(), name: str | None = None) -> Span:
-    """Check `member` (placed by `framing.member`) as a beam on `supports` (the members it bears on; the longest bay
-    between their bearings is read as simply supported), under `dead` and `imposed` area loads (kPa) gathered over
+         point=(), ridge: str = "board", name: str | None = None) -> Span:
+    """Check `member` (placed by `framing.member`) as a beam on `supports` (the members it bears on), under `dead`
+    and `imposed` area loads (kPa) gathered over
     `spacing` (the members' centres), the imposed load on plan (snow; `on_plan=False`: along the member, a floor's),
     and its own weight, and `point` loads: `[(load, at)]` or `[(dead, imposed, at)]`, each a characteristic force
     (a lone force counted as imposed) or a `framing.Load` (`framing.reaction` of another span: the gable post on a
     door header), `at` a length along the member from its start or a part bearing on it (the middle of its stretch
-    along the member). By superposition, each bay simply supported (an overhang hogging at its bearing): its
-    bending stress against its spec's design strength (a metric stock's EN 1995-1-1 fm_d against 1.35G + 1.5Q, a US
-    stock's NDS Fb against the loads as they are), its shear stress 1.5V/(k_cr b h) against f_v,d
-    (`framing_rules.EC5_SHEAR`; NDS Fv), its sag under the loads as they are against span/300, and, at each
-    support `member` is notched over (`framing.notch`, a birdsmouth), EN 1995-1-1 6.5.2's notch shear
-    (`framing_rules.EC5_NOTCH`)."""
+    along the member). By superposition: its bending stress (the worst of each bay simply supported, an overhang's
+    hogging at its bearing and, continuous, the hogging over an interior bearing) against its spec's design
+    strength (a metric stock's EN 1995-1-1 fm_d against 1.35G + 1.5Q, a US stock's NDS Fb against the loads as they
+    are), its shear stress 1.5V/(k_cr b h) against f_v,d (`framing_rules.EC5_SHEAR`; NDS Fv), its sag under the
+    loads as they are against span/300 (each bay simply supported) and each overhang's tip against twice its
+    length/300, and, at each support `member` is notched over (`framing.notch`, a birdsmouth), EN 1995-1-1 6.5.2's
+    notch shear (`framing_rules.EC5_NOTCH`) on the h_ef the deepest of its notches there leaves. `ridge=` reads a
+    sloped member on two supports: "board" (a rafter pair leaning on each other at a ridge board: a thrust, the
+    lower bearing taking the vertical load) or "beam" (its top carried by a ridge beam, or a ridge propped under it:
+    no thrust)."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -902,7 +919,11 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
                 raise ModelError(f"framing.span point at= is a length along {member.name} or the part bearing on "
                                  f"it, got {value_text(p[-1])}", code="bad-check-args", source=source)
         points.append((got, at))
-    return Span(member, sups, dead, imposed, spacing, bool(on_plan), tuple(points), name=name, source=source)
+    if ridge not in ("board", "beam"):
+        raise ModelError(f"framing.span ridge= is \"board\" (a rafter pair leaning on each other at the top) or "
+                         f"\"beam\" (the top carried by a ridge beam), got {value_text(ridge)}", code="bad-check-args",
+                         source=source)
+    return Span(member, sups, dead, imposed, spacing, bool(on_plan), tuple(points), ridge, name=name, source=source)
 
 
 @dataclasses.dataclass(frozen=True)

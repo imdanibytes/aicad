@@ -134,10 +134,38 @@ Picked without asking:
 - **The wind on the gables and roof** is shared between the two walls that carry it (`shared=2`), over the area above the wall's half height.
 
 What remains:
-1. **Hold-downs.** The uplift at each sheathed run's end (F h / b) is stated but not checked against the studs' ties or the floor.
+1. **Hold-downs.** The uplift at each sheathed run's end (F h / b) is stated but not checked against the studs' ties or the floor. *Since (the review fixes below): checked against the studs' ties to the sole; below the sole is still not checked.*
 2. **The sheet cut list.** Each sheet is bought as a whole sheet cut to size. No layout nests cuts on whole sheets, and there is no sheet section in `timber.md`.
 3. **Braces, a roof diaphragm, the floor deck and roof sheathing** aren't modelled.
 4. **OSB over a rafter notch.** The rafters are notched round the sheets; a real shed often stops the sheathing at the plate's top instead. Both are allowed; the shed's choice is noted.
 5. **Sources from memory.** Every EN 1995-1-1 figure (8.2/8.3, table 8.1, table 3.1, 6.1.7, 6.5.2, 9.2.4.2) and the OSB/3 sizes are from memory: no copy of the standard could be fetched. Each `Source(...)` says so.
 
 No OCCT issue; ids 454 and 455 are unused.
+
+### Review fixes (C, round two)
+
+- **Continuous beams.** A member over three or more bearings is solved as continuous by the three-moment equation (`kernel.framing.continuous`). Before, hinging it at each interior bearing read the interior reactions 25% low. Reactions take the dead load on every bay and the imposed load patterned where it adds to that bearing's reaction (an end bearing of two equal bays: 7/16 wL, not 3/8). Bending and shear take the worse of each bay simply supported and the continuous member (its hogging over the interior bearings, 5/8 wL of shear beside them). Sag is still read per bay simply supported, which is the safe side.
+- **`reaction()` agrees with `thrust()`.** A sloped span on two supports is `ridge="board"` by default: a rafter pair leaning on each other. Its lower bearing takes the whole vertical load, and `reaction(at=top)` refuses, because the top carries only the thrust. `ridge="beam"` reads the top as a beam's support and has no thrust. The shed's end rafters bear on the ridge right over the gable posts, so they are `ridge="beam"`; their skew nails' thrust check is gone, because they have no thrust.
+- **The deepest notch governs.** The notch shear at a support reads every notch of the member that reaches the bearing's stretch. The rafters' heel notch over the sheathing (31.3mm) is deeper than the birdsmouth over the plate (27.5mm): h_ef 68.7mm, k_v 0.68, 29% on a middle rafter.
+- **Overhang tips.** Each overhang's tip is checked as a cantilever plus its bearing's turn, against 2 x its length / 300.
+- **The ridge's check** is its own weight over the 2.9m between the posts, plus the end pairs' tops on its short overhangs past the posts. The message now says "(on its overhang)".
+- **Hold-downs checked.** `framing.racking` now checks each sheathed run's ends: the anchors from the studs within 100mm of the end to the sole, or else their nails' withdrawal. It fails where nothing holds an end down, or where what does is short. The gables had nothing, and their sheathed runs need 3.10kN (by the door) and 2.00kN (the back gable) characteristic against one SSP's 1.78kN. They now have two SSPs at each run's end: one on each face of a corner stud, and one on each king and jack stud by the door, their plate legs set apart. That is 12 more ties. The side walls' corner SSPs carry 61%.
+- **n_ef takes the least favourable layout.** Each row along the grain is filled before the next. A ceiling tie's three nails stand in one row, n_ef 3^0.85 = 2.54, and they now carry 92% (was 78%).
+- **Fuzz:**
+  - the patterned reactions never fall below the full load's
+  - a thrust reads the same from either end and balances about the top, overhangs included
+  - the overhang tips are linear in the load
+  - racking is in proportion to the nail's capacity
+
+The shed's figures after these fixes, all passing:
+
+| Check | Was | Now |
+|---|---|---|
+| Middle rafter's notch shear | 26% | 29% |
+| Ceiling-tie nails | 78% | 92% |
+| Racking, side walls | 29% | 61% (the hold-down) |
+| Racking, front gable | 67% | 87% (the hold-down) |
+| Racking, back gable | 49% | 56% (the hold-down) |
+| Joist on three bearers, shear | 20% | 22% |
+
+There are 328 checks, against 320 before: the end rafters' 4 nails_hold checks are gone, and 12 tie checks are new.

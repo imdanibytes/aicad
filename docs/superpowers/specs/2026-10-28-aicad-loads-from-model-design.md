@@ -143,8 +143,14 @@ master merged in and re-tested. No OCCT issues (450-459 unused).
   The valve checks both at 10^6 / 10^7 cycles.
 - **F. Vise and bike.** `thread.clamp_force` / `clamp_checks` (the power-screw equation, the screw's own minor d3,
   root von Mises, thread shear, buckling); `aicad.structure.space_frame` and `weld.frame_checks` (`Hold`, `Load`,
-  `Cycles`, `Stiffness`, `pedalling`). The vise clamps 7.86kN at 26.7N·m. The bike's seat and down tubes went to
-  .049in walls (the pedalling fatigue range was 270 of 193MPa; now 189), its mass limit 2.4 -> 2.8kg.
+  `Cycles`, `Stiffness`, `pedalling`). The vise clamps 7.86kN at 26.7N·m. The bike's pedalling fatigue range was
+  270 of 193MPa at the welded ends; after master's butted tubes (item 10) came in, the seat and down tubes are butted
+  1.2/0.7mm, the down tube 1-3/8in: 189 of 193MPa, the frame 2306g with its beads (its 2.4kg limit kept).
+
+After master was merged in (items 4, 7, 10): the chair's seat canvas, sleeved round its cross rails by item 10,
+pulls them together (1.5kN), so they went 3/4 x .049 -> 7/8 x .120in; the front frame's 20mm laser-cut tab has a 24mm
+eye (Table 3.9); `stands` reads each pivot bolt's grade from its `Pivot`; the chair weighs 8.06kg with its pivot
+hardware and its mass limit went 8 -> 8.5kg; the shed's racking reads item 10's nailed boards as its sheathing.
 
 Carry-overs: every EN, DIN and ISO figure here is from memory unless its `Source` says read (read them on a machine
 that reaches the standards); beam-column interaction in `stands`, Table 3.10's pin bending, the bolts bending

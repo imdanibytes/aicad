@@ -7,7 +7,10 @@ its thickness's coefficient) and the other does not (along its grain, or an engi
 grain. The widest such extent over `CROSS_GRAIN_WIDTH` (100mm) fails: the wood splits or the glue line lets go
 (`aicad.wood_rules.CROSS_GRAIN`); the message gives how far the moving part moves over it in a year. A mortise and
 tenon's rail must have its grain along the tenon (the axis its rail leaves the leg by), else it is a short-grain
-tenon and fails; a tenon shorter than 5 times its thickness passes with the warning `wood-tenon`.
+tenon and fails; a tenon shorter than 5 times its thickness passes with the warning `wood-tenon` (its length read
+from the rail as built where `wood.tenons_meet` cut its end). Its tenon, as built, is read against every other tenon
+in the same leg (`WoodJoint.others`): sharing volume, or closer than `wood_rules.TENON_GAP` (0.5mm), fails, naming
+`wood.tenons_meet` as the fix. A dovetail's check names its layout (its tails, slope and pins), as the kit cut it.
 
 **Movement** (`run_movement`): the board's width axis (across its grain, the wider) must lie along one of the
 assembly's axes. Its fixed line is the middle of its width (or `fixed_at`'s middle). Every holder is grown into a
@@ -28,6 +31,7 @@ from aicad import wood_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.boolean import _bounds, _make_box, meeting_result
 from aicad.kernel.faces import faces_of, volume
+from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.wood_lints import describe
 
 SLICE = 25.0  # mm: the widest slice of the board moved as one
@@ -112,6 +116,8 @@ def run_joint(node, decl, call) -> CheckResult:
     else:
         notes.append("long grain to long grain (no glue line across the grain)")
     warns, measured, expected = None, None, None
+    if decl.kind == "wood.dovetail":
+        notes.append(_dovetail_text(result.info, decl))
     if decl.kind == "wood.mortise_tenon":
         info = result.info
         ins = _AXES.index(info.b_rest[0][1]) if info.b_rest else None
@@ -121,12 +127,27 @@ def run_joint(node, decl, call) -> CheckResult:
             others = [k for k in range(3) if k != ins]
             t = min(ext[k] for k in others)
             length = ext[ins]
+            tenon = _tenon(b, rel, (lo, hi)) if decl.cut_back or decl.others else None
+            cut = decl.cut_back and tenon is not None
+            if cut:  # wood.tenons_meet cut its end: read it as cut, at its longest
+                t_lo, t_hi = _bounds(tenon)
+                length = t_hi[ins] - t_lo[ins]
+            clashes, clear = _tenons_meeting(node, decl, tenon, a)
+            problems += clashes
             measured, expected = f"{length:.3g}mm", f">= {rules.TENON_LENGTH * t:.3g}mm"
             if j != db["grain"]:
                 problems.append(f"{decl.b.name}'s grain runs along its {_AXES[db['grain']]}, across its tenon (which "
                                 f"leaves along its {_AXES[j]}): a short-grain tenon snaps along the grain; turn "
                                 f"{decl.b.name}'s grain along its length (grain = \"{_AXES[j]}\")")
-            notes.append(f"its tenon {t:.3g} x {max(ext[k] for k in others):.3g}mm, {length:.3g}mm long")
+            notes.append(f"its tenon {t:.3g} x {max(ext[k] for k in others):.3g}mm, {length:.3g}mm long"
+                         + (" at its longest, its end cut where it meets another (wood.tenons_meet)" if cut else ""))
+            extra = decl.args.get("extra")
+            routed = "routed (round ends, the tenon's edges rounded to match), " if decl.args.get("routed") else ""
+            if extra is not None and extra.value > 0:
+                notes.append(f"its mortise {routed}{extra.value:g}mm deeper ({ext[ins] + extra.value:.3g}mm)")
+            elif routed:
+                notes.append(f"its mortise {routed[:-2]}")
+            notes += clear
             if length < rules.TENON_LENGTH * t - 1e-6:
                 warns = "wood-tenon"
                 notes.append(f"shorter than {rules.TENON_LENGTH:g} times its thickness ({rules.TENON_LENGTH * t:.3g}mm; "
@@ -135,6 +156,69 @@ def run_joint(node, decl, call) -> CheckResult:
     if problems:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)}", measured, expected)
     return _result(node, decl, PASS, f"{decl.label}: {'; '.join(notes)}", measured, expected, warns=warns)
+
+
+def _dovetail_text(info, decl) -> str:
+    """How a dovetail was laid out: its tails, slope and pins (and lap), as the kit cut it."""
+    from aicad.kits.wood import _dovetail_layout
+
+    args = decl.args
+    run = float(str(args.get("slope", "1:8")).split(":")[1])
+    lap = args.get("lap")
+    t = _dovetail_layout(info, decl.a, decl.b.name, args.get("count"), run, bool(args.get("half_blind")),
+                         None if lap is None else lap.value)
+    if isinstance(t, str):  # the rule refused it already; nothing was cut
+        return t
+    kind = f"half-blind, a {t.lap:.3g}mm lap" if t.lap > 0 else "through"
+    return (f"{t.n} tails at 1:{t.run:g} ({kind}), each {t.tail:.3g}mm at its widest, its pins {t.pin:.3g}mm at their "
+            f"narrow end")
+
+
+def _tenon(built, rel, box):
+    """A rail's tenon as built (after every cut of the assembly), in its leg's axes: the rail's body moved by `rel`
+    (its place in the leg's axes), within the meeting's box; None when nothing is there."""
+    shape = built.local_body.shape.Moved(TopLoc_Location(rel))
+    op = nd_common(shape, _make_box(*box))  # its shapes are shared by the part's instances: left as they were
+    if not op.IsDone():
+        return None
+    out = op.Shape()
+    return out if faces_of(out) and volume(out) > TOL else None
+
+
+def _tenons_meeting(node, decl, tenon, leg) -> tuple[list[str], list[str]]:
+    """`(problems, notes)`: each other tenon in the same leg (`decl.others`) this one collides with, or comes within
+    `wood_rules.TENON_GAP` of (two tenons in one leg cannot both seat), and how far it passes each other."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    from aicad.kernel.boolean import meeting_result
+    from aicad.kernel.measure import _child
+
+    if tenon is None:
+        return [], []
+    out, notes = [], []
+    for name, rail, meeting in decl.others:
+        res = meeting_result(node, meeting)
+        if res is None:
+            continue
+        other = _tenon(_child(node, rail, decl), res.b_relative, res.box)
+        if other is None:
+            continue
+        common = _common_volume(tenon, other)
+        fix = (f"mitre or shorten them where they meet: self.<name> = wood.tenons_meet(self.{name}, self.{decl.call}, "
+               f"how=\"mitre\") (or how=\"shorten\")")
+        if common > TOL:
+            out.append(f"its tenon and {name}'s ({rail.name}'s) collide in {leg.part.name} ({common:.3g}mm³ shared): "
+                       f"two tenons in one leg cannot both seat; {fix}")
+            continue
+        dist = BRepExtrema_DistShapeShape(tenon, other)
+        apart = dist.Value() if dist.IsDone() else math.inf
+        if apart < rules.TENON_GAP - 1e-9:
+            out.append(f"its tenon comes within {apart:.2g}mm of {name}'s ({rail.name}'s) in {leg.part.name}, under "
+                       f"{rules.TENON_GAP:g}mm ({rules.TENONS_MEET.title}): the glue and the chips between them stop "
+                       f"one seating; {fix}")
+        else:
+            notes.append(f"clear of {name}'s tenon by {apart:.2g}mm")
+    return out, notes
 
 
 # --- movement ------------------------------------------------------------------------------------------------------

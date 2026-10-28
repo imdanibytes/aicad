@@ -213,6 +213,10 @@ class Cut(Feature):
                         f"{region.meeting._assembly._name or region.meeting._assembly.path}'s build()",
                         path=assembly.path, source=source,
                     )
+                if any(other._assembly is not assembly for other in region.also):
+                    raise EncapsulationError(f"Cut takes regions made from {assembly.path}'s own meetings; "
+                                             f"{region.path} reads another assembly's", path=assembly.path,
+                                             source=source)
                 if any(isinstance(t, RegionRef) and t.code() == region.code() for t in tools):
                     raise ModelError(f"Cut by= names {region.code()} twice",
                                      path=assembly.path, code="bad-feature-args", source=source)
@@ -483,6 +487,29 @@ class Meeting(Feature):
                                 f"{self.a.name} or {self.b.name}", source)
         return RegionRef(self, "half", toward=toward, source=source)
 
+    def made(self, maker: Callable, label: str, key: str, *, also=()) -> "RegionRef":
+        """A region a kit makes from the evaluated meeting (wood round two: a dovetail's tails, a routed
+        mortise, a drawbore's peg hole): `maker(geometry)` takes a `RegionGeometry` (this meeting's, and one for
+        each meeting of `also`, evaluated first) and returns the solids, in `a`'s own axes, as plain tuples
+        (`("box", lo, hi)`, `("prism", points, vector)`, `("cylinder", base, axis, radius, height)`,
+        `("minus", solid, [solids])`), or a string: why the joint is refused (`bad-joinery`). `label` names its
+        faces (`cut_by[dt_meeting.tails]`); `key` holds every number the solids depend on (the cache keys on it).
+        Pure Python: the kernel builds the solids."""
+        source = caller_source()
+        if not callable(maker) or not isinstance(label, str) or not isinstance(key, str):
+            raise _refuse(self, "made(maker, label, key): a function of a RegionGeometry, and two strings", source)
+        others = tuple(also)
+        if any(not isinstance(m, Meeting) for m in others):
+            raise _refuse(self, "made(also=...) takes meetings", source)
+        return RegionRef(self, "made", maker=maker, label=label, key=key, also=others, source=source)
+
+    def frame_at(self, maker: Callable, label: str, key: str) -> "MadeFrame":
+        """A frame a kit computes from the evaluated meeting, for `.on()` (a drawbore's peg, a wedge in its
+        kerf): `maker(geometry)` takes this meeting's `RegionGeometry` and returns `(origin, u, v, n)` in `a`'s
+        own axes (mm, unit vectors), or a string (refused, `bad-joinery`). Resolved after the meeting."""
+        source = caller_source()
+        return MadeFrame(self, 0, 0.0, source, maker=maker, label=label, key=key)
+
     def edge_frame(self, end: int = 0, inset: Quantity = 0 * mm) -> "MeetingFrame":
         """A frame on the outer edge of a contact where `b` rests on an edge
         of `a` (a lid on a back's top edge), for `.on()` (round 2 revisions:
@@ -516,6 +543,38 @@ class MeetingFrame:
 
     def __str__(self) -> str:
         return f"{self.meeting.path}.edge_frame(end={self.end}, inset={_number(self.inset)}mm)"
+
+
+@dataclass(frozen=True, eq=False)
+class MadeFrame(MeetingFrame):
+    """`meeting.frame_at(maker, label, key)`: a frame a kit computes from the evaluated meeting
+    (`kernel.boolean.made_frame`)."""
+
+    maker: Callable | None = None
+    label: str = ""
+    key: str = ""
+
+    def code(self) -> str:
+        """`self.db_meeting.frame_at("peg: d=10, offset=1.5")`: what it is, not code to run."""
+        return f'self.{self.meeting.name}.frame_at("{self.label}: {self.key}")'
+
+    def __str__(self) -> str:
+        return f"{self.meeting.path}.frame_at({self.label})"
+
+
+@dataclass(frozen=True)
+class RegionGeometry:
+    """What a kit's region or frame maker (`Meeting.made`, `Meeting.frame_at`) reads, in the meeting's `a`'s own
+    axes, mm: `info` (the rule's `RegionInfo`), `box` (the region's tight box, `(lo, hi)`), `a_box` (`a`'s own
+    body's box) and `b_box` (`b`'s, as placed in `a`'s axes), `boxed` (the region fills its box), and `also` (the
+    geometry of each meeting `made(also=)` names, in its own `a`'s axes)."""
+
+    info: RegionInfo
+    box: tuple
+    a_box: tuple
+    b_box: tuple
+    boxed: bool
+    also: tuple = ()
 
 
 def meeting(a: Part, b: Part, *, rule: Callable | None = None) -> Meeting:
@@ -608,19 +667,30 @@ class RegionRef:
     name, plus `.slabs` or `.half`."""
 
     def __init__(self, meeting: Meeting, kind: str, *, pattern: RegionPattern | None = None, select=None,
-                 toward: Part | None = None, source: str | None = None):
+                 toward: Part | None = None, source: str | None = None, maker: Callable | None = None,
+                 label: str = "", key: str = "", also: tuple = ()):
         self.meeting, self.kind, self.pattern, self.select, self.toward = meeting, kind, pattern, select, toward
         self.source = source
+        # a kit's made region (`Meeting.made`): its maker, the label its faces carry, the key of its numbers, and the
+        # other meetings it reads
+        self.maker, self.label, self.key, self.also = maker, label, key, also
+
+    @property
+    def meetings(self) -> tuple:
+        """The meetings it is made from: its own, then `also`'s."""
+        return (self.meeting, *self.also)
 
     @property
     def name(self) -> str:
-        """The key of the faces it cuts: `fl_meeting`, `fl_meeting.slabs`, `m.half`."""
+        """The key of the faces it cuts: `fl_meeting`, `fl_meeting.slabs`, `m.half`, `dt_meeting.tails`."""
         base = self.meeting.name or "<unassigned meeting>"
-        return base if self.kind == "whole" else f"{base}.{self.kind}"
+        tail = self.label if self.kind == "made" else self.kind
+        return base if self.kind == "whole" else f"{base}.{tail}"
 
     @property
     def path(self) -> str:
-        return self.meeting.path if self.kind == "whole" else f"{self.meeting.path}.{self.kind}"
+        tail = self.label if self.kind == "made" else self.kind
+        return self.meeting.path if self.kind == "whole" else f"{self.meeting.path}.{tail}"
 
     def selection_text(self) -> str:
         if isinstance(self.select, slice):
@@ -632,6 +702,9 @@ class RegionRef:
         base = f"self.{self.meeting.name}"
         if self.kind == "whole":
             return base
+        if self.kind == "made":  # what it is (a kit's region), not code to run
+            also = "".join(f", also=self.{m.name}" for m in self.also)
+            return f'{base}.made("{self.label}: {self.key}"{also})'
         if self.kind == "half":
             return f"{base}.half(toward=self.{self.toward.name})"
         return f"{base}.{self.pattern.code(counts)}{self.selection_text()}"

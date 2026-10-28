@@ -315,3 +315,61 @@ def check_part(part, profile=None) -> None:
 
 __all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "QUARTERS", "SAWN", "SPECIES", "Season", "Species", "board_feet",
            "coefficient", "emc", "movement", "quarter_for", "season", "species"]
+
+
+# --- joinery, round two (`aicad.kits.wood`: dovetails, a mortise's extra depth, drawbores, wedges, tenons that meet) --
+
+DOVETAILS = Source("dovetail proportions (hand-cut box and drawer dovetails)", "tails sloped 1:8 in hardwood and 1:6 "
+                   "in softwood (1:5 to 1:9 seen); a tail about 1.5 to 2.5 times a pin's widest, half pins at each "
+                   "edge; a pin's narrow end no less than about 3mm (an eighth of an inch: the narrowest a chisel "
+                   "cleans out); a half-blind dovetail's lap about a quarter of the drawer front's thickness, and "
+                   "never thinner than about 3mm", "typical",
+                   note="from memory (common bench practice: Tage Frid, Ian Kirby; unread here); aicad lays the tails "
+                        "out twice a pin's widest, at a pitch about twice the joint's depth, and refuses a lap over "
+                        "half the pins board")
+MORTISE = Source("a glued mortise's depth", "the mortise 1 to 2mm (1/16in) deeper than its tenon, for the glue the "
+                 "tenon pushes ahead of it and the chips left at the bottom", "typical",
+                 note="from memory (common bench practice; unread here); aicad takes 2mm on a blind tenon")
+DRAWBORE = Source("a drawbored mortise and tenon", "the peg hole through the tenon offset 1 to 3mm (1/32 to 1/8in) "
+                  "toward its shoulder from the hole through the mortise's cheeks, so the driven peg pulls the "
+                  "shoulder tight; a peg a quarter to a third of the tenon's width at most; each hole at least a "
+                  "peg's diameter from the tenon's end and the leg's face", "typical",
+                  note="from memory (Peter Follansbee, Chris Schwarz on drawboring; unread here); aicad takes a "
+                       "1.5mm offset and places the peg a third of the tenon's length from the leg's face, at least "
+                       "1.5 peg diameters")
+WEDGES = Source("a wedged through tenon", "two saw kerfs across the tenon's end, about a quarter of its width in "
+                "from each edge and two thirds of its length deep; the mortise's ends flared on the far face about "
+                "1:8 over a third of its depth, toward the leg's end grain (spreading along the leg's grain), so "
+                "the wedges spread the tenon into a dovetail it cannot pull out of", "typical",
+                note="from memory (common bench practice; unread here); aicad takes a 2mm kerf")
+TENONS_MEET = Source("two tenons meeting in one leg", "mitre their ends, or shorten one, leaving about 1mm between "
+                     "them; tenons closer than about 0.5mm, or overlapping, cannot both seat", "typical",
+                     note="aicad's choice (from memory of common practice)")
+
+SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine"})  # the softwoods of `SPECIES`
+DOVETAIL_SLOPE = {"hardwood": 8.0, "softwood": 6.0}  # run per unit rise: 1:8, 1:6, `DOVETAILS`
+DOVETAIL_SLOPES = (5.0, 9.0)  # 1:5 to 1:9, `DOVETAILS`
+DOVETAIL_PIN_MIN = 3.0  # mm at a pin's narrow end, `DOVETAILS`
+DOVETAIL_RATIO = 2.0  # a tail's widest over a pin's widest (1.5 to 2.5 typical), `DOVETAILS`
+DOVETAIL_PITCH = 2.0  # the default pitch, in the joint's depth (the pins board's thickness), `DOVETAILS`
+DOVETAIL_LAP = 0.25  # of the pins board's thickness, a half-blind dovetail's default lap, `DOVETAILS`
+DOVETAIL_LAP_MIN = 3.0  # mm, `DOVETAILS`
+DOVETAIL_LAP_MAX = 0.5  # of the pins board's thickness, `DOVETAILS`
+MORTISE_EXTRA = 2.0  # mm deeper than a blind tenon, `MORTISE`
+DRAWBORE_OFFSET = 1.5  # mm, `DRAWBORE`
+DRAWBORE_OFFSETS = (0.5, 3.0)  # mm, `DRAWBORE`
+DRAWBORE_PEG_MAX = 1 / 3  # of the tenon's width, `DRAWBORE`
+DRAWBORE_EDGE = 1.0  # peg diameters of wood between a hole and the tenon's end or the leg's face, `DRAWBORE`
+DRAWBORE_AT = 1 / 3  # the peg's place from the leg's face, of the tenon's length, `DRAWBORE`
+WEDGE_FLARE = (8.0, 1 / 3)  # the flare's slope (1:8) and its depth (of the mortise's), `WEDGES`
+WEDGE_KERF = 2.0  # mm, a saw kerf, `WEDGES`
+WEDGE_KERF_AT = 0.25  # each kerf in from its edge, of the tenon's width, `WEDGES`
+WEDGE_KERF_DEPTH = 2 / 3  # of the tenon's length, `WEDGES`
+TENON_GAP = 0.5  # mm: two tenons in one leg closer than this fail, `TENONS_MEET`
+TENONS_MEET_GAP = 1.0  # mm: `wood.tenons_meet`'s default gap, `TENONS_MEET`
+
+
+def dovetail_slope(material: str | None) -> float:
+    """The default slope of dovetails in `material` (run per unit rise, `DOVETAIL_SLOPE`): 1:6 in a softwood, 1:8
+    otherwise (a hardwood, or a material aicad has no species for)."""
+    return DOVETAIL_SLOPE["softwood" if material in SOFTWOODS else "hardwood"]

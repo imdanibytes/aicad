@@ -522,8 +522,8 @@ class Check(Declaration):
     ok: bool = False
     measured: object = None
     expected: object = None
-    # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "passed" (G1: a kit's
-    # analytic checks, `aicad.kits.mech.check_of`)
+    # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "measured <measured>,
+    # expected <expected>", else "passed" (G1: a kit's analytic checks, `aicad.kits.mech.check_of`)
     fix: str | None = field(default=None, kw_only=True)
     note: str | None = field(default=None, kw_only=True)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import aicad
-from aicad import M3, M4, Box, Part, mm
+from aicad import M3, M4, Box, Length, Part, m, mm
 from aicad.core.graph import ModelError
 from aicad.core.graph import ReservedNameError
 from aicad.errors import AicadError
@@ -310,6 +310,20 @@ def test_root_overrides_short_and_full():
     assert result.built.part.wall == 3 * mm
     result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"enclosure.wall": "2.5 mm"})
     assert result.built.part.wall == 2.5 * mm
+
+
+def test_overrides_take_every_length_unit():
+    """The shed: `-o length=3.6m` was refused, as overrides took only mm, cm and in. Metres and micrometres too."""
+    from aicad.project import Overrides
+
+    class Beam(Part):
+        length: Length = 3 * m
+
+        def build(self):
+            self.body = Box(self.length, 47 * mm, 100 * mm)
+
+    for text, value in (("3.6m", 3600), ("3.6 m", 3600), ("2500um", 2.5), ("2500µm", 2.5), ("0.5in", 12.7)):
+        assert Overrides({"length": text}, "beam").construct(Beam).length == value * mm, text
 
 
 def test_child_overrides_in_this_and_another_file():

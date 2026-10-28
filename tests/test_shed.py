@@ -75,6 +75,7 @@ def test_the_timber_pack(result):
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
+    assert profile.timber_longest is not None
     text, gaps = write_timber(result.built, bom_build(result, profile), profile)
     assert not gaps, gaps
     cut = text.split("## Cut list")[1].split("##")[0]
@@ -83,6 +84,7 @@ def test_the_timber_pack(result):
     for row in (line for line in buy.splitlines() if re.match(r"\| \d+ x \d+mm C16 \| [\d.]+ \|", line)):
         _, _, length, qty, pieces, off, _ = row.split("|")
         assert float(off) >= 0, row
+        assert float(length) <= 4.8, row  # the shed's [timber] longest
     schedule = text.split("## Nail schedule")[1]
     joints = [line for line in schedule.split("| nail (d")[0].splitlines() if line.startswith("| ") and "---" not in line]
     nails = [c for c in result.checks if c.name.startswith("framing ") and " nailed " in c.name or "skew-nailed" in c.name]

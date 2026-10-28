@@ -256,6 +256,33 @@ def test_lay_out_buys_the_shortest_length_that_holds_each_board():
     assert boards == [(4800.0, [2000, 2000, 700]), (1800.0, [900])]
 
 
+def test_lay_out_caps_the_lengths_bought_at_longest():
+    """`[timber] longest` (shed finding 4): no length over it is bought where the pieces allow; a piece no capped
+    length holds is laid out on the lengths sold over it, and `over_longest` names those."""
+    stock = [1800.0, 2400.0, 3000.0, 4800.0, 7200.0]
+    pieces = [3000, 2900, 1200, 1100, 5000]
+    assert max(b[0] for b in rules.lay_out(pieces, stock)) == 7200.0
+    laid = rules.lay_out(pieces, stock, longest=4800.0)
+    assert sorted(p for _, ps in laid for p in ps) == sorted(pieces)
+    assert rules.over_longest(laid, 4800.0) == [(7200.0, [5000])]
+    assert all(b[0] <= 4800.0 for b in laid if b[1] != [5000])
+    assert rules.lay_out([500], stock, longest=1000.0) == [(1800.0, [500])]  # under the shortest sold: that one
+
+
+def test_timber_longest_reads_from_the_profile(tmp_path):
+    from aicad.errors import AicadError
+    from aicad.profile import Profile, load_profile
+
+    (tmp_path / "aicad.toml").write_text('[timber]\nlongest = "4.8m"\n')
+    assert load_profile(tmp_path / "aicad.toml").timber_longest == 4800 * mm
+    assert Profile().timber_longest is None
+    for bad in ('longest = "0m"', 'longest = "4.8deg"', 'shortest = "1m"'):
+        (tmp_path / "aicad.toml").write_text(f"[timber]\n{bad}\n")
+        with pytest.raises(AicadError) as exc:
+            load_profile(tmp_path / "aicad.toml")
+        assert "timber." in str(exc.value.path), bad
+
+
 def test_hull_inset_and_fits():
     square = hull([(0, 0), (100, 0), (100, 100), (0, 100), (50, 50), (20, 80)])
     assert len(square) == 4 and area(square) == pytest.approx(10000)

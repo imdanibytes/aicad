@@ -855,8 +855,12 @@ def _allow_note(result: CheckResult, allow) -> CheckResult:
 
 
 def _check(node: Built, decl: Check) -> CheckResult:
-    if decl.ok:
-        return _result(node, decl, PASS, decl.note or "passed", decl.measured, decl.expected)
+    if decl.ok:  # with no note, its numbers (the valve's gland stretch and fill, and spring index, said "passed")
+        shown = (lambda v: f"{v:.3g}" if isinstance(v, float) else _text(v))  # a kit's raw ratio to 3 figures
+        said = [f"measured {shown(decl.measured)}"] if decl.measured is not None else []
+        if said and decl.expected is not None:
+            said.append(f"expected {shown(decl.expected)}")
+        return _result(node, decl, PASS, decl.note or ", ".join(said) or "passed", decl.measured, decl.expected)
     parts = []
     if decl.measured is not None:
         parts.append(f"measured {_text(decl.measured)}")

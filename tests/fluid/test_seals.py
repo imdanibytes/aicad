@@ -66,3 +66,26 @@ def test_refusals(call, words):
     with pytest.raises(fluid.SealError, match=words) as err:
         call()
     assert err.value.code == "bad-seal"
+
+
+def test_a_passing_gland_and_spring_state_their_numbers():
+    """The valve's review: the stretch, fill and spring index passes said only "passed"; with no note, a pass reads
+    "measured ..., expected ..."."""
+    from aicad import Box, Part, build
+    from aicad.kits import mech
+
+    gland = fluid.Gland(fluid.oring(25 * mm, 1.5 * mm), "piston", 28 * mm)
+    spring = mech.CompressionSpring(1.9 * mm, 17 * mm, 6, 46 * mm)
+
+    class Rig(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+        def checks(self):
+            yield from gland.checks(10 * fluid.bar)
+            yield from spring.checks(24 * mm, 30 * mm, axis_guided=True)
+
+    by = {c.name.rsplit(": ", 1)[1]: c for c in build(Rig()).checks if ": " in c.name}
+    assert by["stretch"].passed and by["stretch"].message == f"measured {gland.stretch:.1%}, expected 0 to 5%"
+    assert by["fill"].message == f"measured {gland.fill:.0%}, expected <= 85%"
+    assert by["index"].message == f"measured {spring.index:.1f}, expected 4 to 20"

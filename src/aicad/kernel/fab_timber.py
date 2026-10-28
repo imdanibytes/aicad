@@ -145,18 +145,22 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     lines += ["", "## Pieces to cut", "", "| stock | cut (mm) | start | end | notched | qty |", "|---|---|---|---|---|---|"]
     lines += [f"| {s} | {c} | {a} | {b} | {'yes' if n else 'no'} | {q} |"
               for (s, c, a, b, n), q in sorted(pieces.items(), key=lambda kv: (kv[0][0], -kv[0][1]))]
+    cap = profile.timber_longest.value if profile is not None and profile.timber_longest is not None else None
+    capped = f", none longer than {cap / 1000:g}m (`[timber] longest`) where its pieces allow" if cap is not None else ""
     lines += ["", "## Lengths to buy", "",
               f"Each section's pieces laid out on the lengths it is sold in ({rules.CUT_LIST.title}: first fit "
               f"decreasing, a {rules.KERF:g}mm kerf between pieces, {rules.END_TRIM:g}mm trimmed off each end), each "
-              f"length the shortest sold that holds its pieces.", "",
+              f"length the shortest sold that holds its pieces{capped}.", "",
               "| stock | length (m) | qty | pieces (mm) | offcut (mm) |", "|---|---|---|---|---|"]
     total_bought = total_used = 0.0
+    over = []
     for section, (spec, cuts) in by_section.items():
         stock = [q.value for q in spec.stock_lengths] if spec is not None else []
         if not stock:
             gaps.append(Gap(section, f"{section}: no stock lengths known", "use a timber card stock"))
             continue
-        laid = rules.lay_out(cuts, stock)
+        laid = rules.lay_out(cuts, stock, cap)
+        over += [(section, x) for x in rules.over_longest(laid, cap)]
         groups: dict = {}
         for length, ps in laid:
             if length is None:
@@ -174,11 +178,14 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     for section, (spec, cuts) in by_section.items():
         if spec is None:
             continue
-        laid = [x for x in rules.lay_out(cuts, [q.value for q in spec.stock_lengths]) if x[0] is not None]
+        laid = [x for x in rules.lay_out(cuts, [q.value for q in spec.stock_lengths], cap) if x[0] is not None]
         lines.append(f"| {section} | {len(laid)} | {sum(x[0] for x in laid) / 1000:g} |")
     if total_bought:
         lines += ["", f"Bought {total_bought / 1000:g}m, cut {total_used / 1000:.2f}m: "
                       f"{100 * (1 - total_used / total_bought):.0f}% offcut and kerf."]
+    for section, (length, ps) in over:
+        lines += ["", f"A {length / 1000:g}m length of {section} is over `[timber] longest` ({cap / 1000:g}m): "
+                      f"{' + '.join(str(x) for x in ps)}mm needs it (or a splice over a support)."]
     nails = nail_totals(root)
     if nails:
         lines += ["", "## Nail schedule", "", "| joint | through | into | nails | how |", "|---|---|---|---|---|"]

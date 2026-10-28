@@ -1425,9 +1425,15 @@ class Part(Node):
                  or (self.__dict__.get(name) if isinstance(self.__dict__.get(name), PartPattern) else None))
         if clash is not None and clash is ref:  # A1: a part exported under its own name names one thing
             clash = None
-        if clash is not None or name in self._param_specs:
-            what, kind = (("a feature", "features") if isinstance(clash, Feature) else
-                          ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
+        if clash is None and name in self._param_specs:  # the chair's `fold` drive and its `folding` linkage
+            raise DuplicateNameError(
+                f"'{name}' is already a parameter; ports and parameters share one namespace (self.{name}, the path "
+                f"{self.path}.{name} and -o {name}= all name the parameter), pick another port name, like "
+                f"'{name}_port' (a motion's port is often named for the motion: 'folding' beside a 'fold' angle)",
+                path=self.path, source=source,
+            )
+        if clash is not None:
+            what, kind = ("a feature", "features") if isinstance(clash, Feature) else ("a child part", "parts")
             raise DuplicateNameError(
                 f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
                 path=self.path, source=source,

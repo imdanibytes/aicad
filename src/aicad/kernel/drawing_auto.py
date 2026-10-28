@@ -44,6 +44,7 @@ from aicad.errors import AicadError
 from aicad.kernel.drawing_dims import ORTHO, _Shop
 from aicad.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
+from aicad.kits.mech.fits import declared_fit
 
 AXES = "xyz"
 # the views that see a face end on, best first (spec §8)
@@ -642,8 +643,12 @@ def _steps(a: _Auto, items, size_rec) -> None:
                 a.ordinate(view, p, {"feature": item, "corner": _pt(p), "end": "centre"}, axis=j)
         keys = {f"sized {item} {AXES[x]}" for x in plan} | {f"located {item} {ax}" for ax in it.get("on_axis", ())}
         whole = next((size_rec[x] for x in plan if x in size_rec), None) if spans(it) else None
+        fit = declared_fit(a.node.part, it["feature"], shaft=True)
+        text = f"⌀{a.num(d)}" if fit is None else tolerance.fit_text(d, fit, strict=False)  # hardware-fits §1
         if whole is not None:  # the blank's own diameter (a turned part's largest): its overall size reads ⌀
-            whole["text"], whole["what"] = f"⌀{a.num(d)}", "diameter"
+            whole["text"], whole["what"] = text, "diameter"
+            if fit is not None:
+                whole["fit"] = fit
             whole["covers"] = tuple(sorted(set(whole["covers"]) | keys))
             i = a.records.index(whole)
             for v, ms in a.marks.items():
@@ -662,7 +667,9 @@ def _steps(a: _Auto, items, size_rec) -> None:
         before = len(a.records)
         a.linear(view, p, q, j, d, it["expr"], it["basis"], sized=(item,), what="diameter")
         rec = a.records[before]
-        rec["text"], rec["covers"] = f"⌀{a.num(d)}", tuple(sorted(keys))
+        rec["text"], rec["covers"] = text, tuple(sorted(keys))
+        if fit is not None:
+            rec["fit"] = fit
         a.marks[view][-1] = replace(a.marks[view][-1], text=rec["text"])
 
 
@@ -937,6 +944,71 @@ def _threads(a: _Auto, node, profile) -> None:
         a.marks[view].append(CalloutMark(a.views[view].flat(mid), text, r, ref=("auto", len(a.records) - 1)))
 
 
+def _flats(a: _Auto, node) -> None:
+    """Each `WrenchFlats` (the valve's finding 14): its size, `AF 36 hex` or `AF 41 (2 flats)`, on a leader to the
+    flats, and their length from where they start along the axis, in the first drawn view that shows the axis true
+    (its frame as the kernel cut it, `Built.drilled`)."""
+    from aicad.core.flats import WrenchFlats
+
+    drilled = getattr(node, "drilled", None) or {}
+    for f in node.part.features:
+        if not isinstance(f, WrenchFlats):
+            continue
+        path, frame = f.path, drilled.get((f, None))
+        got = a.measured(f"bbox({path}.flat)")
+        if frame is None or got is None:
+            a.notes.append(f"not placed: the wrench flats {path}: measure finds none of their faces")
+            continue
+        o, n = np.array(frame.origin, float), np.array(frame.n, float)
+        p, q = np.array(a.frame.apply(tuple(o))), np.array(a.frame.apply(tuple(o + f.length * n)))
+        u = q - p
+        k = int(np.argmax(np.abs(u)))
+        view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
+                           if v in a.views and a.views[v].shows(k)])
+        if view is None or abs(abs(float(u[k])) - f.length) > 1e-6:
+            a.notes.append(f"not placed: the wrench flats {path}: no drawn view shows their axis true")
+            continue
+        a.linear(view, p, q, k, float(f.length), got["expr"], {got["expr"]: got}, located=(path,), sized=(path,),
+                 what="flats length")
+        a.records[-1]["covers"] = (f"located {path} {AXES[k]}", f"sized {path} {AXES[k]}")
+        a.records.append({"kind": "callout", "auto": True, "view": view, "feature": path, "text": f.text,
+                          "af": f.af, "flats": f.flats, "gaps": (), "located": (), "sized": (path,), "far": False,
+                          "covers": (f"sized {path}",)})
+        a.marks[view].append(CalloutMark(a.views[view].flat((p + q) / 2), f.text, f.af / 2,
+                                         ref=("auto", len(a.records) - 1)))
+
+
+def _keyseats(a: _Auto, node) -> None:
+    """Each `mech.keyseat` (hardware-fits spec §1): its width with its class (P9 or N9) and its depth from the far
+    side of the diameter, `d - t1` with DIN 6885-1's tolerance, on a leader to its floor in the first drawn view that
+    sees the floor end on (its plan and depth are the pocket's own records)."""
+    from aicad.kits.mech.fits import keyseats_of
+
+    for ks in keyseats_of(node.part):
+        path = f"{node.part.path}.{ks.name}"
+        floor = a.measured(f"{path}.end.normal")
+        if floor is None:
+            a.notes.append(f"not placed: the keyseat {path}'s width and depth: measure finds no floor of it")
+            continue
+        u = a.shop.direction(floor["value"])
+        k = int(np.argmax(np.abs(u)))
+        face = ("+" if u[k] > 0 else "-") + AXES[k].upper()
+        view = a.view_for(FACE_VIEWS[face]) or a.view_for(list(a.views))
+        if view is None:
+            a.notes.append(f"not placed: the keyseat {path}'s width and depth: no orthographic view is drawn")
+            continue
+        try:
+            text = f"keyseat {ks.width_text()}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
+        except tolerance.ToleranceError as err:
+            text = f"keyseat {a.num(ks.key.b.value)} {ks.width_fit}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
+            a.notes.append(err.message)
+        a.records.append({"kind": "callout", "auto": True, "view": view, "feature": path, "text": text,
+                          "keyseat": ks.key.name, "fit": ks.width_fit, "depth": ks.depth, "gaps": (), "located": (),
+                          "sized": (path,), "far": False, "covers": (f"sized {path}",)})
+        a.marks[view].append(CalloutMark(a.views[view].flat(a.shop.point(floor["location"])), text,
+                                         ref=("auto", len(a.records) - 1)))
+
+
 OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut",
               "Skin": "skin cut"}
 OTHER = {"Shell": "shell", "Split": "split", "Draft": "draft"}
@@ -981,6 +1053,7 @@ def features(node, parent, rows, cuts) -> list:
     from aicad.core.features import Chamfer, Fillet, Holes, Revolve
     from aicad.drawing.lint import Feature
     from aicad.parts.clips import MountCut
+    from aicad.core.flats import WrenchFlats
     from aicad.thread.feature import Thread
 
     per: dict = {}
@@ -1008,7 +1081,7 @@ def features(node, parent, rows, cuts) -> list:
         elif isinstance(f, Revolve) and getattr(f, "cut", False):  # its profile (`_turned`): shoulders, diameters
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
-        elif isinstance(f, Thread):  # its designation's callout sizes it, its length locates its end
+        elif isinstance(f, (Thread, WrenchFlats)):  # its callout sizes it (a designation, AF), its length locates it
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
         else:
@@ -1147,6 +1220,8 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     _pockets(a, items)
     _edges(a, node)
     _threads(a, node, profile)
+    _flats(a, node)
+    _keyseats(a, node)
     _turned(a, node)
     got, notes = solid_items(result, node, frame) if solids is None else solids
     a.notes += notes

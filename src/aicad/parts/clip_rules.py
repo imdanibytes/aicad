@@ -443,6 +443,16 @@ def _rule_c(spec, plan: Mount, item: str, lo: float, hi: float | None, words: st
                 f"length to suit: no stock length past {given} engages {least:g}mm"
                 f"{'' if cap is None else f' within {cap:g}mm'} ({words})")
     why = f"{n:g}mm under its head by rule C: {given} + {n - base:g}mm of thread ({words})"
+    src = getattr(spec.base, "source", None)
+    if getattr(spec.base, "typical", False) and getattr(src, "title", "given") != "given":
+        # spec §6: a catalogue row's typical base says which bases the length still suits (a given one is measured)
+        # to 0.01mm, inward: the ends said are bases the length suits
+        lo_base = math.ceil(max(0.0, n - cap) * 100 - 1e-6) / 100 if cap is not None else 0.0
+        hi_base = math.floor(min(n - least, spec.height.value if spec.height is not None else n - least) * 100
+                             + 1e-6) / 100
+        why += (f"; the base is typical, not the maker's: this length engages {least:g}mm or more"
+                f"{'' if cap is None else f' within {cap:g}mm'} under any base from {lo_base:g} to {hi_base:g}mm "
+                f"(measure it: ClipSpec.with_base)")
     if short:
         why += (f"; short: engages {n - base:g}mm of the {target:g}mm target (2·d, aluminium's: Nord-Lock), the "
                 f"longest within {cap:g}mm" if cap is not None else f"; short of the {target:g}mm target")

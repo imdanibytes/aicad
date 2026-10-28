@@ -1,7 +1,13 @@
 """F1 Task 10's fixture: a cnc base, a printed bracket and a cnc cap on it, a 200mm MGN12 with a carriage, two screw
-joints (the bracket's declared, the cap's derived), a `buy`, a `step_note`, a `build_order`, and no cable."""
+joints (the bracket's declared, the cap's derived), a `buy`, a `step_note`, a `build_order`, and no cable. Its rail's
+spec has no cut-to-length order (hardware-fits-buying spec §6 gives the catalogue's MGN12 one), so the pack has a gap
+to list."""
+import dataclasses
+
 from aicad import (M3, M5, Assembly, Box, Holes, Part, build_order, buy, hole, joint, mm, screw_fits, step_note, xyz)
-from aicad.parts import Carriage, Rail
+from aicad.parts import MGN12, Carriage, Rail
+
+NO_ORDER = dataclasses.replace(MGN12, cut=None)
 
 
 class Plate(Part):
@@ -40,7 +46,7 @@ class Kit(Assembly):
         self.plate = Plate()
         self.bracket = Bracket()
         self.cap = Cap().at(0 * mm, 30 * mm, 0 * mm)
-        self.rail = Rail("MGN12", 200 * mm).at(0 * mm, -30 * mm, 0 * mm)
+        self.rail = Rail(spec=NO_ORDER, length=200 * mm).at(0 * mm, -30 * mm, 0 * mm)
         self.car = Carriage("MGN12H")
         joint(self.rail.top, self.car.rail)
 

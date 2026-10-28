@@ -458,7 +458,9 @@ def test_each_registered_lint_matches_its_implementation():
             # plan rev 2 item 10: the profile-cutting lints
             "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
             # plan rev 2 item 10: the sewn lints
-            "sewn-stock", "sewn-width"} == set(LINTS)
+            "sewn-stock", "sewn-width",
+            # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
+            "sheet-clinch", "mould-boss-sink"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -515,7 +517,10 @@ def test_each_registered_lint_matches_its_implementation():
                                            # F1: a B-rep hole no feature lists, raised by the pack (Task 6)
                                            "unlisted-hole",
                                            # F1: a rail's end distance outside its maker's, raised by the pack (Task 7)
-                                           "fab-rail-end"}
+                                           "fab-rail-end",
+                                           # hardware spec §6: a cut over its maker's longest piece, a cable core no
+                                           # crimp contact takes, raised by the pack
+                                           "fab-stock-length", "fab-contact-wire"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

@@ -60,3 +60,24 @@ def test_the_fab_pack_has_the_blanks(root):
     assert "0.325" in table and "pc_case.chassis.intake" in table
     bom = next(pack.glob("**/bom.csv")).read_text()
     assert "flat from 1mm sheet, 6 bends" in bom
+    # hardware spec §5: the PEM hardware and the eight screws found by the fab pack (the cover's into the nuts, the
+    # board's into the standoffs), each with its length by rule C
+    rows = {line.split(",")[1]: line for line in bom.splitlines()[1:]}
+    assert rows["PEM CLS-M3-1 self-clinching nut"].split(",")[2] == "4"
+    assert rows["PEM TSO-M3-8 self-clinching standoff"].split(",")[2] == "4"
+    assert rows["ISO 4762 M3x4"].split(",")[2] == "4" and "cover–nut_left_1" in rows["ISO 4762 M3x4"]
+    assert rows["ISO 4762 M3x5"].split(",")[2] == "4" and "board–standoff_1" in rows["ISO 4762 M3x5"]
+    order = (pack / "build-order.md").read_text()
+    assert "1. P01 chassis (no screw holds it; along -z; with nut_left_1, nut_left_2, nut_right_1" in order
+    assert "P02 cover (its 4 M3 (2.5mm hex key) into nut_left_1.thread" in order
+
+
+def test_the_clinch_hardware_sits_in_its_holes_and_its_sheet_passes(result, root):
+    from aicad.parts import clinch
+
+    assert not [d for d in result.diagnostics if d.code == "sheet-clinch"]
+    built = result.built.children
+    assert sum(name.startswith("nut_") for name in built) == 4 and sum(name.startswith("standoff_") for name in built) == 4
+    # the CLS-M3-1's 1mm lip is its 1.0mm least; its hole 6mm under the lip's top edge, over its 4.8mm
+    assert clinch("CLS-M3-1").min_sheet.value <= 1.0 and clinch("TSO-M3-8").min_sheet.value < 1.0
+    assert clinch("SO-M3-8").min_sheet.value > 1.0  # why the board stands on TSOs

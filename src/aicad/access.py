@@ -184,12 +184,12 @@ def tool_text(tool, screw, room=None) -> str:
 
 # G2b: the Holes a screw is driven through (its head on the mouth's seat) or into (its head at the mouth, or a nut
 # trap's at its bore's far end)
-SCREW_HOLES = ("clearance", "pilot", "insert", "tapped", "nut_trap")
+SCREW_HOLES = ("clearance", "pilot", "insert", "tapped", "nut_trap", "clinch_thread")
 
 
 def screw_of(spec):
     """The screw driven in `spec`'s hole (an insert's is its bolt), or None: a tapped hole of a bare thread has none."""
-    item = spec.item.bolt if spec.purpose == "insert" else spec.item
+    item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
     return item if isinstance(item, (Bolt, WoodScrew)) else None
 
 

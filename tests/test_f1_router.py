@@ -71,7 +71,11 @@ def test_the_screws_the_graph_cannot_see_come_with_their_parts_or_are_gaps(pack)
     assert sum(r["qty"] for r in comes if "M3" in r["designation"]) == 6  # the couplers' clamp screws
     assert sum(r["qty"] for r in comes if "M6" in r["designation"]) == 6  # the feet's studs (W4: six feet)
     gaps = (pack[0] / "GAPS.md").read_text()
-    assert "HT_MB4A" in gaps and "length to suit" in gaps and "ClipSpec(base=" in gaps  # Decision 8
+    # Decision 8; hardware-fits spec §6: HT_MB4A's base is in its row, so its screws have a length (no "to suit")
+    # and only their reach is by hand
+    assert "HT_MB4A" in gaps and "length to suit" not in gaps and "ClipSpec(base=" not in gaps
+    assert "(HT_MB4A): reach and build_order do not see clip screws yet" in gaps
+    assert [r["qty"] for r in rows if r["designation"] == "ISO 4762 M3x6"] == [21], rows
     assert not [r for r in rows if r["designation"].startswith("ISO 4762 M6x20")]  # the clamp grid: not screws
 
 

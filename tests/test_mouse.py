@@ -1,6 +1,7 @@
 """The freeform mouse example (`examples/mouse`): it builds, every check passing, its only warnings the moulding lints'
-true findings (the solid posts' sink, the wheel's straight axle pin); the top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the
-docstring gives (118 x 63 x 39mm); its ends are G1, their curvature jumping as a rolling-ball fillet's does."""
+true findings (the solid posts' sink, the wheel's straight axle pin, the screws' straight pins and deep pilots); the
+top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the docstring gives
+(118 x 63 x 39mm); its ends are G1, their curvature jumping as a rolling-ball fillet's does."""
 import shutil
 from pathlib import Path
 
@@ -29,13 +30,21 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning")]
     assert {d.code for d in loud} == {"mould-sink", "mould-core-pin"}, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 7
+    assert len(result.checks) == 9  # hardware spec §5: the bosses' pilot wall, the floor under the screw heads
 
 
-def test_its_mouldings_read_only_the_posts_sink_and_the_axle_pin_and_the_shell_says_how_it_was_built(result):
+def test_its_mouldings_read_only_the_posts_sink_the_straight_pins_and_the_bosses_note(result):
+    """The posts' sink and the wheel's straight axle pin (mould tooling); the base's screws (hardware spec §5) add
+    their pilots' core pins, 4 x their 2mm deep and straight, the base's straight clearance and counterbore pins, and
+    the bosses' sink note."""
     found = sorted((d.code, d.message.split(":")[0]) for d in result.diagnostics if d.code.startswith("mould-"))
-    assert found == [("mould-core-pin", "mouse.wheel.axle.wall"), ("mould-sink", "mouse.shell.post_l.side"),
+    assert found == [("mould-boss-sink", "mouse.shell.pilots (2 of its 2 bosses)"),
+                     ("mould-core-pin", "mouse.base.screws.seat and mouse.base.screws.wall (4 holes)"),
+                     ("mould-core-pin", "mouse.shell.pilots[1].wall and mouse.shell.pilots[0].wall (2 holes)"),
+                     ("mould-core-pin", "mouse.wheel.axle.wall"), ("mould-sink", "mouse.shell.post_l.side"),
                      ("mould-sink", "mouse.shell.post_r.side")], found
+    [sink] = [d for d in result.diagnostics if d.code == "mould-boss-sink"]  # a note: the bosses may sink the top
+    assert sink.level == "info" and "1.8mm wall" in sink.message
     [note] = [d for d in result.diagnostics if d.code == "shell-smooth-offset"]
     assert "1.8mm" in note.message
 
@@ -62,3 +71,16 @@ def test_the_ends_are_g1_not_g2(result):
         out = measure(result, f"continuity(shell.body.side[top], shell.{end}.faces)")["value"]
         assert out["level"] == "G1"
         assert 0.15 < out["jump"]["value"] < 0.25  # about 1/r of the 6mm and 5mm rounds, on a curved top
+
+
+def test_the_base_is_screwed_to_the_shells_bosses(result):
+    """Hardware spec §5: two PT K25 screws up through the base's counterbores into pilots in the shell's bosses,
+    sized by EJOT's ABS row; the fab pack finds and sizes them (PT K25x7: a 1.2mm floor and 5.8mm engaged)."""
+    from aicad.kernel.fab_bom import bom_rows
+
+    walls = [c for c in result.checks if "pilot wall" in c.name or "under seat" in c.name]
+    assert len(walls) == 2 and all(c.passed for c in walls), [c.message for c in walls]
+    rows, _ = bom_rows(result, result.profile)
+    [screws] = [r for r in rows if r.designation.startswith("PT K25")]
+    assert screws.designation == "PT K25x7 (EJOT WN 1452 pan head)" and screws.qty == 2
+    assert "grip 1.2 + engagement 5.8" in screws.source

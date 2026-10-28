@@ -147,10 +147,10 @@ PROCESSES = {
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
                      ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
-                      "mould-sink", "mould-rib", "hole-edge"),
+                      "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
                      lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True,
                      scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
-                               "mould-core-pin", "mould-sink", "mould-rib", "hole-edge"),
+                               "mould-core-pin", "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
                      unframed="moulded", part_check="aicad.process:mould_of", fab_module="aicad.kernel.fab_mould"),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
@@ -183,11 +183,12 @@ PROCESSES = {
     # `aicad.sheet_rules`): read off the part's flat pattern (`aicad.kernel.unfold`)
     "sheet": Process("sheet", "sheet metal: cut flat (laser or punch), bent on a press brake, louvres formed", "sheet",
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge"),
+                      "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
+                      "hole-edge"),
                      lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet",
                      # the flat pattern and the blank read the whole part
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-                               "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
+                               "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-clinch", "hole-edge"),
                      blank="aicad.kernel.sheet_lints:blank", places=1),
     # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
     # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the
@@ -255,6 +256,7 @@ MATERIALS = {
     # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
     "steel_4130": 7.85,
     "stainless_316": 8.00,
+    "copper": 8.96,  # hardware spec §5: a DIN 7603 sealing ring's (pure copper, 8.94 to 8.96)
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
     "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
     # typical: cemented carbide, WC-6%Co 14.95 (Goodfellow, https://www.azom.com/article.aspx?ArticleID=2278); WC-Co

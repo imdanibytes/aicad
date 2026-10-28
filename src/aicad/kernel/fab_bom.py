@@ -255,7 +255,8 @@ def _bought(root, leaves, result, profile):
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
                                            "note": "" if loop else "open: its path and both clamps' engagement",
                                            "stock": "a closed loop" if loop else "cut to length"})
-        elif isinstance(length, Quantity):
+        elif isinstance(length, Quantity) and not getattr(part, "sold_by_size", False):
+            # (hardware spec §2: a bolt's or a sleeve's length is in its designation, a row of its own, not stock)
             name = f"{base} {_words(type(part).__name__)} {length.value:g}mm"
             key = ("stock", name, *hue)
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
@@ -353,7 +354,10 @@ def _fastener_rows(root, profile):
     from aicad.kernel.fab_timber import nail_totals
 
     nailed = nail_totals(root)  # the shed: the framing kit's nails, by size
-    if not any(f.head is not None for f in found):
+    placed = _placed_hardware(root)  # hardware spec §2: placed bolts and washers are bought rows of their own
+    if "washer" in placed:
+        found = [f for f in found if f.designation != WASHERS]
+    if not any(f.head is not None for f in found) and "fastener" not in placed:
         rows.append(Row("", "fastener", "screws: 0, none in the model", 0, "each", "", "", "", "", "", "model"))
         comes.append(None)
     for f in found:
@@ -370,6 +374,22 @@ def _fastener_rows(root, profile):
                         "", "", "", "", ", ".join(where), "model", f"bright or galvanised; {NAIL_SIZES.title}"))
         comes.append(None)
     return rows, comes, gaps, screws, clips, diags
+
+
+def _placed_hardware(root) -> set:
+    """The kinds of pivot hardware placed as parts below `root` (`aicad.parts.fasteners`: "fastener", "nut",
+    "washer", "sleeve"): the fastener rows' "none in the model" says nothing of them."""
+    out = set()
+
+    def walk(node):
+        kind = getattr(node.part, "hardware_kind", "")
+        if kind and node.body is not None:
+            out.add(kind)
+        for child in node.children.values():
+            walk(child)
+
+    walk(root)
+    return out
 
 
 @dataclass(frozen=True)

@@ -34,7 +34,7 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 35
+    assert len(result.checks) == 37
 
 
 def test_its_chambers(result):
@@ -50,6 +50,30 @@ def test_its_walls_hold_15_bar(result):
     for part in ("body", "guide", "bonnet", "piston"):
         assert f"{part} " in walls
     assert "a clamped plate 28.0mm across" in walls  # the bonnet's top wall over the outlet chamber
+
+
+def test_its_wrench_flats(result):
+    """The valve's finding 14: the body's hex 36 across flats over its socket and the bonnet's two flats 41 across,
+    each flat half its width across from the axis; milled, so the turning lint accepts them by itself; each long
+    enough for its open-end spanner's jaw."""
+    import numpy as np
+
+    from aicad.core.flats import WrenchFlats
+    from aicad.kernel.faces import centroid, plane_normal
+
+    def flats(part):
+        node = result.built.children[part]
+        table = node.local_body.table.faces
+        faces = [k.face for k, tags in table.items()
+                 if any(t.role == "flat" and isinstance(t.feature, WrenchFlats) for t in tags)]
+        return [round(abs(float(np.array(centroid(f)) @ np.array(plane_normal(f)))), 6) for f in faces]
+
+    assert flats("body") == [18.0] * 6
+    assert flats("bonnet") == [20.5] * 2
+    milled = [d for d in result.diagnostics if d.code == "turn-off-axis" and ".flats." in d.message]
+    assert len(milled) == 2 and all(d.suppressed_reason == WrenchFlats.MILLED for d in milled)
+    assert _named(result, "body flats take a 36mm spanner").passed
+    assert _named(result, "bonnet flats take a 41mm spanner").measured == "18mm long"
 
 
 def test_its_regulation(result):

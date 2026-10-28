@@ -32,21 +32,30 @@ How it is made:
   roots are rounded 1mm.
 - The base is a 2.5mm plate under the foot, its edge drafted by a loft to an inset copy of the foot's outline (OCCT
   cannot draft a spline's side: OCCT-161), with the optical sensor's window.
+- The base is fixed by two EJOT PT K25 thread-forming screws driven up through counterbored clearance holes in it
+  into two bosses moulded in the shell behind the board (5.5mm, drafted 1.5deg, grown from the foot's plane `until`
+  the wall's inside, roots rounded 1.2mm). Their pilots are `hole.pilot(PT_K25, "forming", material="abs",
+  wall=1.8mm)`: EJOT's ABS row, 2mm, a boss wall of at least 1.5mm, 5mm engaged; the fab pack sizes the screws (PT
+  K25x7). The bosses' walls are over 60% of the shell's 1.8mm, so `mould-boss-sink` notes they may sink on the top
+  (a cosmetic risk, left: a cored boss is the fix). The nose is held by the shell's foot round it (assumed: a real
+  mouse hooks its base under the nose; not modelled).
 - The wheel is parted at its middle plane, each half's tyre drafted 1.5deg.
 
 What aicad checks: the shell's moulding (draft, undercuts, walls, inside corners: none flagged), both ends' fillets
-G1, each post 0.3mm over its switch's plunger at rest, the wheel, the board and the base clear of the shell. It
-reports, and they stay visible because they are true of the model: the posts solid, 4.7mm across at their roots on
-the 1.8mm wall (`mould-sink`: over Fabcon's 0.6 x, a dimple over each post on the buttons; a production mouse cores
-or ribs its posts), and the wheel's axle hole a straight core pin (`mould-core-pin`: a `Holes` hole has no draft).
+G1, each post 0.3mm over its switch's plunger at rest, the wheel, the board and the base clear of the shell, the
+bosses' walls round their pilots and the floor under the screw heads. It reports, and they stay visible because they
+are true of the model: the posts solid, 4.7mm across at their roots on the 1.8mm wall (`mould-sink`: over Fabcon's
+0.6 x, a dimple over each post on the buttons; a production mouse cores or ribs its posts), the wheel's axle hole, the
+base's screw holes and the bosses' pilots straight core pins, the pilots also 8mm deep, 4 x their 2mm, over
+Envalior's 2 x (`mould-core-pin`: a `Holes` hole has no draft), and the bosses' sink note (`mould-boss-sink`).
 What it does not check: the tongues' flex and click force (no plastic bending check), the switches' travel through the
-posts, the base's fixing (no screws or clips modelled), the wheel's yoke and encoder.
+posts, the wheel's yoke and encoder, shrinkage.
 """
 import math
 
-from aicad import (Assembly, Box, Datum, Extrude, Fillet, Holes, Loft, Part, Shell, Sketch, deg, gap,
-                   mm, no_interference, smooth)
-from aicad.parts import LimitSwitch
+from aicad import (Assembly, Box, Datum, Extrude, Fillet, Holes, Loft, Part, Shell, Sketch, deg, gap, hole,
+                   mm, no_interference, smooth, xyz)
+from aicad.parts import PT_K25, LimitSwitch
 
 LEAN = 3.0  # deg: the sides lean in at the foot (the cavity's draft)
 NOSE, TAIL = 8.0, 10.0  # deg: the end sections lean back (nose) and forward (tail) from upright: the caps' draft
@@ -64,6 +73,9 @@ FREE = SW_Z + 6.0  # the plunger's free position (D2F: OP 5.5 + PT 0.5 over the 
 PRE = 0.3  # the post's clearance over the plunger at rest
 POST_TOP = 35.25  # z: the posts' tops, inside the wall (TopShell.build)
 WHEEL = (30, 10, 7, 26.5)  # x, radius, width, the axle's height
+SCREWS = [(98, 12), (98, -12)]  # x, y: the base's two screws, behind the board (x 19 to 85)
+BOSS_R = 2.75  # the bosses' radius at the foot's plane (5.5mm: EJOT's 2 x 2.5mm in ABS, and a little)
+SCREW = PT_K25  # EJOT PT K25 (2.5mm) thread-forming screws
 
 
 def section(hw, h):
@@ -126,6 +138,14 @@ class TopShell(Part):
         inner = self.shell.inner(self.body.side["top"])
         self.root_l = Fillet(1 * mm, edges_between=(self.post_l.side, inner))
         self.root_r = Fillet(1 * mm, edges_between=(self.post_r.side, inner))
+        # the base's screw bosses: from the foot's plane up to the wall's inside, widening upward (the core draws
+        # them down), their pilots from below
+        self.foot_plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.boss = Extrude(Sketch.circle(BOSS_R * mm).on(self.foot_plane).at_each([(x * mm, y * mm) for x, y in SCREWS]),
+                            until=inner, taper=-DRAFT * deg)
+        self.boss_root = Fillet(1.2 * mm, edges_between=(self.boss.side, inner))  # 1.2: a drafted root reads under its radius
+        self.pilots = Holes(hole.pilot(SCREW, "forming", material="abs", wall=WALL * mm), depth=8 * mm).through(
+            self.boss.start)
         self.port("press_l", self.post_l.start)
         self.port("press_r", self.post_r.start)
 
@@ -149,13 +169,16 @@ def foot_outline(z, inset=0.0):
 
 
 class Base(Part):
-    """The base: a 2.5mm plate under the shell's foot, its edge drafted, with the sensor's window."""
+    """The base: a 2.5mm plate under the shell's foot, its edge drafted, with the sensor's window and the two screws'
+    counterbored clearance holes, drilled from below."""
 
     def build(self):
         # its edge drafted by a loft to an inset copy of the outline: OCCT's draft cannot tilt a spline's side (OCCT-161)
         self.plate = Loft([foot_outline(-2.5), foot_outline(0, 2.5 * math.tan(math.radians(DRAFT)))])
         self.window = Extrude(Sketch.slot(14 * mm, 8 * mm).at(62 * mm, 0 * mm, 0.5 * mm), 4 * mm, cut=True,
                               taper=DRAFT * deg)
+        self.screws = Holes(hole.clearance(SCREW, seat="counterbore"), at=[xyz(x=x * mm, y=y * mm) for x, y in SCREWS]
+                            ).through(self.plate.start)
 
 
 class Board(Part):

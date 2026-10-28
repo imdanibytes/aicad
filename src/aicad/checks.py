@@ -992,7 +992,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     length = require(length, "length", "screw_fits length", source)
     if not length.value > 0:
         raise ModelError(f"screw_fits length must be positive, got {length}", code="bad-check-args", source=source)
-    purposes_of = {"through": ("clearance",), "into": ("insert", "pilot", "tapped", "nut_trap")}
+    purposes_of = {"through": ("clearance",), "into": ("insert", "pilot", "tapped", "nut_trap", "clinch_thread")}
     through = _port_holes(through)  # batch 9: a hole-pattern port (a bracket's screws_a) is its Holes
     group = _into_group(into, purposes_of["into"], source)  # batch 9: several parts' holes, paired by position
     into = group[0] if len(group) == 1 else group
@@ -1004,7 +1004,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                              + (", a list of them, or a pattern of parts each with one" if what == "into" else "")
                              + f", got {_holes_text(holes)}", code="bad-check-args", source=source)
         item = holes.spec.item
-        bolt = item.bolt if holes.spec.purpose == "insert" else item
+        bolt = item.bolt if holes.spec.purpose in ("insert", "clinch_thread") else item
         if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
             # W3 fix 5: a hole whose maker names its screw (`named=True`) passes that screw's diameter at no clearance
             named = getattr(holes.spec, "named", False) and screw.d.value <= holes.spec.bore_d.value + 1e-9 \

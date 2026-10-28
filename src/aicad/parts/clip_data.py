@@ -117,6 +117,14 @@ AICAD_HEAD = Source("aicad's own push-mount head", "a push mount's head above th
                     "across, 6mm high, the cable resting on it", "typical",
                     note="assumed: no drawing of these heads was read (the research's gap); measure yours and give a "
                          "ClipSpec of your own")
+HT_MB_BASE = Source("an adhesive tie mount's base at its fixing hole", "about a third of the mount's height, rounded "
+                    "down to 0.1mm: MB3A and MB3APT-A 1.2mm (3.8 high), MB4A 1.5mm (4.7 high)", "typical",
+                    url="https://www.hellermanntyton.co.uk/products/cable-tie-mounts/mb4a3/151-28430",
+                    note="assumed (spec §6, read 2026-10-28): HellermannTyton publishes no thickness at the fixing "
+                         "hole: its MB series page, the MB4A3 product page and the distributors' sheets give W, L, H, "
+                         "G, F, the hole and the adhesive's 0.8mm only, and its TDS and drawings refuse a fetch. A "
+                         "moulded nylon flange's wall is taken; rounded down, so a thinner base picks the shorter "
+                         "screw, which never bottoms in its tap. Measure yours: ClipSpec.with_base")
 BEHIND_LENGTH = 15.0  # mm: how far behind its panel a push mount's envelope reaches (AICAD_BEHIND); a wall deeper than the
 # panel's maximum plus this takes a fir tree's blind hole (`clip_rules.blind_from`)
 BASE_GIVEN = Source("given", "the clip base's thickness at its fixing hole, as given (`ClipSpec.with_base`)", "typical",
@@ -558,11 +566,11 @@ def _push(name, hole, panel, src, *, bundle=None, tie_w=None, tie_src=None, loop
 
 
 def _base(name, family, w, l, h, src, *, g=None, fixing=None, screw=None, fix_src=None, adhesive=None,
-          adhesive_temp=None, temp=None, ad_src=None, material="nylon"):
+          adhesive_temp=None, temp=None, ad_src=None, material="nylon", base=None, base_src=HT_MB_BASE):
     return ClipSpec(name, family, height=_q(h, src), footprint=(_q(w, src), _q(l, src)), tie_max=_q(g, src),
                     fixing=_q(fixing, fix_src or src), screw=screw, adhesive=adhesive,
                     adhesive_temp=None if adhesive_temp is None else _temp(*adhesive_temp, ad_src or src),
-                    temp=None if temp is None else _temp(*temp, src), material=material)
+                    temp=None if temp is None else _temp(*temp, src), material=material, base=_q(base, base_src))
 
 
 def _clip(name, w, l, h, most, src):
@@ -606,13 +614,13 @@ CLIPS = {c.name: c for c in (
           head=(6.6, 10.7, 10.2), head_src=HT_00229_HEAD),
     _push("PANDUIT_PBMS_H25", (6.4, 6.4), (None, 3.2), PANDUIT_B218, tie_w=4.8, tie_src=PANDUIT_TIE),
     _base("HT_MB3A", "adhesive_base", 19, 19, 3.8, HT_MB, g=4.1, fixing=3.1, fix_src=HT_MB3A_PAGE,
-          adhesive="synthetic rubber", adhesive_temp=(-40, 60), temp=(-40, 60), ad_src=HT_MB3A_PAGE),
+          adhesive="synthetic rubber", adhesive_temp=(-40, 60), temp=(-40, 60), ad_src=HT_MB3A_PAGE, base=1.2),
     _base("HT_MB4A", "adhesive_base", 28, 28, 4.7, HT_MB, g=5.4, fixing=4.0, fix_src=HT_MB4A3,
-          adhesive="synthetic rubber", adhesive_temp=(-40, 60), temp=(-40, 60)),
+          adhesive="synthetic rubber", adhesive_temp=(-40, 60), temp=(-40, 60), base=1.5),
     _base("HT_MB5A", "adhesive_base", 37.7, 37.7, 7.1, HT_MB, g=8.9, adhesive="synthetic rubber",
           adhesive_temp=(-18, 66), temp=(-40, 85), ad_src=HT_MB5A_PAGE),
     _base("HT_MB3APT_A", "adhesive_base", 19, 19, 3.8, HT_MB3APT, g=4.4, fixing=3.1, adhesive="acrylate",
-          adhesive_temp=(-40, 85), temp=(-40, 85)),
+          adhesive_temp=(-40, 85), temp=(-40, 85), base=1.2),
     _base("HT_MB2", "screw_base", 12.5, 20.5, 3.3, HT_SCREW, fixing=5.0, screw="M4", temp=(-40, 85), material="pa66"),
     _base("HT_MB4", "screw_base", 28, 28, 6.5, HT_SCREW, fixing=4.2, screw="M4", temp=(-40, 85), material="pa66"),
     _base("HT_MB5", "screw_base", 38, 38, 8.0, HT_SCREW, fixing=4.7, screw="M4", temp=(-40, 85), material="pa66"),

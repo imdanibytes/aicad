@@ -74,7 +74,11 @@ def test_other_errors_still_cannot_be_allowed():
 
     assert ALLOWABLE_ERRORS == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth",
                                 # R2 Task 11: the B-rep lints that err
-                                "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"}
+                                "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                                # plan rev 2 item 10: a gear's shoulder in its cutter's way
+                                "gear-runout",
+                                # plan rev 2 item 10: a profile-cut part's face off its profile (machined after)
+                                "cut-profile"}
 
 
 @pytest.mark.parametrize("how", ["profile", "part", "ancestor"])

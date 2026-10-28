@@ -27,6 +27,7 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   round, or another shape by its box.
 - **External threads** are drawn cosmetically (ISO 6410): the thread band is a plain cylinder at its major
   diameter with thin lines at its minor (`drawing_views.cosmetic_body`, `thread_lines`).
+- **A gear part** (`process = "gear"`) says how its teeth are cut (`kernel.gear_lints.drawing_notes`).
 - **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
   1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
 - **A timber member** (`kits.framing.Member`) says its stock, its cut length and how each end is cut and what it is
@@ -407,7 +408,10 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
 
     from aicad.kernel.fab_cast import drawing_notes as _cast_notes
 
-    cast_notes = _cast_notes(node, profile)  # a cast part: what is machined, and the rest as cast
+    from aicad.kernel.gear_lints import drawing_notes as _gear_notes
+
+    # a cast part: what is machined, and the rest as cast; a gear part: how its teeth are cut
+    cast_notes = [*_cast_notes(node, profile), *_gear_notes(node, profile)]
     from aicad.kernel.fab_timber import drawing_notes as _timber_notes
 
     timber_notes, marked = _timber_notes(result.built, node, parent, bom, profile)  # a timber member: its cut list line

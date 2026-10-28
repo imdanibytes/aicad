@@ -43,17 +43,20 @@ H = M0 / sag, M0 the largest moment of a simply supported beam between the rails
 membrane formula T = w L^2 / (8 sag) per unit length is its uniform case: H = W L / (8 sag) in all). `load` is the
 force on the canvas (a force: straight down; or (Fu, Fv) along the plane's axes), its part square to the canvas
 making the pull, all of it reaching the rails as their shares by lever. `pad` the loading pad (a diameter: round; or
-(length along the rails, width across)), centred at `at` (u, v on `a`) and `z` across; no `pad`: the load spread
-evenly over the whole canvas. Two kinds:
+(length along the rails, or along the canvas between rails crossing the plane, width across)), centred at `at` (u, v
+on `a`) and `z` across; no `pad`: the load spread evenly over the whole canvas. Two kinds:
 
 - Rails in the plane (one link's two side rails, a seat's): the canvas spans across the frame; the load reaches each
   rail's side of the in-plane statics where it bears, and the pull bends each rail out of the plane between its
   supports (the cross rails coped onto it either side of the canvas, else its ends), simply supported (a welded end
   is stiffer: this is the upper bound at mid-span); those supports' reactions press the cross rails at them
   end-on. `sag` is the canvas's sag under the load at its deepest, the same along its length.
-- Rails crossing the plane (a deck chair's canvas from the back's top rail to the legs' front rail): the canvas lies
-  in the plane between them; its pull, along the line between the rails, enters the in-plane statics on their links
-  with the load, and each rail carries both as a beam between its ends (`pad` and `z` not taken: the load even).
+- Rails crossing the plane (a deck chair's canvas from the back's top rail to the legs' front rail, a seat's sewn
+  round its front and back rails): the canvas lies in the plane between them; under the pad (`at` read along the
+  line between the rails, `z` across), each strip of canvas along that line is a cable (its pull H = M0 / sag, M0
+  its simply supported moment under the pad's share on it) and its load reaches the two rails by lever; the pull,
+  along the line, enters the in-plane statics on their links with the load (each side's share by where along the
+  rail it bears), and each rail carries both as a beam between its ends. No `pad`: the load even over the canvas.
 
 **What it checks.** `stops`: each stop pushes (a stop that would have to pull says the loads fold it the other way);
 `feet`: each foot stays on the floor (one the floor would have to hold down tips); `grip`: no foot needs more grip
@@ -203,6 +206,15 @@ def _legs(tube) -> tuple:
     return getattr(tube, "_weld_legs", None) or ()
 
 
+def thinnest(t) -> float:
+    """A tube's wall (mm) for a whole member: a butted tube's thinnest (its middle's), conservative: the section's
+    area and modulus where it is least, which is where its stress is read against the yield, and the pin's bearing
+    too; else its one wall."""
+    from aicad.kits.weld import butt_stations
+
+    return min(w for _, w in butt_stations(t)) if getattr(t, "butt", ()) else t.wall.value
+
+
 def _in_plane(tube) -> bool:
     return all(abs(a[2] - b[2]) <= ACROSS * max(1.0, math.dist(a, b)) for a, b in _legs(tube))
 
@@ -259,9 +271,6 @@ class Sling:
             if abs(za - zb) < 1.0:
                 raise _bad(f"Sling: {short_name(rail_a)} and {short_name(rail_b)} lie at the same z across the frame "
                            f"({za:g}mm): a canvas hangs between rails on its two sides", source)
-        elif pad is not None or z is not None:
-            raise _bad("Sling between rails crossing the plane takes its load evenly over the canvas: pad= and z= are "
-                       "for a canvas between two rails in the plane", source)
         self.at = None if at is None else _point(at, "Sling at", source)
         if pad is None:
             self.pad = None
@@ -278,9 +287,10 @@ class Sling:
 
 
 class Member:
-    """One beam of a link's: its line (u, v points in the link's own frame), its tube's `od` and `wall` (mm), `across`
-    (its z along the link's own z: which side it is on) and its `tube`. `stands` reads them from the link's
-    `weld.tube`s that lie in its own x and y. `sides` (1) is kept for callers that read it."""
+    """One beam of a link's: its line (u, v points in the link's own frame), its tube's `od` and `wall` (mm: a butted
+    tube's thinnest, its middle's), `across` (its z along the link's own z: which side it is on) and its `tube`.
+    `stands` reads them from the link's `weld.tube`s that lie in its own x and y. `sides` (1) is kept for callers
+    that read it."""
 
     def __init__(self, link, points, od: float, wall: float, sides: int, name: str, across: float = 0.0, tube=None):
         self.link, self.points, self.od, self.wall, self.sides, self.name = link, points, od, wall, sides, name
@@ -347,7 +357,7 @@ def members_of(link) -> list:
         if not legs or not _in_plane(t):
             continue
         pts = [tuple(legs[0][0][:2])] + [tuple(b[:2]) for _, b in legs]
-        out.append(Member(link, pts, t.od.value, t.wall.value, 1, short_name(t), across=legs[0][0][2], tube=t))
+        out.append(Member(link, pts, t.od.value, thinnest(t), 1, short_name(t), across=legs[0][0][2], tube=t))
     return out
 
 
@@ -357,7 +367,7 @@ class Cross:
 
     def __init__(self, link, tube):
         legs = _legs(tube)
-        self.link, self.tube, self.od, self.wall, self.name = link, tube, tube.od.value, tube.wall.value, short_name(
+        self.link, self.tube, self.od, self.wall, self.name = link, tube, tube.od.value, thinnest(tube), short_name(
             tube)
         self.ends = (tuple(legs[0][0]), tuple(legs[-1][1]))
         a, b = self.ends
@@ -680,19 +690,58 @@ def _expand_sling(sling: Sling, pose: _Pose, gravity: tuple, sides: int, source)
             raise _bad(f"Sling {sling.name}: its rails stand at one point in the plane at this pose", sling.source)
         e = ((pb[0] - pa[0]) / span, (pb[1] - pa[1]) / span)
         normal = abs(force[0] * -e[1] + force[1] * e[0])
-        h = normal * span / (8 * sling.sag)
-        loads, cross = [], {}
-        for link, c, sign in ((sling.a, ca, 1), (sling.b, cb, -1)):
-            f = (force[0] / 2 + sign * h * e[0], force[1] / 2 + sign * h * e[1])
-            mid = (c.ends[0][2] + c.ends[1][2]) / 2
-            plus = None if sides == 1 else (_share(link, mid) if _share(link, mid) is not None else 0.5)
+        za = sorted((ca.ends[0][2], ca.ends[1][2]))
+        zb = sorted((cb.ends[0][2], cb.ends[1][2]))
+        lo, hi = max(za[0], zb[0]), min(za[1], zb[1])  # the canvas's width: where both rails run
+        if hi - lo < 1.0:
+            lo, hi = min(za[0], zb[0]), max(za[1], zb[1])
+        # the cells: CELLS x CELLS over the pad's box (a round pad's those inside it), `ds` along the span from rail
+        # a, `z` across; no pad: the whole canvas evenly
+        if sling.pad is None:
+            shape, length, wide, d0, zc = "box", span, hi - lo, span / 2, (lo + hi) / 2
+        else:
+            shape, length, wide = sling.pad
+            if sling.at is None:
+                d0 = span / 2
+            else:
+                w = pose.world(sling.a, sling.at)
+                d0 = min(span, max(0.0, (w[0] - pa[0]) * e[0] + (w[1] - pa[1]) * e[1]))
+            zc = (lo + hi) / 2 if sling.z is None else sling.z
+        cells = []
+        for i in range(CELLS):
+            dd = length * ((i + 0.5) / CELLS - 0.5)
+            for j in range(CELLS):
+                dz = wide * ((j + 0.5) / CELLS - 0.5)
+                if shape == "round" and (2 * dd / length) ** 2 + (2 * dz / wide) ** 2 > 1:
+                    continue
+                cells.append((j, min(span, max(0.0, d0 + dd)), min(hi, max(lo, zc + dz))))
+        if not cells:
+            raise _bad(f"Sling {sling.name}: its pad covers no canvas", sling.source)
+        each = 1.0 / len(cells)
+        rows: dict = {}  # a strip of canvas along the span at one z: [(ds, share)]
+        for j, ds, z in cells:
+            rows.setdefault(j, (z, []))[1].append((ds, each))
+        loads, cross, h_total = [], {}, 0.0
+        per = {id(ca.tube): [], id(cb.tube): []}  # each rail's (z, (Fu, Fv)) along it
+        for z, row in rows.values():
+            w = sum(p for _, p in row)
+            to_a = sum(p * (span - ds) / span for ds, p in row)
+            h = sling_pull([(ds, p * normal) for ds, p in row], 0.0, span, sling.sag)
+            h_total += h
+            for c, share, sign in ((ca, to_a, 1), (cb, w - to_a, -1)):
+                per[id(c.tube)].append((z, (force[0] * share + sign * h * e[0], force[1] * share + sign * h * e[1])))
+        for link, c in ((sling.a, ca), (sling.b, cb)):
+            got = per[id(c.tube)]
+            f = (sum(v[0] for _, v in got), sum(v[1] for _, v in got))
+            weight = [math.hypot(*v) for _, v in got]
+            zbar = sum(z * k for (z, _), k in zip(got, weight)) / sum(weight) if sum(weight) > 0 else (lo + hi) / 2
+            plus = None if sides == 1 else (_share(link, zbar) if _share(link, zbar) is not None else 0.5)
             loads.append(_Load(link, c.uv, f, plus, sling.name))
-            local = _rot(-pose.poses[id(link)][2], f)
-            lo, hi = sorted((c.ends[0][2], c.ends[1][2]))
-            cross[id(c.tube)] = [(lo + (hi - lo) * (k + 0.5) / CELLS, (local[0] / CELLS, local[1] / CELLS))
-                                 for k in range(CELLS)]
-        text = (f"{sling.name}: {_kn(total)} on a canvas {span:.0f}mm between {ca.name} and {cb.name}, sagging "
-                f"{sling.sag:g}mm: pulls them together {_kn(h)} (H = W L / 8 sag, {CABLE})")
+            cross[id(c.tube)] = [(z, _rot(-pose.poses[id(link)][2], v)) for z, v in got]
+        where = "the whole canvas" if sling.pad is None else (
+            f"a Ø{sling.pad[1]:g}mm pad" if sling.pad[0] == "round" else f"a {sling.pad[1]:g} x {sling.pad[2]:g}mm pad")
+        text = (f"{sling.name}: {_kn(total)} on {where} of a canvas {span:.0f}mm between {ca.name} and {cb.name}, "
+                f"sagging {sling.sag:g}mm: pulls them together {_kn(h_total)} (H = M0 / sag, {CABLE.title})")
         return loads, [], cross, text
     link = sling.a
     members = {id(m.tube): m for m in members_of(link)}

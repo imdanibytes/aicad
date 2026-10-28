@@ -151,3 +151,19 @@ def test_a_slings_shares_sum_to_its_load(w, u, pad, z):
     points = _expand(lk, [sling], False, 2, _Pose(lk, 0.0, [], feet, stops, up, None), up, None)[0]
     down = sum(p.force[1] for p in points)
     assert abs(down + w) <= 1e-9 * w
+
+
+@examples(20)
+@given(st.floats(10, 3000), st.floats(150, 420), st.one_of(st.none(), st.floats(50, 300)),
+       st.one_of(st.none(), st.floats(-200, 200)), st.floats(20, 120))
+def test_a_canvas_between_crossing_rails_bears_its_load_and_pulls_them_equally(w, u, pad, z, sag):
+    # round the seat's back and front cross rails: its points' forces sum to the load straight down, the pull on one
+    # rail met by the pull on the other; a pad or no pad, wherever it sits
+    lk, (f, r, s, k), feet, stops = chair()
+    sling = mech.Sling(s, s.back, s, s.front, load=w * N, sag=sag * mm, at=(u, 447),
+                       pad=None if pad is None else pad * mm, z=None if z is None or pad is None else z * mm)
+    up = _up(lk, None)
+    points = _expand(lk, [sling], False, 2, _Pose(lk, 0.0, [], feet, stops, up, None), up, None)[0]
+    assert points
+    assert abs(sum(p.force[1] for p in points) + w) <= 1e-9 * w
+    assert abs(sum(p.force[0] for p in points)) <= 1e-9 * w

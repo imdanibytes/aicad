@@ -28,13 +28,22 @@ lays it flat (a plate); a vertical member (a stud) names the way its depth faces
 along x). The member follows its spec (the card's `section` rule). `cls=` a subclass of `Member` adds its own
 features after `super().build()`.
 
+**Sheets.** `framing.sheet(a, b, width=, out=, spec=)` is a `Board` (`process = "board"`: plywood, OSB, a cladding
+sheet) of the `timber` card's sheet `spec` (`timber.osb(18)`, `timber.plywood(12)`; or `thickness=`, `product=` and
+`material=`), laid by its back face on the members: `a` to `b` the back face's middle line along its length (its
+grain), `width` across, its face looking `out`. `outline=` a convex shape in its face (a gable's raked sheet),
+`openings=` rectangles through it, `grain=True` keeps the cut list from turning it on the sheet.
+`framing.under(sheet, members)` names the members it lies on with a side, read from where the kit placed both.
+
 **Joints**, each recorded as core nodes only (`aicad.kits`):
 - `nail(through, into, nails=2, size="3.35x75", skew=False)`: `nails` round wire nails of `size` (`framing_rules.NAILS`)
   driven through `through` into `into` where they touch, square to their contact (face nailing; through a plate into
   a stud's end is end nailing), or `skew=True` at an angle through `through`'s side (toe nailing, where no face of
-  `through` lies flat on `into`). It makes no node: the check reads the two members as built.
+  `through` lies flat on `into`). It makes no node: the check reads the two members as built. `through` a sheet: nailed
+  square through its face in a row along the member, by default the fewest nails at Eurocode 5's sheathing spacings
+  (at most 150mm where the sheet's edge lands, 300mm on an intermediate support; `board_rules`). Never `into` a sheet.
 - `notch(member, onto=other)`: `member` is cut by `other`'s section (its envelope, a Tool), so it sits down over it: a
-  rafter's birdsmouth on a wall plate, a housing. Overlap the member with `other` by the notch's depth.
+  rafter's birdsmouth on a wall plate, its heel over the wall's cladding (`other` a sheet), a housing. Overlap the member with `other` by the notch's depth.
 - `trim(member, to=other)`: `member`'s end is cut flush to the face of `other` it reaches first from its start `a`: a
   rafter's plumb cut against the ridge, a gable stud's raking top under a rafter. Run the member to or past that face.
 
@@ -47,7 +56,8 @@ features after `super().build()`.
 its nails go in square to a flat contact (or skew), each reaches 8 diameters into the second member and does not run
 out of it (`framing-nail-through`), the member it goes through is thick enough not to split (7d), and the nails fit
 the contact at Eurocode 5's spacings and edge distances; a notch or trim leaves the member in one piece touching what
-it bears on, and a notch cuts no more than a third of the member's depth (`framing-notch`).
+it bears on, and a notch cuts no more than a third of the member's depth (`framing-notch`). A sheet's nails lie on a
+side of the member (never its end grain), reach 8d into it, and their row keeps within the sheathing spacings.
 `framing.span(member, supports=, dead=, imposed=, spacing=)` checks a member as a beam on those supports: bending
 against its spec's design strength and its sag against span/300. An anchor's legs lie flush on their members and
 clear of both. `framing.uplift(rafter, supports=, wind=, dead=, spacing=, path=[(plate, stud), (stud, sole)])`
@@ -76,24 +86,23 @@ run from the spans they name, so a load follows the design:
   load (a third, `secondary=True`, in a secondary structure) and no withdrawal. The nails are laid the least
   favourable way for n_ef: each row along the grain filled before the next.
 
-**Sheathing and racking.** `framing.sheet(a, b, out=, spec="OSB/3 9", nails="2.65x50", spacing=150*mm)` is a bought
-`Sheet` (`framing_rules.SHEETS`) on the framing's face from corner `a` to corner `b` of its back face, standing off
-along `out`, nailed round its edges at `spacing`; its check finds the nails that land in a member (and refuses a
-sheet that misses the framing), and the BOM buys each as a cut from a full sheet. `framing.racking(wall, wind=,
-face=, shared=2)` checks a wall panel against the wind's push on the parts in `face` above its half height, `shared`
-among the walls that carry it, by EN 1995-1-1 9.2.4.2 method A: each full-height sheet's nails `F_f,Rd b c / s`, x1.2
-at an edge, a sheet narrower than h/4 not counted. Each sheathed run's ends are held down against F h / b: the
-anchors (`framing.tie`) from the studs within 100mm of the end to the sole, or else their nails' withdrawal, or the
-check fails naming the end (the dead load on it not counted; the stud's bearing under the down force, and the sole's
-fixing below, not checked).
+**Racking.** `framing.racking(wall, wind=, face=, shared=2)` checks a wall panel against the wind's push on the parts
+in `face` above its half height, `shared` among the walls that carry it, by EN 1995-1-1 9.2.4.2 method A: each
+sheet (`framing.sheet`, OSB or plywood) nailed to the wall's sole and top plate and as tall as the wall is a panel,
+its nails `F_f,Rd b c / s` (x1.2 at an edge; `s` the widest spacing along its edges, read from its nail joints into
+the wall's members, where the sheet's edge lands), b its width over the wall, a sheet narrower than h/4 not counted.
+Each sheathed run's ends are held down against F h / b: the anchors (`framing.tie`) from the studs within 100mm of
+the end to the sole, or else their nails' withdrawal, or the check fails naming the end (the dead load on it not
+counted; the stud's bearing under the down force, and the sole's fixing below, not checked).
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
+The sheets' cut list and their layouts on the sheets sold are `boards.md` and `boards/` (`aicad.kernel.fab_boards`).
 
 Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
-legs and its own nails' placing, screws, bolts, glue, braces, cladding, a roof's diaphragm, the fixing below a sole
-plate, racking by method B, an axial force in a sloped member, the sheets' cut list from whole sheets (each is bought as one), the timber's moisture
-and shrinkage, its preservative treatment, and splices.
+legs and its own nails' placing, screws, bolts, glue, braces, a roof's diaphragm, the fixing below a sole plate,
+racking by method B, an axial force in a sloped member, sheets with an inside corner (split them in two), tongue and
+groove, shiplap boards, the timber's moisture and shrinkage, its preservative treatment, and splices.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -101,20 +110,19 @@ import math
 
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.boolean import Cut, Tool
-from aicad.core.features import Box
+from aicad.core.features import Box, Extrude
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
+from aicad.core.sketch import Sketch
 from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
-from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, SHEETS, anchor as anchor_spec, nail as nail_size
-from aicad.framing_rules import sheet as sheet_spec
+from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 
-__all__ = ["Anchor", "AnchorLeg", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint", "TrimTool",
-           "Uplift", "checks", "member", "nail", "notch", "span", "tie", "trim", "uplift",
-           "Load", "NailsHold", "Racking", "Sheet", "SheetCheck", "load", "nails_hold", "racking", "reaction", "sheet",
-           "thrust"]
+__all__ = ["Anchor", "AnchorLeg", "Board", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint",
+           "TrimTool", "Uplift", "checks", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under", "uplift",
+           "Load", "NailsHold", "Racking", "load", "nails_hold", "racking", "reaction", "thrust"]
 
 
 class Member(Part):
@@ -130,6 +138,42 @@ class Member(Part):
 
     def build(self):
         self.body = Box(self.width, self.thickness, self.length)  # z 0 to its length
+        if self.spec is not None:
+            self.follows(self.spec, board=self)
+
+
+class Board(Part):
+    """A sheet-goods panel (plywood, OSB, MDF, a cladding sheet: `process = "board"`), `width` across (its own +x) by
+    `thickness` (its own +y, its faces' normal) by `length` along its own +z from its origin (its grain: a plywood
+    sheet's face grain, OSB's strong axis), about the z axis as a `Member`'s section is. `outline`: its shape in its
+    face, `((along, across), ...)` mm (along its length from its start, across from its middle), convex, when it is
+    not the whole rectangle (a gable's raked top); `openings`: `((along0, across0, along1, across1), ...)` mm,
+    rectangles cut through it (a window). `grain`: its length must run along the sheet's (a faced or grooved cladding
+    sheet, a face grain that shows): the cut list never turns it. `spec` (the timber card's `plywood` or `osb`) or
+    `product` names what it is cut from. Place it with `framing.sheet(a, b, width=, out=, spec=)`."""
+
+    process = "board"
+    width: Length = 1220 * mm
+    thickness: Length = 18 * mm
+    length: Length = 2440 * mm
+    spec = None  # the timber card's sheet (`framing.sheet` sets it)
+    product = None  # its name without a spec ("MDF", "fibre cement")
+    outline: tuple = ()
+    openings: tuple = ()
+    grain = False
+
+    def build(self):
+        t = self.thickness / 2
+        if self.outline:  # its face's outline, drawn in its own (x, z) and pushed through its thickness along -y:
+            # counter-clockwise in (along, across) is clockwise in (x, z), so the points go in reverse
+            pts = [(v * mm, u * mm) for u, v in reversed(self.outline)]
+            self.body = Extrude(Sketch.polygon(points=pts).at(0 * mm, t, 0 * mm, axis="-y"), self.thickness)
+        else:
+            self.body = Box(self.width, self.thickness, self.length)  # z 0 to its length
+        for i, (u0, v0, u1, v1) in enumerate(self.openings):
+            cut = Sketch.rect((v1 - v0) * mm, (u1 - u0) * mm).at((v0 + v1) / 2 * mm, -t, (u0 + u1) / 2 * mm,
+                                                                  axis="-y")
+            setattr(self, f"opening_{i}", Extrude(cut, self.thickness, cut=True))
         if self.spec is not None:
             self.follows(self.spec, board=self)
 
@@ -199,28 +243,6 @@ class Anchor(AnchorLeg):
     bought_source = None
 
 
-class Sheet(Part):
-    """A sheathing sheet (OSB/3: `framing_rules.SHEETS`) nailed over a wall's framing: `width` across (its own +x),
-    `thickness` (+y), `height` up its own +z from its origin, cut to size from a sheet as sold; its perimeter nails
-    `nails` (a `framing_rules.NAILS` size) at `spacing`. A bought sheet (a BOM row), drawn as cut. Place it with
-    `framing.sheet(a, b, out=, spec=, nails=, spacing=)`."""
-
-    process = "none"
-    bought = True
-    colour = "#B99A62"  # OSB
-    width: Length = 1220 * mm
-    thickness: Length = 9 * mm
-    height: Length = 2440 * mm
-    spacing: Length = 150 * mm
-    spec = "OSB/3 9"  # its `framing_rules.SHEETS` name (`framing.sheet` sets it)
-    nails = "2.65x50"
-    designation = None
-    bought_source = None
-
-    def build(self):
-        self.body = Box(self.width, self.thickness, self.height)  # z 0 to its height
-
-
 # --- placing a member ---------------------------------------------------------------------------------------------
 
 def _dot(a, b) -> float:
@@ -232,11 +254,11 @@ def _unit(v) -> tuple:
     return tuple(c / n for c in v)
 
 
-def _point(p, what: str, source) -> tuple:
+def _point(p, what: str, source, call: str = "member") -> tuple:
     if not (isinstance(p, (tuple, list)) and len(p) == 3):
-        raise ModelError(f"framing.member {what} is a point (x, y, z) of lengths, like (0*m, 0*m, 2.4*m), got "
+        raise ModelError(f"framing.{call} {what} is a point (x, y, z) of lengths, like (0*m, 0*m, 2.4*m), got "
                          f"{value_text(p)}", code="bad-feature-args", source=source)
-    return tuple(to_mm(c, f"framing.member {what}", source) for c in p)
+    return tuple(to_mm(c, f"framing.{call} {what}", source) for c in p)
 
 
 def _turn_for(axis: tuple, up: tuple) -> float:
@@ -301,19 +323,32 @@ def _material(spec) -> str:
 
 # --- the joints ---------------------------------------------------------------------------------------------------
 
-def frame_of(part: Part, call: str, source=None) -> tuple:
-    """`(a, b, (x, y, z))` of a member placed by `framing.member`, in its assembly's axes (mm, unit vectors)."""
-    got = part.__dict__.get("_framing") if isinstance(part, (Member, Sheet)) else None
+def frame_of(part: Part, call: str, source=None, board: bool = False) -> tuple:
+    """`(a, b, (x, y, z))` of a member placed by `framing.member`, in its assembly's axes (mm, unit vectors); with
+    `board`, a board placed by `framing.sheet` too (`a` its own origin, the middle of its thickness). A board where a
+    member is asked for is refused: a sheet is only nailed (`framing.nail(board, member)`)."""
+    if isinstance(part, Board):
+        got = part.__dict__.get("_framing")
+        if not board:
+            raise ModelError(f"{call}: {part.path} is a board (a sheet): the framing kit nails a sheet to the members "
+                             f"under it (framing.nail(sheet, member)); give it outline= or openings= to shape it",
+                             code="bad-feature-args", source=source)
+        if got is None:
+            raise ModelError(f"{call}: {part.path} is not a board placed by framing.sheet(a, b, width=, out=, "
+                             f"spec=); the framing kit reads where a sheet lies", code="bad-feature-args",
+                             source=source)
+        return got
+    got = part.__dict__.get("_framing") if isinstance(part, Member) else None
     if got is None:
         raise ModelError(f"{call}: {part.path} is not a member placed by framing.member(a, b, spec=, up=); the "
                          f"framing kit reads where a member runs", code="bad-feature-args", source=source)
     return got
 
 
-def _here(assembly: Assembly, part: Part, call: str, source=None) -> tuple:
+def _here(assembly: Assembly, part: Part, call: str, source=None, board: bool = False) -> tuple:
     """`frame_of(part)` in `assembly`'s axes: a member of a sub-assembly (a wall panel's plate) read through the
     sub-assembly's placement (`kits.frame_in`)."""
-    a, b, axes = frame_of(part, call, source)
+    a, b, axes = frame_of(part, call, source, board)
     if part.owner is assembly:
         return a, b, axes
     f = frame_in(assembly, part)
@@ -341,23 +376,32 @@ def _reason(call: str, reason, source):
                          code="bad-feature-args", source=source)
 
 
-def nail(through: Part, into: Part, *, nails: int = 2, size: str = "3.35x75", skew: bool = False,
+def nail(through: Part, into: Part, *, nails: int | None = None, size: str = "3.35x75", skew: bool = False,
          predrill: bool = False, reason: str | None = None) -> KitJoint:
-    """Nail `through` to `into`: `nails` round wire nails of `size` (`"3.35x75"`, d x length in mm, one of
-    `framing_rules.NAILS`) driven through `through` into `into`, square to the face they touch on (or `skew=True`:
+    """Nail `through` to `into`: `nails` round wire nails (2 by default) of `size` (`"3.35x75"`, d x length in mm, one
+    of `framing_rules.NAILS`) driven through `through` into `into`, square to the face they touch on (or `skew=True`:
     toe-nailed through `through`'s side). `predrill=True`: pilot holes are drilled in `through`, so the nails may sit
-    closer to its ends and edges and to each other (Eurocode 5's pre-drilled spacings). Assigned (`self.ss = framing.nail(self.sole, self.stud)`), it makes no node:
-    `framing.checks` checks it."""
+    closer to its ends and edges and to each other (Eurocode 5's pre-drilled spacings). Assigned
+    (`self.ss = framing.nail(self.sole, self.stud)`), it makes no node: `framing.checks` checks it.
+
+    A sheet (`through` a `Board` placed by `framing.sheet`) is nailed through its face into the member it lies on, in
+    a row along the member: by default the fewest nails at most 150mm apart where the sheet's edge lands on the
+    member and 300mm on an intermediate one (`board_rules.EC5_SHEATHING`), each inside the sheet's and the member's
+    edge distances (`board_rules.nail_row`); `nails=` sets the count, which the check holds to the same spacings."""
     source = caller_source()
     assembly = check_call("framing.nail", through, into, reason, source, nested=True)
     through = part_of(assembly, through, "framing.nail", "through", source)
     into = part_of(assembly, into, "framing.nail", "into", source)
-    frame_of(through, "framing.nail", source)
+    if isinstance(into, Board):
+        raise ModelError(f"framing.nail: {into.name} is a sheet: nail the sheet onto the member it lies on, "
+                         f"framing.nail({into.name}, <member>)", code="bad-feature-args", source=source)
+    sheet_ = isinstance(through, Board)
+    frame_of(through, "framing.nail", source, board=True)
     frame_of(into, "framing.nail", source)
     if through is into:
         raise ModelError(f"framing.nail: {through.name} can't be nailed to itself", code="bad-feature-args",
                          source=source)
-    if not (isinstance(nails, int) and not isinstance(nails, bool) and nails >= 1):
+    if nails is not None and not (isinstance(nails, int) and not isinstance(nails, bool) and nails >= 1):
         raise ModelError(f"framing.nail nails= is how many nails, a whole number of at least 1, got "
                          f"{value_text(nails)}", code="bad-feature-args", source=source)
     if nail_size(size) is None:
@@ -369,14 +413,246 @@ def nail(through: Part, into: Part, *, nails: int = 2, size: str = "3.35x75", sk
     if not isinstance(skew, bool):
         raise ModelError(f"framing.nail skew= is True or False, got {value_text(skew)}", code="bad-feature-args",
                          source=source)
+    if sheet_ and (skew or predrill):
+        raise ModelError(f"framing.nail: {through.name} is a sheet, nailed square through its face: no skew= or "
+                         f"predrill=", code="bad-feature-args", source=source)
+    if sheet_ and nails is None:
+        nails = _sheet_nails(assembly, through, into, nail_size(size)[0], source)
     return KitJoint("framing.nail", reason, {}, source,
-                    {"kind": "nail", "a": path_in(assembly, through), "b": path_in(assembly, into), "nails": nails,
-                     "size": "{:g}x{:g}".format(*nail_size(size)), "skew": skew, "predrill": predrill})
+                    {"kind": "nail", "a": path_in(assembly, through), "b": path_in(assembly, into),
+                     "nails": 2 if nails is None else nails, "size": "{:g}x{:g}".format(*nail_size(size)),
+                     "skew": skew, "predrill": predrill, **({"sheet": True} if sheet_ else {})})
+
+
+# --- sheets: a board laid on the members by its face ---------------------------------------------------------------
+
+_TOUCH = 0.02  # mm: a member this near a sheet's face lies on it (the kernel's `TOUCH`)
+_PLANE = 0.05  # mm: a corner this near the face's plane is on it
+_AREA = 1.0  # mm2: a contact smaller than this is an edge, not a face
+
+
+def _ccw(points: list) -> list:
+    """`points` (2D) counter-clockwise."""
+    twice = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(points, points[1:] + points[:1]))
+    return list(points) if twice >= 0 else list(reversed(points))
+
+
+def _area2(poly: list) -> float:
+    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))) / 2
+
+
+def outline_of(board: Board) -> list:
+    """`board`'s outline in its face, `[(along, across), ...]` mm counter-clockwise: its `outline`, else its whole
+    rectangle."""
+    if board.outline:
+        return _ccw([tuple(p) for p in board.outline])
+    w, L = board.width.value / 2, board.length.value
+    return [(0.0, -w), (L, -w), (L, w), (0.0, w)]
+
+
+def contact(assembly: Assembly, board: Board, member: Part, source=None):
+    """`(poly, along)`: where `member` (a framing kit member) lies flat under `board`'s face with a side of it, read
+    from where the kit placed both (the members' cuts left out): `poly` the contact in the board's face
+    (`[(along, across), ...]` mm, counter-clockwise, inside its outline), `along` the member's grain in the same axes
+    (a unit 2D direction). None when it doesn't (a member touching with its end, or standing off the face)."""
+    from aicad.board_rules import clip_to
+
+    fb = _here(assembly, board, "framing.sheet", source, board=True)
+    a, _, (ex, ey, ez) = _here(assembly, member, "framing.sheet", source)
+    hw, ht, L = member.width.value / 2, member.thickness.value / 2, member.length.value
+    corners = [(k, _local(fb, tuple(o + i * x + j * y + k * L * z for o, x, y, z in zip(a, ex, ey, ez))))
+               for i in (-hw, hw) for j in (-ht, ht) for k in (0, 1)]
+    t = board.thickness.value / 2
+    bx, _, bz = fb[2]
+    for side in (-1, 1):
+        plane = side * t
+        if min(side * (p[1] - plane) for _, p in corners) < -_TOUCH:
+            continue  # the member is not all on this side of the face
+        on = [(k, p) for k, p in corners if abs(p[1] - plane) <= _PLANE]
+        if {k for k, _ in on} != {0, 1}:
+            continue  # its end on the face, or an edge
+        poly = clip_to(hull([(p[2], p[0]) for _, p in on]), outline_of(board))
+        if len(poly) < 3 or _area2(poly) < _AREA:
+            continue
+        along = (_dot(ez, bz), _dot(ez, bx))
+        n = math.hypot(*along)
+        if n < 1e-9:
+            continue
+        return poly, (along[0] / n, along[1] / n)
+    return None
+
+
+def _sheet_nails(assembly: Assembly, board: Board, member: Part, d: float, source) -> int:
+    """The fewest nails of `d` mm that keep `board`'s row on `member` within the sheathing spacings."""
+    from aicad.board_rules import nail_row
+
+    got = contact(assembly, board, member, source)
+    if got is None:
+        raise ModelError(f"framing.nail: {board.name} doesn't lie flat on a side of {member.name} (where the kit "
+                         f"placed them): nail a sheet to the members under its face (framing.under(sheet, members) "
+                         f"names them)", code="bad-feature-args", source=source)
+    row = nail_row(got[0], got[1], outline_of(board), d)
+    if not row.fewest:
+        raise ModelError(f"framing.nail: {board.name}'s contact with {member.name} is too narrow for a {d:g}mm nail "
+                         f"at its edge distances (3d from the sheet's edge, 5d from the member's): a thinner nail, "
+                         f"or a wider bearing for the sheet's edge", code="bad-feature-args", source=source)
+    return row.fewest
+
+
+def sheet(a, b, *, width, out, spec=None, thickness=None, product=None, material=None, outline=None, openings=(),
+          grain: bool = False, cls: type = Board, **params) -> Board:
+    """A `cls` (a `Board`) of the timber card's sheet `spec` (`timber.osb(18)`, `timber.plywood(12)`; or `thickness=`
+    and `product=` with a `material=`: an MDF or fibre-cement sheet) laid by its back face on the members under it:
+    `a` to `b` the back face's middle line along its length (points of the assembly), `width` across it, its face
+    looking out the way `out` does (made square to the line: its thickness stands out of the members). `outline`:
+    `[(along, across), ...]` lengths (from `a`, across from the middle line), a convex shape in the face when it is
+    not the whole rectangle (a gable's raked top); `openings`: `[(along0, across0, along1, across1), ...]` lengths,
+    rectangles cut through it; `grain=True`: the cut list keeps its length along the sheet's (a face grain or
+    grooves that show). Assign it in an Assembly's `build()`, then nail it to each member it lies on:
+    `for m in framing.under(self.deck, joists): framing.nail(self.deck, m, size="2.65x50")`."""
+    source = caller_source()
+    if not (isinstance(cls, type) and issubclass(cls, Board)):
+        raise ModelError(f"framing.sheet cls= is Board or a subclass of it, got {value_text(cls)}",
+                         code="bad-feature-args", source=source)
+    p0, p1 = _point(a, "a", source, "sheet"), _point(b, "b", source, "sheet")
+    d = tuple(y - x for x, y in zip(p0, p1))
+    length = math.sqrt(_dot(d, d))
+    if length < 1e-6:
+        raise ModelError(f"framing.sheet a and b are the same point {value_text(a)}: a sheet's length runs between "
+                         f"two points", code="bad-feature-args", source=source)
+    w = to_mm(width, "framing.sheet width", source)
+    if not w > 0:
+        raise ModelError(f"framing.sheet width= is more than 0mm, got {value_text(width)}", code="bad-feature-args",
+                         source=source)
+    if not (isinstance(out, (tuple, list)) and len(out) == 3 and all(isinstance(c, (int, float)) for c in out)
+            and math.sqrt(_dot(out, out)) > 1e-9):
+        raise ModelError(f"framing.sheet out= is a direction (x, y, z), the way the sheet's face looks, got "
+                         f"{value_text(out)}", code="bad-feature-args", source=source)
+    axis = _unit(d)
+    y = square_to(_unit(tuple(float(c) for c in out)), axis)
+    if y is None:
+        raise ModelError(f"framing.sheet out={value_text(out)} runs along the sheet: name the way its face looks, "
+                         f"across it", code="bad-feature-args", source=source)
+    t, what, mat = _sheet_stock(spec, thickness, product, material, source)
+    shape = _sheet_outline(outline, length, w, source)
+    holes = _sheet_openings(openings, length, w, source)
+    if not isinstance(grain, bool):
+        raise ModelError(f"framing.sheet grain= is True or False, got {value_text(grain)}", code="bad-feature-args",
+                         source=source)
+    x = cross(y, axis)
+    part = cls(width=w * mm, thickness=t * mm, length=length * mm, **params)
+    object.__setattr__(part, "spec", spec)
+    object.__setattr__(part, "material", mat)
+    part.product = what
+    if shape:
+        part.outline = shape
+    if holes:
+        part.openings = holes
+    if grain:
+        part.grain = True
+    o = tuple(c + t / 2 * e for c, e in zip(p0, y))  # its own origin: the middle of its thickness
+    part.at(o[0] * mm, o[1] * mm, o[2] * mm, turn=_turn_for(axis, x) * deg, axis=axis)
+    object.__setattr__(part, "_framing", (o, tuple(c + length * e for c, e in zip(o, axis)), (x, y, axis)))
+    return part
+
+
+def _sheet_stock(spec, thickness, product, material, source) -> tuple:
+    """`(thickness mm, product words, material)` of a sheet: from the timber card's `spec`, else as given."""
+    from aicad.cards.timber import OSB, Plywood
+
+    if spec is not None:
+        if not isinstance(spec, Plywood):
+            raise ModelError(f"framing.sheet spec= is a timber card sheet, timber.osb(18) or timber.plywood(12), got "
+                             f"{value_text(spec)}", code="bad-feature-args", source=source)
+        if thickness is not None or product is not None:
+            raise ModelError("framing.sheet takes spec= or thickness= and product=, not both: the spec names its "
+                             "thickness", code="bad-feature-args", source=source)
+        osb = isinstance(spec, OSB)
+        return (spec.thickness.value, spec.label if osb else f"{spec.label} plywood",
+                material or ("osb3" if osb else "plywood"))
+    if thickness is None or not isinstance(product, str) or not product or not isinstance(material, str):
+        raise ModelError("framing.sheet names what the sheet is: spec= (timber.osb(18), timber.plywood(12)), or "
+                         "thickness=, product= (\"MDF\") and material= (\"mdf\")", code="bad-feature-args",
+                         source=source)
+    t = to_mm(thickness, "framing.sheet thickness", source)
+    if not t > 0:
+        raise ModelError(f"framing.sheet thickness= is more than 0mm, got {value_text(thickness)}",
+                         code="bad-feature-args", source=source)
+    return t, product, material
+
+
+def _lengths(p, what: str, n: int, source) -> tuple:
+    if not (isinstance(p, (tuple, list)) and len(p) == n):
+        raise ModelError(f"framing.sheet {what} takes {n} lengths each, got {value_text(p)}", code="bad-feature-args",
+                         source=source)
+    return tuple(to_mm(c, f"framing.sheet {what}", source) for c in p)
+
+
+def _sheet_outline(outline, length: float, w: float, source) -> tuple:
+    """`outline` as `((along, across), ...)` mm, counter-clockwise: a convex shape inside the sheet's rectangle."""
+    if outline is None:
+        return ()
+    if not isinstance(outline, (tuple, list)) or len(outline) < 3:
+        raise ModelError(f"framing.sheet outline= is three or more points (along, across), got {value_text(outline)}",
+                         code="bad-feature-args", source=source)
+    pts = _ccw([_lengths(p, "outline", 2, source) for p in outline])
+    for u, v in pts:
+        if not (-1e-6 <= u <= length + 1e-6 and abs(v) <= w / 2 + 1e-6):
+            raise ModelError(f"framing.sheet outline point ({u:g}, {v:g})mm lies outside the sheet's {length:g} x "
+                             f"{w:g}mm (along 0 to its length, across within half its width)",
+                             code="bad-feature-args", source=source)
+    if len(hull(pts)) != len(pts) or _area2(pts) < _AREA:
+        raise ModelError("framing.sheet outline= is a convex shape, its points in order round it: split a shape "
+                         "with an inside corner into two sheets", code="bad-feature-args", source=source)
+    return tuple(pts)
+
+
+def _sheet_openings(openings, length: float, w: float, source) -> tuple:
+    if not isinstance(openings, (tuple, list)):
+        raise ModelError(f"framing.sheet openings= is a list of (along0, across0, along1, across1), got "
+                         f"{value_text(openings)}", code="bad-feature-args", source=source)
+    out = []
+    for o in openings:
+        u0, v0, u1, v1 = _lengths(o, "openings", 4, source)
+        u0, u1, v0, v1 = min(u0, u1), max(u0, u1), min(v0, v1), max(v0, v1)
+        if not (u1 - u0 > 0 and v1 - v0 > 0 and u0 > 1e-6 and u1 < length - 1e-6 and v0 > -w / 2 + 1e-6 and
+                v1 < w / 2 - 1e-6):
+            raise ModelError(f"framing.sheet opening ({u0:g}, {v0:g}) to ({u1:g}, {v1:g})mm is not a rectangle "
+                             f"inside the sheet's {length:g} x {w:g}mm: an opening at an edge is the outline's",
+                             code="bad-feature-args", source=source)
+        out.append((u0, v0, u1, v1))
+    return tuple(out)
+
+
+def under(board: Part, members, size: str = "2.65x50") -> list:
+    """The members of `members` (framing kit members of the assembly, or ones its sub-assemblies export) that
+    `board` (assigned, placed by `framing.sheet`) lies on with its face along a side of them, in the order given:
+    the members to nail it to. Read from where the kit placed them, the members' notches and trims left out; a
+    contact too narrow for one nail of `size` at its edge distances (a sliver where a member's end meets the sheet's
+    edge) is left out too."""
+    from aicad.board_rules import nail_row
+
+    source = caller_source()
+    assembly = check_call("framing.under", board, board, None, source, nested=True)
+    board = part_of(assembly, board, "framing.under", "board", source)
+    frame_of(board, "framing.under", source, board=True)
+    out = []
+    for m in members:
+        m = part_of(assembly, m, "framing.under", "members", source)
+        if isinstance(m, Board) or m is board:
+            continue
+        got = contact(assembly, board, m, source)
+        d = nail_size(size)
+        if d is None:
+            raise ModelError(f"framing.under size={value_text(size)}: a round wire nail, one of "
+                             f"{', '.join(repr(k) for k in NAILS)}", code="bad-feature-args", source=source)
+        if got is not None and nail_row(got[0], got[1], outline_of(board), d[0]).fewest:
+            out.append(m)
+    return out
 
 
 def _envelope(of: Member, assembly: Assembly) -> MemberEnvelope:
-    tool = MemberEnvelope(width=of.width, thickness=of.thickness,
-                          length=of.height if isinstance(of, Sheet) else of.length)
+    tool = MemberEnvelope(width=of.width, thickness=of.thickness, length=of.length)
     _place_like(tool, of, assembly)
     tool.record()
     return tool
@@ -392,7 +668,7 @@ def notch(member: Part, *, onto: Part, reason: str | None = None) -> KitJoint:
     member = _cut_member(assembly, member, "framing.notch", source)
     onto = part_of(assembly, onto, "framing.notch", "onto", source)
     frame_of(member, "framing.notch", source)
-    frame_of(onto, "framing.notch", source)
+    frame_of(onto, "framing.notch", source, board=True)  # a sheet too: a rafter's heel over a wall's cladding
     if member is onto:
         raise ModelError(f"framing.notch: {member.name} can't be notched over itself", code="bad-feature-args",
                          source=source)
@@ -566,79 +842,6 @@ def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=No
                     rides=(("leg", "anchor"),))  # one bought anchor: its other leg goes on with it
 
 
-def sheet(a, b, *, out, spec: str = "OSB/3 9", nails: str = "2.65x50", spacing: Quantity = 150 * mm,
-          reason: str | None = None) -> Sheet:
-    """A `Sheet` of sheathing (`spec`, one of `framing_rules.SHEETS`: `"OSB/3 9"`) nailed over the framing: its back
-    face the rectangle with opposite corners `a` and `b` (points of the assembly, lengths: on the framing's face),
-    its thickness standing out of it along `out` (an axis direction, `(0, -1, 0)`), its perimeter nails `nails` (a
-    `framing_rules.NAILS` size) at most `spacing` apart, `framing_rules.PANEL_EDGE` diameters in from its edges.
-    Its height runs up the assembly's z where the sheet stands (else along its other axis). Assign it in the
-    wall's build() (`self.sheet_0 = framing.sheet(...)`); `framing.checks` checks it lies on the framing and its
-    nails land in it, `framing.racking` counts it."""
-    source = caller_source()
-    if reason is not None and not isinstance(reason, str):
-        raise ModelError(f"framing.sheet reason= is a sentence saying why this sheet, got {value_text(reason)}",
-                         code="bad-feature-args", source=source)
-    got = sheet_spec(spec)
-    if got is None:
-        raise ModelError(f"framing.sheet spec={value_text(spec)}: one of {', '.join(repr(k) for k in SHEETS)}",
-                         code="bad-feature-args", source=source)
-    if nail_size(nails) is None:
-        raise ModelError(f"framing.sheet nails={value_text(nails)}: a round wire nail, one of "
-                         f"{', '.join(repr(k) for k in NAILS)}", code="bad-feature-args", source=source)
-    step = to_mm(spacing, "framing.sheet spacing", source)
-    if step <= 0:
-        raise ModelError(f"framing.sheet spacing= is the nails' spacing along its edges, more than 0, got "
-                         f"{value_text(spacing)}", code="bad-feature-args", source=source)
-    if not (isinstance(out, (tuple, list)) and len(out) == 3 and all(isinstance(c, (int, float)) for c in out)
-            and sorted(abs(c) for c in out) == [0, 0, 1]):
-        raise ModelError(f"framing.sheet out= is the way the sheet stands off the framing, an axis direction like "
-                         f"(0, -1, 0), got {value_text(out)}", code="bad-feature-args", source=source)
-    p0, p1 = (tuple(to_mm(c, f"framing.sheet {w}", source) for c in _sheet_point(p, w, source))
-              for p, w in ((a, "a"), (b, "b")))
-    k = next(i for i, c in enumerate(out) if c)
-    if abs(p0[k] - p1[k]) > 1e-6:
-        raise ModelError(f"framing.sheet a and b are corners of the sheet's back face, so they lie in one plane "
-                         f"square to out={value_text(out)}: they differ by {abs(p0[k] - p1[k]):g}mm along it",
-                         code="bad-feature-args", source=source)
-    rest = [i for i in range(3) if i != k]
-    up = 2 if 2 in rest else rest[1]
-    across = next(i for i in rest if i != up)
-    width, height = abs(p1[across] - p0[across]), abs(p1[up] - p0[up])
-    if width < 1e-6 or height < 1e-6:
-        raise ModelError("framing.sheet a and b are opposite corners of a rectangle: they lie on a line",
-                         code="bad-feature-args", source=source)
-    sw, sh = got.size
-    if min(width, height) > sw + 1e-6 or max(width, height) > sh + 1e-6:
-        raise ModelError(f"framing.sheet: a {width:.0f} x {height:.0f}mm sheet is larger than the {sw:.0f} x "
-                         f"{sh:.0f}mm {got.name} it is cut from: split it where a stud is", code="bad-feature-args",
-                         source=source)
-    sign = 1.0 if out[k] > 0 else -1.0
-    origin = [0.0, 0.0, 0.0]
-    origin[k] = p0[k] + sign * got.t / 2
-    origin[across] = (p0[across] + p1[across]) / 2
-    origin[up] = min(p0[up], p1[up])
-    ez = tuple(1.0 if i == up else 0.0 for i in range(3))
-    ex = tuple(1.0 if i == across else 0.0 for i in range(3))
-    part = Sheet(width=width * mm, thickness=got.t * mm, height=height * mm, spacing=step * mm)
-    for attr, value in (("spec", got.name), ("nails", "{:g}x{:g}".format(*nail_size(nails))),
-                        ("designation", f"{got.name}mm sheathing, cut {width:.0f} x {height:.0f}mm from a "
-                                        f"{sw:.0f} x {sh:.0f}mm sheet"),
-                        ("bought_source", got.source)):
-        object.__setattr__(part, attr, value)
-    part.at(origin[0] * mm, origin[1] * mm, origin[2] * mm, turn=_turn_for(ez, ex) * deg, axis=ez)
-    end = tuple(o + height * e for o, e in zip(origin, ez))
-    object.__setattr__(part, "_framing", (tuple(origin), end, (ex, cross(ez, ex), ez)))
-    return part
-
-
-def _sheet_point(p, what: str, source) -> tuple:
-    if not (isinstance(p, (tuple, list)) and len(p) == 3):
-        raise ModelError(f"framing.sheet {what} is a corner (x, y, z) of lengths, like (0*m, 0*mm, 1.9*m), got "
-                         f"{value_text(p)}", code="bad-feature-args", source=source)
-    return tuple(p)
-
-
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True)
@@ -728,27 +931,7 @@ def checks(assembly: Assembly) -> tuple:
                                 getattr(assembly, f"{name}_leg"), name, source=source))
         else:
             out.append(CutJoint(kind, a, b, name, source=source))
-    kids = [c for c in assembly.__dict__.get("_children", {}).values()]
-    members = tuple(c for c in kids if isinstance(c, Member))
-    for c in kids:
-        if isinstance(c, Sheet):
-            out.append(SheetCheck(c, members, source=source))
     return tuple(out)
-
-
-@dataclasses.dataclass(frozen=True)
-class SheetCheck(Declaration):
-    """One `framing.sheet` of the checking assembly (`aicad.kernel.framing.run_sheet`): it lies on the framing
-    (`members`, the assembly's own) and each of its perimeter nails lands in a member."""
-
-    measured_by = Measured("aicad.kernel.framing:run_sheet")
-
-    sheet: object = None
-    members: tuple = ()
-
-    def default_name(self) -> str:
-        return (f"framing sheet: {self.sheet.name} on the framing ({self.sheet.spec}mm, {self.sheet.nails} at "
-                f"{self.sheet.spacing.value:g}mm)")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1081,15 +1264,17 @@ class Racking(Declaration):
 @declares
 def racking(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "instantaneous", service: int = 2,
             name: str | None = None) -> Racking:
-    """Check a wall panel (`wall`, an assembly of framing members and `framing.sheet`s, the way its longest
-    horizontal member runs) against racking: the wind `wind` (the net horizontal pressure, windward and leeward, kPa,
-    characteristic) on `face` (the parts it blows on, square to the wall: a gable and its studs and rafters), its
-    convex outline above half the wall's height carried to the wall's top, shared among `shared` walls alike, 1.5 on
-    the wind; against EN 1995-1-1 9.2.4.2's method A (`framing_rules.EC5_RACKING`): each full-height sheet a panel,
-    F_f,Rd b c / s, its edge nails' lateral capacity (OSB on timber, k_mod for `duration` and service class `service`,
-    times 1.2), c = b / (h/2) under half the height; a sheet short of the wall's height or narrower than h/4 is not
-    counted; each sheet's clear span between studs at most 100 times its thickness. A wall with no sheathing fails:
-    nailed studs carry no racking. Each run of sheets' end studs must be held down (F_v h / b, said, not checked)."""
+    """Check a wall panel (`wall`, an assembly of framing members, the way its longest horizontal member runs) against
+    racking: the wind `wind` (the net horizontal pressure, windward and leeward, kPa, characteristic) on `face` (the
+    parts it blows on, square to the wall: a gable and its studs and rafters), its convex outline above half the
+    wall's height carried to the wall's top, shared among `shared` walls alike, 1.5 on the wind; against EN 1995-1-1
+    9.2.4.2's method A (`framing_rules.EC5_RACKING`): each sheet (`framing.sheet`, OSB or plywood, in the checking
+    assembly or the wall) nailed to the wall's sole and top plate a panel, F_f,Rd b c / s, its edge nails' lateral
+    capacity (the sheet on timber, k_mod for `duration` and service class `service`, times 1.2) at `s`, the widest
+    spacing of its nail rows where its edges land on the wall's members, b its width over the wall, c = b / (h/2)
+    under half the height; a sheet short of the wall's height or narrower than h/4 is not counted; each sheet's clear
+    span between studs at most 100 times its thickness. A wall with no sheathing fails: nailed studs carry no racking.
+    Each run of sheets' ends must be held down to the sole against F_v h / b."""
     from aicad.core.part import export_target
 
     source = caller_source()

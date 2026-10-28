@@ -226,6 +226,15 @@ each run through its motion and ranked by its least transmission angle, then cle
 elsewhere and holds its way; `mech.folds(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
 frame; `mech.transmission(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
 
+A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
+bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
+their hole tables and drawings call each half out with its fit, "bored with cap bolted on", and
+`mech.split_bores(self)` proves the split passes through the axis (`aicad.kits.mech.split`):
+
+    self.seat = mech.split_bore(self.base, self.cap, start=(0 * mm, -20 * mm, 25 * mm),
+                                end=(0 * mm, 20 * mm, 25 * mm), d=47 * mm, fit="H7")
+    yield from mech.split_bores(self)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -252,6 +261,7 @@ from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
 from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
+from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
@@ -267,4 +277,4 @@ __all__ = ["Catch", "Folds", "folds", "holds", "transmission", "Along", "Avoid",
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",
-           "turns"]
+           "turns", "BoringBar", "SplitBore", "split_bore", "split_bores"]

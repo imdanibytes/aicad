@@ -3,7 +3,10 @@
 
 **The model** (`tube_frame`). Each tube of the assembly's weld joints is a run of round beams along its centreline,
 its straight legs and a chord across each bend, split at every point a joint, a load or a hold reaches it; its
-section is round (`od` x `wall`; an oval end is read as round) and its metal its material's (`aicad.structure.data`).
+section is round (`od` x `wall`; an oval end is read as round; a butted tube's wall stretch by stretch, split where
+its butts, tapers and middle meet, each taper at its thinner end: so a welded end reads its butt's wall) and its
+metal its material's (`aicad.structure.data`). A `weld.tab`'s plate is no member (a load or hold `on=` it is
+refused).
 A cope welds the branch's end, rigidly, to the nearest point of each run's centreline (an arm where the branch ends
 off the run's axis, as a seat stay does beside the seat tube); a slot or a socket welds the tube's end to the part it
 is welded to, which is taken as rigid (a dropout plate, a fork crown): one node at the part's origin. The welds are
@@ -172,6 +175,31 @@ class _Run:
         self.stations = {}  # arc position -> point
         for p in pts:
             self.station(p)
+        if getattr(part, "butt", ()):  # a butted tube: a station where each butt, taper and the middle meet
+            from aicad.kits.weld import butt_stations
+
+            for at, _ in butt_stations(part):
+                self.station(self.point_at(at))
+
+    def point_at(self, s: float) -> tuple:
+        """The polyline's point `s` mm along it from its start (clamped to its ends)."""
+        s0 = 0.0
+        for a, b in self.segments:
+            length = math.dist(a, b)
+            if s <= s0 + length or (a, b) == self.segments[-1]:
+                t = 0.0 if length < 1e-12 else max(0.0, min(1.0, (s - s0) / length))
+                return tuple(x + t * (y - x) for x, y in zip(a, b))
+            s0 += length
+        return self.points[-1]
+
+    def wall(self, s0: float, s1: float) -> float:
+        """The tube's wall (mm) between arc positions `s0` and `s1`: its one wall, or a butted tube's least there
+        (`weld.wall_at` at both ends: the wall runs linearly between its stations, so its least is at an end)."""
+        if not getattr(self.part, "butt", ()):
+            return self.part.wall.value
+        from aicad.kits.weld import wall_at
+
+        return min(wall_at(self.part, s0), wall_at(self.part, s1))
 
     def nearest(self, p) -> tuple[float, tuple, float]:
         """`(s, q, gap)`: the polyline's point q nearest p, its arc position s and the distance."""
@@ -251,6 +279,8 @@ def tube_frame(assembly: Assembly, points=(), source=None) -> TubeFrame:
                 rigid.setdefault(id(p), p)
     welds = []  # (the tube's key, its point, the other's key (a tube's or a rigid part's), its point or None)
     for name, kind, branch, onto, _ in joints:
+        if kind == "tab":  # a plate tab on a tube's side (a lug, a stop) is no member of the frame
+            continue
         br = runs[id(branch)]
         a, b = br.points[0], br.points[-1]
         if kind == "cope":
@@ -297,7 +327,7 @@ def tube_frame(assembly: Assembly, points=(), source=None) -> TubeFrame:
             y = _cross((0.0, 0.0, 1.0), axis)
             if math.sqrt(_dot(y, y)) < 1e-6 * math.sqrt(_dot(axis, axis)):
                 y = (0.0, 1.0, 0.0)
-            sf.tube(n0, n1, od=run.part.od.value, wall=run.part.wall.value, e=e, g=g, name=run.part.name, y=y,
+            sf.tube(n0, n1, od=run.part.od.value, wall=run.wall(s0, s1), e=e, g=g, name=run.part.name, y=y,
                     tag=(run.part, metal))
             member_parts.append(run.part)
             toes.append(tuple(max((d for w, d in wp if math.dist(p, w) < MERGE), default=None) for p in (p0, p1)))

@@ -51,6 +51,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRep import BRep_Tool
 
 from aicad import framing_rules as rules
+from aicad.framing_rules import area, clip, fits, hull, inset, row_counts  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import solids_of, vertices_of, volume
 
@@ -81,87 +82,7 @@ def _dot(a, b) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-# --- convex outlines ------------------------------------------------------------------------------------------
-
-def hull(points: list) -> list:
-    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
-    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
-    if len(pts) < 3:
-        return pts
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 1e-12:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 1e-12:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
-
-
-def clip(poly: list, n: tuple, c: float) -> list:
-    """The part of convex `poly` where n·p >= c (Sutherland-Hodgman, one half-plane)."""
-    out = []
-    for i, p in enumerate(poly):
-        q = poly[(i + 1) % len(poly)]
-        dp, dq = _dot(n, p) - c, _dot(n, q) - c
-        if dp >= 0:
-            out.append(p)
-        if (dp >= 0) != (dq >= 0):
-            t = dp / (dp - dq)
-            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-    return out
-
-
-def area(poly: list) -> float:
-    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))) / 2 if len(poly) > 2 else 0.0
-
-
-def inset(poly: list, distance_of) -> list:
-    """Convex counter-clockwise `poly` with each edge moved in by `distance_of(p, q)` (mm)."""
-    out = list(poly)
-    for i, p in enumerate(poly):
-        q = poly[(i + 1) % len(poly)]
-        ex, ey = q[0] - p[0], q[1] - p[1]
-        n = math.hypot(ex, ey)
-        if n < 1e-9 or not out:
-            continue
-        inward = (-ey / n, ex / n)  # left of a counter-clockwise edge
-        out = clip(out, inward, _dot(inward, p) + distance_of(p, q))
-    return out
-
-
-def fits(poly: list, along: float, across: float) -> int:
-    """How many points of a grid `along` apart in x and `across` apart in y fit in convex `poly`, its rows from
-    `poly`'s lowest y and each row from its left end."""
-    return sum(row_counts(poly, along, across))
-
-
-def row_counts(poly: list, along: float, across: float) -> list:
-    """`fits`'s grid row by row: how many points each row (along x, `across` apart in y) holds."""
-    if not poly:
-        return []
-    ys = [p[1] for p in poly]
-    lo, hi = min(ys), max(ys)
-    count, j = [], 0
-    while lo + j * across <= hi + 1e-9:
-        y = lo + j * across
-        xs = []
-        for i, p in enumerate(poly):
-            q = poly[(i + 1) % len(poly)]
-            if (p[1] - y) * (q[1] - y) <= 0 and abs(q[1] - p[1]) > 1e-12:
-                xs.append(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]))
-            elif abs(p[1] - y) <= 1e-9:
-                xs.append(p[0])
-        if xs:
-            count.append(int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1)
-        j += 1
-    return count
+# --- convex outlines: `framing_rules`' (pure, so the framing kit reads them too) ------------------------
 
 
 def spread(nails: int, rows: list) -> list:
@@ -233,6 +154,10 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     if gap > TOUCH:
         problems.append(f"{a_part.name} is {gap:.3g}mm from {b_part.name}: a nail joins members that touch")
         return {"problems": problems, "warns": warns, "words": words}
+    from aicad.kits.framing import Board
+
+    if isinstance(a_part, Board):
+        return sheet_nail_facts(a_built, b_built, a_part, b_part, nails, size)
     rho = rules.RHO_K.get(getattr(a_part.spec, "grade", None) or "", rules.RHO_K_DEFAULT)
     need = rules.PENETRATION * d
     if skew:
@@ -307,6 +232,68 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     return {"problems": problems, "warns": warns, "words": words, "d": d, "t1": t1, "pen": pen,
             "t2": min(pen, available), "end_grain": end_grain, "rows": packed(nails, rows) or [nails],
             "along": along, "predrill": predrill}
+
+
+def sheet_nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str) -> dict:
+    """A sheet nailed through its face into a member, as built (`nail_facts` for a `Board`): the member lies flat on
+    the sheet's face along a side of it (not its end); each nail reaches 8d into it (and not out of its far side,
+    `framing-nail-through`); the row along the contact holds `nails` within the sheathing spacings
+    (`board_rules.nail_row`: at most 150mm apart where the sheet's edge lands on the member, 300mm elsewhere, at
+    least 0.85 x 10d, each 3d from the sheet's edges and 5d and 10d from the member's sides and ends)."""
+    from aicad.board_rules import EC5_SHEATHING, PANEL_EDGE, clip_to, nail_row
+    from aicad.kits.framing import outline_of
+
+    d, length = rules.nail(size)
+    problems, warns, words = [], [], []
+    got = patch(a_built, b_built, a_part)
+    if got is None or got["axis"] != 1:
+        problems.append(f"{b_part.name} doesn't lie flat on {a_part.name}'s face: nail a sheet through its face into "
+                        f"a member under it")
+        return {"problems": problems, "warns": warns, "words": words}
+    _, bx, _, bz = _axes(a_built)
+    _, _, _, mz = _axes(b_built)
+    n = got["normal"]
+    if abs(_dot(n, mz)) > 0.5:
+        problems.append(f"{a_part.name} lies on {b_part.name}'s end: a sheet is nailed into a member's side, not its end "
+                        f"grain")
+        return {"problems": problems, "warns": warns, "words": words}
+    outline = outline_of(a_part)
+    poly = clip_to(got["poly"], outline)
+    along = (_dot(mz, bz), _dot(mz, bx))
+    norm = math.hypot(*along)
+    if area(poly) < AREA or norm < 1e-9:
+        problems.append(f"{b_part.name} lies under {a_part.name} outside its outline: no contact to nail")
+        return {"problems": problems, "warns": warns, "words": words}
+    row = nail_row(poly, (along[0] / norm, along[1] / norm), outline, d)
+    t1 = a_part.thickness.value
+    pen = length - t1
+    need = rules.PENETRATION * d
+    reach = [_dot(n, p) for p in vertices(b_built.body.shape)]
+    available = max(reach) - min(reach)
+    words.append(f"{nails} x {size}mm through {a_part.name} ({t1:g}mm) into {b_part.name}: {pen:.0f}mm in it "
+                 f"(8d {need:.1f}mm)")
+    if pen < need - 1e-9:
+        problems.append(f"each nail reaches {pen:.0f}mm into {b_part.name}, under 8d ({need:.1f}mm, "
+                        f"{EC5_SHEATHING.title.split(',')[0]}): use a nail at least {t1 + need:.0f}mm long")
+    if pen > available + 0.5:
+        warns.append(("framing-nail-through", f"the nails run {pen - available:.0f}mm out of {b_part.name}'s far side "
+                                              f"({available:.0f}mm across): clench them, or use a shorter nail"))
+    if not row.fewest:
+        problems.append(f"no {d:g}mm nail fits {b_part.name}'s contact with {a_part.name} at its edge distances "
+                        f"({PANEL_EDGE:g}d from the sheet's edges, {rules.EDGE:g}d from the member's sides): a thinner "
+                        f"nail, or a wider bearing for the sheet's edge")
+        return {"problems": problems, "warns": warns, "words": words}
+    gap_ = row.usable / (nails - 1) if nails > 1 else 0.0
+    where = "the sheet's edge on it" if row.edge else "an intermediate support"
+    words.append(f"a row along {row.usable:.0f}mm of the contact, {gap_:.0f}mm apart ({where}: at most {row.most:g}mm, "
+                 f"at least {row.least:.0f}mm; {PANEL_EDGE:g}d from the sheet's edges)")
+    if nails < row.fewest:
+        problems.append(f"{nails} nails along {row.usable:.0f}mm are {gap_:.0f}mm apart, over {row.most:g}mm "
+                        f"({where}, {EC5_SHEATHING.title.split(',')[0]}): use {row.fewest}")
+    elif nails > row.room:
+        problems.append(f"{nails} nails don't fit {row.usable:.0f}mm at {row.least:.0f}mm apart: it holds {row.room}; "
+                        f"use fewer or thinner nails")
+    return {"problems": problems, "warns": warns, "words": words}
 
 
 def _name(node, part) -> str:
@@ -1257,92 +1244,22 @@ def run_nails_hold(node, decl, call) -> CheckResult:
 
 # --- sheathing and racking -------------------------------------------------------------------------------------
 
-def _inside(shape, p) -> bool:
-    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-    from OCP.gp import gp_Pnt
-    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
-
-    c = BRepClass3d_SolidClassifier(shape, gp_Pnt(*p), 1e-6)
-    return c.State() in (TopAbs_IN, TopAbs_ON)
-
-
-def perimeter(width: float, height: float, inset: float, spacing: float) -> dict:
-    """A sheet's perimeter nails (its own axes: x across `width` about 0, z up `height` from 0), `inset` from its
-    edges at most `spacing` apart, each edge's two ends included: `{"bottom": [(x, z)], "top", "left", "right"}`."""
-    def run(a, b):
-        n = max(1, math.ceil((b - a) / spacing - 1e-9))
-        return [a + (b - a) * i / n for i in range(n + 1)]
-
-    xs, zs = run(-width / 2 + inset, width / 2 - inset), run(inset, height - inset)
-    return {"bottom": [(x, inset) for x in xs], "top": [(x, height - inset) for x in xs],
-            "left": [(-width / 2 + inset, z) for z in zs[1:-1]], "right": [(width / 2 - inset, z) for z in zs[1:-1]]}
-
-
-def sheet_facts(s_built, sheet, members: list) -> dict:
-    """A sheet as nailed to its wall's framing (`members`: `(part, built)`): `problems`, `words`, `landed` and
-    `nails` (its perimeter nails, and those that reach a member), `pen` (mm into the framing)."""
-    spec, (size, spacing) = rules.sheet(sheet.spec), (sheet.nails, sheet.spacing.value)
-    d, length = rules.nail(size)
-    t = sheet.thickness.value
-    pen = length - t
-    problems, words = [], []
-    gap = min((_distance(s_built.body.shape, b.body.shape) for _, b in members), default=math.inf)
-    if gap > TOUCH:
-        problems.append(f"{sheet.name} is {gap:.3g}mm off the framing: a sheet is nailed to the members it lies on")
-        return {"problems": problems, "words": words}
-    if pen < rules.PENETRATION * d - 1e-9:
-        problems.append(f"each {size}mm nail reaches {pen:.0f}mm into the framing through the {t:g}mm sheet, under "
-                        f"8d ({rules.PENETRATION * d:.1f}mm): a longer nail")
-    edge = rules.PANEL_EDGE * d
-    nails = perimeter(sheet.width.value, sheet.height.value, edge, spacing)
-    best = None
-    for side in (1, -1):
-        missed = {}
-        for which, pts in nails.items():
-            for x, z in pts:
-                p = s_built.to_world((x, side * (t / 2 + min(pen, 20.0) / 2), z))
-                if not any(_inside(b.body.shape, p) for _, b in members):
-                    missed[which] = missed.get(which, 0) + 1
-        if best is None or sum(missed.values()) < sum(best.values()):
-            best = missed
-    count = sum(len(v) for v in nails.values())
-    landed = count - sum(best.values())
-    words.append(f"{spec.name}mm, {sheet.width.value:.0f} x {sheet.height.value:.0f}mm: {count} x {size} perimeter "
-                 f"nails at {spacing:g}mm, {edge:.0f}mm from its edges ({rules.PANEL_EDGE:g}d, "
-                 f"{rules.PANEL_NAILS.title}), {landed} into the framing, {pen:.0f}mm in")
-    if best:
-        problems.append(", ".join(f"its {k} edge's {n} nail{'s' * (n > 1)}" for k, n in best.items())
-                        + " miss the framing: set the sheet's edges over studs and plates")
-    return {"problems": problems, "words": words, "landed": landed, "nails": count, "pen": pen}
-
-
-def run_sheet(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
-
-    s = _child(node, decl.sheet, decl)
-    members = [(m, _child(node, m, decl)) for m in decl.members]
-    f = sheet_facts(s, decl.sheet, members)
-    text = "; ".join(f["words"])
-    if f["problems"]:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}" + (f" ({text})" if text else ""))
-    return _result(node, decl, PASS, f"{decl.label}: {text}")
-
-
 def _unit3(v) -> tuple:
     n = math.sqrt(_dot(v, v))
     return tuple(c / n for c in v)
 
 
-def sheet_nail_rd(spec, size: str, rho_frame: float, duration: str, service: int) -> tuple:
-    """`(F_f,Rd N, words)`: a sheet's edge nail's lateral design capacity into the framing (Johansen, OSB's
-    embedment over timber's, k_mod sqrt(timber's x OSB/3's), gamma_M 1.3, times 1.2 at the sheet's edge)."""
+def sheet_nail_rd(kind: str, t: float, size: str, rho_frame: float, duration: str, service: int) -> tuple:
+    """`(F_f,Rd N, words)`: a sheet's edge nail's lateral design capacity into the framing (Johansen, the sheet's
+    embedment over timber's: OSB's or plywood's, `kind`, `t` mm thick; k_mod sqrt(timber's x the sheet's), gamma_M
+    1.3, times 1.2 at the sheet's edge)."""
     d, length = rules.nail(size)
-    t = spec.t
     pen = length - t
-    fh1, fh2 = rules.embedment_panel(d, spec.kind, t), rules.embedment(d, rho_frame)
-    fax = rules.withdrawal(d, pen, t, rho_frame, rules.RHO_K_OSB)
+    rho_sheet = rules.RHO_K_OSB if kind == "osb" else rules.RHO_K_PLYWOOD
+    fh1, fh2 = rules.embedment_panel(d, kind, t, rho_sheet), rules.embedment(d, rho_frame)
+    fax = rules.withdrawal(d, pen, t, rho_frame, rho_sheet)
     fv, mode = rules.johansen(fh1, fh2, t, pen, d, rules.yield_moment(d), fax)
-    k_t, k_o = rules.k_mod(duration, service), rules.k_mod(duration, service, "osb")
+    k_t, k_o = rules.k_mod(duration, service), rules.k_mod(duration, service, kind)
     if k_o is None:
         return 0.0, f"OSB/3 has no k_mod in service class {service}"
     km = math.sqrt(k_t * k_o)
@@ -1369,19 +1286,21 @@ HOLD_REACH = 100.0  # mm: a stud this near a sheathed run's end holds it down
 
 
 def racking_facts(wall_built, face_builts: list, wind: float, shared: int, duration: str, service: int,
-                  hold_of=None) -> dict:
+                  hold_of=None, sheets=()) -> dict:
     """What a racking check reads (`wind` MPa): the wall's line and height from its members, its sheets as
     EN 1995-1-1 9.2.4.2's method A panels (`framing_rules.EC5_RACKING`), the wind's characteristic and design shear
     on it (the face area above half the wall's height, over `shared` walls, 1.5 on the wind): `problems`, `words`,
-    `f_d`, `r_d`, `use`. Each sheathed run's ends are held down against F_v h / b (its share of the shear, the
-    wall's height over the run's width; the dead load on it not counted): `hold_of(studs, sole, T_k)` gives `(load,
-    resists, words)` of what ties the studs within `HOLD_REACH` of the end down to the sole (lowest plate) against
-    the characteristic uplift `T_k` N, or None where nothing does."""
-    from aicad.kits.framing import Member, Sheet
+    `f_d`, `r_d`, `use`. `sheets`: each sheet nailed to the wall's members, `(built, kind, t, size, spacing, plates)`:
+    `kind` "osb" or "plywood" (None: neither, not counted), `t` its thickness, `size` its nails, `spacing` the widest
+    spacing of its rows along its edges (mm), `plates` whether it is nailed to the wall's sole and top plate. Each
+    sheathed run's ends are held down against F_v h / b (its share of the shear, the wall's height over the run's
+    width; the dead load on it not counted): `hold_of(studs, sole, T_k)` gives `(load, resists, words)` of what ties
+    the studs within `HOLD_REACH` of the end down to the sole (lowest plate) against the characteristic uplift `T_k`
+    N, or None where nothing does."""
+    from aicad.kits.framing import Member
 
     kids = [c for c in wall_built.children.values() if c.body is not None]
     members = [c for c in kids if isinstance(c.part, Member)]
-    sheets = [c for c in kids if isinstance(c.part, Sheet)]
     problems, words = [], []
     if not members:
         return {"problems": [f"{wall_built.part.name} has no framing members"], "words": []}
@@ -1408,15 +1327,23 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
     sole = min((m for m in members if abs(_axes(m)[3][2]) < 0.2),
                key=lambda m: min(p[2] for p in vertices(m.body.shape)))
     panels, total = [], 0.0
-    for s in sheets:
+    lo_u = min(_dot(p, u) for m in members for p in vertices(m.body.shape))
+    hi_u = max(_dot(p, u) for m in members for p in vertices(m.body.shape))
+    for s, kind, t, size, spacing, plates in sheets:
         us = [_dot(p, u) for p in vertices(s.body.shape)]
         szs = [p[2] for p in vertices(s.body.shape)]
-        s0, s1, tall = min(us), max(us), max(szs) - min(szs)
+        s0, s1 = max(min(us), lo_u), min(max(us), hi_u)  # its width over the wall's framing
+        tall = min(max(szs), z0 + h) - max(min(szs), z0)
         b = s1 - s0
-        spec = rules.sheet(s.part.spec)
+        if kind is None:
+            words.append(f"{s.part.name} is neither OSB nor plywood (a timber card sheet): not counted")
+            continue
+        if not plates:
+            words.append(f"{s.part.name} is not nailed to both the wall's sole and its top plate: not counted")
+            continue
         if tall < 0.95 * h:
-            words.append(f"{s.part.name} ({b:.0f} x {tall:.0f}mm) is short of the wall's {h:.0f}mm height: not "
-                         f"counted")
+            words.append(f"{s.part.name} ({b:.0f} x {tall:.0f}mm over the wall) is short of the wall's {h:.0f}mm "
+                         f"height: not counted")
             continue
         if b < rules.NARROW * h:
             words.append(f"{s.part.name} is {b:.0f}mm wide, under h/4 ({rules.NARROW * h:.0f}mm): not counted")
@@ -1426,15 +1353,15 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
         if under:
             gaps += [under[0][0] - s0, s1 - under[-1][1]]
         b_net = max(gaps + [0.0]) if under else b
-        if b_net / spec.t > rules.BUCKLE + 1e-9:
+        if b_net / t > rules.BUCKLE + 1e-9:
             problems.append(f"{s.part.name} spans {b_net:.0f}mm between studs, over {rules.BUCKLE:g} times its "
-                            f"{spec.t:g}mm: it may buckle (closer studs or a thicker sheet)")
-        rd, nail_words = sheet_nail_rd(spec, s.part.nails, rho, duration, service)
-        r = rules.racking_panel(rd, b, h, s.part.spacing.value)
+                            f"{t:g}mm: it may buckle (closer studs or a thicker sheet)")
+        rd, nail_words = sheet_nail_rd(kind, t, size, rho, duration, service)
+        r = rules.racking_panel(rd, b, h, spacing)
         total += r
         panels.append((s0, s1, r))
         c = 1.0 if b >= h / 2 else b / (h / 2)
-        words.append(f"{s.part.name} {b:.0f}mm wide (c {c:.2f}), nails at {s.part.spacing.value:g}mm: "
+        words.append(f"{s.part.name} {b:.0f}mm wide (c {c:.2f}), its edge nails at {spacing:.0f}mm at most: "
                      f"{r / 1000:.2f}kN; {nail_words}")
     above = z0 + h / 2
     a = face_area(face_builts, u, above)
@@ -1475,11 +1402,11 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
                                 f"anchors")
     if not panels:
         problems.append(f"{wall_built.part.name} has no full-height sheathing: studs nailed between plates carry no "
-                        f"racking (a nail's moment capacity counts as none); sheathe it (framing.sheet); a diagonal "
+                        f"racking (a nail's moment capacity counts as none); sheathe it (framing.sheet, nailed to its plates and studs); a diagonal "
                         f"brace is not modelled")
     elif f_d > total + 1e-9:
         problems.append(f"its sheathing resists {total / 1000:.2f}kN, under the {f_d / 1000:.2f}kN racking: nail it "
-                        f"closer (spacing=), sheathe more of it or both faces")
+                        f"closer (nails=), sheathe more of it or both faces")
     words = [lead, f"racking resistance {total / 1000:.2f}kN (EN 1995-1-1 9.2.4.2 method A)"] + words
     if holds:
         words.append("each sheathed run's ends take " + ", ".join(holds) + " design up and down (F_v h/b; the dead "
@@ -1488,6 +1415,61 @@ def racking_facts(wall_built, face_builts: list, wind: float, shared: int, durat
         words.append("held down: " + "; ".join(held))
     use = f_d / total if total > 0 else math.inf
     return {"problems": problems, "words": words, "f_d": f_d, "r_d": total, "use": max(use, hold_use)}
+
+
+def _built_of(node, part):
+    """The built node of `part` under `node` (itself, or any depth down), or None."""
+    stack = [node]
+    while stack:
+        b = stack.pop()
+        if b.part is part:
+            return b
+        stack += list(b.children.values())
+    return None
+
+
+def wall_sheets(node, wall) -> list:
+    """Every sheet (`framing.sheet`) nailed to a member of the wall panel `wall` (built) by `node`'s assembly or one
+    below it, for `racking_facts`: `(built, kind, t, size, spacing, plates)`, its nails' widest spacing along its
+    edges read from each joint's row (`board_rules.nail_row`, where the kit placed both: the row's usable length over
+    its nails' gaps)."""
+    from aicad.board_rules import nail_row
+    from aicad.cards.timber import OSB, Plywood
+    from aicad.kits.framing import Board, Member, contact, joints_of, outline_of
+
+    members = [c.part for c in wall.children.values() if isinstance(c.part, Member)]
+    ids = {id(m) for m in members}
+    flat = [c for c in wall.children.values() if isinstance(c.part, Member) and abs(_axes(c)[3][2]) < 0.2]
+    low = min(flat, key=lambda m: min(p[2] for p in vertices(m.body.shape)), default=None)
+    high = max(flat, key=lambda m: max(p[2] for p in vertices(m.body.shape)), default=None)
+    found: dict = {}
+    stack = [node.part]
+    while stack:
+        level = stack.pop()
+        for _, kind, p, q, args in joints_of(level):
+            if kind == "nail" and isinstance(p, Board) and id(q) in ids:
+                found.setdefault(id(p), (p, []))[1].append((level, q, args))
+        stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
+    out = []
+    for board, joints in found.values():
+        built = _built_of(node, board)
+        if built is None or built.body is None:
+            continue
+        spec = board.spec
+        kind = "osb" if isinstance(spec, OSB) else "plywood" if isinstance(spec, Plywood) else None
+        size, widest = joints[0][2]["size"], 0.0
+        into = {id(q) for _, q, _ in joints}
+        for level, q, args in joints:
+            got = contact(level, board, q)
+            if got is None:
+                continue
+            row = nail_row(got[0], got[1], outline_of(board), rules.nail(args["size"])[0])
+            if row.edge:
+                n = args["nails"]
+                widest = max(widest, row.usable / (n - 1) if n > 1 else row.usable)
+        plates = low is not None and id(low.part) in into and id(high.part) in into
+        out.append((built, kind, board.thickness.value, size, widest or math.inf, plates))
+    return out
 
 
 def run_racking(node, decl, call) -> CheckResult:
@@ -1516,7 +1498,8 @@ def run_racking(node, decl, call) -> CheckResult:
             return None
         return rules.uplift_load(t_k, 0.0, "characteristic"), total, " + ".join(words)
 
-    f = racking_facts(wall, faces, decl.wind.value, decl.shared, decl.duration, decl.service, hold_of)
+    f = racking_facts(wall, faces, decl.wind.value, decl.shared, decl.duration, decl.service, hold_of,
+                      wall_sheets(node, wall))
     text = "; ".join(f["words"])
     if "f_d" not in f:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")

@@ -280,7 +280,6 @@ def test_a_pins_tab_short_of_table_3_3s_edge_fails():
     (lambda b, f: mech.Sling(f, f.rail_l, f, f.back, load=10 * N, sag=10 * mm), "lies in the plane and"),
     (lambda b, f: mech.Sling(f, f.rail_l, f, f.rail_r, load=10 * N, sag=0 * mm), "sag"),
     (lambda b, f: mech.Sling(f, f.rail_l, b, f.rail_r, load=10 * N, sag=10 * mm), "no tube of"),
-    (lambda b, f: mech.Sling(f, f.back, f, f.front, load=10 * N, sag=10 * mm, pad=100 * mm), "pad= and z="),
 ])
 def test_bad_loads_are_refused(make, message):
     with pytest.raises(Exception, match=message):
@@ -314,6 +313,18 @@ def test_a_sling_between_crossing_rails_pulls_them_together_in_the_plane():
     assert got["held"].ok and "pulls them together 800N" in got["deck canvas"].note
     # each rail carries half the load and the pull, spread across it: M = w L^2 / 8 = |(800, -400)| x 450 / 8
     assert f"{math.hypot(800, 400) * 450 / 8 / 1000:.3g}N·m across it" in got["cross rails"].note
+
+
+def test_a_padded_sling_between_crossing_rails_pulls_by_its_pads_moment():
+    # the deck chair's canvas under a 100 x 100mm pad at mid-span instead: M0 = W/2 x L/2 - W/2 x pad/4 =
+    # 400 x 200 - 400 x 25 = 70N·m (the pad's cells' mean lever from the middle is a quarter of it), H = M0 / sag =
+    # 1.4kN; even over the canvas it was 800N, a point load at mid-span would be 1.6kN
+    lk, g, frame, args = beam(links=(Frame(), Frame()))
+    canvas = mech.Sling(frame, frame.back, g, g.front, load=800 * N, sag=50 * mm, at=(200, 0), pad=(100 * mm, 100 * mm),
+                        name="deck canvas")
+    got = _by(mech.stands(lk, loads=[canvas], weight=False, **args))
+    note = got["deck canvas"].note
+    assert got["held"].ok and "on a 100 x 100mm pad" in note and "pulls them together 1.4kN" in note, note
 
 
 def test_a_tiny_load_on_a_strut_leaves_its_buckling_length_alone():

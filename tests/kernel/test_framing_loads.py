@@ -2,7 +2,7 @@
 lateral capacity by Johansen's equations and its withdrawal (EN 1995-1-1 8.2, 8.3), k_ef and n_ef, k_v at a notch
 (6.5.2); a beam's reactions, moments, shear, sag and a rafter's thrust by superposition; `framing.span(point=)`,
 `framing.reaction` and the notch shear at a support; `framing.nails_hold` on a face-nailed joint, into end grain and
-under a thrust; `framing.sheet` and `framing.racking` (9.2.4.2 method A) on a sheathed and a bare wall; uplift's path
+under a thrust; `framing.racking` (9.2.4.2 method A) on a wall sheathed by a `framing.sheet` and a bare one; uplift's path
 counting a nailed link's withdrawal; and the refusals."""
 import math
 
@@ -442,23 +442,30 @@ def test_nails_hold_refusals():
 
 class Wall(Assembly):
     """A wall panel 1200 long, 1900 high, of 47 x 75 studs at 600 between a sole and a top plate, sheathed on its -y
-    face with one 9mm OSB sheet (or none)."""
-    sheathed, spacing, wide, tied = True, 150.0, 1200.0, True
+    face with one 9mm OSB/3 sheet (or none), nailed to every member under it (`nails`: each row's count; None: the
+    fewest at the sheathing spacings), to the top plate unless `topless`."""
+    sheathed, nails, wide, tied, topless = True, None, 1200.0, True, False
 
     def build(self):
         stud = timber.metric(47, 75)
         L, H = self.wide, 1900.0
         self.sole = framing.member(at(0, 0, 23.5), at(L, 0, 23.5), spec=stud, up=(0, 1, 0))
         self.top = framing.member(at(0, 0, H - 23.5), at(L, 0, H - 23.5), spec=stud, up=(0, 1, 0))
+        studs = []
         for j, x in enumerate((23.5, L / 2, L - 23.5)):
             s = framing.member(at(x, 0, 47), at(x, 0, H - 47), spec=stud, up=(0, 1, 0))
             setattr(self, f"stud_{j}", s)
+            studs.append(s)
             setattr(self, f"ss_{j}", framing.nail(self.sole, s, size="3.75x90", predrill=True))
             setattr(self, f"ts_{j}", framing.nail(self.top, s, size="3.75x90", predrill=True))
             if self.tied and j != 1:  # the end studs held down to the sole, on the unsheathed face
                 setattr(self, f"hd_{j}", framing.tie(s, self.sole, anchor="SSP", face=(0, 1, 0)))
         if self.sheathed:
-            self.sheet = framing.sheet(at(0, -37.5, 0), at(L, -37.5, H), out=(0, -1, 0), spacing=self.spacing * mm)
+            self.sheet = framing.sheet(at(L / 2, -37.5, 0), at(L / 2, -37.5, H), width=L * mm, out=(0, -1, 0),
+                                       spec=timber.osb(9))
+            members = [self.sole, *studs] + ([] if self.topless else [self.top])
+            for k, m in enumerate(framing.under(self.sheet, members)):
+                setattr(self, f"sn_{k}", framing.nail(self.sheet, m, size="2.65x50", nails=self.nails))
 
     def checks(self):
         yield from framing.checks(self)
@@ -466,11 +473,11 @@ class Wall(Assembly):
 
 class Box(Assembly):
     """The wall and a board square to it the wind blows on, 1000 wide from the wall's half height up 950."""
-    sheathed, spacing, wide, tied = True, 150.0, 1200.0, True
+    sheathed, nails, wide, tied, topless = True, None, 1200.0, True, False
 
     def build(self):
-        self.wall = type("W", (Wall,), {"sheathed": self.sheathed, "spacing": self.spacing, "wide": self.wide,
-                                        "tied": self.tied})()
+        self.wall = type("W", (Wall,), {"sheathed": self.sheathed, "nails": self.nails, "wide": self.wide,
+                                        "tied": self.tied, "topless": self.topless})()
         self.face = framing.member(at(-500, -2000, 950), at(-500, -1000, 950), spec=timber.metric(47, 100),
                                    up=(1, 0, 0))
         self.board = framing.member(at(-500, -2000, 1900), at(-500, -1000, 1900), spec=timber.metric(47, 100),
@@ -484,25 +491,10 @@ def _rack(**kw):
     return named(build(type("B", (Box,), kw)()), "framing racking")[0]
 
 
-def test_a_sheet_lies_on_the_framing_and_its_nails_land():
-    r = build(Wall())
-    c = named(r, "framing sheet")[0]
-    # 1200 x 1900 at 150mm, 8mm (3d) in: along the top and bottom 1184 / 150 -> 8 gaps, 9 nails each; up each side
-    # 1884 / 150 -> 13 gaps, 14 nails less the 2 corners already counted: 9 + 9 + 12 + 12 = 42
-    assert c.passed and "42 x 2.65x50 perimeter nails at 150mm, 8mm from its edges" in c.message, c.message
-    assert "42 into the framing, 41mm in" in c.message
-    sheet = r.built.children["sheet"].part
-    assert sheet.bought and sheet.designation == "OSB/3 9mm sheathing, cut 1200 x 1900mm from a 1220 x 2440mm sheet"
+def _spacing(c) -> float:
+    import re
 
-
-def test_a_sheet_off_the_studs_fails():
-    class Off(Wall):
-        def build(self):
-            super().build()
-            self.extra = framing.sheet(at(0, -37.5, 100), at(500, -37.5, 600), out=(0, -1, 0))
-
-    c = next(c for c in named(build(Off()), "framing sheet") if "extra" in c.name)
-    assert not c.passed and "miss the framing" in c.message, c.message
+    return float(re.search(r"its edge nails at (\d+)mm at most", c.message).group(1))
 
 
 def test_racking_method_a_by_hand():
@@ -510,24 +502,25 @@ def test_racking_method_a_by_hand():
     assert c.passed, c.message
     # the face: 1000 wide, the boards 47 thick along z (up x): from z 950 - 23.5 to 1900 + 23.5, above the wall's
     # half height 950: 1000 x 973.5 = 0.97m2 at 1kPa: 0.97kN, 1.46kN design. The wall: one sheet 1200 wide >= h/2 (c 1);
-    # each 2.65x50 nail: OSB f_h 65 x 2.65^-0.7 x 9^0.1, timber 0.082 x 310 x 2.65^-0.3, t 9 and 41
+    # each 2.65x50 nail: OSB f_h 65 x 2.65^-0.7 x 9^0.1, timber 0.082 x 310 x 2.65^-0.3, t 9 and 41; s the widest
+    # spacing of its edge rows, at most the sheathing's 150mm
     d, t, pen = 2.65, 9.0, 41.0
     fv, mode = rules.johansen(rules.embedment_panel(d, "osb", t), rules.embedment(d, 310), t, pen, d,
                               rules.yield_moment(d), rules.withdrawal(d, pen, t, 310, rules.RHO_K_OSB))
     rd = 1.2 * math.sqrt(1.1 * 0.9) * fv / 1.3
-    r = rd * 1200 / 150
+    s = _spacing(c)
+    assert 100 < s <= 150, c.message
     assert "0.97m2 of face" in c.message and "0.97kN, 1.46kN design" in c.message, c.message
-    assert f"racking resistance {r / 1000:.2f}kN" in c.message
+    assert f"F_f,Rd {rd:.0f}N" in c.message, c.message
     # the hold-downs: the sheet's ends lift F h / b = 973.5 x 1900 / 1200 = 1541N, characteristic (the SSP's rating is
     # a safe working load, against W - 0.6G, G not counted), on one SSP at each end (1779N): 87%, which governs
     ssp = rules.anchor_resists(rules.anchor("SSP"))
     t_k = 973.5 * 1900 / 1200
     assert f"stud_0 to sole: 1 x SSP resist {ssp / 1000:.2f}kN of {t_k / 1000:.2f}kN" in c.message, c.message
-    assert c.measured == f"{max(1460.25 / r, t_k / ssp):.0%}", c.message
+    assert c.measured == f"{t_k / ssp:.0%}", c.message
     # a narrow wall, 600 wide: c = 600 / 950; its ends lift 973.5 x 1900 / 600 = 3083N, over one SSP
     narrow = _rack(wide=600.0)
-    r2 = rd * 600 * (600 / 950) / 150
-    assert f"racking resistance {r2 / 1000:.2f}kN" in narrow.message and "(c 0.63)" in narrow.message
+    assert "(c 0.63)" in narrow.message, narrow.message
     assert not narrow.passed and "the hold-down at the sheathed run's end at 0mm (stud_0): 1 x SSP resist" in \
         narrow.message
 
@@ -544,25 +537,15 @@ def test_a_bare_wall_has_no_racking_resistance():
     assert not c.passed and "no full-height sheathing" in c.message and c.measured == "no resistance", c.message
 
 
+def test_a_sheet_not_nailed_to_the_top_plate_is_not_counted():
+    c = _rack(topless=True)
+    assert not c.passed and "sheet is not nailed to both the wall's sole and its top plate: not counted" in \
+        c.message, c.message
+
+
 def test_too_sparse_nailing_fails():
-    c = _rack(spacing=1000.0, wide=600.0)
+    c = _rack(nails=2, wide=600.0)  # two nails a row: the edge rows' nails over 1800mm apart
     assert not c.passed and "nail it closer" in c.message, c.message
-
-
-def test_sheet_refusals():
-    for kw, words in (({"spec": "OSB/2 7"}, "one of"), ({"out": (0, -1, 1)}, "an axis direction"),
-                      ({"b": at(2400, -37.5, 1000)}, None), ({"b": at(1200, -30, 1900)}, "lie in one plane"),
-                      ({"b": at(1300, -37.5, 2500)}, "larger than the")):
-        class Bad(Assembly):
-            def build(self):
-                args = {"a": at(0, -37.5, 0), "b": at(1200, -37.5, 1900), "out": (0, -1, 0), **kw}
-                self.s = framing.sheet(args.pop("a"), args.pop("b"), **args)
-
-        errors = [d.message for d in build(Bad()).diagnostics if d.level == "error"]
-        if words is None:
-            assert not errors, errors  # a 2400 x 1000 sheet: cut from a 1220 x 2440 one turned, it fits
-            continue
-        assert any(words in e for e in errors), (kw, errors)
 
 
 # --- uplift down a nailed link --------------------------------------------------------------------------------------

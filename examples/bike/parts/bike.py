@@ -7,10 +7,13 @@ Intake:
 - Size: a 56cm frame (assumed): stack 567mm and reach 385mm to the head tube's top, a 73deg head and a 73.5deg seat
   angle, a 70mm bottom bracket drop, 410mm chainstays, a 150mm head tube; a 370mm axle-to-crown fork with 45mm of
   rake. The stack is solved so both axles sit 70mm above the bottom bracket.
-- Process: every tube is straight-gauge 4130 cut from a stockist's sizes (given: "welds"; assumed: TIG, chromoly);
-  the dropouts are 5mm 4130 plate and the fork crown a 4130 block, machined; the wheels are bought (envelopes only).
-- Tubes (OD x wall): top tube 1-1/8 x .035in, seat tube 1-1/8 x .049in, down tube 1-3/8 x .049in (oversized:
-  first 1-1/8 and 1-1/4 x .035in, which the pedalling fatigue check below read as short), head tube 1-1/2 x .083in (reamed
+- Process: every tube is 4130 cut from a stockist's sizes, the main triangle's three butted (given: "welds"; assumed:
+  TIG, chromoly); the dropouts are 5mm 4130 plate, laser cut (`process = "cut"`), and the fork crown a 4130 block,
+  machined; the wheels are bought (envelopes only).
+- Tubes (OD x wall): top tube 1-1/8in x 0.8/0.5/0.8mm, seat tube 1-1/8in x 1.2/0.7/1.2mm and down tube 1-3/8in x
+  1.2/0.7/1.2mm (oversized), each double-butted (100mm butts, the seat tube's top one 150mm for the seat post's
+  clamp, 40mm tapers: a 4130 road set's sizes, typical; the seat and down tubes' butts first 0.9mm, the down tube
+  1-1/4in, which the pedalling fatigue check below read as short), head tube 1-1/2 x .083in (reamed
   for a 34mm external-cup headset, assumed), chainstays 7/8 x .035in ovalised to 16mm across at the shell, seat stays
   5/8 x .035in ovalised to 11mm across at the seat tube (so they sit side by side on it), steerer 1-1/8 x .065in,
   fork blades 7/8 x .049in, raked: straight from the crown and bent forward 30mm over their lower part. The bottom bracket shell is Ø40 x 2.6mm (a BSA shell, its threads not modelled), not a
@@ -36,6 +39,8 @@ tacked in a jig and TIG welded; the down tube, seat tube and chainstays are vent
 top tube and seat stays into the seat tube, and the fork's blades carry a 2mm vent each. What aicad checks: every
 joint touches and leaves no stub, each cope's dihedral angle (the narrowest, 45deg, at the seat stays' toe), every
 tube has a vent, the tires clear the stays, the fork crown and the down tube, and the fork turns in the head tube.
+Each cope's weld bead is a body (`weld.Bead`, its leg the thinner wall there), counted in the frame's mass; the fork
+blades' bend is read on a bender (`tube-bend`: 20 D, no mandrel) and its springback is in `welds.md`.
 
 The frame's strength (`weld.frame_checks`): its tubes as a space frame of rigidly welded round beams, held at the
 rear axle (both dropouts) and the head tube's foot (up and sideways: the test's fork on its roller), under ISO
@@ -43,10 +48,12 @@ rear axle (both dropouts) and the head tube's foot (up and sideways: the test's 
 1200N down on the seat tube's top (its vertical test). Each case's tubes against 4130's yield; the pedalling's
 left-to-right stress range over 100,000 cycles and the saddle's over 50,000 against a fillet weld's FAT 71 (EN
 1993-1-9, from memory) at each welded end and 4130's S-N line elsewhere; the bottom bracket's sideways stiffness
-under a pedal, for information (rigid welds: a real frame is softer). With 1-1/8 and 1-1/4 x .035in seat and down
-tubes the pedalling range at the bottom bracket was 270MPa against the weld's 193MPa: the two are .049in, the down
-tube oversized, and the frame's mass rose from 2.26kg to 2.68kg (its limit from 2.4kg to 2.8kg): butted tubes,
-thick only at their ends, are how real frames have both, and aicad does not model them. Nominal stresses only: a joint's hot-spot stress and 4130's softer heat-affected zone are not read.
+under a pedal, for information (rigid welds: a real frame is softer). A butted tube is read stretch by stretch, so
+each welded end has its butt's wall. With 0.9mm butts on the seat tube and a 1-1/4in down tube the pedalling range
+at the bottom bracket was 259MPa against the weld's 193MPa: their butts are 1.2mm, the down tube 1-3/8in, the range
+189MPa (98%), and the frame 2.31kg with its weld beads (its limit 2.4kg; straight-gauge .049in seat and down tubes
+made it 2.68kg, beads aside). Nominal stresses only: a joint's hot-spot stress and 4130's softer heat-affected zone
+are not read.
 What it does not check: the fork, the welds' own throat, the alignment after welding, the headset, bottom bracket
 and seat post fits, and brake reach."""
 import math
@@ -86,13 +93,19 @@ CS_MINOR, SS_MINOR = 16.0, 11.0  # the chainstays' and seat stays' ovalised fron
 CROWN_OFF, BEND_UP, BLADE_BEND = 15.0, 170.0, 450.0  # the blades' offset at the crown, their bend's corner above the
 # axle along the steering axis, and its centreline radius: the rest of the rake is the bend
 CS_Y = 21.5  # the chainstays on the shell, each side of the middle
+LEG = 2.0  # a TIG fillet's leg on the frame's copes (mm): laid about two to three times the thin wall it joins, a
+# bead 4 to 5mm across (typical framebuilding practice; the weld kit's default, the thinner wall, is the least)
 TAB = 28.0  # a stay's end, from the axle along its tab
 TIRE_R, TIRE_W, RIM_R = 337.0, 28.0, 311.0  # a 700 x 28c tire's outside radius and width; ISO 622's bead seat
 
-# 4130 tube (OD, wall), mm: the stockist's inch sizes
-TT = (28.575, 0.889)  # 1-1/8 x .035
-ST = (28.575, 1.245)  # 1-1/8 x .049: .035 is short of the pedalling test's fatigue at the bottom bracket (below)
-DT = (34.925, 1.245)  # 1-3/8 x .049, oversized: likewise
+# 4130 tube (OD, wall), mm: the stockist's inch sizes; the main triangle's three tubes butted (OD, butts' wall, the
+# middle's wall, butt lengths at the start and end, taper), a 4130 double-butted road set's sizes (typical: True
+# Temper's and Reynolds 520's oversize road tubes fall in these, `tube_rules.BUTTED_TUBE`). The seat and down tubes'
+# butts are the range's thickest, 1.2mm, the down tube oversized: the pedalling fatigue check (below) read 0.9mm
+# butts on a 1-1/4in down tube as short at the bottom bracket (259MPa against the weld's 193MPa)
+TT = (28.575, 0.8, 0.5, (100, 100), 40)  # 1-1/8in, 0.8/0.5/0.8mm
+ST = (28.575, 1.2, 0.7, (100, 150), 40)  # 1-1/8in, 1.2/0.7/1.2mm, its top butt long for the seat post's clamp
+DT = (34.925, 1.2, 0.7, (100, 100), 40)  # 1-3/8in, 1.2/0.7/1.2mm, oversized
 HEAD = (38.1, 2.108)  # 1-1/2 x .083
 CHAIN = (22.225, 0.889)  # 7/8 x .035
 SEATSTAY = (15.875, 0.889)  # 5/8 x .035
@@ -112,6 +125,11 @@ def _add(a, b, k=1.0):
 def _unit(v):
     n = math.sqrt(sum(c * c for c in v))
     return tuple(c / n for c in v)
+
+
+def _butt(t):
+    """The `weld.Butt` of a butted tube's numbers (`TT`, `ST`, `DT`)."""
+    return weld.Butt(t[2] * mm, length=tuple(v * mm for v in t[3]), taper=t[4] * mm)
 
 
 def mm3(p):
@@ -156,9 +174,10 @@ class Dropout(Part):
     """A 5mm 4130 plate dropout, in its own axes with the axle's centre at its origin, the side view in its x and y
     (the world's x and z) and its thickness along its own +z (the world's -y): a boss round the axle, a slot open
     downward for the 9mm axle, and a tab along each stay (`a` and `b`, deg in the side view; equal for a fork's one
-    blade), slotted into the stay's end. Laser cut and machined; welded to the stays."""
+    blade), slotted into the stay's end. Laser cut from plate (`process = "cut"`: its profile in the fab pack's
+    `cut/`); welded to the stays."""
 
-    process = "cnc"
+    process = "cut"
     a: Angle = 0 * deg
     b: Angle = 0 * deg
 
@@ -168,8 +187,6 @@ class Dropout(Part):
         if abs(self.b.value - self.a.value) > 1e-9:
             self.tab_b = self._tab(self.b, SEATSTAY[0] + 6)
         self.slot = Extrude(Sketch.rect(10 * mm, 25 * mm).at(0 * mm, -7.5 * mm, PLATE * mm), PLATE * mm, cut=True)
-        self.allow("cnc-inside-corner", reason="laser cut from 5mm plate, not milled: the beam leaves a kerf's radius "
-                                               "in an inside corner, not a cutter's")
 
     def _tab(self, angle, width):
         a = math.radians(angle.value)
@@ -217,9 +234,9 @@ class Frame(Assembly):
     def build(self):
         self.head = weld.tube(mm3(HEAD_TOP), mm3(HEAD_BOTTOM), od=HEAD[0] * mm, wall=HEAD[1] * mm)
         self.shell = weld.tube(mm3(_v(0, -34, 0)), mm3(_v(0, 34, 0)), od=SHELL[0] * mm, wall=SHELL[1] * mm)
-        self.seat = weld.tube(mm3(BB), mm3(ST_TOP), od=ST[0] * mm, wall=ST[1] * mm, cls=SeatTube)
-        self.top = weld.tube(mm3(TT_SEAT), mm3(TT_HEAD), od=TT[0] * mm, wall=TT[1] * mm)
-        self.down = weld.tube(mm3(BB), mm3(DT_HEAD), od=DT[0] * mm, wall=DT[1] * mm, cls=DownTube)
+        self.seat = weld.tube(mm3(BB), mm3(ST_TOP), od=ST[0] * mm, wall=ST[1] * mm, butt=_butt(ST), cls=SeatTube)
+        self.top = weld.tube(mm3(TT_SEAT), mm3(TT_HEAD), od=TT[0] * mm, wall=TT[1] * mm, butt=_butt(TT))
+        self.down = weld.tube(mm3(BB), mm3(DT_HEAD), od=DT[0] * mm, wall=DT[1] * mm, butt=_butt(DT), cls=DownTube)
         self.drop_l = Dropout(a=CS_ANGLE * deg, b=SS_ANGLE * deg).at(REAR[0] * mm, (REAR_OLD / 2 + PLATE) * mm,
                                                                    REAR[2] * mm, axis="-y")
         self.drop_r = Dropout(a=CS_ANGLE * deg, b=SS_ANGLE * deg).at(REAR[0] * mm, -REAR_OLD / 2 * mm, REAR[2] * mm,
@@ -238,16 +255,16 @@ class Frame(Assembly):
         self.stay_r = weld.tube(mm3(_v(SS_TOP[0], -SS_OFF, SS_TOP[2])), mm3(tab_end(REAR, SS_ANGLE, -mid)),
                                 od=SEATSTAY[0] * mm, wall=SEATSTAY[1] * mm, oval=ss_oval)
         # the main triangle
-        self.st = weld.cope(self.seat, onto=self.shell, vent=True, reason="vented into the shell")
-        self.dt = weld.cope(self.down, onto=[self.shell, self.seat], vent=True)
-        self.dh = weld.cope(self.down, onto=self.head)
-        self.tt = weld.cope(self.top, onto=self.head)
-        self.ts = weld.cope(self.top, onto=self.seat, vent=True)
+        self.st = weld.cope(self.seat, onto=self.shell, vent=True, leg=LEG * mm, reason="vented into the shell")
+        self.dt = weld.cope(self.down, onto=[self.shell, self.seat], vent=True, leg=LEG * mm)
+        self.dh = weld.cope(self.down, onto=self.head, leg=LEG * mm)
+        self.tt = weld.cope(self.top, onto=self.head, leg=LEG * mm)
+        self.ts = weld.cope(self.top, onto=self.seat, vent=True, leg=LEG * mm)
         # the rear triangle
-        self.cl = weld.cope(self.chain_l, onto=self.shell, vent=True)
-        self.cr = weld.cope(self.chain_r, onto=self.shell, vent=True)
-        self.sl = weld.cope(self.stay_l, onto=self.seat, vent=True)
-        self.sr = weld.cope(self.stay_r, onto=self.seat, vent=True)
+        self.cl = weld.cope(self.chain_l, onto=self.shell, vent=True, leg=LEG * mm)
+        self.cr = weld.cope(self.chain_r, onto=self.shell, vent=True, leg=LEG * mm)
+        self.sl = weld.cope(self.stay_l, onto=self.seat, vent=True, leg=LEG * mm)
+        self.sr = weld.cope(self.stay_r, onto=self.seat, vent=True, leg=LEG * mm)
         self.cld = weld.slot(self.chain_l, onto=self.drop_l)
         self.crd = weld.slot(self.chain_r, onto=self.drop_r)
         self.sld = weld.slot(self.stay_l, onto=self.drop_l)
@@ -370,10 +387,10 @@ class Bike(Assembly):
         yield no_interference(self.rear, self.frame)  # the axle in the dropouts' slots
         yield no_interference(self.front, self.fork)
         m = mass(self.frame)
-        # 2.4kg with .035in seat and down tubes, which the pedalling fatigue check read as short; at .049in, the down
-        # tube oversized, it is 2.68kg: butted tubes (not modelled) are how a real frame has both
-        yield check("frame mass under 2.8kg (a plain-gauge steel road frame)", m < 2.8 * kg, measured=m,
-                    expected="< 2.8kg")
+        # 2.31kg: the seat and down tubes' butts at 1.2mm and the down tube 1-3/8in, which the pedalling fatigue
+        # check asks for (0.9mm butts on a 1-1/4in down tube made 2.12kg)
+        yield check("frame mass under 2.4kg (a butted 4130 road frame, its weld beads in)", m < 2.4 * kg,
+                    measured=m, expected="< 2.4kg")
 
 
 __main_part__ = Bike

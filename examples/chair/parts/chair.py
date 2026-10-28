@@ -15,13 +15,19 @@ Intake:
   bears through EN 1728's pad on the canvas, which hangs between its rails (`mech.Sling`); a fourth case, aicad's own,
   moves the front edge load 125mm toward one rail.
 - Process: every frame is straight-gauge steel tube cut from a stockist's inch sizes and welded (assumed: TIG, mild
-  steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs are 5mm plate, laser cut; the
-  pivots are M8 hex bolts with nuts, bought; the seat and back are sewn polyester canvas, bought.
-- Tubes (OD x wall): the front frame's and rear legs' 1 x .083in, the seat rails 7/8 x .083in, the struts and every
-  cross rail 3/4 x .049in. `mech.stands` sized them: 7/8 x .049in, the first pick, yields at the front frame's bend
-  under the seat load; then 1 x .065in legs and 7/8 x .065in rails, until stands read the canvas's pull on the seat
-  rails (241MPa at `d` under the seat and back load) and the load off the middle (264MPa in the front frame at `a`,
-  234MPa in the rear legs). The walls grew, not the ODs, so the layers stand where they did.
+  steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs (5mm) and the stop pads (10mm)
+  are steel plate, laser cut (`process = "cut"`) and welded onto their tubes (`weld.tab`); the pivots are M8 hex
+  bolts with nuts, bought; the seat and back are polyester canvas panels sewn into sleeves round their tubes
+  (`aicad.kits.sewn`, `process = "sewn"`): the seat's round its front and back rails, the back's round the back's
+  two uprights (a director's chair's), each sleeve's inside 1mm clear of its tube.
+- Tubes (OD x wall): the front frame's and rear legs' 1 x .083in, the seat rails 7/8 x .083in, the seat's front and
+  back rails 7/8 x .120in, the struts and the other cross rails 3/4 x .049in. `mech.stands` sized them: 7/8 x .049in,
+  the first pick, yields at the front frame's bend under the seat load; then 1 x .065in legs and 7/8 x .065in rails,
+  until stands read the canvas's pull (241MPa in the seat rails at `d` under the seat and back load, the canvas then
+  hung between them) and the load off the middle (264MPa in the front frame at `a`, 234MPa in the rear legs). With
+  the canvas sleeved round the seat's front and back rails, its pull bends them across between their ends instead:
+  3/4 x .049in reads 560MPa under the front edge load, 7/8 x .120in 208MPa (no wider than the seat rails they are
+  coped onto). The walls grew, not the ODs of the frames, so the layers stand where they did.
 
 Options considered:
 1. A four-bar ("director's" side fold): the front legs and back are one bent tube a side (the ground link), the rear
@@ -53,13 +59,13 @@ the open stop and the fold clip each seat at their end of the fold, sweep clear 
 way (`mech.holds`); its folded thickness (`mech.folds`); the strut's transmission angle (`mech.transmission`);
 the open chair standing under four load cases with its own weight, held by its pins, the stop where the rear legs'
 tops bear under the seat and the floor, each side on its own (`mech.stands`: the stop pushes, both feet stay down,
-the feet's grip, each frame's tubes in bending, the canvases' pull bending the seat rails and the front legs out of
-their plane, the cross rails, buckling, and each bolt in shear, in bearing and tear-out on the tubes' walls and
+the feet's grip, each frame's tubes in bending, the back canvas's pull bending the front legs out of their plane,
+the cross rails, the seat's front and back under the seat canvas's pull, buckling, and each bolt in shear, in bearing and tear-out on the tubes' walls and
 their shear beside it, and in bearing on the pivot tabs and as pin plates, each tab read along its pin's force: EN
-1993-1-8 Tables 3.3, 3.4 and 3.9; the seat's tabs, 24mm wide and cut round the rail's whole round, leave a = 7.8mm
-ahead of the 8.4mm hole against Table 3.9's 7.11mm at pin b's 3.78kN, the nearest any check comes, 0.912); the welds
-(`weld.checks`); the bolts in their holes. What it does not: fatigue, the tabs' welds (the weld kit has no
-tab-on-tube joint), and the bolts' bending across the layers (Table 3.10's pin bending)."""
+1993-1-8 Tables 3.3, 3.4 and 3.9; the tabs at `b`, 24mm wide on the seat and on the front frame, leave a = 7.8mm
+ahead of the 8.4mm hole against Table 3.9's 7.11mm at pin b's 3.77kN, 0.911); the welds,
+the tabs' and pads' among them (`weld.checks`); the bolts in their holes. What it does not: fatigue and the
+bolts' bending across the layers (Table 3.10's pin bending)."""
 import math
 
 from aicad import (
@@ -81,7 +87,7 @@ from aicad import (
     mm,
     no_interference,
 )
-from aicad.kits import mech, weld
+from aicad.kits import mech, sewn, weld
 
 # steel tube (OD, wall), mm: a stockist's inch sizes
 RAIL = (19.05, 1.245)  # 3/4 x .049: the struts and the cross rails
@@ -89,7 +95,12 @@ LEG = (25.4, 2.108)  # 1 x .083: the front frame and the rear legs (sized by `st
 # yields at `a` under the front edge load off the middle, 264MPa in the front frame and 234MPa in the rear legs)
 SIDE = (22.225, 2.108)  # 7/8 x .083: the seat rails (.049, then .065, yield at `d` under the seat and back load,
 # .065 once `stands` read the seat canvas's pull: 241MPa against 227MPa)
+CROSS = (22.225, 3.048)  # 7/8 x .120: the seat's front and back rails, the canvas sleeved round them (3/4 x .049
+# bends to 560MPa under the front edge load once `stands` read the canvas's pull across them, .083 to 266MPa, .095 to
+# 242MPa; no wider than the seat rails they are coped onto)
 PLATE = 5.0  # the pivot tabs
+PAD = 10.0  # the stop pads' plate
+SLEEVE_GAP = 1.0  # a canvas sleeve's inside clear of its tube
 BEND = 60.0  # the front frame's bend, centreline radius (a bender's die, 2.7 x OD)
 TAB_START = LEG[0] / 2 - LEG[1] / 2  # a tab's foot from a leg's axis, mid-wall
 HOLE = 8.4  # an M8 bolt's clearance hole (ISO 273, medium)
@@ -162,15 +173,16 @@ R_STOP = (R_TOP[0] - LEG[0] / 2 * R_UP[1], R_TOP[1] + LEG[0] / 2 * R_UP[0])  # t
 F_STRETCH = _at_z(F_FLOOR, F_BEND, 90.0)  # the front legs' stretcher
 R_STRETCH = (R_END[0] + 30 * R_UP[0], R_END[1] + 30 * R_UP[1])  # the rear legs', by the feet: clear of the front's
 BACK_RAIL = (F_TOP[0] - 30 * UP[0], F_TOP[1] - 30 * UP[1])
-SEAT_TOP = (280.0, 447.0)  # the seat's middle, on the canvas
+SEAT_TOP = (280.0, 458.0)  # the seat's middle, on the canvas's top
 # the load cases' pads and canvases (`mech.Sling`): EN 1728:2012 5.5's small seat loading pad is Ø200mm and 5.6's back
 # loading pad 200mm high by 250mm wide (read 2026-10-28, iteh's sample of SIST EN 1728:2012); its seat loading pad's
 # outline is Figure 3's, not in that sample: taken as Ø360mm, from memory, unread
 SEAT_PAD, EDGE_PAD, BACK_PAD = 360.0, 200.0, (200.0, 250.0)
-# how far each canvas sags under its load (typical, from memory: a camp chair's sling seat sits about 60mm below its
-# rails under a sitter, about an eighth of its 450mm span; a back canvas is strung tauter, about 40mm). Less sag is
-# more pull (H = M0 / sag), so these are what the rails are checked for, not fitted to pass
-SEAT_SAG, BACK_SAG = 60.0, 40.0
+# how far each canvas sags under its load (typical, from memory: a camp chair's sling seat sits about an eighth of its
+# span below its rails under a sitter, 46mm of the seat's 370mm between its back and front rails; a back canvas is
+# strung tauter, about 40mm across its 504mm). Less sag is more pull (H = M0 / sag), so these are what the rails are
+# checked for, not fitted to pass
+SEAT_SAG, BACK_SAG = 46.0, 40.0
 
 
 def _rail_z(x):
@@ -206,10 +218,11 @@ def P(p, y=0.0):
 
 class Tab(Part):
     """A 5mm steel pivot tab, laser cut, in its link's plane at `z` (its own z the link's): a bar `width` wide from
-    `x0, y0` (on its tube's axis) to the pin at `x1, y1`, round there, the tube's round cut from its foot (`Cut(tab,
-    by=tube)`) and its pin's hole by the pin's room. Welded to the tube's side."""
+    `x0, y0` (on its tube's axis) to the pin at `x1, y1`, round there, its foot fitted to the tube by `weld.tab` (a
+    profile: the tube's outside seen square to the plate, so a laser cuts it) and its pin's hole by the pin's room.
+    Welded down both sides to the tube's side."""
 
-    process = "cnc"
+    process = "cut"
     x0: Length = 0 * mm
     y0: Length = 0 * mm
     x1: Length = 30 * mm
@@ -244,49 +257,24 @@ class PinRoom(Tool):
         self.body = Cylinder(HOLE / 2 * mm, self.z1 - self.z0).at(self.x, self.y, self.z0)
 
 
-class RailRod(Tool):
-    """A rail's whole round, `r`, along its own z for `length`: cut from a tab whose eye dips into its rail, so the
-    tab sits on the rail's outside (`Cut(tab, by=[rail, rod])`)."""
-
-    r: Length = 11 * mm
-    length: Length = 100 * mm
-
-    def build(self):
-        self.body = Cylinder(self.r, self.length)
-
-
-class Canvas(Part):
-    """A sewn polyester canvas panel, `length` x `width`, 1.5mm thick, bought: modelled flat between its rails (its
-    hems wrapped round them are not), its own x along `turn` (deg) in its link's plane, centred at `(x, y)`."""
-
-    process = "none"
-    material = "polyester"
-    x: Length = 0 * mm
-    y: Length = 0 * mm
-    turn: Angle = 0 * deg
-    length: Length = 300 * mm
-    width: Length = 400 * mm
-
-    def build(self):
-        # its length along `turn` in the plane, its width along the link's z (the chair's width)
-        self.panel = Box(self.length, 1.5 * mm, self.width).at(self.x, self.y, -self.width / 2, turn=self.turn)
-
-
 class StopPad(Part):
-    """A steel block welded under a seat rail: the rear legs' tops bear on its flat underside when the chair is open
-    (the stop that holds it open under a sitter). From the rail's layer out across the front frame's to the rear
-    legs'."""
+    """A 10mm steel plate welded under a seat rail, square across it (its own x, the plate's normal, along the rail
+    at `turn`), laser cut: the rear legs' tops bear on its flat underside when the chair is open (the stop that holds
+    it open under a sitter). From the rail's layer out across the front frame's to the rear legs'; its top, just
+    inside the rail's wall, notched to the rail's round by `weld.tab` (a profile, square through the plate)."""
 
-    process = "cnc"
+    process = "cut"
     x: Length = 0 * mm
-    top: Length = 0 * mm  # its top, just inside the rail's wall (the rail's round cut from it)
-    bottom: Length = 0 * mm
+    top: Length = 0 * mm  # its top, just inside the rail's wall, at `x` (parallel to the rail)
+    bottom: Length = 0 * mm  # its underside at `x`
     z0: Length = 0 * mm
     z1: Length = 0 * mm
+    turn: Angle = 0 * deg
 
     def build(self):
         h = self.top - self.bottom
-        self.block = Box(32 * mm, h, self.z1 - self.z0).at(self.x, (self.top + self.bottom) / 2, self.z0)
+        self.plate = Box(PAD * mm, h, self.z1 - self.z0).at(self.x, (self.top + self.bottom) / 2, self.z0,
+                                                             turn=self.turn)
 
 
 class PivotBolt(Part):
@@ -362,11 +350,15 @@ class FrontFrame(Assembly):
         self.br = weld.cope(self.back_rail, onto=self.leg_r)
         self.sl = weld.cope(self.stretcher, onto=self.leg_l, vent=True)
         self.sr = weld.cope(self.stretcher, onto=self.leg_r)
-        foot = (F_BEND[0] + 25 * UP[0], F_BEND[1] + 25 * UP[1])  # the tab's foot, on the back's axis
+        foot = (F_BEND[0] + 28 * UP[0], F_BEND[1] + 28 * UP[1])  # the tab's foot, on the back's axis
         for side, y in (("l", YF), ("r", -YF)):
+            # 24mm wide, as the seat's: its eye leaves a = 12 - 4.2 = 7.8mm ahead of the hole, EN 1993-1-8 Table
+            # 3.9's pin plate (20mm wide it left 5.8mm against 7.1mm at 3.76kN, and e1 10mm against 1.2 d0 = 10.1mm,
+            # Table 3.3); its foot 28mm up the back, 3mm above `b`'s, so it spans 16 to 40mm and stays on the straight
+            # past the bend's tangent (14.8mm up): its fit is the straight tube's profile
             tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, start=TAB_START * mm)
             setattr(self, f"tab_{side}", tab)
-            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"leg_{side}")))
+            setattr(self, f"fit_{side}", weld.tab(tab, onto=getattr(self, f"leg_{side}")))
         self.room_a = _room(A, -YF - 15, YF + 15)
         self.room_b = _room(B, -YF - 5, YF + 5)
         for side in ("l", "r"):
@@ -378,11 +370,17 @@ class FrontFrame(Assembly):
         for side, clip, y in (("l", FoldClip, YR), ("r", FoldClipRight, -YR)):
             at = (mid[0] - 10 * down[0], mid[1] - 10 * down[1])
             setattr(self, f"clip_{side}", clip().at(at[0] * mm, at[1] * mm, -y * mm, axis=(down[0], down[1], 0)))
+        # the back canvas: from 70mm up the back (clear of the tabs) to 25mm under its top rail, sewn into a sleeve
+        # round each upright, behind them (its own x from the right upright to the left, its own y back, its own z up
+        # the back); its underside the uprights' radius and the gap behind their axes
         lo = (F_BEND[0] + 70 * UP[0], F_BEND[1] + 70 * UP[1])
         hi = (BACK_RAIL[0] - 25 * UP[0], BACK_RAIL[1] - 25 * UP[1])
         mid = _along(lo, hi, 0.5)
-        self.back = Canvas(x=mid[0] * mm, y=mid[1] * mm, turn=math.degrees(math.atan2(UP[1], UP[0])) * deg,
-                           length=math.dist(lo, hi) * mm, width=2 * (YF - LEG[0] / 2 - 4) * mm)
+        ri = LEG[0] / 2 + SLEEVE_GAP
+        self.back = sewn.panel(2 * YF * mm, math.dist(lo, hi) * mm).at(
+            (mid[0] - ri * FWD[0]) * mm, (mid[1] - ri * FWD[1]) * mm, YF * mm, turn=90 * deg, axis=(UP[0], UP[1], 0))
+        sewn.sleeve(self.back, round=self.leg_r)
+        sewn.sleeve(self.back, round=self.leg_l)
 
     def checks(self):
         yield from weld.checks(self)
@@ -405,7 +403,7 @@ class RearLegs(Assembly):
         for side, y in (("l", YR), ("r", -YR)):
             tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=C[0] * mm, y1=C[1] * mm, z=-y * mm, start=TAB_START * mm)
             setattr(self, f"tab_{side}", tab)
-            setattr(self, f"fit_{side}", Cut(tab, by=getattr(self, f"leg_{side}")))
+            setattr(self, f"fit_{side}", weld.tab(tab, onto=getattr(self, f"leg_{side}")))
         self.room_a = _room(A, -YR - 15, YR + 15)
         self.room_c = _room(C, -YR - 5, YR + 5)
         for side in ("l", "r"):
@@ -425,34 +423,36 @@ class Seat(Assembly):
         for side, y in (("l", YS), ("r", -YS)):
             setattr(self, f"rail_{side}", weld.tube(P(S_BACK, y), P(S_FRONT, y), od=od, wall=wall))
         front, back = (455.0, _rail_z(455.0)), (85.0, _rail_z(85.0))
-        self.front = weld.tube(P(front, -YS), P(front, YS), od=RAIL[0] * mm, wall=RAIL[1] * mm)
-        self.back = weld.tube(P(back, -YS), P(back, YS), od=RAIL[0] * mm, wall=RAIL[1] * mm)
+        self.front = weld.tube(P(front, -YS), P(front, YS), od=CROSS[0] * mm, wall=CROSS[1] * mm)
+        self.back = weld.tube(P(back, -YS), P(back, YS), od=CROSS[0] * mm, wall=CROSS[1] * mm)
         self.fl = weld.cope(self.front, onto=self.rail_l, vent=True)
         self.fr = weld.cope(self.front, onto=self.rail_r)
         self.bl = weld.cope(self.back, onto=self.rail_l, vent=True)
         self.br = weld.cope(self.back, onto=self.rail_r)
         foot = (B[0], _rail_z(B[0]))  # the tab rises from the rail's axis to `b`
         r = SIDE[0] / 2
+        slope = math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0])
         for side, y in (("l", YS), ("r", -YS)):
             # 24mm wide, as the other tabs: `stands`' pins read it as EN 1993-1-8 Table 3.9's pin plate, a = 12 -
             # 4.2 = 7.8mm ahead of the hole against F / (2 t f_y) + 2 d0 / 3 = 7.11mm at 3.78kN (16mm wide it left
             # 8mm round the hole, under Table 3.3's 10.08mm; 20.4mm, a = 6.0mm, fell short of Table 3.9). Its eye
-            # dips 12mm below b, 19.3mm over the rail's axis, into the rail: the rail's whole round (`RailRod`) is cut
-            # from it, so it sits on the rail's top, none of it in the bore; the eye turns about b with the seat, so
+            # dips 12mm below b, 19.3mm over the rail's axis, into the rail: `weld.tab`'s fit (the rail's outside seen
+            # square to the plate, along the whole leg) cuts it, so it sits on the rail's top, none of it in the bore; the eye turns about b with the seat, so
             # it sweeps nothing new
             tab = Tab(x0=foot[0] * mm, y0=foot[1] * mm, x1=B[0] * mm, y1=B[1] * mm, z=-y * mm, width=24 * mm)
             setattr(self, f"tab_{side}", tab)
-            rod = RailRod(r=r * mm, length=math.dist(S_BACK, S_FRONT) * mm).at(
-                S_BACK[0] * mm, S_BACK[1] * mm, -y * mm, axis=(S_FRONT[0] - S_BACK[0], S_FRONT[1] - S_BACK[1], 0.0))
-            setattr(self, f"rod_{side}", rod)
-            setattr(self, f"fit_{side}", Cut(tab, by=[getattr(self, f"rail_{side}"), rod]))
-            # the stop pad: its top inside the rail's wall, its underside 0.2mm over the rear legs' top edge
+            setattr(self, f"fit_{side}", weld.tab(tab, onto=getattr(self, f"rail_{side}")))
+            # the stop pad: its top inside the rail's wall (10mm under its axis, the wall 9.5 to 11.1), its underside
+            # 0.2mm over the rear legs' top edge; from 6mm inside the rail's middle, so its notch takes the rail's
+            # round across the whole chord it cuts (9.7mm) and the weld runs both sides of it
             sign = 1 if y > 0 else -1
-            z0, z1 = sorted((-sign * (YS + 3), -sign * (YR + r + 1.5)))
-            pad = StopPad(x=R_STOP[0] * mm, top=(_rail_z(R_STOP[0]) - 10.5) * mm, bottom=(R_STOP[1] + 0.2) * mm,
-                          z0=z0 * mm, z1=z1 * mm)
+            z0, z1 = sorted((-sign * (YS - 6), -sign * (YR + r + 1.5)))
+            pad = StopPad(x=R_STOP[0] * mm, top=(_rail_z(R_STOP[0]) - 10) * mm, bottom=(R_STOP[1] + 0.2) * mm,
+                          z0=z0 * mm, z1=z1 * mm, turn=math.degrees(slope) * deg)
             setattr(self, f"pad_{side}", pad)
-            setattr(self, f"seat_{side}", Cut(pad, by=getattr(self, f"rail_{side}")))
+            # its plate normal (the plate's x, turned by the slope) along the rail: a fit square across it, its round
+            setattr(self, f"seat_{side}", weld.tab(pad, onto=getattr(self, f"rail_{side}"),
+                                                   normal=(math.cos(slope), math.sin(slope), 0)))
         self.room_b = _room(B, -YS - 5, YS + 5)
         self.room_d = _room(D, -YS - 15, YS + 15)
         for side in ("l", "r"):
@@ -463,11 +463,14 @@ class Seat(Assembly):
             self.allow("hole-edge", on=getattr(self, f"hole_b_{side}"),
                        reason="the 8.3mm below the pin is the tab's welded foot on the rail, not a free edge; "
                               "stands' pins check the tab along the pin's force")
-        lo, hi = 85.0 + RAIL[0] / 2 + 0.5, 455.0 - RAIL[0] / 2 - 0.5
-        mid = (lo + hi) / 2
-        self.canvas = Canvas(x=mid * mm, y=_rail_z(mid) * mm,
-                             turn=math.degrees(math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0])) * deg,
-                             length=(hi - lo) * mm, width=400 * mm)  # short of the bolts' heads inside the rails
+        # the seat canvas: over the back and front rails' tops, sewn into a sleeve round each, its underside the
+        # rails' radius and the gap over their axes; 400mm wide, short of the bolts' heads inside the seat rails
+        ri = CROSS[0] / 2 + SLEEVE_GAP
+        self.canvas = sewn.panel(math.dist(back, front) * mm, 400 * mm).at(
+            (back[0] - ri * math.sin(slope)) * mm, (back[1] + ri * math.cos(slope)) * mm, 0 * mm,
+            turn=math.degrees(slope) * deg)
+        sewn.sleeve(self.canvas, round=self.back)
+        sewn.sleeve(self.canvas, round=self.front)
 
     def checks(self):
         yield from weld.checks(self)
@@ -553,8 +556,8 @@ class Chair(Assembly):
         if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's, each with the chair's own weight
             seat = self.seat
 
-            def canvas(at, pad, z=None):
-                return mech.Sling(seat, seat.rail_l, seat, seat.rail_r, load=1300 * N, sag=SEAT_SAG * mm, at=at,
+            def canvas(at, pad, z=None):  # sewn round the seat's back and front rails
+                return mech.Sling(seat, seat.back, seat, seat.front, load=1300 * N, sag=SEAT_SAG * mm, at=at,
                                   pad=pad * mm, z=z, name="seat canvas")
 
             yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD)], feet=feet, stops=stop,
@@ -566,7 +569,7 @@ class Chair(Assembly):
             yield from mech.stands(self.lk, loads=[canvas(SEAT_TOP, SEAT_PAD), back_canvas],
                                    feet=feet, stops=stop, friction=None,  # EN 1728's rig blocks the feet for it
                                    name="seat 1300N and back 450N")
-            edge = (455.0 + RAIL[0] / 2 - 100, _rail_z(400.0))  # EN 12520: 100mm in from the front edge
+            edge = (455.0 + CROSS[0] / 2 - 100, _rail_z(400.0))  # EN 12520: 100mm in from the front edge
             yield from mech.stands(self.lk, loads=[canvas(edge, EDGE_PAD)], feet=feet, stops=stop,
                                    name="front edge 1300N")
             # not a standard's case: the front edge load 125mm toward the left rail (a sitter getting up off one

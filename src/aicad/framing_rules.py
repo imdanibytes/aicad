@@ -149,6 +149,93 @@ def _first_fit(pieces: list, stock: list) -> list:
     return out + out_of
 
 
+# --- convex outlines: a nail joint's contact patch, a sheet's contact strip -----------------------------------------
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def hull(points: list) -> list:
+    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
+    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
+    if len(pts) < 3:
+        return pts
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 1e-12:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 1e-12:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def clip(poly: list, n: tuple, c: float) -> list:
+    """The part of convex `poly` where n·p >= c (Sutherland-Hodgman, one half-plane)."""
+    out = []
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]
+        dp, dq = _dot(n, p) - c, _dot(n, q) - c
+        if dp >= 0:
+            out.append(p)
+        if (dp >= 0) != (dq >= 0):
+            t = dp / (dp - dq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def area(poly: list) -> float:
+    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))) / 2 if len(poly) > 2 else 0.0
+
+
+def inset(poly: list, distance_of) -> list:
+    """Convex counter-clockwise `poly` with each edge moved in by `distance_of(p, q)` (mm)."""
+    out = list(poly)
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]
+        ex, ey = q[0] - p[0], q[1] - p[1]
+        n = math.hypot(ex, ey)
+        if n < 1e-9 or not out:
+            continue
+        inward = (-ey / n, ex / n)  # left of a counter-clockwise edge
+        out = clip(out, inward, _dot(inward, p) + distance_of(p, q))
+    return out
+
+
+def fits(poly: list, along: float, across: float) -> int:
+    """How many points of a grid `along` apart in x and `across` apart in y fit in convex `poly`, its rows from
+    `poly`'s lowest y and each row from its left end."""
+    return sum(row_counts(poly, along, across))
+
+
+def row_counts(poly: list, along: float, across: float) -> list:
+    """`fits`'s grid row by row: how many points each row (along x, `across` apart in y) holds."""
+    if not poly:
+        return []
+    ys = [p[1] for p in poly]
+    lo, hi = min(ys), max(ys)
+    count, j = [], 0
+    while lo + j * across <= hi + 1e-9:
+        y = lo + j * across
+        xs = []
+        for i, p in enumerate(poly):
+            q = poly[(i + 1) % len(poly)]
+            if (p[1] - y) * (q[1] - y) <= 0 and abs(q[1] - p[1]) > 1e-12:
+                xs.append(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]))
+            elif abs(p[1] - y) <= 1e-9:
+                xs.append(p[0])
+        if xs:
+            count.append(int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1)
+        j += 1
+    return count
+
+
 # --- framing anchors: hurricane ties and stud-plate ties ----------------------------------------------------------
 
 H25A_UK = Source("Simpson Strong-Tie H2.5A hurricane tie, its UK technical data sheet (TC Fixings)",
@@ -266,7 +353,8 @@ EC5_WITHDRAWAL = Source("EN 1995-1-1:2004+A1:2008 (Eurocode 5) 8.3.2 and 8.3.3, 
                         "the least head the panel rules assume (a round plain-head nail's is about 2 to 2.5d)")
 EC5_KMOD = Source("EN 1995-1-1:2004 (Eurocode 5) 2.3.2.1, 2.4.1 and table 3.1, k_mod and gamma_M",
                   "solid timber in service class 1 or 2: k_mod 0.6 permanent, 0.7 long-term, 0.8 medium-term, 0.9 "
-                  "short-term, 1.1 instantaneous; service class 3: 0.5, 0.55, 0.65, 0.7, 0.9; OSB/3 in service class "
+                  "short-term, 1.1 instantaneous; service class 3: 0.5, 0.55, 0.65, 0.7, 0.9; plywood (EN 636-2, -3) as "
+                  "solid timber; OSB/3 in service class "
                   "1: 0.4, 0.5, 0.7, 0.9, 1.1, class 2: 0.3, 0.4, 0.55, 0.7, 0.9; a connection between two materials "
                   "takes sqrt(k_mod,1 k_mod,2); gamma_M 1.3 for connections (and solid timber)", "standard",
                   note=_UNREAD + "; the timber card's own k_mod 0.8 and gamma_M 1.3 are Roy Mech's (read)")
@@ -291,14 +379,6 @@ EC5_RACKING = Source("EN 1995-1-1:2004+A1:2008 (Eurocode 5) 9.2.4.2, a wall diap
                      "b_i, held down or carried to the next panel", "standard",
                      note=_UNREAD + "; the panel nails' timber edge distance at a sheet joint, and the hold-downs, "
                                     "are not checked")
-OSB_SHEETS = Source("OSB/3 (EN 300) sheathing as UK merchants sell it (SterlingOSB Zero, Smartply)",
-                    "square-edged sheets 2440 x 1220mm, 9, 11, 15 and 18mm; about 600kg/m3", "typical",
-                    note="merchants' listings, from memory; a 2397 x 1197mm sheet suits 600mm stud centres")
-PANEL_NAILS = Source("nailing sheathing to a frame", "EN 1995-1-1 8.3.1.3: a panel nail 3d from an unloaded sheet "
-                     "edge (plywood; aicad reads OSB the same), (3 + 4 sin a)d from a loaded one; the wall-panel "
-                     "guides' usual 150mm at the sheet's edges and 300mm in its field", "typical",
-                     note="from memory, unread; racking loads a perimeter nail along the sheet's edge (a = 0): 3d")
-
 K_MOD_TIMBER = {1: {"permanent": 0.6, "long": 0.7, "medium": 0.8, "short": 0.9, "instantaneous": 1.1},
                 2: {"permanent": 0.6, "long": 0.7, "medium": 0.8, "short": 0.9, "instantaneous": 1.1},
                 3: {"permanent": 0.5, "long": 0.55, "medium": 0.65, "short": 0.7, "instantaneous": 0.9}}
@@ -318,37 +398,16 @@ FV_NDS_SPF = 135 * 0.006894757293168  # MPa: NDS Fv, SPF No.1/No.2 (`NDS_FV`)
 RACKING_EDGE = 1.2  # a sheet's edge fastener's lateral design capacity, times (`EC5_RACKING`)
 BUCKLE = 100.0  # b_net / t: the sheathing's buckling disregarded up to this (`EC5_RACKING`)
 NARROW = 0.25  # of the wall's height: a narrower sheathed panel is not counted (`EC5_RACKING`)
-PANEL_EDGE = 3.0  # d: a sheet's perimeter nails from its edge (`PANEL_NAILS`)
 RHO_K_OSB = 550.0  # kg/m3: OSB/3's characteristic density, for a nail head's pull-through (typical, from memory)
-
-
-@dataclass(frozen=True)
-class SheetSpec:
-    """A sheathing sheet as sold: `name` (`"OSB/3 9"`), `kind` (`"osb"`), `t` mm, the sheet `size` (w, h) mm it is
-    cut from, `density` g/cm3."""
-
-    name: str
-    kind: str
-    t: float
-    size: tuple
-    density: float
-    source: Source
-
-
-SHEETS = {s.name: s for s in (SheetSpec(f"OSB/3 {t}", "osb", float(t), (1220.0, 2440.0), 0.6, OSB_SHEETS)
-                              for t in (9, 11, 15, 18))}
-
-
-def sheet(name: str) -> SheetSpec | None:
-    """The listed sheet `name` (`"OSB/3 9"`; a trailing `mm` ignored), or None."""
-    key = name.strip().removesuffix("mm").strip() if isinstance(name, str) else None
-    return SHEETS.get(key) if key else None
+RHO_K_PLYWOOD = 410.0  # kg/m3: an exterior softwood plywood's characteristic density, its embedment strength and a
+# nail head's pull-through (typical, from memory: EN 12369-2 gives none; a maker's declaration governs)
 
 
 def k_mod(duration: str, service: int = 2, kind: str = "timber") -> float | None:
-    """EN 1995-1-1's k_mod for solid timber (`kind` "timber") or OSB/3 (`"osb"`) under a load of `duration` in
-    `service` class 1, 2 or 3 (`EC5_KMOD`); None for a combination it has no figure for (OSB/3 in class 3)."""
-    table = K_MOD_TIMBER if kind == "timber" else K_MOD_OSB3
+    """EN 1995-1-1's k_mod for solid timber (`kind` "timber"), plywood (`"plywood"`, EN 636-2 and -3: table 3.1
+    gives it solid timber's) or OSB/3 (`"osb"`) under a load of `duration` in `service` class 1, 2 or 3
+    (`EC5_KMOD`); None for a combination it has no figure for (OSB/3 in class 3)."""
+    table = K_MOD_OSB3 if kind == "osb" else K_MOD_TIMBER
     return table.get(service, {}).get(duration)
 
 

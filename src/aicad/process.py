@@ -162,10 +162,21 @@ PROCESSES = {
                     scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                               "turn-off-axis", "hole-edge"),
                     blank="aicad.kernel.turn_lints:blank"),
+    # a blank turned on a lathe, its teeth then hobbed or shaped (its class's `gear_method`, `aicad.gear_rules`): the
+    # turned part's lints, and the cutter's room and the hub's keyways (`aicad.kernel.gear_lints`)
+    "gear": Process("gear", "a gear: its blank turned on a lathe about its turn_axis (+z by default), its teeth hobbed or "
+                    "shaped (gear_method), a hub's keyway broached", None,
+                    ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
+                     "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth", "hole-edge"),
+                    lints_module="aicad.kernel.gear_lints", machined=True, tolerance=True,
+                    # the teeth's info reads the whole part
+                    scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
+                              "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),
+                    blank="aicad.kernel.gear_lints:blank", part_check="aicad.gear_rules:check_part"),
     # cut from round tube stock and coped, slotted or socketed to be welded into a frame (`aicad.kits.weld`,
     # `aicad.kernel.tube_lints`); its holes drilled as a milled part's
     "tube": Process("tube", "cut from round tube stock, its ends coped to the tubes it is welded to (aicad.kits.weld)",
-                    None, ("tube-stock", "hole-edge"),
+                    None, ("tube-stock", "tube-bend", "hole-edge"),
                     lints_module="aicad.kernel.tube_lints", machined=True, fab_module="aicad.kernel.fab_welds",
                     scopable=("hole-edge",), blank="aicad.kernel.tube_lints:blank"),
     # cut flat from one sheet (laser or punch), bent on a press brake, louvres formed (`aicad.kernel.sheet_lints`,
@@ -178,6 +189,15 @@ PROCESSES = {
                      scopable=("sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                                "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "hole-edge"),
                      blank="aicad.kernel.sheet_lints:blank", places=1),
+    # cut as a 2D profile from plate by a laser, a waterjet or a plasma torch: every face a plate face or a wall square
+    # to them through the whole thickness (`aicad.kernel.cut_lints`, `aicad.cut_rules`); its profiles at 1:1 in the
+    # fab pack's `cut/` (`aicad.kernel.fab_cut`)
+    "cut": Process("cut", "profile cut from plate (laser, waterjet or plasma): a 2D outline and its holes through the "
+                          "plate's thickness", "cut",
+                   ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock", "hole-edge"),
+                   lints_module="aicad.kernel.cut_lints", part_file="step", fab_module="aicad.kernel.fab_cut",
+                   colour="#6F8FAF", scopable=("cut-profile", "cut-small-hole", "hole-edge"),
+                   blank="aicad.kernel.cut_lints:blank", places=1),
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
@@ -198,6 +218,20 @@ PROCESSES = {
                      "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
                      ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
                      colour="#3C3C3C", scopable=("wound-cut", "hole-edge"), places=1),
+    # sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells, nested on them by the fab
+    # pack's `boards.md` (`aicad.kernel.board_lints`, `aicad.board_rules`); a framing kit `Board` placed on the
+    # members by its face and nailed (`aicad.kits.framing.sheet`)
+    "board": Process("board", "sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells "
+                     "(the timber card's; aicad.kits.framing.sheet)", "board", ("board-stock", "board-size", "hole-edge"),
+                     lints_module="aicad.kernel.board_lints", part_file="step", fab_module="aicad.kernel.fab_boards",
+                     colour="#D6B97C", scopable=("hole-edge",), blank="aicad.kernel.board_lints:blank", places=0),
+    # cut from a roll of fabric and sewn: a panel whose edges are hemmed or sewn into sleeves round rails
+    # (`aicad.kits.sewn`, `aicad.kernel.sewn_lints`); its cut patterns at 1:1 in the fab pack's `sewn/`
+    # (`aicad.kernel.fab_sewn`)
+    "sewn": Process("sewn", "sewn textile: fabric panels cut from a roll, hemmed, and sewn into sleeves round their "
+                            "rails (aicad.kits.sewn)", "sewn", ("sewn-stock", "sewn-width", "hole-edge"),
+                    lints_module="aicad.kernel.sewn_lints", part_file="step", fab_module="aicad.kernel.fab_sewn",
+                    colour="#8C7B55", scopable=("hole-edge",), blank="aicad.kernel.sewn_lints:blank", places=0),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
@@ -259,6 +293,10 @@ MATERIALS = {
     # cords (typical): PET (polyester) 1.38, nylon 6.6 1.14 (handbook densities of the fibres)
     "polyester": 1.38,
     "pa66": 1.14,
+    # typical: a 12oz/yd² polyester (or cotton) duck canvas, about 407 g/m² and about 1mm thick, so about 0.40g/cm³
+    # over its thickness (assumed: no maker's sheet read; 10 to 12oz duck runs 340 to 410 g/m², 0.8 to 1.1mm): a
+    # sewn panel's (`aicad.kits.sewn`) weight per area is this times its thickness
+    "polyester_canvas": 0.40,
     # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
     # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (70.7cm3, its
     # wells narrowed by its edge holes: `parts.boards.well_d`); the PCB (fr4, 1.85) is a tenth of that volume, the
@@ -287,6 +325,10 @@ MATERIALS = {
     "douglas_fir": 0.54,
     "white_pine": 0.39,
     "plywood": 0.60,
+    # typical: OSB/3 (EN 300), about 600 to 650kg/m³ (makers' datasheets: West Fraser's SterlingOSB Zero, Kronospan's
+    # OSB/3, remembered: the cloud environment could not open them; EN 300 sets no density): the shed's floor deck and
+    # roof sheathing (`process = "board"`)
+    "osb3": 0.62,
     # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'
     # averages for 3/4in panels, ANSI A208.2 Grade 130). HDF (thin, dry-process): Kronospan-MOFA Thin HDF v5.5
     # (2020), 820 to 870 kg/m³ by grade, 855 its standard PLUS (EN 323). Hardboard (wet-process, Masonite; EN 622-2
@@ -534,7 +576,7 @@ def _unit3(v) -> tuple:
 
 
 def turn_axis_of(part, profile) -> Resolved:
-    """`part`'s effective turn axis (a turned part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
+    """`part`'s effective turn axis (a turned or gear part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
     line that set it."""
     value, where = _declared(part, "turn_axis")
@@ -590,8 +632,8 @@ def shop_of(part, profile) -> Resolved:
 
 
 def machined(part, profile) -> bool:
-    """Whether `part` is cut on a machine: its effective process is a machined one (`Process.machined`: cnc, turn, tube
-    and cast, whose holes and marked faces are machined: it gets a machined part's STEP, hole table and drawing), or
+    """Whether `part` is cut on a machine: its effective process is a machined one (`Process.machined`: cnc, turn, gear,
+    tube and cast, whose holes and marked faces are machined: it gets a machined part's STEP, hole table and drawing), or
     its process is neither machined nor not (`none`: bought in) and a part's own `shop = "self"` (the spoilboard, cut
     on the machine as its first job) is declared on it or an owner. The profile's `[cnc] shop = "self"` makes no part
     machined: it says who machines the cnc parts, not which parts are (F1: the fab pack's files and hole tables)."""

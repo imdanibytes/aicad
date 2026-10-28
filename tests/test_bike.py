@@ -63,8 +63,9 @@ def test_the_welds_pack(result, tmp_path):
 
 def test_the_frame_holds_the_iso_4210_6_loads(result):
     """The bike's finding 4: weld.frame_checks under the pedalling test (each pedal in turn) and the saddle load:
-    every tube under 4130's yield, the pedalling's stress range under the weld's FAT 71 at 100,000 cycles (the
-    .049in seat and down tubes; at .035in it read 270MPa of 193), and the bottom bracket's sideways stiffness."""
+    every tube under 4130's yield, the pedalling's stress range under the weld's FAT 71 at 100,000 cycles (the seat
+    and down tubes' 1.2mm butts, read at their welded ends; at 0.9mm on a 1-1/4in down tube it read 259MPa of 193),
+    and the bottom bracket's sideways stiffness."""
     found = {c.name: c for c in result.checks if c.name.startswith("frame ") and "mass" not in c.name}
     assert sorted(found) == sorted([
         "frame pedal left: tubes within yield", "frame pedal right: tubes within yield",
@@ -73,6 +74,22 @@ def test_the_frame_holds_the_iso_4210_6_loads(result):
     assert all(c.passed for c in found.values()), [c.message for c in found.values() if not c.passed]
     pedalling = found["frame fatigue pedal left to pedal right, 100,000 cycles"]
     assert 150 < float(pedalling.measured.value) < 193 and pedalling.expected == "<= 193MPa (the weld)"
+    assert "(welded end)" in pedalling.message, pedalling.message
     for name in ("frame pedal left: tubes within yield", "frame pedal right: tubes within yield"):
         assert float(found[name].measured.value) < 440 and "down" in found[name].message
     assert found["frame pedal right: stiffness at (0, 0, 0)"].expected == "information"
+
+
+def test_the_main_triangle_is_butted_and_its_beads_weigh_in(result):
+    """Plan rev 2 item 10: the top, seat and down tubes are double-butted; each cope's bead is a body of the frame
+    (ten: the down tube's end meets the shell and the seat tube), in its mass, and the blades' bend is read on a
+    bender."""
+    stock = {d.path.rsplit(".", 1)[1]: d.message for d in result.diagnostics if d.code == "tube-stock"}
+    assert [k for k, m in stock.items() if "double-butted" in m] == ["seat", "top", "down"]
+    frame = result.built.children["frame"]
+    beads = [k for k, c in frame.children.items() if type(c.part).__name__ == "Bead"]
+    assert len(beads) == 10, beads
+    bends = [d for d in result.diagnostics if d.code == "tube-bend"]
+    assert len(bends) == 2 and all(d.level == "info" and "no mandrel" in d.message for d in bends)
+    [m] = [c for c in result.checks if c.name.startswith("frame mass")]
+    assert m.passed and 2200 < m.measured.value < 2400, m.message

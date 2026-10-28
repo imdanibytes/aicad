@@ -182,3 +182,31 @@ def test_a_branch_beside_its_run_has_its_toe_nearer():
         tf = weld.tube_frame(t)
     [toe] = {e for m, ends in enumerate(tf.toes) for e in ends if tf.member_parts[m] is t.branch and e is not None}
     assert toe == pytest.approx(math.sqrt(19.05 ** 2 - 10 ** 2))
+
+
+class ButtedTee(Assembly):
+    """`Tee` with a double-butted branch: its butts the plain branch's wall, its middle thinner."""
+
+    def build(self):
+        self.run = weld.tube((-150 * mm, 0 * mm, 0 * mm), (150 * mm, 0 * mm, 0 * mm), od=RUN[0] * mm, wall=RUN[1] * mm)
+        self.branch = weld.tube((0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, L * mm), od=BRANCH[0] * mm,
+                                wall=BRANCH[1] * mm, butt=weld.Butt(0.6 * mm, length=60 * mm, taper=30 * mm))
+        self.j = weld.cope(self.branch, onto=self.run)
+
+
+def test_a_butted_branch_reads_its_butt_at_the_weld():
+    """Merge review: a butted tube is split where its butts, tapers and middle meet, each stretch its own wall, a
+    taper at its thinner end. Its worst stress is where the taper starts, 60mm up, on the middle's 0.6mm wall (the
+    taper read thin: conservative), over the plain branch's toe; the thinner middle makes the top move more."""
+    t = ButtedTee()
+    t.record()
+    tip = (0 * mm, 0 * mm, L * mm)
+    with using(STEEL):
+        push, stiff = weld.frame_checks(t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all", on=t.run)],
+                                        cases={"push": [weld.Load(tip, (50 * N, 0 * N, 0 * N))]},
+                                        stiffness=[weld.Stiffness("push", at=tip, along=(1, 0, 0))])
+    _, (plain, *rest) = _checks()
+    _, i = _section(BRANCH[0], 0.6)
+    assert push.measured.value == pytest.approx(50 * (L - 60) * BRANCH[0] / 2 / i, rel=1e-6)
+    assert push.measured.value > plain.measured.value
+    assert stiff.measured.value < 0.9 * rest[-1].measured.value

@@ -373,8 +373,8 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Symptom:** 33 rings of 48 points (a fluted column) skin a side of 1331 poles round, where each ring has 48: the knots of every ring, merged. Everything on it is slow: a `MakeThickSolidByJoin` of 64 x 17 rings took 114s (32 x 9: 1.2s; 128 x 37: past ten minutes); two 11mm holes through a hollow blob of 64 x 49 rings 80s, and a box cut across it once gave an invalid solid; a three-blade propeller's fuse guards 144s. With the same rings interpolated at one set of parameters the side has 49 poles: the thick solids take 0.3s and 0.7s, the holes 14s, the propeller 12s in all.
 - **Trigger:** organic shapes, `Skin`, 2026-10-28.
 - **Cause:** documented behaviour, unwelcome: sections with different knot vectors are made compatible by knot insertion (`GeomFill`), so the surface carries the union.
-- **aicad's handling:** `kernel/skins.py` `params`: every ring of a skin is interpolated at the same parameters, point i's chord-length fraction averaged over the rings (the usual skinning choice). A hollow skin's rim edges are interpolated at their own skin's parameters, so they sew. Not yet applied to `Loft` through `Sketch.spline` sections (`sweeps.loft`), which a mouse or drill shell uses: a carry-over.
-- **Status:** handled (avoided) for `Skin`.
+- **aicad's handling:** `kernel/skins.py` `params`: every ring of a skin is interpolated at the same parameters, point i's chord-length fraction averaged over the rings (the usual skinning choice). A hollow skin's rim edges are interpolated at their own skin's parameters, so they sew. Applied to `Loft` in freeform round two (2026-10-28): `kernel/evaluate.py` `_shared_params` interpolates a loft's closed `Sketch.spline` sections at shared parameters, and a path's spline segments at mean chord fractions (`tests/kernel/test_freeform_r2_loft.py`).
+- **Status:** handled (avoided) for `Skin` and `Loft`.
 - **Found:** organic shapes, 2026-10-28.
 - **Upstream:** not a defect; worth a note in `ThruSections`' documentation.
 - **Repro test:** `tests/occt/test_occt_350.py`: the 33 rings at their own parameters give 1331 poles round; at shared ones 49 or fewer.
@@ -941,6 +941,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal repro exists); it may be intended.
 - **Repro test:** `tests/occt/test_occt_190.py`: the boxes are 5mm apart; under the gap, not done with empty lists; over it, done with 5 and 6 faces.
 
+### OCCT-471: `BRepClass3d_SolidClassifier` is slow on a B-spline skin, against counting a line's crossings
+
+- **Operation / API:** `BRepClass3d_SolidClassifier(shape, point, tol)`.
+- **Class:** performance.
+- **Symptom:** on a smooth skin (`ThruSections` through 24 periodic B-spline rings) slit by a 1mm box cut, 7 to 10ms a point, about 60 times one line's intersection with every face (`IntCurvesFace_ShapeIntersector`, loaded once). On the freeform mouse's hollow network shell, slit by its cable port, 30 to 270ms a point: the mould lints and the port lint read thousands of points (the port lint 180s, a lettered tire's mould lints 107s).
+- **Trigger:** the freeform mouse remodelled on `Skin.network`, and the tire's wrapped sidewall lettering, 2026-10-28.
+- **Cause:** the classifier's own ray choice and its face-by-face classification of each crossing; documented as costly.
+- **aicad's handling:** `kernel/faces.py` `ray_inside` counts crossings on three rays (`Rays`, loaded once per shape) and returns `None` when they disagree or graze; only then do `kernel/lint.py` `_Classifier` and `kernel/cnc_brep.py` `Body.inside` ask the classifier. The port lint 180s to 3.8s; the tire's mould lints 107s to 32s.
+- **Status:** handled (avoided).
+- **Found:** freeform round two, 2026-10-28.
+- **Upstream:** not a defect.
+- **Repro test:** `tests/occt/test_occt_471.py`: ten points inside the slit skin classify at over 10 times a line's cost.
+
+### OCCT-472: `IntCurvesFace_ShapeIntersector.Perform` raises `Standard_NullObject` for some lines through a trimmed B-spline face
+
+- **Operation / API:** `IntCurvesFace_ShapeIntersector.Load(face, tol)`, `Perform(line, ...)`; `IntCurvesFace_Intersector` alike.
+- **Class:** misleading error.
+- **Symptom:** the freeform mouse's inner wall, a 35 x 28 pole B-spline face trimmed by the booleans that open the shell and set its posts in (an outer wire of 24 edges, one degenerate at the tip, two post holes): a vertical line at (8.4139, 0.95415) raises `Standard_NullObject`, and about 2 in 3000 random vertical lines over it. The face rebuilt on its outer wire alone raises too; the untrimmed surface's face reads the line, and `BRepIntCurveSurface_Inter` on the trimmed face does not raise. A pure-OCP skin of the same kind, slit and to a tip, did not reproduce it (3362 lines).
+- **Trigger:** the mouse's port lint (`cnc_brep.Body.first`) and the ray parity of OCCT-471, 2026-10-28.
+- **Cause:** unknown (the face's 2D classification of the crossing, on one of its trimming pcurves).
+- **aicad's handling:** `kernel/faces.py` `Rays` catches it and reads that line face by face with `BRepIntCurveSurface_Inter`.
+- **Status:** handled.
+- **Found:** freeform round two, 2026-10-28.
+- **Upstream:** candidate (the face is saved; not yet minimal).
+- **Repro test:** `tests/occt/test_occt_472.py` (the face in `tests/occt/data/occt_472_face.brep.gz`): the line raises `Standard_NullObject`; the untrimmed face crosses it once and `BRepIntCurveSurface_Inter` does not raise.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -969,6 +995,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not a defect (documented); note only.
 - **Repro test:** `tests/occt/test_occt_047.py`: `GC_MakeArcOfCircle` on the belt's three wrap points (4.6e-8mm apart) is not done and `Value()` raises "no result"; the same wrap 100 times longer is done.
 - **Linux x86_64 (OCP 8.0.1):** `Value()` raises `StdFail_NotDone` ("GC_MakeArcOfCircle::Value() - no result"), the documented class, where macOS arrives as `Standard_Failure`. In OCP 8.0.1 on Linux every OCCT exception class derives straight from `Exception`, none from `Standard_Failure` (`issubclass(Standard_DomainError, Standard_Failure)` is False), so `except Standard_Failure` does not catch it there. `belts.py` `band_shape`'s `except Standard_Failure` would therefore not turn a `StdFail_NotDone` into `bad-belt` on Linux (`_spine`'s `PIECE_TOL` keeps such an arc from the maker, so it is not reached). `test_occt_047.py` keys the class on `sys.platform`.
+
+### OCCT-473: `BRepFill.Face_s` between an edge and one on its `Geom_OffsetCurve` converts the offset loosely
+
+- **Operation / API:** `BRepFill.Face_s(edge, offset_edge)`, the second edge on a `Geom_OffsetCurve` of a B-spline.
+- **Class:** wrong geometry (silent).
+- **Symptom:** an open interpolated spline with a tight nose (radius 0.31mm), its copy 20mm up offset 0.70mm outward (a 2deg draft): the ruled face misses the offset curve by up to 0.067mm at the nose (0.19deg of draft). On the freeform mouse's base the nose read 0.1deg off its draft.
+- **Trigger:** `Draft` on curved faces (`kernel/ruled_draft.py`), the mouse's base, 2026-10-28.
+- **Cause:** the ruled surface converts the offset curve to a B-spline at a loose tolerance of its own.
+- **aicad's handling:** `kernel/ruled_draft.py` `_offset_edge` fits the offset first (`GeomConvert_ApproxCurve`, 1e-7mm, C2, up to 400 spans, degree 9) and rules to the fit; `kernel/sweeps.py` `_ruled_draft` uses the same edge, so a drafted side and its tapered twin agree.
+- **Status:** handled.
+- **Found:** freeform round two, 2026-10-28.
+- **Upstream:** candidate (minimal repro).
+- **Repro test:** `tests/occt/test_occt_473.py`: unfitted, the offset is over 0.03mm off the ruled face; fitted, under 1e-4mm.
 
 ## I. 2D offsets
 
@@ -1195,6 +1234,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal repro exists).
 - **Repro test:** `tests/occt/test_occt_140.py`: the small lug, square and drafted, at r1 and r0.01: done, invalid, more than 10x the fillet's volume added; square after `UnifySameDomain` valid at 2.146mm3, drafted still invalid; the vise (drafted): the four edges together invalid, 2 of 4 alone invalid (over 1000mm3) and 2 valid (50 to 66mm3); with the lugs' concave corners rounded r3, not done together or alone.
 
+### OCCT-470: `BRepOffsetAPI_MakeFilling` takes a G2 edge constraint and then fails: "The continuity is not G0 G1 or G2"
+
+- **Operation / API:** `BRepOffsetAPI_MakeFilling.Add(edge, face, GeomAbs_G2, True)`, then `Build()`; and `GeomPlate_BuildPlateSurface` with G2 curve constraints, approximated by `GeomPlate_MakeApprox`.
+- **Class:** misleading error (and a missing capability).
+- **Symptom:** a filling bounded by a box's top face's four edges, each a G2 constraint on that face: `Add` takes them, `Build` raises `Standard_Failure` "BRepFill : The continuity is not G0 G1 or G2". The same edges at G1 build. A `GeomPlate` built with G2 constraints gets them, but the B-spline `GeomPlate_MakeApprox` makes of it keeps only tangency: the curvature jump at a G2 fillet's corner patch came back the same as a G1 plate's.
+- **Trigger:** freeform round two, a G2 fillet's corner patch where three G2 rounds meet (`Fillet(r, ..., continuity="G2")` on a box's corner), 2026-10-28.
+- **Cause:** `BRepFill_Filling` builds only G0 and G1 edge constraints; the order is read as an int and anything above G1 falls to the error. Not documented at `Add`.
+- **aicad's handling:** `kernel/blends.py` `_corner_patch` builds the patch G1 to each round; `g2_blend` measures the patch's largest curvature jump and reports it (`g2-corner` note), so a G2 fillet with a corner says its corners are G1.
+- **Status:** worked around (the corners are G1, and say so).
+- **Found:** freeform round two, 2026-10-28.
+- **Upstream:** candidate: `Add` should refuse an order it cannot build.
+- **Repro test:** `tests/occt/test_occt_470.py`: the four G2 constraints are taken and `Build` raises "continuity is not G0 G1 or G2"; at G1 it is done.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1290,4 +1342,8 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-200 | `MakeDraft` raises `Standard_OutOfRange` drafting a font's "C" (and a 2D offset fails on "S", "D") | misleading error | worked around | `test_occt_200.py` (aicad's refusal: `kernel/lettering.py` `glyph_prism`, `Extrude`; undrafted letters read by the mould-draft lint) |
 | OCCT-270 | `MakePipeShell`'s guide modes throw (`ContactOnBorder`: `gp_Trsf::SetScaleFactor`) or misplace the profile on a straight spine and a simple rail | misleading error | handled (avoided) | `test_occt_270.py` (aicad's guide: `kernel/evaluate.py` `_apply_sweep`, `kernel/spines.py` `crossing`) |
 | OCCT-271 | `MakePipeShell` through several sections bulges between two equal ones (r11 held reads 14.7) | wrong geometry (silent) | handled (avoided) | `test_occt_271.py` (aicad's guard: `kernel/sweeps.py` `sweep`, piece by piece; `tests/core/test_sweep.py`) |
-| OCCT-350 | `ThruSections` makes its sections compatible by taking every section's knots (33 rings of 48 points: 1331 poles round; booleans and offsets on it 10-100x slower) | performance | handled (avoided) | `test_occt_350.py` (aicad's way round: `kernel/skins.py` `params`; `tests/core/test_skin.py`) |
+| OCCT-350 | `ThruSections` makes its sections compatible by taking every section's knots (33 rings of 48 points: 1331 poles round; booleans and offsets on it 10-100x slower) | performance | handled (avoided) | `test_occt_350.py` (aicad's way round: `kernel/skins.py` `params`, `kernel/evaluate.py` `_shared_params`; `tests/core/test_skin.py`, `tests/kernel/test_freeform_r2_loft.py`) |
+| OCCT-470 | `BRepOffsetAPI_MakeFilling` takes a G2 edge constraint and `Build` fails: "The continuity is not G0 G1 or G2" (a G2 fillet's corner patch) | misleading error | worked around | `test_occt_470.py` (aicad's way round: `kernel/blends.py` `_corner_patch`, G1, its curvature jump reported) |
+| OCCT-471 | `BRepClass3d_SolidClassifier` takes 7-270ms a point on a slit B-spline skin, tens of times a line's crossings | performance | handled (avoided) | `test_occt_471.py` (aicad's way round: `kernel/faces.py` `ray_inside`) |
+| OCCT-472 | `IntCurvesFace_ShapeIntersector.Perform` raises `Standard_NullObject` for some lines through a trimmed B-spline face (the mouse's inner wall) | misleading error | handled | `test_occt_472.py` (aicad's fallback: `kernel/faces.py` `Rays`) |
+| OCCT-473 | `BRepFill.Face_s` to an edge on a `Geom_OffsetCurve` converts the offset loosely (0.067mm, 0.19deg of draft at a tight nose) | wrong geometry (silent) | handled | `test_occt_473.py` (aicad's guard: `kernel/ruled_draft.py` `_offset_edge`) |

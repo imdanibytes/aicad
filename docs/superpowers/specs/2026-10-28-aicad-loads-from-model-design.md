@@ -110,3 +110,44 @@ Uplift (done); spatial linkages, synthesis, latches (item 7); pivot hardware (it
 
 Each area has unit tests against hand calculations, Hypothesis fuzz tests of its invariants (linearity,
 equilibrium, monotonicity in size) with `ci` and `fuzz` profiles, and its example's test updated.
+
+## Outcome
+
+Done 2026-10-28 on `claude/project-thread-j90eyu`, six tasks by subagents, each reviewed and given a fix batch, then
+master merged in and re-tested. No OCCT issues (450-459 unused).
+
+- **A. Shafts.** `mech.Train(frame=)` with `train.place(poses)` / `train.put(part, pose)`; `mech.Shaft.of(assembly,
+  shaft, train=, ratings=, bearings=[part, part], ...)` reads each gear's face middle, the way to its mate, the
+  turning sense, the bearings, the steps (the shaft's cylinders, a pinion at its root), keyseats (keys and cut slots)
+  and the coupling from the model, refusing a part off the axis by how far. `Shaft(steps=, notches=, ...)` adds DIN
+  743 fatigue and static safety at the worst notch (S_min 1.2), the slope at the bearings, each gear's deflection
+  against 0.01 m_n, and the twist (`twist_per_m=`). The reducer's typed positions and its `put` helper are gone; its
+  reactions read from the model match the typed ones; worst fatigue safety 9.3 (the intermediate shaft's keyseat).
+- **B. `mech.stands`.** Self-weight read from the build (`MassReader.centre`), loads split between the sides by lever
+  (`Push(z=, side=)`), `mech.Sling` (a canvas's pull, H = M0/sag), cross rails as beams with their end-on push,
+  buckling by EN 1993-1-1 6.3.1 (curve c, spans between restraints only). The chair's walls went from .065 to
+  .083in (the seat rail and the front frame failed their new load cases); its own weight is in every case.
+- **C. Timber.** EN 1995-1-1 nails in shear (Johansen) and withdrawal, `framing.nails_hold`, `span(point=)` with
+  `reaction()` passing loads between members, continuous members by the three-moment equation, overhang tips,
+  `ridge="board"|"beam"`, birdsmouth notch shear (6.5.2, the deepest notch at the bearing), `framing.sheet` and
+  `framing.racking` (method A) with hold-downs, uplift counting nails' withdrawal. The shed is sheathed in 9mm
+  OSB/3 and its gables tied down by 12 stud ties; front gable racking at 87%.
+- **D. Plate holes.** The hole-edge lint reads round holes through plates that no `Holes` feature lists (cut by a
+  Tool or a Cut), and a radial hole in a thin tube no longer reads as breaking out (the bike's allows are gone).
+  `stands`' pins read each tab: Table 3.3's edge distances, Table 3.4's bearing, Table 3.9's eye geometry, and each
+  tube wall's bearing, tear-out and net shear (the Table 7.2 "crushing" proxy is gone). The chair's seat tab went
+  16 -> 24mm (it failed 3.3, then 3.9), its rail's round cut from it.
+- **E. Fatigue.** `CompressionSpring.fatigue_checks` (EN 13906-1/VDFI Goodman lines, 10^6 to 10^7 cycles, peened or
+  not); `fluid.walls(cycles=)` reads each wetted wall's 0-to-p cycle against a Marin-corrected S-N line by Goodman,
+  Kt 3 at a cross-drilled port, 1 + 2 sqrt(h/rho) on the axial stress at a thread root (`kits/fluid/fatigue.py`).
+  The valve checks both at 10^6 / 10^7 cycles.
+- **F. Vise and bike.** `thread.clamp_force` / `clamp_checks` (the power-screw equation, the screw's own minor d3,
+  root von Mises, thread shear, buckling); `aicad.structure.space_frame` and `weld.frame_checks` (`Hold`, `Load`,
+  `Cycles`, `Stiffness`, `pedalling`). The vise clamps 7.86kN at 26.7N·m. The bike's seat and down tubes went to
+  .049in walls (the pedalling fatigue range was 270 of 193MPa; now 189), its mass limit 2.4 -> 2.8kg.
+
+Carry-overs: every EN, DIN and ISO figure here is from memory unless its `Source` says read (read them on a machine
+that reaches the standards); beam-column interaction in `stands`, Table 3.10's pin bending, the bolts bending
+across the layers; DIN 743 with drawn fillets and elastic bearings; hold-downs below the sole plate; a sheet cut
+list; notch sensitivity (Kt for Kf), spring relaxation and surge; hot-spot stress, the heat-affected zone and the
+fork for the bike; the vise's jaw lift and its body as a beam.

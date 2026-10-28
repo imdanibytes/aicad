@@ -227,20 +227,21 @@ def _by(checks):
 def test_a_stop_holds_the_open_chair_and_bears_the_load():
     lk, (f, r, s, k) = chair()
     got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
-                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))]))
+                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))],
+                          weight=False))
     assert all(c.ok for c in got.values()), {n: c.fix for n, c in got.items()}
     stop = next(c for n, c in got.items() if n.startswith("stop"))
-    assert stop.note == "bears 1.23kN"
+    assert stop.note == "bears 615N a side"  # 1.23kN shared by the two stop pads
 
 
 def test_without_the_stop_the_floor_must_grip():
     lk, (f, r, s, k) = chair()
     got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
-                          feet=[(f, (430, 0)), (r, (-40, 0))]))
+                          feet=[(f, (430, 0)), (r, (-40, 0))], weight=False))
     assert got["held"].ok and not got["grip"].ok, got["grip"].fix
     assert float(got["grip"].measured) > 0.3
     blocked = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))],
-                              feet=[(f, (430, 0)), (r, (-40, 0))], friction=None))
+                              feet=[(f, (430, 0)), (r, (-40, 0))], friction=None, weight=False))
     assert blocked["grip"].ok and "the feet blocked" in blocked["grip"].note
 
 
@@ -249,7 +250,7 @@ def test_the_grip_is_shared_by_push():
     stop = [mech.Stop(r, (420, 418), s, (0, 1))]
     got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N)),
                                      mech.Push(f, (30, 760), (-300 * N, 0 * N))],
-                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=stop, friction=1.0))
+                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=stop, friction=1.0, weight=False))
     # 300N along the floor on 1300N of push: each foot needs about the same ratio when they share it by push
     assert float(got["grip"].measured) == pytest.approx(300 / 1300, rel=0.05)
 
@@ -257,7 +258,8 @@ def test_the_grip_is_shared_by_push():
 def test_a_stop_that_would_pull_fails():
     lk, (f, r, s, k) = chair()
     got = _by(mech.stands(lk, loads=[mech.Push(s, (280, 446), (0 * N, 1300 * N))],  # lifting the seat
-                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))]))
+                          feet=[(f, (430, 0)), (r, (-40, 0))], stops=[mech.Stop(r, (420, 418), s, (0, 1))],
+                          weight=False))
     stop = next(c for n, c in got.items() if n.startswith("stop"))
     assert not stop.ok
 
@@ -269,7 +271,8 @@ def test_a_stop_that_would_pull_fails():
 ])
 def test_stands_refuses_bad_arguments(kw, message):
     lk, (f, r, s, k) = chair()
-    args = dict(loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))], feet=[(f, (430, 0)), (r, (-40, 0))])
+    args = dict(loads=[mech.Push(s, (280, 446), (0 * N, -1300 * N))], feet=[(f, (430, 0)), (r, (-40, 0))],
+                weight=False)
     args.update(kw)
     with pytest.raises(Exception, match=message):
         mech.stands(lk, **args)

@@ -34,6 +34,8 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepFill import BRepFill
+from OCP.GeomAbs import GeomAbs_C2
+from OCP.GeomConvert import GeomConvert_ApproxCurve
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Geom import Geom_OffsetCurve, Geom_TrimmedCurve
 from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
@@ -53,6 +55,7 @@ FLAT = 1e-6  # mm: a rim lies at one height when its extent along n is within th
 ALONG = 1e-6  # the sine of the angle by which a face's normal may lean off square to n and still be ruled along it
 TANGENT = 1e-5  # rad: two drafted faces meet tangent along a ruling within this
 SEW = 1e-6  # mm
+FIT = 1e-7  # mm: how far an offset rim fitted as a B-spline may stray from the true offset
 ANGLE_TOL = 0.01  # deg: each drafted face's normal reads `angle` off square to n within this
 
 
@@ -128,10 +131,18 @@ class _Face:
 
 
 def _offset_edge(curve, first: float, last: float, d: float, n: gp_Dir):
-    """The edge on `curve`'s offset by `d` (`Geom_OffsetCurve` about `n`) over [first, last]."""
+    """The edge on `curve`'s offset by `d` (`Geom_OffsetCurve` about `n`) over [first, last], fitted as a B-spline to
+    `FIT`: the ruled face converts an offset curve to a B-spline itself, loosely (a sharp spline nose, the mouse's
+    base, read 0.1deg off its draft)."""
     trimmed = Geom_TrimmedCurve(curve, first, last)
-    curve = Geom_OffsetCurve(trimmed, d, n) if d else trimmed
-    return BRepBuilderAPI_MakeEdge(curve, first, last).Edge()
+    if not d:
+        return BRepBuilderAPI_MakeEdge(trimmed, first, last).Edge()
+    offset = Geom_OffsetCurve(trimmed, d, n)
+    approx = GeomConvert_ApproxCurve(offset, FIT, GeomAbs_C2, 400, 9)
+    if approx.IsDone() and approx.HasResult() and approx.MaxError() <= FIT:
+        fitted = approx.Curve()
+        return BRepBuilderAPI_MakeEdge(fitted, fitted.FirstParameter(), fitted.LastParameter()).Edge()
+    return BRepBuilderAPI_MakeEdge(offset, first, last).Edge()
 
 
 def _moved(curve, by):

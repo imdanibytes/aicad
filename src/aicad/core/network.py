@@ -10,7 +10,8 @@ such a network is the Gordon surface (Gordon, 1969, "Spline-blended surface inte
 points where they cross, by the same two interpolations: so G runs through every ring and every guide exactly. Here:
 
 - each ring is a closed periodic cubic spline through its points (chord-length parameters), each guide an open one
-  (not-a-knot; two points: a line); a ring of one point is a tip, every guide's end there;
+  (not-a-knot; two points: a line); a ring of one point is a tip, every guide's end there, and a guide ending at a
+  tip arrives square to its axis (the next ring's normal), so the skin closes smooth there;
 - the crossings: for each ring and guide the nearest pair of points, refined; they must meet within `MEET` (else
   refused, naming the pair and how far apart), the guides cross every ring in the same order round it, and each
   guide crosses the rings in order;
@@ -45,7 +46,10 @@ def _ring_curve(points):
     return lambda s: spline(np.mod(s, 1.0))
 
 
-def _guide_curve(points):
+def _guide_curve(points, ends=(None, None)):
+    """The guide's spline; `ends` (start, end): at a tip the axis it closes round, along which the guide may not run
+    as it arrives (its end tangent the last chord's, square to the axis: every guide arrives in the tip's tangent
+    plane, so the skin closes smooth, not to a cone's point)."""
     import numpy as np
     from scipy.interpolate import CubicSpline
 
@@ -56,7 +60,19 @@ def _guide_curve(points):
     t = np.concatenate([[0.0], np.cumsum(steps)]) / steps.sum()
     if len(p) == 2:
         return lambda s: p[0] + np.multiply.outer(np.asarray(s, float), p[1] - p[0])
-    spline = CubicSpline(t, p, bc_type="not-a-knot")
+    bc = []
+    for k, axis in enumerate(ends):
+        if axis is None:
+            bc.append("not-a-knot")
+            continue
+        chord = (p[1] - p[0]) / (t[1] - t[0]) if k == 0 else (p[-1] - p[-2]) / (t[-1] - t[-2])
+        flat = chord - np.dot(chord, axis) * np.asarray(axis)
+        if np.linalg.norm(flat) < 1e-9:
+            raise NetworkError("arrives at a tip along its axis: draw it reaching the tip across the axis")
+        bc.append((1, flat * np.linalg.norm(chord) / np.linalg.norm(flat)))
+    if "not-a-knot" in bc and len(p) == 3 and bc != ["not-a-knot", "not-a-knot"]:
+        bc = [b if b != "not-a-knot" else (2, np.zeros(3)) for b in bc]  # three points: one clamped end, one free
+    spline = CubicSpline(t, p, bc_type=tuple(bc) if bc != ["not-a-knot", "not-a-knot"] else "not-a-knot")
     return lambda s: spline(np.clip(s, 0.0, 1.0))
 
 
@@ -101,10 +117,24 @@ def gordon(rings: tuple, guides: tuple, around: int, along: int) -> list:
 
     tips = [len(r) == 1 for r in rings]
     ring_c = [_ring_curve(r) for r in rings]
+
+    def axis(k, nxt):  # a tip's axis: the next ring's normal (Newell's), out of the body toward the tip
+        if not tips[k]:
+            return None
+        ring = np.asarray(rings[nxt], float)
+        d = np.sum(np.cross(ring, np.roll(ring, -1, axis=0)), axis=0)
+        if np.linalg.norm(d) < 1e-12:
+            d = np.asarray(rings[k][0], float) - ring.mean(axis=0)
+        d = d / np.linalg.norm(d)
+        return d if np.dot(d, np.asarray(rings[k][0], float) - ring.mean(axis=0)) > 0 else -d
+
+    first, last = axis(0, 1), axis(len(rings) - 1, len(rings) - 2)
     guide_c = []
     for j, g in enumerate(guides):
+        ends = tuple(a if a is not None and np.linalg.norm(np.asarray(end, float) - np.asarray(rings[k][0], float))
+                     <= MEET else None for a, end, k in ((first, g[0], 0), (last, g[-1], len(rings) - 1)))
         try:
-            guide_c.append(_guide_curve(g))
+            guide_c.append(_guide_curve(g, ends))
         except NetworkError as err:
             raise NetworkError(f"guide {j} {err}") from None
     m, n = len(rings), len(guides)

@@ -1273,7 +1273,7 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     if feature.cut and body is None:
         raise ModelError("a cut Skin needs an existing body to cut into", path=feature.path, code="needs-body",
                          source=feature._source)
-    new = skins.skin(feature, feature.rings, feature.inner, feature.open)
+    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape, curved=True)

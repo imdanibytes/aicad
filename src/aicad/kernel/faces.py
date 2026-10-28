@@ -303,3 +303,83 @@ def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6
         if dist.IsDone() and dist.Value() <= radius + tol:
             return True
     return False
+
+
+class Rays:
+    """`IntCurvesFace_ShapeIntersector`'s interface (`Load`, `Perform`, `IsDone`, `NbPnt`, `WParameter`, `State`,
+    `Face`, `Pnt`) over one shape, with a fallback: where OCCT's intersector throws on a face (Standard_NullObject on a
+    skin trimmed by a boolean, the freeform mouse's inner wall, OCCT-472), the line is intersected face by face by
+    `BRepIntCurveSurface_Inter`, which classifies its hits in the faces another way."""
+
+    def __init__(self):
+        from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector  # noqa: PLC0415
+
+        self._fast = IntCurvesFace_ShapeIntersector()
+        self._hits = None  # the fallback's (w, state, face, point), when the last Perform fell back
+        self._shape = None
+        self._tol = 1e-7
+
+    def Load(self, shape, tol: float) -> None:  # noqa: N802 (OCCT's name)
+        self._shape, self._tol = shape, tol
+        self._fast.Load(shape, tol)
+
+    def Perform(self, line, lo: float, hi: float) -> None:  # noqa: N802
+        self._hits = None
+        try:
+            self._fast.Perform(line, lo, hi)
+        except Exception:  # noqa: BLE001 (OCCT's Standard_Failure family)
+            from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter  # noqa: PLC0415
+
+            hits = []
+            inter = BRepIntCurveSurface_Inter()
+            inter.Init(self._shape, line, self._tol)
+            while inter.More():
+                if lo <= inter.W() <= hi:
+                    hits.append((inter.W(), inter.State(), inter.Face(), inter.Pnt()))
+                inter.Next()
+            self._hits = sorted(hits, key=lambda h: h[0])
+
+    def IsDone(self) -> bool:  # noqa: N802
+        return True if self._hits is not None else self._fast.IsDone()
+
+    def NbPnt(self) -> int:  # noqa: N802
+        return len(self._hits) if self._hits is not None else self._fast.NbPnt()
+
+    def WParameter(self, i: int) -> float:  # noqa: N802
+        return self._hits[i - 1][0] if self._hits is not None else self._fast.WParameter(i)
+
+    def State(self, i: int):  # noqa: N802
+        return self._hits[i - 1][1] if self._hits is not None else self._fast.State(i)
+
+    def Face(self, i: int):  # noqa: N802
+        return self._hits[i - 1][2] if self._hits is not None else self._fast.Face(i)
+
+    def Pnt(self, i: int):  # noqa: N802
+        return self._hits[i - 1][3] if self._hits is not None else self._fast.Pnt(i)
+
+
+# the rays `ray_inside` counts crossings along: three directions off every axis, so no two meet a face of a part
+# built square to its axes edge-on
+RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48))
+
+
+def ray_inside(rays, p) -> bool | None:
+    """Whether the point `p` lies inside the solid `rays` (an `IntCurvesFace_ShapeIntersector` loaded with it) holds:
+    its crossings along each of `RAYS` counted (an odd count: inside). None when the three disagree, or a ray meets
+    a face at its boundary or the point lies on a face: no clean count, for OCCT's solid classifier to decide. That
+    classifier spends 0.27s a point on a skin a boolean cut slits into (the freeform mouse's shell, OCCT-471), where a
+    ray takes about 1ms."""
+    from OCP.gp import gp_Dir, gp_Lin  # noqa: PLC0415
+    from OCP.TopAbs import TopAbs_IN as _IN  # noqa: PLC0415
+
+    odd = set()
+    for d in RAYS:
+        rays.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*d)), 0.0, 1e12)
+        if not rays.IsDone():
+            return None
+        n = rays.NbPnt()
+        for i in range(1, n + 1):
+            if rays.State(i) != _IN or rays.WParameter(i) < 1e-6:
+                return None
+        odd.add(n % 2)
+    return odd.pop() == 1 if len(odd) == 1 else None

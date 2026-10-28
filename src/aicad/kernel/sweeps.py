@@ -219,6 +219,8 @@ def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, 
     from OCP.Geom import Geom_OffsetCurve  # noqa: PLC0415
     from OCP.TopAbs import TopAbs_IN  # noqa: PLC0415
 
+    from aicad.kernel.ruled_draft import _offset_edge  # noqa: PLC0415
+
     d = depth * math.tan(math.radians(taper))  # inward
     normal = gp_Dir(*sf.frame.n)
     shift = gp_Trsf()
@@ -228,15 +230,14 @@ def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, 
         curve = BRep_Tool.Curve_s(edge, 0.0, 0.0)
         first, last = BRepAdaptor_Curve(edge).FirstParameter(), BRepAdaptor_Curve(edge).LastParameter()
         mid = (first + last) / 2
-        offset = None
+        far = None
         for sign in (1.0, -1.0):  # the side of the edge the face lies on: inward
             trial = Geom_OffsetCurve(curve, sign * 1e-3 * max(1.0, abs(d)), normal)
             if BRepClass_FaceClassifier(sf.face, trial.Value(mid), 1e-9).State() == TopAbs_IN:
-                offset = Geom_OffsetCurve(curve, sign * d, normal) if d else curve
-                break
-        if offset is None:
+                far = _offset_edge(curve, first, last, sign * d, normal)  # fitted to 1e-7mm: the ruled face's own fit
+                break  # of an offset curve is loose
+        if far is None:
             raise KernelOpError(feature, f"{head}: sketch edge {key!r} has no inside to taper toward")
-        far = BRepBuilderAPI_MakeEdge(offset, first, last).Edge()
         far = TopoDS.Edge(BRepBuilderAPI_Transform(far, shift, True).Shape())
         try:
             side = BRepFill.Face_s(edge, far)

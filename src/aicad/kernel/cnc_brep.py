@@ -82,7 +82,6 @@ from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepTools import BRepTools
 from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
-from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeAnalysis import ShapeAnalysis_Surface
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_VERTEX
@@ -92,7 +91,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.cnc_rules import HOLDER as _HOLDER, POCKET_DEPTH
-from aicad.kernel.faces import FaceKey, faces_of, plane_normal
+from aicad.kernel.faces import FaceKey, Rays, faces_of, plane_normal, ray_inside
 
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
 AXIS_NAMES = ("+z", "-z", "+x", "-x", "+y", "-y")
@@ -174,6 +173,13 @@ class Body:
         return self.__dict__["_adjacent"]
 
     def inside(self, p) -> int:
+        """The point's state: IN or OUT by its rays' crossings (`faces.ray_inside`), else the classifier's (ON too)."""
+        if "_votes" not in self.__dict__:  # its own intersector: `rays` serves `first`, whose callers read it after
+            self.__dict__["_votes"] = Rays()
+            self.__dict__["_votes"].Load(self.shape, 1e-7)
+        found = ray_inside(self.__dict__["_votes"], p)
+        if found is not None:
+            return TopAbs_IN if found else TopAbs_OUT
         self.classifier.Perform(gp_Pnt(*map(float, p)), 1e-6)
         return self.classifier.State()
 
@@ -245,7 +251,7 @@ def read(node) -> Body:
                 if rec not in found:
                     found.append(rec)
                 explorer.Next()
-    rays = IntCurvesFace_ShapeIntersector()
+    rays = Rays()
     rays.Load(shape, 1e-6)
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)

@@ -173,7 +173,7 @@ class Skin(Feature):
         self.rings = made
         self.cut = cut
         self.how = how or f"rings {len(made)}"
-        self.wall, self.open, self.inner = None, open, None
+        self.wall, self.open, self.inset_rings = None, open, None
         if open is not None and wall is None:
             raise _args("Skin open= goes with wall=: it is the end a hollow skin is open at", src)
         if wall is not None:
@@ -189,7 +189,7 @@ class Skin(Feature):
             from aicad.core.inset import inset
 
             try:
-                self.inner = tuple(tuple(r) if len(r) != 3 or not isinstance(r[0], float) else (r,)
+                self.inset_rings = tuple(tuple(r) if len(r) != 3 or not isinstance(r[0], float) else (r,)
                                    for r in inset(made, w, open))
             except ValueError as err:
                 raise _args(f"Skin wall: {err}", src) from None

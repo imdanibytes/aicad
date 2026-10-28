@@ -34,7 +34,7 @@ from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.kernel.walls import (
-    EXIT_MARGIN, NAMED_BEYOND, RAY_STEP, SECOND_WALL_CODE, AxialRays, faces_named, ring_starts, second_wall,
+    EXIT_MARGIN, NAMED_BEYOND, RAY_STEP, SECOND_WALL_CODE, AxialRays, faces_named, ring_starts, second_wall, wall_end,
 )
 from aicad.parts.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
@@ -319,8 +319,9 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     starts in, and no further. A cylinder of the bore's radius `everything` long down the axis, in common with the
     body, falls into pieces; the material the hole starts in lies in the one touching the drilled face. Within it,
     the hole comes out where the deepest of its axial `rays` (the centre and a ring at half the radius) leaves the
-    material, a re-entry within one bore diameter counted as the same material (a cross bore or a channel does
-    not end the hole; G2a final fixes round 2): so a rib under part of the hole is cut through, and a side wall
+    material, a re-entry within one bore diameter across air the wall closes round counted as the same material (a
+    cross bore or a channel does not end the hole, G2a final fixes round 2; a gap open to the side between two walls
+    does, `walls.wall_end`): so a rib under part of the hole is cut through, and a side wall
     that only grazes the bore, outside the rays, and joins the drilled wall to the far one (the after-probe's
     housing: one connected piece in the cylinder) does not carry the hole through the whole part. The hole runs
     there plus `EXIT_MARGIN` (at most half the gap to the next material along the axis). (A hole drilled from a
@@ -347,12 +348,11 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
         met = []  # (depth, face) where a ray meets material again past where the hole comes out
         if rays is not None:
             exits = []
-            for found in (rays.runs(p, axis) for p in _ray_starts(f, centre, axis, bore_d / 2)):
+            for p in _ray_starts(f, centre, axis, bore_d / 2):
+                found = rays.runs(p, axis)
                 if not found:
                     continue
-                end, k = found[0][1], 1
-                while k < len(found) and found[k][0] - end < bore_d:  # a cross bore or a channel: the same material
-                    end, k = max(end, found[k][1]), k + 1
+                end, k = wall_end(rays, p, axis, found, bore_d)  # a cross bore or a channel: the same material
                 exits.append(RAY_STEP + end)
                 if k < len(found):
                     met.append((RAY_STEP + found[k][0], found[k][2]))

@@ -45,7 +45,6 @@ holder's box), in both seasons."""
 import math
 from dataclasses import dataclass
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.gp import gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
@@ -91,7 +90,7 @@ def _coeff_along(d: dict, axis: int) -> float:
 
 
 def _common_volume(a, b) -> float:
-    op = BRepAlgoAPI_Common(a, b)
+    op = nd_common(a, b)  # a holder's or a carried part's body is shared by its pattern's instances
     if not op.IsDone():
         return 0.0
     shape = op.Shape()
@@ -566,7 +565,7 @@ def run_movement(node, decl, call) -> CheckResult:
         hl = hlines[id(h)]
         zlo, zhi = [v - reach for v in hlo], [v + reach for v in hhi]
         pieces = []  # (label, piece shape, axis, {way: [moves]}, far): the board's slices in the zone, the carried parts
-        clipped = BRepAlgoAPI_Common(board.body.shape, _make_box(zlo, zhi))
+        clipped = nd_common(board.body.shape, _make_box(zlo, zhi))
         part_in = clipped.Shape() if clipped.IsDone() and faces_of(clipped.Shape()) else None
         for a in axes:
             if all(blines[a][w].still and hl[a][w].still for w, _ in SEASONS) or part_in is None:
@@ -579,7 +578,7 @@ def run_movement(node, decl, call) -> CheckResult:
             for lo_a, hi_a in spans:
                 lo, hi = list(zlo), list(zhi)
                 lo[a], hi[a] = lo_a, hi_a
-                cut = BRepAlgoAPI_Common(part_in, _make_box(lo, hi))
+                cut = nd_common(part_in, _make_box(lo, hi))  # part_in shares its untouched faces with the body
                 if not cut.IsDone() or not faces_of(cut.Shape()):
                     continue
                 ends = {}
@@ -601,7 +600,7 @@ def run_movement(node, decl, call) -> CheckResult:
                     ends = {w: [cl[k][w].at(mid) - hl[k][w].at(mid)] for w, _ in SEASONS}
                     pieces.append((cname, c.body.shape, k, ends, abs(mid - fixed)))
                     continue
-                near = BRepAlgoAPI_Common(c.body.shape, _make_box(zlo, zhi))
+                near = nd_common(c.body.shape, _make_box(zlo, zhi))
                 if not near.IsDone() or not faces_of(near.Shape()):
                     continue
                 c_in = near.Shape()
@@ -609,7 +608,7 @@ def run_movement(node, decl, call) -> CheckResult:
                 for lo_a, hi_a in _fine(ilo[a], ihi[a], _flats(h.body.shape, a, ilo[a], ihi[a])):
                     lo, hi = list(zlo), list(zhi)
                     lo[a], hi[a] = lo_a, hi_a
-                    cut = BRepAlgoAPI_Common(c_in, _make_box(lo, hi))
+                    cut = nd_common(c_in, _make_box(lo, hi))
                     if not cut.IsDone() or not faces_of(cut.Shape()):
                         continue
                     ends = {w: _ends(*[cl[a][w].at(x) - hl[a][w].at(x) for x in (lo_a, hi_a)]) for w, _ in SEASONS}
@@ -636,7 +635,7 @@ def run_movement(node, decl, call) -> CheckResult:
                         free = _free(piece, h.body.shape, a, by, base)
                         blocked.append((abs(by) - free, label, hname, w, abs(by), free, a, far))
     total = (shrink + swell) * (bhi[k] - blo[k])
-    head = (f"{name} ({sp.title}, {d['sawn']}sawn, {bhi[k] - blo[k]:.0f}mm across its grain along {_AXES[k]}, fixed "
+    head = (f"{name} ({sp.title}, {d['sawn'] + 'sawn' if isinstance(d['sawn'], str) else rules.sawn_text(d['sawn'])}, {bhi[k] - blo[k]:.0f}mm across its grain along {_AXES[k]}, fixed "
             f"{'at its middle' if decl.fixed_at is None else 'at ' + decl.fixed_at.name}) moves {total:.2g}mm over the "
             f"year ({season.text()}): in {shrink * max(bhi[k] - fixed, fixed - blo[k]):.2g}mm and out "
             f"{swell * max(bhi[k] - fixed, fixed - blo[k]):.2g}mm at its far edge")

@@ -74,7 +74,7 @@ def nail_totals(root) -> dict:
 def skew_schedule(root) -> list:
     """The lines of `timber.md`'s skew nails: where each goes (`aicad.kernel.framing.skew_lines`, read from the
     members as built): the face of the member it is driven through, where it starts and which way it runs (mm and a
-    unit direction, in the model's axes), and its length in each member."""
+    unit direction, in the axes of the assembly that made the joint), and its length in each member."""
     from aicad.kernel.framing import skew_lines
     from aicad.kernel.units import resolve
 
@@ -102,8 +102,9 @@ def skew_schedule(root) -> list:
     return ["", "### Skew nails", "",
             f"Each skew (toe) nail is started a third of its length from the joint on a side face of the member it "
             f"goes through, on alternate faces, at {rules.SKEW_DEG:g}deg to the square of the joint "
-            f"({rules.SKEW.title}). The table gives where it starts (mm) and the way it runs, in the model's axes, and "
-            f"its length in each member (mm), read from the members as cut.", "",
+            f"({rules.SKEW.title}). The table gives where it starts (mm) and the way it runs, in the axes of the "
+            f"assembly that made the joint (a wall's or the floor's own, for a joint inside it), and its length in "
+            f"each member (mm), read from the members as cut.", "",
             "| joint | nail | face | start (x, y, z) | toward | in through | in into |", "|---|---|---|---|---|---|---|",
             *rows]
 

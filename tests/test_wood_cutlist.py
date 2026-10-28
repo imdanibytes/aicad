@@ -85,6 +85,20 @@ def test_board_widths_set_each_boards_share():
     assert "wood-blank" in _diags(Wide()) and "widest of 3 boards 250mm" in _diags(Wide())["wood-blank"].message
 
 
+def test_wood_cup_names_the_board_that_cups_in_a_mixed_glue_up():
+    # only the 250mm flatsawn middle board cups (w^2 / t: about 1.7mm); the fix names it, not "boards = 4"
+    class Wide(MixedTop):
+        board_widths = (100 * mm, 250 * mm, 100 * mm)
+
+    found = _diags(Wide())
+    cup = found["wood-cup"].message
+    assert "its board 2 (250mm wide, of 3)" in cup and "saw board 2 narrower than" in cup and "boards = " not in cup
+    assert "its worst flatsawn board" in found["wood-stock"].message
+    oak = rules.species("white_oak")
+    assert float(found["wood-cup"].measured.removesuffix("mm")) == pytest.approx(
+        rules.cup(oak, "flat", 250, 25, rules.season(OAK).swing), rel=0.05)
+
+
 @pytest.mark.parametrize("attrs, match", [
     ({"sawn": ("quarter", "flat")}, "as many as its boards"),
     ({"sawn": ("quarter", "sideways", "flat")}, "each board's sawing"),

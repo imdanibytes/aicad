@@ -52,7 +52,6 @@ one, reduced by k_mod / gamma_M, against 1.5W - 0.9G); a nailed link with no anc
 (`nails_withdraw`)."""
 import math
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
@@ -65,6 +64,7 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.kernel.nondestructive import nd_common
 from aicad import framing_rules as rules
 from aicad.framing_rules import area, clip, fits, hull, inset, row_counts  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
@@ -213,7 +213,7 @@ def common_face(a_shape, b_shape, normal=None) -> dict | None:
                 g[3].append(fb)
     best = None
     for na, oa, fas, fbs in groups.values():
-        common = BRepAlgoAPI_Common(_compound(fas), _compound(fbs))
+        common = nd_common(_compound(fas), _compound(fbs))  # the members' faces are shared by like members
         if not common.IsDone():
             continue
         got = [f for f in faces_of(common.Shape()) if area_of(f) >= AREA]
@@ -587,7 +587,7 @@ def notch_box(a_built, b_built) -> tuple | None:
     b_shape = b_built.own.shape if b_built.own is not None else b_built.local_body.shape
     world = _moved(b_shape, b_built.placement)
     local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
-    common = BRepAlgoAPI_Common(a_built.own.shape, local).Shape()
+    common = nd_common(a_built.own.shape, local).Shape()
     if volume(common) < CUT:
         return None
     box = Bnd_Box()
@@ -605,7 +605,7 @@ def end_cut_removes(node, a_built, decl) -> float:
     shape = tool.own.shape if tool.own is not None else tool.local_body.shape
     world = _moved(shape, tool.placement)
     local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
-    return volume(BRepAlgoAPI_Common(a_built.own.shape, local).Shape())
+    return volume(nd_common(a_built.own.shape, local).Shape())  # its own shape is shared by like members
 
 
 def notch_depth(a_built, b_built, a_part) -> tuple[float, bool] | None:
@@ -1241,7 +1241,7 @@ def run_span(node, decl, call) -> CheckResult:
 # --- a framing anchor ------------------------------------------------------------------------------------------
 
 def _overlap(a, b) -> float:
-    return volume(BRepAlgoAPI_Common(a, b).Shape())
+    return volume(nd_common(a, b).Shape())
 
 
 def run_tie(node, decl, call) -> CheckResult:

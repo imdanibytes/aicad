@@ -230,6 +230,28 @@ def test_nothing_changes_a_shared_shape_in_place(tmp_path, monkeypatch):
         assert S._write_brep(shape) == brep
 
 
+@pytest.mark.parametrize("name", ["table", "shed"])
+def test_the_wood_and_framing_checks_change_no_shared_shape(name, monkeypatch):
+    """Wood and timber round two: `wood.movement` slices the table's buttons and holders, and `framing.checks` reads
+    the contact faces and skew nails of the shed's like members, all non-destructive (OCCT-082)."""
+    snapshots: list = []
+    evaluate = B.evaluate
+
+    def snapshot(*a, **k):
+        built = evaluate(*a, **k)
+        snapshots[:] = [(shape, shape.Free(), S._write_brep(shape)) for shape in _tshapes(built)]
+        return built
+
+    monkeypatch.setattr(B, "evaluate", snapshot)
+    root = EXAMPLES / name
+    result = build_file(str(root / "parts" / f"{name}.py"), root=str(root), cache=BuildCache(None))
+    assert result.ok and result.checks and all(c.passed for c in result.checks), str(result)
+    assert snapshots
+    for shape, free, brep in snapshots:
+        shape.Free(free)
+        assert S._write_brep(shape) == brep
+
+
 # --- cuts and small trees --------------------------------------------------------------------------------------------
 
 

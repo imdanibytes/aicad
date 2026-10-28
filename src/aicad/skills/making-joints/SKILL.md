@@ -109,9 +109,7 @@ across the grain, a tenon moving over 1mm across its glue line warns
 `wood-tenon-width`: twin tenons) and `yield wood.movement(board,
 held_by=[...], moves_with=[...])`.
 
-How `wood.movement` moves the board and its holders, and how to size a breadboard,
-a tongue and a button for both: `resources/decisions.md` ("Movement, round two"). Mixed sawings
-and the boards to buy: `resources/cut-list.md`.
+How `wood.movement` moves a board and its holders: `resources/decisions.md` ("Movement, round two").
 
 ## What aicad does not check
 
@@ -127,6 +125,6 @@ a plinth, spans, anchoring a tall case), frames and tables are in `resources/dec
 ## Resources
 
 - `resources/decisions.md`: which joint where; lids, hinges and stays; carcass layout, frames, tables, movement.
-- `resources/numbers.md` (depths, clearances and spans, with sources); `resources/sounds-like.md` (a user's words);
-  `resources/cut-list.md` (mixed sawings, the boards to buy, `[wood] stock`).
+- `resources/numbers.md` (depths, clearances and spans, with sources); `resources/sounds-like.md` (a user's words).
+- `resources/cut-list.md`: mixed sawings, the boards to buy, `[wood] stock`.
 - `example/`: a pine drawer, finger-jointed, its 6mm plywood bottom in a groove.

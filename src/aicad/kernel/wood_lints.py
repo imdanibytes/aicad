@@ -65,7 +65,7 @@ def describe(part, shape, profile) -> dict:
          "thickness": ext[thickness_axis], "width": ext[width_axis], "length": ext[grain], "width_axis": width_axis,
          "thickness_axis": thickness_axis, "boards": boards, "board_widths": widths, "quarter": None,
          "board_feet": None, "moves": None,
-         "moves_t": None, "cup": None}
+         "moves_t": None, "cup": None, "cup_board": None}
     if sp is not None and sp.stable:
         return d
     d["quarter"] = rules.quarter_for(d["thickness"])
@@ -81,7 +81,9 @@ def describe(part, shape, profile) -> dict:
         if d["width"] > 0 and d["thickness"] > 0:
             # each board at its own width and sawing (a mixed glue-up: its worst board's)
             each = [sawn] * boards if isinstance(sawn, str) else list(sawn)
-            d["cup"] = max(rules.cup(sp, s, w, d["thickness"], season.swing) for s, w in zip(each, widths))
+            cups = [rules.cup(sp, s, w, d["thickness"], season.swing) for s, w in zip(each, widths)]
+            worst = max(range(boards), key=lambda i: cups[i])
+            d["cup"], d["cup_board"] = cups[worst], (worst + 1, widths[worst])
     return d
 
 
@@ -137,6 +139,8 @@ def cup_text(d: dict) -> str:
         if d["cup"] <= 0:
             return "; no cup (no board flatsawn)"
         who = "its worst flatsawn board"
+    elif max(d["board_widths"]) - min(d["board_widths"]) > 1e-6:
+        who = f"its widest board ({d['cup_board'][1]:.0f}mm)"
     else:
         each = d["width"] / d["boards"]
         who = "it" if d["boards"] == 1 else f"each of its {d['boards']} boards ({each:.0f}mm)"
@@ -217,16 +221,23 @@ def findings(part, shape, profile) -> list[Diagnostic]:
                                   f"cup); glue it up, boards = {need} or more on the part",
                                   source=_source(part), measured=f"{each:.0f}mm", expected=f"<= {rules.WIDEST_BOARD:.0f}mm"))
     if d["cup"] is not None and d["cup"] > rules.CUP_LIMIT + 1e-9:
-        each = d["width"] / d["boards"]
-        need = math.ceil(d["boards"] * math.sqrt(d["cup"] / rules.CUP_LIMIT) - 1e-9)  # cup goes as width squared
-        how = f"its {each:.0f}mm board" if d["boards"] == 1 else f"each of its {d['boards']} {each:.0f}mm boards"
+        n, each = d["cup_board"]
+        narrow = each * math.sqrt(rules.CUP_LIMIT / d["cup"])  # cup goes as width squared
+        alike = isinstance(d["sawn"], str) and max(d["board_widths"]) - min(d["board_widths"]) < 1e-6
+        if alike:
+            need = math.ceil(d["boards"] * math.sqrt(d["cup"] / rules.CUP_LIMIT) - 1e-9)
+            how = (f"its {each:.0f}mm board" if d["boards"] == 1
+                   else f"each of its {d['boards']} {each:.0f}mm boards")
+            fix = f"glue it up from narrower boards (boards = {need})"
+        else:
+            how = f"its board {n} ({each:.0f}mm wide, of {d['boards']})"
+            fix = f"saw board {n} narrower than {narrow:.0f}mm (board_widths=, one more board)"
         out.append(Diagnostic(WARNING, "wood-cup", part.path,
                               f"{part.path}: {how}, {d['thickness']:.3g}mm thick and flatsawn, cups {d['cup']:.2g}mm "
                               f"over the year ({rules.season(profile).text()}; {rules.CUPPING.kind} model: the bark "
                               f"face moves tangentially, the pith face partly radially): over {rules.CUP_LIMIT:g}mm "
-                              f"and nothing holds it flat; glue it up from narrower boards (boards = {need}), saw it "
-                              f"quarter or rift (sawn = \"quarter\"), or hold it flat (breadboard ends, buttons, "
-                              f"battens) and check it with wood.movement({part.name}, held_by=[...])",
+                              f"and nothing holds it flat; {fix}, saw it quarter or rift (sawn = \"quarter\"), or hold "
+                              f"it flat (breadboard ends, buttons, battens) and check it with wood.movement({part.name}, held_by=[...])",
                               source=_source(part), measured=f"{d['cup']:.2g}mm",
                               expected=f"<= {rules.CUP_LIMIT:g}mm"))
     if d["declared"]:

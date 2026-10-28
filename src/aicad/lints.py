@@ -368,6 +368,22 @@ register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rule
     "a listed OD and wall, or allow('tube-stock', reason=...) naming the stock (a bought shell, a butted tube)",
 ))
 
+for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card, `aicad.framing_rules`)
+    LintInfo(
+        "timber-stock", "info", ("timber",),
+        "the stock a timber member is sawn from: its section and grade (the timber card's spec), its cut length (its "
+        "longest edge), each end square, angled or notched, and its mass",
+        "nothing: it is the cut list's line; a member that is not a framing.Member names no stock",
+    ),
+    LintInfo(
+        "timber-length", "warning", ("timber",),
+        "a timber member longer than the longest length its stock is sold in (the timber card's stock lengths, less "
+        "the cut list's end trim)",
+        "split the member and splice it over a support, or allow('timber-length', reason=...) naming the longer stock",
+    ),
+):
+    register(_info)
+
 _SHEET = ("sheet",)
 
 for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.sheet_rules`): read off the flat pattern

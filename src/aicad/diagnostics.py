@@ -103,6 +103,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the tube lint (`kernel.tube_lints`): the stock a welded frame's tube is cut from; the weld kit's
              # checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
              "tube-stock", "weld-acute", "weld-vent",
+             # the timber lints (`kernel.timber_lints`): a member's stock and length; the framing kit's checks'
+             # warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch
+             "timber-stock", "timber-length", "framing-nail-through", "framing-nail-split", "framing-notch",
              # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
              "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
              "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",

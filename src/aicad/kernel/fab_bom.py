@@ -150,6 +150,13 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
             shaped = shape_text(d).rstrip("; ")
             text += (f", cut from {stock_text(d)} tube, {d['cut']:g}mm, {shaped + ', ' if shaped else ''}ends "
                      f"{d['ends'][0]} and {d['ends'][1]} (welds.md)")
+    if process == "timber":  # the stock it is sawn from (`kernel.timber_lints`, timber.md)
+        from aicad.kernel.timber_lints import describe
+        from aicad.kits.framing import Member
+
+        if isinstance(node.part, Member):
+            d = describe(node.part, node.local_body.shape)
+            text += f", sawn from {d['section']}, cut {d['cut']}mm (timber.md)"
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else
@@ -381,6 +388,10 @@ def _fastener_rows(root, profile):
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
+    from aicad.framing_rules import NAIL_SIZES
+    from aicad.kernel.fab_timber import nail_totals
+
+    nailed = nail_totals(root)  # the shed: the framing kit's nails, by size
     if not any(f.head is not None for f in found):
         rows.append(Row("", "fastener", "screws: 0, none in the model", 0, "each", "", "", "", "", "", "model"))
         comes.append(None)
@@ -393,6 +404,10 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
                         f.note))
         comes.append(f.comes_with)
+    for size, (count, where) in nailed.items():
+        rows.append(Row("", "fastener", f"round wire nail {size.replace('x', ' x ')}mm (EN 10230-1)", count, "each",
+                        "", "", "", "", ", ".join(where), "model", f"bright or galvanised; {NAIL_SIZES.title}"))
+        comes.append(None)
     return rows, comes, gaps, screws, clips, diags
 
 

@@ -22,6 +22,8 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   fit's gap, go in the notes.
 - **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
   1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
+- **A timber member** (`kits.framing.Member`) says its stock, its cut length and how each end is cut and what it is
+  notched over (`kernel.fab_timber.drawing_notes`), which covers the framing kit's cuts for the lint.
 - **A sheet-metal part** (`process = "sheet"`) is drawn with its flat pattern as well, out of projection, its bend
   lines and notes, overall sizes and bend lines' ordinates (`kernel.drawing_flat`).
 - **The `undimensioned-feature` lint** (M9b, spec §10; `drawing.lint`): each manufacturing feature not located or not
@@ -393,6 +395,10 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
 
     cast_notes = _cast_notes(node, profile)  # a cast part: what is machined, and the rest as cast
     tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
+    from aicad.kernel.fab_timber import drawing_notes as _timber_notes
+
+    timber_notes, marked = _timber_notes(result.built, node, parent, bom, profile)  # a timber member: its cut list line
+    tube_notes, templated = tube_notes + timber_notes, templated | marked
     if templated:
         feats = [f for f in feats if f.path not in templated]
 

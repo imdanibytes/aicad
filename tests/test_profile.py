@@ -361,7 +361,7 @@ def test_unknown_material_key_is_a_bad_profile(tmp_path):
 def test_processes_are_a_closed_set():
     from aicad.process import PROCESSES
 
-    assert set(PROCESSES) == {"fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "sheet", "none"}
+    assert set(PROCESSES) == {"fdm", "sls", "cnc", "cast", "mould", "turn", "tube", "sheet", "timber", "none"}
     assert PROCESSES["fdm"].settings == "fdm"
     # hole-edge: every process (a hole breaking out of its body's edge)
     assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume", "hole-edge")
@@ -374,6 +374,8 @@ def test_processes_are_a_closed_set():
     assert PROCESSES["sheet"].lints == ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length",
                                         "sheet-hole-bend", "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",
                                         "sheet-blank", "hole-edge")
+    # the garden shed: the timber lints, read off each framing member
+    assert PROCESSES["timber"].lints == ("timber-stock", "timber-length", "hole-edge")
 
 
 def test_default_profile_declares_no_process_and_no_material():
@@ -441,7 +443,7 @@ def test_an_unknown_project_process_is_bad_profile_listing_the_kinds(tmp_path, r
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, f"[project]\nprocess = {raw}\n")
     assert (exc.value.code, exc.value.path) == ("bad-profile", "project.process")
-    assert str(exc.value) == f"project.toml: project.process: unknown process {eval(raw)!r} (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, none)"
+    assert str(exc.value) == f"project.toml: project.process: unknown process {eval(raw)!r} (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, timber, none)"
 
 
 def test_an_unknown_project_key_is_bad_profile(tmp_path):

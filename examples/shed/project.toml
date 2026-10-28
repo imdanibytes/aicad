@@ -1,0 +1,5 @@
+# A timber-framed garden shed: every member sawn from C16 structural softwood (the timber card's EN 336 sizes),
+# notched, trimmed and nailed (aicad.kits.framing).
+[project]
+process = "timber"
+material = "c16"

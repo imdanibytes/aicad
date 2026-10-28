@@ -444,7 +444,9 @@ def test_each_registered_lint_matches_its_implementation():
 
             # the PC case: the sheet lints, read off the flat pattern
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-            "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank"} == set(LINTS)
+            "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
+            # the garden shed: the framing members' stock
+            "timber-stock", "timber-length"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -478,6 +480,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "limit-no", "driver-current",
                                            # the bicycle example: weld.checks' warnings, not lints
                                            "weld-acute", "weld-vent",
+                                           # the garden shed: a passing framing.checks nail or notch
+                                           "framing-nail-through", "framing-nail-split", "framing-notch",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

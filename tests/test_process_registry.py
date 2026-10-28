@@ -28,6 +28,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "turn": (True, False, None, True, None),
         "tube": (True, False, None, False, "aicad.kernel.fab_welds"),
         "sheet": (False, False, "step", False, "aicad.kernel.fab_sheet"),
+        "timber": (True, False, None, False, "aicad.kernel.fab_timber"),
         "none": (None, False, None, False, None),
     }
 

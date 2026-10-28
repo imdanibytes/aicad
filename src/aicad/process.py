@@ -143,6 +143,12 @@ PROCESSES = {
                      ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                       "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "hole-edge"),
                      lints_module="aicad.kernel.sheet_lints", part_file="step", fab_module="aicad.kernel.fab_sheet"),
+    # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
+    # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
+    "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
+                      "and trimmed where it bears, nailed (aicad.kits.framing)", None, ("timber-stock", "timber-length", "hole-edge"),
+                      lints_module="aicad.kernel.timber_lints", machined=True, fab_module="aicad.kernel.fab_timber",
+                      colour="#C8A165"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None),
 }
@@ -202,6 +208,12 @@ MATERIALS = {
     # components envelope is mostly air
     "pcb_assembly": 0.354,
     "pine": 0.55,
+    # structural softwood by strength class, each its mean density (EN 338's C16 370 and C24 420kg/m3; typical, the
+    # standard is sold: TDUK's and Polarlog's tables give them), and spruce-pine-fir dimensional lumber (typical, about
+    # 420kg/m3 dry): the framing kit's members (`aicad.kits.framing`)
+    "c16": 0.37,
+    "c24": 0.42,
+    "spf": 0.42,
     "oak": 0.75,
     "plywood": 0.60,
     # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'

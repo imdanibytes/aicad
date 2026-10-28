@@ -1,0 +1,207 @@
+"""The fab pack's timber (the garden shed): for every assembly with timber members (`process = "timber"`,
+`aicad.kits.framing`), `timber.md`.
+
+- **The cut list**: each member with its BOM id, its stock (section and grade, the timber card's), the length to cut
+  (its longest edge), how each end is cut (square, or angled and what it is trimmed to) and its notches.
+- **The lengths to buy**: each section's pieces laid out on the lengths it is sold in (`framing_rules.lay_out`: first
+  fit decreasing, a saw kerf between pieces and an end trim on each length), each length with its pieces and offcut,
+  and the metres bought against the metres used.
+- **The nail schedule**: each nail joint, what it joins, its nails, and the nails to buy by size.
+
+The members' moisture content, treatment and the order of erection are not given: `timber.md` says so."""
+from pathlib import Path
+
+from aicad import framing_rules as rules
+
+INDEX = "timber.md"
+# the pack's README rows for what `pack` writes
+README = (("timber.md", "the timber members' cut list (section, grade, length, ends, notches), the lengths to buy "
+                        "laid out with a saw kerf, and the nail schedule"),)
+
+
+def _walk(node):
+    yield node
+    for child in node.children.values():
+        yield from _walk(child)
+
+
+def joints(root) -> list:
+    """`(assembly built, call name, kind, a part, b part, args)` of every framing kit joint in `root`'s tree."""
+    from aicad.kits.framing import joints_of
+
+    out = []
+    for n in _walk(root):
+        if n.part.kind == "assembly":
+            out += [(n, *j) for j in joints_of(n.part)]
+    return out
+
+
+def members(root, profile) -> list:
+    """The built nodes of `root`'s timber members (`framing.Member`, with a body), in tree order."""
+    from aicad.kits.framing import Member
+
+    return [n for n in _walk(root) if isinstance(n.part, Member) and n.local_body is not None]
+
+
+def _short(root, p) -> str:
+    rp = root.part.path
+    return p.path[len(rp) + 1:] if p.path.startswith(rp + ".") else p.path
+
+
+def cuts_of(root) -> dict:
+    """`member part -> [(kind, other part)]`: the notches and trims the framing kit made on each member."""
+    out: dict = {}
+    for _, _, kind, a, b, _ in joints(root):
+        if kind in ("notch", "trim"):
+            out.setdefault(a, []).append((kind, b))
+    return out
+
+
+def nail_totals(root) -> dict:
+    """`size -> (count, [joint paths])` of every `framing.nail` in `root`'s tree, by nail size."""
+    out: dict = {}
+    for asm, name, kind, a, b, args in joints(root):
+        if kind != "nail":
+            continue
+        count, where = out.get(args["size"], (0, []))
+        out[args["size"]] = (count + args["nails"], where + [_short(root, asm.part) + "." + name
+                                                          if asm is not root else name])
+    return out
+
+
+def _facts(root, node, profile) -> dict:
+    from aicad.kernel.timber_lints import describe
+    from aicad.process import MATERIALS, material_of
+
+    name = material_of(node.part, profile).value
+    d = describe(node.part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
+    trims = {}
+    notches = []
+    for kind, other in cuts_of(root).get(node.part, []):
+        if kind == "notch":
+            notches.append(_short(root, other))
+        else:
+            trims.setdefault("to", []).append(_short(root, other))
+    words = list(d["ends"])
+    if trims.get("to"):  # name what the angled ends are cut to
+        angled = [i for i, e in enumerate(words) if e != "square"] or [1]
+        for i, other in zip(angled, trims["to"]):
+            words[i] += f", trimmed to {other}"
+    d["words"] = words
+    d["notches"] = notches
+    return d
+
+
+def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
+    """A timber member's notes on its drawing and the feature paths they give: `(notes, covered)`. `TIMBER:` its stock
+    and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (marked from
+    the member it sits on, on assembly). `covered`: each framing kit cut of it in `parent` (its tools the kit's
+    envelopes and trim boxes), which the `undimensioned-feature` lint then does not ask of. Nothing for any other
+    part."""
+    from aicad.core.boolean import Cut
+    from aicad.kits.framing import Member, MemberEnvelope, TrimTool
+
+    part = node.part
+    if not isinstance(part, Member) or node.local_body is None:
+        return [], set()
+    d = _facts(root, node, profile)
+    out = [f"TIMBER: {d['section']}, cut {d['cut']} long (its longest edge)", f"START: {d['words'][0]}",
+           f"END: {d['words'][1]}"]
+    if d["notches"]:
+        out.append(f"NOTCHES: over {', '.join(d['notches'])}: mark each from the member it sits on, as set out")
+    cuts = [f for f in (parent.part.features if parent is not None else ()) if isinstance(f, Cut) and
+            f.target is part and f.tools and all(isinstance(t, (MemberEnvelope, TrimTool)) for t in f.tools)]
+    return out, {f.path for f in cuts}
+
+
+def write_timber(root, bom, profile) -> tuple[str, list]:
+    """`(timber.md text, gaps)`: "" when `root` has no timber member."""
+    from aicad.fab.gaps import Gap
+
+    nodes = members(root, profile)
+    if not nodes:
+        return "", []
+    gaps = []
+    lines = [f"# Timber of {root.part.path}", "",
+             "The timber members' cut list, the lengths to buy and the nail schedule, read from the checked model "
+             "(`aicad.kits.framing`, the `timber` card's stock). Lengths in mm; each is the member's longest edge, "
+             "measured off the stock.", "",
+             "## Cut list", "",
+             "| id | member | stock | cut (mm) | start | end | notched over | mass (kg) |",
+             "|---|---|---|---|---|---|---|---|"]
+    by_section: dict = {}
+    pieces: dict = {}
+    for n in nodes:
+        p = n.part
+        d = _facts(root, n, profile)
+        r = bom.row_of.get(p.path)
+        mass = f"{d['mass'] / 1000:.2f}" if d["mass"] is not None else ""
+        lines.append(f"| {r.id if r else ''} | `{_short(root, p)}` | {d['section']} | {d['cut']} | {d['words'][0]} | "
+                     f"{d['words'][1]} | {', '.join(f'`{x}`' for x in d['notches']) or '-'} | {mass} |")
+        by_section.setdefault(d["section"], (p.spec, []))[1].append(d["cut"])
+        key = (d["section"], d["cut"], d["words"][0], d["words"][1], bool(d["notches"]))
+        pieces[key] = pieces.get(key, 0) + 1
+    lines += ["", "## Pieces to cut", "", "| stock | cut (mm) | start | end | notched | qty |", "|---|---|---|---|---|---|"]
+    lines += [f"| {s} | {c} | {a} | {b} | {'yes' if n else 'no'} | {q} |"
+              for (s, c, a, b, n), q in sorted(pieces.items(), key=lambda kv: (kv[0][0], -kv[0][1]))]
+    lines += ["", "## Lengths to buy", "",
+              f"Each section's pieces laid out on the lengths it is sold in ({rules.CUT_LIST.title}: first fit "
+              f"decreasing, a {rules.KERF:g}mm kerf between pieces, {rules.END_TRIM:g}mm trimmed off each end), each "
+              f"length the shortest sold that holds its pieces.", "",
+              "| stock | length (m) | qty | pieces (mm) | offcut (mm) |", "|---|---|---|---|---|"]
+    total_bought = total_used = 0.0
+    for section, (spec, cuts) in by_section.items():
+        stock = [q.value for q in spec.stock_lengths] if spec is not None else []
+        if not stock:
+            gaps.append(Gap(section, f"{section}: no stock lengths known", "use a timber card stock"))
+            continue
+        laid = rules.lay_out(cuts, stock)
+        groups: dict = {}
+        for length, ps in laid:
+            if length is None:
+                gaps.append(Gap(section, f"a {ps[0]}mm piece of {section} is longer than the longest length sold "
+                                         f"({max(stock) / 1000:g}m)", "splice it over a support, or buy longer stock"))
+                continue
+            key = (length, tuple(ps))
+            groups[key] = groups.get(key, 0) + 1
+            total_bought += length
+            total_used += sum(ps)
+        for (length, ps), q in sorted(groups.items(), key=lambda kv: (-kv[0][0], kv[0][1])):
+            off = length - sum(ps) - rules.KERF * (len(ps) - 1) - 2 * rules.END_TRIM
+            lines.append(f"| {section} | {length / 1000:g} | {q} | {' + '.join(str(x) for x in ps)} | {off:.0f} |")
+    lines += ["", "| stock | lengths | metres |", "|---|---|---|"]
+    for section, (spec, cuts) in by_section.items():
+        if spec is None:
+            continue
+        laid = [x for x in rules.lay_out(cuts, [q.value for q in spec.stock_lengths]) if x[0] is not None]
+        lines.append(f"| {section} | {len(laid)} | {sum(x[0] for x in laid) / 1000:g} |")
+    if total_bought:
+        lines += ["", f"Bought {total_bought / 1000:g}m, cut {total_used / 1000:.2f}m: "
+                      f"{100 * (1 - total_used / total_bought):.0f}% offcut and kerf."]
+    nails = nail_totals(root)
+    if nails:
+        lines += ["", "## Nail schedule", "", "| joint | through | into | nails | how |", "|---|---|---|---|---|"]
+        for asm, name, kind, a, b, args in joints(root):
+            if kind != "nail":
+                continue
+            joint = _short(root, asm.part) + "." + name if asm is not root else name
+            lines.append(f"| {joint} | `{_short(root, a)}` | `{_short(root, b)}` | {args['nails']} x {args['size']}mm "
+                         f"| {'skew' if args['skew'] else 'square'} |")
+        lines += ["", "| nail (d x length, mm) | count | mass (kg) |", "|---|---|---|"]
+        for size, (count, _) in nails.items():
+            d, length = rules.nail(size)
+            lines.append(f"| {size} | {count} | {count * rules.nail_mass(d, length) / 1000:.2f} |")
+        lines += ["", f"Bright round wire nails ({rules.NAIL_SIZES.title.split(' (')[0]}); outdoors, galvanised. "
+                      f"Each nail's place is checked against the spacings of {rules.EC5_NAILS.title.split(',')[0]} "
+                      f"(`framing.checks`)."]
+    lines += ["", "Not given: the timber's moisture content and preservative treatment (outdoor framing is pressure "
+                  "treated), the order of erection, the cladding, roof sheathing and floor deck, and any fixing "
+                  "to the ground.", ""]
+    return "\n".join(lines), gaps
+
+
+def pack(root, bom, out: Path, profile) -> tuple:
+    """The fab pack's share (the process registry's interface, `aicad.process.Process.fab_module`): `(the text of
+    `timber.md`, None: none written; whether the pack's README lists it; gaps)`."""
+    text, gaps = write_timber(root, bom, profile)
+    return (text or None), bool(text), gaps

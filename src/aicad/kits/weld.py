@@ -861,6 +861,11 @@ def _bead(assembly, branch: Tube, run: Tube, end: int, leg: float, nodes: dict, 
                   centreline=branch.centreline, bend=branch.bend, ovals=branch.ovals)
     object.__setattr__(bead, "_placement", dataclasses.replace(branch._placement))
     object.__setattr__(bead, "_placed_by", branch._placed_by)
+    from aicad.process import _declared
+
+    material, _ = _declared(branch, "material")
+    if material is not None:  # the branch's filler: its own material (a 4130 frame's), not the assembly's
+        _plain(bead, material=material)
     bead.record()
     u, v, _ = axis_frame(r_axis)
     origin = r_line[0]

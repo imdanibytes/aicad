@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Assembly, build, check, kg, mass, mm
+from aicad import Assembly, build, check, g, kg, mass, mm
 from aicad import tube_rules as rules
 from aicad.kernel.faces import solids_of, volume
 from aicad.kits import weld
@@ -227,3 +227,38 @@ def test_the_welds_pack_lists_each_beads_metal_and_each_bends_springback(tmp_pat
     [row] = [line for line in bends.splitlines() if line.startswith("| `blade`")]
     spring = rules.springback(22.225, 1.245, 200.0, math.degrees(math.atan2(60, 150)), 190000.0, 440.0)
     assert f"| {spring['bend_to']:.1f} | {spring['die']:.0f} |" in row and "| none |" in row, row
+
+
+def test_a_bead_is_its_branchs_material_and_weighed_by_the_projects_density(tmp_path):
+    """Review: a bead took the assembly's material, and the welds pack weighed it by the built-in table only (a
+    project's [materials] entry gave no grams). A titanium branch's bead is titanium, weighed at its density."""
+    from aicad.core.units import Quantity
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_welds import write_welds
+
+    class Ti(weld.Tube):
+        material = "ti_3al_2v"
+
+    profile = Profile(process="none", material="steel_4130", materials={"ti_3al_2v": Quantity(4.48, "density")})
+
+    class Tee(Assembly):
+        def build(self):
+            self.run = weld.tube((-150 * mm, 0 * mm, 0 * mm), (150 * mm, 0 * mm, 0 * mm), od=38.1 * mm,
+                                 wall=1.65 * mm, cls=Ti)
+            self.branch = weld.tube((0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 200 * mm), od=19.05 * mm,
+                                    wall=0.889 * mm, cls=Ti)
+            self.j = weld.cope(self.branch, onto=self.run)
+
+        def checks(self):
+            yield check("mass", mass(self) > 0 * kg, measured=mass(self))
+
+    r = build(Tee(), profile)
+    node = r.built.children["j_bead_run"]
+    assert node.part.material == "ti_3al_2v"
+    grams = volume(node.local_body.shape) * 4.48 / 1000
+    _, text, _ = write_welds(r.built, bom_build(r, profile), tmp_path, profile)
+    [row] = [line for line in text.split("## Weld schedule")[1].splitlines() if line.startswith("| j |")]
+    assert f"| {grams:.1f} |" in row, row
+    tubes = sum(volume(r.built.children[n].local_body.shape) for n in ("run", "branch")) * 4.48 / 1000
+    m = next(c for c in r.checks if c.name.startswith("mass")).measured.to(g)
+    assert m == pytest.approx(tubes + grams, rel=1e-3)  # the bead counted at titanium's density, not steel's

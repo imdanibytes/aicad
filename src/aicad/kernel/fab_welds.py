@@ -257,13 +257,13 @@ def write_welds(root, bom, tmp: Path, profile) -> tuple[list, str, list]:
 
 def _bead_grams(bead, profile) -> float | None:
     """A bead's metal (g): its volume as built times its material's density; None for a weld with no bead."""
-    from aicad.process import MATERIALS, material_of
+    from aicad.process import material_of
 
     if bead is None:
         return None
     node, vol = bead
-    density = MATERIALS.get(material_of(node.part, profile).value)
-    return vol * density / 1000 if isinstance(density, (int, float)) else None
+    density = material_of(node.part, profile, strict=False).density  # the project's [materials] too, not only built-ins
+    return None if density is None else vol * float(density.value) / 1000  # mm³ x g/cm³ -> g
 
 
 def _bends_table(tubes, short, profile) -> list:

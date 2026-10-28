@@ -26,8 +26,9 @@ between them by its lever across the frame, as a rigid cross frame between the t
 between planes z- and z+ puts (z - z-) / (z+ - z-) of itself on the + side. Each side is then its own planar
 statics (its own pins, stops and feet), and every check below is read on both sides, the worse reported (named by
 the side: the plane's normal for the + side, "-y side"). A link with no tubes in its plane on both sides has no
-planes to read: a `Push(z=)` on it is refused (give `side=`), and its own weight is split evenly. `sides=1` is one
-plane carrying everything (a linkage of single bars).
+planes to read: a `Push(z=)` on it is refused (give `side=`), and its own weight is split evenly. A link's tube in
+its middle (z 0) is read under both sides' forces when it is the link's only kind, and not read (said so) beside side
+tubes, which carry them. `sides=1` is one plane carrying everything (a linkage of single bars).
 
 **The solve.** Three equations a link (its forces and its moment in the plane), against two unknowns a pin (the
 force it passes), one a stop (how hard it bears, along its `normal`) and two a foot (the floor's push, square to the
@@ -647,11 +648,12 @@ def _supports(link, member: Member) -> list:
     return sorted(out, key=lambda x: x[0])
 
 
-def _expand_sling(sling: Sling, pose: _Pose, up: tuple, sides: int, source):
+def _expand_sling(sling: Sling, pose: _Pose, gravity: tuple, sides: int, source):
     """`(loads, rails, cross_loads, text)`: a sling's point loads for the statics, its pulls on in-plane rails
     (`_Rail`s), its loads on crossing rails (`{id(tube): [(z, (Fu, Fv) in the link's frame)]}`) and its line for
     the report."""
-    force = sling.force if sling.force is not None else (-up[0] * sling.down, -up[1] * sling.down)
+    # straight down: the weight's pull in the plane, as a link's own weight's (the assembly's -z on the plane)
+    force = sling.force if sling.force is not None else (gravity[0] * sling.down, gravity[1] * sling.down)
     total = math.hypot(*force)
     if sling.kind == "across":
         ca = next(c for c in crossings_of(sling.a) if c.tube is sling.rail_a)
@@ -826,7 +828,7 @@ def _expand(linkage, loads, weight, sides: int, pose: "_Pose", up: tuple, source
     rails, cross_loads, sling_text = [], {}, []
     for load in loads:
         if isinstance(load, Sling):
-            got, r, c, text = _expand_sling(load, pose, up, sides, load.source)
+            got, r, c, text = _expand_sling(load, pose, gravity, sides, load.source)
             points += got
             rails += r
             for k, v in c.items():
@@ -972,18 +974,26 @@ def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = 
     by_tube = {id(r.member.tube): r for r in rails}
     worst = worst_buckle = None
     sections: dict = {}  # (side index, id(tube)) -> rows, for the pins' k_p
-    unread = []
+    unread, middle = [], []
+    held_at = _restraints(solved[0][1], linkage, feet, stops)
     for link in linkage.links:
         members = members_of(link)
         if not members:
             unread.append(short_name(link))
             continue
         f = solved[0][1].poses[id(link)][2]
+        # a link with tubes on both sides: its forces are theirs; a tube in its middle is given none of them (the
+        # side planes carry it all), so it is not read rather than read twice
+        sided = both and any(m.across > 1e-6 for m in members) and any(m.across < -1e-6 for m in members)
         for k, side in enumerate(names):
             for m in members:
                 if both and ((k == 0 and m.across < -1e-6) or (k == 1 and m.across > 1e-6)):
                     continue
-                ks = [k] if not both or abs(m.across) > 1e-6 else [0, 1]  # a middle tube carries both sides
+                if sided and abs(m.across) <= 1e-6:
+                    if k == 0:
+                        middle.append(f"{m.name} of {short_name(link)}")
+                    continue
+                ks = [k] if not both or abs(m.across) > 1e-6 else [0, 1]  # a link's only, middle tube: both sides
                 local = [(p, _rot(-f, F)) for kk in ks for p, F in link_forces[kk][id(link)]]
                 rail = by_tube.get(id(m.tube))
                 more = []
@@ -1000,8 +1010,9 @@ def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = 
                     ratio = stress / allow
                     if worst is None or ratio > worst[0]:
                         worst = (ratio, stress, m, s, q, mm_, mo, nn, side)
-                # buckling: each stretch between the forces holding it, its most compression there
-                ats = sorted({s for s, _, _ in placed})
+                # buckling: each stretch between the points holding it (its pins, stops and feet, not its loads),
+                # its most compression there
+                ats = sorted({m.along(p) for p in held_at[id(link)]})
                 for s0, s1_ in zip(ats, ats[1:]):
                     if s1_ - s0 < 1e-6:
                         continue
@@ -1023,17 +1034,26 @@ def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = 
                 f"{m.wall:g}mm tube) against {allow:.3g}MPa (yield {yield_:g}MPa / {safety:g})")
         if unread:
             text += f"; not read as beams: {', '.join(unread)} (no tube in its own x and y)"
+        if middle:
+            text += (f"; not read: {', '.join(middle)} (a tube in the middle of a link whose side tubes carry its "
+                     f"forces)")
         out.append(check_of(f"{label}: members", ratio <= 1.0, f"{stress:.3g}MPa", f"<= {allow:.3g}MPa",
                             fix=f"{text}: a larger or thicker tube, or a brace", note=f"most stressed: {text}"))
     # --- cross rails ---------------------------------------------------------------------------------------------
     worst_cross = None
     axial: dict = {}
+    per_sling: dict = {}  # (id(sling), id(tube)) -> the end reactions of its rails there (N, pulled in: positive)
     for rail in rails:
         (s1, c1), (s2, c2) = rail.supports
         _, r1, r2 = _beam(rail.pulls, s1, s2)
         for c, r in ((c1, r1), (c2, r2)):
             if c is not None:
-                axial[id(c.tube)] = max(axial.get(id(c.tube), 0.0), abs(r))
+                per_sling.setdefault((id(rail.sling), id(c.tube)), []).append(r)
+    for (_, tube), rs in per_sling.items():
+        # a sling's two rails press a cross rail between them from its two ends: it is pushed by one end's
+        # reaction (the larger, if they differ); several slings' add; a support pushed outward is a pull
+        r = max(rs, key=abs)
+        axial[tube] = axial.get(tube, 0.0) + r
     any_cross = False
     for link in linkage.links:
         f = solved[0][1].poses[id(link)][2]
@@ -1055,15 +1075,15 @@ def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = 
                 zl, zh = sorted((lo, hi))
                 transverse += [(zl + (zh - zl) * (k + 0.5) / CELLS, (wl[0] / CELLS, wl[1] / CELLS))
                                for k in range(CELLS)]
-            n_c = axial.get(id(c.tube), 0.0)
-            if not transverse and n_c <= 0:
+            n_c = axial.get(id(c.tube), 0.0)  # positive: pushed end-on; negative: pulled
+            if not transverse and abs(n_c) <= 1e-9:
                 continue
             spans = [(c.at(z), F) for z, F in transverse]
             mx, _, _ = _beam([(s, F[0]) for s, F in spans], 0.0, c.length)
             my, _, _ = _beam([(s, F[1]) for s, F in spans], 0.0, c.length)
             probe = sorted({s for s, _ in spans} | {c.length * k / SECTIONS for k in range(SECTIONS + 1)})
             s_at, moment = max(((s, math.hypot(mx(s), my(s))) for s in probe), key=lambda x: x[1])
-            stress = moment / c.modulus + n_c / c.area
+            stress = moment / c.modulus + abs(n_c) / c.area
             r = stress / allow
             if worst_cross is None or r > worst_cross[0]:
                 worst_cross = (r, stress, c, s_at, moment, n_c)
@@ -1081,7 +1101,8 @@ def stands(linkage, *, loads, feet, stops=(), at=None, friction: float | None = 
             r, stress, c, s_at, moment, n_c = worst_cross
             text = (f"{c.name} of {short_name(c.link)}, {s_at:.0f}mm along it: {stress:.3g}MPa "
                     f"({moment / 1000:.3g}N·m across it, between its ends simply supported"
-                    + (f", {_kn(n_c)} end-on from a sling's pull" if n_c > 0 else "")
+                    + (f", {_kn(abs(n_c))} {'pushed' if n_c > 0 else 'pulled'} end-on by a sling's pull"
+                       if abs(n_c) > 1e-9 else "")
                     + f", a {c.od:g} x {c.wall:g}mm tube) against {allow:.3g}MPa")
             out.append(check_of(f"{label}: cross rails", r <= 1.0, f"{stress:.3g}MPa", f"<= {allow:.3g}MPa",
                                 fix=f"{text}: a larger or thicker cross rail", note=f"most stressed: {text}"))
@@ -1293,6 +1314,21 @@ def _link_forces(pose: _Pose, x: list, loads: list, lk: Linkage, up: tuple) -> d
     for load in loads:
         forces[id(load.link)].append((load.at, load.force))
     return forces
+
+
+def _restraints(pose: _Pose, lk: Linkage, feet, stops) -> dict:
+    """`{id(link): [points in its own frame]}` where a link is held: its pins, the stops on and of it, its feet; a
+    tube's buckling length runs between these, not between its loads."""
+    out: dict = {id(k): [] for k in lk.links}
+    for pin in lk.pins:
+        out[id(pin.a)].append(pin.pa)
+        out[id(pin.b)].append(pin.pb)
+    for stop in stops:
+        out[id(stop.a)].append(stop.at)
+        out[id(stop.b)].append(_inverse(pose, stop.b, pose.world(stop.a, stop.at)))
+    for link, p in feet:
+        out[id(link)].append(p)
+    return out
 
 
 def _on_cross(c: Cross, p) -> bool:

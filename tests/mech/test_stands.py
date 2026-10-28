@@ -97,7 +97,7 @@ def test_a_sling_pulls_its_rails_in_and_bends_them_out_of_the_plane():
     assert "25N·m in the plane and 56.2N·m out of it" in note, note
     z = math.pi * (22.225 ** 4 - (22.225 - 2 * 1.651) ** 4) / (32 * 22.225)
     assert float(got["members"].measured[:-3]) == pytest.approx(math.hypot(25e3, 56.25e3) / z, rel=5e-3)  # shown to 3 figures
-    assert "562N end-on from a sling's pull" in got["cross rails"].note
+    assert "562N pushed end-on by a sling's pull" in got["cross rails"].note
     assert "cross rail" in got["buckling"].note  # the cross rails are what is pushed end-on
 
 
@@ -271,3 +271,80 @@ def test_a_sling_between_crossing_rails_pulls_them_together_in_the_plane():
     assert got["held"].ok and "pulls them together 800N" in got["deck canvas"].note
     # each rail carries half the load and the pull, spread across it: M = w L^2 / 8 = |(800, -400)| x 450 / 8
     assert f"{math.hypot(800, 400) * 450 / 8 / 1000:.3g}N·m across it" in got["cross rails"].note
+
+
+def test_a_tiny_load_on_a_strut_leaves_its_buckling_length_alone():
+    # the frame pushed end-on 1000N at the stop's end: its rails are pushed between the pin (0) and the stop (400),
+    # one span of 400mm; a 0.001N push halfway along is a load, not a restraint, and changes nothing
+    lk, g, frame, args = beam(links=(Block(), Frame()))
+    end = mech.Push(frame, (400, 0), (-1000 * N, 0 * N))
+    plain = _by(mech.stands(lk, loads=[end], weight=False, **args))["buckling"]
+    tiny = _by(mech.stands(lk, loads=[end, mech.Push(frame, (200, 0), (0 * N, -0.001 * N))], weight=False,
+                           **args))["buckling"]
+    assert "over 400mm" in plain.note and "0 to 400mm along it" in plain.note, plain.note
+    assert tiny.measured == plain.measured and "over 400mm" in tiny.note, tiny.note
+
+
+class SteelTube(weld.Tube):
+    material = "steel"
+
+
+class Base(Part):
+    material = "steel"
+
+    def build(self):
+        self.body = Box(400 * mm, 20 * mm, 10 * mm).at(200 * mm, -50 * mm, -5 * mm)  # 628g, its centre (200, -50, 0)
+
+
+class Slab(Part):
+    material = "steel"
+
+    def build(self):
+        self.body = Box(100 * mm, 20 * mm, 40 * mm)  # 628g, its centre 20mm up its own z
+
+
+class Arm(Assembly):
+    """Side tubes at z = -+100 and a steel block off the middle, at z 60."""
+
+    def build(self):
+        for side, z in (("l", -100), ("r", 100)):
+            setattr(self, f"rail_{side}", weld.tube((0 * mm, 0 * mm, z * mm), (400 * mm, 0 * mm, z * mm),
+                                                    od=25.4 * mm, wall=2 * mm, cls=SteelTube))
+        self.block = Slab()
+        self.block.at(200 * mm, 0 * mm, 40 * mm)  # its centre (200, 0, 60)
+
+
+class Rig(Assembly):
+    """The beam built: its linkage's plane origin off the assembly's, at (50, 0, 30)."""
+
+    def build(self):
+        self.base, self.arm = Base(), Arm()
+        self.lk = mech.Linkage(self.base, [mech.Pin("a", self.base, (0, 0), self.arm, (0, 0))], drive="a",
+                               range=(0 * deg, 10 * deg), normal="-y", origin=(50, 0, 30), name="rig")
+        self.lk.place()
+
+    def checks(self):
+        yield from mech.stands(self.lk, loads=[mech.Push(self.arm, (200, 0), (0 * N, 0 * N))],
+                               feet=[(self.base, (0, -100)), (self.base, (400, -100))],
+                               stops=[mech.Stop(self.base, (400, 0), self.arm, (0, 1))], name="rig")
+
+
+def test_its_own_weight_is_read_from_the_build_off_the_middle():
+    from aicad import build
+
+    # steel 7.85g/cm^3: the block 100 x 20 x 40 = 80cm^3, 628g at z 60; each tube pi (25.4^2 - 21.4^2) / 4 x 400 =
+    # 58.81cm^3, 461.7g, at z -+100; the arm 1551.4g with its centre at z = 628 x 60 / 1551.4 = 24.29, u 200
+    # (the middle of the pin at 0 and the stop at 400); the + side (-y, z +100) takes (24.29 + 100) / 200 = 0.621
+    # of it. The stop bears half each side's share: 15.214N / 2 x 0.621 = 4.73N, and x 0.379 = 2.88N.
+    # The base, 628g (6.159N) at u 200, no tubes: split evenly. Each foot takes half its side's, the lighter
+    # (+y) side's (6.159 / 2 + 15.214 x 0.379) / 2 = 4.42N
+    got = _by([c for c in build(Rig()).checks if c.name.startswith("rig:")])
+    arm = (0.08 * 7.85 + 2 * math.pi * (25.4 ** 2 - 21.4 ** 2) / 4 * 0.4 * 7.85 / 1000) * G / 1000 * 1000
+    share = (0.08 * 7.85 * 1000 * 60 / (arm / G * 1000) + 100) / 200
+    stop = next(c for n, c in got.items() if n.startswith("stop"))
+    lo, hi = (float(t.split("N")[0]) for t in stop.message.split("bears ")[1].split(", "))
+    assert lo == pytest.approx(arm / 2 * share, rel=2e-3) and hi == pytest.approx(arm / 2 * (1 - share), rel=2e-3)
+    assert lo == pytest.approx(4.73, abs=0.01) and hi == pytest.approx(2.88, abs=0.01)
+    feet = got["on its feet"].message
+    assert "takes 4.42N" in feet and "(+y side)" in feet, feet
+    assert "split evenly between the sides: base" in got["held"].message

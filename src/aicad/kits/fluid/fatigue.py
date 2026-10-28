@@ -5,8 +5,10 @@ A wall filled and emptied `cycles` times sees its stress go from 0 to its peak s
 of Kt sigma / 2 each. Kt is 1 on a plain wall, `PORT_KT` where a drilled hole pierces it (a cross-bore in a turned
 bore, a hole through a flat wall: Peterson) and `thread_kt` at a thread's root (from the root radius). The amplitude
 is held against the fatigue strength at `cycles`: the material's polished endurance figure (`ENDURANCE`) times
-Marin's surface, size (a bending plate's; none in tension) and load factors, on Basquin's line from 0.9 Su at 10^3 cycles down to it at its knee; the mean
-by Goodman's line to the ultimate. Kt stands for the fatigue notch factor too (notch sensitivity 1: on the safe side).
+Marin's surface, size (a bending plate's; none in tension) and load factors, on Basquin's line from f Sut at 10^3
+cycles (f 0.9 in bending, 0.75 in tension) down to it at its knee, and flat past it. A steel's knee is 10^6; brass and
+aluminium have none, and are held flat past the cycles their figure is quoted at (10^8, 5 x 10^8). The mean is read by
+Goodman's line to the ultimate. Kt stands for the fatigue notch factor too (notch sensitivity 1: on the safe side).
 
 Pure Python: never imports OCP or aicad.kernel."""
 import math
@@ -16,7 +18,8 @@ from aicad.cards._core import Source
 SHIGLEY = Source("Shigley's Mechanical Engineering Design (Budynas, Nisbett), ch. 6", "Se' = 0.5 Sut for steels; "
                  "Marin's ka = a Sut^b (ground 1.58, -0.085; machined or cold-drawn 4.51, -0.265; hot-rolled 57.7, "
                  "-0.718; as-forged 272, -0.995; MPa), kb = 1.24 d^-0.107 (2.79 to 51mm) and 1.51 d^-0.157 (51 to "
-                 "254mm), d_e = 0.808 sqrt(h b) for a rectangle, kc 1 bending and 0.85 axial; f 0.9 at 10^3 cycles; "
+                 "254mm), d_e = 0.808 sqrt(h b) for a rectangle, kc 1 bending and 0.85 axial; f 0.9 at 10^3 cycles in "
+                 "bending (Juvinall's 0.75 axially); "
                  "Goodman's 1/n = sigma_a / Se + sigma_m / Sut", "typical",
                  note="from memory, unread (the cloud network blocks the book's publishers). kb is held at 1 or under "
                       "(the formula credits a wire under 7.62mm: aicad does not)")
@@ -56,7 +59,7 @@ ENDURANCE = {
 SURFACES = {"ground": (1.58, -0.085), "machined": (4.51, -0.265), "hot_rolled": (57.7, -0.718),
             "as_forged": (272.0, -0.995)}  # Marin's ka = a Sut^b (MPa), Shigley
 LOW = 1e3  # cycles: Basquin's line starts here, at F_LOW x Sut; fewer are low-cycle fatigue, a static check's
-F_LOW = 0.9
+F_LOW = {"bending": 0.9, "tension": 0.75}  # f at 10^3 cycles: 0.9 is a bending figure (Shigley), 0.75 axial
 PORT_KT = 3.0  # a drilled port in a pressure wall (Peterson, typical)
 FATIGUE_SAFETY = 1.5  # Goodman's safety a cycled wall needs: aicad's judgement, over the figures' scatter
 KC = {"tension": 0.85, "bending": 1.0}  # Marin's load factor: a hoop or an end load is tension, a plate bends
@@ -84,13 +87,14 @@ def fatigue_strength(material: str, cycles: float, *, surface: str = "machined",
                      load: str = "tension") -> float:
     """The fully reversed fatigue strength (MPa) of `material` at `cycles`: its endurance figure times ka kb kc
     (`surface`; kb for a wall `t` thick when its `load` is "bending", 1 in "tension", which has no stress gradient
-    for a size to act on (Shigley); kc), on Basquin's line (log-log) from 0.9 Sut at 10^3 cycles to it at the
-    figure's knee, flat past it."""
+    for a size to act on (Shigley); kc), on Basquin's line (log-log) from f Sut at 10^3 cycles (`F_LOW`: 0.9
+    bending, 0.75 tension) to it at the figure's knee, flat past it (brass and aluminium, which have no knee, past
+    the cycles their figure is quoted at)."""
     sut, se0, knee, _ = ENDURANCE[material]
     se = se0 * surface_factor(surface, sut) * (size_factor(t) if load == "bending" else 1.0) * KC[load]
     if cycles >= knee:
         return se
-    hi = F_LOW * sut
+    hi = F_LOW[load] * sut
     share = (math.log10(max(cycles, LOW)) - math.log10(LOW)) / (math.log10(knee) - math.log10(LOW))
     return 10 ** (math.log10(hi) + share * (math.log10(se) - math.log10(hi)))
 
@@ -102,12 +106,17 @@ def goodman_safety(amplitude: float, mean: float, strength: float, ultimate: flo
 
 
 def root_radius(spec) -> float:
-    """A thread's root radius (mm): `THREAD_ROOTS`."""
+    """A thread's root radius (mm): `THREAD_ROOTS`; a family it has none for is `bad-thread`."""
     p = spec.pitch.value
     if spec.family == "pipe":
         return 0.137329 * p
     if spec.family == "metric":
         return 0.125 * p
+    if spec.family != "trapezoidal":
+        from aicad.thread.spec import ThreadError
+
+        raise ThreadError(f"no root radius for {spec.label}, a thread of family {spec.family!r}: fluid.walls' "
+                          f"fatigue reads pipe (ISO 228-1), metric and trapezoidal threads")
     a_c = 0.15 if p <= 1.5 else 0.25 if p <= 5 else 0.5 if p <= 12 else 1.0
     return 0.5 * a_c
 

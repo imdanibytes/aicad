@@ -95,4 +95,4 @@ def test_the_fatigue_strength_never_rises_with_the_cycles(metal, surface, t, loa
     a = fatigue.fatigue_strength(metal, few, surface=surface, t=t, load=load)
     b = fatigue.fatigue_strength(metal, many, surface=surface, t=t, load=load)
     assert a >= b * (1 - 1e-12)
-    assert b <= fatigue.F_LOW * fatigue.ENDURANCE[metal][0] + 1e-9
+    assert b <= fatigue.F_LOW[load] * fatigue.ENDURANCE[metal][0] + 1e-9

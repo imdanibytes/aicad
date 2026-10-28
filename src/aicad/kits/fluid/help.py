@@ -41,11 +41,14 @@ _LINES = (
     "wetted spot through its wall; where it comes out in the air, Lamé's hoop stress (a turned face) or a clamped "
     "plate's (anything else), against the yield / safety",
     "  yield fluid.walls(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)   also cycled 0 to the pressure (10^3 "
-    "cycles or more): each wall's stress times Kt (3 at a cross-drilled port or a hole through a flat wall, "
-    "Peterson; at a thread's root the end load's axial stress times 1 + 2 sqrt(h/rho)) as amplitude and mean, "
-    "Goodman against the endurance figure by Marin (surface=\"machined\", \"ground\", \"hot_rolled\", "
-    "\"as_forged\"; size in bending; load) on Basquin's line, with fatigue_safety=1.5; brass, steel, steel_4130, "
-    "stainless_316, aluminium_6061 (aicad.kits.fluid.fatigue.ENDURANCE, typical)",
+    "cycles or more): each wall's stress times Kt (3 at a cross-drilled port or an off-axis hole through a flat "
+    "wall, Peterson; at a thread's root, free or under its mating part, the joint's end load (p inside the part's "
+    "largest wetted radius) over the root's annulus times 1 + 2 sqrt(h/rho)) as amplitude and mean, Goodman against "
+    "the endurance figure by Marin (surface=\"machined\", \"ground\", \"hot_rolled\", \"as_forged\"; size in "
+    "bending; load) on Basquin's line from 0.9 Sut (bending; 0.75 in tension) at 10^3 cycles, with "
+    "fatigue_safety=1.5; brass, steel, steel_4130, stainless_316, aluminium_6061 (aicad.kits.fluid.fatigue."
+    "ENDURANCE, typical); brass and aluminium have no knee and are held flat past their figures' 10^8 and 5 x 10^8 "
+    "cycles",
     "",
     "Flat seals (a hose washer, a gasket, a diaphragm's rim)",
     "  WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)   EPDM; fluid.Washer(WASHER, z) the part, drawn free",

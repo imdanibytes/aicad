@@ -155,7 +155,9 @@ Done (2026-10-28, branch `claude/project-thread-ev5rxw`, pushed straight to mast
   size and gap come from the profile.
 - **The router:**
   - Z's motor bracket (`ZMotorBracket`, 2mm steel, one bend, its switch's shelf bent where the brake can make it).
-    It replaces the 12mm machined plate.
+    It replaces the 12mm machined plate. The motor's four M4 go into CLS-M4-2 clinch nuts pressed in from the bed's
+    side (item 4's `hole.clinch` and `ClinchNut`, landed first), the bed's end pocketed for the lower two heads, and
+    the switch plate's two M3 into CLS-M3-2 under the shelf.
   - The left bay's cover (`BayCover`, 1mm steel, four overlap corners, a 4010 fan in its top on four extruded-hole
     collars, two perforated vents, a cable notch with an edge grommet), on four 6061 posts.
 
@@ -177,12 +179,6 @@ Deviations from §6:
 
 Carry-overs:
 
-- **The bracket's six PEM clinch nuts.** Item 4's `hole.clinch` and `ClinchNut` were not on master when this landed.
-  Until then:
-  - the motor's four M4 go into plain holes of the nut's size;
-  - `motor_fits` is empty for Z;
-  - the switch plate's M3 go through the shelf into a tapped 4mm steel strip under it (`ZSwitchStrip`), as the
-    shelf's 2mm alone holds under 1·d of thread.
 - **The fan's leads and its thread-forming screws.** They are not modelled; the fan's `not_checked` says so.
 - **Nesting.** It is bottom-left in quarter turns only: no free rotation, no common-line cuts, no remnants.
 - **The bend order.** Its folds are sharp (the tools are grown by half the thickness instead), and a hem is

@@ -345,9 +345,9 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
-                         LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, controller_ok,
-                         cutting_force, electrics_ok, estop_ok)
+from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
+                         EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
+                         clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
@@ -407,10 +407,9 @@ Z_SW = (136.7 * mm, -48 * mm, 16 * mm)          # the Z switch's origin, Z's fra
 # sheet metal round two: Z's motor bracket, 2mm steel (`ZMotorBracket`): the notch its shelf is bent from, its wall
 # along Z's y (open to the bracket's -y end) and its floor's height; the shelf's leg past its bend; the motor's four M4
 # and the switch plate's two M3 into PEM clinch nuts pressed into it
-SHELF = (-30.5 * mm, 4 * mm, 17.5 * mm)
+SHELF = (-30.5 * mm, 4 * mm, 18 * mm)
 BRACKET_T = 2 * mm
-CLS_M4_HOLE, CLS_M3_HOLE = 5.41 * mm, 4.22 * mm   # PEM's holes for CLS-M4-2 and CLS-M3-2 (hole in sheet, +0.08)
-CLS_M4_HEAD = (7.87 * mm, 2 * mm)                  # CLS-M4's head: E across, T high (the bed's end is pocketed for it)
+MOTOR_NUT, SW_NUT = "CLS-M4-2", "CLS-M3-2"   # the PEM nuts (code 2: for sheets from 1.4mm)
 # R2 fix F2 (fix-F-rereview m5): why a screw standing out of a through tap matters, in each short-engagement allow
 BURR = "standing out unguarded, a knock burrs its thread, which then has to come back out through the tap"
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
@@ -552,7 +551,18 @@ class ZStage(Stage):
         # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
         self.switch = LimitSwitch("D2HW_LONG_HINGE", adjusted=True).at(*Z_SW, axis="-x", turn=180 * deg)
         self.sw_plate = ZSwitchPlate().at(*Z_SW)
-        self.sw_strip = ZSwitchStrip().at(Z_SW[0] + ZSwitchPlate.screws_at[0][0], Z_SW[1], SHELF[1] + BRACKET_T)
+        # the PEM nuts, pressed into the motor bracket before it goes on (each rides on it): the motor's four with
+        # their heads on its bed side (the bed's end pocketed for the lower two), the switch plate's two with theirs
+        # under its shelf
+        x1 = self.mplate.x1
+        for i, (u, v) in enumerate(MOTOR.pattern(), start=1):
+            nut = ClinchNut(MOTOR_NUT).at(x1, u, AXIS_Z + v, axis="-x")
+            setattr(self, f"motor_nut_{i}", nut)
+            self.ride(nut, on=self.mplate)
+        for i, (x, y) in enumerate(ZSwitchPlate.screws_at, start=1):
+            nut = ClinchNut(SW_NUT).at(Z_SW[0] + x, Z_SW[1] + y, SHELF[1] + BRACKET_T, axis="-z")
+            setattr(self, f"sw_nut_{i}", nut)
+            self.ride(nut, on=self.mplate)
 
     def tool_extras(self, lay):
         # the spindle in its clamp, its cutter and the clamp's caps (a subclass that changes the tool overrides this,
@@ -573,9 +583,10 @@ class ZStage(Stage):
             self.port(name, getattr(self, name))
 
     def motor_fits(self):
-        """Sheet metal round two: the motor's four M4 into the PEM nuts in its bracket (their screw_fits lands with
-        the nuts)."""
-        return iter(())
+        """Sheet metal round two: the motor's four M4 through its flange and the bracket into the PEM nuts pressed
+        into the bracket."""
+        nuts = [getattr(self, f"motor_nut_{i}") for i in range(1, 5)]
+        yield screw_fits(M4, 10 * mm, through=self.motor.screw_holes, into=[n.thread for n in nuts])
 
     def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
         return [self.cap_a, self.cap_b, self.spindle], None, None
@@ -595,7 +606,7 @@ class ZStage(Stage):
         yield reach(self.switch.case.holes)
         # W3 fix batch 14: the switch's plate on its slots (sheet metal round two: into the motor bracket's shelf,
         # before the switch goes on over them)
-        yield screw_fits(M3, 10 * mm, through=self.sw_plate.screws, into=self.sw_strip.taps)
+        yield screw_fits(M3, 8 * mm, through=self.sw_plate.screws, into=[self.sw_nut_1.thread, self.sw_nut_2.thread])
         yield reach(self.sw_plate.screws, without=[self.switch])
         yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
                   "the docstring's option 5)")
@@ -722,7 +733,8 @@ class ZBed(Bed):
 
     def build(self):
         super().build()
-        d, t = CLS_M4_HEAD
+        spec = clinch(MOTOR_NUT)
+        d, t = spec.head_d, spec.height
         self.nut_pockets = Holes(d + 1 * mm, t + 1 * mm, at=[xyz(y=u, z=AXIS_Z + v) for u, v in MOTOR.pattern()
                                                              if AXIS_Z + v < 0 * mm]).through(self.end_plane)
         self.allow("hole-edge", on=self.nut_pockets, reason="each pocket breaks into the trench over the floor by "
@@ -732,9 +744,9 @@ class ZBed(Bed):
 class ZMotorBracket(Part):
     """Z's motor bracket (sheet metal round two), 2mm DX51D steel, one bend: its face on the bed's end (four M5
     clearance holes into the end's taps), the motor on its outer face, its pilot through it and its four M4 into PEM
-    CLS-M4-2 clinch nuts pressed in from the bed's side; and the Z switch's shelf, a flange 17.5mm long bent back from a
+    CLS-M4-2 clinch nuts pressed in from the bed's side; and the Z switch's shelf, a flange 18mm long bent back from a
     notch in its top over the bed's -y rib, 8mm under the face's old top, where the 12mm plate's step had the switch's
-    plate: the plate's two M3 through it into a tapped steel strip under it (`ZSwitchStrip`, until hardware round two's CLS-M3-2 clinch nuts land). The face stands 14mm up over the rails' plane by the notch (no
+    plate: the plate's two M3 into CLS-M3-2 nuts in it. The face stands 14mm up over the rails' plane by the notch (no
     higher: the brake bends the shelf with the face's top past its line, which dips into the die's V as both sides
     rise; at 16mm it met the die, sheet-bend-order). The coupler's clamp screw, 11.45mm short of the motor's face, is
     over the bed's open trench now, reached from above."""
@@ -757,7 +769,7 @@ class ZMotorBracket(Part):
             self.x1 + self.t / 2, (self.y_lo + self.y_hi) / 2, self.z_lo)
         self.motor_face = Datum.frame(at=(self.x1 + self.t, 0 * mm, AXIS_Z), normal="+x")
         self.pilot = Holes(MOTOR.pilot_hole(), at=[xyz(y=0 * mm, z=AXIS_Z)]).through(self.motor_face)
-        self.motor_taps = Holes(CLS_M4_HOLE, at=[xyz(y=u, z=AXIS_Z + v) for u, v in MOTOR.pattern()]
+        self.motor_taps = Holes(hole.clinch(MOTOR_NUT), at=[xyz(y=u, z=AXIS_Z + v) for u, v in MOTOR.pattern()]
                                 ).through(self.motor_face)
         self.follows(MOTOR, pilot=self.pilot, holes=self.motor_taps)
         self.allow("sheet-hole-bend", on=self.motor_taps, reason="the upper -y nut's hole is beside the shelf's bend's "
@@ -775,28 +787,8 @@ class ZMotorBracket(Part):
         self.shelf = Flange(self.notch.end, length=leg, toward=self.body.side["-u"], ends=(0 * mm, self.t),
                             relief=self.t)
         self.shelf_top = Datum.frame(at=(0 * mm, 0 * mm, floor + 2 * self.t), normal="+z")  # r = t, steel's least
-        # clearance for the switch plate's M3, into the tapped strip under the shelf (until the PEM CLS-M3-2 clinch
-        # nuts of hardware round two land)
-        self.sw_plate_holes = Holes(hole.clearance(M3), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
+        self.sw_nut_holes = Holes(hole.clinch(SW_NUT), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
                                                        for x, y in ZSwitchPlate.screws_at]).through(self.shelf_top)
-
-
-class ZSwitchStrip(Part):
-    """The Z switch plate's nut strip, a 4 x 10mm steel flat bar drilled and tapped, under the motor bracket's shelf
-    (its top on the shelf's underside): the plate's two M3 through the shelf into its taps, over 1·d of thread in
-    steel. It stands in for the PEM CLS-M3-2 clinch nuts that hardware round two brings, which the shelf's 2mm alone
-    cannot hold."""
-
-    process = "cnc"
-    material = "steel"
-    designation = "Z switch nut strip"
-
-    def build(self):
-        (_, y0), (_, y1) = ZSwitchPlate.screws_at
-        self.body = Box(10 * mm, y1 - y0 + 10 * mm, 4 * mm).at(0 * mm, 0 * mm, -4 * mm)
-        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        self.taps = Holes(hole.tapped(M3), at=[xyz(x=0 * mm, y=y) for _, y in ZSwitchPlate.screws_at]
-                          ).through(self.top)
 
 
 class Base(Part):

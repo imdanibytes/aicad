@@ -261,6 +261,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # part's unfold and blank)
                              "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
                              "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",
+                             # sheet metal round two: the corner, hem, form or bend they read
+                             "sheet-corner", "sheet-hem", "sheet-form", "sheet-bend-order", "sheet-brake-force",
                              # plan rev 2 item 10: the cutting lints flag the face or hole they read (not the plate's
                              # thickness and stock)
                              "cut-profile", "cut-small-hole",

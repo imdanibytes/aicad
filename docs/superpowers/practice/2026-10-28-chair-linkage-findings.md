@@ -127,3 +127,10 @@ In `/mnt/project-files/renders/chair/`:
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Finding 4 (open): a `rides` pair is now swept over the whole fold except the run of samples at the range end where it bears (`RigidSweep.bears`), so a stop pad that hit a rear leg partway through would fail. The chair's fold passes so.
+
+## Follow-up: more processes (plan rev 2 item 10, 2026-10-28)
+
+Finding 6, its first and third points (fixed): the tabs and stop pads are `process = "cut"` (laser-cut plate, `cut-stock` naming steel plate) and are fitted by `weld.tab(tab, onto=tube)`, a weld-kit joint `weld.checks` checks (touches, one piece, weld length down both sides, dihedral) and `welds.md` lists. The fit is a profile, the tube's outside seen square to the plate, so a laser cuts it: a radial tab meets its tube at 101-103deg each side.
+- The front frame's tabs are now 20mm wide, not 24: at 24 their feet reached onto the bend (its tangent 14.8mm up the back), whose curve a profile can't follow.
+- The stop pads are 10mm plates square across the seat rails (they were 32mm blocks). Fitting them showed that each pad's top cut only the edge of its rail: it began 3mm outside the rail's middle and its top lay 10.5mm under the axis, so only a 0.7mm sliver of the 7.3mm chord was in it, about 1.5mm of weld. They now begin 6mm inside the rail's middle with their tops 10mm under its axis, which gives 20mm of weld a pad.
+- Still open: the tabs' strength (edge distance round the pin hole, bearing), which no check reads.

@@ -10,7 +10,7 @@
   tube with the 0deg line on a line scribed along it, trace, and grind to the line. Both ends of a tube share the
   0deg line, so their phase is kept by the one scribed line.
 - **The weld schedule**: each joint, what it joins, its weld length (`kernel.welds.joint_facts`), its dihedral range
-  and the fillet's leg.
+  and the fillet's leg; a plate tab welded to a tube's side (`weld.tab`) by its weld down both sides.
 - **The tube to buy**: each stock size's total cut length.
 
 The weld beads, the frame's distortion and the order of tacking are not given: `welds.md` says so."""
@@ -108,6 +108,8 @@ def cut_ends(root, bom) -> tuple[dict, list, list]:
                              "; ".join(facts["problems"])))
         if kind == "cope":
             runs.setdefault(branch, []).extend(onto)
+        elif kind == "tab":
+            pass  # a plate welded to a tube's side: its fit is its profile (cut.md), no tube end is cut
         else:
             end = facts["welds"][0]["end"] if facts["welds"] else 0
             ends.setdefault(branch, {})[end] = (f"slotted over {short(onto[0])}" if kind == "slot" else

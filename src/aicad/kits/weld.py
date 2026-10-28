@@ -40,12 +40,15 @@ tube); an ovalised end's template unrolls round the ellipse.
   weld runs round the slot's edges.
 - `socket(tube, into=block)`: the block is bored by the tube's outside (a fork blade in its crown); the weld runs
   round the socket's mouth.
+- `tab(plate, onto=tube)`: a plate tab (a pivot lug, a stop) welded to the tube's side, its edge fitted to the tube's
+  outside as a profile cut square through the plate (a `TabFit`), so a laser-cut tab (`process = "cut"`) stays one;
+  the weld runs down both sides.
 
-**Checks.** `weld.checks(self)` declares one check per joint (`aicad.kernel.welds`): the tube touches what it is
-welded to and leaves no stub past it; a cope's weld length and its smallest and largest dihedral angle (the angle
+**Checks.** `weld.checks(self)` declares one check per joint (`aicad.kernel.welds`): the tube (or tab) touches what it
+is welded to and leaves no stub past it; a cope's weld length and its smallest and largest dihedral angle (the angle
 between the two tubes' surfaces along the weld, which a fillet weld fills: under 30deg warns `weld-acute`, under 15deg
-fails, Dowswell / AWS D1.1); and `weld vents`: a tube both of whose ends are sealed by welds, with no hole into it,
-warns `weld-vent` (the air in it blows through the closing weld).
+fails, Dowswell / AWS D1.1), a tab's down its two sides; and `weld vents`: a tube both of whose ends are sealed by
+welds, with no hole into it, warns `weld-vent` (the air in it blows through the closing weld).
 
 **The fab pack** (`aicad export --format fab`) writes `welds.md` (the cut list: each tube's stock, its cut length,
 each end's cope; the weld schedule; the tube to buy) and `welds/<id>-<tube>-<end>.svg`, each cope's template at 1:1
@@ -65,16 +68,16 @@ from aicad.core.features import Cylinder, Extrude, Sweep
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.spine import Spine, cross, dot, norm, square_to, unit
+from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
 
-__all__ = ["End", "Oval", "Tube", "TubeEnvelope", "Vent", "WeldJoint", "WeldVents", "checks", "cope", "slot",
-           "socket", "tube", "tube_ends", "tube_spine"]
+__all__ = ["End", "Oval", "TabFit", "Tube", "TubeEnvelope", "Vent", "WeldJoint", "WeldVents", "checks", "cope", "slot",
+           "socket", "tab", "tube", "tube_ends", "tube_spine"]
 
-KINDS = ("cope", "slot", "socket")
+KINDS = ("cope", "slot", "socket", "tab")
 FIT = 0.01  # mm: a cope's and a socket's fit-up gap, each side: a branch as wide as its run (beta 1) cuts clean,
 # where a cope to the run's exact outside leaves zero-volume slivers at its flanks
 
@@ -220,6 +223,45 @@ class TubeEnvelope(Tool):
             return
         sections = _sections(self, 0.0, self.grow)
         self.body = Sweep(sections[0][1], tube_spine(self), sections=sections[1:])
+
+
+class TabFit(Tool):
+    """What a plate tab's edge is cut to where it meets a tube (`weld.tab`), placed where the tube is, in its own axes:
+    along each straight leg the plate lies along (`along`, `(start, end)` each), the tube's outside `od` wide as it is
+    seen square to the plate, a slot `reach` long along the plate's `normal` (made square to the leg) and `od` across,
+    run along the leg `FIT` past each end: its flat sides are walls square to the plate, so the tab stays a profile a
+    laser cuts (`process = "cut"`), and `reach` (the tube's two diameters) covers a tab as thick as the tube centred on
+    its axis. Along each leg the plate lies square across (`across`), the tube's round itself, square to the plate
+    there. A bent tube's outside (its `centreline` and `bend`), `FIT` / 2 inside those, adds each bend's curve."""
+
+    bought = False
+
+    od: Length = 25.4 * mm
+    reach: Length = 76.2 * mm
+    normal: tuple = (1.0, 0.0, 0.0)
+    along: tuple = ()
+    across: tuple = ()
+    length: Length = 100 * mm
+    centreline: tuple = ()
+    bend: float = 0.0
+
+    def build(self):
+        def leg(a, b):
+            d = unit(tuple(q - p for p, q in zip(a, b)))
+            start = tuple(p - FIT * c for p, c in zip(a, d))
+            return d, start, math.dist(a, b) + 2 * FIT
+
+        if self.centreline:  # first: it joins the legs' bands, which meet only round a bend
+            self.bends = Sweep(Sketch.circle(self.od / 2 - FIT / 2 * mm), tube_spine(self))
+        for i, (a, b) in enumerate(self.along):
+            d, start, length = leg(a, b)
+            sketch = Sketch.slot(self.reach, self.od).at(*(c * mm for c in start), turn=_turn_for(d, self.normal) * deg,
+                                                         axis=d)
+            setattr(self, f"band{i}", Extrude(sketch, length * mm))
+        for i, (a, b) in enumerate(self.across):
+            d, start, length = leg(a, b)
+            setattr(self, f"round{i}", Extrude(Sketch.circle(self.od / 2).at(*(c * mm for c in start), axis=d),
+                                               length * mm))
 
 
 class Vent(Tool):
@@ -501,6 +543,78 @@ def socket(tube: Part, *, into: Part, reason: str | None = None) -> KitJoint:
                     {"kind": "socket", "branch": tube.name, "onto": [into.name], "vent": False})
 
 
+ALONG = 1e-3  # |cos| between a tab's plate normal and a tube's leg under this: the tab lies along the leg
+ACROSS = 1 - 1e-6  # and over this: the tab lies square across it
+
+
+def tab(tab: Part, *, onto: Part, normal=(0, 0, 1), reason: str | None = None) -> KitJoint:
+    """Weld a plate tab (a pivot lug, a gusset, a stop) to the side of tube `onto`: its edge is fitted to the tube's
+    outside and fillet welded along both sides. `normal` is the tab's plate normal in its own axes (its thickness
+    direction: its own +z by default).
+
+    The fit is a profile, so a laser-cut tab (`process = "cut"`) stays one: along each straight leg of the tube the
+    tab's plate lies along (its normal square to the leg), the tab is cut by a `TabFit`, the tube's outside as seen
+    square to the plate (a slot as wide as the tube, run along the leg): the tab's foot is then square through the
+    plate and touches the tube along its mid-plane, the weld filling the gap that opens to each face (0.26mm for a
+    5mm tab on a 1in tube). That is exact for a tab whose thickness straddles the tube's axis (a radial lug); one off
+    to the side is cut back to the tube's full width and the check says it does not touch. A tab square across a leg
+    (a disc or gusset round the tube) is cut by the tube's outside itself, which is square to it there. A bent tube's
+    outside adds each bend's curve: a tab that reaches onto a bend is cut to it, which `cut-profile` names.
+
+    Assigned (`self.ft = weld.tab(self.tab, onto=self.leg)`), it registers `ft_fit` (the `TabFit`, placed where the
+    tube is) and the cut `ft_<tab>`. `weld.checks` checks that it touches,
+    leaves one piece, its weld length (both sides of the tab, read off the fitted edges) and its dihedral angles;
+    a tab is no vent concern. Refused (`bad-feature-args`): a tube as the tab (`weld.cope` it), a Tool, a tube not
+    placed by `weld.tube`, a normal that is not a direction; (`bad-joinery`) a tab whose plate lies neither along any
+    leg of the tube nor square across one."""
+    from aicad.kits import _frame_of
+
+    source = caller_source()
+    check_call("weld.tab", tab, onto, reason, source)
+    if isinstance(tab, Tube):
+        raise ModelError(f"weld.tab: {tab.name} is a tube: weld.cope it onto {onto.name}", code="bad-feature-args",
+                         source=source)
+    if isinstance(tab, Tool) or isinstance(onto, Tool):
+        raise ModelError("weld.tab joins a plate part to a tube, not a Tool", code="bad-feature-args", source=source)
+    _line(onto, "weld.tab", source)
+    if not (isinstance(normal, (tuple, list)) and len(normal) == 3
+            and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in normal)
+            and math.sqrt(_dot(normal, normal)) > 1e-9):
+        raise ModelError(f"weld.tab normal= is the tab's plate normal in its own axes, three numbers like (0, 0, 1), "
+                         f"got {value_text(normal)}", code="bad-feature-args", source=source)
+    _, u, v, w = _frame_of(tab.__dict__.get("_placement"))
+    m = _unit(tuple(float(c) for c in normal))
+    n = _unit(tuple(m[0] * a + m[1] * b + m[2] * c for a, b, c in zip(u, v, w)))  # in the assembly's axes
+    _, tu, tv, tw = _frame_of(onto._placement)
+    own = _unit((_dot(n, tu), _dot(n, tv), _dot(n, tw)))  # in the tube's own axes
+    legs = (tuple(tube_spine(onto).legs()) if onto.centreline else
+            (((0.0, 0.0, 0.0), (0.0, 0.0, onto.length.value)),))
+    along, across = [], []
+    for a, b in legs:
+        if math.dist(a, b) < 1e-9:
+            continue
+        cos = abs(_dot(own, unit(tuple(q - p for p, q in zip(a, b)))))
+        if cos < ALONG:
+            along.append((tuple(a), tuple(b)))
+        elif cos > ACROSS:
+            across.append((tuple(a), tuple(b)))
+    if not along and not across:
+        raise ModelError(f"weld.tab: {tab.name}'s plate (its normal {tuple(round(c, 3) for c in n)}) lies neither "
+                         f"along {onto.name} nor square across it: its edge can't be cut as a profile to the tube; "
+                         f"turn the tab to lie along the tube (a radial lug) or across it, or fit it with Cut(tab, "
+                         f"by=tube)", code="bad-joinery", source=source)
+    r = onto.od.value / 2 + FIT
+    fit = TabFit(od=2 * r * mm, reach=(4 * r - 2 * FIT) * mm, length=onto.length)
+    fit.normal, fit.along, fit.across = own, tuple(along), tuple(across)
+    if onto.centreline:
+        fit.centreline, fit.bend = onto.centreline, onto.bend
+    object.__setattr__(fit, "_placement", dataclasses.replace(onto._placement))
+    object.__setattr__(fit, "_placed_by", onto._placed_by)
+    fit.record()
+    return KitJoint("weld.tab", reason, {"fit": fit, role_of(tab): lambda: Cut(tab, by=fit)}, source,
+                    {"kind": "tab", "branch": tab.name, "onto": [onto.name], "vent": False})
+
+
 # --- the checks ---------------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True)
@@ -516,7 +630,8 @@ class WeldJoint(Declaration):
     call: str = ""
 
     def default_name(self) -> str:
-        what = {"cope": "coped onto", "slot": "slotted onto", "socket": "socketed into"}[self.kind]
+        what = {"cope": "coped onto", "slot": "slotted onto", "socket": "socketed into",
+                "tab": "welded onto"}[self.kind]
         return f"weld {self.call}: {self.branch.name} {what} {', '.join(p.name for p in self.onto)}"
 
 
@@ -555,8 +670,8 @@ def checks(assembly: Assembly) -> tuple:
                          f"{value_text(assembly)}", code="bad-check-args", source=source)
     found = joints_of(assembly)
     if not found:
-        raise ModelError(f"weld.checks: {assembly.path} made no weld joint (weld.cope, weld.slot, weld.socket) in "
-                         f"its build()", code="bad-check-args", source=source)
+        raise ModelError(f"weld.checks: {assembly.path} made no weld joint (weld.cope, weld.slot, weld.socket, "
+                         f"weld.tab) in its build()", code="bad-check-args", source=source)
     out = [WeldJoint(kind, branch, onto, name, source=source) for name, kind, branch, onto, _ in found]
     out.append(WeldVents(tuple((kind, branch, onto, vent) for _, kind, branch, onto, vent in found), source=source))
     return tuple(out)

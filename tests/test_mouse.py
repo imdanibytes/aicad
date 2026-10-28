@@ -1,5 +1,5 @@
-"""The freeform mouse example (`examples/mouse`): it builds clean, every check passing and no warning; its mouldings
-read no moulding lint; the top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the
+"""The freeform mouse example (`examples/mouse`): it builds, every check passing, its only warnings the moulding lints'
+true findings (the solid posts' sink, the wheel's straight axle pin); the top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the
 docstring gives (118 x 63 x 39mm); its ends are G1, their curvature jumping as a rolling-ball fillet's does."""
 import shutil
 from pathlib import Path
@@ -28,12 +28,14 @@ def test_it_builds_clean(result):
     bad = [c for c in result.checks if not c.passed]
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning")]
-    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    assert {d.code for d in loud} == {"mould-sink", "mould-core-pin"}, [(d.code, d.message[:200]) for d in loud]
     assert len(result.checks) == 7
 
 
-def test_its_mouldings_read_no_moulding_lint_and_the_shell_says_how_it_was_built(result):
-    assert not [d for d in result.diagnostics if d.code.startswith("mould-")]
+def test_its_mouldings_read_only_the_posts_sink_and_the_axle_pin_and_the_shell_says_how_it_was_built(result):
+    found = sorted((d.code, d.message.split(":")[0]) for d in result.diagnostics if d.code.startswith("mould-"))
+    assert found == [("mould-core-pin", "mouse.wheel.axle.wall"), ("mould-sink", "mouse.shell.post_l.side"),
+                     ("mould-sink", "mouse.shell.post_r.side")], found
     [note] = [d for d in result.diagnostics if d.code == "shell-smooth-offset"]
     assert "1.8mm" in note.message
 

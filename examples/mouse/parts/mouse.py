@@ -35,9 +35,12 @@ How it is made:
 - The wheel is parted at its middle plane, each half's tyre drafted 1.5deg.
 
 What aicad checks: the shell's moulding (draft, undercuts, walls, inside corners: none flagged), both ends' fillets
-G1, each post 0.3mm over its switch's plunger at rest, the wheel, the board and the base clear of the shell. What it does not
-check: the tongues' flex and click force (no plastic bending check), the switches' travel through the posts, the
-base's fixing (no screws or clips modelled), the wheel's yoke and encoder, sink marks and shrinkage.
+G1, each post 0.3mm over its switch's plunger at rest, the wheel, the board and the base clear of the shell. It
+reports, and they stay visible because they are true of the model: the posts solid, 4.7mm across at their roots on
+the 1.8mm wall (`mould-sink`: over Fabcon's 0.6 x, a dimple over each post on the buttons; a production mouse cores
+or ribs its posts), and the wheel's axle hole a straight core pin (`mould-core-pin`: a `Holes` hole has no draft).
+What it does not check: the tongues' flex and click force (no plastic bending check), the switches' travel through the
+posts, the base's fixing (no screws or clips modelled), the wheel's yoke and encoder.
 """
 import math
 

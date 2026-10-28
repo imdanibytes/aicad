@@ -316,16 +316,18 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
     LintInfo(
         "mould-draft", "warning", _MOULD,
         "a moulded face with less than [mould] draft (0.5deg, Protolabs' least for rubber) to the piece of the part's "
-        "mould that draws it (a two-plate half, a tire's tread segment or side plate: aicad.mould); faces cored() "
-        "names and Holes are not read",
+        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.mould); "
+        "faces cored() names, machined() faces and Holes (mould-core-pin's) are not read",
         "draft the face toward the piece's way out, or self.cored(...) on the faces a core forms",
     ),
     LintInfo(
         "mould-undercut", "warning", _MOULD,
         "a moulded face no piece of the part's mould can draw: at a sample it leans back from its piece's way out, "
-        "or a ray from it along that way meets the part (aicad's reading: no parting surface is modelled)",
-        "open it to the piece's way out, self.cored(..., core=...) on the faces a core forms, or "
-        "allow('mould-undercut', on=..., reason=...) naming the slide or the elastomer's give",
+        "or a ray from it along that way meets the part (with a parting surface, a face's half is the side of it it "
+        "lies on); or a core pin across the pull that no mould_slide() draws",
+        "open it to the piece's way out, self.mould_slide(..., toward=...) or self.mould_lifter(..., toward=...) on the faces a "
+        "side action or lifter forms, self.cored(..., core=...) on a core's, or allow('mould-undercut', on=..., "
+        "reason=...) naming the elastomer's give",
     ),
     LintInfo(
         "mould-thin-wall", "warning", _MOULD,
@@ -338,6 +340,27 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
         "a concave edge between two moulded faces (sharp), or a concave fillet between them under half a turn whose "
         "radius is under [mould] fillet (0.5mm, aicad's choice: Protolabs asks for fillets about the wall)",
         "round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., reason=...)",
+    ),
+    LintInfo(
+        "mould-core-pin", "warning", _MOULD,
+        "a hole a core pin forms (a Holes hole not machined(), or another bore of a two-plate moulding) deeper than "
+        "Envalior's figure (blind 3 x its diameter, 2 x under 5mm; through twice that), or a Holes hole's straight pin "
+        "under [mould] draft",
+        "shorten it or core it from both sides, draft it (an Extrude cut with taper=), self.machined(...) on a hole "
+        "drilled after moulding, or allow('mould-core-pin', on=..., reason=...)",
+    ),
+    LintInfo(
+        "mould-sink", "warning", _MOULD,
+        "a rib or boss standing on a wall that runs on past it, thicker than [mould] sink (0.6, Fabcon) times the "
+        "wall: the face opposite sinks; a boss whose pilot stops short of its root reads its whole width",
+        "thin it to 0.6 x the wall (core a boss out round its screw), or allow('mould-sink', on=..., reason=...) where "
+        "the face opposite is hidden",
+    ),
+    LintInfo(
+        "mould-rib", "warning", _MOULD,
+        "a Rib taller than 3 x the wall it stands on (hard to fill and to eject) or thinner than 0.4 x it (its tip may "
+        "not fill), Fabcon's figures",
+        "make it 0.5 to 0.6 x the wall thick and at most 3 x the wall tall, or allow('mould-rib', on=..., reason=...)",
     ),
 ):
     register(_info)

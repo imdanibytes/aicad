@@ -25,7 +25,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "sls": (False, True, "stl", False, None),
         "cnc": (True, False, None, True, None),
         "cast": (True, False, None, False, "aicad.kernel.fab_cast"),
-        "mould": (False, False, "step", False, None),
+        "mould": (False, False, "step", False, "aicad.kernel.fab_mould"),
         "turn": (True, False, None, True, None),
         "tube": (True, False, None, False, "aicad.kernel.fab_welds"),
         "sheet": (False, False, "step", False, "aicad.kernel.fab_sheet"),

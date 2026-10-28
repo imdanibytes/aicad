@@ -520,6 +520,21 @@ def _plain_attribute(cls: type, name: str) -> bool:
 _FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked", "colour")
 
 
+@dataclass(frozen=True, eq=False)
+class Action:
+    """A side action or lifter of a moulded part's mould (`Part.slide`, `Part.lifter`): `kind` "slide" or "lifter",
+    the `target` it forms, its `name`, its `toward` (a unit vector in the part's axes), a slide's `way` out (its
+    `toward`; a lifter's is read off its mould: `aicad.mould.lifter_way`) and a lifter's `angle` (deg)."""
+
+    kind: str
+    target: object
+    name: str
+    source: str | None
+    way: tuple | None
+    toward: tuple
+    angle: float
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -623,6 +638,7 @@ class Part(Node):
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
+        object.__setattr__(self, "_actions", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
@@ -1122,6 +1138,7 @@ class Part(Node):
         object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_machined", [])
         object.__setattr__(self, "_cored", [])
+        object.__setattr__(self, "_actions", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
         object.__setattr__(self, "_recorded", False)
@@ -1629,11 +1646,13 @@ class Part(Node):
         self._allow_sources[code] = source
 
     def machined(self, *on: object) -> None:
-        """Inside `build()` of a cast part: the faces machined after casting, each a feature, a feature-pattern
-        instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as `allow(on=)` names
-        them. The casting lints leave them out (a machined face needs no draft, and its corners are the cutter's),
-        and the fab pack lists them with the `[cast] allowance` the pattern adds there. A part's `Holes` are always
-        drilled: they need no marking. Anything not of this part is `bad-allow`."""
+        """Inside `build()` of a cast or moulded part: the faces machined after casting or moulding, each a feature, a
+        feature-pattern instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as
+        `allow(on=)` names them. The casting and moulding lints leave them out (a machined face needs no draft, and
+        its corners are the cutter's), and a casting's fab pack lists them with the `[cast] allowance` the pattern
+        adds there. A cast part's `Holes` are always drilled: they need no marking; a moulded part's are cored by
+        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
+        `bad-allow`."""
         source = caller_source()
         if _recording.get() is not self:
             raise ModelError("machined() can only be called inside build(), on the part being built "
@@ -1682,6 +1701,57 @@ class Part(Node):
     def cored_faces(self) -> list:
         """`[(target, core, source)]`: every `cored()` target of this part's `build()`, in order."""
         return list(self.record()._cored)
+
+    def mould_slide(self, *on: object, toward: object, name: str = "slide") -> None:
+        """Inside `build()` of a moulded part: the faces a side action forms (a slide: a hole or window across the
+        pull), each a feature, a feature-pattern instance or a face ref of this part, as `allow(on=)` names them. The
+        slide is drawn out along `toward` (`"+x"` ... or (x, y, z), in the part's own axes); the moulding lints read
+        those faces' draft and way out against it, and the fab pack cuts it as a piece of the mould. `name` names
+        it."""
+        from aicad.core.directions import direction
+
+        source = caller_source()
+        way = direction(toward, "mould_slide() toward", source)
+        self._action("slide", on, name, source, way=way, toward=way, angle=0.0)
+
+    def mould_lifter(self, *on: object, toward: object, angle: object = 8 * deg, name: str = "lifter") -> None:
+        """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
+        part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
+        against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
+        its faces are read for draft against `toward` made square to the pull (`aicad.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.mould.lifter_stroke`)."""
+        from aicad.core.directions import direction
+
+        source = caller_source()
+        side = direction(toward, "mould_lifter() toward", source)
+        a = float(require(angle, "angle", "mould_lifter() angle", source).value)
+        if not 2 <= a <= 20:
+            raise ModelError(f"mould_lifter() angle is the lifter's angle off the pull, from 2deg to 20deg, got {a:g}deg",
+                             path=self.path, code="bad-allow", source=source)
+        self._action("lifter", on, name, source, way=None, toward=side, angle=a)
+
+    def _action(self, kind: str, on: tuple, name: object, source, **kw) -> None:
+        if _recording.get() is not self:
+            raise ModelError(f"mould_{kind}() can only be called inside build(), on the part being built "
+                             f"(self.mould_{kind}(self.entry, toward=\"+x\"))", path=self.path, code="bad-allow",
+                             source=source)
+        if not on:
+            raise ModelError(f"mould_{kind}() names at least one feature, instance or face of this part: "
+                             f"self.mould_{kind}(self.entry, toward=\"+x\")", path=self.path, code="bad-allow", source=source)
+        if not isinstance(name, str) or not name.strip():
+            raise ModelError(f"mould_{kind}() name= names it, like \"{kind}\", got {value_text(name)}", path=self.path,
+                             code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, Part):
+                raise ModelError(f"mould_{kind}() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target(kind, target, source)
+            self._actions.append(Action(kind, target, name.strip(), source, **kw))
+
+    @property
+    def actions(self) -> list:
+        """`[Action]`: every `mould_slide()` and `mould_lifter()` target of this part's `build()`, in order."""
+        return list(self.record()._actions)
 
     def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
         """`allow(on=on)` names a feature, an instance, a face ref, a port or

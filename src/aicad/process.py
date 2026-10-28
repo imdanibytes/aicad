@@ -143,10 +143,12 @@ PROCESSES = {
     # against its mould's pieces (`aicad.mould`, `aicad.kernel.mould_lints`)
     "mould": Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                               "cured in its press)", "mould",
-                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
+                     ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
+                      "mould-sink", "mould-rib", "hole-edge"),
                      lints_module="aicad.kernel.mould_lints", part_file="step", own_axes=True,
-                     scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "hole-edge"),
-                     unframed="moulded", part_check="aicad.process:mould_of"),
+                     scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                               "mould-core-pin", "mould-sink", "mould-rib", "hole-edge"),
+                     unframed="moulded", part_check="aicad.process:mould_of", fab_module="aicad.kernel.fab_mould"),
     # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled
     # part's (`aicad.kernel.turn_lints`)
     "turn": Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "

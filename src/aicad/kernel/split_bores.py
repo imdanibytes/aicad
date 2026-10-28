@@ -55,12 +55,12 @@ def _faces_on(shape, o, d, r: float) -> list:
             continue
         u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
 
-        def at(u, v):
+        def at(u, v, s=s):
             q = s.Value(u, v)
             return np.array((q.X(), q.Y(), q.Z())) - o
 
-        def angle(u):
-            q = at(u, (v0 + v1) / 2)
+        def angle(u, v=(v0 + v1) / 2):
+            q = at(u, v)
             return math.atan2(float(q @ e2), float(q @ e1))
 
         span = u1 - u0

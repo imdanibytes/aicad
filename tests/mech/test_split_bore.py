@@ -6,8 +6,8 @@ import pytest
 
 from aicad import M6, Assembly, Box, Holes, Part, build, hole, mm, xyz
 from aicad.core.features import Extrude
-from aicad.core.sketch import Sketch
 from aicad.core.graph import ModelError
+from aicad.core.sketch import Sketch
 from aicad.kits import mech
 from aicad.profile import Profile
 

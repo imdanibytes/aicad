@@ -187,5 +187,9 @@ Carry-overs:
 - **The bend order.** Its folds are sharp (the tools are grown by half the thickness instead), and a hem is
   ordered but not checked against its flattening tool.
 
+Cost: the router's cold build is 159s against master's 134s on the 4-CPU cloud box (+25s: the bay cover's build and
+lints about 9s of it, its perforations and four corners; the rest the new parts' checks). No plan budget was set; speed
+work stays deferred.
+
 No OpenCascade issues: the perforation's invalid fuse was aicad's own misuse of `MakeFace.Add` (a hole tangent to
 its window), fixed by growing the window. OCCT 480-489 unused.

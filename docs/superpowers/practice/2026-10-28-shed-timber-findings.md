@@ -102,3 +102,45 @@ No new OCCT issue. The large-tool problem (finding 1) is aicad's own guard, not 
 ## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
 
 Findings 2 and 9 (the erection order): kit joints now take members a sub-assembly exports, so the shed is a floor and four wall panels, each its own assembly framed flat (sole, studs, top plate) and nailed to the floor and each other, with the roof at the top level. Its build order is the erection order: floor, the four walls, the gable posts and ridge, the ceiling ties, the rafters (each "nailed to" its wall plate, the ridge and its tie), then the hurricane ties.
+
+## Follow-up: sheet goods (plan rev 2 item 10, 2026-10-28)
+
+The shed's "not modelled" floor deck, cladding and roof sheathing are in, as a new process, `process = "board"` (spec `2026-10-28-processes-weld-design.md` §4). Added:
+
+- `aicad.board_rules`: the sheet sizes sold (2440 x 1220 and 2400 x 1200mm), the 3mm kerf, and Eurocode 5's sheathing nail spacings (8.3.1.3 and 10.8: at most 150mm on a sheet's edge, 300mm on an intermediate support, 3d from the sheet's edge, 0.85 x table 8.2 along the grain). Also a guillotine first-fit-decreasing nest (largest piece first, into the first free rectangle it fits, turned unless its grain says no, each sheet then bought as the smallest size sold that holds it). All figures are typical.
+- `[board]` (`sheets`, `kerf`).
+- The `timber` card's `osb` (OSB/3, 6 to 25mm, 2440 x 1220mm), and the material `osb3` (a typical density).
+- The lints `board-stock` (info: product, cut size, turns, cut-outs, mass) and `board-size` (warning: bigger than every sheet sold, turned only where allowed).
+- A board's BOM blank ("1247 x 1220mm, cut from 18mm OSB/3 sheet (boards.md)").
+- The fab pack's `boards.md` (the cut list, the sheets to buy with each one's yield and largest offcut, the totals) and `boards/<product>-<n>.svg`, one layout per sheet.
+- The framing kit's `framing.sheet(a, b, width=, out=, spec=)`, a `Board` with an optional convex `outline` and rectangular `openings`.
+- `framing.under(sheet, members)`, which names the members a sheet lies on.
+- `framing.nail(sheet, member)`: by default, the fewest nails that keep the row within the spacings. `framing.checks` checks the contact (a side, never end grain), the 8d penetration, the far side and the spacings.
+
+The shed now carries 24 sheets:
+
+- three of 18mm OSB/3 on the deck;
+- fifteen of 12mm plywood on the walls, four of them raked gable sheets cut to a five-sided outline;
+- six of 11mm OSB/3 on the roof.
+
+86 sheet nail joints all pass; the build stays clean.
+
+Findings:
+
+1. **A sheet changes where the anchors go.** The SSP stud ties and the H2.5A rafter ties sat on the walls' outside faces, where the cladding now lies, so they moved inside. At the corners, where the gable walls abut the plates, their legs face the middle instead.
+2. **The deck's edges need a member.** A sheet's edge must land on a member (that is what the 150mm spacing is for). The floor gained a trimmer joist inside each gable wall to carry the deck's ends. The deck stops 10mm short of the walls (OSB's expansion gap), which also keeps it clear of the stud ties' legs on the soles.
+3. **The sheets go on from the top level.** Inside the wall sub-assemblies, the cladding made each wall's own build order odd (cladding before its studs). Inside the whole shed, the planner puts each sheet after the members it is nailed to: the deck and cladding after the walls, each roof sheet after its rafters. A wall clad flat before it is stood up (how a shed panel is often made) would need the build order to know a sheet is fixed last in its panel. That is a carry-over.
+4. **Yields are low: 51 to 71% by product**, 21 sheets bought for 38m² cut. Each run of sheets breaks on the stud and rafter grid, which is right for nailing but leaves narrow end pieces (614mm on the side walls and roof, 529mm on the deck) that the nest can't pair: two of them plus a kerf are wider than a sheet. Two carry-overs: a layout pass that shifts the breaks so the end pieces pair up, and a nest that tries more than first-fit.
+5. **Contacts that are slivers.** Where a rafter's end meets a raked gable sheet's edge, the analytic contact is a sliver with no room for a nail. `framing.under` leaves out any contact without room for one nail at its edge distances, and a contact with room for just one gets one.
+6. **What is still missing:**
+   - racking: the sheets as the walls' bracing, and the nails' lateral capacity;
+   - a sheet's span between members (its bending under the floor's load);
+   - tongue and groove;
+   - shiplap or feather-edge boards (a board per course, not a sheet);
+   - sheets with an inside corner (split into convex ones);
+   - a breather membrane, felt, fascias and trims;
+   - the door.
+
+Cost: the shed's build is about 5s, and `aicad export --format fab` is about 36s (22s before), for 186 files with 0 gaps.
+
+No OpenCascade issue: 462-463 are unused.

@@ -193,6 +193,13 @@ PROCESSES = {
                      "part's axis (its turn_axis, +z by default), then cured in an oven (aicad.kits.composite)", None,
                      ("wound-cut", "hole-edge"), lints_module="aicad.kernel.wound_lints", part_file="step",
                      colour="#3C3C3C", scopable=("wound-cut", "hole-edge")),
+    # sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells, nested on them by the fab
+    # pack's `boards.md` (`aicad.kernel.board_lints`, `aicad.board_rules`); a framing kit `Board` placed on the
+    # members by its face and nailed (`aicad.kits.framing.sheet`)
+    "board": Process("board", "sheet goods: plywood, OSB, MDF and cladding panels cut from the sheets a merchant sells "
+                     "(the timber card's; aicad.kits.framing.sheet)", "board", ("board-stock", "board-size", "hole-edge"),
+                     lints_module="aicad.kernel.board_lints", part_file="step", fab_module="aicad.kernel.fab_boards",
+                     colour="#D6B97C", scopable=("hole-edge",), blank="aicad.kernel.board_lints:blank"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
@@ -282,6 +289,10 @@ MATERIALS = {
     "douglas_fir": 0.54,
     "white_pine": 0.39,
     "plywood": 0.60,
+    # typical: OSB/3 (EN 300), about 600 to 650kg/m³ (makers' datasheets: West Fraser's SterlingOSB Zero, Kronospan's
+    # OSB/3, remembered: the cloud environment could not open them; EN 300 sets no density): the shed's floor deck and
+    # roof sheathing (`process = "board"`)
+    "osb3": 0.62,
     # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'
     # averages for 3/4in panels, ANSI A208.2 Grade 130). HDF (thin, dry-process): Kronospan-MOFA Thin HDF v5.5
     # (2020), 820 to 870 kg/m³ by grade, 855 its standard PLUS (EN 323). Hardboard (wet-process, Masonite; EN 622-2

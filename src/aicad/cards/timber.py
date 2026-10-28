@@ -1,4 +1,4 @@
-"""The `timber` card: the stock a woodworker buys, at its actual sizes. Three spec constructors, each its own spec:
+"""The `timber` card: the stock a woodworker buys, at its actual sizes. Four spec constructors, each its own spec:
 
 - `dimensional(size, standard="PS 20")`: US softwood lumber by its nominal size, `"2x4"` (1x2 to 1x12, 2x2 to 2x12,
   3x and 4x stock), dressed dry to PS 20's table 3: a 2x4 is 1-1/2 x 3-1/2in (38 x 89mm); for 2x to 4x stock,
@@ -7,7 +7,9 @@
   sawn and regularised sizes UK merchants stock), strength class C16 (EN 338);
 - `plywood(thickness)`: a plywood sheet by its nominal thickness: mm for a European sheet (`plywood(18)`), a string of
   inches for a US panel, by its everyday name (`plywood("3/4")`, the 23/32 performance category) or its PS 1
-  performance category (`plywood("23/32")`, `plywood("3/4 CAT")`).
+  performance category (`plywood("23/32")`, `plywood("3/4 CAT")`);
+- `osb(thickness)`: an OSB/3 sheet (EN 300's load-bearing board for humid conditions: a shed's floor, walls and roof)
+  by its thickness in mm, `osb(18)`: an `OSB`, read as a plywood sheet is (its thickness across its largest faces).
 
     from aicad.cards import timber
     spec = timber.dimensional("2x4")
@@ -44,15 +46,16 @@ from aicad.core.units import Quantity, inch, mm
 
 register_card(Card(
     name="timber",
-    title="Timber stock: US dimensional lumber (PS 20), European structural sections (EN 336), plywood",
+    title="Timber stock: US dimensional lumber (PS 20), European structural sections (EN 336), plywood, OSB",
     summary="The actual sections of the stock a woodworker buys: a 2x4 is 1.5 x 3.5in (38 x 89mm, PS 20), EN 336's "
-            "sizes (CLS 38 x 89mm and the sawn and regularised ones), plywood's actual thicknesses (3/4in is 23/32in); "
+            "sizes (CLS 38 x 89mm and the sawn and regularised ones), plywood's actual thicknesses (3/4in is 23/32in), "
+            "OSB/3's; "
             "SPF No.2's and C16's bending design values; stock lengths for the cut list; a beam bearing on wood, not "
             "on bolts in shear; bracing in both planes; a pinned hardwood dowel for a handle; the tipping force.",
     keywords=("dimensional lumber", "lumber", "2x2", "2x3", "2x4", "2x6", "2x8", "2x10", "2x12", "1x2", "1x3", "1x4",
               "1x6", "1x8", "1x10", "1x12", "4x4", "PS 20", "PS 1", "EN 336", "EN 338", "CLS", "C16", "C24", "SPF",
-              "spruce-pine-fir", "timber", "plywood", "stud"),
-    specs=("dimensional", "metric", "plywood"),
+              "spruce-pine-fir", "timber", "plywood", "stud", "OSB", "OSB/3"),
+    specs=("dimensional", "metric", "plywood", "osb"),
     module="aicad.cards.timber",
 ))
 
@@ -60,7 +63,7 @@ register_card(Card(
 # timber in passing; a stud is also a fastener; a bare stock size is also a Gridfinity bin's units, a battery holder's
 # layout or a brick's studs: "lumber", "dimensional lumber", "PS 20" and "EN 336" carry the card)
 _STOCK = ("2x2", "2x3", "2x4", "2x6", "2x8", "2x10", "2x12", "1x2", "1x3", "1x4", "1x6", "1x8", "1x10", "1x12", "4x4")
-WEAK_KEYWORDS = ("timber", "plywood", "stud", "CLS", "C16", "C24", "SPF", "PS 1", *_STOCK)
+WEAK_KEYWORDS = ("timber", "plywood", "OSB", "stud", "CLS", "C16", "C24", "SPF", "PS 1", *_STOCK)
 # strong compounds for the `card-available` hint alone (too many for the card's keywords): a stock size beside a wood
 # word ("2x4 legs", "4x4 post"), or its plural ("2x4s"), which no Gridfinity bin, battery holder or brick uses
 _WOOD_WORDS = ("lumber", "timber", "stud", "studs", "board", "boards", "leg", "legs", "post", "posts")
@@ -123,6 +126,11 @@ PLY_THICKNESS = Source("PS 1-22 table 10 (a US panel); Riga Ply's nominal thickn
                        "the panel's thickness", "standard",
                        url="https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023",
                        note="and https://www.finieris.com/products/riga-ply/ (maker)")
+OSB3 = Source("OSB/3 sheets as UK merchants sell them (EN 300's OSB/3: load-bearing, humid conditions)",
+              "thicknesses 6, 8, 9, 11, 12, 15, 18, 22 and 25mm; square-edged sheets 2440 x 1220mm", "typical",
+              note="West Fraser's SterlingOSB Zero and Kronospan's OSB/3 ranges as merchants list them (Jewson, "
+                   "Travis Perkins), remembered: the cloud environment could not open them. A T&G flooring board "
+                   "(2397 x 597mm, 18 and 22mm) is another product: give its size in [board] sheets")
 MODEL_TOL = Source("the makers' own tolerances on the stock's size", "EN 336 T2 +/-1mm (planed, up to 100mm); "
                    "EN 315 sanded plywood about +/-0.7mm at 18mm; PS 1-22 table 10, sanded +/-1/64in", "typical",
                    note="half a millimetre: inside every one, so a section drawn at its actual size passes and one "
@@ -200,6 +208,9 @@ US_SHEET_W = sourced(48 * inch, PS1)       # 4 x 8ft
 US_SHEET_L = sourced(96 * inch, PS1)
 EU_SHEET_W = sourced(1220 * mm, RIGA_PLY)  # 1220 x 2440mm (also 1250 x 2500 and 1525 x 1525 birch)
 EU_SHEET_L = sourced(2440 * mm, RIGA_PLY)
+OSB_T = {t: sourced(t * mm, OSB3) for t in (6, 8, 9, 11, 12, 15, 18, 22, 25)}  # OSB/3, nominal = actual
+OSB_SHEET_W = sourced(1220 * mm, OSB3)
+OSB_SHEET_L = sourced(2440 * mm, OSB3)
 
 _NOMINAL_TOL = 1.0  # mm: a size this close to the nominal size (2 x 4in, 3/4in) is drawn at it, and the message says so
 
@@ -270,7 +281,7 @@ def plywood_section(m, spec):
     """The panel's size along its largest flat faces' normal (`Measure.flat_axes`' first): any outline, a disc too.
     A strip narrower than it is thick has its edges as its largest faces, so it reads its width as its thickness."""
     t, tol = spec.thickness.value, spec.tolerance.value
-    want = f"{spec.thickness} +/- {spec.tolerance} thick (the {spec.label} sheet's actual thickness)"
+    want = f"{spec.thickness} +/- {spec.tolerance} thick (the {spec.label} sheet's actual thickness)"  # OSB's too
     sizes = _sizes(m)
     if isinstance(sizes, str):
         return Outcome(False, sizes, want)
@@ -280,6 +291,13 @@ def plywood_section(m, spec):
     if not ok and spec.nominal_size is not None and abs(thick - spec.nominal_size.value) <= _NOMINAL_TOL:
         measured += f": the nominal {spec.nominal}, not the panel's actual {mm_text(t)}"
     return Outcome(ok, measured, want)
+
+
+@rule("section", "the sheet's thickness, across its largest flat faces, is the OSB's thickness, within "
+      f"{SECTION_TOL}", source=OSB3, needs=("board",))
+def osb_section(m, spec):
+    """As `plywood_section`: the sheet's size along its largest flat faces' normal, any outline."""
+    return plywood_section.fn(m, spec)
 
 
 # --- conventions ---------------------------------------------------------------------------------------------------
@@ -438,6 +456,16 @@ class Plywood(Spec):
         return plain(self.sheet_w), plain(self.sheet_l)
 
 
+@dataclass(frozen=True)
+class OSB(Plywood):
+    """An OSB/3 sheet (oriented strand board, EN 300's load-bearing board for humid conditions), `nominal` thick (its
+    actual thickness, `thickness`), drawn within `tolerance`; sold as `sheet_w` x `sheet_l` sheets. Read as a plywood
+    sheet is: its thickness across its largest flat faces."""
+
+    rules: ClassVar[tuple[Rule, ...]] = (osb_section,)
+    conventions: ClassVar[tuple[Convention, ...]] = (BEARING, BRACING)
+
+
 # --- the constructors ----------------------------------------------------------------------------------------------
 
 DIMENSIONAL_SIZES = tuple(f"{t}x{w}" for t in (1, 2, 3, 4) for w in (2, 3, 4, 6, 8, 10, 12) if w >= t)
@@ -517,5 +545,17 @@ def plywood(thickness: float | str = 18) -> Plywood:
                    sheet_w=EU_SHEET_W, sheet_l=EU_SHEET_L)
 
 
+def osb(thickness: float = 18) -> OSB:
+    """An OSB/3 sheet by its thickness in mm: 6, 8, 9, 11, 12, 15, 18, 22 or 25 (`OSB3`: a merchant's range), sold as
+    2440 x 1220mm sheets."""
+    t = thickness if isinstance(thickness, (int, float)) and not isinstance(thickness, bool) else None
+    match = next((k for k in OSB_T if t is not None and abs(k - t) < 1e-9), None)
+    if match is None:
+        raise CardError(f"timber.osb({thickness!r}): an OSB/3 sheet's thickness in mm, one of "
+                        f"{', '.join(f'{k:g}' for k in OSB_T)}", code="unknown-spec")
+    return OSB(f"{match:g}mm OSB/3", nominal=f"{match:g}mm", thickness=OSB_T[match], tolerance=SECTION_TOL,
+               sheet_w=OSB_SHEET_W, sheet_l=OSB_SHEET_L)
+
+
 EXAMPLES = (dimensional("2x4"), dimensional("2x6"), dimensional("1x6"), dimensional("4x4"), metric(38, 89),
-            metric(47, 150), plywood(18), plywood("3/4"))
+            metric(47, 150), plywood(18), plywood("3/4"), osb(18))

@@ -11,7 +11,7 @@ from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import M8, Assembly, Box, Holes, Part, build, grips, hole, mm
-from aicad.parts import BLIND_RIVETS, HEX_BOLTS, RIVETS, SHOULDER_BOLTS, Pivot
+from aicad.parts import BLIND_RIVETS, CHICAGO_SCREWS, HEX_BOLTS, RIVETS, SHOULDER_BOLTS, Pivot
 from aicad.parts import grip_rules as gr
 from aicad.profile import Profile
 
@@ -92,7 +92,7 @@ def test_a_pivot_lays_its_stack_out_in_order(layers, data):
     sleeves = data.draw(st.sets(st.integers(1, gaps), max_size=gaps)) if gaps else set()
     sleeves = {g for g in sleeves if spans[g][0] - spans[g - 1][1] > 5}
     try:
-        p = Pivot("ISO 4017 M8", layers=[(a * mm, b * mm) for a, b in spans], sleeves=tuple(sorted(sleeves)),
+        p = Pivot("ISO 4014 M8", layers=[(a * mm, b * mm) for a, b in spans], sleeves=tuple(sorted(sleeves)),
                   nut_washers=1, length=None)
     except Exception as err:  # a stack no stock length takes is refused, saying so
         assert "no stock length" in str(err)
@@ -116,7 +116,7 @@ class Plate(Part):
 
 
 @settings(max_examples=4)
-@given(st.floats(2, 12), st.floats(2, 12), st.floats(2, 9))
+@given(st.floats(5, 12), st.floats(5, 12), st.floats(2, 9))  # an ISO 4014 M8 pivot: 40mm long at least
 def test_the_grip_read_from_the_build_is_the_one_the_pivot_laid_out(t1, t2, gap):
     t1, t2, gap = round(t1, 2), round(t2, 2), round(gap, 2)
 
@@ -130,7 +130,7 @@ def test_the_grip_read_from_the_build_is_the_one_the_pivot_laid_out(t1, t2, gap)
         def build(self):
             self.a = A().at(0 * mm, 0 * mm, 0 * mm)
             self.b = B().at(0 * mm, 0 * mm, (t1 + gap) * mm)
-            self.p = Pivot("ISO 4017 M8", layers=[(0 * mm, t1 * mm), ((t1 + gap) * mm, (t1 + gap + t2) * mm)])
+            self.p = Pivot("ISO 4014 M8", layers=[(0 * mm, t1 * mm), ((t1 + gap) * mm, (t1 + gap + t2) * mm)])
 
         def checks(self):
             yield from grips(self)
@@ -138,6 +138,24 @@ def test_the_grip_read_from_the_build_is_the_one_the_pivot_laid_out(t1, t2, gap)
     r = build(J(), Profile(process="cnc"))
     [g] = r.checks
     assert g.passed, g.message
-    pivot = Pivot("ISO 4017 M8", layers=[(0 * mm, t1 * mm), ((t1 + gap) * mm, (t1 + gap + t2) * mm)])
+    pivot = Pivot("ISO 4014 M8", layers=[(0 * mm, t1 * mm), ((t1 + gap) * mm, (t1 + gap + t2) * mm)])
     nut = next(i for i in pivot.items if i.kind == "nut")
     assert g.measured.value == pytest.approx(nut.z0 - pivot.head_z, abs=1e-6)
+
+
+@given(hex_case())
+def test_a_fully_threaded_bolt_never_passes_as_a_pivot(case):
+    spec, stack, _ = case
+    assume(spec.thread_length is None)
+    assert gr.fits(spec, stack, pivot=True) is None
+    assert all(not gr.judge(spec, l, stack, pivot=True).ok for l in spec.lengths)
+
+
+@given(st.sampled_from(sorted(CHICAGO_SCREWS)), st.floats(5, 80))
+def test_a_clamping_chicago_screw_that_fits_leaves_its_screw_one_d_of_thread(name, stack_len):
+    spec = CHICAGO_SCREWS[name]
+    fit = gr.fits(spec, gr.Stack(last=stack_len))
+    if fit is None:
+        return
+    short = stack_len - fit
+    assert spec.clamp.value - 1e-6 <= short <= spec.engage.value - spec.thread.d.value + 1e-6

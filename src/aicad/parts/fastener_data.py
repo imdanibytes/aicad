@@ -2,7 +2,7 @@
 hex nuts (ISO 4032) and nylon-insert lock nuts (ISO 7040), plain washers (ISO 7089 normal, ISO 7093-1 large), shoulder
 bolts (ISO 7379), Chicago screws (a barrel and its screw, a maker's), solid round-head rivets (DIN 660), open-end blind
 rivets (ISO 15977) and spacer sleeves (a precision steel tube, EN 10305-1, cut to length), M3 to M10 where the
-standard has them. Every dimension is a `Sourced` value; what no page read gave sits on a `typical` source that says
+standard has them, and the M12 nuts and M12 to M16 washers ISO 7379's 13 and 16 shoulders take. Every dimension is a `Sourced` value; what no page read gave sits on a `typical` source that says
 what it was drawn from.
 
 Read on 2026-10-28 (WebFetch): the standards' own preview pages (iTeh: ISO 7040:2012, ISO 7093-1:2000), a
@@ -76,6 +76,9 @@ CHICAGO_GRIP = Source("Pet Hardware's Chicago screw sizing", "the post 2mm short
                           "index.md",
                       note=f"{_DAY}; a clamp in soft goods (leather); a pivot's post is longer than its stack by its "
                            "play instead, as a shoulder bolt's shoulder")
+CHICAGO_ENGAGE = Source("a Chicago screw's barrel thread", "9.5mm, Accu's M4 barrel's (ACCU_BARREL) taken for M5 and "
+                        "M6; the screw engaged at least one d", "typical", url=ACCU_BARREL.url,
+                        note="Accu sells M4 to M8 barrels; only the M4 page was read: check your part's tapped depth")
 DIN_660 = Source("DIN 660 round head rivets (fasten.it's table, 2012 edition)", "d1, dk nom, k", "public",
                  url="https://fasten.it/en/norms/norm/din_660", note=_DAY)
 RIVET_LENGTHS = Source("DIN 660 rivet lengths", "the usual series from d to 40mm", "typical",
@@ -263,7 +266,9 @@ class ShoulderBoltSpec(_BoughtIn):
 class ChicagoScrewSpec(_BoughtIn):
     """A Chicago screw (a binding post, a sex bolt): a barrel `barrel` across with a head `head_d` x `head_h`, tapped
     for its `thread`, and the screw with the same head; its stock post `lengths` (mm); `clamp` how much shorter than
-    the stack a clamping post is (the maker's rule; a pivot's post is longer by its play)."""
+    the stack a clamping post is (the maker's rule; a pivot's post is longer by its play); `engage` the barrel's
+    thread length, which the screw fills when the post meets the screw's head: a post short of its stack by more
+    than that, less a thread engagement of one d (`CHICAGO_ENGAGE`), leaves the screw too little thread."""
 
     kind: ClassVar[str] = "chicago_screw"
     aliases: ClassVar[tuple[str, ...]] = ("chicago screw", "chicago bolt", "binding post", "binding screw", "sex bolt",
@@ -278,6 +283,7 @@ class ChicagoScrewSpec(_BoughtIn):
     clamp: Quantity
     lengths: tuple = ()
     source: str = field(default="", compare=False)
+    engage: Quantity | None = None  # the barrel's thread, which its screw fills when the post meets its head
 
     @property
     def size(self) -> str:
@@ -404,7 +410,8 @@ HEX_BOLTS = {spec.name: spec for spec in (_hex(b, std) for std in ("ISO 4014", "
 
 #        s, m max (ISO 4032), h max, m min (ISO 7040), dw
 _NUTS = {M3: (5.5, 2.4, 4.5, 2.15, 4.57), M4: (7.0, 3.2, 6.0, 2.9, 5.88), M5: (8.0, 4.7, 6.8, 4.4, 6.88),
-         M6: (10.0, 5.2, 8.0, 4.9, 8.88), M8: (13.0, 6.8, 9.5, 6.44, 11.63), M10: (16.0, 8.4, 11.9, 8.04, 14.63)}
+         M6: (10.0, 5.2, 8.0, 4.9, 8.88), M8: (13.0, 6.8, 9.5, 6.44, 11.63), M10: (16.0, 8.4, 11.9, 8.04, 14.63),
+         M12: (18.0, 10.8, 14.9, 10.37, 16.63)}  # M12: the nut of ISO 7379's 16 M12 shoulder bolt
 
 
 def _nut(bolt: Bolt, standard: str) -> NutSpec:
@@ -418,11 +425,22 @@ def _nut(bolt: Bolt, standard: str) -> NutSpec:
 
 NUTS = {spec.name: spec for spec in (_nut(b, std) for std in ("ISO 4032", "ISO 7040") for b in _NUTS)}
 
-#        d1, d2, h: ISO 7089 normal, ISO 7093 large
+# M14 and M16, the sizes of the washers that clear ISO 7379's 13 and 16 shoulders (not catalog bolts): ISO 4762 heads
+# 21 x 14 and 24 x 16mm, ISO 4032 nuts 21mm across flats, 12.8mm high and 24mm, 14.8mm (Torqbolt's table, `ISO_4032`),
+# ISO 261 coarse pitch 2mm
+_M14 = Bolt(name="M14", d=14 * mm, head_d=21.0 * mm, head_h=14.0 * mm, nut_af=21.0 * mm, nut_h=12.8 * mm,
+            pitch=2.0 * mm)
+_M16 = Bolt(name="M16", d=16 * mm, head_d=24.0 * mm, head_h=16.0 * mm, nut_af=24.0 * mm, nut_h=14.8 * mm,
+            pitch=2.0 * mm)
+
+#        d1, d2, h: ISO 7089 normal, ISO 7093 large. 12 to 16 are the washers over a 13 and a 16 shoulder; 14 is each
+#        standard's non-preferred size (ISO 7093-1's Table 2). ISO 7093-1 M5 is 1.0 thick (Table 1; DIN 9021's is 1.2)
 _WASHERS = {"ISO 7089": {M3: (3.2, 7, 0.5), M4: (4.3, 9, 0.8), M5: (5.3, 10, 1.0), M6: (6.4, 12, 1.6),
-                         M8: (8.4, 16, 1.6), M10: (10.5, 20, 2.0)},
+                         M8: (8.4, 16, 1.6), M10: (10.5, 20, 2.0), M12: (13.0, 24, 2.5), _M14: (15.0, 28, 2.5),
+                         _M16: (17.0, 30, 3.0)},
             "ISO 7093": {M3: (3.2, 9, 0.8), M4: (4.3, 12, 1.0), M5: (5.3, 15, 1.0), M6: (6.4, 18, 1.6),
-                         M8: (8.4, 24, 2.0), M10: (10.5, 30, 2.5)}}
+                         M8: (8.4, 24, 2.0), M10: (10.5, 30, 2.5), M12: (13.0, 37, 3.0), _M14: (15.0, 44, 3.0),
+                         _M16: (17.0, 50, 3.0)}}
 
 
 def _washer(bolt: Bolt, standard: str) -> WasherSpec:
@@ -450,13 +468,14 @@ SHOULDER_BOLTS = {f"ISO 7379 {d:g} {t.name}": ShoulderBoltSpec(
 _CHICAGO_STEPS = (12, 16, 20, 25, 30, 35, 40, 45, 50)
 CHICAGO_SCREWS = {
     "CHICAGO M4": ChicagoScrewSpec("CHICAGO M4", M4, _s(6.0, ACCU_BARREL), _s(10.5, ACCU_BARREL), _s(4.0, ACCU_BARREL),
-                                   _s(2.0, CHICAGO_GRIP), tuple(float(v) for v in _CHICAGO_STEPS)),
+                                   _s(2.0, CHICAGO_GRIP), tuple(float(v) for v in _CHICAGO_STEPS),
+                                   engage=_s(9.5, ACCU_BARREL)),
     "CHICAGO M5": ChicagoScrewSpec("CHICAGO M5", M5, _s(6.5, CHICAGO_TYPICAL), _s(12.0, CHICAGO_TYPICAL),
                                    _s(2.0, CHICAGO_TYPICAL), _s(2.0, CHICAGO_GRIP),
-                                   tuple(float(v) for v in _CHICAGO_STEPS)),
+                                   tuple(float(v) for v in _CHICAGO_STEPS), engage=_s(9.5, CHICAGO_ENGAGE)),
     "CHICAGO M6": ChicagoScrewSpec("CHICAGO M6", M6, _s(9.0, CHICAGO_TYPICAL), _s(15.0, CHICAGO_TYPICAL),
                                    _s(3.0, CHICAGO_TYPICAL), _s(2.0, CHICAGO_GRIP),
-                                   tuple(float(v) for v in _CHICAGO_STEPS)),
+                                   tuple(float(v) for v in _CHICAGO_STEPS), engage=_s(9.5, CHICAGO_ENGAGE)),
 }
 
 #        d, dk, k (DIN 660)
@@ -484,7 +503,9 @@ BLIND_RIVETS = {f"ISO 15977 {d:g}": BlindRivetSpec(
 BLIND_GRIP_SOURCE = ISO_15977_GRIP
 
 #        od x wall, the largest bolt it clears at ISO 273's medium hole
-_TUBES = ((6, 1.0, M3), (8, 1.5, M4), (8, 1.0, M5), (10, 1.5, M6), (12, 1.5, M8), (16, 2.5, M10))
+#        (18 x 2 and 20 x 1.5: bores 14 and 17, over ISO 7379's 13 and 16 shoulders)
+_TUBES = ((6, 1.0, M3), (8, 1.5, M4), (8, 1.0, M5), (10, 1.5, M6), (12, 1.5, M8), (16, 2.5, M10), (18, 2.0, M12),
+          (20, 1.5, _M14))
 SLEEVES = {f"TUBE {od:g}x{w:g}": SleeveSpec(f"TUBE {od:g}x{w:g}", _s(od, TUBE_RANGE), _s(w, TUBE_RANGE), b)
            for od, w, b in _TUBES}
 

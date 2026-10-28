@@ -74,7 +74,9 @@ def test_a_curved_boss_drafts_as_its_tapered_twin(outline, angle):
     assert not _errors(result), [d.message for d in _errors(result)]
     shape = result.built.body.shape
     assert is_valid(shape)
-    assert volume(shape) == pytest.approx(_expected(outline, angle), rel=1e-9)
+    # the twin's tapered sides rule to OCCT's own conversion of the offset rim (OCCT-473, a few 1e-9 here); the
+    # Draft's to a fit of it within 1e-7mm
+    assert volume(shape) == pytest.approx(_expected(outline, angle), rel=1e-8)
     # the drafted faces carry the draft's tag and the boss's own
     assert result.built.faces(part.draft.faces) and result.built.faces(part.boss.side)
 

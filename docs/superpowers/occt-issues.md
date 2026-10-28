@@ -1003,8 +1003,8 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** an open interpolated spline with a tight nose (radius 0.31mm), its copy 20mm up offset 0.70mm outward (a 2deg draft): the ruled face misses the offset curve by up to 0.067mm at the nose (0.19deg of draft). On the freeform mouse's base the nose read 0.1deg off its draft.
 - **Trigger:** `Draft` on curved faces (`kernel/ruled_draft.py`), the mouse's base, 2026-10-28.
 - **Cause:** the ruled surface converts the offset curve to a B-spline at a loose tolerance of its own.
-- **aicad's handling:** `kernel/ruled_draft.py` `_offset_edge` fits the offset first (`GeomConvert_ApproxCurve`, 1e-7mm, C2, up to 400 spans, degree 9) and rules to the fit; `kernel/sweeps.py` `_ruled_draft` uses the same edge, so a drafted side and its tapered twin agree.
-- **Status:** handled.
+- **aicad's handling:** `kernel/ruled_draft.py` `_offset_edge` fits the offset first (`GeomConvert_ApproxCurve`, 1e-7mm, C2, up to 400 spans, degree 9) and rules to the fit. A tapered Extrude's ruled sides (`kernel/sweeps.py` `_ruled_draft`) still rule to OCCT's conversion: fitted the same way, its many-span rims broke the drill's G2 rim round (its blends met at 172deg), so a gentle outline's tapered twin differs from its `Draft` by a few 1e-9 of its volume.
+- **Status:** handled for `Draft`; partly (a tapered Extrude) open.
 - **Found:** freeform round two, 2026-10-28.
 - **Upstream:** candidate (minimal repro).
 - **Repro test:** `tests/occt/test_occt_473.py`: unfitted, the offset is over 0.03mm off the ruled face; fitted, under 1e-4mm.

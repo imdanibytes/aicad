@@ -26,7 +26,8 @@ quartersawn top is the choice those checks drove: flatsawn, it moves twice as fa
 their grooves at the driest (see the findings doc).
 
     uv run aicad build parts/table.py --root examples/table"""
-from aicad import Assembly, Box, Cut, Cylinder, Datum, Extrude, Length, Part, Pose, Sketch, check, deg, mm
+from aicad import (WOOD_8_PAN, Assembly, Box, Cut, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, check,
+                   deg, hole, mm, xyz)
 from aicad.cards._core import Source
 from aicad.kits import wood
 
@@ -39,6 +40,10 @@ GROOVE_W, GROOVE_D, GROOVE_DROP = 8 * mm, 10 * mm, 12 * mm  # the button groove:
 TONGUE_T, TONGUE_L, TONGUE_SHOULDER = 8 * mm, 25 * mm, 25 * mm  # the top's breadboard tongue
 PEG_D = 10 * mm
 MARGIN = 0.5 * mm  # past each computed movement
+SCREW = WOOD_8_PAN  # the buttons' screws: #8 pan head, up through each button into a pilot in the top
+PILOT_DEPTH = 16 * mm  # the top's pilots: past the screw's reach into the 25mm top, 9mm short of its face
+BUTTON_XS = (-560 * mm, -280 * mm, 0 * mm, 280 * mm, 560 * mm)  # the side aprons' buttons, along x
+END_YS = (-180 * mm, 180 * mm)  # the end aprons' buttons, along y
 
 
 class Leg(Part):
@@ -77,6 +82,8 @@ class Top(Part):
     width: Length = 900 * mm
     peg_x: Length = 13 * mm  # the pegs' centres in from the shoulder
     peg_y: Length = 330 * mm  # the outer pegs, either side of the middle
+    button_y: Length = 0 * mm  # the side buttons' screws off the centre line (0: no pilots)
+    button_x: Length = 0 * mm  # the end buttons' screws off the middle
 
     def build(self):
         self.field = Box(self.length, self.width, TOP_T)
@@ -95,6 +102,10 @@ class Top(Part):
                 inward = towards_middle if y < 0 * mm else -towards_middle
                 setattr(self, f"slot_{i}{j}", Extrude(Sketch.slot(slot, PEG_D, along="v").on(
                     face, offset=(0 * mm, y + inward)), TONGUE_T, cut=True))
+        if self.button_y > 0 * mm:  # the buttons' screws' pilots, blind up into the underside, past the screw's reach
+            at = [*(xyz(x=x, y=s * self.button_y) for s in (-1, 1) for x in BUTTON_XS),
+                  *(xyz(x=s * self.button_x, y=y) for s in (-1, 1) for y in END_YS)]
+            self.pilots = Holes(hole.pilot(SCREW, "hardwood"), PILOT_DEPTH, at=at).through(self.field.bottom)
 
 
 class Breadboard(Part):
@@ -153,9 +164,21 @@ class Table(Assembly):
             for a in aprons:
                 setattr(self, f"mt_{i}{a}", wood.mortise_tenon(getattr(self, f"leg_{i}"), getattr(self, f"apron_{a}"),
                                                                reason=why))
+        # buttons: on the side aprons each stands off its apron by the top's swell there; on the end aprons the top
+        # slides along the groove, 3mm off; each screwed up into the top (#8 pan head, its length by rule C)
+        inner_y = ay - APRON_T / 2
+        swell = wood.seasonal(WOOD, inner_y, sawn=Top.sawn).swell  # at the apron's face: more than at the button
+        reach = wood.Button.tongue - GROOVE_D  # how far the tongue's tip is nearer the groove's bottom than the body
+        stand_off = swell + MARGIN + max(reach, 0 * mm)  # the body off the apron, the tip off the groove's bottom
+        y0 = inner_y - stand_off - wood.Button.length
+        x0 = ax - APRON_T / 2 - 3 * mm - wood.Button.length
+        poses = {"n": [Pose(x, y0, h, turn=90 * deg) for x in BUTTON_XS],
+                 "s": [Pose(x, -y0, h, turn=-90 * deg) for x in BUTTON_XS],
+                 "e": [Pose(x0, y, h) for y in END_YS], "w": [Pose(-x0, y, h, turn=180 * deg) for y in END_YS]}
+        by, bx = wood.Button.screw_at(poses["n"][0])[1], wood.Button.screw_at(poses["e"][0])[0]
         # the top and its breadboard ends
         field = self.length - 2 * self.breadboard
-        self.top = Top(length=field, width=self.width).at(0 * mm, 0 * mm, h)
+        self.top = Top(length=field, width=self.width, button_y=by, button_x=bx).at(0 * mm, 0 * mm, h)
         tongue_w = self.width - 2 * TONGUE_SHOULDER
         room = wood.seasonal(WOOD, tongue_w / 2, sawn=Top.sawn).swell + 1 * mm
         bx = field / 2 + self.breadboard / 2
@@ -168,19 +191,8 @@ class Table(Assembly):
                 setattr(self, f"peg_{e}{j}", Peg().at(sx * px, y, h))
             setattr(self, f"pegged_{e}", Cut(getattr(self, f"end_{e}"),
                                              by=[getattr(self, f"peg_{e}{j}") for j in range(3)]))
-        # buttons: on the side aprons each stands off its apron by the top's swell there; on the end aprons the top
-        # slides along the groove, 3mm off
-        inner_y = ay - APRON_T / 2
-        swell = wood.seasonal(WOOD, inner_y, sawn=Top.sawn).swell  # at the apron's face: more than at the button
-        reach = wood.Button.tongue - GROOVE_D  # how far the tongue's tip is nearer the groove's bottom than the body
-        stand_off = swell + MARGIN + max(reach, 0 * mm)  # the body off the apron, the tip off the groove's bottom
-        xs = (-560 * mm, -280 * mm, 0 * mm, 280 * mm, 560 * mm)
-        y0 = inner_y - stand_off - wood.Button.length
-        self.buttons_n = wood.Button().at_each([Pose(x, y0, h, turn=90 * deg) for x in xs])
-        self.buttons_s = wood.Button().at_each([Pose(x, -y0, h, turn=-90 * deg) for x in xs])
-        x0 = ax - APRON_T / 2 - 3 * mm - wood.Button.length
-        self.buttons_e = wood.Button().at_each([Pose(x0, y, h) for y in (-180 * mm, 180 * mm)])
-        self.buttons_w = wood.Button().at_each([Pose(-x0, y, h, turn=180 * deg) for y in (-180 * mm, 180 * mm)])
+        for side, places in poses.items():
+            setattr(self, f"buttons_{side}", wood.Button(screw=SCREW).at_each(places))
 
     def checks(self):
         yield from wood.checks(self)

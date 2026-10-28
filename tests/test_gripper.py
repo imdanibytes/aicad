@@ -76,3 +76,22 @@ def test_its_probes_read_the_flex_checks_numbers(root):
     posed = build_file("parts/gripper.py", root=root, overrides={"travel": "2.4mm"}, checks=False)
     probes, errors = read_probes(posed.built, posed.profile)
     assert not errors and {p.path for p in probes} == {"gripper", "gripper.fingers"}
+
+
+def test_its_pin_and_screws_are_bought_sourced_and_sized(result):
+    """Hardware spec §3: the pin is an ISO 8734 dowel pressed into the horn's reamed H7 hole; the bracket's M3 screws
+    come up through the base and the servo's M2 screws down through its flipped tabs, each found and sized by rule C."""
+    from aicad.kernel.connections import Graph
+    from aicad.kernel.fab_bom import bom_build
+
+    bom = bom_build(result, result.profile)
+    rows = {r.designation: r for r in bom.rows}
+    pin = rows["ISO 8734 2 m6 x 12, type A, hardened steel"]
+    assert pin.kind == "bought" and "ISO-8734-1997" in pin.source
+    assert rows["ISO 4762 M3x16"].qty == 2 and rows["ISO 4762 M3x16"].used_on == "fingers–bracket x 2"
+    assert rows["ISO 4762 M2x8"].qty == 2 and rows["ISO 4762 M2x8"].used_on == "servo–bracket x 2"
+    assert not [g for g in bom.gaps if "pin" in g.where or "no source" in g.what], bom.gaps
+    assert not bom.diagnostics, [d.message for d in bom.diagnostics]
+    assert Graph(result.built).link("horn", "pin").touch is not None  # pressed into the horn's arm
+    horn = result.built.children["horn"].part
+    assert horn.pin_hole.spec.resolve("none").fit_class == "H7"

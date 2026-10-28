@@ -270,6 +270,18 @@ def through_depth_of(node: Built, holes, profile) -> float | None:
     return depth if depth > 0 else None
 
 
+def through_depth_at(node: Built, holes, a: HoleAxis, profile) -> float | None:
+    """How thick `node`'s part is along its hole `a` of `holes`, as modelled (mm, `_through_depth`): where the far end
+    of a through hole lies (hardware spec §3: a screw driven up through a hole drilled from the other face bears its
+    head there); None where no material is read round it."""
+    if holes.spec is None:
+        return None
+    resolved = holes.spec.resolve(process_of(node.part, profile).value, profile)
+    outline = _outline(a, holes, resolved, print_direction_of(node.part, profile).value)
+    depth = _through_depth(Rays(node.local_body.shape), a, outline)
+    return depth if depth > 0 else None
+
+
 def measure_hole_check(node: Built, decl, profile) -> Outcome:
     """`decl` (a `HoleCheck`) on its `Holes`' part (`node`), as modelled: each hole of all its instances read on
     its own against its spec's `CheckSpec` (`under seat`: the profile's `min_wall`), the worst reported."""

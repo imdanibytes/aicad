@@ -111,3 +111,12 @@ The design also prints in the middle of its stroke. That halves every leaf's pea
 - `gripper-iso.png`, `gripper-top.png`, `gripper-front.png` and `gripper-from-x-y+z.png`: as printed;
 - `gripper-open-iso.png` and `gripper-closed-iso.png`;
 - `gripper-fingers-poses.png`: the print alone open, at rest and closed.
+
+## Follow-up: dowel pins and screws up through a base (hardware spec §3, 2026-10-28)
+
+This closes the first two gaps of finding 9 and the "screws themselves" line of "Not modelled".
+- **The pin** is now an `aicad.parts.DowelPin("ISO 8734 2", length=12*mm)`: a hardened m6 pin, its source the standard's preview. It is pressed into the horn's arm, which the example's `Horn` drills and reams H7 with `hole.dowel(PIN, fit="press")`. Its head sits flush with the arm's top and its foot 0.6mm over the print's underside, so it runs the slot's whole depth, which is unchanged. The connection graph reads it as a rod pressed into the horn. The BOM row is `ISO 8734 2 m6 x 12, type A, hardened steel`, and the "no source" gap is gone.
+- **The bracket's M3 screws** come up through the fingers' base into blind 10mm pilots in the post's foot, which the bracket now drills from below. The base's clearance holes are drilled down from its top, against the screw. `fab_screws` used to read the head at the hole's mouth and so found no axis. It now counts the head from the hole's far end (`head_side`). Each screw is an M3x16 by rule C: a 10mm grip and 6mm (2·d) into the PETG.
+- **The servo's M2 screws** were the same case, upside down: the servo hangs flipped, so its tab holes point up while the screws go down. They are now M2x8 (a 2.5mm tab and 5.5mm into the 4mm plate, the tip 1.5mm through it under the plate).
+
+Still open: the BOM names the screws ISO 4762 socket heads, as every graph screw is. A thread-forming screw for plastics (a PT-style screw) is section 5's. The slot's drawing gap (finding 9's third item) is untouched.

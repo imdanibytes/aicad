@@ -5,8 +5,8 @@ and naming the fix.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
-from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, clearance_table, counterbore,
-                           import_name)
+from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, WoodScrew, clearance_table,
+                           counterbore, import_name)
 from aicad.catalog.data import CLEARANCE, ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
@@ -204,6 +204,10 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     at assembly needs (`LimitSwitch(adjusted=True)`). A countersink is not slotted (its cone has no seat across a
     slot): a counterbore or no seat."""
     source = caller_source()
+    if isinstance(screw, WoodScrew):  # hardware spec §3: a wood screw's shank hole (`hole.fixings`)
+        from aicad.hole.fixings import wood_clearance
+
+        return wood_clearance(screw, fit, seat, source)
     bolt = _bolt(screw, "hole.clearance", source)
     if slot is not None or along is not None:
         spec = clearance(bolt, fit, seat, recess, d=d, cbore=cbore, named=named)
@@ -364,6 +368,10 @@ def pilot(screw: Bolt, kind: str) -> HoleSpec:
     of material round it (EJOT's boss is about 2·d). On a machined part it cuts the same sizes, a tap drill or a
     thread-forming screw's hole, and `explain()` says so (`hole.tapped` records a thread)."""
     source = caller_source()
+    if isinstance(screw, WoodScrew):  # hardware spec §3: a wood screw's pilot, kind "hardwood" or "softwood"
+        from aicad.hole.fixings import wood_pilot
+
+        return wood_pilot(screw, kind, source)
     bolt = _bolt(screw, "hole.pilot", source)
     if kind not in PILOT_KINDS:
         raise HoleError(f"hole.pilot kind is 'forming' (a thread-forming screw for plastic) or 'machine' (a machine "

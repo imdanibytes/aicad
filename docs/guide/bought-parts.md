@@ -68,3 +68,17 @@ def checks(self):
 A failing message names the stock length that fits, or says none does and suggests another washer under the nut. With `length` left out, `Pivot` picks the length that fits. `nut_washers="auto"` packs one to four washers under the nut until a stock length takes the stack, which an ISO 4014 bolt's thread window often needs.
 
 In the fab BOM, every placed bolt, nut, washer and sleeve is a bought row with its standard, size, length and source (a sleeve gives its cut length). A placed bolt is not counted again as a screw inferred from the holes it passes through.
+
+## Dowel pins and screws up through a base
+
+`DowelPin("ISO 8734 2", length=12*mm)` is a hardened m6 dowel pin (ISO 8734, type A). `DowelPin("ISO 2338 6 h8", ...)` is an unhardened one (ISO 2338, m6 or h8). Each comes at its stock lengths. The diameters, tolerance classes and chamfers are read from the standards' previews. The length range of each diameter is marked `typical`. The pin's axis is its z, from 0 to `length`, and the BOM row reads `ISO 8734 2 m6 x 12, type A, hardened steel`.
+
+`hole.dowel(pin, fit="press")` makes the hole the pin is pressed into. On a machined or bought part it is drilled and reamed H7, and the drawing reads `⌀2 H7 (+0.01/0)`. `fit="slip"` makes the side that locates on the pin and lifts off it: F7, typical. On a print the bore takes `hole.bore`'s press or slide allowance instead. The gripper's horn is reamed H7 for its pin:
+
+```python
+self.pin_hole = Holes(hole.dowel(PIN, fit="press"), at=[xyz(x=10*mm, y=0*mm)]).through(self.arm_0.top)
+```
+
+The fab pack finds a screw either way up. A screw may come up through a base's clearance hole into a pilot or tap above it, while the clearance hole was drilled down from the base's top. The pack counts the screw's head from the hole's far end, where it actually bears, and gives the length by rule C. A hole drilled from the screw's own side has always worked this way. The gripper's two M3 bracket screws (up through the base) and the servo's M2 tab screws (down through the flipped servo's tabs) are found and listed.
+
+`hole.clearance` and `hole.pilot` take a wood screw too: `hole.clearance(WOOD_8_PAN)` gives the shank hole, and `hole.pilot(WOOD_8_PAN, "hardwood")` gives the makers' pilot. Rule C picks the length from the stock inch lengths (1/2 to 3in) so the thread engages at least 3·d (typical, a screw in withdrawal). The table's buttons take `wood.Button(screw=WOOD_8_PAN)`, a shank hole up through the body. The top has a 16mm pilot over each one. The BOM lists `ASME B18.6.1 #8 pan head wood screw x 1-1/4in (31.75mm)`, 14 of them. The screw holds the button to the top, and the tongue stays free in the apron's groove.

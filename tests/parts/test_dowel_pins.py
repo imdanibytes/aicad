@@ -1,0 +1,146 @@
+"""Dowel pins and screws up through a base (hardware spec §3): ISO 8734 and ISO 2338 pins as sourced bought parts,
+`hole.dowel` (reamed H7, slip F7, the class on the drawing; a print's allowance instead), a wood screw's shank hole and
+pilot, rule C over a wood screw's inch lengths, and the fab pack finding a screw driven against its clearance hole."""
+import pytest
+
+from aicad import M5, WOOD_8, WOOD_8_PAN, Assembly, Box, Holes, Part, build, hole, mm, xyz
+from aicad.catalog import lookup
+from aicad.hole.checks import WOOD_STOCK_MM, derived_length, min_engagement, size_name
+from aicad.parts import DOWEL_PINS, DowelPin, PartError, dowel_pin
+
+
+# --- the pins -------------------------------------------------------------------------------------------------------
+
+def test_every_pin_is_sourced_and_its_band_is_iso_286s():
+    for spec in DOWEL_PINS.values():
+        src = spec.source_text
+        assert "ISO 8734:1997" in src or "ISO 2338:1997" in src, spec.name
+        assert spec.lengths and all(a < b for a, b in zip(spec.lengths, spec.lengths[1:])), spec.name
+    lo, hi = dowel_pin("ISO 8734 2").limits()
+    assert (lo, hi) == pytest.approx((2.002, 2.008))  # m6 at 2mm: +0.002/+0.008
+    lo, hi = dowel_pin("ISO 2338 6 h8").limits()
+    assert (lo, hi) == pytest.approx((5.982, 6.0))  # h8 at 6mm: 0/-0.018
+
+
+def test_a_pin_is_found_by_a_word_naming_it_and_iso_2338_defaults_to_m6():
+    names = [i.name for i in lookup("dowel pin")]
+    assert "ISO 8734 2" in names and "ISO 2338 6 h8" in names
+    assert not [i for i in lookup("pin") if getattr(i, "kind", "") == "dowel_pin"]
+    assert dowel_pin("iso 2338 6").name == "ISO 2338 6 m6"
+    with pytest.raises(PartError, match="ISO 8734 1 to 20"):
+        dowel_pin("ISO 8734 7")
+
+
+def test_a_pin_comes_at_a_stock_length_and_names_itself_in_the_bom():
+    pin = DowelPin("ISO 8734 2", length=12 * mm)
+    assert pin.designation == "ISO 8734 2 m6 x 12, type A, hardened steel"
+    with pytest.raises(PartError, match="not a stock length: ISO 8734 2 comes in 5, 6, 8"):
+        DowelPin("ISO 8734 2", length=11 * mm)
+
+
+# --- hole.dowel -----------------------------------------------------------------------------------------------------
+
+class Plate(Part):
+    process = "cnc"
+    material = "steel"
+    fit = "press"
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 10 * mm)
+        self.dowels = Holes(hole.dowel("ISO 8734 4", fit=self.fit), 8 * mm, at=[xyz(x=5 * mm, y=0 * mm)]
+                            ).through(self.body.top)
+
+
+def _callout(part_cls):
+    from aicad.drawing.callouts import hole_callouts
+    from aicad.kernel.fab_holes import hole_rows
+    from aicad.kernel.shop_frame import shop_frame
+
+    r = build(part_cls(), checks=False)
+    rows, _ = hole_rows(r.built, shop_frame(r.built, r.profile), r.profile, {})
+    [c] = hole_callouts(rows)
+    return c
+
+
+def test_the_press_side_is_reamed_h7_on_the_drawing():
+    spec = hole.dowel(DowelPin("ISO 8734 4", length=16 * mm))
+    assert spec.purpose == "bore" and spec.resolve("cnc").fit_class == "H7"
+    assert spec.resolve("cnc").segments[0].d == pytest.approx(4.0)
+    c = _callout(Plate)
+    assert c.text == "⌀4 H7 (+0.012/0) ↧8" and not c.gaps, c
+
+
+def test_the_slip_side_is_f7_and_a_print_takes_its_allowance_instead():
+    class Slip(Plate):
+        fit = "slip"
+
+    assert _callout(Slip).text.startswith("⌀4 F7 (+0.022/+0.01)")
+    printed = hole.dowel("ISO 8734 4", fit="slip").resolve("fdm")
+    assert printed.fit_class is None and printed.segments[0].d == pytest.approx(4.4)
+    assert hole.dowel("ISO 8734 4").resolve("fdm").segments[0].d == pytest.approx(4.1)
+    with pytest.raises(Exception, match="'press'.*'slip'"):
+        hole.dowel("ISO 8734 4", fit="snug")
+
+
+# --- wood screws ----------------------------------------------------------------------------------------------------
+
+def test_a_wood_screws_holes_are_the_makers_charts():
+    assert hole.clearance(WOOD_8_PAN).resolve("wood").segments[-1].d == pytest.approx(11 / 64 * 25.4)
+    assert hole.pilot(WOOD_8_PAN, "hardwood").resolve("wood").segments[0].d == pytest.approx(25.4 / 8)
+    assert hole.pilot(WOOD_8_PAN, "softwood").resolve("wood").segments[0].d == pytest.approx(7 / 64 * 25.4)
+    sunk = hole.clearance(WOOD_8, seat="countersink").resolve("wood").segments[0]
+    assert sunk.shape == "cone" and sunk.angle == pytest.approx(82)
+    with pytest.raises(Exception, match="pan head"):
+        hole.clearance(WOOD_8_PAN, seat="countersink")
+    with pytest.raises(Exception, match="'hardwood' or 'softwood'"):
+        hole.pilot(WOOD_8_PAN, "forming")
+
+
+def test_rule_c_takes_a_wood_screws_inch_lengths_engaging_three_d():
+    pilot = hole.pilot(WOOD_8_PAN, "hardwood")
+    least = min_engagement(pilot)[0].value
+    assert least == pytest.approx(3 * 0.164 * 25.4) and size_name(WOOD_8_PAN) == "#8"
+    assert derived_length(WOOD_8_PAN, 19.0, least, least, 16.0) == (31.75, False)  # the table's buttons: 1-1/4in
+    assert derived_length(WOOD_8_PAN, 19.0, least, least, 5.0) == (None, True)
+    assert 31.75 in WOOD_STOCK_MM and derived_length(M5, 6.0, 5.0, 5.0, None) == (12.0, False)
+
+
+# --- a screw up through a base --------------------------------------------------------------------------------------
+
+def _stack(clearance_from_top: bool, screw=M5):
+    """A 6mm base, its clearance hole drilled from its top or its underside, and a block on it with a blind tap up
+    into its underside: the screw comes up through the base."""
+
+    class Base(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 6 * mm)
+            face = self.body.top if clearance_from_top else self.body.bottom
+            self.holes = Holes(hole.clearance(screw), at=[xyz(x=0 * mm, y=0 * mm)]).through(face)
+
+    class Block(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 20 * mm).at(0 * mm, 0 * mm, 6 * mm)
+            self.taps = Holes(hole.tapped(screw), 12 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.bottom)
+
+    class Stack(Assembly):
+        def build(self):
+            self.base = Base()
+            self.block = Block()
+
+    from aicad.kernel.fab_screws import screw_rows
+
+    r = build(Stack(), checks=False)
+    return screw_rows(r.built, r.profile)
+
+
+@pytest.mark.parametrize("from_top", [True, False])
+def test_a_screw_up_through_a_base_is_found_and_sized_by_rule_c(from_top):
+    [row], gaps = _stack(from_top)
+    assert (row.screw.name, row.length, row.grip, row.source) == ("M5", 12.0, pytest.approx(6.0), "derived"), row
+    assert row.path_a.endswith("base") and row.path_b.endswith("block") and not gaps

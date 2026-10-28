@@ -81,16 +81,46 @@ def _quiet(err):
     return str(err), None
 
 
-def mouth_of(unit, s):
-    """Where screw `s`'s head bears: its clearance hole's mouth on `unit` (world), the hole on its axis."""
-    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth
+def head_side(unit, s, profile=None):
+    """`(where screw s's head bears, whether it runs against its clearance hole)` on `unit` (world), the hole on its
+    axis; None when none is. A hole drilled the screw's way: its mouth (W3 fix batch 14: along a slot, where the screw
+    sits in it). Hardware spec §3: a hole drilled from the other face (a screw driven up through a base into a part
+    above, the hole drilled down from the base's top) bears the head on its far end, the part's thickness along the
+    hole past its mouth (`hole_checks.through_depth_at`)."""
+    from aicad.kernel.hole_checks import _world, hole_axes, screw_mouth, through_depth_at
 
     for a in hole_axes(unit, s.through):
         _, into, _ = _world(unit, a)
-        mouth = screw_mouth(unit, a, s.through, s.point) if _dot(into, s.axis) > 0.999 else None
-        if mouth is not None:  # W3 fix batch 14: along a slot, where the screw sits in it
-            return mouth
+        along = _dot(into, s.axis)
+        if abs(along) < 0.999:
+            continue
+        mouth = screw_mouth(unit, a, s.through, s.point)
+        if mouth is None:
+            continue
+        if along > 0:
+            return mouth, False
+        depth = through_depth_at(unit, s.through, a, profile)
+        if depth is None:
+            continue
+        return tuple(m + depth * d for m, d in zip(mouth, into)), True
     return None
+
+
+def mouth_of(unit, s, profile=None):
+    """Where screw `s`'s head bears on `unit` (world): `head_side`'s point, or None."""
+    got = head_side(unit, s, profile)
+    return None if got is None else got[0]
+
+
+def _bearing(spec, screw, reversed_: bool) -> float:
+    """`hole.checks.bearing_depth`, or for a screw driven against its hole (`head_side`) the plain far end's: its seat
+    (a counterbore, a countersink) is on the other face, so a socket head bears on the surface and a flat head stands
+    a head's height above it."""
+    from aicad.hole.checks import bearing_depth
+
+    if not reversed_:
+        return bearing_depth(spec, screw)
+    return -screw.head_h.value if getattr(screw, "head", None) in ("flat", "countersunk") else 0.0
 
 
 def hole_keys(root, s) -> tuple:
@@ -111,12 +141,34 @@ def hole_keys(root, s) -> tuple:
     return tuple(keys)
 
 
+WOOD = "ASME B18.6.1"  # a wood screw's standard (hardware spec §3)
+
+
+def standard_of(screw, head) -> str:
+    """A screw's standard: by its catalogue head (`STANDARDS`), a wood screw's ASME B18.6.1."""
+    return WOOD if getattr(screw, "kind", None) == "wood_screw" else STANDARDS.get(head, head)
+
+
+def _inch(mm: float) -> str:
+    """A wood screw's length in inches as sold: `1-1/4in`."""
+    from fractions import Fraction
+
+    v = Fraction(mm / 25.4).limit_denominator(16)
+    whole, part = divmod(v, 1)
+    return (f"{whole}-{part}in" if whole and part else f"{whole}in" if whole else f"{part}in")
+
+
 def designation_of(r) -> str:
-    """The BOM designation of `r`'s fastener row (a `ScrewRow`): "ISO 4762 M5x16", or its gap's words."""
+    """The BOM designation of `r`'s fastener row (a `ScrewRow`): "ISO 4762 M5x16", a wood screw's "ASME B18.6.1 #8
+    pan head wood screw x 1-1/4in (31.75mm)", or its gap's words."""
     from aicad.hole.checks import size_name
 
     size = size_name(r.screw)
-    standard = STANDARDS.get(r.head, r.head)
+    standard = standard_of(r.screw, r.head)
+    if standard == WOOD:
+        head = f"{r.head} head wood screw"
+        return (f"{standard} {size} {head} x {_inch(r.length)} ({r.length:g}mm)" if r.length is not None else
+                f"{standard} {size} {head}, no stock length (GAP)")
     return (f"{standard} {size}x{r.length:g}" if r.length is not None else
             f"{standard} {size}, length to suit" if r.source == "clip" else
             f"{standard} {size}, no stock length (GAP)")
@@ -158,17 +210,18 @@ def _derive(root, s, profile) -> _Derived:
     """Screw `s`'s length by rule C (tapped, insert, pilot), or by its nut (a nut trap: one pitch past the nut's far
     face, short of a blind trap's end; a clearance with a nut beyond: through b, the nut and one pitch), as the study's
     prototype measured them."""
-    from aicad.hole.checks import bearing_depth, derived_length, fitting_length, nut_geometry, size_name
+    from aicad.hole.checks import derived_length, fitting_length, nut_geometry, size_name
     from aicad.kernel.hole_checks import through_depth_of
     from aicad.kernel.units import _below
 
     a, b = _below(root, s.through.owner), _below(root, s.into.owner)
-    mouth = mouth_of(a, s) if a is not None else None
+    side = head_side(a, s, profile) if a is not None else None
     size = size_name(s.screw)
-    if mouth is None or b is None:
+    if side is None or b is None:
         return _Derived(None, None, None, gap=f"{size}: its clearance hole's axis is not found on its part")
+    mouth, against = side
     along = _dot(tuple(p - m for p, m in zip(s.point, mouth)), s.axis)
-    bear = bearing_depth(s.through.spec, s.screw)
+    bear = _bearing(s.through.spec, s.screw, against)
     into = s.into
     kind = into.spec.purpose if into.spec is not None else "plain"
     nut = ((("nut", f"{NUT} {size} nut", 1),) if kind in ("nut_trap", "clearance") else
@@ -434,7 +487,7 @@ def fasteners(rows, clips, supplied) -> list[Fastener]:
     joints: dict = {}
     for r in [*rows, *clips]:
         size = size_name(r.screw)
-        standard = STANDARDS.get(r.head, r.head)
+        standard = standard_of(r.screw, r.head)
         suit = r.length is None and r.source == "clip"  # a clip's "length to suit" is not a graph screw's gap
         key = ("screw", standard, size, r.length, r.head, suit)
         if key not in merged:

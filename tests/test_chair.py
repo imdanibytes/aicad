@@ -76,6 +76,17 @@ def test_the_bom_lists_the_pivot_hardware(result):
     assert not any("no source" in g.what and "bolt_" in g.where for g in gaps)
 
 
+def test_the_cut_list_cuts_the_sleeves_from_tube_and_buys_the_bolts_by_size(result):
+    from aicad.kernel.fab_cuts import cut_rows
+
+    rows, _, gaps = cut_rows(result, {}, result.profile)
+    assert not [g for g in gaps if "stock length it is cut from" in g.what], [g.what for g in gaps]
+    assert not [r for r in rows if "ISO 4014" in r.designation], [r.designation for r in rows]
+    sleeves = [r for r in rows if r.designation.startswith("spacer sleeve")]
+    assert len(sleeves) == 3 and all(r.note == "x 2" and r.stock.startswith("cut from steel tube 12 x 1.5")
+                                     for r in sleeves), sleeves
+
+
 def test_it_builds_folded(root):
     folded = build_file("parts/chair.py", root=root, overrides={"fold": "86.6deg"}, skip=["turns"])
     assert folded.built is not None

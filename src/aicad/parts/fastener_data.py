@@ -99,6 +99,11 @@ TUBE_RANGE = Source("precision steel tube, EN 10305-1 (Zelpo's standard range)",
                     "typical", url="https://archiv.steeltube.sk/standard",
                     note=f"{_DAY}; the range, not each size: the sizes here are within it, chosen to clear ISO 273's "
                          "medium hole of each bolt; check your stockist's list")
+TUBE_STOCK = Source("E. Horst, seamless precision tube EN 10305-1 30 x 1.5 E235 (stockist's page)", "sold by the 6m "
+                    "length, mill lengths ('HL') 5 to 7m", "public",
+                    url="https://www.ehorst.de/en/Seamless-Precision-Tube-EN-10305-1-30-0-x-1-5-mm-E235-HL-5-7-mtr-"
+                        "1282911.html",
+                    note=f"{_DAY}; one size's page: the smaller tubes here are taken as sold the same way")
 
 # --- the specs ------------------------------------------------------------------------------------------------------
 
@@ -378,6 +383,12 @@ class SleeveSpec(_BoughtIn):
     @property
     def bore(self) -> float:
         return self.od.value - 2 * self.wall.value
+
+    @property
+    def stock(self) -> str:
+        """The piece a sleeve is cut from, as the cut list orders it."""
+        return (f"cut from steel tube {self.od.value:g} x {self.wall.value:g} (EN 10305-1), sold by the 6m length "
+                f"(mill lengths 5 to 7m; {TUBE_STOCK.title.split(',')[0]})")
 
     @property
     def part(self) -> str:

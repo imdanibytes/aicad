@@ -6,8 +6,9 @@ row for each crimp contact the catalogue names.
   maker's `end_min` to `end_max` (`fab-rail-end` outside them);
 - ball screws: each end's journal by THK's shape (`BallScrewSpec.ends()`) and the `EndSupport` that touches it;
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
-- drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); any other part with a `length`: its
-  length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
+- drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); spacer sleeves: cut from the tube
+  their spec names (`SleeveSpec.stock`); hardware sold by its size (`sold_by_size`: a bolt, a pin) is no row; any
+  other part with a `length`: its length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
   length, the maker's cut tolerance, a ball screw's machined ends, the piece it is cut from; past the maker's longest
   piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
   a `Gap` of its own.
@@ -287,6 +288,10 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             continue
         if not isinstance(length, Quantity):
             continue
+        if getattr(part, "sold_by_size", False):  # a bolt's or a pin's length is in its designation: bought as is
+            if getattr(part, "hardware_kind", "") == "sleeve":  # a sleeve is cut from tube (its designation says so)
+                groups.setdefault(_designation(part), []).append((node, parent, length.value))
+            continue
         desig = f"{_designation(part)} {_words(type(part).__name__)} {length.value:g}mm"
         groups.setdefault(desig, []).append((node, parent, length.value))
     rows, diags, gaps, access, cache = [], [], [], [], {}
@@ -311,6 +316,9 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif has(part, "cable-carrier"):
             shown = f"{part.links} links ({_g(length)}mm)"
             stock = "links of its spec"
+        elif getattr(part, "hardware_kind", "") == "sleeve":
+            a = b = "square, deburred"
+            stock = part.spec.stock
         if has(part, "rail") or has(part, "ball-screw"):
             stock = _order(node, desig, length, diags)
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank

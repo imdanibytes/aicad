@@ -1058,6 +1058,15 @@ def card_text(card) -> str:
     return "\n".join(lines)
 
 
+def animation_text(shown: dict, path) -> str:
+    """An animation's line: `iso  800x600  46 frames (fold 0 to 86.6deg; camera orbit)  <path>`."""
+    said = [", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])]
+    if shown.get("camera"):
+        said.append(f"camera {shown['camera']}")
+    return (f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames "
+            f"({'; '.join(s for s in said if s)})  {path}")
+
+
 def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     """A view's legend, indented: its numbered markers, then how many
     labelled faces are not visible in this view (`--json` lists them); an
@@ -1359,13 +1368,27 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False) -> str:
+def animation_file(name: str, view: str, fmt: str = "gif", camera: str | None = None) -> str:
+    """The file an animation writes: `<name>-animate-<view>.<fmt>`; along a camera path `<name>-animate-<v1>-<v2>...`,
+    an orbit `<name>-animate-<view>-orbit...`."""
+    if camera and camera != "orbit":
+        view = camera.replace(",", "-")
+    elif camera == "orbit":
+        view = f"{view}-orbit"
+    return f"{name}-animate-{view}.{fmt}"
+
+
+def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False,
+                field: str | None = None) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (M2d Task 8: friction 22). A negative
     offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
     part in its print pose (L1 `render --print`) is `<name>-print-<view>...`,
-    an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`."""
+    an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`, a field's (`render --field stress`)
+    `<name>-stress-<view>...`."""
+    if field:
+        name = f"{name}-{field}"
     if print_pose:
         name = f"{name}-print"
     if explode:

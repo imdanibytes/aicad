@@ -285,6 +285,10 @@ class _Scene:
     normals: np.ndarray | None = None  # (N, 3) each vertex's surface normal (zeros: that face shades flat)
     fit_points: np.ndarray | None = None  # (K, 3) more points each view is fitted to (an animation's frames' box)
     soft_segments: np.ndarray | None = None  # (T, 2, 3) tangent edges' segments, drawn faint (`_edge_segments`)
+    colour_field: object = None  # `render --field`: the `fields.Field` the parts are coloured by
+    body_spans: list = field(default_factory=list)  # each body's `fields.Span` (None: not coloured by the field)
+    trails: list = field(default_factory=list)  # (k, 3) world polylines drawn over the picture (a leak's path)
+    caption: str | None = None  # a line drawn under the view name (an animation's pose)
 
 
 def _unit(v) -> np.ndarray:
@@ -807,8 +811,9 @@ def view_direction(name) -> tuple[tuple, tuple] | None:
     return tuple(d), up
 
 
-def _camera(name: str):
-    d, up = view_direction(name)
+def _camera(name):
+    """`(direction, right, up)` of a view name, or of a `(direction, up)` pair (an animation's camera path)."""
+    d, up = name if isinstance(name, tuple) else view_direction(name)
     d = _unit(d)
     right = _unit(np.cross(d, up))
     return d, right, np.cross(right, d)
@@ -919,13 +924,16 @@ def _neighbour_max(buf: np.ndarray) -> np.ndarray:
 
 @timed("render.draw")
 def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool = False,
-               fit_box=None) -> RenderedView:
+               fit_box=None, camera=None) -> RenderedView:
     """One view. `panel` px on the right are kept free for the legend.
     `fit_box` (a box's size along x, y and z, mm) sets the scale: the view is
-    fitted to that box, or to what it shows when that is larger."""
+    fitted to that box, or to what it shows when that is larger. `camera`
+    (an animation's) is `(direction, up, centre, scale)`: it looks along
+    `direction` (`name` only labels the picture), at the world point `centre`
+    held in the middle, `scale` px a mm (either None: fitted as above)."""
     w, h = size
     wm = w - panel  # the model's share of the width
-    d, right, up = _camera(name)
+    d, right, up = _camera(name if camera is None else (camera[0], camera[1]))
     v = scene.vertices
     sx, sy, sz = v @ right, v @ up, v @ d
     fit = np.concatenate([v, np.array([f.origin for _, f in scene.frames], dtype=float).reshape(-1, 3)]
@@ -942,6 +950,10 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         box = np.abs(np.asarray(fit_box, dtype=float))
         extent = np.maximum(extent, [np.abs(right) @ box, np.abs(up) @ box])
     scale = float(min(wm * (1 - 2 * MARGIN) / extent[0], h * (1 - 2 * MARGIN) / extent[1]))
+    if camera is not None and camera[2] is not None:
+        cx, cy = float(np.asarray(camera[2]) @ right), float(np.asarray(camera[2]) @ up)
+    if camera is not None and camera[3] is not None:
+        scale = float(camera[3])
     ox = wm / 2
     px = ox + (sx - cx) * scale
     py = h / 2 - (sy - cy) * scale
@@ -979,9 +991,19 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         shading_normals = _smooth_normals(scene, t, np.nonzero(covered)[0], hx, hy, hw, normals)
         diffuse = np.clip(shading_normals @ light, 0.0, 1.0)
         shade = np.where(lit, 0.8 + 0.2 * diffuse, AMBIENT + (1 - AMBIENT) * diffuse)
-        shaded = colours * np.where(flat, 1.0, shade)[:, None]
         pix = np.nonzero(covered)[0]
         stripes = flat & (((pix % hw) // k + (pix // hw) // k) % 7 == 0)  # the hatch's lines a whole pixel wide
+        if scene.colour_field is not None:  # `--field`: each sample's value at its world point, on the colour scale
+            sx_ = ((pix % hw + 0.5) / k - ox) / scale + cx
+            sy_ = cy + (h / 2 - (pix // hw + 0.5) / k) / scale
+            world = np.outer(sx_, right) + np.outer(sy_, up) + np.outer(zbuf[pix], d)
+            got = _field_colours(scene, np.array([f.body for f in scene.faces])[face], world, 1.5 / scale)
+            valued = ~np.isnan(got[:, 0])
+            colours = np.where(lit[:, None], colours, FADED_MIX * colours + (1 - FADED_MIX) * np.array(FADED))
+            colours[valued & ~lit] = got[valued & ~lit]
+            stripes &= ~valued
+            flat = flat & ~valued
+        shaded = colours * np.where(flat, 1.0, shade)[:, None]
         shaded[stripes] = HATCH_LINE
         image[covered] = shaded
 
@@ -1073,6 +1095,10 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     if markers or legend:
         _draw_markers(draw, markers, font)
         _draw_legend(draw, legend, (w - panel, 0, w, h), font)
+    if scene.colour_field is not None:
+        legend = _draw_field_bar(draw, scene.colour_field, (w - panel, 0, w, h), font)
+    for trail in scene.trails:
+        _draw_trail(draw, view, trail, z2, d, scale)
     for point in scene.markers:
         x, y = view.to_pixel(point)
         draw.ellipse((x - 10, y - 10, x + 10, y + 10), outline=(0, 0, 0), width=4)
@@ -1083,10 +1109,85 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         _draw_frame(draw, view, frame, length)
     _draw_triad(draw, right, up, h, font)
     draw.text((8, 6), name, fill=EDGE, font=font)
+    if scene.caption:
+        draw.text((8, 8 + FONT_SIZE + 2), scene.caption, fill=EDGE, font=font)
 
     out = BytesIO()
     picture.save(out, format="PNG")  # PIL writes no timestamp
     return RenderedView(name, out.getvalue(), w, h, camera, markers, legend, ids if debug else None)
+
+
+FADED = (214, 214, 210)  # `--field`: a part or face with no value is drawn this light grey...
+FADED_MIX = 0.25  # ...keeping this share of its own colour
+FIELD_PANEL = 118  # px on the right for the field's colour bar
+TRAIL = (214, 30, 170)  # a leak's path: magenta, over any body colour
+
+
+def _field_colours(scene: _Scene, body: np.ndarray, world: np.ndarray, tol: float) -> np.ndarray:
+    """(n, 3) colours of the field at `world` points (n, 3) on bodies `body` (n,), NaN where it has no value."""
+    out = np.full((len(world), 3), np.nan)
+    for b, span in enumerate(scene.body_spans):
+        if span is None:
+            continue
+        mine = body == b
+        if not mine.any():
+            continue
+        pts = world[mine]
+        if span.placement is not None:
+            m = span.placement.Inverted()
+            rot = np.array([[m.Value(i, j) for j in (1, 2, 3)] for i in (1, 2, 3)])
+            pts = pts @ rot.T + np.array([m.Value(i, 4) for i in (1, 2, 3)])
+        values = span.values(pts[:, :2], tol)
+        out[mine] = scene.colour_field.colours(values)
+    return out
+
+
+def _draw_field_bar(draw, fld, box, font) -> tuple:
+    """The field's colour bar in `box` (its top the name and unit, its ticks the values) and its legend lines."""
+    x0, y0, x1, y1 = box
+    top, bottom = y0 + 40, y1 - 40
+    bx = x0 + 12
+    for y in range(top, bottom + 1):  # high at the top
+        c = fld.colours(np.array([fld.hi - (fld.hi - fld.lo) * (y - top) / max(bottom - top, 1)]))[0]
+        draw.line((bx, y, bx + 16, y), fill=tuple(int(round(v)) for v in c))
+    draw.rectangle((bx, top, bx + 16, bottom), outline=EDGE)
+    draw.text((x0 + 8, y0 + 8), fld.name, fill=EDGE, font=font)
+    draw.text((x0 + 8, y0 + 8 + FONT_SIZE + 2), fld.unit, fill=EDGE, font=font)
+    for k in range(5):
+        y = bottom - (bottom - top) * k / 4
+        value = fld.lo + (fld.hi - fld.lo) * k / 4
+        draw.line((bx + 16, y, bx + 21, y), fill=EDGE)
+        draw.text((bx + 24, y), f"{value:.3g}", fill=EDGE, font=font, anchor="lm")
+    return (f"{fld.name} ({fld.unit}): {fld.lo:.3g} to {fld.hi:.3g}", fld.peak, fld.note)
+
+
+def _draw_trail(draw, view: RenderedView, trail, z2: np.ndarray, d, scale: float) -> None:
+    """A world polyline over the picture: solid where nothing drawn stands in front of it, dashed where something
+    does; a dot at each end."""
+    pts = np.asarray(trail, dtype=float)
+    if len(pts) < 2:
+        return
+    hh, hw = z2.shape  # the depth buffer, `k` samples a pixel each way
+    k = hw // view.width
+    xy = [view.to_pixel(p) for p in pts]
+    depth = pts @ d
+    tol = 3.0 / scale
+    for (xa, ya), (xb, yb), za, zb in zip(xy[:-1], xy[1:], depth[:-1], depth[1:]):
+        n = max(2, int(math.hypot(xb - xa, yb - ya) / 3) + 1)
+        for k in range(n - 1):
+            f0, f1 = k / (n - 1), (k + 1) / (n - 1)
+            fm = (f0 + f1) / 2
+            xm, ym, zm = xa + (xb - xa) * fm, ya + (yb - ya) * fm, za + (zb - za) * fm
+            col, row = int((xm + 0.5) * k), int((ym + 0.5) * k)
+            hidden = 0 <= col < hw and 0 <= row < hh and z2[row, col] < zm - tol
+            if hidden and k % 2:
+                continue
+            seg = (xa + (xb - xa) * f0, ya + (yb - ya) * f0, xa + (xb - xa) * f1, ya + (yb - ya) * f1)
+            if not hidden:
+                draw.line(seg, fill=EDGE, width=6)
+            draw.line(seg, fill=TRAIL, width=2 if hidden else 4)
+    for x, y in (xy[0], xy[-1]):
+        draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=TRAIL, outline=EDGE, width=2)
 
 
 def _inside_depth(ids: np.ndarray, limit: int = 64) -> np.ndarray:
@@ -1387,7 +1488,7 @@ def _relative(units: list, root: str) -> list:
 
 def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), highlight=None, labels=False,
                section=None, print_pose=False, explode=None, explode_depth=None, show_flexible=False,
-               steps=False) -> tuple[list, int, int]:
+               steps=False, field=None) -> tuple[list, int, int]:
     """`(view names, width, height)`: `render`'s arguments checked as far as they can be without the build, each
     refusal `bad-render-args` (X1: the render action calls it before it runs the deferred build orders, so a refused
     request never waits for them)."""
@@ -1419,6 +1520,16 @@ def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), hig
         raise AicadError("steps and labels don't combine: number the build steps or the faces", code=BAD_ARGS_CODE)
     if explode is not None and print_pose:
         raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
+    if field is not None:
+        from aicad.kernel.fields import NAMES
+
+        if field not in NAMES:
+            raise AicadError(f"unknown field {field!r}; fields: {', '.join(NAMES)} (from the flex kit's mechanisms)",
+                             code=BAD_ARGS_CODE)
+        for key, given in (("explode", explode is not None), ("labels", labels), ("print_pose", print_pose)):
+            if given:
+                raise AicadError(f"field and {key} don't combine: the field's colour bar takes the legend's place, "
+                                 f"and it is read on the parts as built", code=BAD_ARGS_CODE)
     names = [views] if isinstance(views, str) else list(views)
     for name in names:
         if view_direction(name) is None:
@@ -1452,6 +1563,7 @@ def render(
     steps: bool = False,
     step_numbers=None,
     step_ids=None,
+    field=None,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -1470,7 +1582,9 @@ def render(
     never runs a build order itself). `step_numbers` (None:
     `exploded.number_steps`, the numbers `build-order.md` gives) and
     `step_ids` (the fab pack's: `exploded.step_units`' `numbers` and `ids`)
-    number the steps and head them with their BOM ids."""
+    number the steps and head them with their BOM ids. `field` (`kernel.fields.NAMES`: `stress`, `deflection`)
+    colours the parts that have it by its value, with a colour bar on the right (its range, peak and what it reads
+    are the view's `legend`), every other part faded."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -1482,7 +1596,7 @@ def render(
                              code="bad-target")
     names, w, h = check_args(part=part, views=views, size=size, highlight=highlight, labels=labels,
                              section=section, print_pose=print_pose, explode=explode, explode_depth=explode_depth,
-                             show_flexible=show_flexible, steps=steps)
+                             show_flexible=show_flexible, steps=steps, field=field)
 
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
@@ -1527,6 +1641,16 @@ def render(
         items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part, DatumRef)) else highlight
         highlighted = _highlight(root, bodies, maps, items, frames)
 
+    trails = [c.trail for c in getattr(result, "checks", ()) if not c.passed and getattr(c, "trail", ())] \
+        if isinstance(highlight, str) and highlight == "diagnostics" else []
+    fld, spans = None, []
+    if field is not None:
+        from aicad.kernel.fields import field_of
+
+        fld = field_of(built, field, getattr(result, "profile", None))
+        by_path = {span.path: span for span in fld.spans}
+        spans = [by_path.get(node.part.path) for node, _ in bodies]
+
     font = ImageFont.load_default(size=FONT_SIZE)  # Pillow's bundled scalable font: no system lookup
     cut = None if section is None else _section_args(section)
     if cut is not None:
@@ -1542,7 +1666,11 @@ def render(
             scene.labels = labels
             scene.steps, scene.body_units, scene.numbering = units, body_units, steps
             scene.step_note = note if units else None
-            scenes[side] = (scene, _legend_width(scene, w, font) if labels or steps else 0)
+            scene.colour_field, scene.body_spans, scene.trails = fld, spans, trails
+            if trails:  # a leak's way out reaches past the bodies: the view takes it in
+                scene.fit_points = np.concatenate([np.asarray(t, dtype=float) for t in trails])
+            scenes[side] = (scene, _legend_width(scene, w, font) if labels or steps else
+                            FIELD_PANEL if fld is not None else 0)
         scene, panel = scenes[side]
         view = _draw_view(scene, name, (w, h), font, panel, debug, fit)
         out.append(replace(view, not_exploded=not_exploded, overlaps=crossed, overlaps_unchecked=unchecked)

@@ -1,6 +1,6 @@
 """`aicad help render` (X1 spec §4): what `aicad render` draws and how to ask for it, the text the CLI prints and the
 MCP resource `aicad://reference/render` serves: the views, highlight and labels, sections, the print pose, and the
-exploded view (what it reads, what it moves, what it leaves in place). Pure Python: never imports OCP or
+exploded view (what it reads, what it moves, what it leaves in place), animations, fields and leaks. Pure Python: never imports OCP or
 `aicad.kernel`."""
 
 _LINES = (
@@ -65,13 +65,36 @@ _LINES = (
     "  export --format fab writes the iso exploded view with its steps as fab/explode-iso.png, its numbers",
     "  build-order.md's and each part headed by its BOM id; its README.md lists what it left in place or overlaps.",
     "",
-    "Animation: --animate MOTION [--frames N] (the folding chair), written as <part>-animate-<view>.gif",
+    "Animation: --animate MOTION [--frames N] [--format F] [--camera C] (the folding chair), written as",
+    "  <part>-animate-<view>.gif",
     "  MOTION names a motion port by its path from the root (folding, x.travel: a mech.Slide, Swing or Linkage a",
     "  build() exported with self.port); several, comma-separated, move together, each over its own range. N poses",
     "  (default 24, 2 to 240) from the range's low end to its high, played out and back so it loops. Each frame",
-    "  moves the built solids rigidly, as a sweep's step does: nothing is rebuilt and no check runs. The camera fits",
-    "  the box every frame fills, so it holds still. Cables and belts stay as built (a sweep re-solves them; a frame",
-    "  does not), and a Swing's follower too. Only --views and --size combine with it (bad-render-args otherwise).",
+    "  moves the built solids rigidly, as a sweep's step does: nothing is rebuilt and no check runs; the pose is",
+    "  written under the view's name (folding 43.3deg). Cables and belts stay as built (a sweep re-solves them; a",
+    "  frame does not), and a Swing's follower too.",
+    "  MOTION as NAME=LOW:HIGH (travel=-2.4mm:2.4mm) sweeps a param instead: the target built at N values, checks",
+    "  off, a build a frame (slower; what bends, a flexure, is drawn bent).",
+    "  --format: gif (default; one palette, each frame only where it changed), webp (lossless, about half the",
+    "  GIF), mp4 (H.264) or webm (VP9), written with that extension; mp4 and webm need ffmpeg (AICAD_FFMPEG, the",
+    "  PATH, or the imageio-ffmpeg package; needs-encoder otherwise).",
+    "  --camera orbit turns each view's camera once about z over the loop; --camera iso,front,top moves one camera",
+    "  from view to view and back (one animation, <part>-animate-iso-front-top.gif, --views not read). With a",
+    "  camera, MOTION is optional: without one it turns the build as built. Every frame has one scale and centre.",
+    "  Only --views, --size, --frames, --format, --camera and --field combine with it (bad-render-args otherwise).",
+    "",
+    "Fields: --field stress|deflection, written as <part>-<field>-<view>.png",
+    "  Colours each part that has the field by its value (dark blue low to yellow high), a colour bar on the right",
+    "  with its range; every other part, and any face with no value, light grey. The legend lines: the range, the",
+    "  peak (where), what it reads. From the flex kit (flex.make), at the travel the part is built at",
+    "  (-o travel=...): stress, each leaf's N/A + My/I through its thickness, its magnitude, the roots' Kt counted",
+    "  (as flex stress reads it), at the material's modulus; deflection, how far each point moved from the print",
+    "  (a body by its rigid motion, a leaf between its nodes). With --animate NAME=LOW:HIGH every frame shares the",
+    "  largest frame's scale. Not with --explode, --labels or --print, nor with a rigid MOTION.",
+    "",
+    "Leaks: when fluid.passages fails, --highlight diagnostics draws the way the water gets out (magenta, dashed",
+    "  where a body hides it) and marks its narrowest gap; the check's message names that gap and the section to",
+    "  render (see it: render --highlight diagnostics --section xz:0).",
 )
 
 

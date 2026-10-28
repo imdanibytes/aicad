@@ -181,6 +181,8 @@ STOPPING = frozenset({
     "bad-follows",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
     "bad-render-args",
+    # `render --animate --format mp4|webm` with no ffmpeg to encode it (`aicad.kernel.animate`)
+    "needs-encoder",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)
     "unknown-path",
     # a `measure` expression (`aicad.kernel.measure_expr`): malformed, naming something with no such measure,

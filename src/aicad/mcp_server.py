@@ -164,7 +164,7 @@ from aicad.drawing.help import drawing_text as drawing_help_text
 from aicad.render_help import render_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
-from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
+from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
                            compare_files, drawing_text, error_text, export_text, inspect_text, legend_text, measure_text,
                            not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
                            short_tree, skills_lines, test_dir, test_text, write_png)
@@ -672,12 +672,24 @@ class AicadTools:
                 description="with explode, draw the cables and belts (hidden by default), riding with their "
                             "assembly, not pulled off")] = False,
             animate: Annotated[str | None, Field(
-                description="an animated GIF a view, written as <part>-animate-<view>.gif: the build moved through "
+                description="an animation a view, written as <part>-animate-<view>.gif: the build moved through "
                             "a motion port's whole range and back (its path from the root: folding, x.travel; "
-                            "several comma-separated move together), the first frame returned as the image. Only "
-                            "views and size combine with it")] = None,
+                            "several comma-separated move together), the pose written in each frame, the first "
+                            "frame returned as the image. Only views, size, frames, format and camera combine with "
+                            "it")] = None,
             frames: Annotated[int | None, Field(
                 description="with animate, the poses one way (2 to 240, default 24)")] = None,
+            format: Annotated[Literal["gif", "webp", "mp4", "webm"] | None, Field(
+                description="with animate or camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "
+                            "(VP9); mp4 and webm need ffmpeg")] = None,
+            camera: Annotated[str | None, Field(
+                description="move the camera while it plays: 'orbit' (one turn about z from each view), or views "
+                            "to move between and back ('iso,front,top', one animation); without animate it turns "
+                            "the build as built")] = None,
+            field: Annotated[Literal["stress", "deflection"] | None, Field(
+                description="colour the parts by a field the model solves, with a colour bar: a flex kit "
+                            "mechanism's leaf stress (MPa) or deflection (mm) at the pose it is built in; written "
+                            "as <part>-<field>-<view>.png. Not with explode, labels or print_pose")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
@@ -703,21 +715,22 @@ class AicadTools:
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
                               labels=labels, section=cut, print_pose=print_pose, checks=checks,
                               explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible,
-                              **({"animate": animate} if animate else {}), **({"frames": frames} if frames else {}))
+                              **{k: v for k, v in (("animate", animate), ("frames", frames), ("format", format),
+                                                   ("camera", camera), ("field", field)) if v})
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output.get("animations", ()):
                 png = shown.pop("png")
-                path = directory / f"{name}-animate-{shown['view']}.gif"
-                failed = write_png(shown.pop("gif"), path)
+                path = directory / animation_file(name, shown["view"], shown["format"], shown["camera"])
+                failed = write_png(shown.pop("data"), path)
                 if failed:
                     return pngs, failed
                 shown["path"] = str(path)
                 pngs.append(png)
             for shown in output.get("views", ()):
                 png = shown.pop("png")
-                path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None)
+                path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None, field)
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed
@@ -728,9 +741,7 @@ class AicadTools:
         def text(output, _):
             lines = []
             for shown in output.get("animations", ()):
-                spans = ", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])
-                lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames "
-                             f"({spans})  {shown['path']}")
+                lines.append(animation_text(shown, shown["path"]))
             for shown in output.get("views", ()):
                 lines.append(f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['path']}")
                 lines += legend_text(shown["legend"], steps=steps)

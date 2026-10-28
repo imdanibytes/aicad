@@ -111,3 +111,13 @@ The design also prints in the middle of its stroke. That halves every leaf's pea
 - `gripper-iso.png`, `gripper-top.png`, `gripper-front.png` and `gripper-from-x-y+z.png`: as printed;
 - `gripper-open-iso.png` and `gripper-closed-iso.png`;
 - `gripper-fingers-poses.png`: the print alone open, at rest and closed.
+
+## Follow-up: mechanisms, round two (plan rev 2 item 7, 2026-10-28)
+
+Spec `docs/superpowers/specs/2026-10-28-aicad-mechanisms-round-two-design.md`.
+
+- Finding 3 (closed): `m.leaf(t=(ends, middle))` tapers a leaf, and `m.notch` makes circular and elliptical notch hinges with their Kt (`flex_rules.kt_notch`).
+- Finding 4 (written up, not built): `docs/superpowers/research/2026-10-28-spatial-linkages-and-out-of-plane-flexures.md`.
+- Finding 5 (closed): `m.guide` adds a ground pin in a slot. Two pins now guide the shuttle; unguided, the 30mm grip found no equilibrium.
+- Finding 6 (closed): `m.stop` makes hard stops, solved as contact. The guide slots' ends are stops 3mm out.
+- Finding 7 (closed): `m.crank` is a rotary drive with its torque solved, and `m.drive(load=)` is a force drive. The servo is now a crank (±14deg, 0.0885 N·m limit), and the grip stalls at 1.64 N a jaw on the 20mm object and 2.76 N on the 30mm.

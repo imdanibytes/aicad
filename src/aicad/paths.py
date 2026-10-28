@@ -46,6 +46,7 @@ import re
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature
+from aicad.core.freeform import Skin
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -203,6 +204,8 @@ def _absent(feature: Feature) -> set[str]:
     `start` and `end`, and a `Sweep`'s along a closed spine (a ring)."""
     if isinstance(feature, Sweep) and feature.along.closed:
         return {"start", "end"}
+    if isinstance(feature, Skin):  # a tip's or an open end's cap; inner and rim unless hollow (open)
+        return feature.absent()
     return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
 
 
@@ -259,6 +262,11 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         if len(sources) != derived or not all(isinstance(r, Ref) for r in sources):
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
+    if name in _absent(feature) and isinstance(feature, Skin):
+        why = ("that end of the Skin is a tip (a point)" if name in ("start", "end") and feature.tips[name == "end"]
+               else "the Skin is open there (its rim is rim)" if name == feature.open
+               else "only a hollow Skin (wall=) has it" + (", open at an end (open=)" if name == "rim" else ""))
+        raise _NotThere(f"{owner} has no face '{name}': {why}")
     if name in _absent(feature) and isinstance(feature, Sweep):
         raise _NotThere(f"{owner} has no face '{name}': a Sweep along a closed spine is a ring, with no start or end")
     if name in _absent(feature):

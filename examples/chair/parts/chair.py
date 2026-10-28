@@ -5,7 +5,8 @@ Intake:
 - Purpose: a folding chair for camping and the garden, for one adult (assumed: the user asked for "a folding camp
   chair" that tests "linkages that change shape": a four-bar that folds is the common one).
 - Size: a 440mm seat height at its rear, 400mm deep and 450mm wide between the rails, the back 860mm off the floor;
-  it folds to about 120mm thick (assumed: a typical camp chair's).
+  it folds to under 180mm thick across its frame (assumed; `mech.folds` measures 174mm: the front frame's 28deg bend
+  at the seat sets it, the folded bundle following the bend).
 - Load: a 100kg sitter with margin, at EN 12520:2015's static loads for a chair whose back leans 70deg or more:
   1300N on the seat, the same with 450N on the back 100mm below its top, and 1300N on the seat's centre line 100mm
   in from its front edge (SGS's EN 12520 reports; EN 1728's methods, stops behind the rear legs). EN 581-2:2015's
@@ -33,16 +34,22 @@ Options considered:
 The linkage (the side view, mm, x forward and z up, the open chair): the front frame (ground) runs from its front foot
 up through the crossing pin `a` to a bend at the seat's back, then up to the top of the back; the rear legs run from
 their foot up through `a` to the stop under the seat's front; the seat turns on `b`, a tab in front of the back; the
-strut joins `c` (a tab on the rear legs, above `a`) to `d` on the seat rail. It was synthesised for the fold: the
-rear legs turned 86.6deg on `a` lie along the front legs, and the seat then lies along the back; of the tabs that
-reach that, these keep the strut's transmission angle at 30deg or more over the fold (so it never nears a toggle)
-and its pin `d` 50mm clear of the back when folded.
+strut joins `c` (a tab on the rear legs, above `a`) to `d` on the seat rail. The strut's pins are synthesised in the
+model (`mech.Linkage.synthesise`, at import: `STRUT`): as the rear legs turn 86.6deg on `a` to lie along the front
+legs, the seat must turn on `b` to lie along the back. `d` is searched along the seat rail's axis and `c` along a
+line 30mm off the rear legs' axis (the tab), `d` kept 50mm off the back and 30mm off the front and rear legs all the
+way (its bolt passes their layers); the best keeps the strut's transmission angle at 34.6deg or more (the hand
+script it replaces reached 30.5deg). Folded, the rear legs snap into a spring clip on each front leg (a bought tube
+clip whose mouth is 88% of the tube: `FoldClip`), which holds it shut; open, the rear legs' tops bear under pads on
+the seat rails, which hold it open under a sitter. Both are `mech.Catch`es.
 
 Layers (y, centre outward, each side): the seat at 225, the front frame at 251.8, the rear legs at 280.2 (a 3mm gap
 between each, for washers, not modelled), the struts outside at 305.4. Each pin is an M8 bolt a side; `d`'s spans the
 front frame's and rear legs' layers inside a spacer sleeve.
 
 What aicad checks: the fold (every pair of links, and the bolts, kept apart over the whole range, `mech.turns`);
+the open stop and the fold clip each seat at their end of the fold, sweep clear over the rest of it and hold their
+way (`mech.holds`); its folded thickness (`mech.folds`); the strut's transmission angle (`mech.transmission`);
 the open chair standing under three load cases, held by its pins, the stop where the rear legs' tops bear under the
 seat and the floor (`mech.stands`: the stop pushes, both feet stay down, the feet's grip, each frame's tubes in
 bending and each bolt in shear and bearing); the welds, the tabs' and pads' among them (`weld.checks`); the bolts in
@@ -56,9 +63,11 @@ from aicad import (
     Box,
     Cut,
     Cylinder,
+    Extrude,
     Length,
     N,
     Part,
+    Sketch,
     Tool,
     check,
     deg,
@@ -80,6 +89,9 @@ BEND = 60.0  # the front frame's bend, centreline radius (a bender's die, 2.7 x 
 TAB_START = LEG[0] / 2 - LEG[1] / 2  # a tab's foot from a leg's axis, mid-wall
 HOLE = 8.4  # an M8 bolt's clearance hole (ISO 273, medium)
 BOLT = 8.0
+MOUTH = 0.88  # the fold clip's mouth, a share of the tube's diameter: the snap
+FOLDED = 180.0  # mm: the folded chair's thickness across its frame, at most (it measures 174)
+CLIP_AT = 150.0  # mm: the fold clips' middles, from `a` down the front legs
 
 # the layers, each side of the middle (world y), mm
 GAP_Y = 3.0  # between layers: a washer's room
@@ -133,13 +145,14 @@ UP = _unit(_sub(F_TOP, F_BEND))  # up the back
 FWD = (UP[1], -UP[0])  # square to it, forward
 A = _cross(F_FLOOR, F_BEND, R_FLOOR, R_TOP)  # the rear legs cross the front legs
 B = (F_BEND[0] + 25 * UP[0] + 34 * FWD[0], F_BEND[1] + 25 * UP[1] + 34 * FWD[1])  # the seat's pivot, on a tab
-C = (304.5, 273.6)  # the strut on the rear legs' tab
-D = (172.4, 446.4)  # the strut on the seat rail
 FOLD = math.degrees(math.atan2(F_BEND[1] - F_FLOOR[1], F_BEND[0] - F_FLOOR[0])
                     - math.atan2(R_TOP[1] - R_FLOOR[1], R_TOP[0] - R_FLOOR[0]))  # the rear legs along the front's
+SEAT_FOLD = math.degrees(math.atan2(F_TOP[1] - F_BEND[1], F_TOP[0] - F_BEND[0])
+                         - math.atan2(S_FRONT[1] - S_BACK[1], S_FRONT[0] - S_BACK[0]))  # the seat along the back
 F_END, F_FOOT = _floor_end(F_FLOOR, F_BEND, LEG[0] / 2)
 R_END, R_FOOT = _floor_end(R_FLOOR, R_TOP, LEG[0] / 2)
 R_UP = _unit(_sub(R_TOP, R_FLOOR))
+R_OUT = (R_UP[1], -R_UP[0])  # square to the rear legs, below them (the side the strut's tab hangs)
 R_STOP = (R_TOP[0] - LEG[0] / 2 * R_UP[1], R_TOP[1] + LEG[0] / 2 * R_UP[0])  # the rear legs' top edge: the stop
 F_STRETCH = _at_z(F_FLOOR, F_BEND, 90.0)  # the front legs' stretcher
 R_STRETCH = (R_END[0] + 30 * R_UP[0], R_END[1] + 30 * R_UP[1])  # the rear legs', by the feet: clear of the front's
@@ -150,6 +163,26 @@ SEAT_TOP = (280.0, 458.0)  # the seat's middle, on the canvas's top
 def _rail_z(x):
     """The seat rails' axis's height at `x`."""
     return S_BACK[1] + (x - S_BACK[0]) * (S_FRONT[1] - S_BACK[1]) / (S_FRONT[0] - S_BACK[0])
+
+
+def _off_rear(along, out):
+    """A point `along` the rear legs' axis from `a` and `out` from it, toward the front foot."""
+    return (A[0] + along * R_UP[0] + out * R_OUT[0], A[1] + along * R_UP[1] + out * R_OUT[1])
+
+
+# the strut's pins, synthesised (a two-position function generation): as the rear legs turn FOLD on `a`, the seat
+# must turn SEAT_FOLD on `b`, to lie along the back. `d` on the seat rail's axis, `c` on its tab 30mm off the rear
+# legs' axis; `d`'s bolt passes the front frame's and rear legs' layers, so it keeps 50mm off the back and 30mm off
+# the front and rear legs (their tubes and its sleeve, with room) all the way.
+TAB_OUT = 30.0  # mm: the strut's tab, from the rear legs' axis to `c` (a longer tab moves better, but bends more)
+STRUT = mech.Linkage.synthesise(
+    turns=[(0 * deg, 0 * deg), (FOLD * deg, SEAT_FOLD * deg)], input=A, output=B,
+    pin=mech.Along((110.0, _rail_z(110.0)), (330.0, _rail_z(330.0))),
+    centre=mech.Along(_off_rear(40, TAB_OUT), _off_rear(170, TAB_OUT)),
+    avoid=[mech.Avoid("ground", F_BEND, F_TOP, 50 * mm, of="b1"),
+           mech.Avoid("ground", F_FLOOR, F_BEND, 30 * mm, of="b1"),
+           mech.Avoid("input", R_FLOOR, R_TOP, 30 * mm, of="b1")])
+C, D = STRUT.best.a1, STRUT.best.b1  # the strut on the rear legs' tab, and on the seat rail
 
 
 def P(p, y=0.0):
@@ -238,6 +271,40 @@ class PivotBolt(Part):
             self.spacer = Cylinder(7 * mm, self.sleeve1 - self.sleeve0).at(0 * mm, 0 * mm, self.sleeve0)
 
 
+class FoldClip(Part):
+    """A spring steel tube clip for 1in tube, bought, riveted to the front leg: it holds the folded chair shut, the
+    rear leg snapping into it as the fold ends. Modelled in its own frame: its z along the legs, its x square to them
+    in the fold's plane (the side the rear leg comes from is -x), its y across the layers (+y toward the front leg).
+    A ring 1.5mm thick round the rear leg (0.2mm clear), its jaws cut square where its mouth is `MOUTH` of the tube's
+    diameter (the snap: the leg pushes them apart going in), and a web from its back across the layers to the front
+    leg (0.2mm off it: the rivet is not modelled)."""
+
+    process = "none"
+    material = "steel"
+    length: Length = 20 * mm
+    toward = 1  # the web's side: +y (the left clip's front leg), -1 for the right's
+
+    def build(self):
+        ri, ro = LEG[0] / 2 + 0.2, LEG[0] / 2 + 1.7
+        xm = -math.sqrt(ri ** 2 - (MOUTH * LEG[0] / 2) ** 2)  # the jaws' ends
+        yo, yi = math.sqrt(ro ** 2 - xm ** 2), math.sqrt(ri ** 2 - xm ** 2)
+        ring = (Sketch.path(start=(xm * mm, yo * mm))
+                .arc_to((xm * mm, -yo * mm), center=(0 * mm, 0 * mm), ccw=False)
+                .line_to((xm * mm, -yi * mm))
+                .arc_to((xm * mm, yi * mm), center=(0 * mm, 0 * mm), ccw=True)
+                .close())
+        self.ring = Extrude(ring, self.length)
+        gap = YR - YF - LEG[0] / 2 - 0.2  # the web's reach across the layers to the front leg's side
+        self.web = Extrude(Sketch.rect(1.5 * mm, gap * mm).at((ri + 0.75) * mm, self.toward * gap / 2 * mm),
+                           self.length)
+
+
+class FoldClipRight(FoldClip):
+    """The right side's fold clip: its web toward -y."""
+
+    toward = -1
+
+
 def _room(at, y0, y1):
     """A `PinRoom` at side-view point `at` through world y from `y0` to `y1` (in a link's own z, -y)."""
     return PinRoom(x=at[0] * mm, y=at[1] * mm, z0=-y1 * mm, z1=-y0 * mm)
@@ -271,6 +338,12 @@ class FrontFrame(Assembly):
         for side in ("l", "r"):
             setattr(self, f"hole_a_{side}", Cut(getattr(self, f"leg_{side}"), by=self.room_a))
             setattr(self, f"hole_b_{side}", Cut(getattr(self, f"tab_{side}"), by=self.room_b))
+        # the fold clips, on the front legs below `a`, in the rear legs' layer: the rear legs snap into them folded
+        down = _unit(_sub(F_FLOOR, A))
+        mid = (A[0] + CLIP_AT * down[0], A[1] + CLIP_AT * down[1])
+        for side, clip, y in (("l", FoldClip, YR), ("r", FoldClipRight, -YR)):
+            at = (mid[0] - 10 * down[0], mid[1] - 10 * down[1])
+            setattr(self, f"clip_{side}", clip().at(at[0] * mm, at[1] * mm, -y * mm, axis=(down[0], down[1], 0)))
         # the back canvas: from 70mm up the back (clear of the tabs) to 25mm under its top rail, sewn into a sleeve
         # round each upright, behind them (its own x from the right upright to the left, its own y back, its own z up
         # the back); its underside the uprights' radius and the gap behind their axes
@@ -418,8 +491,16 @@ class Chair(Assembly):
             mech.Pin("b", self.front, B, self.seat, B, d=d, bolt=bolts["b"]),
             mech.Pin("c", self.rear, C, self.struts, C, d=d, bolt=bolts["c"]),
             mech.Pin("d", self.struts, D, self.seat, D, d=d, bolt=bolts["d"]),
-        ], drive="a", range=(0 * deg, FOLD * deg), at=self.fold, normal="-y",
-            rides=[(self.seat.pad_l, self.rear), (self.seat.pad_r, self.rear)], name="fold")
+        ], drive="a", range=(0 * deg, FOLD * deg), at=self.fold, normal="-y", name="fold", catches=[
+            # open: the rear legs' tops bear up under the seat's pads (the stop `stands` loads)
+            mech.Catch("open stop", self.rear, R_STOP, self.seat, at=0 * deg, normal=(0, 1),
+                       parts=[(self.rear.leg_l, self.seat.pad_l), (self.rear.leg_r, self.seat.pad_r)]),
+            # folded: the rear legs snap into the clips on the front legs; their jaws ride over the tube in the
+            # last 6deg
+            mech.Catch("fold clip", self.front, (A[0] + CLIP_AT * (F_FLOOR[0] - A[0]) / math.dist(F_FLOOR, A),
+                                                 A[1] + CLIP_AT * (F_FLOOR[1] - A[1]) / math.dist(F_FLOOR, A)),
+                       self.rear, at=FOLD * deg, engage=6 * deg,
+                       parts=[(self.front.clip_l, self.rear.leg_l), (self.front.clip_r, self.rear.leg_r)])])
         self.lk.place()
         for name, (y0, y1, _) in BOLTS.items():
             u, v = self.lk.pin_point(name)
@@ -431,6 +512,9 @@ class Chair(Assembly):
 
     def checks(self):
         yield mech.turns(self, self.lk)
+        yield from mech.holds(self, self.lk)
+        yield mech.folds(self, self.lk, at=FOLD * deg, thickness=FOLDED * mm)
+        yield mech.transmission(self.lk, "d", between=("c", "b"), least=30 * deg)
         feet = [(self.front, F_FOOT), (self.rear, R_FOOT)]
         stop = [mech.Stop(self.rear, R_STOP, self.seat, (0, 1), name="rear legs under the seat")]
         if abs(self.fold.value) < 1e-9:  # the load cases are the open chair's

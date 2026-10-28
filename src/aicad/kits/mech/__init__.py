@@ -210,6 +210,16 @@ feet's grip, each link's tubes in bending and each pin in shear and bearing (`ai
                            feet=[(self.front, (414, 0)), (self.rear, (-21, 0))],
                            stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat 1300N")
 
+A linkage is designed as well as checked (mechanisms round two, `aicad.kits.mech.synthesis`, `holding`):
+`mech.Linkage.synthesise(turns=[(0*deg, 0*deg), (86.6*deg, 98.8*deg)], input=A, output=B, pin=mech.Along(p, q),
+centre=box, avoid=[mech.Avoid("ground", p, q, 50*mm, of="b1")])` finds four-bars through two or three positions
+(function generation; `poses=`, `pins=`, `centres=` for motion generation: Burmester's construction over a grid),
+each run through its motion and ranked by its least transmission angle, then clearance (`.best.a1`, `.best.b1`,
+`.text()`). `Linkage(catches=[mech.Catch(name, a, pa, b, at=, normal=, parts=[...])])` says what holds it at an end
+(a stop with `normal=`, else a latch); `yield from mech.holds(self, lk)` checks each seats there, sweeps clear
+elsewhere and holds its way; `mech.folds(self, lk, at=, thickness=)` reads the folded bundle's thickness across the
+frame; `mech.transmission(lk, "d", between=("c", "b"), least=30*deg)` the least transmission angle over the range.
+
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
 their hole tables and drawings call each half out with its fit, "bored with cap bolted on", and
@@ -231,8 +241,10 @@ from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.covers import covers
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
-from aicad.kits.mech.linkage import Linkage, LinkageError, Pin
+from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, Pin
+from aicad.kits.mech.holding import Folds, folds, holds, transmission
 from aicad.kits.mech.stands import Push, Stop, stands
+from aicad.kits.mech.synthesis import Along, Avoid, FourBar, Synthesis, synthesise
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
@@ -250,7 +262,7 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["Catch", "Folds", "folds", "holds", "transmission", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Slide",

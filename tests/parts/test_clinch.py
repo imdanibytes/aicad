@@ -211,3 +211,24 @@ def test_a_clinch_nuts_thread_opens_on_its_shank_a_standoffs_on_its_top():
     nut, standoff = ClinchNut("CLS-M3-1"), Standoff("SO-M3-8")
     assert (nut.thread.target.node, nut.thread.target.role) == (nut.shank, "bottom")
     assert (standoff.thread.target.node, standoff.thread.target.role) == (standoff.body, "top")
+
+
+class FitIntoTheStandoff(Clinched):
+    length = 8
+
+    def checks(self):
+        from aicad import screw_fits
+
+        yield screw_fits(M3, self.length * mm, through=self.card.screw, into=self.standoff.thread)
+
+
+@pytest.mark.parametrize("length, passed", [(8, True), (10, True), (12, False)])
+def test_a_screw_down_a_through_standoff_may_not_run_out_of_its_far_end(length, passed):
+    # the TSO-M3-8's thread is its 8mm and 0.63mm shank: past 8.63mm the tip stands out of the sheet's far face, though
+    # the through hole has no depth
+    fit = FitIntoTheStandoff()
+    fit.length = length
+    [c] = [c for c in build(fit, SHEET).checks if c.name.startswith("screw_fits")]
+    assert c.passed is passed, c.message
+    if not passed:
+        assert "out of the TSO-M3-8's far end" in c.message and "10.4mm" in c.message

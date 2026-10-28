@@ -49,7 +49,8 @@ def pair(**kw):
 def test_a_skew_nailed_joist_on_its_bearer_passes():
     c = one(pair())
     assert c.passed and c.warns is None, c.message
-    assert "about 60mm of each 3.75x90mm nail in bearer" in c.message
+    # each a line: started 30mm up a side face at 30deg, 35mm of it in the joist and 55mm in the bearer
+    assert "35mm in joist, 55mm in bearer (8d 30.0mm)" in c.message, c.message
 
 
 def test_members_apart_are_not_nailed():
@@ -59,7 +60,7 @@ def test_members_apart_are_not_nailed():
 
 def test_too_many_skew_nails_fail():
     c = one(pair(nails=40))
-    assert not c.passed and "faces hold 8" in c.message, c.message
+    assert not c.passed and "two faces hold 2 over the 47mm joint" in c.message, c.message
 
 
 def test_a_face_nail_short_of_8d_fails():

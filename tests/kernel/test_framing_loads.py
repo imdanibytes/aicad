@@ -359,7 +359,7 @@ class Rafter(Assembly):
         self.raf = framing.member(at(0, -100, 150 - 100 * s / c), at(0, 1000, 150 + 1000 * s / c), spec=S,
                                   up=(0, 0, 1))
         self.bm = framing.notch(self.raf, onto=self.plate)
-        self.rp = framing.nail(self.raf, self.plate, size="3.75x90", skew=True)
+        self.rp = framing.nail(self.raf, self.plate, size="3.35x75", skew=True)  # a 37mm seat: 3.75mm nails need 37.5
 
     def checks(self):
         e = framing.span(self.raf, supports=[self.plate, self.ridge], dead=0.3 * kPa, imposed=0.6 * kPa,

@@ -50,11 +50,12 @@ def _short(root, p) -> str:
 
 
 def cuts_of(root) -> dict:
-    """`member part -> [(kind, other part)]`: the notches and trims the framing kit made on each member."""
+    """`member part -> [(kind, other part, args)]`: the notches, trims and end cuts the framing kit made on each
+    member (an end cut's other part is the member itself; its args name the end and the cut)."""
     out: dict = {}
-    for _, _, kind, a, b, _ in joints(root):
-        if kind in ("notch", "trim"):
-            out.setdefault(a, []).append((kind, b))
+    for _, _, kind, a, b, args in joints(root):
+        if kind in ("notch", "trim", "end_cut"):
+            out.setdefault(a, []).append((kind, b, args))
     return out
 
 
@@ -70,6 +71,43 @@ def nail_totals(root) -> dict:
     return out
 
 
+def skew_schedule(root) -> list:
+    """The lines of `timber.md`'s skew nails: where each goes (`aicad.kernel.framing.skew_lines`, read from the
+    members as built): the face of the member it is driven through, where it starts and which way it runs (mm and a
+    unit direction, in the model's axes), and its length in each member."""
+    from aicad.kernel.framing import skew_lines
+    from aicad.kernel.units import resolve
+
+    rows = []
+    for asm, name, kind, a, b, args in joints(root):
+        if kind != "nail" or not args["skew"]:
+            continue
+        joint = _short(root, asm.part) + "." + name if asm is not root else name
+        try:
+            got = skew_lines(resolve(asm, a, None, named=False), resolve(asm, b, None, named=False), a, b,
+                             args["nails"], args["size"])
+        except Exception as e:  # noqa: BLE001: a joint OCCT or the checks fail on is named, not dropped
+            rows.append(f"| {joint} | - | not placed: {type(e).__name__} | | | | |")
+            continue
+        if got["problem"]:
+            rows.append(f"| {joint} | - | not placed: {got['problem']} | | | | |")
+            continue
+        for i, x in enumerate(got["lines"], start=1):
+            start = ", ".join(f"{c:.0f}" for c in x["start"])
+            way = ", ".join(f"{c:.2f}" for c in x["dir"])
+            rows.append(f"| {joint} | {i} | {'+' if x['side'] > 0 else '-'} side of `{_short(root, a)}` | ({start}) | "
+                        f"({way}) | {x['in_a']:.0f} | {x['in_b']:.0f} |")
+    if not rows:
+        return []
+    return ["", "### Skew nails", "",
+            f"Each skew (toe) nail is started a third of its length from the joint on a side face of the member it "
+            f"goes through, on alternate faces, at {rules.SKEW_DEG:g}deg to the square of the joint "
+            f"({rules.SKEW.title}). The table gives where it starts (mm) and the way it runs, in the model's axes, and "
+            f"its length in each member (mm), read from the members as cut.", "",
+            "| joint | nail | face | start (x, y, z) | toward | in through | in into |", "|---|---|---|---|---|---|---|",
+            *rows]
+
+
 def _facts(root, node, profile) -> dict:
     from aicad.kernel.timber_lints import describe
     from aicad.process import MATERIALS, material_of
@@ -78,14 +116,20 @@ def _facts(root, node, profile) -> dict:
     d = describe(node.part, node.local_body.shape, MATERIALS.get(name) if isinstance(name, str) else None)
     trims = {}
     notches = []
-    for kind, other in cuts_of(root).get(node.part, []):
+    free = {}  # an end cut's end (0 its start, 1 its end) -> how
+    for kind, other, args in cuts_of(root).get(node.part, []):
         if kind == "notch":
             notches.append(_short(root, other))
+        elif kind == "end_cut":
+            free[0 if args["end"] == "a" else 1] = args["cut"]
         else:
             trims.setdefault("to", []).append(_short(root, other))
     words = list(d["ends"])
-    if trims.get("to"):  # name what the angled ends are cut to
-        angled = [i for i, e in enumerate(words) if e != "square"] or [1]
+    for i, cut in free.items():
+        words[i] += f", cut {cut}"
+    if trims.get("to"):  # name what the angled ends are cut to (not an end cut's)
+        ends = [i for i in (0, 1) if i not in free]
+        angled = [i for i in ends if words[i] != "square"] or ends[-1:]
         for i, other in zip(angled, trims["to"]):
             words[i] += f", trimmed to {other}"
     d["words"] = words
@@ -192,7 +236,8 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
                 continue
             joint = _short(root, asm.part) + "." + name if asm is not root else name
             lines.append(f"| {joint} | `{_short(root, a)}` | `{_short(root, b)}` | {args['nails']} x {args['size']}mm "
-                         f"| {'skew' if args['skew'] else 'square'} |")
+                         f"| {'skew (below)' if args['skew'] else 'square'} |")
+        lines += skew_schedule(root)
         lines += ["", "| nail (d x length, mm) | count | mass (kg) |", "|---|---|---|"]
         for size, (count, _) in nails.items():
             d, length = rules.nail(size)

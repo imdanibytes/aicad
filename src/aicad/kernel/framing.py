@@ -14,18 +14,29 @@ says so: a smooth nail there carries no withdrawal or lateral load (Eurocode 5).
 something; a notch's depth is its extent across the member's depth (its own x) where it does not run through it,
 over a third of that depth warns `framing-notch`.
 
-**A span** (`run_span`): the member's line, the bearing of each support (the stretch of the line its vertices
-project onto, its middle the support's point), the longest bay between them as a simply supported beam: the
-gravity load square to the member (the dead load over the slope, the imposed on plan or along it, the member's own
-weight), the bending stress M/W on the section as it stands against the spec's strength, the sag 5wL^4/384EI against
-L/300.
+**A span** (`run_span`, `span_facts`): the member's line, the bearing of each support (the stretch of the line its
+vertices project onto, its middle the support's point), the member hinged over each interior bearing (`pieces`), its
+end bays overhanging their outer bearings: the gravity load square to the member (the dead load over the slope, the
+imposed on plan or along it, the member's own weight) and its point loads (`span_of`, each `framing.Load` read by
+`load_gq` from the spans it names). The worst bending stress M/W (each bay's sagging, or an overhang's hogging)
+against the spec's strength, the shear 1.5V / (k_cr b h) against f_v,d, each bay's sag by superposition against L/300;
+each support's reaction (G, Q) and a two-bearing sloped member's thrust (`thrust`: the vertical loads' moment about
+the lower bearing over the rise). A `framing.notch` at a support (`notch_facts`): its depth from the bearing face
+(`notch_box`), the shear on the h_ef left against k_v f_v,d (EN 1995-1-1 6.5.2, `framing_rules.k_v`).
+
+**Nails under a load** (`run_nails_hold`, `nail_capacity`): each nail's Johansen capacity from the joint's facts (its
+diameter, the head side's thickness, the point's penetration, each member's density, pre-drilled or not), its
+withdrawal, the rows' n_ef, k_mod for each combination's duration (`combos`). **A sheet** (`run_sheet`): its
+perimeter nails (`perimeter`) that land in a member. **Racking** (`run_racking`): the wind on the convex outline of
+the face parts above the wall's half height (`face_area`) against the wall's full-height sheets by method A.
 
 **A framing anchor** (`run_tie`): the members touch, and each of its legs lies flush on its member and runs into
 neither. **Uplift** (`run_uplift`): the wind's net pressure over the member's share of the roof (its length by the
 spacing) lifts it; its dead load and own weight, square to it, hold it down; the lift is shared among the supports
 it is tied to by tributary length (`framing_rules.tributary`), and each tie's anchors, and each link of `path` on
 down, must resist their share (`framing_rules.WIND_UPLIFT`: a safe working load against W - 0.6G, a characteristic
-one, reduced by k_mod / gamma_M, against 1.5W - 0.9G)."""
+one, reduced by k_mod / gamma_M, against 1.5W - 0.9G); a nailed link with no anchor, its nails' withdrawal
+(`nails_withdraw`)."""
 import math
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common

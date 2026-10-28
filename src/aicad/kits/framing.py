@@ -51,14 +51,41 @@ it bears on, and a notch cuts no more than a third of the member's depth (`frami
 `framing.span(member, supports=, dead=, imposed=, spacing=)` checks a member as a beam on those supports: bending
 against its spec's design strength and its sag against span/300. An anchor's legs lie flush on their members and
 clear of both. `framing.uplift(rafter, supports=, wind=, dead=, spacing=, path=[(plate, stud), (stud, sole)])`
-checks the wind's net lift on a member against the anchors that tie it down, and on down `path`.
+checks the wind's net lift on a member against the anchors that tie it down, and on down `path`; a link of the path
+nailed and not tied counts its nails' withdrawal (EN 1995-1-1 8.3.2), which a smooth nail in end grain has none of.
+
+**Loads read from the model.** A span's reactions and a sloped span's thrust are `framing.Load`s, read when the checks
+run from the spans they name, so a load follows the design:
+- `framing.span(..., point=[(load, at)])` adds point loads, each a `framing.load(dead=, imposed=)` (kN), a bare force
+  (imposed), `(dead, imposed, at)`, or another span's `framing.reaction(span, at=support)`; `at` is a length along the
+  member from its start or a part bearing on it (the middle of its bearing). Bending, shear and sag are by
+  superposition on the member hinged over each interior bearing; the span also checks shear (`k_cr` 0.67) and, for each
+  `framing.notch` of the member at a support, its notch shear by EN 1995-1-1 6.5.2 (`k_v`, the notch on the
+  bearing's side, a square notch `i = 0`).
+- `framing.thrust(span)`: the outward push at a sloped span's lower bearing (a rafter pair's, which a ceiling tie or
+  the nails at its foot carry); loads add (`a + b`) and scale (`2 * a`).
+- `framing.nails_hold(joint, shear=, withdrawal=, duration="medium", service=2, secondary=False)` checks a
+  `framing.nail` joint's nails against a load (a `framing.Load`, a force, or none): Johansen's lateral capacity
+  (EN 1995-1-1 8.2.2, the rope effect included), the withdrawal (8.3.2), `n_ef` along a row, `k_mod` for each load
+  combination's duration, and shear with withdrawal combined linearly. A smooth nail in end grain takes no lateral
+  load (a third, `secondary=True`, in a secondary structure) and no withdrawal.
+
+**Sheathing and racking.** `framing.sheet(a, b, out=, spec="OSB/3 9", nails="2.65x50", spacing=150*mm)` is a bought
+`Sheet` (`framing_rules.SHEETS`) on the framing's face from corner `a` to corner `b` of its back face, standing off
+along `out`, nailed round its edges at `spacing`; its check finds the nails that land in a member (and refuses a
+sheet that misses the framing), and the BOM buys each as a cut from a full sheet. `framing.racking(wall, wind=,
+face=, shared=2)` checks a wall panel against the wind's push on the parts in `face` above its half height, `shared`
+among the walls that carry it, by EN 1995-1-1 9.2.4.2 method A: each full-height sheet's nails `F_f,Rd b c / s`, x1.2
+at an edge, a sheet narrower than h/4 not counted. The hold-down each sheathed run's ends need (F h / b) is stated,
+not checked.
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
 
 Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
-legs and its own nails' placing, the nails' withdrawal against uplift, screws, bolts, glue,
-sheathing and cladding, the timber's moisture and shrinkage, its preservative treatment, and splices.
+legs and its own nails' placing, screws, bolts, glue, braces, cladding, a roof's diaphragm, hold-downs (stated, not
+checked), racking by method B, the sheets' cut list from whole sheets (each is bought as one), the timber's moisture
+and shrinkage, its preservative treatment, and splices.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses

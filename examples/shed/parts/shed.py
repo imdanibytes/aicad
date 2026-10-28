@@ -21,8 +21,12 @@ Intake:
 - Loads (assumed, typical UK): the roof's dead load 0.3kPa (felt on 11mm OSB) and snow 0.6kPa on plan; the floor's
   0.25kPa dead and 1.5kPa imposed (EN 1991-1-1's domestic floor). Wind: 1.0kPa of net uplift on the roof
   (EN 1991-1-4 for an exposed inland UK site: a peak velocity pressure about 0.8kPa at 3m, times a net pressure
-  coefficient about 1.2 over a 25deg roof's worst zone with internal pressure).
-- Not modelled: the floor deck, the cladding and roof sheathing, the door, windows, felt, fixings to the ground or a
+  coefficient about 1.2 over a 25deg roof's worst zone with internal pressure). The same 1.0kPa, as a pressure on
+  the walls' and roof's faces, racks the walls.
+- Sheathing: 9mm OSB/3 on each wall's outside, nailed with 2.65 x 50mm nails at 150mm round each sheet's edges
+  (100mm on the door wall's two narrow sheets), its joints on studs; the rafters are notched over it at the side
+  walls. Chosen over diagonal braces: a face-nailed brace's end nails into the plates carry far too little.
+- Not modelled: the floor deck, the cladding over the sheathing, the roof's sheathing, the door, windows, felt, fixings to the ground or a
   base, and the timber's preservative treatment.
 
 Options considered:
@@ -42,11 +46,14 @@ the ground; the floor's top at 200mm. Every member is placed by its centreline a
 
 What aicad checks: each nail joint (its members touch, the nails reach 8d into the second member and fit the contact
 at Eurocode 5's spacings), each birdsmouth (a third of the rafter's depth at most) and trim (one piece, bearing on
-what it is cut to); a rafter and a joist as beams (bending against C16's design strength, sag against
-span/300); each rafter's uplift under the wind, down through its hurricane tie, the stud under it and that stud's
-ties to both plates; no two members share volume; every member is a stock section and length. What it does not
-check: racking (the cladding or sheathing braces the walls), the fixings below the sole plate (to the floor and the
-base), the nails' capacity under the loads, the notched rafter's shear at its seat.
+what it is cut to); the rafters, a joist, the ridge and the door header as beams (bending, shear and sag), the
+ridge under the end rafters' reactions and the header under the ridge post's, each read from the model
+(`framing.reaction`), and each rafter's birdsmouth for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails and
+the end rafters' skew nails against the rafters' thrust (`framing.thrust`, `framing.nails_hold`); each rafter's
+uplift under the wind, down through its hurricane tie, the stud under it and that stud's ties to both plates; each
+sheet's nails landing in the framing, and each wall's racking under the wind (method A); no two members share volume;
+every member is a stock section and length. What it does not check: the hold-downs racking needs at each sheathed
+run's ends (stated), the fixings below the sole plate (to the floor and the base), the roof as a diaphragm.
 
     uv run aicad build parts/shed.py --root examples/shed
     uv run aicad export parts/shed.py --root examples/shed --format fab"""

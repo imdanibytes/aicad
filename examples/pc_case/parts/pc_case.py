@@ -9,7 +9,7 @@ Intake:
 - Bending: every bend has an inside radius of 1mm (the sheet's thickness, `[sheet] radius`), K by DIN 6935 (0.325).
 - Plain, not fancy: no front door, no drive bay, no expansion slot (assumed).
 - Fixings: four M3 screws through the cover's sides into PEM CLS-M3-1 self-clinching nuts pressed into the chassis's
-  side lips (PEM's 4.22mm hole, a 0.97mm sheet at least, 4.8mm from an edge: `hole.clinch`, read by the
+  side lips (PEM's 4.22mm hole, a 1.0mm sheet at least, 4.8mm from an edge: `hole.clinch`, read by the
   `sheet-clinch` lint); the board on four PEM TSO-M3-8 standoffs (8mm: ATX 2.2 asks at least 0.250in, 6.35mm, under
   the board, and at 6.35 the I/O aperture's bottom edge falls 3.1mm from the rear panel's bend, inside the 3.5mm a
   hole keeps from a bend) in the base, screwed with four M3 screws through the board. PEM's SO standoff wants a

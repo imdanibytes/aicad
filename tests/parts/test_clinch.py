@@ -19,7 +19,10 @@ SHEET = Profile(process="sheet", material="steel")
 def test_the_tables_hold_pems_figures_with_their_sources():
     n = clinch("CLS-M3-1")
     assert (n.hole, n.min_sheet, n.shank, n.shank_d, n.head_d, n.height, n.edge) == (
-        4.22 * mm, 0.97 * mm, 0.97 * mm, 4.2 * mm, 6.35 * mm, 1.5 * mm, 4.8 * mm)
+        4.22 * mm, 1.0 * mm, 0.97 * mm, 4.2 * mm, 6.35 * mm, 1.5 * mm, 4.8 * mm)
+    # code 1's sheet is PEM's 1.0mm, not its shank's 0.97mm A (a distributor's copy)
+    assert all(clinch(f"CLS-{t}-1").min_sheet == 1.0 * mm for t in ("M3", "M4", "M5"))
+    assert "Zygology" in n.min_sheet.source.title
     assert n.bolt is M3 and not n.standoff and n.through and n.kind == "clinch_nut"
     assert "pemnet.com" in n.hole.source.url and not n.typical
     assert clinch("cls m3 0").min_sheet == 0.8 * mm and clinch("CLS-M4-1").hole == 5.41 * mm
@@ -82,7 +85,8 @@ def test_sheet_findings_name_each_broken_rule():
     assert sheet_findings(n, 1.0, 10, 10, "steel") == []
     found = sheet_findings(n, 0.8, 3.0, 2.0, "stainless_316")
     assert [f.rule for f in found] == ["sheet", "edge", "bend", "hard"]
-    assert "0.97mm or thicker" in found[0].message and "4.8mm" in found[1].message and "SP" in found[3].message
+    assert [f.rule for f in sheet_findings(n, 0.97)] == ["sheet"]  # under its 1.0mm
+    assert "1mm or thicker" in found[0].message and "4.8mm" in found[1].message and "SP" in found[3].message
     assert sheet_findings(clinch("TSO-M3-8"), 0.7) == []
     assert [f.rule for f in sheet_findings(clinch("SO-M3-8"), 1.0)] == ["sheet"]  # SO wants 1.02mm
 

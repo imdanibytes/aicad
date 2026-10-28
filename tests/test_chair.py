@@ -43,7 +43,7 @@ def test_the_stop_holds_it_open_under_each_load(result):
     stops = [c for c in result.checks if ": stop " in c.name]
     assert len(stops) == 3 and all(c.passed and "bears" in c.message for c in stops)
     held = [c for c in result.checks if c.name.endswith(": held")]
-    assert [c.name.split(":")[0] for c in held] == ["seat 1300N", "seat 1300N and back 450N", "front edge 600N"]
+    assert [c.name.split(":")[0] for c in held] == ["seat 1300N", "seat 1300N and back 450N", "front edge 1300N"]
 
 
 def test_it_builds_folded(root):

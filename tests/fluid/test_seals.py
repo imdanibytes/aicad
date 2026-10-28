@@ -40,8 +40,9 @@ def test_a_ring_too_large_for_its_groove_fails_stretch_and_names_one_that_fits()
 
 
 def test_the_extrusion_gap_closes_with_pressure():
-    assert _extrusion_gap(5) == 0.40 and _extrusion_gap(70) == pytest.approx(0.15)
-    assert _extrusion_gap(50) < _extrusion_gap(35) and _extrusion_gap(300) is None
+    # the chart's diametral steps, halved: 0.20mm to 500psi (34.5 bar), 0.075 from 1000 to 1500psi
+    assert _extrusion_gap(5) == 0.20 and _extrusion_gap(34.5) == 0.20 and _extrusion_gap(70) == 0.075
+    assert _extrusion_gap(50) < _extrusion_gap(30) and _extrusion_gap(300) is None
     g = fluid.Gland(fluid.oring(25 * mm, 1.5 * mm), "piston", 28 * mm, gap=0.12 * mm)
     [gap] = [c for c in g.checks(100 * fluid.bar) if c.name.endswith("extrusion gap")]
     assert not gap.ok and "back-up ring" in gap.fix

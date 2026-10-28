@@ -2,8 +2,8 @@
 cold-coiled round-wire spring) with its rate, forces, stresses, solid length and buckling, the checks of a working
 range of lengths, and the spring as a part (`CoilSpring`). Pure Python: never imports OCP or aicad.kernel.
 
-EN 13906-1 and the wire standards (EN 10270-1's patented DH, EN 10270-3's stainless 1.4310) are read from memory:
-the cloud network blocks them, so each `Source` says so."""
+EN 13906-1 and the wire standards (EN 10270-1's patented DH, EN 10270-3's stainless 1.4310) were first written from
+memory; on 2026-10-28 they were read where samples and wire makers' tables open, and each `Source` says what was."""
 import math
 from dataclasses import dataclass
 from typing import ClassVar
@@ -17,17 +17,29 @@ from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.spec import check_of
 
 # wire -> (G MPa, E MPa, Rm(d) = a - b ln(d/mm) MPa (the grade's least tensile strength), the part's material)
-WIRES = {"stainless_302": (70000.0, 185000.0, 2000.0, 220.0, "stainless_302"),
+WIRES = {"stainless_302": (70000.0, 185000.0, 1815.0, 265.0, "stainless_302"),
          "music_wire": (81500.0, 206000.0, 2230.0, 360.0, "steel")}
 STATIC = 0.5  # the static allowable shear stress, of Rm, at the shortest working length
 SOLID = 0.56  # at the solid length (set-free when coiled), of Rm
 EN_13906 = Source("EN 13906-1:2013, cylindrical helical compression springs", "rate G d^4 / (8 D^3 n); Bergstrasser's "
                   "k = (w + 0.5)/(w - 0.75); the solid length n_t d (ground ends), (n_t + 1.5) d (not ground); the least "
                   "sum of gaps S_a = n (0.0015 D^2/d + 0.1 d); buckling by the seating coefficient nu (0.5 both ends "
-                  "guided); an index w = D/d of 4 to 20", "typical", note="from memory: the standard is not open here")
+                  "guided); an index w = D/d of 4 to 20", "typical",
+                  url="https://cdn.standards.iteh.ai/samples/38074/dc919140f4c049d693d94831cb248018/SIST-EN-13906-1-2014.pdf",
+                  note="read 2026-10-28 as far as iTeh's sample of the standard goes (to its section 6): the index's 4 "
+                       "to 20 (table 1) and the rate (AmesWeb's too); the buckling limit agrees with Shigley's "
+                       "stability limit at nu 0.5 and 1. Bergstrasser's k, the solid lengths, S_a and the allowed "
+                       "stresses (0.5 and 0.56 Rm) lie past the sample: unread. Shigley allows 35% of Sut for a "
+                       "stainless spring not set out, under the 0.5 taken here")
 EN_10270 = Source("EN 10270-1 (DH) and EN 10270-3 (1.4310 NS) spring wire", "the least tensile strength Rm by "
-                  "diameter, fitted a - b ln d: DH 2230 - 360 ln d, 1.4310 2000 - 220 ln d MPa (d in mm); G 81.5 and "
-                  "70GPa", "typical", note="from memory, fitted to the tables' lower limits at 1 to 3mm")
+                  "diameter, fitted a - b ln d under the tables' least values at 0.5 to 5mm: DH 2230 - 360 ln d, 1.4310 NS "
+                  "1815 - 265 ln d MPa (d in mm); G 81.5 and 70GPa, E 206 and 185GPa", "typical",
+                  url="https://tubingchina.com/Stainless-Steel-for-Spring-Application.htm",
+                  note="read 2026-10-28: DH's least values 2480, 2230, 1980, 1840 and 1660MPa at 0.5, 1, 2, 3 and 5mm "
+                       "(EN 10270-1) sit within 9MPa of the fit, on the safe side; 1.4310 NS's 2000, 1850, 1650, 1550 "
+                       "and 1400 (EN 10270-3 table 2, tubingchina's; HS's from Rapid Online's excerpt run 150 higher). "
+                       "The 1.4310 fit was 2000 - 220 ln d, recalled, 150 to 250MPa over NS: HS's line. G and E "
+                       "match EN 10270-3 table A.1 (Rapid Online's: G 70 to 73, E 180 to 195GPa)")
 
 
 class SpringError(AicadError):

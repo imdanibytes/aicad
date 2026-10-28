@@ -3,8 +3,9 @@ cross-sections), a radial gland that sizes its groove from the ring and the cyli
 gland's checks (squeeze, stretch or compression, fill, extrusion gap, friction) and the ring as a part (`ORing`).
 Pure Python: never imports OCP or aicad.kernel.
 
-Every rule is the O-ring handbooks' (Parker ORD 5700's gland tables and charts), read from memory: the cloud network
-blocks the makers' sites, so each `Source` says so and the numbers are typical, not a maker's catalogue."""
+Every rule is the O-ring handbooks' (Parker ORD 5700's gland tables and charts), first written from memory and read
+on 2026-10-28 against the copies of Parker's charts and the makers' guides that open (Parker's own PDFs did not read):
+each `Source` says what was read. The numbers are typical, not a maker's catalogue."""
 import math
 from dataclasses import dataclass
 from typing import ClassVar
@@ -18,9 +19,11 @@ from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.spec import check_of
 
-# ISO 3601-1's cross-sections: the inch series (AS568's 0xx to 4xx) and the metric ones DIN 3771 and the makers' lists
-# carry, mm
-SECTIONS = (1.0, 1.5, 1.78, 2.0, 2.5, 2.62, 3.0, 3.53, 4.0, 5.0, 5.33, 6.99)
+# O-ring cross-sections, mm (read 2026-10-28: ISO 3601-1:2002 table 2 in iTeh's sample, AS568's list): AS568's (1.02 to 6.99, the inch series ISO 3601-1 carries too),
+# ISO 3601-1's and DIN 3771's metric series G (1.8, 2.65, 3.55, 5.3, 7), and the round metric sections the makers' lists
+# carry (1, 1.5, 2, 2.5, 3, 4, 5: no standard's)
+SECTIONS = (1.0, 1.02, 1.27, 1.5, 1.52, 1.78, 1.8, 2.0, 2.5, 2.62, 2.65, 3.0, 3.53, 3.55, 4.0, 5.0, 5.3, 5.33, 6.99,
+            7.0)
 SQUEEZE = {"static": (0.15, 0.30), "dynamic": (0.10, 0.20)}  # the gland's squeeze range, of the section
 DEFAULT_SQUEEZE = {"static": 0.20, "dynamic": 0.13}
 WIDTH = 1.4  # the groove's width, of the section, without back-up rings
@@ -29,15 +32,30 @@ MAX_STRETCH = 0.05  # a piston gland's ring stretched onto its groove floor, at 
 MAX_COMPRESSION = 0.03  # a rod gland's ring squeezed round into its groove, at most
 FRICTION = 0.3  # NBR on a turned metal surface, water-lubricated
 E_70 = 5.5  # MPa, the Young's modulus of a 70 Shore A NBR
-# (bar, the largest radial extrusion gap, mm) for a 70 Shore A ring without a back-up ring
-EXTRUSION_70 = ((10.0, 0.40), (35.0, 0.30), (70.0, 0.15), (100.0, 0.10), (140.0, 0.06), (200.0, 0.03))
+# (bar, the largest radial extrusion gap, mm) for a 70 Shore A ring without a back-up ring, up to that pressure: the
+# chart's steps (500, 1000, 1500, 2000 and 3000psi; .016, .010, .006, .004, .002in of diametral clearance), halved
+EXTRUSION_70 = ((34.5, 0.20), (68.9, 0.13), (103.4, 0.075), (137.9, 0.05), (206.8, 0.025))
 HANDBOOK = Source("Parker O-Ring Handbook ORD 5700", "radial glands: squeeze 15 to 30% static and 10 to 20% "
                   "reciprocating, groove width about 1.4 x the section, fill at most 85%, a piston ring stretched at most "
-                  "5%, a rod ring compressed round at most 3%; the extrusion chart for 70 Shore A without back-up rings",
-                  "typical", note="from memory: the cloud network blocks parker.com; check against the handbook")
-LINDLEY = Source("Lindley, 'Load-compression relationships of rubber cylinders' (1966)", "a ring's load per length "
+                  "5%, a rod ring compressed round at most 3%; the extrusion chart (figure 3-2) for 70 Shore A without "
+                  "back-up rings, its clearance diametral", "typical",
+                  url="https://allsealsinc.com/pdfs/Static-oring-glands.pdf",
+                  note="read 2026-10-28 in copies, not Parker's own PDFs (they did not read): Parker's design chart 4-1 "
+                       "(static radial, allsealsinc's copy) squeezes 22 to 32% for the 004 to 050 rings down to 15 to "
+                       "20% for the 425 to 475, and its reciprocating chart 15 to 25% at the 1.78 section, 9% or 8% at "
+                       "3.53 and 5.33: aicad's ranges are the middle sizes', kept; the groove width is the top of "
+                       "Parker's 1.33 to 1.40. The extrusion chart's steps (Seal & Design's 70 Shore A table) are the "
+                       "diametral clearance (Apple Rubber's chart says so): they were taken as the radial gap, twice "
+                       "the limit; now halved. Fill (Global O-Ring's 75 to 90%) and stretch (eFunda's 1 to 5%) agree; "
+                       "the rod ring's 3% and the friction's 0.3 are unread")
+LINDLEY = Source("Lindley, 'Compression characteristics of laterally-unstrained rubber O-rings', J. IRI 1 (1967)",
+                 "a ring's load per length "
                  "F/L = E d2 (1.25 e^1.5 + 50 e^6), e the squeeze", "typical",
-                 note="friction = mu (F/L + p w) pi D, mu 0.3 water-lubricated NBR, w the contact width; an estimate")
+                 note="friction = mu (F/L + p w) pi D, mu 0.3 water-lubricated NBR, w the contact width; an estimate. "
+                      "The title was 'Load-compression relationships of rubber cylinders' (1966), recalled: Lindley's "
+                      "1966 paper is J. Strain Analysis's on rubber units, the O-ring one J. IRI's (1967; as cited in "
+                      "doi:10.1007/s12206-010-0201-2). The formula itself is unread; E 5.5MPa for NBR 70 is unread "
+                      "(Persson's NBR 70 O-ring model, arXiv 2110.10776, takes 7MPa at large strain)")
 
 
 class SealError(AicadError):
@@ -70,7 +88,7 @@ class ORingSpec:
 
 def oring(d1, d2, *, material: str = "nbr", hardness: int = 70) -> ORingSpec:
     """An O-ring `d1` x `d2` (inside diameter x section), NBR 70 Shore A: `fluid.oring(23.52*mm, 2.62*mm)`. The section
-    must be one of ISO 3601-1's (`SECTIONS`); the inside diameter is not checked against a maker's list."""
+    must be one of `SECTIONS` (AS568's, ISO 3601-1's or a maker's round metric one); the inside diameter is not checked against a maker's list."""
     source = caller_source()
     d1 = require(d1, "length", "oring d1", source)
     d2 = require(d2, "length", "oring d2", source)
@@ -78,7 +96,7 @@ def oring(d1, d2, *, material: str = "nbr", hardness: int = 70) -> ORingSpec:
         raise SealError(f"an O-ring's inside diameter is more than 0mm, got {d1}", source=source)
     if not any(abs(d2.value - s) < 1e-6 for s in SECTIONS):
         near = min(SECTIONS, key=lambda s: abs(s - d2.value))
-        raise SealError(f"an O-ring's section is one of ISO 3601-1's ({', '.join(f'{s:g}' for s in SECTIONS)}mm), "
+        raise SealError(f"an O-ring's section is one of AS568's, ISO 3601-1's or the makers' metric ones ({', '.join(f'{s:g}' for s in SECTIONS)}mm), "
                         f"got {d2}; the nearest is {near:g}mm", source=source)
     if hardness != 70:
         raise SealError(f"aicad's extrusion chart is 70 Shore A's; got hardness {value_text(hardness)}", source=source)
@@ -86,16 +104,9 @@ def oring(d1, d2, *, material: str = "nbr", hardness: int = 70) -> ORingSpec:
 
 
 def _extrusion_gap(bar: float) -> float | None:
-    """The largest radial gap (mm) a 70 Shore A ring holds at `bar` without a back-up ring, by log interpolation of
-    `EXTRUSION_70`; None above its last row."""
-    rows = EXTRUSION_70
-    if bar <= rows[0][0]:
-        return rows[0][1]
-    for (p0, g0), (p1, g1) in zip(rows, rows[1:]):
-        if bar <= p1:
-            t = (math.log(bar) - math.log(p0)) / (math.log(p1) - math.log(p0))
-            return math.exp(math.log(g0) + t * (math.log(g1) - math.log(g0)))
-    return None
+    """The largest radial gap (mm) a 70 Shore A ring holds at `bar` without a back-up ring: the step of
+    `EXTRUSION_70` that holds it; None above its last row."""
+    return next((g for p, g in EXTRUSION_70 if bar <= p + 1e-9), None)
 
 
 @dataclass(frozen=True, init=False)

@@ -5,8 +5,8 @@ _LINES = (
     "aicad fluid: sealed passages, O-ring glands, springs, pipe threads and pressure (from aicad.kits import fluid)",
     "",
     "O-rings and glands (aicad.kits.fluid; every rule typical, from the O-ring handbooks)",
-    "  RING = fluid.oring(25 * mm, 1.5 * mm)   inside diameter x section; the section one of ISO 3601-1's (1, 1.5, 1.78,"
-    " 2, 2.5, 2.62, 3, 3.53, 4, 5, 5.33, 6.99mm); NBR 70 Shore A",
+    "  RING = fluid.oring(25 * mm, 1.5 * mm)   inside diameter x section; the section AS568's (1.02 to 6.99mm),"
+    " ISO 3601-1's metric (1.8, 2.65, 3.55, 5.3, 7) or a maker's round one (1, 1.5, 2, 2.5, 3, 4, 5); NBR 70 Shore A",
     '  HEAD = fluid.Gland(RING, "piston", 28 * mm)   the groove in the inner part, sealing in a Ø28 bore; "rod": the '
     "groove in the bore, d the rod's; gap= the radial clearance (0.05mm), service= \"dynamic\" (13% squeeze) or "
     '"static" (20%), squeeze=',

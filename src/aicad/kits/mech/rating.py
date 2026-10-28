@@ -37,16 +37,25 @@ from aicad.kits.mech.spec import GearError, check_of, inv
 __all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
            "parallel_key"]
 
-_UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27)"
+_UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27 and 2026-10-28)"
+_UR_M56 = "https://raw.githubusercontent.com/kimghw/ontology_iacs/master/UR/UR_M_md/UR-M56-Rev.4-Corr.3-Sep-2025-CLN.md"
+_M56_READ = ("read 2026-10-28 in IACS UR M56 Rev.4 (a classification rule built on ISO 6336's 2006 methods), IRClass's "
+             "2017 marine-gear guidance and python-gearbox's ISO 6336 notes; the standard itself was not open")
+_JTEKT = "https://www.jtekt.co.jp/products/bearing/en/support/bearing-knowledge/"
 _ITEH_6336_5 = "https://cdn.standards.iteh.ai/samples/32503/46280fdc3865424a8d57a61d036bf354/ISO-6336-5-2003.pdf"
 
 ISO_6336_2 = Source("ISO 6336-2:2006 Calculation of load capacity of spur and helical gears, surface durability",
-                    "Z_H, Z_E, Z_epsilon, Z_beta and the contact stress sigma_H", "standard",
-                    note=_UNREAD + "; the textbook spot checks hold: Z_E 189.8, Z_H 2.495 at 20deg")
+                    "Z_H, Z_E, Z_epsilon, Z_beta = 1/sqrt(cos beta) and the contact stress sigma_H", "standard",
+                    url=_UR_M56,
+                    note=_M56_READ + ": sigma_H0, Z_H, Z_E and Z_epsilon match term by term; Z_beta was sqrt(cos "
+                         "beta), DIN 3990's, which read sigma_H 3.5% low at 15deg (ISO 6336-2:2019 changes Z_beta "
+                         "again, unread)")
 ISO_6336_3 = Source("ISO 6336-3:2006 Calculation of load capacity of spur and helical gears, tooth bending strength",
                     "method B: Y_F and Y_S at the outer point of single tooth contact, Y_beta, Y_ST = 2", "standard",
+                    url=_UR_M56,
                     note="Y_ST = 2.0 read in ISO 6336-5:2003 5.3.2 (sigma_FE = sigma_Flim Y_ST, the reference test "
-                         "gear); method B's formulas " + _UNREAD)
+                         "gear); method B's Y_F, Y_S and Y_beta " + _M56_READ + ": they match the 2006 forms (the "
+                         "2019 edition adds f_eps to Y_F and divides Y_beta by cos^3 beta)")
 ISO_6336_1 = Source("ISO 6336-1:2006 Basic principles and influence factors, and ISO 6336-6:2006 Annex B",
                     "K_A (ISO 6336-6's Annex B guide values, as DIN 3990's: a uniform driver, an electric motor, "
                     "driving a machine with moderate shocks, 1.50), K_Fbeta = K_Hbeta^N_F", "standard",
@@ -55,8 +64,9 @@ ISO_6336_1 = Source("ISO 6336-1:2006 Basic principles and influence factors, and
                          "6336-6:2006 Annex B (ISO 6336-1:2006's Annex B is crowning; ISO 6336-1:2019 5.3.2 holds "
                          "them now); the values as Ondrives' table prints them (the standard itself was not open): "
                          "a uniform driver 1.00, 1.25, 1.50, 1.75 for a uniform, light, moderate and heavy shock "
-                         "driven machine. Was 1.25 for moderate shocks, light shocks' value. K_Fbeta's formula "
-                         + _UNREAD)
+                         "driven machine. Was 1.25 for moderate shocks, light shocks' value. K_Fbeta = K_Hbeta^N_F, "
+                         "N_F = (b/h)^2/(1 + b/h + (b/h)^2) with b/h at least 3, read 2026-10-28 in IACS UR M56 Rev.4 "
+                         "1.6.4 and IRClass's guidance (the floor at 3 was missing)")
 ISO_6336_5 = Source("ISO 6336-5:2003 Strength and quality of materials", "Table 1, MQ: through-hardened wrought "
                     "alloy steel (V 5, V 6) sigma_Hlim = 1.313 HV + 373, sigma_Flim = 0.425 HV + 187, HV 200 to 360; "
                     "case-hardened wrought steel (Eh 9, Eh 10) sigma_Hlim 1500MPa (HV 660 to 800), sigma_Flim 500MPa "
@@ -65,12 +75,16 @@ ISO_6336_5 = Source("ISO 6336-5:2003 Strength and quality of materials", "Table 
                          "2016 edition was not open")
 AGMA_KV = Source("AGMA 2001-D04 dynamic factor (as Shigley, 9th ed., eq. 14-27, gives it)",
                  "K_v = ((A + sqrt(200 V))/A)^B, B = 0.25 (12 - Q_v)^(2/3), A = 50 + 56 (1 - B), V in m/s", "standard",
-                 note="used in place of ISO 6336-1's K_v, whose methods need the gears' mass and stiffness; " + _UNREAD)
+                 note="used in place of ISO 6336-1's K_v, whose methods need the gears' mass and stiffness; read "
+                      "2026-10-28 only in two open programs quoting Shigley's eq. 14-27 and 14-28 (they match); "
+                      "AGMA 2001 and the textbook unread, and V's limit (about 33m/s at Q_v 8) not checked")
 FACE_LOAD = Source("K_Hbeta, the face load factor", "1.3 for gears between two bearings, b/d at most 1, hobbed and "
                    "not crowned", "typical", note="a judgement in ISO 6336-1 method C's range (1.1 to 1.5); give "
                    "face_load= from a measured contact pattern")
-MIN_SAFETY = Source("Minimum safety factors", "S_Hmin 1.0, S_Fmin 1.4 (DIN 3990's and ISO 6336's usual minimums for "
-                    "industrial gears)", "typical", note=_UNREAD)
+MIN_SAFETY = Source("Minimum safety factors", "S_Hmin 1.0, S_Fmin 1.4 for industrial gears", "typical", url=_UR_M56,
+                    note="read 2026-10-28: ISO 6336-1 4.1.11 leaves the minimums to maker and customer, so no "
+                         "standard gives these (they were called DIN 3990's and ISO 6336's usual ones); IACS UR M56 "
+                         "asks S_H 1.15 to 1.40 and S_F 1.40 to 2.00 of a ship's gears. A judgement, kept")
 MESH_EFFICIENCY = Source("Mesh efficiency", "0.98 per external helical stage, its bearings included", "typical",
                          note="hobbed and ground steel gears run 0.98 to 0.99 (Niemann; KHK)")
 SHIGLEY_X_Y = Source("ISO 281:2007 Table 3 (as Shigley, 9th ed., Table 11-1, gives it with f0 = 12.3)",
@@ -81,15 +95,22 @@ SHIGLEY_X_Y = Source("ISO 281:2007 Table 3 (as Shigley, 9th ed., Table 11-1, giv
                           "rows here (0.021, 0.042, 0.070) are Shigley's, between ISO's. The same pages give f0 13.1 "
                           "to 13.9 for the 6204 to 6206: at 12.3 the table reads a lower Fa/C0, so Y a little higher "
                           "and P a little conservative")
-ISO_76 = Source("ISO 76:2006 Static load ratings", "P0 = max(Fr, 0.6 Fr + 0.5 Fa); s0 = C0/P0 at least 1 for quiet "
-                "running under normal loads", "standard",
+ISO_76 = Source("ISO 76:2006 Static load ratings", "P0 = max(Fr, 0.6 Fr + 0.5 Fa); s0 = C0/P0 at least 1 in normal "
+                "operation", "standard",
                 url="https://ais-industrialsupply.com/wp-content/uploads/2026/05/NSK-6X04-6X06.pdf",
                 note="P0 read 2026-10-27 in NSK's catalogue (P0 = 0.6 Fr + 0.5 Fa, P0 = Fr when Fa/Fr <= 0.8); "
-                     "s0 " + _UNREAD)
+                     "s0 read 2026-10-28 in JTEKT's table 5-10 (" + _JTEKT + "5-5000.html): a ball bearing's 1 in "
+                     "normal operation, 1.5 under impact, 2 where high accuracy (quiet running) is asked; the "
+                     "wording was 'quiet running' at 1, which overstated it")
 LIFE_TARGET = Source("Bearing life targets (Shigley, 9th ed., Table 11-4)", "machines for 8-hour service: 20000 to "
-                     "30000 hours", "typical", note=_UNREAD)
+                     "30000 hours", "typical", url=_JTEKT + "5-2000.html",
+                     note="read 2026-10-28 in JTEKT's (Koyo's) table 5-5, which Shigley's follows: 20000 to 30000h "
+                          "for machines run more than 8 hours a day; Shigley's table itself unread")
 BEARING_LOAD_FACTOR = Source("Bearing load factor for gearing (Shigley, 9th ed., Table 11-5)",
-                             "1.1 to 1.3 for commercial gearing: 1.2 taken", "typical", note=_UNREAD)
+                             "1.1 to 1.3 for commercial gearing: 1.2 taken", "typical",
+                             url=_JTEKT + "5-3000.html",
+                             note="read 2026-10-28 in JTEKT's table 5-8: ordinary gears 1.1 to 1.3, a match; "
+                                  "Shigley's table itself unread")
 DIN_6885 = Source("DIN 6885-1:1968 parallel keys, form A", "b x h and the shaft (t1) and hub (t2) depths by shaft "
                   "diameter", "standard", url="https://fasten.it/en/norms/norm/din_6885-1",
                   note="read 2026-10-27: every row (6 to 65mm, 2x2 to 18x11) matches fasten.it's table of the 1968 "
@@ -265,7 +286,8 @@ class Rating:
         self.transverse_ratio, self.overlap_ratio = eps_a, eps_b
         k_v = dynamic_factor(v, self.accuracy)
         h = 2.25 * m_n
-        n_f = (bw / h) ** 2 / (1 + bw / h + (bw / h) ** 2)
+        bh = max(bw / h, 3.0)  # ISO 6336-1: b/h under 3 is taken as 3
+        n_f = bh ** 2 / (1 + bh + bh ** 2)
         k_fb = self.face_load ** n_f
         load = self.application * k_v
         # contact (ISO 6336-2): the pinion's and the wheel's are one figure here (Z_B = Z_D = 1)
@@ -275,7 +297,7 @@ class Rating:
         z_e = math.sqrt(1 / (math.pi * ((1 - na ** 2) / ea + (1 - nb ** 2) / eb)))
         z_eps = (math.sqrt(1 / eps_a) if eps_b >= 1 else
                  math.sqrt((4 - eps_a) / 3 * (1 - eps_b) + eps_b / eps_a))
-        z_beta = math.sqrt(math.cos(beta))
+        z_beta = 1 / math.sqrt(math.cos(beta))  # ISO 6336-2's (DIN 3990's sqrt(cos beta) was taken until 2026-10-28)
         sigma_h0 = z_h * z_e * z_eps * z_beta * math.sqrt(ft / (d1 * bw) * (u + 1) / u)
         sigma_h = sigma_h0 * math.sqrt(load * self.face_load)
         limit_h = min(self.material_a.contact_limit.value, self.material_b.contact_limit.value)

@@ -25,9 +25,10 @@ widths, and boards wider than about 200mm are scarce and cup: a wider part is gl
 (`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`) and
 a waste factor to the total (`WASTE`).
 
-The coefficients are the Wood Handbook's table 4-5 (FPL-GTR-282, 2021; the same as the 2010 edition) and the dressed
-thicknesses NHLA's; the cloud environment this was written in could not open fs.usda.gov or NHLA's pages, so the
-figures are given as remembered from those tables and labelled so (`remembered`): check them against the tables.
+The coefficients are the Wood Handbook's table 13-5 (FPL-GTR-282, 2021; table 12-5 in the 1999 edition) and the
+dressed thicknesses NHLA's (the 1999 Handbook's table 5-4). First written from memory, they were read against
+reprints of the Handbook's chapters on 2026-10-28: the two oaks were the 1999 table's "commercial" rows, now the 2021
+table's species rows; longleaf pine keeps the 1999 row.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
@@ -41,16 +42,23 @@ WOOD_HANDBOOK_EMC = Source("USDA Forest Products Laboratory, Wood Handbook (FPL-
                            "equation 4-5 (Hailwood-Horrobin, after Simpson 1973): the equilibrium moisture content "
                            "from relative humidity and temperature; 9.2% at 21°C (70°F) and 50% RH (table 4-2)",
                            "standard", url="https://www.fpl.fs.usda.gov/documnts/fplgtr/fplgtr282/fpl_gtr282.pdf",
-                           note="remembered: the cloud environment could not open fs.usda.gov; the coefficients "
-                                "reproduce table 4-2 (6.2% at 30% RH, 12.0% at 65%, 16.0% at 80%, all at 70°F)")
-WOOD_HANDBOOK_SHRINK = Source("USDA Forest Products Laboratory, Wood Handbook (FPL-GTR-282, 2021)", "table 4-5, "
+                           note="read 2026-10-28 in a reprint of FPL-GTR-190's chapter 4 (cedengineering.com; "
+                                "fs.usda.gov answered with a server error): equation 4-5's W, K, K1 and K2 in °F are "
+                                "these, and they reproduce table 4-2 (6.2% at 30% RH, 9.2% at 50%, 12.0% at 65%, "
+                                "16.0% at 80%, all at 70°F)")
+WOOD_HANDBOOK_SHRINK = Source("USDA Forest Products Laboratory, Wood Handbook (FPL-GTR-282, 2021)", "table 13-5, "
                               "coefficients for dimensional change due to shrinkage or swelling within moisture "
                               "content limits of 6% to 14% (radial and tangential, per 1% of moisture content); "
-                              "equation 4-7, ΔD = D·C·(MF − MI)", "standard",
+                              "equation 13-3, ΔD = D·C·(MF − MI)", "standard",
                               url="https://www.fpl.fs.usda.gov/documnts/fplgtr/fplgtr282/fpl_gtr282.pdf",
-                              note="remembered: the cloud environment could not open fs.usda.gov, so each value is "
-                                   "as remembered from the table; check them. Flatsawn white oak, 0.00365 a point, "
-                                   "gives the woodworkers' rule of 1/4in per 12in of width over a season")
+                              note="read 2026-10-28 in a reprint of FPL-GTR-282's chapter 13 (cedengineering.com, "
+                                   "p. 17) against the 1999 edition's table 12-5 (blog.spib.org): the walnut, cherry, "
+                                   "maple, ash, beech, birch, poplar, Douglas-fir and white pine rows match. The oaks "
+                                   "were the 1999 'commercial' rows (white 0.00180/0.00365, red 0.00158/0.00369), now "
+                                   "2021's 'white oak, white' 0.00194/0.00376 and 'red oak, northern red' "
+                                   "0.00137/0.00304. Longleaf pine keeps the 1999 row: the 2021 page's text came out "
+                                   "with its pine rows a row out of step with their names; its printed page is unread. "
+                                   "The cited table and equation were 4-5 and 4-7 (chapter 4's 4-5 is density)")
 RH_RANGE = Source("indoor relative humidity over the year", "30% in a heated home's winter to 65% in a humid "
                   "summer without air conditioning (a range of 6% to 12% EMC at 21°C)", "typical",
                   note="aicad's default for [wood] rh; a climate-controlled room holds 35% to 55%; a project "
@@ -62,8 +70,10 @@ NHLA = Source("NHLA, Rules for the Measurement and Inspection of Hardwood and Cy
               "rough lumber, 4/4 to 16/4, and their surfaced-two-sides (S2S) thicknesses: 4/4 13/16in, 5/4 "
               "1-1/16in, 6/4 1-5/16in, 8/4 1-3/4in, 10/4 2-1/4in, 12/4 2-3/4in, 16/4 3-3/4in", "standard",
               url="https://www.nhla.com/rules-book/",
-              note="remembered: the cloud environment could not open nhla.com; a yard's own dressed sizes differ "
-                   "by a millimetre or two")
+              note="read 2026-10-28: all seven match the Wood Handbook (FPL-GTR-113, 1999) table 5-4, 'Standard "
+                   "thickness values for rough and surfaced (S2S) hardwood lumber' (p. 5-6), and AHEC's guide to "
+                   "NHLA's rules (3/16in off to 1-1/2in, 1/4in from 1-3/4in); NHLA's book itself is unread. A "
+                   "yard's own dressed sizes differ by a millimetre or two")
 GLUE_UP = Source("gluing up a wide panel", "rip boards to about 100 to 200mm (4 to 8in) wide and edge-glue them: "
                  "wide boards are scarce and cup", "typical",
                  note="common shop practice; aicad takes 200mm as the widest one board")
@@ -102,11 +112,11 @@ class Species:
         return self.radial == 0 and self.tangential == 0
 
 
-# by material name (`aicad.process.MATERIALS`): the Wood Handbook's table 4-5, as remembered (`WOOD_HANDBOOK_SHRINK`)
+# by material name (`aicad.process.MATERIALS`): the Wood Handbook's table 13-5 (`WOOD_HANDBOOK_SHRINK`)
 SPECIES = {
-    "white_oak": Species("white oak", 0.00180, 0.00365),
-    "oak": Species("white oak", 0.00180, 0.00365),  # the built-in "oak" (0.75g/cm³) is white oak
-    "red_oak": Species("northern red oak", 0.00158, 0.00369),
+    "white_oak": Species("white oak", 0.00194, 0.00376),
+    "oak": Species("white oak", 0.00194, 0.00376),  # the built-in "oak" (0.75g/cm³) is white oak
+    "red_oak": Species("northern red oak", 0.00137, 0.00304),
     "walnut": Species("black walnut", 0.00190, 0.00274),
     "cherry": Species("black cherry", 0.00126, 0.00248),
     "maple": Species("sugar (hard) maple", 0.00165, 0.00353),
@@ -115,7 +125,7 @@ SPECIES = {
     "birch": Species("yellow birch", 0.00256, 0.00338),
     "poplar": Species("yellow-poplar", 0.00158, 0.00289),
     "douglas_fir": Species("Douglas-fir (coast)", 0.00165, 0.00267),
-    "pine": Species("longleaf (southern yellow) pine", 0.00176, 0.00263),  # the built-in pine's 0.55g/cm³
+    "pine": Species("longleaf (southern yellow) pine", 0.00176, 0.00263),  # 0.55g/cm³; 1999's row (2021's unread)
     "white_pine": Species("eastern white pine", 0.00071, 0.00212),
     "plywood": Species("plywood", 0.0, 0.0),
     "birch_plywood": Species("birch plywood", 0.0, 0.0),
@@ -128,7 +138,7 @@ SAWN = ("flat", "quarter", "rift")
 RH_DEFAULT = (30.0, 65.0)  # %, `RH_RANGE`
 TEMPERATURE_DEFAULT = 21.0  # °C
 MADE_DEFAULT = 8.0  # % moisture content, `MADE_MC`
-MC_VALID = (6.0, 14.0)  # %: the range table 4-5's coefficients hold over
+MC_VALID = (6.0, 14.0)  # %: the range table 13-5's coefficients hold over
 
 # NHLA's quarters: (name, rough inches, the thickest it dresses to, mm), `NHLA`
 QUARTERS = (("4/4", 1.0, 13 / 16 * INCH), ("5/4", 1.25, 17 / 16 * INCH), ("6/4", 1.5, 21 / 16 * INCH),
@@ -142,11 +152,6 @@ TENON_THICKNESS = (0.25, 0.5)  # of the rail's thickness: refused outside (a thi
 TENON_LENGTH = 5.0  # thicknesses: shorter warns, `TENONS`
 CROSS_GRAIN_WIDTH = 100.0  # mm: a glue line across the grain wider than this fails, `CROSS_GRAIN`
 BITE_MIN = 3.0  # mm, `BITE`
-
-
-def remembered() -> tuple:
-    """The sources whose figures are as remembered, not read (the cloud environment blocked them)."""
-    return (WOOD_HANDBOOK_EMC, WOOD_HANDBOOK_SHRINK, NHLA)
 
 
 def emc(rh: float, temperature: float = TEMPERATURE_DEFAULT) -> float:
@@ -180,7 +185,7 @@ def coefficient(sp: Species, sawn: str, across: str) -> float:
 
 def movement(size: float, coeff: float, mc_from: float, mc_to: float) -> float:
     """The change (mm) of a size `size` (mm) across the grain going from `mc_from` to `mc_to` % moisture content, by
-    the Wood Handbook's equation 4-7 (`WOOD_HANDBOOK_SHRINK`): positive when it swells."""
+    the Wood Handbook's equation 13-3 (`WOOD_HANDBOOK_SHRINK`): positive when it swells."""
     return size * coeff * (mc_to - mc_from)
 
 

@@ -8,7 +8,7 @@
 - **Seasonal movement**: each part that moves more than 2mm across its width over the year, and the year it is
   read over (`[wood]`).
 
-The figures that are remembered, not read (the cloud environment blocked the sources), are named at the foot."""
+The sources of the figures, each with what was read of it, are named at the foot."""
 import csv
 import io
 from pathlib import Path
@@ -99,7 +99,7 @@ def write_wood(root, bom, tmp: Path, profile) -> tuple[str, list]:
     lines += ["", "## Seasonal movement", "",
               f"Across the grain, over a year of {min(profile.wood_rh):g}% to {max(profile.wood_rh):g}% relative "
               f"humidity at {profile.wood_temperature:g}°C: {season.text()} ([wood] in project.toml; "
-              f"{rules.WOOD_HANDBOOK_SHRINK.title.split(' (')[0]}, table 4-5). Fix these so they can move.", ""]
+              f"{rules.WOOD_HANDBOOK_SHRINK.title.split(' (')[0]}, table 13-5). Fix these so they can move.", ""]
     if moving:
         lines += ["| part | width (mm) | shrinks (mm) | swells (mm) | total (mm) |", "|---|---|---|---|---|"]
         lines += [f"| `{name}` | {d['width']:.0f} | {d['moves'][0]:.2f} | {d['moves'][1]:.2f} | "

@@ -6,9 +6,9 @@ on that plane, as a convex outline, overlap `a`'s face (`patch`). The nail's hea
 its point side the rest of its length (skew nailed, two thirds of it: `framing_rules.SKEW_IN`), which must reach 8
 diameters into `b` and not run out of `b`'s far side (`framing-nail-through`, a warning: a clenched nail); `a` at
 least 7d thick (`framing-nail-split`, a warning: pre-drill). The nails fit the patch when a grid at 10d along `a`'s
-grain and 5d across it, inside the patch inset 5d from its edges and 10d from `a`'s end, holds as many
-(`fits`); a skew nail's place is not read. Into `b`'s end grain it says so: a smooth nail there carries no
-withdrawal load (Eurocode 5).
+grain (12d from d 5mm) and 5d across it, inside the patch inset 5d from its edges and 10d from `a`'s end (read as
+unloaded: a loaded end wants 15d, which the check names), holds as many (`fits`; `framing_rules.EC5_NAILS`); a skew nail's place is not read. Into `b`'s end grain it
+says so: a smooth nail there carries no withdrawal or lateral load (Eurocode 5).
 
 **A notch or a trim** (`run_cut`): the member is one piece, touches what it was cut to, and the cut removed
 something; a notch's depth is its extent across the member's depth (its own x) where it does not run through it,
@@ -235,7 +235,7 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
                                             f"nail without a pilot hole: pre-drill, or use a thinner nail"))
     a_len = a_part.length.value
     along, across, end_d, edge_d = ((rules.ALONG_PRE, rules.ACROSS_PRE, rules.END_PRE, rules.EDGE_PRE) if predrill
-                                    else (rules.ALONG, rules.ACROSS, rules.END, rules.EDGE))
+                                    else (rules.along(d), rules.ACROSS, rules.END, rules.EDGE))
 
     def edge(p, q) -> float:  # from a's end (an edge at z 0 or its length), and from the rest
         at_end = all(abs(c[0]) < PLANE or abs(c[0] - a_len) < PLANE for c in (p, q)) and abs(p[0] - q[0]) < PLANE
@@ -246,13 +246,15 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     zs, vs = [p[0] for p in poly], [p[1] for p in poly]
     words.append(f"the contact {max(zs) - min(zs):.0f} x {max(vs) - min(vs):.0f}mm holds {room} at {along:g}d along "
                  f"the grain, {across:g}d across, {edge_d:g}d from its edges and {end_d:g}d from {a_part.name}'s end"
-                 f"{' (pre-drilled)' if predrill else ''}")
+                 f"{' (pre-drilled)' if predrill else ''}, read as unloaded (a loaded end wants "
+                 f"{rules.END_LOADED_PRE if predrill else rules.END_LOADED:g}d)")
     if room < nails:
         problems.append(f"{nails} nails don't fit the contact: it holds {room} at Eurocode 5's spacings"
                         f"{' for pre-drilled nails' if predrill else ''}; use fewer or thinner nails, a wider contact"
                         f"{'' if predrill else ', or pre-drill (predrill=True)'}")
     if end_grain:
-        words.append("into end grain: a smooth nail there carries no withdrawal load")
+        words.append("into end grain: a smooth nail there carries no withdrawal load, and Eurocode 5 counts no "
+                     "lateral load on it either (secondary members at a third)")
     return {"problems": problems, "warns": warns, "words": words}
 
 

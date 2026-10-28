@@ -13,14 +13,21 @@ from dataclasses import dataclass
 
 from aicad.cards._core import Source
 
-EC5_NAILS = Source("EN 1995-1-1 (Eurocode 5) on nailed timber joints, as the design guides summarise it",
-                   "8.3.1.2 and table 8.2: a smooth nail's pointside penetration at least 8d; with no pre-drilled hole "
-                   "and a characteristic density up to 420kg/m3, spacings along the grain (5 + 5|cos a|)d (10d along "
-                   "it), across it 5d, from a loaded end (10 + 5 cos a)d and an unloaded one 10d, from an unloaded "
-                   "edge 5d; pre-drilled, (4 + |cos a|)d along, (3 + |sin a|)d across, 7d from an unloaded end and "
-                   "3d from an unloaded edge; the member nailed through at least 7d thick, or (13d - 30)rho_k/400 if more; a smooth "
-                   "nail in end grain carries no withdrawal load", "typical",
-                   note="the standard is sold, not read: TRADA's and Structville's summaries give these figures")
+EC5_NAILS = Source("EN 1995-1-1:2004 (Eurocode 5) 8.3, nailed timber joints", "8.3.1.2 and table 8.2: a smooth "
+                   "nail's pointside penetration at least 8d (its withdrawal capacity reduced below 12d); with no "
+                   "pre-drilled hole and a characteristic density up to 420kg/m3, spacings along the grain "
+                   "(5 + 5|cos a|)d, (5 + 7|cos a|)d for d >= 5mm (10d and 12d along it), across it 5d, from a loaded "
+                   "end (10 + 5 cos a)d (15d) and an unloaded one 10d, from an unloaded edge 5d; pre-drilled, "
+                   "(4 + |cos a|)d along, (3 + |sin a|)d across, (7 + 5 cos a)d from a loaded end (12d) and 7d from an "
+                   "unloaded one, 3d from an unloaded edge; the member nailed through at least 7d thick, or "
+                   "(13d - 30)rho_k/400 if more; a smooth nail in end grain carries no lateral load (8.3.1.2(3)) and "
+                   "no nail there an axial one (8.3.2(3))", "standard",
+                   url="https://www.dnaop.com/html/59580_13.html",
+                   note="read 2026-10-28 in a full-text copy of EN 1995-1-1 8.3 (dnaop.com, pages 59580_13 and _14; "
+                        "rho_k's term in RoyMech's summary). aicad does not know which way a joint is loaded, so it "
+                        "reads each end and edge as unloaded (10d and 5d; 7d and 3d pre-drilled) and its check says "
+                        "a loaded end wants 15d (12d); a loaded edge's (5 + 2 sin a)d is not modelled. Was 10d along "
+                        "the grain for every nail, and the loaded-end figure unnamed")
 NAIL_SIZES = Source("bright round plain-head wire nails a UK merchant sells (EN 10230-1)", "50 x 2.65, 65 x 3.00, "
                     "75 x 3.35, 90 x 3.75, 100 x 4.00, 115 x 4.50, 125 x 5.00 and 150 x 6.00mm", "typical",
                     note="the common sizes of merchants' listings; a nail gun's collated nails (2.8 or 3.1 x 63 to "
@@ -45,14 +52,17 @@ NAILS = {f"{d:g}x{length:g}": (d, length) for d, length in
 STEEL = 7.85  # g/cm3: a nail's mass from its shank (`NAILS`), its head left out
 
 PENETRATION = 8.0  # d: a smooth nail's least pointside penetration (`EC5_NAILS`)
-ALONG = 10.0  # d: spacing along the grain of the member nailed through (`EC5_NAILS`, a = 0)
+ALONG = 10.0  # d: spacing along the grain of the member nailed through (`EC5_NAILS`, a = 0); `along(d)`
+ALONG_THICK = 12.0  # d: the same for a nail of d >= 5mm, (5 + 7|cos a|)d
 ACROSS = 5.0  # d: spacing across the grain
 EDGE = 5.0  # d: from an unloaded edge (and from the patch's edges: the other member's edges)
-END = 10.0  # d: from the end of the member nailed through
+END = 10.0  # d: from the end of the member nailed through, read as unloaded
+END_LOADED = 15.0  # d: from a loaded end, (10 + 5 cos a)d: named in the check's words, not applied
 MIN_T = 7.0  # d: the member nailed through is at least this thick without pre-drilling
 # pre-drilled (`EC5_NAILS`, table 8.2's pre-drilled column at a = 0): along (4 + |cos a|)d, across (3 + |sin a|)d, from
-# an unloaded end 7d, from an unloaded edge 3d
+# an unloaded end 7d (a loaded one (7 + 5 cos a)d, 12d), from an unloaded edge 3d
 ALONG_PRE, ACROSS_PRE, END_PRE, EDGE_PRE = 5.0, 3.0, 7.0, 3.0
+END_LOADED_PRE = 12.0
 SKEW_IN = 2.0 / 3.0  # of its length: a skew nail's pointside penetration (`SKEW`)
 # characteristic densities (kg/m3) by strength class (the timber card's C16, Polarlog; C24 350), for MIN_T's second
 # figure; a member of no listed class reads 350
@@ -82,6 +92,11 @@ def nail_mass(d: float, length: float) -> float:
     import math
 
     return math.pi * d * d / 4 * length * STEEL / 1000
+
+
+def along(d: float) -> float:
+    """The spacing along the grain, in d, of an unpredrilled nail of `d` mm (`EC5_NAILS`: 10d, 12d from 5mm)."""
+    return ALONG_THICK if d >= 5.0 - 1e-9 else ALONG
 
 
 def min_through(d: float, rho_k: float) -> float:

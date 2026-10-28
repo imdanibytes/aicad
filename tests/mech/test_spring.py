@@ -19,7 +19,7 @@ def test_the_valves_spring_by_hand():
     w = 17 / 1.9
     assert SPRING.k == pytest.approx((w + 0.5) / (w - 0.75))
     assert SPRING.stress(24 * mm) == pytest.approx(SPRING.k * 8 * SPRING.force(24 * mm).value * 17 / (math.pi * 1.9 ** 3))
-    assert SPRING.Rm == pytest.approx(2000 - 220 * math.log(1.9))
+    assert SPRING.Rm == pytest.approx(1815 - 265 * math.log(1.9))
     assert all(c.ok for c in SPRING.checks(24 * mm, 30 * mm, axis_guided=True))
     assert SPRING.length_at(SPRING.force(24 * mm)).value == pytest.approx(24)
 

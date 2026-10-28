@@ -38,8 +38,8 @@ def test_a_quartersawn_top_moves_across_its_width():
     s = rules.season(OAK)
     shrink, swell = s.strains(rules.species("white_oak").radial)
     # 900mm of quartersawn white oak, made at 8%, over 6.17% to 11.96%
-    assert 900 * shrink == pytest.approx(900 * 0.00180 * (8 - rules.emc(30)), rel=1e-9)
-    assert 900 * (shrink + swell) == pytest.approx(900 * 0.00180 * (rules.emc(65) - rules.emc(30)), rel=1e-9)
+    assert 900 * shrink == pytest.approx(900 * 0.00194 * (8 - rules.emc(30)), rel=1e-9)
+    assert 900 * (shrink + swell) == pytest.approx(900 * 0.00194 * (rules.emc(65) - rules.emc(30)), rel=1e-9)
     assert rules.movement(900, 0.00180, 8, 12) == pytest.approx(6.48)
     # made wetter than the dampest season: it only shrinks
     assert rules.Season(6, 12, 14).strains(0.002) == pytest.approx((0.016, 0.0))

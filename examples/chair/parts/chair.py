@@ -6,8 +6,11 @@ Intake:
   chair" that tests "linkages that change shape": a four-bar that folds is the common one).
 - Size: a 440mm seat height at its rear, 400mm deep and 450mm wide between the rails, the back 860mm off the floor;
   it folds to about 120mm thick (assumed: a typical camp chair's).
-- Load: a 100kg sitter with margin (EN 581-2 and EN 12520's static seat load is about 1300N in their lighter
-  classes; the back and the front edge loads below are of the same kind; recalled, not read from the standards).
+- Load: a 100kg sitter with margin, at EN 12520:2015's static loads for a chair whose back leans 70deg or more:
+  1300N on the seat, the same with 450N on the back 100mm below its top, and 1300N on the seat's centre line 100mm
+  in from its front edge (SGS's EN 12520 reports; EN 1728's methods, stops behind the rear legs). EN 581-2:2015's
+  camping class asks less (1100N on the seat and on its front edge, no back test; CATAS's table). Read 2026-10-28:
+  the front edge was 600N, 60mm in, recalled; the docstring had named EN 581-2's camping class 1300N.
 - Process: every frame is straight-gauge steel tube cut from a stockist's inch sizes and welded (assumed: TIG, mild
   steel; an aluminium chair is riveted, which aicad does not model); the pivot tabs are 5mm plate, laser cut; the
   pivots are M8 hex bolts with nuts, bought; the seat and back are sewn polyester canvas, bought.
@@ -430,9 +433,9 @@ class Chair(Assembly):
                                                    mech.Push(self.front, back, (-450 * N, 0 * N))],
                                    feet=feet, stops=stop, friction=None,  # EN 1728's rig blocks the feet for it
                                    name="seat 1300N and back 450N")
-            edge = (455.0 + RAIL[0] / 2 - 60, _rail_z(400.0))
-            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, edge, (0 * N, -600 * N))], feet=feet,
-                                   stops=stop, name="front edge 600N")
+            edge = (455.0 + RAIL[0] / 2 - 100, _rail_z(400.0))  # EN 12520: 100mm in from the front edge
+            yield from mech.stands(self.lk, loads=[mech.Push(self.seat, edge, (0 * N, -1300 * N))], feet=feet,
+                                   stops=stop, name="front edge 1300N")
         m = mass(self)
         yield check("chair mass under 8kg (a steel camp chair's)", m < 8 * kg, measured=m, expected="< 8kg")
         for name in BOLTS:

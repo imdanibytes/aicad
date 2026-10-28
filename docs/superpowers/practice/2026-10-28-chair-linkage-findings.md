@@ -81,7 +81,7 @@ The full build with checks takes about 3.5 minutes on the 4-CPU cloud box, and t
 - **The three load cases are recalled from EN 581-2, EN 12520 and EN 1728, not read from them:**
   - **Seat:** 1300N on the seat.
   - **Seat and back:** 1300N on the seat with 450N back on the back, the feet blocked.
-  - **Front edge:** 600N, 60mm in from the front edge.
+  - **Front edge:** 600N, 60mm in from the front edge (since 2026-10-28 EN 12520's 1300N, 100mm in: `2026-10-28-standards-check-round-two.md`).
 
 ## Where aicad fell short (findings)
 

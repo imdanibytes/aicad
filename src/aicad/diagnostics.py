@@ -226,6 +226,10 @@ STOPPING = frozenset({
     # a port's electrical role that cannot be declared (W3, aicad.Power): a volts that is not a voltage, an amps or
     # watts that is not over 0, a window the wrong way round, a share or efficiency outside (0, 1], an unknown form
     "bad-power",
+    # a port's terminals that cannot be declared (W5, aicad.Pin, port(pins=)): an unknown role, a coil with no phase
+    # end, a signal with no net, a level its role does not take, pins that disagree with the port's Power or overrun
+    # its socket's poles
+    "bad-pin",
     # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
     # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
     "bad-clip",

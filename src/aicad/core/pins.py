@@ -1,0 +1,378 @@
+"""A port's terminals (W5 spec §1, Principles): `Pin`, one terminal of a port in the order the part prints them (pin 1
+first), and the rules that hold a port's pins against its `Power`. Facts sit on ports: `Part.port(..., pins=)` declares
+them once, on the catalogue part, each with its `source`; a port with `power=` and no `pins=` gets pins derived from
+its `Power` (`pins_of`), each `derived=True` and its source "assumed: ...", so `electrics_ok`'s `rated` lists it.
+
+`Pin(name, role, *, net=None, level=None, firmware=None, source=None)`: `name` what is printed on the part (`"PUL+"`,
+`"+V"`, `"13"`), `role` one of `ROLES`:
+
+- `"+"`, `"-"`: a DC rail's positive and its return (0V, GND);
+- `"L"`, `"N"`, `"PE"`: mains line, neutral, protective earth;
+- `"coil"`: a motor winding's end, `net` its phase end, one of `COIL_NETS` (`"A+"`, `"A-"`, `"B+"`, `"B-"`);
+- `"out"`, `"in"`: a single-ended signal, `net` the signal (`"step"`, `"dir"`, `"enable"`, `"pwm"`, `"limit"`,
+  `"speed"`), referenced to its part's `-`;
+- `"in+"`, `"in-"`: an isolated (opto) input's anode and cathode, `net` the signal;
+- `"com"`, `"no"`, `"nc"`: a switch contact (`net` optional, the signal it makes);
+- `"unused"`: a terminal nothing may land on.
+
+`level`: an `out`'s high volts (`5*V`), an `in`'s accepted window `(low, high)` (`(2.4*V, 5.5*V)`), an `in+`'s
+`(volts, (i_min, i_max))` (the DM556T's `(5*V, (7*mA, 16*mA))`); no other role takes one. `firmware`: the
+controller's own name for the pin (`"gpio.32"`, `"i2so.1"`). `source`: where the pin comes from (its maker's sheet).
+
+**Agreement** (`check_port_pins`, run by `Part.port`): names unique in a port; each `coil` net at most once; a port's
+pins agree with its `Power` (`POWER_PINS`): a DC `Power.out`/`Power.into` with volts has a `+` and a `-`; a motor
+output (`Power.out(None, set_by="motor")`) its `coil`s; a motor lead (`Power.into(None)`, no feeds) its `coil`s or a
+`+`/`-` pair; a `Power.signal("in")` an `in` or an `in+`/`in-` pair per net; a `Power.signal("out")` contact (or 2-wire
+sensor) a `com` and a `no` or `nc`, any other form an `out`; `ac=True` an `L` and an `N` (a switch's pole, volts
+None, an `L` or an `N`); `Power.earth` a `PE`; roles outside a Power's allowed set refused. A port's socket
+(`hardware.poles`, read duck-typed: core never imports `aicad.parts`) has at least as many poles as the port has pins.
+Every refusal is a `bad-pin` `ModelError` at the user's line, naming the field and an example.
+
+**Internal commons** (`commons(part)`): the nodes inside one part, pure, for the nets (W5 spec §3): its non-isolated
+ports' `-` pins one node (a board's ground plane), an `isolated=True` port's `-` pins a node of their own, every `PE`
+pin one node (its chassis); and, within one port, its `+` pins one node, its `L` pins one, its `N` pins one (an LRS
+strip's three V+).
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass
+
+from aicad.core.graph import ModelError
+from aicad.core.units import Quantity, value_text
+from aicad.errors import caller_source
+
+ROLES = ("+", "-", "L", "N", "PE", "coil", "out", "in", "in+", "in-", "com", "no", "nc", "unused")
+COIL_NETS = ("A+", "A-", "B+", "B-")
+SIGNALS = ("out", "in", "in+", "in-")  # the roles that carry a named signal: `net` required
+CONTACTS = ("com", "no", "nc")
+DERIVED = "assumed: derived from the port's Power"  # a derived pin's source begins with it
+DERIVED_NET = "signal"  # the net a derived signal pin carries: one signal per derived port
+
+
+class PinError(ModelError):
+    """A `Pin`, or a port's `pins=`, that cannot be declared (`bad-pin`)."""
+
+    code = "bad-pin"
+
+
+def _bad(message: str, path: str | None = None) -> PinError:
+    return PinError(message, path=path, code="bad-pin", source=caller_source())
+
+
+def _text(value: object, field: str, example: str, *, who: str = "Pin") -> None:
+    if not (isinstance(value, str) and value.strip()):
+        raise _bad(f"{who} {field} is text like {example}, or left out, got {value_text(value)}")
+
+
+def _volts(value: object, field: str, example: str, role: str) -> Quantity:
+    if not isinstance(value, Quantity) or value.dim != "voltage" or not math.isfinite(value.value) \
+            or value.value <= 0:
+        raise _bad(f"Pin level of an {value_text(role)} pin is {example}, {field} a voltage over 0, got {value_text(value)}")
+    return value
+
+
+def _amps(value: object, example: str) -> Quantity:
+    if not isinstance(value, Quantity) or value.dim != "current" or not math.isfinite(value.value) \
+            or value.value <= 0:
+        raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)) like {example}, each current over 0, got "
+                   f"{value_text(value)}")
+    return value
+
+
+def _level(role: str, level: object) -> object:
+    """`level` checked for `role` and normalised (lists to tuples), else `bad-pin` naming the field."""
+    if level is None:
+        return None
+    if role == "out":
+        return _volts(level, "the output's high", "an output's high volts like level=5*V", role)
+    if role == "in":
+        example = "an input's accepted window (low, high) like level=(2.4*V, 5.5*V)"
+        if not (isinstance(level, (tuple, list)) and len(level) == 2):
+            raise _bad(f"Pin level of an 'in' pin is {example}, got {value_text(level)}")
+        low = _volts(level[0], "low", example, role)
+        high = _volts(level[1], "high", example, role)
+        if low.value > high.value:
+            raise _bad(f"Pin level of an 'in' pin is {example}, got {value_text(tuple(level))}: the low end is over "
+                       f"the high")
+        return low, high
+    if role == "in+":
+        example = "level=(5*V, (0.007*A, 0.016*A))"
+        if not (isinstance(level, (tuple, list)) and len(level) == 2 and isinstance(level[1], (tuple, list))
+                and len(level[1]) == 2):
+            raise _bad(f"Pin level of an 'in+' pin is an opto input's (volts, (i_min, i_max)) like {example}, got "
+                       f"{value_text(level)}")
+        volts = _volts(level[0], "volts", f"(volts, (i_min, i_max)) like {example}", role)
+        lo, hi = _amps(level[1][0], example), _amps(level[1][1], example)
+        if lo.value > hi.value:
+            raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)) like {example}, got "
+                       f"{value_text((volts, tuple(level[1])))}: i_min is over i_max")
+        return volts, (lo, hi)
+    raise _bad(f"Pin level is for an 'out' (its high volts), 'in' (its window) or 'in+' pin (its opto's volts and "
+               f"current), not a {value_text(role)} pin: leave level out, got level={value_text(level)}")
+
+
+@dataclass(frozen=True)
+class Pin:
+    """One terminal of a port (W5 spec §1): see the module. Valid at construction; `derived` marks a pin `pins_of`
+    derived from the port's Power (its source "assumed: ..."), never one a part declares."""
+
+    name: str
+    role: str
+    net: str | None = None
+    level: object = None
+    firmware: str | None = None
+    source: str | None = None
+    derived: bool = False
+
+    def __post_init__(self):
+        if not (isinstance(self.name, str) and self.name.strip()):
+            raise _bad(f"Pin name is the terminal's name as printed on the part, text like Pin(\"PUL+\", \"in+\", "
+                       f"net=\"step\") or Pin(\"13\", \"com\"), got {value_text(self.name)}")
+        if self.role not in ROLES:
+            raise _bad(f"Pin {self.name} role is one of {', '.join(value_text(r) for r in ROLES)} (Pin(\"+V\", \"+\")), got "
+                       f"{value_text(self.role)}")
+        if self.role == "coil":
+            if self.net not in COIL_NETS:
+                raise _bad(f"Pin {self.name} is a winding's end: its net is its phase end, one of "
+                           f"{', '.join(value_text(n) for n in COIL_NETS)} (Pin(\"A+\", \"coil\", net=\"A+\")), got net="
+                           f"{value_text(self.net)}")
+        elif self.role in SIGNALS:
+            if not (isinstance(self.net, str) and self.net.strip()):
+                raise _bad(f"Pin {self.name} is an {value_text(self.role)} signal pin: its net names the signal, like "
+                           f"Pin(\"{self.name}\", \"{self.role}\", net=\"step\"), got net={value_text(self.net)}")
+        elif self.role in CONTACTS:
+            if self.net is not None:
+                _text(self.net, "net", "net=\"limit\" (the signal the contact makes)", who=f"Pin {self.name}")
+        elif self.net is not None:
+            raise _bad(f"Pin {self.name} net is for a signal, coil or contact pin, not a {value_text(self.role)} pin: leave net "
+                       f"out, got net={value_text(self.net)}")
+        object.__setattr__(self, "level", _level(self.role, self.level))
+        if self.firmware is not None:
+            _text(self.firmware, "firmware", "firmware=\"gpio.32\" (the controller's own name for it)",
+                  who=f"Pin {self.name}")
+        if self.source is not None:
+            _text(self.source, "source", "source=\"the DM556T manual, §3.1\" (where the pin comes from)",
+                  who=f"Pin {self.name}")
+        if not isinstance(self.derived, bool):
+            raise _bad(f"Pin {self.name} derived is True only for a pin aicad derived from a port's Power: leave it "
+                       f"out, got derived={value_text(self.derived)}")
+
+    def __str__(self) -> str:
+        return self.name if self.net is None or self.net == self.name else f"{self.name} ({self.role} {self.net})"
+
+
+# ---- the pins a Power takes -------------------------------------------------------------------------------------
+
+def _kind(power) -> str:
+    """The kind of terminal set a `Power` stands for: "earth", "ac", "pole" (an ac switch's pole: volts None), "motor"
+    (a driver's motor output), "lead" (a motor's lead: `Power.into(None)` with no feeds), "dc", "contact" (a
+    contact or 2-wire sensor output), "out" (any other signal output), "in" (a signal input)."""
+    role = power.role
+    if role == "earth":
+        return "earth"
+    if power.ac:
+        return "pole" if power.volts is None else "ac"
+    if role == "signal_in":
+        return "in"
+    if role == "signal_out":
+        return "contact" if power.form in ("contact", "two_wire") else "out"
+    if power.volts is None:
+        if role == "out" and power.passes is None:
+            return "motor"
+        if role == "into" and not power.feeds:
+            return "lead"
+    return "dc"
+
+
+# The roles a port of each kind may carry (`unused` always may).
+POWER_PINS = {
+    "earth": frozenset({"PE"}),
+    "ac": frozenset({"L", "N", "PE"}),
+    "pole": frozenset({"L", "N", "PE"}),
+    "motor": frozenset({"coil", "PE"}),
+    "lead": frozenset({"coil", "+", "-", "PE"}),
+    "dc": frozenset({"+", "-", "PE"}),
+    "contact": frozenset({"com", "no", "nc", "+", "-", "PE"}),
+    "out": frozenset({"out", "+", "-", "PE"}),
+    "in": frozenset({"in", "in+", "in-", "+", "-", "PE"}),
+}
+
+_EXAMPLES = {
+    "earth": "pins=(Pin(\"FG\", \"PE\"),)",
+    "ac": "pins=(Pin(\"L\", \"L\"), Pin(\"N\", \"N\"), Pin(\"PE\", \"PE\"))",
+    "pole": "pins=(Pin(\"1/L1\", \"L\"),)",
+    "motor": "pins=(Pin(\"A+\", \"coil\", net=\"A+\"), Pin(\"A-\", \"coil\", net=\"A-\"), Pin(\"B+\", \"coil\", "
+             "net=\"B+\"), Pin(\"B-\", \"coil\", net=\"B-\"))",
+    "lead": "pins=(Pin(\"BK\", \"coil\", net=\"A+\"), Pin(\"GN\", \"coil\", net=\"A-\"), Pin(\"RD\", \"coil\", "
+            "net=\"B+\"), Pin(\"BL\", \"coil\", net=\"B-\"))",
+    "dc": "pins=(Pin(\"+V\", \"+\"), Pin(\"GND\", \"-\"))",
+    "contact": "pins=(Pin(\"C\", \"com\"), Pin(\"NC\", \"nc\"), Pin(\"NO\", \"no\"))",
+    "out": "pins=(Pin(\"S\", \"out\", net=\"step\"), Pin(\"G\", \"-\"))",
+    "in": "pins=(Pin(\"IO\", \"in\", net=\"limit\"), Pin(\"GND\", \"-\")) or pins=(Pin(\"PUL+\", \"in+\", "
+          "net=\"step\"), Pin(\"PUL-\", \"in-\", net=\"step\"))",
+}
+
+_WHAT = {
+    "earth": "a protective earth (Power.earth)", "ac": "a mains port (ac=True)",
+    "pole": "a mains switch's pole (ac=True, volts None)", "motor": "a driver's motor output (Power.out(None, ...))",
+    "lead": "a motor's lead (Power.into(None, amps=))", "dc": "a DC port (Power.out or Power.into with volts)",
+    "contact": "a switch's contact (Power.signal(\"out\", form=\"contact\"))",
+    "out": "a signal output (Power.signal(\"out\"))", "in": "a signal input (Power.signal(\"in\"))",
+}
+
+
+def _missing(kind: str, roles: set, pins: tuple) -> str | None:
+    """What `pins` of a `kind` port lack, as a phrase, else None."""
+    if kind == "earth":
+        return None if "PE" in roles else "a PE pin"
+    if kind == "ac":
+        lack = [r for r in ("L", "N") if r not in roles]
+        return " and ".join(f"an {r} pin" for r in lack) or None
+    if kind == "pole":
+        return None if roles & {"L", "N"} else "an L (or N) pin"
+    if kind == "motor":
+        return None if "coil" in roles else "its coil pins"
+    if kind == "lead":
+        if "coil" in roles:
+            return None if not roles & {"+", "-"} else "coil pins or a +/- pair, not both"
+        return None if {"+", "-"} <= roles else "its coil pins (or a + and a - pin)"
+    if kind == "dc":
+        lack = [r for r in ("+", "-") if r not in roles]
+        return " and ".join(f"a {r} pin" for r in lack) or None
+    if kind == "contact":
+        if "com" not in roles:
+            return "a com pin"
+        return None if roles & {"no", "nc"} else "a no or nc pin"
+    if kind == "out":
+        return None if "out" in roles else "an out pin"
+    if kind == "in":
+        if not roles & {"in", "in+"}:
+            return "an in pin, or an in+/in- pair"
+        plus = {p.net for p in pins if p.role == "in+"}
+        minus = {p.net for p in pins if p.role == "in-"}
+        if plus != minus:
+            odd = sorted(plus ^ minus)
+            return f"an in+ and an in- pin for each opto net (net {', '.join(value_text(n) for n in odd)} has one)"
+    return None
+
+
+def check_pins(pins: object, power: object = None, hardware: object = None, *, path: str | None = None) -> tuple:
+    """`pins=` as a tuple of `Pin`s, checked against the port's `power` and its `hardware`'s `poles` (duck-typed: a
+    catalogue `Socket`), else `bad-pin` naming the field (W5 spec §1)."""
+    if isinstance(pins, (str, bytes, Pin)) or not hasattr(pins, "__iter__"):
+        raise _bad(f"pins= is the port's terminals in order, a tuple of aicad Pins like pins=(Pin(\"+V\", \"+\"), "
+                   f"Pin(\"GND\", \"-\")), got {value_text(pins)}", path)
+    pins = tuple(pins)
+    stray = next((p for p in pins if not isinstance(p, Pin)), None)
+    if stray is not None:
+        raise _bad(f"pins= holds aicad Pins like Pin(\"+V\", \"+\"), got {value_text(stray)}", path)
+    if not pins:
+        raise _bad("pins= is the port's terminals, at least one Pin (pins=(Pin(\"+V\", \"+\"), Pin(\"GND\", \"-\"))): "
+                   "leave pins out for a port with none", path)
+    seen = set()
+    for p in pins:
+        if p.name in seen:
+            raise _bad(f"pins= names pin {value_text(p.name)} twice: each pin's name is its own on the part (V+ three times on a "
+                       f"strip: name them \"V+1\", \"V+2\", \"V+3\")", path)
+        seen.add(p.name)
+    coils = [p.net for p in pins if p.role == "coil"]
+    twice = next((n for n in coils if coils.count(n) > 1), None)
+    if twice is not None:
+        raise _bad(f"pins= has two coil pins on net {value_text(twice)}: a winding end is one terminal, each of A+, A-, B+, B- "
+                   f"at most once", path)
+    poles = getattr(hardware, "poles", None)
+    if isinstance(poles, int) and not isinstance(poles, bool) and len(pins) > poles:
+        name = getattr(hardware, "name", type(hardware).__name__)
+        raise _bad(f"pins= gives {len(pins)} pins, but its hardware {name} has {poles} pole{"s" if poles != 1 else ""}: one pin a pole (the "
+                   f"socket's poles at least the pins): give a socket with {len(pins)} or more, or fewer pins", path)
+    if power is not None:
+        kind = _kind(power)
+        roles = {p.role for p in pins} - {"unused"}
+        wrong = sorted(roles - POWER_PINS[kind])
+        if wrong:
+            stray = next(p for p in pins if p.role in wrong)
+            raise _bad(f"pins= pin {stray.name} is a {value_text(stray.role)} pin on {_WHAT[kind]}, which takes "
+                       f"{', '.join(value_text(r) for r in sorted(POWER_PINS[kind]))} (and 'unused'): {_EXAMPLES[kind]}",
+                       path)
+        lack = _missing(kind, roles, pins)
+        if lack is not None:
+            raise _bad(f"pins= of {_WHAT[kind]} needs {lack}: {_EXAMPLES[kind]}", path)
+    return pins
+
+
+# ---- derived pins -------------------------------------------------------------------------------------------------
+
+def derived_pins(power, wiring: str | None = None) -> tuple:
+    """The pins a port's `power` stands for, where the port declares none (W5 spec §1, Derived pins), each named by
+    its role, `derived=True`, its source "assumed: ...": DC `+`, `-`; a motor output or lead its four `coil`s; a
+    mains port `L`, `N` (a pole: `L`); an earth `PE`; a contact (or 2-wire sensor) `com` and `wiring`'s contact
+    (`"nc"` or `"no"`; `"no"` when the part says none); another signal output `out` and `-` (and `+` where it has a
+    `supply`); a signal input `in` and `-` (and `+` where its header feeds one, `supply`). A derived signal's net is
+    `DERIVED_NET`."""
+    if power is None:
+        return ()
+    kind = _kind(power)
+
+    def pin(name, role, net=None, why=""):
+        return Pin(name, role, net=net, source=f"{DERIVED} ({_WHAT[kind]}{why})", derived=True)
+
+    if kind == "earth":
+        return (pin("PE", "PE"),)
+    if kind == "ac":
+        return pin("L", "L"), pin("N", "N")
+    if kind == "pole":
+        return (pin("L", "L", why=": one conductor"),)
+    if kind in ("motor", "lead"):
+        return tuple(pin(n, "coil", n) for n in COIL_NETS)
+    if kind == "dc":
+        return pin("+", "+"), pin("-", "-")
+    if kind == "contact":
+        made = wiring if wiring in ("nc", "no") else "no"
+        why = f": its wiring {value_text(wiring)}" if wiring in ("nc", "no") else ": no wiring given, normally open assumed"
+        return pin("com", "com", why=why), pin(made, made, why=why)
+    fed = (pin("+", "+", why=": its supply"),) if power.supply is not None else ()
+    if kind == "out":
+        return (*fed, pin("out", "out", DERIVED_NET), pin("-", "-"))
+    return (*fed, pin("in", "in", DERIVED_NET), pin("-", "-"))
+
+
+def pins_of(port) -> tuple:
+    """A port's pins (W5 spec §1): those it declares (`port.pins`, a forwarded port's its child's unless given), else
+    those derived from its `Power` (`derived_pins`, a contact's by its part's `wiring`, the nearest along its forwarding), else none. Duck-typed on the
+    port's `pins`, `power`, `via` and `owner`."""
+    declared = getattr(port, "pins", ())
+    if declared:
+        return declared
+    power = getattr(port, "power", None)
+    if power is None:
+        return ()
+    wiring = None
+    while port is not None and wiring is None:  # the nearest part along the forwarding that says its wiring
+        said = getattr(getattr(port, "owner", None), "wiring", None)
+        wiring = said if isinstance(said, str) else None
+        port = getattr(port, "via", None)
+    return derived_pins(power, wiring)
+
+
+def commons(part) -> tuple:
+    """The nodes inside `part` (W5 spec §1, Internal commons): groups of `(port, pin)`, each of two or more, disjoint:
+    its non-isolated ports' `-` pins; each `isolated=True` port's own `-` pins; every `PE` pin; within one port its
+    `+` pins, its `L` pins, its `N` pins. Only the ports declared on `part` itself (a forwarded port's pins are its
+    child's, in the child's commons). Pure: reads `part.ports` (or `_ports`), each port's `pins_of`."""
+    ports = getattr(part, "_ports", None)
+    if ports is None:
+        ports = getattr(part, "ports", {})
+    ports = [p for p in ports.values() if getattr(p, "via", None) is None and getattr(p, "kind", None)
+             not in ("part", "motion")]
+    ground, earth, groups = [], [], []
+    for port in ports:
+        pins = pins_of(port)
+        minus = [(port, p) for p in pins if p.role == "-"]
+        if getattr(port, "isolated", False):
+            groups.append(minus)
+        else:
+            ground.extend(minus)
+        earth.extend((port, p) for p in pins if p.role == "PE")
+        for role in ("+", "L", "N"):
+            groups.append([(port, p) for p in pins if p.role == role])
+    return tuple(tuple(g) for g in (ground, earth, *groups) if len(g) >= 2)

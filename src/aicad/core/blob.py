@@ -76,12 +76,12 @@ def rings(parts: tuple, k: float, axis: int, around: int, along: int) -> list:
     least = np.array([slice_at(a).min() for a in scan])
     inside = np.nonzero(least < 0)[0]
     if not len(inside):
-        raise ValueError("its field is nowhere inside: the primitives have no volume")
+        raise ValueError("its field is nowhere inside: the primitives have no volume")  # builtin-ok
     first, last = inside[0], inside[-1]
     if not np.all(least[first:last + 1] < 0):
         gap = scan[first + int(np.argmax(least[first:last + 1] >= 0))]
         raise ValueError(f"it falls apart across {'xyz'[axis]} {gap:.4g}mm: the primitives do not all join; move "
-                         f"them together, or raise smooth")
+                         f"them together, or raise smooth")  # builtin-ok: Skin.blob rewords it
 
     def extreme(out_i: int, in_i: int) -> float:
         a, b = scan[out_i], scan[in_i]  # outside, inside
@@ -127,10 +127,10 @@ def _ring(parts, k, values, a, axis, u_ax, v_ax, U, V, around: int, size) -> lis
     where = f"{'xyz'[axis]} {a:.4g}mm"
     mid = _middle(values, U, V)
     if mid is None:
-        raise ValueError(f"its slice at {where} is empty")
+        raise ValueError(f"its slice at {where} is empty")  # builtin-ok: Skin.blob rewords it
     if _pieces(values < 0) > 1:
         raise ValueError(f"its slice at {where} is in more than one piece: skin each piece as its own part, or slice "
-                         f"along another axis")
+                         f"along another axis")  # builtin-ok: Skin.blob rewords it
     cu, cv = mid
     reach = float(np.linalg.norm(size)) + 1.0
     t = 2 * np.pi * np.arange(around) / around
@@ -146,7 +146,7 @@ def _ring(parts, k, values, a, axis, u_ax, v_ax, U, V, around: int, size) -> lis
 
     f = field(parts, k, at(np.broadcast_to(steps, (around, RAY_STEPS))))
     if np.any(f[:, 0] >= 0):
-        raise ValueError(f"its slice at {where} is not inside at its middle ({cu:.4g}, {cv:.4g}): the slice is "
+        raise ValueError(f"its slice at {where} is not inside at its middle ({cu:.4g}, {cv:.4g}): the slice is "  # builtin-ok
                          f"a ring or a crescent, not star-shaped; slice along another axis, or split the shape")
     out_mask = f >= 0
     exit_i = np.argmax(out_mask, axis=1)  # first sample outside along each ray
@@ -155,7 +155,7 @@ def _ring(parts, k, values, a, axis, u_ax, v_ax, U, V, around: int, size) -> lis
         i = int(np.argmax(again))
         raise ValueError(f"its slice at {where} is not star-shaped about its middle ({cu:.4g}, {cv:.4g}): the ray at "
                          f"{math.degrees(t[i]):.0f}deg leaves and comes back in; slice along another axis, or split "
-                         f"the shape")
+                         f"the shape")  # builtin-ok: Skin.blob rewords it
     lo_r, hi_r = steps[exit_i - 1], steps[exit_i]
     for _ in range(BISECT):
         m = (lo_r + hi_r) / 2

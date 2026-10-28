@@ -167,7 +167,7 @@ class Skin(Feature):
             if open not in (None, "start", "end"):
                 raise _args(f"Skin open= is None, \"start\" or \"end\", got {value_text(open)}", src)
             if open is not None and self.tips[open == "end"]:
-                raise _args(f"Skin open={open!r}: that end is a tip (a point), with no cap to open", src)
+                raise _args(f"Skin open={value_text(open)}: that end is a tip (a point), with no cap to open", src)
             if cut:
                 raise _args("a cut Skin has no wall: hollow the body it cuts instead", src)
             from aicad.core.inset import inset

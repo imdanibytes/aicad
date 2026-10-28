@@ -67,13 +67,13 @@ def inset(rings: tuple, wall: float, open: str | None) -> list:
             tv = _sub(grid[min(k + 1, last)][i], grid[max(k - 1, 0)][i])
             n = _unit(_cross(tu, tv))
             if n is None:
-                raise ValueError(f"ring {k} point {i} has no surface normal (the rings meet there)")
+                raise ValueError(f"ring {k} point {i} has no surface normal (the rings meet there)")  # builtin-ok
             if _dot(n, _sub(p, c)) < 0:
                 n = (-n[0], -n[1], -n[2])
             q = _add(p, n, -wall)
             if _dot(_sub(q, c), _sub(p, c)) <= 0:
                 raise ValueError(f"a {wall:g}mm wall folds ring {k} over at point {i}: the skin is thinner than "
-                                 f"twice the wall there; a thinner wall")
+                                 f"twice the wall there; a thinner wall")  # builtin-ok: Skin rewords it
             out.append(q)
         moved.append(out)
     result = []
@@ -106,7 +106,7 @@ def inset(rings: tuple, wall: float, open: str | None) -> list:
         else:  # the neighbour's inset carried into the plane a wall inside the cap
             near = moved[1] if k == 0 else moved[-2]
             if near is None:
-                raise ValueError("a capped end next to a tip leaves no room for a wall")
+                raise ValueError("a capped end next to a tip leaves no room for a wall")  # builtin-ok: Skin rewords it
             result.append([_add(q, n, -_dot(_sub(q, c), n) + wall) for q in near])
     # an inner ring that would lie behind a capped end's inner ring (rings packed close at the ends) is left out; so
     # is one that crosses an open end's plane (a flaring rim moves its inset up past the rim: the vase's by 0.4mm)
@@ -129,5 +129,5 @@ def inset(rings: tuple, wall: float, open: str | None) -> list:
             j += step
     out = [r for r in result if r is not None]
     if len(out) < 2:
-        raise ValueError(f"a {wall:g}mm wall leaves no room inside")
+        raise ValueError(f"a {wall:g}mm wall leaves no room inside")  # builtin-ok: Skin rewords it
     return out

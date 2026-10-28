@@ -73,7 +73,7 @@ def ring_edge(points, at: list[float] | None = None):
         curve = GeomAPI_Interpolate(arr, par, True, _TOL)
     curve.Perform()
     if not curve.IsDone():
-        raise ValueError("no periodic spline through its points")
+        raise ValueError("no periodic spline through its points")  # builtin-ok: _thru rewords it
     return BRepBuilderAPI_MakeEdge(curve.Curve()).Edge()
 
 

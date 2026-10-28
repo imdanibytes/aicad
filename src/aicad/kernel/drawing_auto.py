@@ -589,7 +589,8 @@ def _threads(a: _Auto, node, profile) -> None:
         a.marks[view].append(CalloutMark(a.views[view].flat(mid), text, r, ref=("auto", len(a.records) - 1)))
 
 
-OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut"}
+OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut",
+              "Skin": "skin cut"}
 OTHER = {"Shell": "shell", "Split": "split", "Draft": "draft"}
 
 

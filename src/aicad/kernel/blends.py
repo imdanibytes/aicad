@@ -29,7 +29,7 @@ Where a round ends (freeform round two, 2026-10-28):
 - on a corner patch, where three rounds meet (OCCT's rolling ball leaves a sphere or a setback face): each round's end
   section bounds a new patch, OCCT's plate filling tangent to each round (`_corner_patch`). Not G2: no OCCT filling
   keeps a curvature constraint (OCCT-470), so the patch's largest curvature jump is measured and reported
-  (`g2-corner`, a warning).
+  (`blend-corner`, a warning).
 Refused: a round that ends on a curved face, two rounds meeting at a mitre (a sharp edge runs into the corner), a
 rolling-ball face OCCT split so that it no longer runs between its edge's two faces.
 """
@@ -480,7 +480,7 @@ def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: fl
     same spring lines (the module's docstring), every face's tags carried: a kept face's to its sewn image, a fillet
     face's to its blend. `pairs` (`ops._rolled_pairs`): each rolling-ball face's two blended faces' images. A round
     that ends on a third, flat face rebuilds that face round its end section; a corner patch where rounds meet is
-    rebuilt tangent to them (`_corner_patch`): its largest curvature jump is a `g2-corner` note in `notes`."""
+    rebuilt tangent to them (`_corner_patch`): its largest curvature jump is a `blend-corner` note in `notes`."""
     head = f"fillet r={r:g}mm G2 failed"
     pairs = pairs or {}
     blends, corners = _blends(filleted.shape, fillet_faces, pairs, feature, head)
@@ -567,7 +567,7 @@ def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: fl
         worst = _corner_jump(solid, [image(f) for f in patches.values()])
         if worst is not None:
             jump, at = worst
-            notes.append((feature, "g2-corner", f"fillet r={r:g}mm G2: the edge rounds are G2, but the {len(patches)} "
+            notes.append((feature, "blend-corner", f"fillet r={r:g}mm G2: the edge rounds are G2, but the {len(patches)} "
                                                 f"corner patch{'es' if len(patches) > 1 else ''} where they meet "
                                                 f"{'are' if len(patches) > 1 else 'is'} tangent only: the curvature "
                                                 f"jumps up to {jump:.3g}/mm across {'their' if len(patches) > 1 else 'its'}"

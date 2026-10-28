@@ -28,7 +28,11 @@ def test_it_builds_clean_but_for_its_mass(result):
     # check until the model's gauges are Goodyear's
     assert [c.name.split(":")[0] for c in bad] == ["it weighs Goodyear's 21lb (9.53kg) within 5%"], bad
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
-    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    # the sink lint reads the sidewall as a feature standing on the raised size code's sides (freeform round two's
+    # carry-over: a misreading of raised lettering, left visible)
+    assert [(d.code, d.message.split(" (")[0]) for d in loud] == [("mould-sink", "tire.casing.body.side[mirror[side]]")], \
+        [(d.code, d.message[:200]) for d in loud]
+    assert "standing on tire.casing.size_code.side" in loud[0].message
 
 
 def test_the_casing_is_moulded_and_the_layers_are_not(result):

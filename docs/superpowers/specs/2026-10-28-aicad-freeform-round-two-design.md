@@ -125,7 +125,7 @@ Built:
   to the start's at the seam.
   - G2 rounds also end on a flat third face, which is rebuilt round the new end section.
   - Where three G2 rounds meet, the corner patch is OCCT's plate, G1 to each round. OCCT's filling refuses a G2
-    constraint (OCCT-470), so `g2-corner` reports the patch's curvature jump.
+    constraint (OCCT-470), so `blend-corner` reports the patch's curvature jump.
 - **Draft on curved faces.** OCCT drafts cylinders. A spline outline's side, ruled along the pull, is drafted as the
   ruled face between its rims' offsets (`kernel/ruled_draft.py`). The offsets are fitted to 1e-7mm first (OCCT-473).
   The faces must run round a smooth loop, and their caps must be planes square to the pull. The mouse's base uses it.
@@ -171,6 +171,11 @@ Carry-overs:
 - A true G2 corner patch, which needs a filling that keeps curvature.
 - The tire's tread slots as a `Wrap` (they are still cut as twisted and pitched cuts; the tread has no sipes). The roots of the letters on the
   casing are not filleted: a 155-edge fillet failed, so `mould-inside-corner` is allowed with a reason.
+- The sink lint misreads the tire's raised size code: it reads the sidewall as a 2.82mm feature standing on the
+  letters' sides (16 places, a `mould-sink` warning, left visible; the brand's letters on the other side are not
+  flagged).
+- A tapered Extrude's sides still rule to OCCT's loose offset (OCCT-473); fitted as `Draft`'s are, they broke the
+  drill's G2 rim.
 - `Sweep(sections=)` through spline sections on shared parameters.
 - From the review, plausible and not yet shown:
   - The post-checks of a drafted cylinder and of a ruled draft read the lean's size but not its side.

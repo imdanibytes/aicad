@@ -1241,7 +1241,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** a filling bounded by a box's top face's four edges, each a G2 constraint on that face: `Add` takes them, `Build` raises `Standard_Failure` "BRepFill : The continuity is not G0 G1 or G2". The same edges at G1 build. A `GeomPlate` built with G2 constraints gets them, but the B-spline `GeomPlate_MakeApprox` makes of it keeps only tangency: the curvature jump at a G2 fillet's corner patch came back the same as a G1 plate's.
 - **Trigger:** freeform round two, a G2 fillet's corner patch where three G2 rounds meet (`Fillet(r, ..., continuity="G2")` on a box's corner), 2026-10-28.
 - **Cause:** `BRepFill_Filling` builds only G0 and G1 edge constraints; the order is read as an int and anything above G1 falls to the error. Not documented at `Add`.
-- **aicad's handling:** `kernel/blends.py` `_corner_patch` builds the patch G1 to each round; `g2_blend` measures the patch's largest curvature jump and reports it (`g2-corner` note), so a G2 fillet with a corner says its corners are G1.
+- **aicad's handling:** `kernel/blends.py` `_corner_patch` builds the patch G1 to each round; `g2_blend` measures the patch's largest curvature jump and reports it (`blend-corner` note), so a G2 fillet with a corner says its corners are G1.
 - **Status:** worked around (the corners are G1, and say so).
 - **Found:** freeform round two, 2026-10-28.
 - **Upstream:** candidate: `Add` should refuse an order it cannot build.

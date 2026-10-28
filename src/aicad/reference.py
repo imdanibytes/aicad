@@ -107,7 +107,7 @@ METHODS = {
              "rolling ball's G1, whose curvature jumps 1/r at each edge: each round face between two kept faces is "
              "rebuilt as one B-spline blend; it must close its loop (a rim all round, edges_between=(body.end, "
              "body.side)), or ends on a flat third face (rebuilt round its end section); where three G2 rounds meet "
-             "the corner patch is G1 to each (OCCT-470: the note g2-corner gives its curvature jump); smooth(a, b, "
+             "the corner patch is G1 to each (OCCT-470: the note blend-corner gives its curvature jump); smooth(a, b, "
              "\"G2\") checks it. A variable radius: r=(r0, r1) from each chain's start to its end, or [(t, r), ...] at "
              "fractions along it (a smooth law); r reads as the smallest"),
     Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "

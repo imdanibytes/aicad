@@ -20,7 +20,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-470"
-GUARD = "kernel/blends.py `_corner_patch` (G1 plate, its curvature jump measured and reported as g2-corner)"
+GUARD = "kernel/blends.py `_corner_patch` (G1 plate, its curvature jump measured and reported as blend-corner)"
 
 
 def occt_version() -> str:

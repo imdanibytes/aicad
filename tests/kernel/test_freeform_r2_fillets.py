@@ -122,7 +122,7 @@ def test_g2_rounds_meeting_at_a_corner_get_a_tangent_patch_and_its_jump_is_repor
     result = _built(Soap())
     assert not _errors(result), [d.message for d in _errors(result)]
     assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
-    [note] = [d for d in result.diagnostics if d.code == "g2-corner"]
+    [note] = [d for d in result.diagnostics if d.code == "blend-corner"]
     assert note.level == "warning" and "8 corner patches" in note.message and "OCCT-470" in note.message
     jump = float(note.message.split("jumps up to ")[1].split("/mm")[0])
     assert 0 < jump < 1 / 4  # tangent, and its jump under the rolling ball's 1/r

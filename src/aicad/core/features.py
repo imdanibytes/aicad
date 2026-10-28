@@ -1237,7 +1237,7 @@ class Fillet(_EdgeFeature):
     no jump. A G2 fillet goes round closed loops of edges (a cap's rim),
     ends on a flat third face (the face is rebuilt round its new end
     section), and meets other G2 rounds at a corner (the corner patch is
-    tangent to each, not G2: OCCT-470; the `g2-corner` note gives its
+    tangent to each, not G2: OCCT-470; the `blend-corner` note gives its
     curvature jump, `aicad.kernel.blends`).
 
     A variable radius: `r=(r0, r1)` runs from `r0` at the start of each

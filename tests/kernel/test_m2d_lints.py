@@ -477,7 +477,7 @@ def test_each_registered_lint_matches_its_implementation():
     assert set(LINTS) <= set(ALLOWABLE)
     assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
-                                           "g2-corner",  # freeform round two: a G2 fillet's corner note
+                                           "blend-corner",  # freeform round two: a G2 fillet's corner note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
                                            # G2b Task 7: warnings from belt_ok's checks, not lints
                                            "belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align",

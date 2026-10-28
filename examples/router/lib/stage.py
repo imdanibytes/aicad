@@ -221,6 +221,7 @@ class Stage(Assembly):
     plate_len: Length = 150 * mm
     plate_width: Length = 145 * mm
     mp_t = 12 * mm              # the motor plate's thickness: the coupler's clamp screw 0.55mm inside it
+    bed_screw = 20 * mm         # the motor plate's four M5 into the bed's end taps
     left_ext = 0 * mm           # the bed's extra length past the rails on the -x side (a beam against an upright)
     bk_at = BK_SETBACK          # the BK10's centre past the stroke's end
     model = "23HS22-2804S"      # StepperOnline's 56mm NEMA 23, 1.26N·m: under the 2N·m coupler; stalled, under the BK10
@@ -317,8 +318,8 @@ class Stage(Assembly):
         yield screw_fits(M4, 20 * mm, through=self.nut.holes, into=self.plate.flange_taps)  # the nut's six
         yield screw_fits(M6, 40 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 40 * mm, through=self.bf.holes, into=self.bed.bf_taps)
-        yield screw_fits(M4, 16 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
-        yield screw_fits(M5, 20 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
+        yield from self.motor_fits()
+        yield screw_fits(M5, self.bed_screw, through=self.mplate.bed_screws, into=self.bed.end_taps)
         ends = any_of([self.slide.to(p) for p in (-self.stroke / 2, 0 * mm, self.stroke / 2)])
         yield reach(self.rails[0].holes, at=ends)
         yield reach(self.rails[1].holes, at=ends)
@@ -334,6 +335,10 @@ class Stage(Assembly):
         yield step_note(self.motor, f"turn the motor on its square of screws ({self.motor_turn} about its shaft) to "
                         f"put its lead toward its junction")
         yield build_order(self, order=self.fit_order())
+
+    def motor_fits(self):
+        """The motor's four screws into its plate: M4x16 into its taps (Ø5.0 holes in its flange: M4)."""
+        yield screw_fits(M4, 16 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)
 
     def fit_order(self):
         """The children whose order this stage's build_order keeps (`order=`), in the order they go on: none here,

@@ -131,7 +131,7 @@ from aicad.core.units import Quantity, value_text
 from aicad.diagnostics import ERROR, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, bounds, faces_of
+from aicad.kernel.faces import FaceKey, bounds, faces_of, smooth_edges
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import _box, _shape_or_raise
 from aicad.refs.faceset import FaceSet
@@ -166,6 +166,16 @@ def _body_colour(node: Built, b: int) -> tuple:
 
 
 AMBIENT = 0.4
+SOFT_EDGE = 0.3  # a tangent edge's line: this much of EDGE over the face's shade
+SOFT_ANGLE = math.radians(2.0)  # an edge whose faces' normals agree this closely along it is drawn as a tangent one
+# Smoothness (organic shapes, 2026-10-28): a curved silhouette is a polygon of the mesh's chords, and one sample a
+# pixel stairsteps every outline. The mesh's chord sag is DEFLECTION of the scene's diagonal (about a pixel at the
+# default size; it was 1.5e-3) and its chords turn at most ANGULAR radians (finer turns cost the router twice the
+# meshing for small holes that show no facets); each view is drawn SUPERSAMPLE times finer each way and averaged
+# down, so outlines, edges and silhouettes are anti-aliased.
+DEFLECTION = 1e-3
+ANGULAR = 0.35
+SUPERSAMPLE = 2
 MARGIN = 0.08  # of the image size, each side
 TRIAD = ((1, 0, 0, (200, 60, 60), "X"), (0, 1, 0, (40, 150, 60), "Y"), (0, 0, 1, (50, 90, 210), "Z"))
 # A highlighted frame's triad: u, v, n colours, and each axis's length as a share of the view's extent.
@@ -274,6 +284,7 @@ class _Scene:
     step_note: str | None = None  # X1: the legend's first line when the steps are not build-order.md's numbers
     normals: np.ndarray | None = None  # (N, 3) each vertex's surface normal (zeros: that face shades flat)
     fit_points: np.ndarray | None = None  # (K, 3) more points each view is fitted to (an animation's frames' box)
+    soft_segments: np.ndarray | None = None  # (T, 2, 3) tangent edges' segments, drawn faint (`_edge_segments`)
 
 
 def _unit(v) -> np.ndarray:
@@ -435,12 +446,14 @@ def _normals(face, count: int) -> np.ndarray:
 
 
 @timed("render.edges")
-def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
+def _edge_segments(shape, deflection: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """Polyline segments `(k, 2, 3)` of every edge of `shape` that bounds two
-    faces (seams, which border one face twice, and degenerate edges are left out)."""
+    faces (seams, which border one face twice, and degenerate edges are left out),
+    as `(hard, soft)`: `soft` the edges whose two faces meet tangent, to `SOFT_ANGLE` (`faces.smooth_edges`: a fillet's boundary,
+    a G1 loft seam), drawn faint, so a smooth form does not read as panels."""
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    out = []
+    edges = []
     for i in range(1, ancestors.Extent() + 1):
         edge = TopoDS.Edge(ancestors.FindKey(i))
         if BRep_Tool.Degenerated_s(edge):
@@ -448,6 +461,10 @@ def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
         faces = shapes_of(ancestors.FindFromIndex(i))
         if len(faces) < 2 or all(f.IsSame(faces[0]) for f in faces[1:]):
             continue
+        edges.append(edge)
+    tangent = smooth_edges(shape, edges, SOFT_ANGLE)
+    hard, soft = [], []
+    for edge in edges:
         curve = BRepAdaptor_Curve(edge)
         sampler = GCPnts_QuasiUniformDeflection(curve, deflection)
         if not sampler.IsDone() or sampler.NbPoints() < 2:
@@ -457,8 +474,8 @@ def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
             p = sampler.Value(j)
             pts.append((p.X(), p.Y(), p.Z()))
         pts = np.array(pts, dtype=float)
-        out.append(np.stack([pts[:-1], pts[1:]], axis=1))
-    return out
+        (soft if tangent.Contains(edge) else hard).append(np.stack([pts[:-1], pts[1:]], axis=1))
+    return hard, soft
 
 
 # M6c (spec §3): the scene meshes each distinct local body once (`_mesh_key`: a pattern's instances are one) and
@@ -472,11 +489,13 @@ class _Mesh:
     per meshed face (`source` the body's original face index, or
     `_FLAT_CUT`; `triangles` (m, 3) indices into `nodes`), and the edge
     `segments` (s, 2, 3), and each node's surface `normals` (n, 3; zeros: shade
-    flat). In the body's local frame, unless section-cut."""
+    flat), and `soft` (t, 2, 3) the tangent edges' segments (drawn faint). In the body's local frame, unless
+    section-cut."""
     nodes: np.ndarray
     faces: list
     segments: np.ndarray
     normals: np.ndarray
+    soft: np.ndarray
 
 
 def _placed(points: np.ndarray, trsf) -> np.ndarray:
@@ -531,7 +550,7 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
         for j, cf in enumerate(copies):
             remember(cf, j)
 
-    BRepMesh_IncrementalMesh(copied, deflection, False, 0.35, False)
+    BRepMesh_IncrementalMesh(copied, deflection, False, ANGULAR, False)
     nodes, faces, normals = [], [], []
     base = 0
     for face in faces_of(copied):
@@ -544,10 +563,11 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
         normals.append(_normals(face, len(pts)))
         faces.append((source_index[k - 1] if k else _FLAT_CUT, idx + base))
         base += len(pts)
-    segments = _edge_segments(copied, deflection)
+    segments, soft = _edge_segments(copied, deflection)
     return _Mesh(np.concatenate(nodes) if nodes else np.zeros((0, 3)), faces,
                  np.concatenate(segments) if segments else np.zeros((0, 2, 3)),
-                 np.concatenate(normals) if normals else np.zeros((0, 3)))
+                 np.concatenate(normals) if normals else np.zeros((0, 3)),
+                 np.concatenate(soft) if soft else np.zeros((0, 2, 3)))
 
 
 def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
@@ -580,13 +600,13 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
     diag = float(np.linalg.norm(np.subtract(box[3:], box[:3]))) or 1.0
-    deflection = max(diag * 1.5e-3, 1e-3)  # the scene's: the same for every instance of a body
+    deflection = max(diag * DEFLECTION, 1e-3)  # the scene's: the same for every instance of a body
     half = None
     if section is not None:
         axis, offset, plus = section
         half = _half_space(axis, offset, not plus, box)
 
-    vertices, triangles, tri_face, faces, segments, normals = [], [], [], [], [], []
+    vertices, triangles, tri_face, faces, segments, normals, soft = [], [], [], [], [], [], []
     shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
     # `_mesh_key` -> its _Mesh, in the body's own frame; an animation passes one dict for all its frames' scenes (its
     # frames list the same bodies in one order, so an unkeyed body's index in each frame's map names the same body)
@@ -618,6 +638,7 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
         vertices.append(_placed(mesh.nodes, trsf))
         normals.append(_turned(mesh.normals, trsf))
         segments.append(_placed(mesh.segments, trsf))
+        soft.append(_placed(mesh.soft, trsf))
         base += len(mesh.nodes)
 
     return _Scene(
@@ -628,6 +649,7 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
         np.concatenate(segments) if segments else np.zeros((0, 2, 3)),
         [],
         normals=np.concatenate(normals) if normals else np.zeros((0, 3)),
+        soft_segments=np.concatenate(soft) if soft else np.zeros((0, 2, 3)),
     )
 
 
@@ -794,11 +816,13 @@ def _camera(name: str):
 
 def _expand(counts: np.ndarray):
     """`(owner, offset)` for `counts[i]` items per owner i: owner index of
-    each item and its position within its owner's run."""
+    each item and its position within its owner's run (int32 when they fit: a
+    supersampled view's pixel runs are tens of millions long)."""
     total = int(counts.sum())
-    owner = np.repeat(np.arange(len(counts)), counts)
-    starts = np.cumsum(counts) - counts
-    return owner, np.arange(total) - starts[owner]
+    kind = np.int32 if total < 2**31 and len(counts) < 2**31 else np.int64
+    owner = np.repeat(np.arange(len(counts), dtype=kind), counts)
+    starts = (np.cumsum(counts) - counts).astype(kind)
+    return owner, np.arange(total, dtype=kind) - starts[owner]
 
 
 @timed("render.rasterise")
@@ -872,7 +896,7 @@ def _rasterise(px, py, pz, tris, w: int, h: int):
     col = c0[span] + off
     row = row[span]
     depth = a[tri] * (col + 0.5) + b[tri] * (row + 0.5) + c[tri]
-    pix = row * w + col
+    pix = row.astype(np.int64) * w + col
     np.minimum.at(zbuf, pix, depth)
     win = depth <= zbuf[pix]
     best = np.full(w * h, np.iinfo(np.int64).max, dtype=np.int64)
@@ -883,10 +907,14 @@ def _rasterise(px, py, pz, tris, w: int, h: int):
 
 
 def _neighbour_max(buf: np.ndarray) -> np.ndarray:
-    """3x3 maximum of a 2-D array (edges padded with -inf)."""
-    padded = np.pad(buf, 1, constant_values=-np.inf)
-    h, w = buf.shape
-    return np.max([padded[i:i + h, j:j + w] for i in range(3) for j in range(3)], axis=0)
+    """3x3 maximum of a 2-D array (edges padded with -inf), in two passes (rows, then columns)."""
+    rows = buf.copy()
+    np.maximum(rows[1:], buf[:-1], out=rows[1:])
+    np.maximum(rows[:-1], buf[1:], out=rows[:-1])
+    out = rows.copy()
+    np.maximum(out[:, 1:], rows[:, :-1], out=out[:, 1:])
+    np.maximum(out[:, :-1], rows[:, 1:], out=out[:, :-1])
+    return out
 
 
 @timed("render.draw")
@@ -918,6 +946,10 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     px = ox + (sx - cx) * scale
     py = h / 2 - (sy - cy) * scale
 
+    # drawn SUPERSAMPLE times finer each way (`hw` x `hh` samples), then averaged down to w x h
+    k = SUPERSAMPLE
+    hw, hh = w * k, h * k
+    hx, hy = px * k, py * k
     tris = scene.triangles
     if len(tris):
         e1 = v[tris[:, 1]] - v[tris[:, 0]]
@@ -930,13 +962,13 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         normals = np.zeros((0, 3))
         facing = np.zeros(0, dtype=bool)
     front = np.nonzero(facing)[0]
-    zbuf, tbuf = _rasterise(px, py, sz, tris[front], w, h)
+    zbuf, tbuf = _rasterise(hx, hy, sz, tris[front], hw, hh)
     covered = tbuf >= 0
     tri = np.where(covered, front[np.maximum(tbuf, 0)] if len(front) else 0, -1)
 
     # shading
     light = _unit(0.25 * right + 0.5 * up - 0.83 * d)  # from over the viewer's right shoulder
-    image = np.empty((h * w, 3))
+    image = np.empty((hh * hw, 3))
     image[:] = BACKGROUND
     if covered.any():
         t = tri[covered]
@@ -944,69 +976,87 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         colours = np.array([f.colour for f in scene.faces], dtype=float)[face]
         flat = np.array([f.flat for f in scene.faces])[face]
         lit = np.array([f.colour == HIGHLIGHT for f in scene.faces])[face]
-        shading_normals = _smooth_normals(scene, t, np.nonzero(covered)[0], px, py, w, normals)
+        shading_normals = _smooth_normals(scene, t, np.nonzero(covered)[0], hx, hy, hw, normals)
         diffuse = np.clip(shading_normals @ light, 0.0, 1.0)
         shade = np.where(lit, 0.8 + 0.2 * diffuse, AMBIENT + (1 - AMBIENT) * diffuse)
         shaded = colours * np.where(flat, 1.0, shade)[:, None]
         pix = np.nonzero(covered)[0]
-        stripes = flat & (((pix % w) + (pix // w)) % 7 == 0)
+        stripes = flat & (((pix % hw) // k + (pix // hw) // k) % 7 == 0)  # the hatch's lines a whole pixel wide
         shaded[stripes] = HATCH_LINE
         image[covered] = shaded
 
-    # outlines: body against background or another body, and depth jumps from one face to another (within a face a
-    # steep but smooth surface, a freeform side seen edge on, changes depth fast without an edge)
-    body = np.full(h * w, -1)
-    face_of = np.full(h * w, -1)
+    # outlines (`k` samples wide, a pixel): body against background or another body, and depth jumps from one face
+    # to another (within a face a steep but smooth surface, a freeform side seen edge on, changes depth fast without
+    # an edge)
+    body = np.full(hh * hw, -1)
+    face_of = np.full(hh * hw, -1)
     if covered.any():
         face_of[covered] = scene.tri_face[tri[covered]]
         body[covered] = np.array([f.body for f in scene.faces])[face_of[covered]]
-    body2 = body.reshape(h, w)
-    face2 = face_of.reshape(h, w)
-    z2 = np.where(covered, zbuf, np.inf).reshape(h, w)
+    body2 = body.reshape(hh, hw)
+    face2 = face_of.reshape(hh, hw)
+    z2 = np.where(covered, zbuf, np.inf).reshape(hh, hw)
     jump = 6.0 / scale
-    outline = np.zeros((h, w), dtype=bool)
-    for axis in (0, 1):
-        for step in (1, -1):
-            nb = np.roll(body2, step, axis=axis)
-            nz = np.roll(z2, step, axis=axis)
-            nf = np.roll(face2, step, axis=axis)
-            with np.errstate(invalid="ignore"):  # inf - inf between two background pixels
-                edge = (body2 >= 0) & ((nb != body2) | ((nz - z2 > jump) & (nf != face2)))
-            if axis == 0:
-                edge[0 if step == 1 else -1, :] = body2[0 if step == 1 else -1, :] >= 0
-            else:
-                edge[:, 0 if step == 1 else -1] = body2[:, 0 if step == 1 else -1] >= 0
-            outline |= edge
+    outline = np.zeros((hh, hw), dtype=bool)
+    inside = body2 >= 0
+    for axis in (0, 1):  # each pair of neighbours along the axis: the pixel(s) on a body where they differ
+        a = (slice(None, -1), slice(None)) if axis == 0 else (slice(None), slice(None, -1))
+        b = (slice(1, None), slice(None)) if axis == 0 else (slice(None), slice(1, None))
+        other = (body2[a] != body2[b]) | (face2[a] != face2[b])
+        with np.errstate(invalid="ignore"):  # inf - inf between two background pixels
+            dz = z2[b] - z2[a]
+        # a body against another body or the background: both sides that are body; a depth jump from one face to
+        # another: the nearer side
+        cross = body2[a] != body2[b]
+        outline[a] |= inside[a] & (cross | (other & (dz > jump)))
+        outline[b] |= inside[b] & (cross | (other & (-dz > jump)))
+    outline[[0, -1], :] |= inside[[0, -1], :]  # a body cut by the picture's border
+    outline[:, [0, -1]] |= inside[:, [0, -1]]
+    for _ in range(k - 1):  # `k` samples wide (a pixel), on the body side
+        grown = outline.copy()
+        grown[1:] |= outline[:-1]
+        grown[:-1] |= outline[1:]
+        grown[:, 1:] |= outline[:, :-1]
+        grown[:, :-1] |= outline[:, 1:]
+        outline = grown & inside
     image[outline.ravel()] = EDGE
 
-    # visible BRep edges
-    seg = scene.segments
-    if len(seg):
+    # visible BRep edges: hard ones `k` samples wide in EDGE, tangent ones one sample wide and faint
+    near = None
+    for seg, wide, mix in ((scene.soft_segments, 1, SOFT_EDGE), (scene.segments, k, 1.0)):
+        if seg is None or not len(seg):
+            continue
         s0, s1 = seg[:, 0], seg[:, 1]
-        p0 = np.stack([ox + (s0 @ right - cx) * scale, h / 2 - (s0 @ up - cy) * scale, s0 @ d], axis=1)
-        p1 = np.stack([ox + (s1 @ right - cx) * scale, h / 2 - (s1 @ up - cy) * scale, s1 @ d], axis=1)
+        p0 = np.stack([(ox + (s0 @ right - cx) * scale) * k, (h / 2 - (s0 @ up - cy) * scale) * k, s0 @ d], axis=1)
+        p1 = np.stack([(ox + (s1 @ right - cx) * scale) * k, (h / 2 - (s1 @ up - cy) * scale) * k, s1 @ d], axis=1)
         steps = np.ceil(np.linalg.norm(p1[:, :2] - p0[:, :2], axis=1) * 1.5).astype(np.int64) + 1
-        owner, k = _expand(steps)
-        f = (k / np.maximum(steps[owner] - 1, 1))[:, None]
+        owner, n = _expand(steps)
+        f = (n / np.maximum(steps[owner] - 1, 1))[:, None]
         pts = p0[owner] * (1 - f) + p1[owner] * f
-        col = np.floor(pts[:, 0]).astype(np.int64)
-        row = np.floor(pts[:, 1]).astype(np.int64)
-        inside = (col >= 0) & (col < w) & (row >= 0) & (row < h)
-        col, row, depth = col[inside], row[inside], pts[inside, 2]
-        near = _neighbour_max(np.where(np.isfinite(z2), z2, -np.inf))[row, col]
+        col0 = np.floor(pts[:, 0] - (wide - 1) / 2).astype(np.int64)
+        row0 = np.floor(pts[:, 1] - (wide - 1) / 2).astype(np.int64)
+        cols = np.concatenate([col0 + i for i in range(wide) for _ in range(wide)])
+        rows = np.concatenate([row0 + j for _ in range(wide) for j in range(wide)])
+        depth = np.tile(pts[:, 2], wide * wide)
+        inside = (cols >= 0) & (cols < hw) & (rows >= 0) & (rows < hh)
+        cols, rows, depth = cols[inside], rows[inside], depth[inside]
+        if near is None:
+            near = _neighbour_max(np.where(np.isfinite(z2), z2, -np.inf))
         tol = 1.5 / scale + 1e-6
-        visible = depth <= near + tol  # an edge with no body around it lies on the outline, drawn already
-        image[row[visible] * w + col[visible]] = EDGE
+        visible = depth <= near[rows, cols] + tol  # an edge with no body around it lies on the outline, drawn already
+        at = np.unique(rows[visible] * hw + cols[visible])
+        image[at] = image[at] * (1 - mix) + np.array(EDGE, dtype=float) * mix
 
-    picture = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8).reshape(h, w, 3), "RGB")
+    image = image.reshape(h, k, w, k, 3).mean(axis=(1, 3))
+    picture = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8), "RGB")
     draw = ImageDraw.Draw(picture)
     camera = (right, up, float(cx), float(cy), scale, ox)
     view = RenderedView(name, b"", w, h, camera)
 
-    ids = np.full(h * w, -1)
+    ids = np.full(hh * hw, -1)
     if covered.any():
         ids[covered] = scene.tri_face[tri[covered]]
-    ids = ids.reshape(h, w)
+    ids = ids.reshape(hh, hw)[k // 2::k, k // 2::k]  # the face at each pixel's centre sample
     markers, legend = (), ()
     if scene.steps:
         markers, legend = _step_labels(scene, ids, font)

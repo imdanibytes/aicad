@@ -244,9 +244,9 @@ def _normal_along(face: TopoDS_Face, edge: TopoDS_Edge, t: float):
     return (sign * d.X(), sign * d.Y(), sign * d.Z())
 
 
-def smooth_edges(shape: TopoDS_Shape, edges) -> set:
+def smooth_edges(shape: TopoDS_Shape, edges, angle: float = SMOOTH_ANGLE) -> set:
     """The edges among `edges` (of `shape`) whose two faces meet smoothly:
-    their outward normals agree (within `SMOOTH_ANGLE`) at both ends and
+    their outward normals agree (within `angle`, default `SMOOTH_ANGLE`) at both ends and
     the middle of the edge. Such an edge is no corner (a split's crease
     between two pieces still in one plane, a tangent join), whatever
     continuity flag it carries. Decided by the two faces' geometry, so the
@@ -280,7 +280,7 @@ def smooth_edges(shape: TopoDS_Shape, edges) -> set:
                 break
             dot = sum(x * y for x, y in zip(na, nb))
             cross = (na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0])
-            if math.atan2(math.sqrt(sum(c * c for c in cross)), dot) > SMOOTH_ANGLE:
+            if math.atan2(math.sqrt(sum(c * c for c in cross)), dot) > angle:
                 smooth = False
                 break
         if smooth:

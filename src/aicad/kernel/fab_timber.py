@@ -95,12 +95,11 @@ def _facts(root, node, profile) -> dict:
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     """A timber member's notes on its drawing and the feature paths they give: `(notes, covered)`. `TIMBER:` its stock
-    and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (marked from
-    the member it sits on, on assembly). `covered`: each framing kit cut of it in `parent` (its tools the kit's
-    envelopes and trim boxes), which the `undimensioned-feature` lint then does not ask of. Nothing for any other
-    part."""
-    from aicad.core.boolean import Cut
-    from aicad.kits.framing import Member, MemberEnvelope, TrimTool
+    and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (drawings,
+    round two: each notch's seat and plumb cut are dimensioned in the view that sees it end on, from the region it
+    removes, `kernel.drawing_regions`). `covered`: none since round two (the kit's notches and trims are dimensioned,
+    so the `undimensioned-feature` lint asks of them). Nothing for any other part."""
+    from aicad.kits.framing import Member
 
     part = node.part
     if not isinstance(part, Member) or node.local_body is None:
@@ -109,10 +108,9 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     out = [f"TIMBER: {d['section']}, cut {d['cut']} long (its longest edge)", f"START: {d['words'][0]}",
            f"END: {d['words'][1]}"]
     if d["notches"]:
-        out.append(f"NOTCHES: over {', '.join(d['notches'])}: mark each from the member it sits on, as set out")
-    cuts = [f for f in (parent.part.features if parent is not None else ()) if isinstance(f, Cut) and
-            f.target is part and f.tools and all(isinstance(t, (MemberEnvelope, TrimTool)) for t in f.tools)]
-    return out, {f.path for f in cuts}
+        out.append(f"NOTCHES: over {', '.join(d['notches'])}: seat and plumb cut as dimensioned; check each against "
+                   f"the member it sits on")
+    return out, set()
 
 
 def write_timber(root, bom, profile) -> tuple[str, list]:

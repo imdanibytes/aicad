@@ -11,8 +11,9 @@ build lint, since only a drawing knows. Pure.
 - **The features** (`Feature`, `kernel.drawing_auto.features`): each `Holes` and clip mount (each of its holes:
   located along the two shop axes square to its axis, and sized), each cutting `Extrude` instance (located along
   its two plan axes, sized along them and along its depth, a through cut has none), each fillet and chamfer, and
-  each cut with no automatic dimensions (a cutting `Revolve`, `Loft` or `HelicalSweep`, a `Shell`, `Split`, `Draft`,
-  an assembly's `Cut` of the part: `auto` False). A need is a tuple of alternatives, each a tuple of keys, met when
+  each cutting `Revolve` (its profile's diameters and shoulders) and external `Thread`, an assembly's `Cut` of the
+  part (read from the region it removes, as a pocket), and each cut with no automatic dimensions (a `Loft` or
+  `HelicalSweep`, a `Shell`, `Split`, `Draft`: `auto` False). A need is a tuple of alternatives, each a tuple of keys, met when
   every key of one is covered: a pocket's plan size is `sized i x` (a declared dimension between two of its faces)
   or both its `corner` ordinates.
 - **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`, at

@@ -2000,6 +2000,8 @@ The router: a 6061 mains box on the LRS-350's panel (inlet, stop, start, contact
 
 The test object is `examples/junction_box`. The drill now reports its solid bosses' sink and its long, straight core pins. No OCCT issues (410-419 unused).
 
+**Drawings, round two: done** (2026-10-28, branch `claude/project-thread-z3x12m`, pushed straight to master; spec `docs/superpowers/specs/2026-10-28-aicad-drawings-round-two-design.md`). Shop drawings now dimension what a maker cuts: an assembly's `Cut` of a part and a kit's placed tool are read from the region they remove inside the blank (`kernel.drawing_regions`: box, prism, round or other) and held to a pocket's lint needs; numbers print to the process's `places` (wood and timber 1mm, sheet 0.1mm); a cutting `Revolve` gets its shoulders and diameters, a fluid kit's gland groove its ISO 3601 floor fit and width; pipe threads are called out (`G3/4A`); external threads are drawn cosmetically (ISO 6410); steps inside one sketch, a tube's slots and vents and a flat pattern's holes are dimensioned. The table, shed, gripper and valve drawings lint clean. No OCCT issues (380-389 unused). Carry-overs in the spec's Outcome: a slanted drill's angle, a gland's mating fits, the ISO 3601 values read against the standard.
+
 ## 11. Vision: from parts to machines
 
 The long-term aim is that an agent given an ambitious brief, such as "design a small CNC router", can produce a buildable design. That means:

@@ -1177,14 +1177,52 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
             "a cut Loft needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
-    sections = [_sketch_face(feature, placement_frame(body, datums, s.placement, feature, roles), s)
-                for s in feature.sections]
+    shared = _shared_params([s.kind for s in feature.sections], [s.dims for s in feature.sections])
+    sections = [_sketch_face_of(s.kind, dims, placement_frame(body, datums, s.placement, feature, roles), feature)
+                for s, dims in zip(feature.sections, shared)]
     if feature.cut:
         return loft_cut(body, sections, feature.ruled, feature, keyed=feature.keyed)
     new = sweeps.loft(feature, sections, feature.ruled, keyed=feature.keyed)
     _note_tool(feature, None, new.shape)
     record_roles(roles, new, feature)
     return new if body is None else fuse(body, new, feature)
+
+
+def _shared_params(kinds: list, dims: list) -> list:
+    """Each loft section's dims, its splines given parameters every section shares (OCCT-350, as `skins.params`):
+    a closed `spline` section's, when every section is one with as many points, the chord-length fractions averaged
+    over them (`dims["params"]`); a `path`'s spline segment's, where every section is a path whose segment there is
+    a spline of as many points, the same, each scaled to the segment's own chord length (its end tangents are unit
+    in chord-length parameters: `kernel.sketch._spline_edge`), as the segment's sixth item. ThruSections makes its
+    sections compatible by taking all their knots: through splines of their own chord lengths a loft's surface had
+    every section's knots, and booleans on it ran 10 to 100 times longer."""
+    from aicad.kernel.skins import params  # noqa: PLC0415
+
+    out = [dict(d) for d in dims]
+    if all(k == "spline" for k in kinds) and len({len(d["points"]) for d in dims}) == 1:
+        shared = params(tuple(tuple(d["points"]) for d in dims))
+        for d in out:
+            d["params"] = shared
+        return out
+    if not all(k == "path" for k in kinds) or len({len(d["segments"]) for d in dims}) != 1:
+        return out
+    segments = [list(d["segments"]) for d in dims]
+    for i in range(len(segments[0])):
+        entries = [seg[i] for seg in segments]
+        if not all(e[1] == "spline" for e in entries) or len({len(e[2]) for e in entries}) != 1:
+            continue
+        lengths, fractions = [], []
+        for e in entries:
+            steps = [math.dist(a, b) for a, b in zip(e[2], e[2][1:])]
+            total = sum(steps) or 1.0
+            lengths.append(total)
+            fractions.append([sum(steps[:k]) / total for k in range(len(e[2]))])
+        mean = [sum(f[k] for f in fractions) / len(fractions) for k in range(len(fractions[0]))]
+        for seg, e, total in zip(segments, entries, lengths):
+            seg[i] = (*e[:5], [m * total for m in mean])
+    for d, seg in zip(out, segments):
+        d["segments"] = seg
+    return out
 
 
 GUIDE_STATIONS = 24  # sections a guided sweep places along its spine, evenly by length, ends included

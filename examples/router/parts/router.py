@@ -95,8 +95,8 @@ footprint, for straight over it the span on to the chain can't turn its R49.5). 
 body for from the checks' buy(...): the igus chain's two mounting brackets (on the riser's shelf and the beam), Z's
 35N gas strut (W3: the drivers, supplies and governor are modelled, bought from the tree); W2's clips and their
 ties are its cut list's, with 21 M3
-screws for the mounts (W4: nine more, the cords' clips under the base), length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
-at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
+screws for the mounts (W4: nine more, the cords' clips under the base), M3x6 (each HT_MB4A's typical 1.5mm base at
+its hole + 4.5mm of a tap 6mm blind, right for any base 0 to 3mm: no maker gives it; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
 the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
 (+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (500mm; 172.8,
 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow), and W3's thirteen more (the three

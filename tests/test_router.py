@@ -460,17 +460,18 @@ def test_its_cut_list_exports(router, tmp_path):
             f"of CF9_4X05")
     assert said in doc, said
     # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
-    # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here length to suit (tapped blind)
+    # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here M3x6 by rule C over the row's
+    # typical base (tapped blind)
     # W3 Task 11: twelve HT_MB4A and five HT_MB3A (the bay's lanes, Z's lane clip on the upright, X's limit clip);
     # sheaths: eleven and seven, zc on Z's cable bridge and x_cable_c1 on its tab adhesive HT_MB3A (screwed HT_MB4A
     # before), and Y's HT_MB4A on the supply's panel; crossings: twelve and six, zc a screwed HT_MB4A on the base
     # again (the bridge gone: Z's cable humped round the converter's feed, over=); W4: twenty-one and six, the
     # cords' nine HT_MB4A under the base
-    screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
+    screws = "M3x6"  # hardware-fits spec §6: HT_MB4A's typical base at its hole gives rule C's stock length
     assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("21", "6", "21", "6",
                                                                                                 "21"), buy
-    assert f"21 M3 screws for the mounts (W4: nine more, the cords' clips under the base), length to suit (each " \
-           f"HT_MB4A's base + 3 to 6mm" in doc
+    assert "21 M3 screws for the mounts (W4: nine more, the cords' clips under the base), M3x6 (each HT_MB4A's " \
+           "typical 1.5mm base at its hole + 4.5mm of a tap 6mm blind, right for any base 0 to 3mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
              for r in text.split("\n\n")[0].splitlines()[3:]}
     # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut

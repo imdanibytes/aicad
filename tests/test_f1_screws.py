@@ -174,12 +174,22 @@ def test_one_row_per_joint_and_size_and_fasteners_merge_across_joints():
 
 # --- clips and the screws parts bring ---------------------------------------------------------------------------
 
+def _no_base():
+    """HT_MB4A without its base at the hole (spec §6 gives the catalogue's a typical one): its screw is to suit."""
+    import dataclasses
+
+    from aicad.parts.clip_data import clip
+
+    return dataclasses.replace(clip("HT_MB4A"), base=None)
+
+
 class Clipped(Assembly):
-    """One screwed HT_MB4A on a 6061 plate (as W2's `tests/mech/test_w2_bundle.py`), its tap blind in the plate."""
+    """One screwed HT_MB4A on a 6061 plate (as W2's `tests/mech/test_w2_bundle.py`), its tap blind in the plate, its
+    base unpublished (`_no_base`)."""
 
     def build(self):
         self.base = Block()
-        self.a = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+        self.a = Clip(_no_base(), on=self.base, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
 
 
 def test_a_clip_mount_records_its_tap_as_a_hole():
@@ -211,7 +221,9 @@ def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():
     from aicad.parts.clip_data import clip
     from aicad.parts.clip_rules import bought, mount_plan
 
-    spec = clip("HT_MB4A")
+    import dataclasses
+
+    spec = dataclasses.replace(clip("HT_MB4A"), base=None)  # spec §6 gives HT_MB4A's base: a row without one
     blind = mount_plan(spec, "screw", None, "cnc", 20.0)  # a screwed clip on a 20mm 6061 wall: a blind M3 tap
     [(_, _, _, why)] = [b for b in bought(spec, blind) if b[0] == "screw"]
     assert "length to suit" in why, why
@@ -401,7 +413,7 @@ def _one_clip():
 
         def build(self):
             self.s = Sheet()
-            self.a = Clip("HT_MB4A", on=self.s, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
+            self.a = Clip(_no_base(), on=self.s, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
 
     return OneClip
 

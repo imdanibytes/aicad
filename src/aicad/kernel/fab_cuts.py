@@ -7,8 +7,10 @@ row for each crimp contact the catalogue names.
 - ball screws: each end's journal by THK's shape (`BallScrewSpec.ends()`) and the `EndSupport` that touches it;
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
 - drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); any other part with a `length`: its
-  length. The stock length a part is cut from is in no
-  spec yet: each row says "gap: see GAPS.md" and has a `Gap` of its own.
+  length. A rail's and a ball screw's order comes from its spec's `cut` (`parts.stock_data.CutStock`, spec §6: the
+  length, the maker's cut tolerance, a ball screw's machined ends, the piece it is cut from; past the maker's longest
+  piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
+  a `Gap` of its own.
 
 `ids` maps a BOM designation ("MGN12 rail 500mm") to its C id (`fab_bom.bom_rows`' stock rows). A value the catalogue
 does not give (a crimp contact's part number, a spec's maker bounds) is a `Gap`, never a typed-in number."""
@@ -158,37 +160,109 @@ def _access(node, desig, ids, count) -> list:
     return rows
 
 
-def _contacts(result, records) -> tuple[list, list]:
-    """`(rows, gaps)`: a row for each crimp contact the cables' terminals name (`Terminal.contact`, with its source),
-    and a gap for each terminal that takes one and gives none. A ferrule (one on each conductor) is its own crimp."""
+def _machined(spec) -> str:
+    """A ball screw's ends as its order names them: each end's support unit and THK's shape ("BF10 (THK shape K) at
+    end a, BK10 (J) at end b"), a plain end "a plain thread"."""
+    from aicad.parts.screw_data import FixedEnd
+
+    fixed, floating = spec.ends()
+
+    def one(e):
+        if e is None:
+            return "a plain thread"
+        shape = _SHAPE.get(e.unit[:2], "") if isinstance(e, FixedEnd) else "K"
+        return f"{e.unit} (THK shape {shape})" if shape else e.unit
+
+    return f"{one(floating)} at end a, {one(fixed)} at end b"
+
+
+def _order(node, desig, length, diags):
+    """A rail's or ball screw's cut-to-length order from its spec's `cut` (`stock_data.CutStock`): the length, the
+    maker's cut tolerance, a ball screw's machined ends and the piece it is cut from; a length past the maker's
+    longest piece is a `fab-stock-length` finding. None where the spec has no `cut` (a gap)."""
+    spec = node.part.spec
+    cut = getattr(spec, "cut", None)
+    if cut is None:
+        return None
+    ball = has(node.part, "ball-screw")
+    name = spec.name if ball else f"{spec.name} rail"
+    if not cut.fits(length):
+        src = getattr(cut.longest, "source", None)
+        diags.append(Diagnostic(
+            WARNING, "fab-stock-length", node.part.path,
+            f"{node.part.path}: {desig} (+{_g(cut.plus.value)}mm) is longer than {cut.maker}'s longest {name}, "
+            f"{_g(cut.longest.value)}mm ({src if src is not None else 'given with its CutStock'}): "
+            + ("a larger screw, a coarser grade from a maker that rolls it longer, or a shorter travel"
+               if ball else "two rails joined end to end (the maker's matched joint, E 0 to -0.3mm), or a shorter "
+                            "travel")
+            + ", or allow('fab-stock-length', reason=...) naming the maker that sells it", source=node.part._source))
+    return cut.order(name, length, _machined(spec) if ball else "")
+
+
+def _contacts(result, records) -> tuple[list, list, list]:
+    """`(rows, gaps, findings)`: a row for each crimp contact the cables' terminals take (`Terminal.contact_for`, by
+    the cable's core section, with its source), a gap for each terminal that takes one and gives none, and a
+    `fab-contact-wire` finding for a cable whose cores no contact of its terminal takes. A ferrule (one on each
+    conductor) is its own crimp. Where a cable's core section is unpublished and its terminal has more than one
+    contact, the row names each by its wire range."""
     from aicad.parts.cable_data import Terminal
     from aicad.parts.cables import model_cables
 
     used: Counter = Counter()
     seen: dict = {}
+    housings: Counter = Counter()
+    diags, warned = [], set()
     for cable in model_cables(result.built.part):
         got = records.get(cable.path)
         if got is None:
             continue
+        spec = cable.spec
+        section = getattr(getattr(spec, "mm2", None), "value", None)
         for i in range(2):
             term = cable.terminal_at(i)  # W3 (Decision 10): at a Socket port, what the end is crimped with
-            if isinstance(term, Terminal) and not term.per_core:
-                used[term.name] += int(got.get(f"terminal {'ab'[i]} count").value) if got.get(
-                    f"terminal {'ab'[i]} count") is not None else 1
-                seen[term.name] = term
+            if not isinstance(term, Terminal) or term.per_core:
+                continue
+            n = got.get(f"terminal {'ab'[i]} count")
+            n = int(n.value) if n is not None else 1
+            housings[term.name] += n
+            seen[term.name] = term
+            if not term.crimp_contacts():
+                continue
+            chosen, choices = term.contact_for(section)
+            if chosen is None and section is not None:
+                if (cable.path, term.name) not in warned:
+                    warned.add((cable.path, term.name))
+                    diags.append(Diagnostic(
+                        WARNING, "fab-contact-wire", cable.path,
+                        f"{cable.path}: its {section:.3g}mm² cores ({spec.name}) fit no {term.name} crimp contact: "
+                        + "; ".join(f"{c.part} takes {c.range_text}" for c in choices)
+                        + f" ({choices[0].source.title}): a cable whose cores one of them takes, or another housing",
+                        source=cable.source))
+                continue
+            used[(term.name, chosen.part if chosen is not None else None)] += n
     rows, gaps = [], []
-    for name, term in seen.items():
+    for (name, part), count in used.items():
+        term = seen[name]
         pins = term.pins
-        if term.contact is not None:
-            rows.append(CutRow("", "cables", term.contact, "", "", "", "",
-                               f"crimp contact for {name}, x {used[name]} housings"
-                               + (f" of {pins} pins" if pins else "") + f" ({term.contact_source.title})"))
+        tail = f", x {count} housings" + (f" of {pins} pins" if pins else "")
+        if part is not None:
+            c = next(c for c in term.crimp_contacts() if c.part == part)
+            rows.append(CutRow("", "cables", c.part, "", "", "", "",
+                               f"crimp contact for {name} ({c.range_text}){tail} ({c.source.title})"))
         else:
+            choices = term.crimp_contacts()
+            rows.append(CutRow("", "cables", " or ".join(c.part for c in choices), "", "", "", "",
+                               f"crimp contact for {name}, by its wire (the cable's core section is unpublished): "
+                               + "; ".join(f"{c.part} {c.range_text}" for c in choices)
+                               + f"{tail} ({choices[0].source.title})"))
+    for name, term in seen.items():
+        if not term.crimp_contacts():
+            n = housings[name]
             gaps.append(Gap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
-                                  f"({used[name]} housing{'s' if used[name] != 1 else ''} used)",
-                            "Terminal(..., contact=\"<part number>\", contact_source=Source(...)) from the "
-                            "housing's maker, or read it from its catalogue page"))
-    return rows, gaps
+                                  f"({n} housing{'s' if n != 1 else ''} used)",
+                            "Terminal(..., contacts=(CrimpContact(\"<part number>\", wire=(low, high), "
+                            "source=Source(...)),)) from the housing's maker, or read it from its catalogue page"))
+    return rows, gaps, diags
 
 
 def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[Gap]]:
@@ -237,6 +311,8 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif has(part, "cable-carrier"):
             shown = f"{part.links} links ({_g(length)}mm)"
             stock = "links of its spec"
+        if has(part, "rail") or has(part, "ball-screw"):
+            stock = _order(node, desig, length, diags)
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
             stock = "gap: see GAPS.md"
             gaps.append(Gap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",
@@ -247,8 +323,8 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         records = _records(result)[0]
     except (AttributeError, KeyError, TypeError):
         records = {}
-    contacts, cgaps = _contacts(result, records)
-    return [*rows, *access, *contacts], diags, [*gaps, *cgaps]
+    contacts, cgaps, cdiags = _contacts(result, records)
+    return [*rows, *access, *contacts], [*diags, *cdiags], [*gaps, *cgaps]
 
 
 def cables_tsv(result, ids) -> str:

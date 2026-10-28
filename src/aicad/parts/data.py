@@ -20,6 +20,7 @@ from aicad.catalog import M2_5, M3, M4, M5, M6, Bearing, Bolt
 from aicad.core.units import N, Quantity, deg, g, m, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.hole import clearance
+from aicad.parts.stock_data import RAIL_CUTS, CutStock
 
 
 class PartError(AicadError):
@@ -989,6 +990,7 @@ class RailSpec(_BoughtIn):
     screw: Bolt = M3
     mass_per_m: Quantity | None = None  # R1: HIWIN's kg/m
     source: str = field(default="", compare=False)
+    cut: CutStock | None = field(default=None, compare=False)  # spec §6: its cut-to-length order (stock_data)
 
     @property
     def part(self) -> str:
@@ -1006,7 +1008,8 @@ class RailSpec(_BoughtIn):
 
 
 def _rail(name, values, source, screw, kg_m, mass_source=HIWIN_RAIL_MASS) -> RailSpec:
-    return RailSpec(name, *_s(values, source), screw=screw, mass_per_m=sourced(kg_m * 1000 * g / m, mass_source))
+    return RailSpec(name, *_s(values, source), screw=screw, mass_per_m=sourced(kg_m * 1000 * g / m, mass_source),
+                    cut=RAIL_CUTS.get(name))
 
 
 RAILS = {"MGN9": _rail("MGN9", (9, 6.5, 6.0, 3.5, 3.5, 20, 5, 15), HIWIN, M3, 0.38),

@@ -365,6 +365,45 @@ class CableSpec(_BoughtIn):
 TERMINAL_FORMS = ("housing", "ferrule", "ring")
 
 
+GAUGE_ROUNDING = 0.02  # a maker's printed mm² for an AWG is its section to two figures: 2% covers the rounding
+
+
+@dataclass(frozen=True)
+class CrimpContact:
+    """A crimp housing's contact (hardware-fits-buying spec §6): its maker's `part` number, the core sections it takes
+    `wire` (low, high) in mm², `awg` the same as the maker prints it ("28 to 22"), and its `source`."""
+
+    part: str
+    wire: tuple
+    source: Source
+    awg: str = ""
+
+    def __post_init__(self):
+        w = self.wire
+        if not (isinstance(self.part, str) and self.part.strip()):
+            raise PartError(f"a CrimpContact's part is its maker's part number, text (\"SXH-001T-P0.6\"), got "
+                            f"{value_text(self.part)}", source=caller_source())
+        if not (isinstance(w, (tuple, list)) and len(w) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in w)
+                and 0 < w[0] <= w[1]):
+            raise PartError(f"CrimpContact {self.part}: wire is the core sections it takes, (low, high) in mm² with "
+                            f"0 < low <= high (wire=(0.08, 0.33)), got {value_text(w)}", source=caller_source())
+        object.__setattr__(self, "wire", (float(w[0]), float(w[1])))
+        if not isinstance(self.source, Source):
+            raise PartError(f"CrimpContact {self.part}: source is the Source (aicad.cards.Source) of its part number "
+                            f"and wire range: no part number without a source", source=caller_source())
+
+    def takes(self, mm2: float) -> bool:
+        """Whether a core of `mm2` is in its range, within `GAUGE_ROUNDING`: makers print an AWG's section rounded
+        (JST's AWG 22 is 0.33mm², the gauge's own 0.326)."""
+        return self.wire[0] * (1 - GAUGE_ROUNDING) <= mm2 <= self.wire[1] * (1 + GAUGE_ROUNDING)
+
+    @property
+    def range_text(self) -> str:
+        sections = f"{self.wire[0]:.3g} to {self.wire[1]:.3g}mm²"
+        return f"AWG {self.awg}, {sections}" if self.awg else sections
+
+
 @dataclass(frozen=True, repr=False)
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
@@ -392,6 +431,7 @@ class Terminal(_BoughtIn):
     wire: tuple | None = None  # W3: the core sections it holds, (low, high) mm²; None: not published, fit not checked
     wire_source: Source | None = None  # where `wire` comes from (its `Source`)
     form: str | None = None  # W3: "housing" (a crimp housing or plug), "ferrule" or "ring" (a ring or fork lug)
+    contacts: tuple = ()  # spec §6: the `CrimpContact`s its maker lists, by wire range (the cut list picks by core)
 
     def __post_init__(self):
         """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
@@ -440,6 +480,11 @@ class Terminal(_BoughtIn):
         if self.contact is None and self.contact_source is not None:
             raise PartError(f"Terminal {self.name}: contact_source= names where the contact's part number comes "
                             f"from, so give contact= too (or drop contact_source=)", source=source)
+        if not (isinstance(self.contacts, (tuple, list)) and all(isinstance(c, CrimpContact) for c in self.contacts)):
+            raise PartError(f"Terminal {self.name}: contacts is a tuple of CrimpContact(part, wire=(low, high), "
+                            f"source=Source(...)), its maker's crimp contacts by wire range; got "
+                            f"{value_text(self.contacts)}", source=source)
+        object.__setattr__(self, "contacts", tuple(self.contacts))
         w = self.wire
         if w is not None:
             ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(
@@ -494,7 +539,29 @@ class Terminal(_BoughtIn):
             out["per"] = "one on each conductor"
         if self.contact is not None:
             out["contact"] = f"{self.contact} ({self.contact_source.title})"
+        elif self.contacts:
+            out["contact"] = "; ".join(f"{c.part} ({c.range_text})" for c in self.contacts)
         return out
+
+    def crimp_contacts(self) -> tuple:
+        """The `CrimpContact`s it takes: its `contacts`, else its one `contact` over its own `wire` range (any section
+        where that is unpublished), else none (unpublished: a GAPS line)."""
+        if self.contacts:
+            return self.contacts
+        if self.contact is not None:
+            return (CrimpContact(self.contact, self.wire or (1e-6, 1e6), self.contact_source),)
+        return ()
+
+    def contact_for(self, mm2: float | None) -> tuple:
+        """`(chosen, choices)`: the contact for a core of `mm2` (the one taking it whose range is centred nearest it,
+        by ratio), None where none takes it or `mm2` is None (unpublished); `choices` all its contacts."""
+        choices = self.crimp_contacts()
+        if mm2 is None:
+            return (choices[0] if len(choices) == 1 else None), choices
+        fit = [c for c in choices if c.takes(mm2)]
+        if not fit:
+            return None, choices
+        return min(fit, key=lambda c: abs(math.log(mm2 / math.sqrt(c.wire[0] * c.wire[1])))), choices
 
 
 # W4: mains cords and panel wire (docs/superpowers/research/reports/Mains side and safety.md, §7)
@@ -582,9 +649,28 @@ CABLES = {c.name: c for c in (
 
 
 def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False, wire=None,
-              wire_src=None, form=None) -> Terminal:
+              wire_src=None, form=None, contacts=()) -> Terminal:
     return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what,
-                    wire=wire, wire_source=wire_src, form=form)
+                    wire=wire, wire_source=wire_src, form=form, contacts=contacts)
+
+
+# spec §6 (hardware, fits and buying): each crimp housing's contacts by their makers' tables, read 2026-10-28
+JST_XH_CONTACTS = Source("JST XH connector (JST's catalogue pages, Mantech's copy)", "p. 62, Contact: SXH-001T-P0.6 "
+                         "0.08 to 0.33mm² (AWG 28 to 22), insulation 1.2 to 1.9mm; SXH-002T-P0.6 0.05 to 0.13mm² "
+                         "(AWG 30 to 26), insulation 0.9 to 1.3mm", "maker",
+                         url="https://mantech.co.za/datasheets/products/XH-JST.pdf",
+                         note="Farnell lists the same two contacts as 28-22 and 30-26 AWG")
+JST_VH_CONTACTS = Source("JST eVH datasheet (via Mouser)", "p. 2, Contact: SVH-21T-P1.1 AWG 22 to 18 (0.33 to "
+                         "0.83mm²), SVH-41T-P1.1 AWG 20 to 16 (0.5 to 1.25mm²), insulation 1.7 to 3.0mm (1.7 to 2.2 "
+                         "in the retainer housing)", "maker", url="https://www.mouser.lt/datasheet/3/1070/1/eVH.pdf")
+JST_PH_CONTACTS = Source("JST ePH datasheet", "Contact: SPH-002T-P0.5S 0.05 to 0.22mm² (AWG 30 to 24), insulation 0.9 "
+                         "to 1.5mm", "maker", url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf")
+XH_CONTACTS = (CrimpContact("SXH-001T-P0.6", (0.08, 0.33), JST_XH_CONTACTS, "28 to 22"),
+               CrimpContact("SXH-002T-P0.6", (0.05, 0.13), JST_XH_CONTACTS, "30 to 26"))
+VH_CONTACTS = (CrimpContact("SVH-21T-P1.1", (0.33, 0.83), JST_VH_CONTACTS, "22 to 18"),
+               CrimpContact("SVH-41T-P1.1", (0.5, 1.25), JST_VH_CONTACTS, "20 to 16"))
+PH_CONTACTS = (CrimpContact("SPH-002T-P0.5S", (0.05, 0.22), JST_PH_CONTACTS, "30 to 24"),)
+MICROFIT_CONTACTS = (CrimpContact("43030-0003", (awg_mm2(24), awg_mm2(20)), MOLEX_MICROFIT_CONTACT, "24 to 20"),)
 
 
 def _awg(high: int, low: int) -> tuple:
@@ -597,13 +683,14 @@ MINIFIT_JR_RATING = Source("Molex Mini-Fit Jr. 39-01-2180", "13A max per circuit
                            note="see MOLEX_MINIFIT: no derating by circuit count was reached")
 TERMINALS = {t.name: t for t in (
     _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)",
-              wire=_awg(30, 22), wire_src=DIGIKEY_XH),
+              wire=_awg(30, 22), wire_src=DIGIKEY_XH, contacts=XH_CONTACTS),
     _terminal("JST_PH", 10, STRIP_TYPICAL, 2.0, JST_PH_SOURCE, what="a 2.0mm crimp housing", wire=_awg(30, 24),
-              wire_src=JST_PH_SOURCE),
+              wire_src=JST_PH_SOURCE, contacts=PH_CONTACTS),
     _terminal("JST_VH", 10, STRIP_TYPICAL, 7.0, JST_VH_SOURCE, what="a 3.96mm crimp housing (7A shrouded with AWG 18; "
-              "10A with AWG 16 on the standard header)", wire=_awg(22, 16), wire_src=JST_VH_SOURCE),
+              "10A with AWG 16 on the standard header)", wire=_awg(22, 16), wire_src=JST_VH_SOURCE,
+              contacts=VH_CONTACTS),
     _terminal("MICROFIT_3", 10, STRIP_TYPICAL, 5.0, RS_MICROFIT, what="a Molex Micro-Fit 3.0 crimp housing",
-              wire=_awg(24, 20), wire_src=MOLEX_MICROFIT_CONTACT),
+              wire=_awg(24, 20), wire_src=MOLEX_MICROFIT_CONTACT, contacts=MICROFIT_CONTACTS),
     _terminal("MINIFIT_JR", 10, STRIP_TYPICAL, 13.0, MINIFIT_JR_RATING, what="a Molex Mini-Fit Jr. 4.2mm crimp housing "
               "(13A per circuit with HCS terminals on AWG 16)", wire=_awg(24, 16), wire_src=MOLEX_MINIFIT),
     _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,

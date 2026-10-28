@@ -39,7 +39,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.checks import Moved, Planar, short_name
-from aicad.core.part import Part, PartPattern
+from aicad.core.part import Part, PartPattern, _holder
 from aicad.core.placement import axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
@@ -115,16 +115,72 @@ class Pin:
         return f"Pin({self.name}: {short_name(self.a)} on {short_name(self.b)})"
 
 
+class Catch:
+    """`Catch(name, a, pa, b, *, at, normal=None, parts=(), gap=0.5mm, engage=3deg)`: what holds the linkage at drive
+    `at` (an end of its range, or a detent between): link `a`'s point `pa` (u, v in its own frame) meets link `b`
+    there. With `normal` (a direction in `a`'s own frame, the way `a` pushes `b`) it is a stop, which holds one way
+    only: the range must lie on the side it opens toward. Without, a latch (a snap clip, a detent, a hand-set catch),
+    which holds both ways by its shape; its detent force is not modelled. `parts` are the pairs `(x, y)` that make it
+    (x moving with `a`, y with `b`: a pad and the leg it bears on, a clip and the tube it grips): `mech.holds` checks
+    each pair seats at `at` (closer than `gap`, not touching) and sweeps them clear over the rest of the range but
+    within `engage` of `at` (where a stop closes, or a snap's jaws ride over what they grip); `turns` leaves them to
+    it."""
+
+    def __init__(self, name, a, pa, b, *, at, normal=None, parts=(), gap=0.5 * mm, engage=3 * deg):
+        source = caller_source()
+        if not isinstance(name, str) or not name:
+            raise _bad(f"Catch name is a name (\"open stop\"), got {value_text(name)}", source)
+        for what, link in (("a", a), ("b", b)):
+            if not isinstance(link, (Part, PartPattern)):
+                raise _bad(f"Catch {name}: {what} is a link, a child part or sub-assembly, got {value_text(link)}",
+                           source)
+        if a is b:
+            raise _bad(f"Catch {name} holds {short_name(a)} on itself: a catch is between two links", source)
+        self.name, self.a, self.b, self.source = name, a, b, source
+        self.pa = _point(pa, f"Catch {name} pa", source)
+        self.at = _deg(at, f"Catch {name} at", source)
+        self.normal = None
+        if normal is not None:
+            n = _point(normal, f"Catch {name} normal", source)
+            size = math.hypot(*n)
+            if size < 1e-9:
+                raise _bad(f"Catch {name} normal has no direction", source)
+            self.normal = (n[0] / size, n[1] / size)
+        pairs = []
+        for pair in parts:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise _bad(f"Catch {name} parts are pairs (x, y), x moving with {short_name(a)} and y with "
+                           f"{short_name(b)}, got {value_text(pair)}", source)
+            pairs.append(tuple(pair))
+        if not pairs:
+            raise _bad(f"Catch {name} needs parts=[(x, y), ...]: what makes it, so it is checked to seat and swept "
+                       f"clear", source)
+        self.parts = tuple(pairs)
+        self.gap = _mm(gap, f"Catch {name} gap", source)
+        self.engage = _deg(engage, f"Catch {name} engage", source)
+        if self.gap <= 0 or self.engage < 0:
+            raise _bad(f"Catch {name}: gap is positive and engage zero or more, got {value_text(gap)}, "
+                       f"{value_text(engage)}", source)
+
+    @property
+    def kind(self) -> str:
+        return "latch" if self.normal is None else "stop"
+
+    def __repr__(self) -> str:
+        return f"Catch({self.name}: {self.kind} at {self.at:g}deg)"
+
+
 class Linkage(Exported):
     """`Linkage(ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None, carried=None,
-    rides=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move with it (a strap's
-    bushes); `rides` pairs `(x, y)` that touch by design (a stop and the rail it bears on), never swept against each
-    other. `name` labels its poses ("fold at 40deg")."""
+    rides=(), catches=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move with it (a
+    strap's bushes); `rides` pairs `(x, y)` that touch by design over the whole range, never swept against each other;
+    `catches` the `Catch`es that hold it at an end (a stop, a latch), whose parts `mech.holds` checks. `name` labels
+    its poses ("fold at 40deg")."""
 
     port_name = "linkage"
 
     def __init__(self, ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None,
-                 carried=None, rides=(), name: str = "linkage"):
+                 carried=None, rides=(), catches=(), name: str = "linkage"):
         source = caller_source()
         if not isinstance(ground, Part):
             raise _bad(f"Linkage ground is the link that stays, a child part or sub-assembly (self.front), got "
@@ -188,6 +244,24 @@ class Linkage(Exported):
             if pin.bolts:
                 self.carried[id(pin.a)] = self.carried.get(id(pin.a), ()) + pin.bolts
         self.rides = tuple((x, y) for x, y in rides)
+        self.catches = tuple(catches)
+        for c in self.catches:
+            if not isinstance(c, Catch):
+                raise _bad(f"Linkage catches is a list of mech.Catch(name, a, pa, b, at=), got {value_text(c)}", source)
+            for link in (c.a, c.b):
+                if not any(link is k for k in links):
+                    raise _bad(f"Catch {c.name}: {short_name(link)} is no link of this linkage", c.source)
+            if not self.lo - 1e-9 <= c.at <= self.hi + 1e-9:
+                raise _bad(f"Catch {c.name} at {c.at:g}deg lies outside the range {self.lo:g} to {self.hi:g}deg",
+                           c.source)
+        if len({c.name for c in self.catches}) != len(self.catches):
+            raise _bad("Linkage: two catches share a name", source)
+        for c in self.catches:
+            for x, y in c.parts:
+                for part, link in ((x, c.a), (y, c.b)):
+                    if not self._on(part, link):
+                        raise _bad(f"Catch {c.name}: {value_text(part)} does not move with {short_name(link)} (parts "
+                                   f"are (x on a, y on b))", c.source)
         self._cache: dict = {}
         self._size = max([1.0] + [math.hypot(*pt) for q in pins for pt in (q.pa, q.pb)])
         zero = self._close_at_zero(source)
@@ -199,6 +273,15 @@ class Linkage(Exported):
 
     def __repr__(self) -> str:
         return f"Linkage({self.name}: {len(self.links)} links, {self.lo:g} to {self.hi:g}deg)"
+
+    @staticmethod
+    def synthesise(**kw):
+        """A four-bar designed through two or three positions (`aicad.kits.mech.synthesis.synthesise`): function
+        generation (`turns=`, `input=`, `output=`, `pin=`, `centre=`) or motion generation (`poses=`, `pins=`,
+        `centres=`), ranked by the least transmission angle, then clearance."""
+        from aicad.kits.mech.synthesis import synthesise
+
+        return synthesise(**kw)
 
     # --- the solve ---------------------------------------------------------------------------------------------
 
@@ -366,6 +449,17 @@ class Linkage(Exported):
             out.extend(_link_parts(link))
             out.extend(self.carried.get(id(link), ()))
         return tuple(out)
+
+    def _on(self, part, link) -> bool:
+        """Whether `part` is `link`, below it, or carried with it."""
+        if any(part is p for p in self.carried.get(id(link), ())):
+            return True
+        node = part
+        while node is not None:
+            if any(node is p for p in _link_parts(link)) or node is link:
+                return True
+            node = _holder(node)
+        return False
 
     def link_of(self, part) -> object | None:
         """The link `part` is (or moves with), else None."""

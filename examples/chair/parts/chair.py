@@ -271,7 +271,7 @@ class FoldClip(Part):
 
     process = "none"
     material = "steel"
-    length: Length = 20 * mm
+    width: Length = 20 * mm  # along the leg (a size of the bought clip, not a length cut from stock)
     toward = 1  # the web's side: +y (the left clip's front leg), -1 for the right's
 
     def build(self):
@@ -283,10 +283,10 @@ class FoldClip(Part):
                 .line_to((xm * mm, -yi * mm))
                 .arc_to((xm * mm, yi * mm), center=(0 * mm, 0 * mm), ccw=True)
                 .close())
-        self.ring = Extrude(ring, self.length)
+        self.ring = Extrude(ring, self.width)
         gap = YR - YF - LEG[0] / 2 - 0.2  # the web's reach across the layers to the front leg's side
         self.web = Extrude(Sketch.rect(1.5 * mm, gap * mm).at((ri + 0.75) * mm, self.toward * gap / 2 * mm),
-                           self.length)
+                           self.width)
 
 
 class FoldClipRight(FoldClip):

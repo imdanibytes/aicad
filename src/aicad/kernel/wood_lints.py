@@ -154,3 +154,11 @@ def lint(code: str):
         return [d for d in found if d.code == code]
 
     return run
+
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A solid-wood part's BOM blank (`aicad.process.Process.blank`): the board it is dressed from (wood.md)."""
+    if frame is None:
+        return text
+    d = describe(node.part, node.local_body.shape, profile)
+    return text + f", {what_text(d)}, grain along {d['length']:.4g}, {stock_text(d)} (wood.md)"

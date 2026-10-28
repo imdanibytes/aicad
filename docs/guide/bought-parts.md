@@ -51,7 +51,7 @@ Values not read from a table are marked `typical`. Each fastener's `needs` gate 
 
 `Pivot` lays a whole stack out along its local +z: the head washer, a washer in each gap between the layers (or two washers and a sleeve cut to the gap, for the gaps listed in `sleeves=`), the nut washers and the nut. Place it like any part, and hand it to `mech.Pin(bolt=...)` so it turns with its link:
 
-```python
+```python fragment
 self.bolt = Pivot("ISO 4014 M8", layers=[(0*mm, 25*mm), (28*mm, 53*mm)], length=80*mm).at(x, 0, z, axis="+y")
 ...
 def checks(self):
@@ -75,7 +75,7 @@ In the fab BOM, every placed bolt, nut, washer and sleeve is a bought row with i
 
 `hole.dowel(pin, fit="press")` makes the hole the pin is pressed into. On a machined or bought part it is drilled and reamed H7, and the drawing reads `⌀2 H7 (+0.01/0)`. `fit="slip"` makes the side that locates on the pin and lifts off it: F7, typical. On a print the bore takes `hole.bore`'s press or slide allowance instead. The gripper's horn is reamed H7 for its pin:
 
-```python
+```python fragment
 self.pin_hole = Holes(hole.dowel(PIN, fit="press"), at=[xyz(x=10*mm, y=0*mm)]).through(self.arm_0.top)
 ```
 
@@ -87,7 +87,7 @@ The fab pack finds a screw either way up. A screw may come up through a base's c
 
 **PEM self-clinching nuts and standoffs** (`CLS`/`CLSS` nuts, `SO`/`BSO`/`TSO` standoffs) are pressed into a sheet's punched hole. `aicad.parts` holds PennEngineering's figures for each: the mounting hole, the least sheet thickness and the least distance from the hole's centreline to an edge. Figures with no table read are marked `typical`. Look one up with `clinch("CLS-M3-1")`, or with `aicad lookup "clinch nut"` and `"m3 standoff"`.
 
-```python
+```python fragment
 self.nut_holes = Holes(hole.clinch(NUT), at=[...]).through(self.lip.outer)      # the sheet
 self.nut = ClinchNut("CLS-M3-1").at(x, y, z, axis="+x")                           # the assembly
 self.ride(self.nut, on=self.chassis)                                              # fitted with the sheet

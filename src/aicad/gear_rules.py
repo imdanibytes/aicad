@@ -5,7 +5,8 @@ cutter needs beside the teeth to cut them to full depth.
 **Method.** A `gear` part is turned as a blank, then its teeth are cut by a hob (a worm-like cutter rolling with the
 blank: fast, external teeth only, and it needs run-out room past each end of the teeth) or a shaper (a pinion-like
 cutter stroking along the axis: slower, but it cuts up to a shoulder over a short relief groove, and cuts internal
-teeth). `gear_method` is a class attribute (inherited; "hob" by default, `method_of`); `hob_d` (a length, inherited)
+teeth). `gear_method` is a class attribute (inherited; "hob" by default, "shape" for a part whose spec is internal,
+where "hob" is refused: `method_of`); `hob_d` (a length, inherited)
 names the hob's outside diameter where the shop's hob is not `hob_for`'s. A bad value is `bad-profile` at the class
 line that set it (`check_part`, the gear process's `part_check`).
 
@@ -81,15 +82,25 @@ def _bad(where, name: str, message: str) -> AicadError:
     return AicadError(message, path=where.path, source=_setter_source(where, name), code="bad-profile")
 
 
+def internal(part) -> bool:
+    """Whether `part`'s spec (a `mech.GearSpec`: a `RingGear`'s) is of internal teeth."""
+    return bool(getattr(getattr(part, "spec", None), "internal", False))
+
+
 def method_of(part) -> str:
-    """`part`'s `gear_method` ("hob" or "shape"; inherited; "hob" by default); anything else is `bad-profile`."""
+    """`part`'s `gear_method` ("hob" or "shape"; inherited; "hob" by default, "shape" for a part whose spec is of
+    internal teeth, which a hob can't cut); anything else is `bad-profile`, and so is "hob" with internal teeth."""
     value, where = _declared(part, "gear_method")
     if where is None:
-        return "hob"
+        return "shape" if internal(part) else "hob"
     if not isinstance(value, str) or value not in METHODS:
         shown = repr(value) if isinstance(value, (str, int, float)) else f"(a {type(value).__name__})"
         raise _bad(where, "gear_method", f"gear_method is how the teeth are cut, \"hob\" (a gear hobber) or \"shape\" "
                                          f"(a gear shaper: up to a shoulder, or internal teeth), got {shown}")
+    if value == "hob" and internal(part):
+        raise _bad(where, "gear_method", "gear_method = \"hob\" with internal teeth (its spec is internal): a hob "
+                                         "cuts external teeth only; shape them (gear_method = \"shape\", the "
+                                         "default for internal teeth)")
     return value
 
 
@@ -115,5 +126,5 @@ def check_part(part, profile=None) -> None:
     hob_d_of(part)
 
 
-__all__ = ["HOB_DIAMETERS", "METHODS", "check_part", "hob_d_of", "hob_for", "hob_runout", "method_of",
+__all__ = ["HOB_DIAMETERS", "METHODS", "check_part", "hob_d_of", "hob_for", "hob_runout", "internal", "method_of",
            "shaper_overtravel"]

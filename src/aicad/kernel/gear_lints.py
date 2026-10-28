@@ -52,7 +52,8 @@ EDGE_SAMPLES = 9  # points along each edge a face's stretch and ring are read fr
 @dataclass(frozen=True)
 class Band:
     """A toothed band: its stretch `z0` to `z1` along the axis, its `root` and `tip` radii (mm), its faces (`keys`,
-    FaceKeys) and the teeth counted round it (`teeth`, None where the count found none)."""
+    FaceKeys), the teeth counted round it (`teeth`, None where the count found none) and whether they are `internal`
+    (a ring's: their tips point at the axis, so the root is the band's outer radius and the tip its inner)."""
 
     z0: float
     z1: float
@@ -60,10 +61,16 @@ class Band:
     tip: float
     keys: frozenset
     teeth: int | None
+    internal: bool = False
 
     @property
     def depth(self) -> float:
-        return self.tip - self.root
+        return abs(self.tip - self.root)
+
+    def inside(self, r: float) -> bool:
+        """Whether radius `r` is on the cutter's side of the root (below an external band's, above an internal's)
+        by more than `TOL`: material there is no shoulder."""
+        return r <= self.root + TOL if not self.internal else r >= self.root - TOL
 
 
 @dataclass(frozen=True)
@@ -212,14 +219,38 @@ def bands(body: _Body) -> list[Band]:
             if len(sectors) < SECTORS:
                 continue
             z0, z1 = min(s[0] for _, s in ring), max(s[1] for _, s in ring)
-            root, tip = min(s[2] for _, s in ring), max(s[3] for _, s in ring)
-            if tip - root <= TOL:
+            lo, hi = min(s[2] for _, s in ring), max(s[3] for _, s in ring)
+            if hi - lo <= TOL:
                 continue
+            inner = _internal(body, z0, z1, lo, hi)
+            root, tip = (hi, lo) if inner else (lo, hi)
             out.append(Band(z0, z1, root, tip, frozenset(FaceKey(f) for f, _ in ring),
-                            _count(body, [f for f, _ in ring], z0, z1, (root + tip) / 2)))
+                            _count(body, [f for f, _ in ring], z0, z1, (lo + hi) / 2), inner))
     out.sort(key=lambda b: b.z0)
     body.node.__dict__["_gear_bands"] = out
     return out
+
+
+def _internal(body: _Body, z0: float, z1: float, lo: float, hi: float) -> bool:
+    """Whether a band from radius `lo` to `hi` is of internal teeth: the part's spec says so where it has one (a
+    `mech.GearSpec`), else the band's facing: material just outside its outer radius and none just inside its inner,
+    all round (a ring), where an external gear's blank is inside its root."""
+    spec = _spec(body.node.part)
+    if spec is not None:
+        return bool(spec.internal)
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+
+    k = BRepClass3d_SolidClassifier(body.shape)
+    z = (z0 + z1) / 2
+
+    def solid(r, a) -> bool:
+        p = z * body.axis + r * (math.cos(a) * body.e1 + math.sin(a) * body.e2)
+        k.Perform(gp_Pnt(*(float(c) for c in p)), 1e-7)
+        return k.State() == TopAbs_IN
+
+    turns = [2 * math.pi * i / 8 for i in range(8)]
+    return all(solid(hi + 4 * TOL, a) for a in turns) and not any(solid(max(lo - 4 * TOL, 0.0), a) for a in turns)
 
 
 def _count(body: _Body, faces, z0: float, z1: float, r: float) -> int | None:
@@ -361,14 +392,26 @@ def _reading(part, band: Band) -> tuple:
                                      f"helix not read (taken as spur: give the part a mech.GearSpec as spec)")
 
 
+def _method(part, band: Band) -> str:
+    """How `band`'s teeth are cut: the part's `gear_method`, but internal teeth are shaped (a hob cuts external teeth
+    only: `_made` errs where the part says "hob" of teeth read internal off its body)."""
+    return "shape" if band.internal else rules.method_of(part)
+
+
+def _past(band: Band) -> str:
+    """Where the cutter's room is, from the teeth: below an external band's root, beyond an internal band's."""
+    return "beyond" if band.internal else "below"
+
+
 def room(part, band: Band) -> tuple[float, str]:
-    """`(mm, words)`: how far past each end of `band` its cutter needs the blank below the root."""
-    method = rules.method_of(part)
+    """`(mm, words)`: how far past each end of `band` its cutter needs the blank clear of the root (below an external
+    band's, beyond an internal band's)."""
+    method = _method(part, band)
     module, _, helix, _ = _reading(part, band)
     if method == "shape":
         need = rules.shaper_overtravel(module)
         return need, (f"a shaper's over-travel ({rules.SHAPER_RUN.title}: {rules.SHAPER_BASE:g}mm + "
-                      f"{rules.SHAPER_PER_MODULE:g} x m{module:.3g}), into a relief groove below the root")
+                      f"{rules.SHAPER_PER_MODULE:g} x m{module:.3g}), into a relief groove {_past(band)} the root")
     own = rules.hob_d_of(part)
     hob = own if own is not None else rules.hob_for(module)
     hob_words = f"the part's hob_d Ø{hob:g}" if own is not None else f"a Ø{hob:g} hob for m{module:.3g} " \
@@ -380,36 +423,51 @@ def room(part, band: Band) -> tuple[float, str]:
     return need, f"{hob_words}'s run-out, sqrt({band.depth:.3g} x ({hob:g} - {band.depth:.3g})){cos}"
 
 
+def _on_axis(body: _Body, f, z: float) -> bool:
+    """Whether plane face `f` holds the axis's point `z` along it (a disc across the axis, not a ring round it)."""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+
+    if abs(abs(float(np.array(plane_normal(f)) @ body.axis)) - 1) > 1e-9:
+        return False
+    p = z * body.axis
+    state = BRepClass_FaceClassifier(f, gp_Pnt(*(float(c) for c in p)), 1e-6).State()
+    return state in (TopAbs_IN, TopAbs_ON)
+
+
 def _shoulders(body: _Body, band: Band) -> dict:
-    """`{"below"/"above": (gap mm, faces, radius)}`: the nearest material wider than `band`'s root on each side
-    along the axis, from faces outside the band's stretch (a plane facing away from the teeth, the teeth's own end,
-    is not a shoulder)."""
+    """`{"below"/"above": (gap mm, faces, radius)}`: the nearest material past `band`'s root on each side along the
+    axis (wider than an external band's root, narrower than an internal band's: in the cutter's way), from faces
+    outside the band's stretch (a plane facing away from the teeth, the teeth's own end, is not a shoulder)."""
     near: dict = {}
     for f in body.faces:
         if FaceKey(f) in band.keys:
             continue
-        z0, z1, _, r1 = body.span(f)
-        if r1 <= band.root + TOL:
+        z0, z1, r0, r1 = body.span(f)
+        plane = BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane
+        # a disc across the axis (a cup's web) reaches the axis though its edges don't: internal teeth's shoulder
+        centre = band.internal and plane and _on_axis(body, f, z0)
+        if band.inside(r1 if not band.internal else 0.0 if centre else r0):
             continue
         side = "below" if z1 <= band.z0 + TOL else "above" if z0 >= band.z1 - TOL else None
         if side is None:
             continue
-        if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane:
+        if plane:
             n = float(np.array(plane_normal(f)) @ body.axis)
             if (side == "below" and n < 0) or (side == "above" and n > 0):
                 continue  # facing away from the teeth: their end, or a collar's far side
-        pts = [p for p in body.samples(f) if p[1] > band.root + TOL]
+        pts = [p for p in body.samples(f) if not band.inside(p[1])] + ([(z0, 0.0, 0.0)] if centre else [])
         if not pts:
             continue
         gap = band.z0 - max(p[0] for p in pts) if side == "below" else min(p[0] for p in pts) - band.z1
         gap = max(gap, 0.0)
-        r = max(p[1] for p in pts)
+        r = (min if band.internal else max)(p[1] for p in pts)
         got = near.get(side)
         if got is None or gap < got[0] - TOL:
             near[side] = (gap, [f], r)
         elif abs(gap - got[0]) <= TOL:
             got[1].append(f)
-            near[side] = (got[0], got[1], max(got[2], r))
+            near[side] = (got[0], got[1], (min if band.internal else max)(got[2], r))
     return near
 
 
@@ -431,24 +489,37 @@ def _made(node, profile) -> list[Diagnostic]:
     for band in found:
         _, _, _, words = _reading(part, band)
         need, how = room(part, band)
-        cut = "hobbed" if method == "hob" else "shaped"
+        cut = "hobbed" if _method(part, band) == "hob" else "shaped"
+        kind = "internal teeth" if band.internal else "teeth"
         out.append(Diagnostic(INFO, "gear-teeth", part.path,
-                              f"{part.path}: teeth {cut}, {words}; {band.z1 - band.z0:.4g}mm face from "
+                              f"{part.path}: {kind} {cut}, {words}; {band.z1 - band.z0:.4g}mm face from "
                               f"{band.z0:.4g} to {band.z1:.4g}mm along {_direction(body.axis)}, root Ø"
-                              f"{2 * band.root:.4g}, tip Ø{2 * band.tip:.4g}; {need:.3g}mm clear below the root past "
-                              f"each end ({how})", source=part._source, measured=f"Ø{2 * band.tip:.4g}mm tip",
-                              expected=method))
+                              f"{2 * band.root:.4g}, tip Ø{2 * band.tip:.4g}; {need:.3g}mm clear {_past(band)} the "
+                              f"root past each end ({how})", source=part._source,
+                              measured=f"Ø{2 * band.tip:.4g}mm tip", expected=_method(part, band)))
+        # "hob" said of teeth read internal off the body (an internal spec refuses it earlier; unsaid, they are shaped)
+        if band.internal and method == "hob" and rules._declared(part, "gear_method")[1] is not None:
+            faces = [f for f in body.faces if FaceKey(f) in band.keys]
+            out.append(Diagnostic(ERROR, "gear-runout", part.path,
+                                  f"{part.path}: gear_method = \"hob\", but its teeth are internal (root Ø"
+                                  f"{2 * band.root:.4g} outside tip Ø{2 * band.tip:.4g}): a hob cuts external teeth "
+                                  f"only; shape them (gear_method = \"shape\"), or give the part its "
+                                  f"mech.GearSpec(..., internal=True) as spec", source=source(*faces),
+                                  flags=source.flags(*faces), measured="internal teeth", expected="shape"))
         for side, (gap, faces, r) in _shoulders(body, band).items():
             if gap >= need - 1e-6:
                 continue
             text = " and ".join(dict.fromkeys(names(f) for f in faces))
             end = "start" if side == "below" else "end"
-            fix = (f"move it {need:.3g}mm off the teeth (it is {gap:.3g}), turn it below Ø{2 * band.root:.4g} there, "
+            clear = (f"bore it out past Ø{2 * band.root:.4g} there" if band.internal
+                     else f"turn it below Ø{2 * band.root:.4g} there")
+            fix = (f"move it {need:.3g}mm off the teeth (it is {gap:.3g}), {clear}, "
                    + ("or shape the teeth (gear_method = \"shape\") over a relief groove; "
-                      if method == "hob" else "or cut a relief groove that wide below the root; ")
+                      if _method(part, band) == "hob" else f"or cut a relief groove that wide {_past(band)} the root; ")
                    + "or allow('gear-runout', on=..., reason=...) naming how they are cut")
+            than = "narrower than the internal teeth's root" if band.internal else "wider than the teeth's root"
             out.append(Diagnostic(ERROR, "gear-runout", part.path,
-                                  f"{text}: Ø{2 * r:.4g}, wider than the teeth's root Ø{2 * band.root:.4g}, "
+                                  f"{text}: Ø{2 * r:.4g}, {than} Ø{2 * band.root:.4g}, "
                                   f"{gap:.3g}mm past the teeth's {end} along the axis: the {cut} teeth need "
                                   f"{need:.3g}mm ({how}): {fix}", source=source(*faces), flags=source.flags(*faces),
                                   measured=f"{gap:.3g}mm", expected=f">= {need:.3g}mm"))
@@ -486,8 +557,9 @@ def teeth_words(node, profile) -> str:
     """`, its teeth hobbed (m1.5, 19 teeth)`: how a gear part's teeth are cut, "" for no body."""
     if node.local_body is None:
         return ""
-    cut = "hobbed" if rules.method_of(node.part) == "hob" else "shaped"
     found = bands(_body(node, profile))
+    method = "shape" if found and all(b.internal for b in found) else rules.method_of(node.part)
+    cut = "hobbed" if method == "hob" else "shaped"
     if not found:
         return f", its teeth {cut}"
     read = []

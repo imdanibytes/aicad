@@ -150,9 +150,82 @@ def test_the_bom_and_the_drawing_say_how_the_teeth_are_cut(wheel):
                                          "gear's data"]
 
 
+def test_the_gears_drawing_carries_its_teeth_note(wheel):
+    """Review: `gear_lints.drawing_notes` was never called; the part's drawing carries it, as a cast part's and a
+    welded tube's notes."""
+    from aicad.drawing.svg import write_svg
+    from aicad.kernel.drawing import part_drawing
+
+    sheet, _ = part_drawing(wheel, wheel.built.part.path, GEAR)
+    svg = write_svg(sheet)
+    assert "TEETH: hobbed (m1.5, 19 teeth)" in svg, [line for line in svg.splitlines() if "TEETH" in line]
+
+
 def test_a_helical_gears_helix_is_in_its_run_out():
     spec = mech.GearSpec(19, 1.5 * mm, helix_angle=15 * deg, hand="left")
     r = build(Wheel(spec, 10 * mm, bore=10 * mm), GEAR)
     [d] = codes(r, "gear-teeth")
     assert "15deg left-hand helix (its spec)" in d.message and "/ cos 15deg" in d.message, d.message
     assert codes(r, "turn-off-axis") == []
+
+
+RING = mech.GearSpec(40, 1.5 * mm, internal=True)  # root Ø63.75 (outside), tip Ø57 (inside)
+
+
+class Ring(mech.RingGear):  # an open ring: its teeth through, nothing in the shaper's way
+    pass
+
+
+def cup(web_at: float = 0.0, **attrs):
+    """A ring with a closed bottom (a web inside the teeth): its top `web_at` mm below the teeth's start, a groove
+    beyond the root between."""
+
+    def build(self):
+        mech.RingGear.build(self)
+        self.web = Cylinder(40 * mm, 3 * mm).at(0 * mm, 0 * mm, -(3 + web_at) * mm)
+        if web_at:
+            self.rim = Cylinder(40 * mm, web_at * mm).at(0 * mm, 0 * mm, -web_at * mm)
+            self.groove = Extrude(Sketch.circle(33 * mm).at(0 * mm, 0 * mm, 0 * mm), web_at * mm, cut=True)
+
+    return type("Cup", (mech.RingGear,), {"build": build, **attrs})(RING, 10 * mm, rim_d=80 * mm)
+
+
+def test_internal_teeth_are_read_root_outside_tip_and_shaped():
+    """Review: a ring's root and tip were its min and max radius (backwards), and it was taken as hobbed."""
+    r = build(Ring(RING, 10 * mm, rim_d=80 * mm), GEAR)
+    [d] = codes(r, "gear-teeth")
+    assert "internal teeth shaped" in d.message and "root Ø63.75, tip Ø57" in d.message, d.message
+    assert "clear beyond the root" in d.message and d.expected == "shape", d.message
+    assert codes(r, "gear-runout") == [] and not [x for x in r.diagnostics if x.level == "error"]
+
+
+def test_a_web_inside_internal_teeth_is_their_shoulder_and_a_groove_past_it_clears_it():
+    r = build(cup(), GEAR)
+    [e] = codes(r, "gear-runout")
+    assert "narrower than the internal teeth's root Ø63.75" in e.message, e.message
+    assert "bore it out past Ø63.75 there" in e.message and "turn it below" not in e.message, e.message
+    assert "relief groove that wide beyond the root" in e.message, e.message
+    ok = build(cup(web_at=4.0), GEAR)  # 4mm of groove Ø66 past the teeth: the shaper's 3.25mm over-travel fits
+    assert codes(ok, "gear-runout") == [], [x.message for x in codes(ok, "gear-runout")]
+
+
+def test_a_hob_on_internal_teeth_is_refused():
+    """Review: gear_rules says a hob cuts external teeth only: with an internal spec `gear_method = "hob"` is
+    bad-profile at the part check; read off a body with no spec, it errs on the teeth."""
+    r = build(cup(web_at=4.0, gear_method="hob"), GEAR)
+    [d] = [d for d in r.diagnostics if d.level == "error"]
+    assert d.code == "bad-profile" and "a hob cuts external teeth only" in d.message, d.message
+
+    class Bare(Part):  # the same ring, no spec: its teeth read internal off the body
+        gear_method = "hob"
+
+        def build(self):
+            self.body = Extrude(Sketch.circle(40 * mm), 10 * mm)
+            self.teeth = Extrude(mech.ring_sketch(RING).on(self.body.end), cut=True)
+
+    r = build(Bare(), GEAR)
+    [e] = codes(r, "gear-runout")
+    assert "its teeth are internal (root Ø63.75 outside tip Ø57)" in e.message, e.message
+    assert "a hob cuts external teeth only" in e.message
+    [d] = codes(r, "gear-teeth")
+    assert "internal teeth shaped" in d.message and "about m1.5" in d.message, d.message

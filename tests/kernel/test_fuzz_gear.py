@@ -8,7 +8,7 @@ import re
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Cylinder, Extrude, Part, build, deg, mm
+from aicad import Cylinder, Extrude, Part, Sketch, build, deg, mm
 from aicad import gear_rules as rules
 from aicad.kits import mech
 from aicad.profile import Profile
@@ -78,3 +78,42 @@ def test_a_collar_errs_exactly_when_it_is_inside_the_cutters_room(gap, method):
         assert bool(found) == (gap < need), (gap, need, [d.message for d in found])
     for d in found:
         assert d.level == "error" and "collar" in d.message, d.message
+
+
+@settings(deadline=None, max_examples=6)
+@given(st.integers(36, 48), st.sampled_from((1.0, 1.5, 2.0)), st.floats(5, 10), st.booleans(), st.floats(0.5, 8))
+def test_any_rings_internal_teeth_are_read_root_outside_and_shaped(teeth, module, width, spec_less, web):
+    """Internal teeth (review): read with the spec or off the body alone, the root is the band's outer radius and the
+    tip its inner (as the spec's), they are shaped (a hob cuts external teeth only), and a web inside them errs
+    exactly when it is nearer the teeth than the shaper's over-travel (a groove past the root between)."""
+    spec = mech.GearSpec(teeth, module * mm, internal=True)
+    rim = spec.root_d.value + 10
+
+    def make(self):
+        if spec_less:
+            self.body = Extrude(Sketch.circle(rim / 2 * mm), width * mm)
+            self.teeth = Extrude(mech.ring_sketch(spec).on(self.body.end), cut=True)
+        else:
+            mech.RingGear.build(self)
+        self.rim = Cylinder(rim / 2 * mm, web * mm).at(0 * mm, 0 * mm, -web * mm)
+        self.groove = Extrude(Sketch.circle((spec.root_d.value / 2 + 1) * mm).at(0 * mm, 0 * mm, 0 * mm),
+                              web * mm, cut=True)
+        self.web = Cylinder(rim / 2 * mm, 3 * mm).at(0 * mm, 0 * mm, -(3 + web) * mm)
+
+    if spec_less:
+        part = type("Bare", (Part,), {"build": make})()
+    else:
+        part = type("Ring", (mech.RingGear,), {"build": make})(spec, width * mm, rim_d=rim * mm)
+    r = build(part, GEAR)
+    [d] = [d for d in r.diagnostics if d.code == "gear-teeth"]
+    assert "internal teeth shaped" in d.message, d.message
+    m = re.search(r"root Ø([\d.]+), tip Ø([\d.]+)", d.message)
+    assert abs(float(m[1]) - spec.root_d.value) < 2e-3 * spec.root_d.value, (m[1], spec.root_d)
+    assert abs(float(m[2]) - spec.tip_d.value) < 2e-3 * spec.tip_d.value, (m[2], spec.tip_d)
+    found = [d for d in r.diagnostics if d.code == "gear-runout"]
+    depth = (spec.root_d.value - spec.tip_d.value) / 2
+    need = rules.shaper_overtravel(module if not spec_less else depth / 2.25)  # spec-less: the module read off it
+    if abs(web - need) > 0.02:
+        assert bool(found) == (web < need), (web, need, [d.message for d in found])
+    for d in found:
+        assert "narrower than the internal teeth's root" in d.message and "web" in d.message, d.message

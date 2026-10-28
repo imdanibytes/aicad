@@ -20,6 +20,7 @@ sheet and scale `drawing.sheet` chooses, and the title block's fields. Kernel.
   callouts, pockets, fillets and chamfers, the solids' walls and steps, external threads, drawn before the declared
   ones (`Sheet.auto` holds their records) unless `drawing()` yields `Auto(False)`; what could not be placed, and a
   fit's gap, go in the notes.
+- **A gear part** (`process = "gear"`) says how its teeth are cut (`kernel.gear_lints.drawing_notes`).
 - **A welded tube** (`kits.weld.Tube`) says its stock, its cut length and how each end is cut, a coped end by its
   1:1 template (`kernel.fab_welds.drawing_notes`), which covers its copes and bore for the lint.
 - **A timber member** (`kits.framing.Member`) says its stock, its cut length and how each end is cut and what it is
@@ -394,7 +395,10 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
 
     from aicad.kernel.fab_cast import drawing_notes as _cast_notes
 
-    cast_notes = _cast_notes(node, profile)  # a cast part: what is machined, and the rest as cast
+    from aicad.kernel.gear_lints import drawing_notes as _gear_notes
+
+    # a cast part: what is machined, and the rest as cast; a gear part: how its teeth are cut
+    cast_notes = [*_cast_notes(node, profile), *_gear_notes(node, profile)]
     tube_notes, templated = tube_notes_of(result.built, node, parent, bom, profile)  # a welded tube: its templates
     from aicad.kernel.fab_timber import drawing_notes as _timber_notes
 

@@ -111,3 +111,70 @@ Block 470-479. Every misbehaviour found gets an entry, an Index row and a pure-O
 6. `Skin(guides=)` Gordon networks; `Loft` parameters (OCCT-350); tests, fuzz.
 7. The mouse remodelled; the flat/G2 seam fillet.
 8. Docs (feature reference, guides), review, fix batch, renders, outcome.
+
+## Outcome
+
+Done 2026-10-28 (branch `claude/project-thread-qvhsfu`, pushed straight to master). Every ask of the brief is built
+except the fillet across a flat/G2 seam, which is reproduced and recorded open (OCCT-474). These are closed: the mouse's
+findings 2 to 5, the drill's 1, 3 and 7, the tire's 3 and 4, the path sweeps' curve-network item and the organic
+shapes' finding 3.
+
+Built:
+- **Fillets.** Variable radius: `Fillet(r=(r0, r1))` or `[(t, r), ...]`. Each edge of a chain takes its stretch of the
+  law, shared out by arc length. A law whose ends differ is refused round a closed loop: OCCT pulls the radius back
+  to the start's at the seam.
+  - G2 rounds also end on a flat third face, which is rebuilt round the new end section.
+  - Where three G2 rounds meet, the corner patch is OCCT's plate, G1 to each round. OCCT's filling refuses a G2
+    constraint (OCCT-470), so `g2-corner` reports the patch's curvature jump.
+- **Draft on curved faces.** OCCT drafts cylinders. A spline outline's side, ruled along the pull, is drafted as the
+  ruled face between its rims' offsets (`kernel/ruled_draft.py`). The offsets are fitted to 1e-7mm first (OCCT-473).
+  The faces must run round a smooth loop, and their caps must be planes square to the pull. The mouse's base and the
+  drill's scoop use it.
+- **Drafted lettering.** Each glyph's outline is inset by its own offset, past OCCT-200. The drill's letters are
+  drafted, and its `mould-draft` findings on them are gone.
+- **`Wrap`.** It lays a flat sketch or text on a curved face by arc length from an anchor, raised or sunk, tapered and
+  turned.
+  - On a cylinder or cone the pattern is unrolled exactly.
+  - On a doubly curved face the stretch is reported (`wrap-stretch`).
+  - A point past the face's edge is refused (`off-face`).
+  - Every result is checked by volume against the pattern's own material.
+  - The tire's sidewalls carry "ASSURANCE" and "205/55R16 91H", 1mm proud and drafted 6deg.
+- **`Skin.network(rings, guides)`.** This is the Gordon surface through closed rings and three or more guides,
+  computed numerically (`core/network.py`) and skinned as a `Skin`'s rings.
+  - Guides that end at a tip arrive square to its axis.
+  - Refused, each with its reason: a guide that misses a ring, guides out of order, and a guide drawn backwards.
+  - The mouse's shell is one hollow network of 7 rings and 4 profiles, with no end fillets. Its posts, slits, port and
+    item 4's screw bosses all build on it.
+- **`Loft` through spline sections** shares one set of parameters, as `Skin` does (OCCT-350).
+  - The sections then lie a little off their sketches' own splines: 0.02mm on a 20mm ring spaced unevenly.
+- **Ray-parity point classification** (`faces.ray_inside`) runs before `BRepClass3d`, which takes 7 to 270ms a point on
+  slit B-spline skins (OCCT-471).
+  - The mouse's port lint dropped from 180s to 3.8s, and the lettered tire's mould lints from 107s to 32s.
+  - The review compared 9,300 points against the classifier and found no disagreement.
+  - A face-by-face fallback catches OCCT-472.
+
+OCCT issues 470-474 were used (475-479 unused):
+- OCCT-470: G2 filling is refused.
+- OCCT-471: the classifier is slow.
+- OCCT-472: `IntCurvesFace` raises `NullObject` on a trimmed face. The face is saved as a fixture.
+- OCCT-473: the offset is ruled loosely.
+- OCCT-474: the root fillet of a widening boss across a shell's flat/G2 seam is done but invalid. It is open, from aicad's
+  shells saved as fixtures.
+
+Tests:
+- `tests/kernel/test_freeform_r2_fillets.py`, `_draft.py`, `_wrap.py`, `_network.py` and `_loft.py`.
+- `tests/kernel/test_fuzz_freeform_r2.py`.
+- `tests/occt/test_occt_470.py` to `474.py`.
+- `tests/test_mouse.py`, `tests/test_drill.py` and `tests/test_tire.py`.
+
+Carry-overs:
+- OCCT-474. The drill's bosses stay off the seam. A pure-OCP repro without the saved shells is still to be found.
+- A true G2 corner patch, which needs a filling that keeps curvature.
+- The tire's tread pattern as a `Wrap`: its sipes are still cut by the earlier method. The roots of the letters on the
+  casing are not filleted: a 155-edge fillet failed, so `mould-inside-corner` is allowed with a reason.
+- `Sweep(sections=)` through spline sections on shared parameters.
+- From the review, plausible and not yet shown:
+  - The post-checks of a drafted cylinder and of a ruled draft read the lean's size but not its side.
+  - The blend's fallback pairing could take an end face for a spring if a face image were lost.
+- A Gordon surface built exactly, as one B-spline from the three summed surfaces, rather than sampled and skinned.
+- Wrapping onto a doubly curved face without distortion (only reported now), and class-A fairing.

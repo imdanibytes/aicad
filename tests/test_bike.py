@@ -59,3 +59,18 @@ def test_the_welds_pack(result, tmp_path):
     assert [g.where for g in gaps] == ["frame.shell"]
     svg = (tmp_path / files[0]).read_text()
     assert re.search(r'width="[\d.]+mm"', svg) and "0deg" in svg and "10mm" in svg
+
+
+def test_the_main_triangle_is_butted_and_its_beads_weigh_in(result):
+    """Plan rev 2 item 10: the top, seat and down tubes are double-butted; each cope's bead is a body of the frame
+    (ten: the down tube's end meets the shell and the seat tube), in its mass, and the blades' bend is read on a
+    bender."""
+    stock = {d.path.rsplit(".", 1)[1]: d.message for d in result.diagnostics if d.code == "tube-stock"}
+    assert [k for k, m in stock.items() if "double-butted" in m] == ["seat", "top", "down"]
+    frame = result.built.children["frame"]
+    beads = [k for k, c in frame.children.items() if type(c.part).__name__ == "Bead"]
+    assert len(beads) == 10, beads
+    bends = [d for d in result.diagnostics if d.code == "tube-bend"]
+    assert len(bends) == 2 and all(d.level == "info" and "no mandrel" in d.message for d in bends)
+    [m] = [c for c in result.checks if c.name.startswith("frame mass")]
+    assert m.passed and 2000 < m.measured.value < 2200, m.message

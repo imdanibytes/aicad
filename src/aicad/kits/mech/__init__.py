@@ -210,6 +210,10 @@ feet's grip, each link's tubes in bending and each pin in shear and bearing (`ai
                            feet=[(self.front, (414, 0)), (self.rear, (-21, 0))],
                            stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat 1300N")
 
+Fits (hardware-fits §1): a part declares a diameter's ISO 286 class, `self.fit(self.seat_a, "k6")`, and
+`mech.fits_ok(self)` reads each against its mate by coaxial touch (a bearing's rings by ISO 492, a bore's class),
+naming the fit's kind; `mech.keyseat(self, "key", d=, z0=, z1=)` mills DIN 6885-1's keyseat (`aicad.kits.mech.fits`).
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -220,6 +224,7 @@ from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.covers import covers
+from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.linkage import Linkage, LinkageError, Pin
@@ -247,4 +252,4 @@ __all__ = ["CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "B
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",
-           "turns"]
+           "turns", "FitsOk", "KeySeat", "fits_ok", "keyseat"]

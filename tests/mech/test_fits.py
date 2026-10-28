@@ -1,0 +1,241 @@
+"""Fits on turned diameters and the keyseat (hardware-fits spec §1): `Part.fit` declares an ISO 286 class on the
+feature that makes a diameter (metadata only); `mech.fits_ok` reads each against its mate, found by coaxial touch (a
+bearing's rings by ISO 492, a bore's class), names the fit's kind and passes on the kind the pair asks for; the
+drawing calls a fitted diameter out with its limits; `mech.keyseat` mills DIN 6885-1's keyseat and draws its width's
+class and its depth."""
+import pytest
+
+from aicad import Assembly, Box, Cylinder, Holes, Part, build, hole, mm
+from aicad.catalog import tolerances as tab
+from aicad.core.graph import ModelError
+from aicad.drawing.tolerance import limits
+from aicad.kernel.drawing import part_drawing
+from aicad.kits import mech
+from aicad.kits.mech import fits as F
+from aicad.parts import BallBearing, ball_bearing
+
+B = ball_bearing("6202")
+
+
+class Shaft(Part):
+    """A Ø15 shaft: a 6202's seat, a collar, a keyed hub seat and a run a spacer slides on."""
+
+    process = "turn"
+    material = "steel"
+    seat_fit = "k6"
+    hub_fit = "k6"
+    run_fit = "g6"
+
+    def build(self):
+        self.seat = Cylinder(7.5 * mm, 20 * mm)
+        self.collar = Cylinder(10 * mm, 5 * mm).at(0 * mm, 0 * mm, 20 * mm)
+        self.hub_seat = Cylinder(7.5 * mm, 20 * mm).at(0 * mm, 0 * mm, 25 * mm)
+        self.run = Cylinder(7.5 * mm, 10 * mm).at(0 * mm, 0 * mm, 45 * mm)
+        mech.keyseat(self, "key", d=15 * mm, z0=27 * mm, z1=43 * mm)
+        for feature, cls in ((self.seat, self.seat_fit), (self.hub_seat, self.hub_fit), (self.run, self.run_fit)):
+            if cls:
+                self.fit(feature, cls)
+
+
+class Hub(Part):
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Cylinder(20 * mm, 20 * mm)
+        self.bore = Holes(15 * mm).through(self.body.top)
+        self.fit(self.bore, "H7")
+
+
+class Spacer(Part):
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Cylinder(10 * mm, 10 * mm)
+        self.bore = Holes(hole.bore(15 * mm, fit="slide")).through(self.body.top)
+
+
+class Block(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 11 * mm)
+        self.seat = Holes(hole.bore(B)).through(self.body.top)
+
+
+class Rig(Assembly):
+    shaft_kind = Shaft
+
+    def build(self):
+        self.shaft = self.shaft_kind()
+        self.bearing = BallBearing("6202").at(0 * mm, 0 * mm, 4 * mm)
+        self.block = Block().at(0 * mm, 0 * mm, 4 * mm)
+        self.hub = Hub().at(0 * mm, 0 * mm, 25 * mm)
+        self.spacer = Spacer().at(0 * mm, 0 * mm, 45 * mm)
+
+    def checks(self):
+        yield mech.fits_ok(self)
+
+
+class NoSeatFit(Shaft):
+    seat_fit = None
+
+
+class LooseHub(Shaft):
+    hub_fit = "g6"
+
+
+class TightRun(Shaft):
+    run_fit = "k6"
+
+
+class NoSeatRig(Rig):
+    shaft_kind = NoSeatFit
+
+
+class LooseHubRig(Rig):
+    shaft_kind = LooseHub
+
+
+class TightRunRig(Rig):
+    shaft_kind = TightRun
+
+
+def _fits(part):
+    r = build(part)
+    (c,) = [c for c in r.checks if c.name == "fits_ok"]
+    return c
+
+
+def test_every_pair_is_read_and_each_is_the_kind_it_asks():
+    c = _fits(Rig())
+    assert c.passed, c.message
+    assert "4 fits read (2 clearance, 1 interference, 1 transition)" in c.message
+    # the bearing's rotating inner ring on k6: 0.001 to 0.020 tight (ISO 492: the bore 0/-0.008 at Ø15)
+    assert "shaft.seat ⌀15 k6 (+0.012/+0.001) in bearing's 6202 bore (ISO 492 normal, 0/-0.008): an interference " \
+           "fit, 0.001 to 0.02mm tight" in c.message
+    assert "JTEKT gives js5 at ⌀15" in c.message
+    assert "shaft.hub_seat ⌀15 k6 (+0.012/+0.001) in hub.bore H7 (+0.018/0): a transition fit" in c.message
+    assert "shaft.run ⌀15 g6 (-0.006/-0.017) in spacer.bore H7 (+0.018/0): a clearance fit" in c.message
+    # the stationary outer ring in the block's machined H7 bore
+    assert "bearing's 6202 outer ring (ISO 492 normal, 0/-0.011) in block.seat H7 (+0.025/0): a clearance fit" \
+        in c.message
+
+
+def test_a_bearing_on_a_diameter_with_no_fit_is_a_finding():
+    c = _fits(NoSeatRig())
+    assert not c.passed
+    assert "bearing's 6202 bore sits on shaft.seat (⌀15) with no fit declared" in c.message
+    assert 'self.fit(self.<feature>, "k6")' in c.message
+
+
+def test_a_keyed_hub_on_a_clearance_seat_fails_naming_the_kind():
+    c = _fits(LooseHubRig())
+    assert not c.passed
+    assert "shaft.hub_seat ⌀15 g6 (-0.006/-0.017) in hub.bore H7 (+0.018/0): a clearance fit, 0.006 to 0.035mm " \
+           "clear, not transition; a hub on a keyed seat asks a transition fit" in c.message
+    assert "1 of 4 fits" in c.message
+
+
+def test_a_spacer_on_a_transition_seat_fails():
+    c = _fits(TightRunRig())
+    assert not c.passed
+    assert "shaft.run ⌀15 k6 (+0.012/+0.001) in spacer.bore H7 (+0.018/0): a transition fit, 0.017mm clear to " \
+           "0.012mm tight, not clearance; a part that slides on asks a clearance fit" in c.message
+
+
+def test_fit_is_metadata_the_model_stays_nominal():
+    a, b = build(Shaft(), checks=False), build(NoSeatFit(), checks=False)
+    from aicad.kernel.measure_expr import measure
+
+    pa, pb = a.built.part.path, b.built.part.path
+    assert measure(a, f"bbox({pa}.seat)")["value"] == measure(b, f"bbox({pb}.seat)")["value"]
+    assert [(t.path, c, n) for t, c, n, _ in a.built.part.declared_fits] == [
+        ("shaft.seat", "k6", None), ("shaft.hub_seat", "k6", None), ("shaft.run", "g6", None)]
+
+
+class BadClass(Part):
+    def build(self):
+        self.seat = Cylinder(5 * mm, 5 * mm)
+        self.fit(self.seat, "k66x")
+
+
+class BadNeeds(Part):
+    def build(self):
+        self.seat = Cylinder(5 * mm, 5 * mm)
+        self.fit(self.seat, "k6", needs="snug")
+
+
+class Needs(Part):
+    def build(self):
+        self.seat = Cylinder(5 * mm, 5 * mm)
+        self.fit(self.seat, "p6", needs="interference")
+        self.fit(self.seat, "r6", needs=("interference",))  # a later declaration replaces
+
+
+@pytest.mark.parametrize("part, words", [(BadClass, "not an ISO 286 tolerance class"), (BadNeeds, "needs=")])
+def test_a_bad_fit_is_refused_at_its_line(part, words):
+    r = build(part(), checks=False)
+    (d,) = [d for d in r.diagnostics if d.code == "bad-fit"]
+    assert words in d.message and "test_fits.py" in (d.source or "")
+
+
+def test_needs_is_kept_and_a_later_fit_replaces():
+    r = build(Needs(), checks=False)
+    assert [(c, n) for _, c, n, _ in r.built.part.declared_fits] == [("r6", ("interference",))]
+
+
+def test_fit_outside_build_is_refused():
+    with pytest.raises(ModelError, match="inside build"):
+        Shaft().fit(None, "k6")
+
+
+def test_the_drawing_calls_out_fitted_diameters_and_the_keyseat():
+    r = build(Shaft(), checks=False)
+    sheet = part_drawing(r, "shaft", r.profile)[0]
+    texts = {rec["sized"][0]: rec["text"] for rec in sheet.auto if rec.get("what") == "diameter"}
+    assert texts["shaft.seat"] == "⌀15 k6 (+0.012/+0.001)"
+    assert texts["shaft.run"] == "⌀15 g6 (-0.006/-0.017)"
+    (ks,) = [rec for rec in sheet.auto if rec.get("keyseat")]
+    assert ks["text"] == "keyseat 5 P9 (-0.012/-0.042), 12 0/-0.1 (⌀15 - t1)"
+    assert ks.get("placed") == "drawn"
+    fitted = [rec for rec in sheet.auto if rec.get("fit") == "k6"]
+    assert len(fitted) == 2
+    hub = build(Hub(), checks=False)
+    (call,) = [rec for rec in part_drawing(hub, "hub", hub.profile)[0].auto if rec["kind"] == "callout"]
+    assert call["text"] == "⌀15 H7 (+0.018/0) THRU"
+
+
+def test_keyseat_makes_the_seat_port_and_its_allowance():
+    r = build(Shaft(), checks=False)
+    part = r.built.part
+    assert "key_seat" in part.ports
+    (ks,) = F.keyseats_of(part)
+    assert (ks.key.name, ks.width_fit, ks.depth, ks.depth_tol) == ("5x5", "P9", 12.0, -0.1)
+    assert not [d for d in r.diagnostics if d.code == "turn-off-axis" and d.suppressed_reason is None]
+
+
+class Short(Part):
+    def build(self):
+        self.seat = Cylinder(10 * mm, 30 * mm)
+        mech.keyseat(self, "key", d=20 * mm, z0=5 * mm, z1=9 * mm)
+
+
+def test_a_keyseat_shorter_than_its_key_is_refused():
+    r = build(Short(), checks=False)
+    assert any("no longer than the key's width" in d.message for d in r.diagnostics)
+
+
+def test_the_tables_new_rows():
+    # ISO 286-2 Table 7's j rows and ISO 286-1's r (isofits 1.0's tables agree)
+    assert limits("j6", 25) == (0.009, -0.004)
+    assert limits("j5", 15) == (0.005, -0.003)
+    assert limits("j7", 100) == (0.02, -0.015)
+    assert limits("r6", 60) == (0.06, 0.041) and limits("r6", 70) == (0.062, 0.043)
+    assert limits("P9", 8) == (-0.015, -0.051) and limits("N9", 8) == (0.0, -0.036)
+    assert F.bearing_bore(15) == (0.0, -0.008) and F.bearing_bore(25) == (0.0, -0.01)
+    assert F.bearing_od(47) == (0.0, -0.011) and F.bearing_od(52) == (0.0, -0.013)
+    assert F.seat_class(25) == "k5" and F.seat_class(150) == "m6" and F.seat_class(15, "light") == "h5"
+    assert tab.ISO_492_NORMAL.kind == "standard" and tab.BEARING_SEATS.kind == "maker"

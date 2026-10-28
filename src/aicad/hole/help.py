@@ -85,7 +85,9 @@ _LINES = (
     "the flat away from the face's +v the build says which way it faces (info hole-flat-turned): turn the shaft "
     "or part to match, or it meets the round side; a flat or clip wider than a 10mm bridge is linted as one",
     "  none, cnc, sls: the nominal sizes, nothing added (a drilled board's M3 holes: 3.4mm normal, 3.2mm close); a "
-    "machined bore names its ISO 286 class (snug, slide: H7; press: give the interference on the drawing)",
+    "machined bore names its ISO 286 class (snug, slide: H7; press: give the interference on the drawing); the "
+    "shaft's half is self.fit(self.seat, \"k6\") on the feature that makes it (a bore's own, self.fit(self.hole, "
+    "\"H7\")), read against its mate by mech.fits_ok(self) and drawn Ø15 k6 (+0.012/+0.001)",
     "  fdm / nominal: M3 3.6 / 3.4; M3_FLAT mouth 7.32 / 7.12, 1.86 deep; M3 counterbore 6.2 x 3.2 / 6.0 x 3.2; "
     "M3_HEATSET 4.2 x 6.7 / 4.0 x 6.7; D_SHAFT_6 snug 6.25, flat 4.75 / 6.0, flat 4.5",
     "  depth: an insert's blind, everything else through the material it starts in, stopping where it first comes "

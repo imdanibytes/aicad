@@ -38,3 +38,25 @@ __main_part__ = Plate
 ```
 
 `screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/` (a bought-in part, `process = "none"`, beside parts that are made is skipped: `skipped: enclosure.pcb (process none: bought in)`). [examples/enclosure/](../../examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.
+
+## Fits on turned diameters
+
+A machined `hole.bore` names its ISO 286 class (H7); the shaft half of the fit is declared on the feature that makes the diameter, `self.fit(feature, "k6")` in `build()` (a lower-case class a shaft's, an upper-case one a bore's: `self.fit(self.hole, "H7")` on a wheel's bore). It is metadata only: the model stays at its nominal size. `mech.fits_ok(self)` in an assembly's `checks()` finds every declared fit's mate by coaxial touch (no pair is typed), reads each pair's largest clearance and interference and names its kind, and passes when that is the kind the pair asks for: a bearing's rotating inner ring (its bore, ISO 492's normal class) a transition or interference fit (the makers' k5/k6/m6; JTEKT's class for the size is named beside it), its stationary outer ring in a classed bore a clearance or transition fit, a hub on a keyed seat a transition fit, anything else a clearance fit unless `fit(..., needs="interference")` says so. A bearing on a diameter with no declared fit is a finding, as is a declared fit in a bore with no class. The drawing calls a fitted diameter out with its limits, `⌀15 k6 (+0.012/+0.001)`, as a bore's `⌀47 H7 (+0.025/0)`.
+
+`mech.keyseat(self, "key", d=25*mm, z0=2*mm, z1=18*mm, fit="normal")` mills DIN 6885-1's keyseat for `d` on +y of the part's own z axis: the cut, its floor frame and the `key_seat` port a `mech.Key` is jointed to, the `turn-off-axis` allowance, and on the drawing its width's class (P9 tight, N9 normal) and its depth from the far side, `d - t1` with DIN 6885-1's tolerance.
+
+```python fragment
+class OutputShaft(Part):
+    process = "turn"
+
+    def build(self):
+        self.seat_a = Cylinder(12.5 * mm, 25 * mm)                       # a 6205's seat
+        self.spacer_run = Cylinder(15 * mm, 7 * mm).at(0 * mm, 0 * mm, 25 * mm)
+        self.seat_g2 = Cylinder(15 * mm, 26 * mm).at(0 * mm, 0 * mm, 32 * mm)
+        mech.keyseat(self, "key", d=30 * mm, z0=34 * mm, z1=56 * mm, fit="normal")
+        self.fit(self.seat_a, "k6")      # the bearing's rotating inner ring: an interference fit
+        self.fit(self.seat_g2, "k6")     # the wheel's H7 bore on its keyed seat: a transition fit
+        self.fit(self.spacer_run, "g6")  # the spacer's H7 bore slides on: a clearance fit
+```
+
+[examples/reducer/](../../examples/reducer/) declares its shafts' fits this way and checks them with `yield mech.fits_ok(self)`.

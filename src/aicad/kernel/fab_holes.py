@@ -271,6 +271,14 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     spec = holes.spec
     resolved = spec.resolve(process_of(node.part, profile).value, profile) if spec is not None else None
     base = _call_of(holes, resolved, spec)
+    if base.purpose in ("bore", "plain"):  # hardware-fits §1: a bore's class declared on it (`Part.fit`) is drawn
+        from dataclasses import replace
+
+        from aicad.kits.mech.fits import declared_fit
+
+        cls = declared_fit(node.part, holes, shaft=False)
+        if cls is not None:
+            base = replace(base, purpose="bore", fit=cls, nominal=base.nominal if base.nominal is not None else base.d)
     out = []
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)

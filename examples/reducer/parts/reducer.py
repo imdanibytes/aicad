@@ -29,7 +29,9 @@ the first next to wall B (y 28 to 44). The output leaves through wall A, the inp
 
 What aicad checks: both meshes (`mech.meshes`) and the train turning a mesh period (`mech.turns`); each stage's
 pitting and root bending (`mech.Rating`, ISO 6336); each bearing's life and static safety under its share of the
-mesh forces and thrust (`mech.Shaft`, ISO 281); each key's pressure (DIN 6885-1); the screws; the build order.
+mesh forces and thrust (`mech.Shaft`, ISO 281); each key's pressure (DIN 6885-1); the fits (`mech.fits_ok`: k6
+bearing seats, the wheels' keyed transition seats, the spacers' clearances, the housing's H7 bores); the screws; the
+build order.
 What it does not: the shafts' strength and deflection, the housing's stiffness, oil level, churning and heat."""
 from aicad import (M5, M6, M8, Assembly, Angle, Length, Box, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch,
                    build_order, deg, hole, joint, mm, no_interference, rpm, s, screw_fits, sqrt, xyz, N, m)
@@ -104,20 +106,10 @@ class Turned(Part):
         """A plain diameter `d` from z0 to z1 (mm)."""
         return Cylinder(d / 2 * mm, (z1 - z0) * mm).at(0 * mm, 0 * mm, z0 * mm)
 
-    def keyseat(self, name, d, z0, z1):
-        """A DIN 6885-1 keyseat `name` on +y of the diameter `d`, from z0 to z1 (mm): milled, a second setup."""
-        key = mech.parallel_key(d * mm)
-        frame = Datum.frame(at=(0 * mm, d / 2 * mm, (z0 + z1) / 2 * mm), normal="+y")
-        setattr(self, f"{name}_at", frame)
-        setattr(self, name, Extrude(Sketch.slot((z1 - z0) * mm, key.b, along="v").on(frame), key.t1, cut=True))
-        floor = Datum.frame(at=(0 * mm, d / 2 * mm - key.t1, (z0 + z1) / 2 * mm), normal="+y")
-        setattr(self, f"{name}_floor", floor)
-        self.port(f"{name}_seat", floor)  # its key's `seat` jointed here: the key comes off with the shaft
-
 
 class InputShaft(Turned):
     """The input shaft with its pinion P1 cut on it (hobbed), along its own z from the pinion's start: the 6202 seats
-    at each end (k6), shoulders for them, and the Ø12 end with its 4x4 key for the motor's coupling."""
+    at each end (k6), shoulders for them, and the Ø12 end (k6) with its 4x4 key for the motor's coupling."""
 
     traits = frozenset({"gear"})  # its teeth slide out of G1's along its axis (the build order)
     spec = P1
@@ -129,14 +121,15 @@ class InputShaft(Turned):
         self.collar_b = self.step(20, W1.value, 31)
         self.seat_b = self.step(15, 31, 54)
         self.end = self.step(12, 54, 84)
-        self.keyseat("key", 12, 58, 78)
+        mech.keyseat(self, "key", d=12 * mm, z0=58 * mm, z1=78 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.end):
+            self.fit(seat, "k6")
         self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
-        self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
 
 
 class IntermediateShaft(Turned):
-    """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end,
-    a collar G1 is held against and G1's keyed seat (Ø25), the spacer's run, then the far seat."""
+    """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end
+    (k6), a collar G1 is held against and G1's keyed seat (Ø25 k6), the spacer's run (Ø25 g6), then the far seat."""
 
     traits = frozenset({"gear"})  # its teeth slide out of G2's along its axis (the build order)
     spec = P2
@@ -147,29 +140,35 @@ class IntermediateShaft(Turned):
         self.collar_a = self.step(26, -40 + o, 0)
         self.teeth = Extrude(mech.gear_sketch(P2), W2, twist=P2.twist(W2))
         self.collar = self.step(30, W2.value, S1 + o)
-        self.seat_g1 = self.step(25, S1 + o, 28 + o)
+        self.seat_g1 = self.step(25, S1 + o, S1 + W1.value + o)
+        self.run = self.step(25, S1 + W1.value + o, 28 + o)
         self.seat_b = self.step(20, 28 + o, B_FACE - SHORT + o)
-        self.keyseat("key", 25, S1 + 2 + o, S1 + W1.value - 2 + o)
+        mech.keyseat(self, "key", d=25 * mm, z0=(S1 + 2 + o) * mm, z1=(S1 + o) * mm + W1 - 2 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.seat_g1):
+            self.fit(seat, "k6")
+        self.fit(self.run, "g6")  # the spacer slides on
         self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
-        self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
 
 
 class OutputShaft(Turned):
-    """The output shaft, along its own z from G2's start: the Ø22 end with its 6x6 key, the seal's journal and the
-    6205 seat, G2's keyed seat (Ø30) and the spacer's run, a shoulder for G2, then the far seat."""
+    """The output shaft, along its own z from G2's start: the Ø22 end (k6) with its 6x6 key, the seal's journal and
+    the 6205 seat (k6), the spacer's run (Ø30 g6) and G2's keyed seat (Ø30 k6), a shoulder for G2, then the far
+    seat."""
 
     def build(self):
         o = -S2
         self.end = self.step(22, -100 + o, -64 + o)
         self.seat_a = self.step(25, -64 + o, -39 + o)
-        self.seat_g2 = self.step(30, -39 + o, W2.value)
+        self.spacer_run = self.step(30, -39 + o, 0)
+        self.seat_g2 = self.step(30, 0, W2.value)
         self.shoulder = self.step(35, W2.value, W2.value + 4)
         self.run = self.step(30, W2.value + 4, 27 + o)
         self.seat_b = self.step(25, 27 + o, B_FACE - SHORT + o)
-        self.keyseat("end_key", 22, -96 + o, -68 + o)
-        self.keyseat("key", 30, 2, W2.value - 2)
-        self.allow("turn-off-axis", on=self.end_key, reason="the keyseats are milled, a second setup")
-        self.allow("turn-off-axis", on=self.key, reason="the keyseats are milled, a second setup")
+        mech.keyseat(self, "end_key", d=22 * mm, z0=(-96 + o) * mm, z1=(-68 + o) * mm, fit="normal")
+        mech.keyseat(self, "key", d=30 * mm, z0=2 * mm, z1=W2 - 2 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.seat_g2, self.end):
+            self.fit(seat, "k6")
+        self.fit(self.spacer_run, "g6")  # the spacer slides on
 
 
 class Wheel(mech.SpurGear):
@@ -180,12 +179,13 @@ class Wheel(mech.SpurGear):
 
     def build(self):
         super().build()
+        self.fit(self.hole, "H7")  # on its keyed k6 seat: a transition fit
         self.allow("turn-off-axis", reason="the teeth are hobbed and the keyway broached")
 
 
 class Spacer(Turned):
-    """A spacer sleeve between a wheel and a bearing's inner ring: bore `d` (a slide fit), `od`, `length`, from z
-    `start` along its shaft."""
+    """A spacer sleeve between a wheel and a bearing's inner ring: bore `d` (a slide fit, H7 on the shaft's g6 run:
+    a clearance), `od`, `length`, from z `start` along its shaft."""
 
     d: Length = 25 * mm
     od: Length = 30 * mm
@@ -364,6 +364,7 @@ class Reducer(Assembly):
         yield no_interference(self.housing, self.g2)
         yield no_interference(self.housing, self.g1)
         yield no_interference(self.cover, self.g2)
+        yield mech.fits_ok(self)  # the k6 bearing seats, the wheels' keyed transition seats, the spacers' clearances
         yield build_order(self)
 
 

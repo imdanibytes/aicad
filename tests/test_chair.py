@@ -80,7 +80,8 @@ def test_the_cut_list_cuts_the_sleeves_from_tube_and_buys_the_bolts_by_size(resu
     from aicad.kernel.fab_cuts import cut_rows
 
     rows, _, gaps = cut_rows(result, {}, result.profile)
-    assert not [g for g in gaps if "stock length it is cut from" in g.what], [g.what for g in gaps]
+    hardware = [g.what for g in gaps if "stock length it is cut from" in g.what and "Canvas" not in g.what]
+    assert not hardware, hardware  # (the canvas seat and back's cloth is a gap of its own)
     assert not [r for r in rows if "ISO 4014" in r.designation], [r.designation for r in rows]
     sleeves = [r for r in rows if r.designation.startswith("spacer sleeve")]
     assert len(sleeves) == 3 and all(r.note == "x 2" and r.stock.startswith("cut from steel tube 12 x 1.5")

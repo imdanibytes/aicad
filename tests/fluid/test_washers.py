@@ -4,7 +4,6 @@ plate that stops short leaves it loose; a diaphragm's clamped rim and centre are
 import pytest
 
 from aicad import Assembly, Cylinder, Length, Part, build, mm
-from aicad.core.graph import ModelError
 from aicad.kits import fluid
 from aicad.profile import Profile
 
@@ -46,6 +45,7 @@ class Joint(Assembly):
     (1.9, "fail", "compressed only 5%"),
     (1.2, "fail", "compressed 40%"),
     (2.5, "fail", "nothing clamps it"),
+    (0.0, "fail", "compressed 100%"),  # the plates meet through it: crushed, not loose
 ])
 def test_seated_reads_the_clamp(gap, status, words):
     [c] = build(Joint(gap=gap * mm), Profile(process="turn")).checks

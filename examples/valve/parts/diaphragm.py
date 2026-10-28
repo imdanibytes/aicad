@@ -27,8 +27,9 @@ the diaphragm over its travel (rolling, its effective area's change, the membran
 and centre clamped (`fluid.seated`), the glands, the spring, the two threads and the regulation with the
 diaphragm's effective area at each lift."""
 from parts.valve import (
+    BETWEEN,
     G34,
-    OUTLET,
+    NIPPLE,
     SEAT_D,
     SEAT_PORTS,
     SPOUT_GAP,
@@ -71,7 +72,8 @@ SQUEEZE = 0.15  # mm the clamping faces press into the diaphragm each side (a qu
 PLATE_TOP = RIM_Z + TRAVEL_SHUT - 0.6 + SQUEEZE  # 73.0 when shut
 REGULATOR = fluid.regulator(DIAPHRAGM, seat_d=SEAT_D * mm, stem_d=ROD_X.d, spring=SPRING, shut=SHUT * mm,
                             travel=TRAVEL_SHUT * mm, glands=[(ROD_X, "inlet")],
-                            upstream=fluid.Line(SEAT_PORTS, name="seat"), downstream=OUTLET)
+                            upstream=fluid.Line(SEAT_PORTS, name="seat"), between=BETWEEN,
+                            downstream=NIPPLE)
 
 
 class XGuide(Guide):
@@ -91,7 +93,7 @@ class Stem(Turned):
 
     def build(self):
         land = 6 - 0.3
-        top = PLATE_TOP + 0.9 - SQUEEZE + 2  # the retainer's top
+        top = PLATE_TOP + 0.9 - SQUEEZE + 2  # the tube's top, SQUEEZE under the retainer's
         self.shape = self.turned([(4, 30.3), (land, 28.3), (6, 28.3), (6, PLATE_TOP - 3), (15, PLATE_TOP - 3),
                                   (15, PLATE_TOP), (6, PLATE_TOP), (6, top), (4, top)])
 

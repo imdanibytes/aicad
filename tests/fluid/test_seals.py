@@ -160,3 +160,21 @@ def test_ring_parts_draw_their_section():
                   fluid.Gland(fluid.oring(31 * mm, 2.62 * mm), "face", 36 * mm, opens="-z")):
         shape = evaluate(fluid.ORing(gland, 5 * mm)).local_body.shape
         assert len(solids_of(shape)) == 1
+
+
+def test_a_back_up_ring_moves_the_ring_off_its_wall():
+    """Review fix: a face ring with a back-up sits a back-up's thickness in from the low-pressure wall, and seals on
+    that diameter; a radial ring sits in the middle of the width its back-ups leave."""
+    ring = fluid.oring(20 * mm, 2.62 * mm)
+    plain = fluid.Gland(ring, "face", 26 * mm)
+    backed = fluid.Gland(ring, "face", 26 * mm, backups=1)
+    t = backed.backup_t
+    assert plain.ring_r.value == pytest.approx(13 - plain.section_d / 2)
+    assert backed.groove_od.value == 26 and backed.ring_r.value == pytest.approx(13 - t - backed.section_d / 2)
+    assert backed.seal_d.value == pytest.approx(26 - 2 * t)
+    outside = fluid.Gland(fluid.oring(20 * mm, 2.62 * mm), "face", 20 * mm, pressure="external", backups=2)
+    assert outside.ring_r.value == pytest.approx(10 + outside.backup_t + outside.section_d / 2)
+    radial = fluid.Gland(fluid.oring(25 * mm, 2.62 * mm), "piston", 30 * mm, backups=1)
+    two = fluid.Gland(fluid.oring(25 * mm, 2.62 * mm), "piston", 30 * mm, backups=2)
+    assert radial.ring_centre(0 * mm)[1] == pytest.approx((radial.width.value - radial.backup_t) / 2)
+    assert two.ring_centre(0 * mm)[1] == pytest.approx(two.width.value / 2)

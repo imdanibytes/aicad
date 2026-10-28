@@ -68,7 +68,7 @@ def test_the_part_is_one_solid_of_its_section(bulge, travel):
 
 @pytest.mark.parametrize("call, words", [
     (lambda: fluid.diaphragm(40 * mm, 42 * mm, 1 * mm, depth=2 * mm), "narrower than its clamp"),
-    (lambda: fluid.diaphragm(40 * mm, 26 * mm, 4 * mm, depth=2 * mm), "a quarter of its annulus"),
+    (lambda: fluid.diaphragm(40 * mm, 26 * mm, 4 * mm, depth=2 * mm), "half its annulus.s width"),
     (lambda: fluid.diaphragm(40 * mm, 26 * mm, 1 * mm, depth=4 * mm), "a half-round loop"),
     (lambda: fluid.diaphragm(40 * mm, 26 * mm, 1 * mm, depth=2 * mm, bulge="x"), '"-z" or "\\+z"'),
     (lambda: fluid.Diaphragm(D, 0 * mm, rim=38 * mm), "reaches past its clamp"),

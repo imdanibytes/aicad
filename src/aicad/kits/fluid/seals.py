@@ -302,6 +302,15 @@ class Gland:
         return backup_thickness(self.ring.d2.value)
 
     @property
+    def _wall(self) -> tuple[float, float]:
+        """A face gland's (inside, outside) diameters the ring sits between: the groove's, a back-up ring's thickness
+        in from its low-pressure wall (the outside under internal pressure) when it has any."""
+        t = 2 * self.backup_t if self.backups else 0.0
+        if self.pressure == "internal":
+            return self.groove_id.value, self.groove_od.value - t
+        return self.groove_id.value + t, self.groove_od.value
+
+    @property
     def width(self) -> Quantity:
         """The groove's width (axial for a radial gland, radial for a face one): 1.4 x the section (an O-ring) or 1.14
         (an X-ring), plus each back-up ring's thickness, rounded up to 0.05mm."""
@@ -322,9 +331,8 @@ class Gland:
         groove's inside; a rod ring's round compression into its groove, negative (groove_d / d - 1), or an internal
         face ring's into the groove's outside wall."""
         if self.side == "face":
-            if self.pressure == "internal":
-                return self.groove_od.value / self.ring.d.value - 1
-            return self.groove_id.value / self.ring.d1.value - 1
+            inside, outside = self._wall
+            return outside / self.ring.d.value - 1 if self.pressure == "internal" else inside / self.ring.d1.value - 1
         if self.side == "piston":
             return self.groove_d.value / self.ring.d1.value - 1
         return self.groove_d.value / self.ring.d.value - 1
@@ -349,29 +357,34 @@ class Gland:
     @property
     def ring_r(self) -> Quantity:
         """The radius of the ring's centre line as fitted: on the groove floor (piston), against it (rod); against
-        the groove's outside wall (internal face) or on its inside (external face)."""
+        the groove's outside wall (internal face) or on its inside (external face), or against the back-up ring there."""
         if self.side == "face":
+            inside, outside = self._wall
             if self.pressure == "internal":
-                return (self.groove_od.value / 2 - self.section_d / 2) * mm
-            return (self.groove_id.value / 2 + self.section_d / 2) * mm
+                return (outside / 2 - self.section_d / 2) * mm
+            return (inside / 2 + self.section_d / 2) * mm
         r = self.groove_d.value / 2
         return (r + self.section_d / 2 if self.side == "piston" else r - self.section_d / 2) * mm
 
     def ring_centre(self, z) -> tuple[float, float]:
         """The fitted ring's section centre (r, v) in mm, for the groove cut by `section(z)`: a radial gland's in the
-        middle of its width (between the back-up rings), a face gland's on the groove's floor."""
+        middle of the width the back-up rings leave (one: at the `z + width` side; two: one each side), a face gland's
+        on the groove's floor."""
         z = require(z, "length", "Gland.ring_centre z", caller_source()).value
         if self.side == "face":
             sign = 1.0 if self.opens == "+z" else -1.0
             return self.ring_r.value, z - sign * (self.groove_depth.value - self.section_d / 2)
-        return self.ring_r.value, z + self.width.value / 2
+        free = self.width.value - (self.backup_t if self.backups == 1 else 0.0)
+        return self.ring_r.value, z + free / 2
 
     @property
     def seal_d(self) -> Quantity:
         """The diameter the pressure acts inside of across this gland: the sealed cylinder `d`; a face gland's
-        ring's outside under internal pressure (the groove's outside), its inside under external."""
+        ring's outside under internal pressure (the groove's outside, or a back-up ring's inside), its inside under
+        external."""
         if self.side == "face":
-            return self.groove_od if self.pressure == "internal" else self.groove_id
+            inside, outside = self._wall
+            return (outside if self.pressure == "internal" else inside) * mm
         return self.d
 
     def section(self, z) -> Sketch:
@@ -429,18 +442,18 @@ class Gland:
         stretched = self.side == "piston" or (self.side == "face" and self.pressure == "external")
         if stretched:
             ok = -1e-9 <= self.stretch <= most_stretch + 1e-9
-            floor = self.groove_id if self.side == "face" else self.groove_d
+            floor = self._wall[0] if self.side == "face" else self.groove_d.value
             yield check_of(f"{label}: stretch", ok, measured=f"{self.stretch:.1%}",
                            expected=f"0 to {most_stretch:.0%}",
-                           fix=(f"a ring nearer the groove's Ø{floor.value:.2f}mm: its inside diameter "
-                                f"{floor.value / (1 + 0.02):.2f}mm stretches it 2%"))
+                           fix=(f"a ring nearer the groove's Ø{floor:.2f}mm: its inside diameter "
+                                f"{floor / (1 + 0.02):.2f}mm stretches it 2%"))
         else:
             c = -self.stretch
             ok = -1e-9 <= c <= most_compression + 1e-9
-            wall = self.groove_od if self.side == "face" else self.groove_d
+            wall = self._wall[1] if self.side == "face" else self.groove_d.value
             yield check_of(f"{label}: compression", ok, measured=f"{c:.1%}", expected=f"0 to {most_compression:.0%}",
-                           fix=(f"a ring whose outside diameter is nearer the groove's Ø{wall.value:.2f}mm: inside "
-                                f"{wall.value * 1.01 - 2 * self.ring.d2.value:.2f}mm presses it 1%"))
+                           fix=(f"a ring whose outside diameter is nearer the groove's Ø{wall:.2f}mm: inside "
+                                f"{wall * 1.01 - 2 * self.ring.d2.value:.2f}mm presses it 1%"))
         yield check_of(f"{label}: fill", self.fill <= most_fill + 1e-9, measured=f"{self.fill:.0%}",
                        expected=f"<= {most_fill:.0%}", fix="a wider groove (the ring swells in water and heat)")
         limit = _extrusion_gap(p * 10, self.backups)

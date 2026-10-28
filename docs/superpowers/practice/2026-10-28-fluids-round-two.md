@@ -7,9 +7,10 @@ Plan item 13 (rev 2): the hose valve's findings 1, 3 to 7 and 10 (`2026-10-28-va
 
 - **Diaphragms** (`fluid.diaphragm(D, d, t, depth=, bulge=)`, `fluid.Diaphragm` the part). A clamped, fabric-reinforced
   membrane on a rigid plate. Its free annulus is drawn as an arc of fixed length from the clamp to the plate's edge;
-  the effective area is pi r_e^2, r_e where the arc turns square to the axis (an equilibrium argument: no axial tension
-  crosses that circle), so it is (D + d)/4 at mid-travel and moves with the travel; past the slack (taut) the flat
-  formula pi/12 (D^2 + Dd + d^2). `effective_area(x)`, `curve`, `rate(p)` (p dA/dx), `stroke`, `tension(p, x)` (p rho /
+  the effective area is pi c^2, c the arc's centre radius (a torus section's equilibrium: where the arc turns square
+  to the axis no axial tension crosses, and the same holds when that point is off the arc), so it is (D + d)/4 at
+  mid-travel and moves with the travel; taut, the flat formula pi/12 (D^2 + Dd + d^2). `rolling(x)` says whether the
+  loop still rolls (its square point on the arc), which the slack check asks. `effective_area(x)`, `curve`, `rate(p)` (p dA/dx), `stroke`, `tension(p, x)` (p rho /
   t), and `checks(p, (lo, hi))`: rolling over the travel, the area's change within 10%, the membrane stress.
 - **The diaphragm variant of the valve** (`examples/valve/parts/diaphragm.py`): the piston's head and O-ring replaced by
   a Ø44/Ø30 diaphragm clamped between a housing and a cap (M64x1.5), a plate and a pressed-on retainer on the tube, a
@@ -25,11 +26,21 @@ Plan item 13 (rev 2): the hose valve's findings 1, 3 to 7 and 10 (`2026-10-28-va
 - **Drops along a path**: `fluid.Line(pipe, holes, orifice, fitting...)`, Darcy-Weisbach with Swamee-Jain, summed,
   `flow_at`, `checks(flow, most=)`.
 - **The regulator's balance**: `fluid.regulator(sensing, seat_d=, stem_d=, spring=, shut=, glands=, upstream=,
-  downstream=)` with `checks(inlet=, target=, drift=, flow=, stop=, droop=, band=)`. The drift check's fix names the
+  between=, downstream=)` with `checks(inlet=, target=, drift=, flow=, stop=, droop=, band=)`; the lift a flow takes
+  is bisected on the seat's curtain, its far side above the sensing chamber by the `between` line's drop. The drift check's fix names the
   stem diameters that hold the limit and the balancing one (the seat line's). The piston valve was rebalanced with it:
   the rim closes on a 0.3mm land at its outside (seal line Ø11.7 against the tube's Ø12 ring): drift 0.30 bar over
   3 to 8 bar in (the old geometry, read correctly) to 0.055.
 - Pipe threads (ISO 7-1 R/Rc/Rp, NPT, NH) and the leak's place: see below.
+
+## Review fixes
+
+A review of the diff found: the lift solve (a fixed point from lift 0) gave up where a lift exists, now a bisection;
+the tube's drop sat downstream of the sensing chamber, now `between`; a face ring with a back-up was drawn against the
+groove's wall, now a back-up's thickness in, and seals on that diameter, and a radial ring sits in the middle of the
+width its back-ups leave; `seated` ignored its `thickness`, counted parts meeting through a seal as loose (now 100%)
+and let one seal clamp another; the effective radius was dropped to the flat formula wherever the square point left
+the arc.
 
 ## Corrections to round one
 

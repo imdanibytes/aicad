@@ -68,3 +68,24 @@ def test_a_diaphragms_area_moves_with_the_lift():
 def test_refusals(call, words):
     with pytest.raises(fluid.SealError, match=words):
         call()
+
+
+def test_the_lift_is_found_where_the_inlet_only_just_reaches_the_set_point():
+    """At an inlet equal to the shut set point there is no drop across the seat at lift 0, but the set point falls as
+    the spring lengthens, so a lift passes the flow (a fixed point from lift 0 never left it)."""
+    r = reg(11.7)
+    p = 0.3
+    for _ in range(50):
+        p = r._p_out(p)  # the inlet the element shuts at with that same inlet on its stem
+    q = 2 * fluid.lpm.value
+    lift, _ = r.lift_for(q, p)
+    assert 0 < lift < math.inf
+    assert r.curtain(lift, p, 0.0, q) == pytest.approx(q, rel=1e-6)
+
+
+def test_the_line_between_the_seat_and_the_chamber_takes_a_lift_more():
+    between = fluid.Line(fluid.pipe(8 * mm, 38 * mm), fluid.fitting(1.0, 8 * mm))
+    q = 15 * fluid.lpm.value
+    plain, with_line = reg(11.7).lift_for(q, 0.3), reg(11.7, between=between).lift_for(q, 0.3)
+    assert with_line[0] > plain[0]
+    assert reg(11.7).lift_for(1e9, 0.3)[0] == math.inf  # no lift passes a flood

@@ -39,7 +39,8 @@ class Regulator:
     seal into the inlet, `spring` an `mech.CompressionSpring` at `shut` long when the valve is shut, lengthening by
     the lift (`spring_shortens=True`: shortening). A diaphragm's `travel` is its plate's travel from mid when shut,
     and the lift moves it `lift_dir` (+1: along its +z). `glands` the sliding seals whose friction makes the dead
-    band (a gland, at the outlet's pressure, or `(gland, "inlet")`); `upstream`, `downstream` `Line`s the flow passes before the seat and after the sensing chamber."""
+    band (a gland, at the outlet's pressure, or `(gland, "inlet")`); `upstream`, `between`, `downstream` the `Line`s
+    the flow passes before the seat, from the seat to the sensing chamber, and after the sensing chamber."""
 
     sensing: object
     seat_d: float
@@ -52,6 +53,7 @@ class Regulator:
     glands: tuple = ()
     upstream: Line | None = None
     downstream: Line | None = None
+    between: Line | None = None
 
     @property
     def seat_area(self) -> float:
@@ -112,22 +114,28 @@ class Regulator:
         f = sum(g.friction(Quantity(p_in if side == "inlet" else p_out, "stress")).value for g, side in self.glands)
         return 2 * f / self.close_area()
 
+    def curtain(self, lift: float, p_in: float, up: float = 0.0, flow: float = 0.0) -> float:
+        """The flow (mm³/s) the seat's curtain (pi seat_d lift, an orifice) passes at `lift` mm with `p_in` at the
+        inlet, `up` lost before the seat and the outlet balancing the element: 0 where the drop across it is none.
+        The seat's downstream side is the sensing chamber's pressure plus the `between` line's drop at `flow`."""
+        p_out = self._p_out(p_in - up, lift)
+        dp = p_in - up - p_out - (self.between._drop(flow) if self.between is not None else 0.0)
+        return CD * math.pi * self.seat_d * lift * math.sqrt(2 * dp * 1e6 / WATER) if dp > 0 and lift > 0 else 0.0
+
     def lift_for(self, flow: float, p_in: float) -> tuple[float, float]:
-        """(lift mm, outlet MPa at the sensing chamber) for `flow` mm³/s with `p_in` at the inlet: the seat's curtain
-        (pi seat_d lift, an orifice) passes it across the seat's drop, the outlet balancing the element there."""
+        """(lift mm, outlet MPa at the sensing chamber) for `flow` mm³/s with `p_in` at the inlet: the lift whose
+        curtain passes it (bisected up to a lift of the seat's diameter; inf when even that does not)."""
         up = self.upstream._drop(flow) if self.upstream is not None else 0.0
-        lift = 0.0
-        for _ in range(60):
-            p_out = self._p_out(p_in - up, lift)
-            dp = p_in - up - p_out
-            if dp <= 0:
-                return math.inf, p_out
-            area = flow / (CD * math.sqrt(2 * dp * 1e6 / WATER))
-            new = area / (math.pi * self.seat_d)
-            if abs(new - lift) < 1e-7:
-                break
-            lift = new
-        return lift, self._p_out(p_in - up, lift)
+        lo, hi = 0.0, self.seat_d
+        if self.curtain(hi, p_in, up, flow) < flow:
+            return math.inf, self._p_out(p_in - up, hi)
+        for _ in range(80):
+            mid = (lo + hi) / 2
+            if self.curtain(mid, p_in, up, flow) < flow:
+                lo = mid
+            else:
+                hi = mid
+        return hi, self._p_out(p_in - up, hi)
 
     def checks(self, *, inlet, target, drift=None, flow=None, droop=None, band=None, stop=None,
                name: str = "regulator"):
@@ -197,7 +205,7 @@ def _pair(value, what: str, source) -> tuple:
 
 
 def regulator(sensing, *, seat_d, stem_d, spring, shut, spring_shortens: bool = False, travel=0 * mm,
-              lift_dir: int = 1, glands=(), upstream=None, downstream=None) -> Regulator:
+              lift_dir: int = 1, glands=(), upstream=None, downstream=None, between=None) -> Regulator:
     """A regulator's force balance (the module): `fluid.regulator(HEAD, seat_d=12*mm, stem_d=12*mm, spring=SPRING,
     shut=24*mm, glands=[HEAD, ROD])`."""
     source = caller_source()
@@ -219,14 +227,14 @@ def regulator(sensing, *, seat_d, stem_d, spring, shut, spring_shortens: bool = 
             raise SealError(f'a regulator\'s glands are fluid.Glands (at the outlet\'s pressure) or (gland, "inlet"), '
                             f"got {value_text(g)}", source=source)
         sliding.append((gland, side))
-    for line, what in ((upstream, "upstream"), (downstream, "downstream")):
+    for line, what in ((upstream, "upstream"), (downstream, "downstream"), (between, "between")):
         if line is not None and not isinstance(line, Line):
             raise SealError(f"a regulator's {what} is a fluid.Line, got {value_text(line)}", source=source)
     if lift_dir not in (1, -1):
         raise SealError(f"a regulator's lift_dir is 1 or -1, got {value_text(lift_dir)}", source=source)
     area = sensing.value if isinstance(sensing, Quantity) else None
     reg = Regulator(area if area is not None else sensing, seat, stem, spring, length, bool(spring_shortens), t,
-                    float(lift_dir), tuple(sliding), upstream, downstream)
+                    float(lift_dir), tuple(sliding), upstream, downstream, between)
     if not reg.close_area() > 0:
         raise SealError(f"the sensing area ({reg.sense_area():.0f}mm²) must exceed the seat's "
                         f"({reg.seat_area:.0f}mm²)", source=source)

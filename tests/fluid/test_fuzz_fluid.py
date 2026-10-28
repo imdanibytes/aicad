@@ -120,11 +120,11 @@ def test_a_diaphragm_keeps_its_length(D, plate_share, depth_share, travel_share,
     assert pts[0] == pytest.approx((D / 2, 0), abs=1e-6) and pts[-1] == pytest.approx((d / 2, x), abs=1e-6)
     assert sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) == pytest.approx(spec.length, rel=1e-3)
     r = spec.effective_radius(x)
-    if r is not None:
+    if spec.rolling(x):  # its square point on the arc: the centre lies over the annulus
         assert d / 2 - 1e-9 <= r <= D / 2 + 1e-9
     sign = 1 if bulge == "-z" else -1
     a0, a1 = spec.effective_area(x - 0.01), spec.effective_area(x + 0.01)
-    if spec.effective_radius(x - 0.01) is not None and spec.effective_radius(x + 0.01) is not None:
+    if spec.rolling(x - 0.01) and spec.rolling(x + 0.01):
         assert (a1.value - a0.value) * sign >= -1e-9
 
 

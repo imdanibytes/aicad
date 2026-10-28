@@ -7,10 +7,11 @@ membrane of fixed meridian length s (fabric does not stretch), drawn as a circul
 plate's edge (r, x), x the plate's travel from the mid position (its plane level with the clamp's), bulging the way
 the convolution was moulded (`bulge`, away from the pressure). An axisymmetric membrane that carries the pressure on
 its meridian tension passes no axial force where its tangent is square to the axis, so the plate and the membrane
-inside that circle take the pressure on its area: the effective area is pi r_e^2, r_e the arc's centre radius where
-the arc holds its lowest (highest) point. Past that, when the arc no longer reaches round (the membrane drawn taut),
-it is a cone, and the classical flat diaphragm's pi/12 (D^2 + D d + d^2) holds; that stroke is past the slack and
-`checks` fails it. The membrane's meridian tension is p rho (rho the arc's radius), its stress p rho / t against the
+inside that circle take the pressure on its area: the effective area is pi r_e^2, r_e the arc's centre radius (a
+membrane of constant meridian curvature under pressure is a torus section, and its equilibrium gives pi c^2, c the
+centre's radius, whether or not the arc reaches its square point). When the membrane is drawn taut (a straight cone)
+the classical flat diaphragm's pi/12 (D^2 + D d + d^2) holds; `checks` fails a travel where the loop no longer rolls
+(its square point off the arc) or is taut. The membrane's meridian tension is p rho (rho the arc's radius), its stress p rho / t against the
 fabric-reinforced rubber's strength over a safety.
 
 Pure Python: never imports OCP or aicad.kernel."""
@@ -172,14 +173,16 @@ class DiaphragmSpec:
         return Arc(rim, edge, centre, rho, (mu + (rho - off) * nu, mv + (rho - off) * nv))
 
     def effective_radius(self, x) -> float | None:
-        """r_e (mm) at travel `x`: the arc's centre radius when its extreme point (square to the axis) lies on it;
-        None when taut or when the arc does not turn square to the axis between the rim and the plate."""
-        x = _mm(x)
-        a = self.arc(x)
-        if a.taut:
-            return None
-        # the circle's point farthest along the bulge (its tangent square to the axis) must lie on the arc
-        return a.centre[0] if a.holds(math.pi / 2 if self.bulge == "+z" else -math.pi / 2) else None
+        """r_e (mm) at travel `x`: the arc's centre radius (the torus section's equilibrium, `EFFECTIVE`); None when
+        the membrane is taut."""
+        a = self.arc(_mm(x))
+        return None if a.taut else a.centre[0]
+
+    def rolling(self, x) -> bool:
+        """Whether the loop still rolls at travel `x`: slack, its point square to the axis (the farthest along the
+        bulge) on the arc between the rim and the plate."""
+        a = self.arc(_mm(x))
+        return not a.taut and a.holds(math.pi / 2 if self.bulge == "+z" else -math.pi / 2)
 
     def effective_area(self, x=0.0) -> Quantity:
         """The effective area (mm²) at travel `x` (a length or mm from mid): pi r_e^2, or the flat formula once the
@@ -194,7 +197,8 @@ class DiaphragmSpec:
 
     def rate(self, pressure, x=0.0) -> Quantity:
         """The diaphragm's own spring rate at `pressure` (N/mm): p dA/dx, the force change a millimetre of travel
-        makes as the effective area moves (negative: the area shrinks as the plate travels with the bulge)."""
+        makes as the effective area moves (dA/dx along +z: for a "-z" bulge the area grows as the plate rises, against
+        the bulge, and shrinks as it travels with it)."""
         p = require(pressure, "stress", "Diaphragm.rate pressure", caller_source()).value
         x, h = _mm(x), 0.05
         return Quantity(p * (self.effective_area(x + h).value - self.effective_area(x - h).value) / (2 * h),
@@ -218,8 +222,7 @@ class DiaphragmSpec:
                             source=source)
         lo, hi = (require(v, "length", "Diaphragm.checks travel", source).value for v in travel)
         label = name or "diaphragm"
-        ends = [(x, self.effective_radius(x)) for x in (lo, hi)]
-        bad = [x for x, r in ends if r is None]
+        bad = [x for x in (lo, hi) if not self.rolling(x)]
         yield check_of(f"{label}: slack over its travel", not bad,
                        measured=f"{lo:g} to {hi:g}mm", expected=f"within ±{self.stroke.value:.2f}mm, the loop rolling",
                        fix="a deeper convolution (diaphragm(depth=)) or a shorter travel",
@@ -271,7 +274,7 @@ def diaphragm(D, d, t, *, depth, bulge: str = "-z", strength: float = STRENGTH,
         raise SealError(f"a diaphragm's plate is narrower than its clamp, over 0mm: got d {d} in D {D}",
                         source=source)
     if not 0 < t.value < (D.value - d.value) / 4:
-        raise SealError(f"a diaphragm's membrane is over 0mm thick and under a quarter of its annulus "
+        raise SealError(f"a diaphragm's membrane is over 0mm thick and under half its annulus's width "
                         f"({(D.value - d.value) / 4:g}mm), got {t}", source=source)
     if not 0 <= depth.value <= (D.value - d.value) / 4 + 1e-9:
         raise SealError(f"a diaphragm's convolution is 0mm to half its annulus's width ({(D.value - d.value) / 4:g}mm) "

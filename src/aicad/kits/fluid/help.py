@@ -66,7 +66,7 @@ _LINES = (
     "  LINE.drop(15 * fluid.lpm), LINE.rows(...), LINE.flow_at(0.3 * fluid.bar); yield from LINE.checks(15 * "
     "fluid.lpm, most=0.2 * fluid.bar)",
     "  REG = fluid.regulator(HEAD or DIA, seat_d=11.7 * mm, stem_d=12 * mm, spring=SPRING, shut=24 * mm, "
-    "glands=[HEAD, (ROD, \"inlet\")], upstream=LINE, downstream=LINE)   a hollow-stem regulator: p_out = (spring + "
+    "glands=[HEAD, (ROD, \"inlet\")], upstream=, between=, downstream= LINEs)   a hollow-stem regulator: p_out = (spring + "
     "p_in (pi/4)(stem^2 - seat^2)) / (A_sense - (pi/4) seat^2)",
     "  yield from REG.checks(inlet=(3 * bar, 8 * bar), target=(1.5 * bar, 2 * bar), drift=0.1 * bar, flow=15 * "
     "fluid.lpm, stop=6 * mm, droop=0.3 * bar, band=0.6 * bar)   the drift's fix names the stem diameters that hold "

@@ -70,11 +70,13 @@ WASHER = fluid.washer(24 * mm, 15 * mm, 2 * mm)  # the hose washer the tap's spo
 SPOUT_GAP = 1.5 * mm  # assumed: a hand-tight hose tap leaves the washer this much room (a quarter of it squeezed)
 SEAT_PORTS = fluid.holes(6, 3 * mm, 4 * mm, name="the seat's ports")
 TUBE = fluid.pipe(TUBE_ID * mm, 38 * mm, name="the piston's tube")
-OUTLET = fluid.Line(TUBE, fluid.fitting(1.0, TUBE_ID * mm, name="out of the tube into the chamber"),
-                    fluid.pipe(14 * mm, 19 * mm, name="the nipple"), name="tube to hose")
+BETWEEN = fluid.Line(TUBE, fluid.fitting(1.0, TUBE_ID * mm, name="out of the tube into the chamber"),
+                     name="seat to chamber")  # the seat's far side sits above the chamber by this line's drop
+NIPPLE = fluid.Line(fluid.pipe(14 * mm, 19 * mm, name="the nipple"), name="chamber to hose")
+OUTLET = fluid.Line(*BETWEEN.elements, *NIPPLE.elements, name="tube to hose")
 REGULATOR = fluid.regulator(HEAD, seat_d=SEAT_D * mm, stem_d=ROD.d, spring=SPRING, shut=CLOSED * mm,
                             glands=[HEAD, (ROD, "inlet")], upstream=fluid.Line(SEAT_PORTS, name="seat"),
-                            downstream=OUTLET)
+                            between=BETWEEN, downstream=NIPPLE)
 
 
 def ring(points):

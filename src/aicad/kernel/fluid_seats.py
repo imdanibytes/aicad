@@ -3,9 +3,10 @@ gasket or a diaphragm's rim.
 
 Lines parallel to the seal's own z axis (its part's, as placed) at `RINGS` radii from the axis out to the seal's
 outside and `TURNS` angles about the axis; along each, the seal's material is a span [a, b] (its free thickness there, drawn uncompressed), and
-the other placed bodies' spans that overlap it are the parts that clamp it. Where a part overlaps it from below and
-another from above, the free length left between them is the seal's clamped height h, and 1 - h / t (t its free
-thickness) its compression there. Lines that meet a clamp on one side only, or none, are not clamped (a land that
+the other placed bodies' spans that overlap it are the parts that clamp it (another seal, a ring or a washer, never
+clamps one). Where a part overlaps it from below and another from above, the free length left between them is the
+seal's clamped height h, and 1 - h / t (t its free thickness, the declaration's) its compression there; where the
+two meet through it, h is 0 (crushed through). Lines that meet a clamp on one side only, or none, are not clamped (a land that
 stops short of the seal, a washer lying loose). The check holds the least and the most compression of the clamped
 lines against the range, and the least one's seating stress."""
 import itertools
@@ -23,6 +24,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid.washers import COMPRESSION, GASKET, GASKET_M
+from aicad.traits import has
 
 RINGS = 24  # radii from its axis out to its outside
 TURNS = 4  # angles about its axis
@@ -80,9 +82,10 @@ def _perp(d) -> tuple:
     return tuple(c / n for c in u)
 
 
-def clamps(seal_built: Built, seal: "_Body", others: list) -> tuple[list, int]:
+def clamps(seal_built: Built, seal: "_Body", others: list, thickness: float | None = None) -> tuple[list, int]:
     """Each clamped line's (compression share, free thickness, clamped height, point), and the count of lines through
-    the seal that nothing clamps from both sides, as `(rows, loose)`."""
+    the seal that nothing clamps from both sides, as `(rows, loose)`. `thickness` the seal's free thickness (mm;
+    default its span along each line, as drawn)."""
     origin, d = _axis(seal_built)
     u = _perp(d)
     v = (d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0])
@@ -111,11 +114,12 @@ def clamps(seal_built: Built, seal: "_Body", others: list) -> tuple[list, int]:
                             below = max(c1, a) if below is None else max(below, c1)
                         if c1 > b - EPS and c0 < b + TOUCH:  # from above
                             above = min(c0, b) if above is None else min(above, c0)
-                if below is None or above is None or above <= below:
+                if below is None or above is None:
                     loose += 1
                     continue
+                h, t = max(above - below, 0.0), thickness or (b - a)
                 p = _at(line, (a + b) / 2)
-                rows.append((1 - (above - below) / (b - a), b - a, above - below, (p.X(), p.Y(), p.Z())))
+                rows.append((1 - h / t, t, h, (p.X(), p.Y(), p.Z())))
     return rows, loose
 
 
@@ -124,10 +128,11 @@ def run_seated(node: Built, decl, call) -> CheckResult:
     ids = {id(b) for b in targets}
     bodies = list(_placed_bodies(node))
     seal = [(b, _Body(body.shape)) for b, body in bodies if id(b) in ids]
-    others = [_Body(body.shape) for b, body in bodies if id(b) not in ids]
+    others = [_Body(body.shape) for b, body in bodies if id(b) not in ids and not has(b.part, "seal")]
+    t = decl.thickness.value if decl.thickness is not None else None
     rows, loose = [], 0
     for built, shape in seal:
-        got, n = clamps(built, shape, others)
+        got, n = clamps(built, shape, others, t)
         rows += got
         loose += n
     p = decl.pressure.value

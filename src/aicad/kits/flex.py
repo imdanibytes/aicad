@@ -77,7 +77,9 @@ drive's pose `p`, a `Length` for a travel drive, an `Angle` for a crank, a `Forc
 let it), and builds it there: each body moved and turned, each leaf its bent centreline offset either side (B-spline
 sides, its roots turned with their bodies). So a param that sets the pose renders the mechanism open, closed or
 anywhere between, and `aicad render -o turn=...` shows it; the print is the rest pose. A load's pose depends on the
-material's modulus, so it is solved at the part's; a travel's or a crank's shape does not.
+material's modulus, so it is solved at the part's; a travel's or a crank's shape does not. `--field stress` (or
+`deflection`) colours the leaves by the solve at that pose, and `--animate travel=LO:HI --field stress` plays it
+opening and closing (`aicad.kernel.fields`).
 
 **Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kernel.flexures`): over the drive's range
 (each end, and each grip), the guides and stops in every solve:
@@ -1000,7 +1002,7 @@ def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> Design:
         for k, s in enumerate(b.cuts):
             setattr(part, f"{b.name}_cut_{k}", Extrude(_moved(s, moves[b.name], design.depth), cut=True))
     object.__setattr__(part, "_flex", design)
-    object.__setattr__(part, "_flex_travel", t)  # the pose built (the drive's value), which `probes` reads
+    object.__setattr__(part, "_flex_travel", t)  # the pose built (the drive's value), which `probes` and `render --field` read
     return design
 
 

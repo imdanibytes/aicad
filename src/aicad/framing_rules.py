@@ -104,11 +104,28 @@ def min_through(d: float, rho_k: float) -> float:
     return max(MIN_T * d, (13 * d - 30) * rho_k / 400)
 
 
-def lay_out(pieces: list, stock: list) -> list:
+def lay_out(pieces: list, stock: list, longest: float | None = None) -> list:
     """Lay `pieces` (lengths, mm) out on lengths of `stock` (mm, any order): first-fit decreasing, each piece and a
     `KERF` after it on a length whose ends lose `END_TRIM` each; a length is bought as the shortest that holds what
     it carries. `[(stock length, [pieces])]`; a piece longer than the longest stock is a length of its own, bought as
-    None (it needs splicing or a longer section)."""
+    None (it needs splicing or a longer section). `longest` (mm, `[timber] longest`) caps the lengths bought: a piece
+    no length within it holds is laid out on the lengths sold over it (`over_longest` names them)."""
+    capped = [s for s in stock if longest is None or s <= longest + 1e-9] or [min(stock)]
+    if len(capped) == len(stock):
+        return _first_fit(pieces, stock)
+    reach = max(capped) - 2 * END_TRIM + 1e-9
+    return _first_fit([p for p in pieces if p <= reach], capped) + \
+        _first_fit([p for p in pieces if p > reach], [s for s in stock if s > max(capped)])
+
+
+def over_longest(laid: list, longest: float | None) -> list:
+    """The lengths of `lay_out`'s `laid` bought over `longest` (mm), as `(stock length, [pieces])`."""
+    return [x for x in laid if longest is not None and x[0] is not None and x[0] > longest + 1e-9]
+
+
+def _first_fit(pieces: list, stock: list) -> list:
+    if not pieces:
+        return []
     longest = max(stock)
     sizes = sorted(stock)
     boards: list = []  # [used, [pieces]]

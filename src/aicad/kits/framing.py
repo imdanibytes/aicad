@@ -73,7 +73,7 @@ from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.framing_rules import ANCHORS, NAILS, anchor as anchor_spec, nail as nail_size
-from aicad.kits import KitJoint, check_call, role_of
+from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 
 __all__ = ["Anchor", "AnchorLeg", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint", "TrimTool",
            "Uplift", "checks", "member", "nail", "notch", "span", "tie", "trim", "uplift"]
@@ -250,6 +250,31 @@ def frame_of(part: Part, call: str, source=None) -> tuple:
     return got
 
 
+def _here(assembly: Assembly, part: Part, call: str, source=None) -> tuple:
+    """`frame_of(part)` in `assembly`'s axes: a member of a sub-assembly (a wall panel's plate) read through the
+    sub-assembly's placement (`kits.frame_in`)."""
+    a, b, axes = frame_of(part, call, source)
+    if part.owner is assembly:
+        return a, b, axes
+    f = frame_in(assembly, part)
+    return carry(f, a), carry(f, b), tuple(carry(f, e, direction=True) for e in axes)
+
+
+def _place_like(tool: Part, of: Part, assembly: Assembly) -> None:
+    """Place `tool` (a Tool of `assembly`) where `of` stands, in `assembly`'s axes: `of`'s own placement for a direct
+    child; for a member of a sub-assembly, its own axes carried through the sub-assembly's (`_here`)."""
+    if of.owner is assembly:
+        object.__setattr__(tool, "_placement", dataclasses.replace(of._placement))
+        object.__setattr__(tool, "_placed_by", of._placed_by)
+        return
+    from aicad.core.placement import Placement
+
+    a, _, axes = _here(assembly, of, "framing")
+    source = of._placed_by[1] if of._placed_by else None
+    object.__setattr__(tool, "_placement", Placement(None, (a[0], a[1]), a[2], 0.0, source, axes=axes))
+    object.__setattr__(tool, "_placed_by", (".at()", source))
+
+
 def _reason(call: str, reason, source):
     if reason is not None and not isinstance(reason, str):
         raise ModelError(f"{call}() reason= is a sentence saying why this joint, got {value_text(reason)}",
@@ -264,7 +289,9 @@ def nail(through: Part, into: Part, *, nails: int = 2, size: str = "3.35x75", sk
     closer to its ends and edges and to each other (Eurocode 5's pre-drilled spacings). Assigned (`self.ss = framing.nail(self.sole, self.stud)`), it makes no node:
     `framing.checks` checks it."""
     source = caller_source()
-    check_call("framing.nail", through, into, reason, source)
+    assembly = check_call("framing.nail", through, into, reason, source, nested=True)
+    through = part_of(assembly, through, "framing.nail", "through", source)
+    into = part_of(assembly, into, "framing.nail", "into", source)
     frame_of(through, "framing.nail", source)
     frame_of(into, "framing.nail", source)
     if through is into:
@@ -283,14 +310,13 @@ def nail(through: Part, into: Part, *, nails: int = 2, size: str = "3.35x75", sk
         raise ModelError(f"framing.nail skew= is True or False, got {value_text(skew)}", code="bad-feature-args",
                          source=source)
     return KitJoint("framing.nail", reason, {}, source,
-                    {"kind": "nail", "a": through.name, "b": into.name, "nails": nails,
+                    {"kind": "nail", "a": path_in(assembly, through), "b": path_in(assembly, into), "nails": nails,
                      "size": "{:g}x{:g}".format(*nail_size(size)), "skew": skew, "predrill": predrill})
 
 
-def _envelope(of: Member) -> MemberEnvelope:
+def _envelope(of: Member, assembly: Assembly) -> MemberEnvelope:
     tool = MemberEnvelope(width=of.width, thickness=of.thickness, length=of.length)
-    object.__setattr__(tool, "_placement", dataclasses.replace(of._placement))
-    object.__setattr__(tool, "_placed_by", of._placed_by)
+    _place_like(tool, of, assembly)
     tool.record()
     return tool
 
@@ -301,15 +327,28 @@ def notch(member: Part, *, onto: Part, reason: str | None = None) -> KitJoint:
     (`self.bm = framing.notch(self.rafter, onto=self.plate)`), it registers `bm_<onto>` (`onto`'s envelope, a Tool)
     and the cut `bm_<member>`."""
     source = caller_source()
-    check_call("framing.notch", member, onto, reason, source)
+    assembly = check_call("framing.notch", member, onto, reason, source, nested=True)
+    member = _cut_member(assembly, member, "framing.notch", source)
+    onto = part_of(assembly, onto, "framing.notch", "onto", source)
     frame_of(member, "framing.notch", source)
     frame_of(onto, "framing.notch", source)
     if member is onto:
         raise ModelError(f"framing.notch: {member.name} can't be notched over itself", code="bad-feature-args",
                          source=source)
-    tool = _envelope(onto)
+    tool = _envelope(onto, assembly)
     return KitJoint("framing.notch", reason, {role_of(onto): tool, role_of(member): lambda: Cut(member, by=tool)},
-                    source, {"kind": "notch", "a": member.name, "b": onto.name})
+                    source, {"kind": "notch", "a": member.name, "b": path_in(assembly, onto)})
+
+
+def _cut_member(assembly: Assembly, member, call: str, source) -> Part:
+    """The member a notch or trim cuts: a direct child (a cut is its assembly's), refused (`bad-feature-args`) as one
+    of a sub-assembly, whose own build() cuts it."""
+    got = part_of(assembly, member, call, "member", source)
+    if got.owner is not assembly:
+        raise ModelError(f"{call}: {got.path} is a part of {got.owner.path}, which cuts it: notch or trim it in "
+                         f"{type(got.owner).__name__}.build() (the member it bears on may be another assembly's)",
+                         path=assembly.path, code="bad-feature-args", source=source)
+    return got
 
 
 def _local(frame: tuple, p: tuple) -> tuple:
@@ -323,8 +362,8 @@ def trim_face(member: Part, to: Part, source=None) -> tuple:
     """`(axis, side, plane)`: the face of `to` (in its own axes: `axis` 0, 1 or 2, `side` -1 or +1 its outward
     normal's sign, `plane` its place in mm) that `member`'s line crosses first from its start, within the face, with
     the start outside it. Refused (`bad-feature-args`): a member whose line crosses no face of `to` from outside it."""
-    fa = frame_of(member, "framing.trim", source)
-    fb = frame_of(to, "framing.trim", source)
+    fa = _here(member.owner, member, "framing.trim", source)
+    fb = _here(member.owner, to, "framing.trim", source)
     p0, p1 = _local(fb, fa[0]), _local(fb, fa[1])
     half = (to.width.value / 2, to.thickness.value / 2)
     faces = [(0, -1, -half[0]), (0, 1, half[0]), (1, -1, -half[1]), (1, 1, half[1]), (2, -1, 0.0),
@@ -355,14 +394,16 @@ def trim(member: Part, *, to: Part, reason: str | None = None) -> KitJoint:
     rafter). Assigned (`self.rr = framing.trim(self.rafter, to=self.ridge)`), it registers `rr_<to>` (a `TrimTool` in
     `to`'s axes) and the cut `rr_<member>`."""
     source = caller_source()
-    check_call("framing.trim", member, to, reason, source)
+    assembly = check_call("framing.trim", member, to, reason, source, nested=True)
+    member = _cut_member(assembly, member, "framing.trim", source)
+    to = part_of(assembly, to, "framing.trim", "to", source)
     if member is to:
         raise ModelError(f"framing.trim: {member.name} can't be trimmed to itself", code="bad-feature-args",
                          source=source)
     axis, side, plane = trim_face(member, to, source)
     # the tool spans the member's corners in `to`'s axes, 1mm over, on and beyond the face: no larger, since a cut's
     # no-effect guard reads against the tool's own volume (a tool metres across hides a rafter's end in its noise)
-    fa, fb = frame_of(member, "framing.trim", source), frame_of(to, "framing.trim", source)
+    fa, fb = _here(assembly, member, "framing.trim", source), _here(assembly, to, "framing.trim", source)
     a0, _, (ex, ey, ez) = fa
     hw, ht = member.width.value / 2, member.thickness.value / 2
     corners = [_local(fb, tuple(o + i * x + j * y + k * z for o, x, y, z in zip(a0, ex, ey, ez)))
@@ -374,11 +415,10 @@ def trim(member: Part, *, to: Part, reason: str | None = None) -> KitJoint:
     else:
         lo[axis] = plane
     tool = TrimTool(**{k: v * mm for k, v in zip(("x0", "y0", "z0", "x1", "y1", "z1"), (*lo, *hi))})
-    object.__setattr__(tool, "_placement", dataclasses.replace(to._placement))
-    object.__setattr__(tool, "_placed_by", to._placed_by)
+    _place_like(tool, to, assembly)
     tool.record()
     return KitJoint("framing.trim", reason, {role_of(to): tool, role_of(member): lambda: Cut(member, by=tool)},
-                    source, {"kind": "trim", "a": member.name, "b": to.name})
+                    source, {"kind": "trim", "a": member.name, "b": path_in(assembly, to)})
 
 
 def _anchor_face(m: Part, frame: tuple, d: tuple, what: str, source) -> tuple:
@@ -411,10 +451,10 @@ def _crossing(fa: tuple, fb: tuple, source) -> tuple:
     return (b * e - d) / den, (e - b * d) / den
 
 
-def _leg(cls, m: Part, frame: tuple, angle: float, h: float, at: float, run: float, width: float, t: float):
+def _leg(cls, m: Part, frame: tuple, angle: float, h: float, at: float, run: float, width: float, t: float,
+         assembly: Assembly):
     leg = cls(face=angle * deg, h=h * mm, along=at * mm, run=run * mm, width=width * mm, t=t * mm)
-    object.__setattr__(leg, "_placement", dataclasses.replace(m._placement))
-    object.__setattr__(leg, "_placed_by", m._placed_by)
+    _place_like(leg, m, assembly)
     return leg
 
 
@@ -430,8 +470,9 @@ def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=No
     `rt_anchor` (the bought `Anchor`, its leg on `a`) and `rt_leg` (its leg on `b`); `framing.checks` checks it lies
     flush and clear, `framing.uplift` what it carries."""
     source = caller_source()
-    check_call("framing.tie", a, b, reason, source)
-    fa, fb = frame_of(a, "framing.tie", source), frame_of(b, "framing.tie", source)
+    assembly = check_call("framing.tie", a, b, reason, source, nested=True)
+    a, b = part_of(assembly, a, "framing.tie", "a", source), part_of(assembly, b, "framing.tie", "b", source)
+    fa, fb = _here(assembly, a, "framing.tie", source), _here(assembly, b, "framing.tie", source)
     if a is b:
         raise ModelError(f"framing.tie: {a.name} can't be tied to itself", code="bad-feature-args", source=source)
     spec = anchor_spec(anchor)
@@ -454,13 +495,14 @@ def tie(a: Part, b: Part, *, anchor: str = "H2.5A", face, a_face=None, offset=No
                              f"{across:g}mm face {m.length.value:g}mm long: a wider face or another anchor",
                              code="bad-feature-args", source=source)
         at = min(max(at, run / 2), m.length.value - run / 2)
-        leg = _leg(cls, m, frame, angle, h, at, run, width, spec.t)
+        leg = _leg(cls, m, frame, angle, h, at, run, width, spec.t, assembly)
         if cls is Anchor:
             object.__setattr__(leg, "designation", spec.title)
             object.__setattr__(leg, "bought_source", spec.source)
         nodes[role] = leg
     return KitJoint("framing.tie", reason, nodes, source,
-                    {"kind": "tie", "a": a.name, "b": b.name, "anchor": spec.name})
+                    {"kind": "tie", "a": path_in(assembly, a), "b": path_in(assembly, b), "anchor": spec.name},
+                    rides=(("leg", "anchor"),))  # one bought anchor: its other leg goes on with it
 
 
 # --- the checks ---------------------------------------------------------------------------------------------------
@@ -526,7 +568,7 @@ def joints_of(assembly: Assembly) -> list:
         if not call.call.startswith("framing."):
             continue
         a = call.args
-        out.append((call.name, a["kind"], getattr(assembly, a["a"]), getattr(assembly, a["b"]), a))
+        out.append((call.name, a["kind"], part_at(assembly, a["a"]), part_at(assembly, a["b"]), a))
     return out
 
 
@@ -583,9 +625,12 @@ def span(member: Part, *, supports, dead: Quantity, imposed: Quantity, spacing: 
     and its own weight: its bending stress against its spec's design strength (a metric stock's EN 1995-1-1 fm_d
     against factored loads, a US stock's NDS Fb against the loads as they are) and its sag under the loads as they
     are against span/300."""
+    from aicad.core.part import export_target
+
     source = caller_source()
+    member = export_target(member)
     frame_of(member, "framing.span", source)
-    sups = tuple(supports) if isinstance(supports, (list, tuple)) else (supports,)
+    sups = tuple(export_target(s) for s in (supports if isinstance(supports, (list, tuple)) else (supports,)))
     if not sups:
         raise ModelError("framing.span supports= names the members it bears on", code="bad-check-args",
                          source=source)
@@ -630,9 +675,12 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
     characteristic capacity against 1.5W - 0.9G (`framing_rules.WIND_UPLIFT`). `path`: `[(plate, stud),
     (stud, sole)]`, the members it is carried down through, each pair's anchors resisting the same lift (no more
     dead load counted). Nails' withdrawal is not counted: a smooth nail in end grain or skewed holds little."""
+    from aicad.core.part import export_target
+
     source = caller_source()
+    member = export_target(member)
     frame_of(member, "framing.uplift", source)
-    sups = tuple(supports) if isinstance(supports, (list, tuple)) else (supports,)
+    sups = tuple(export_target(s) for s in (supports if isinstance(supports, (list, tuple)) else (supports,)))
     if not sups:
         raise ModelError("framing.uplift supports= names the members it bears on", code="bad-check-args",
                          source=source)
@@ -640,7 +688,7 @@ def uplift(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Q
         if not isinstance(s, Part) or isinstance(s, PartPattern) or s is member:
             raise ModelError(f"framing.uplift supports= are the parts {member.name} bears on, got {value_text(s)}",
                              code="bad-check-args", source=source)
-    links = tuple(tuple(p) for p in path) if isinstance(path, (list, tuple)) else None
+    links = tuple(tuple(export_target(m) for m in p) for p in path) if isinstance(path, (list, tuple)) else None
     if links is None or not all(len(p) == 2 and all(isinstance(m, Part) for m in p) for p in links):
         raise ModelError(f"framing.uplift path= is pairs of members, [(plate, stud), (stud, sole)], each tied to the "
                          f"next, got {value_text(path)}", code="bad-check-args", source=source)

@@ -30,6 +30,18 @@ def test_lay_out_keeps_every_piece_on_one_length(pieces):
         shorter = [s for s in STOCK if s < length]
         assert not shorter or need > max(shorter) + 1e-6  # the shortest that holds it
 
+@given(st.lists(st.integers(50, 8000), min_size=1, max_size=40), st.sampled_from([2400.0, 3600.0, 4800.0, 6000.0]))
+def test_lay_out_under_longest_keeps_every_piece_and_buys_over_it_only_when_a_piece_needs_it(pieces, longest):
+    laid = rules.lay_out(pieces, STOCK, longest)
+    assert sorted(p for _, ps in laid for p in ps) == sorted(pieces)
+    reach = max(s for s in STOCK if s <= longest) - 2 * rules.END_TRIM
+    for length, ps in rules.over_longest(laid, longest):
+        assert min(ps) > reach  # nothing that fits a capped length rides on a longer one
+    for length, ps in laid:
+        if length is not None:
+            assert sum(ps) + rules.KERF * (len(ps) - 1) + 2 * rules.END_TRIM <= length + 1e-6
+
+
 points = st.lists(st.tuples(st.floats(-200, 200), st.floats(-200, 200)), min_size=3, max_size=12)
 
 @given(points, st.floats(0, 40), st.floats(0, 40))

@@ -125,3 +125,7 @@ data, no stock sizes and no mortise and tenon. Its skill said grain, glue and mo
 - The buttons' screws and the drawbore offset in the pegs.
 - Corner blocks, a centre stretcher or a slide-out leaf.
 - A real stock list from a lumberyard (lengths, widths, grades such as FAS) to plan cuts against.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Finding 1: a glue-up taken off as one now prints its bench order ("leg_1 and leg_2 to apron_e"), and each step says what it is glued to.

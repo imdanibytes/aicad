@@ -43,6 +43,7 @@ class KitJoint:
     source: str | None
     args: dict = field(default_factory=dict)
     kit: object = None
+    rides: tuple = ()  # (rider role, host role) pairs of `nodes`: `Assembly.ride`s made on assignment (a tie's legs)
 
     def __post_init__(self):
         for node in self.nodes.values():
@@ -50,16 +51,21 @@ class KitJoint:
                 object.__setattr__(node, "_kit_pending", self.call)
 
 
-def check_call(call: str, a: object, b: object, reason: object, source: str | None) -> Assembly:
+def check_call(call: str, a: object, b: object, reason: object, source: str | None, *,
+               nested: bool = False) -> Assembly:
     """The assembly a kit call is made in, refusing a call outside an
     Assembly's build(), parts that are not parts, or a reason that is not a
-    string (`bad-feature-args`)."""
+    string (`bad-feature-args`). `nested`: a part of a sub-assembly exported
+    up to a direct child (`self.wall.sole`) is taken too (`part_of`)."""
     assembly = _recording.get()
     if not isinstance(assembly, Assembly):
         raise ModelError(f"{call} joins parts, so it belongs in an Assembly's build()",
                          path=assembly.path if assembly is not None else None, code="bad-feature-args",
                          source=source)
     for which, part in (("a", a), ("b", b)):
+        if nested:
+            part_of(assembly, part, call, which, source)
+            continue
         if isinstance(part, PartPattern) or not isinstance(part, Part):
             got = part.path if isinstance(part, PartPattern) else value_text(part)
             raise ModelError(f"{call}() {which} must be a direct child part like self.front, got {got}",
@@ -68,6 +74,86 @@ def check_call(call: str, a: object, b: object, reason: object, source: str | No
         raise ModelError(f"{call}() reason= is a sentence saying why this joint, got {value_text(reason)}",
                          path=assembly.path, code="bad-feature-args", source=source)
     return assembly
+
+
+def part_of(assembly: Assembly, part: object, call: str, which: str, source: str | None) -> Part:
+    """The part a kit call joins (A1's exports): a direct child of `assembly` (`self.front`), or a part of a
+    sub-assembly exported up to one (`self.wall.sole`, after the wall's `self.port("sole", self.sole)`): a wall panel
+    framed as its own assembly and nailed to the floor. Refused (`bad-feature-args`): anything else, or an export
+    missing on the way (naming the `port()` calls to add)."""
+    from aicad.core.part import _below_of, export_gap, export_hint, export_target
+
+    target = export_target(part)
+    if isinstance(target, PartPattern) or not isinstance(target, Part):
+        got = target.path if isinstance(target, PartPattern) else value_text(part)
+        raise ModelError(f"{call}() {which} must be a child part like self.front, or one a sub-assembly exports "
+                         f"(self.wall.sole), got {got}", path=assembly.path, code="bad-feature-args", source=source)
+    if target.owner is assembly:
+        return target
+    if not _below_of(assembly, target):
+        raise ModelError(f"{call}() {which}: {target.path} is not a part of {assembly.path}",
+                         path=assembly.path, code="bad-feature-args", source=source)
+    missing = export_gap(assembly, target)
+    if missing:
+        raise ModelError(f"{call}() {which}: {target.path} is inside a sub-assembly that does not export it: "
+                         f"{export_hint(missing)}", path=assembly.path, code="bad-feature-args", source=source)
+    return target
+
+
+def path_in(assembly: Assembly, part: Part) -> str:
+    """`part`'s path below `assembly` (`"sole"`, `"wall.sole"`): how a kit call records what it joins."""
+    root = assembly.path + "."
+    return part.path[len(root):] if part.path.startswith(root) else part.name
+
+
+def part_at(assembly: Assembly, path: str) -> Part:
+    """The part at `path` below `assembly` (`path_in`'s), read through each level's own children."""
+    out = assembly
+    for name in path.split("."):
+        out = getattr(out, name)
+    return out
+
+
+def _frame_of(placement) -> tuple:
+    """`(origin, u, v, n)` a placement (`.at(x, y, z, turn=, axis=)`: on its owner's origin, no pattern) puts a part's
+    own axes in, in its owner's axes (mm, unit vectors), as `kernel.frames.Frame.placed` does; `None` for no
+    placement (its owner's origin). Refused (`bad-feature-args`): a placement on a face, a datum or a point."""
+    if placement is None:
+        return (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+    if placement.ref is not None or placement.point is not None or placement.count is not None:
+        raise ModelError(f"a kit joint across a sub-assembly reads where it is placed: place it with .at(x, y, z, "
+                         f"turn=, axis=) on its owner's origin (placed at {placement.source})",
+                         code="bad-feature-args", source=placement.source)
+    import math
+
+    o = (placement.offset[0], placement.offset[1], placement.lift)
+    u, v, n = placement.axes if placement.axes is not None else ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    a = math.radians(placement.turn)
+    c, s = math.cos(a), math.sin(a)
+    u, v = tuple(c * x + s * y for x, y in zip(u, v)), tuple(-s * x + c * y for x, y in zip(u, v))
+    return o, u, v, n
+
+
+def frame_in(assembly: Assembly, part: Part) -> tuple:
+    """`(origin, u, v, n)`: the axes of `part`'s owner in `assembly`'s (each level's `.at()` placement composed: the
+    identity for a direct child), so a point or direction in the owner's axes (a framing member's line) reads in the
+    calling assembly's."""
+    o, u, v, n = (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+    level = part.owner
+    while level is not None and level is not assembly:
+        lo, lu, lv, ln = _frame_of(level.__dict__.get("_placement"))
+        # this level's axes in its owner's: carry the frame so far (in this level's axes) into its owner's
+        o = tuple(lo[k] + o[0] * lu[k] + o[1] * lv[k] + o[2] * ln[k] for k in range(3))
+        u, v, n = (tuple(d[0] * lu[k] + d[1] * lv[k] + d[2] * ln[k] for k in range(3)) for d in (u, v, n))
+        level = level.owner
+    return o, u, v, n
+
+
+def carry(frame: tuple, p: tuple, direction: bool = False) -> tuple:
+    """Point (or `direction`) `p` in a frame's own axes (`frame_in`'s) read in the axes it is given in."""
+    o, u, v, n = frame
+    base = (0.0, 0.0, 0.0) if direction else o
+    return tuple(base[k] + p[0] * u[k] + p[1] * v[k] + p[2] * n[k] for k in range(3))
 
 
 def role_of(part: Part) -> str:
@@ -89,3 +175,24 @@ def permanent_pairs(assembly: Assembly) -> list:
         pairs += [(branch.name, o.name) for o in onto]
     pairs += [(plies.name, onto.name) for plies, onto in wound(assembly)]
     return pairs
+
+
+def joined_pairs(assembly: Assembly) -> list:
+    """`(a, b, verb)` of each pair `assembly`'s kit calls join, `a` and `b` their paths below it (`path_in`'s:
+    `"l_wall.sole"`): "nailed" (a framing nail), "tied" (a framing anchor), "glued" (a glued wood joint), "welded"
+    (a weld, its branch to each part it is welded onto); a framing anchor's own part (`<call>_anchor`) "nailed" to the
+    two members it ties. A build order says how each step goes on with them."""
+    from aicad.kits import framing, weld, wood
+
+    out = []
+    for name, kind, a, b, _ in framing.joints_of(assembly):
+        if kind in ("nail", "tie"):
+            out.append((path_in(assembly, a), path_in(assembly, b), "nailed" if kind == "nail" else "tied"))
+        if kind == "tie":  # the anchor itself, nailed to both
+            out += [(f"{name}_anchor", path_in(assembly, m), "nailed") for m in (a, b)]
+    for _, _, a, b, _ in wood.joints_of(assembly):
+        out.append((path_in(assembly, a), path_in(assembly, b), "glued"))
+    for _, _, branch, onto, _ in weld.joints_of(assembly):
+        out += [(path_in(assembly, branch), path_in(assembly, o), "welded") for o in onto]
+    return out
+

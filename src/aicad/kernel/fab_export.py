@@ -189,6 +189,37 @@ def step_ids(plans, bom) -> dict:
     return out
 
 
+def _like(a, b) -> bool:
+    """Whether steps `a` and `b` (`build_order_md`'s rows) are like steps: numbered one after the other, the same BOM
+    row, the same words (screws, way, how, its companions' count aside) and the same notes (said once)."""
+    return (a[1] is not None and a[1] == b[1] and int(b[0]) == int(a[0]) + 1 and a[4] == b[4]
+            and [x for x in a[3] if not x.startswith("with ")] == [x for x in b[3] if not x.startswith("with ")]
+            and len([x for x in a[3] if x.startswith("with ")]) == len([x for x in b[3] if x.startswith("with ")]))
+
+
+def _like_runs(rows) -> list:
+    """`rows` (`build_order_md`'s) cut into runs of like steps (`_like`), in order."""
+    runs: list = []
+    for r in rows:
+        if runs and _like(runs[-1][-1], r):
+            runs[-1].append(r)
+        else:
+            runs.append([r])
+    return runs
+
+
+def _names(names) -> str:
+    """Like steps' part names, as few as say them: `stud_0..stud_3` for a numbered run, else listed."""
+    import re
+
+    parts = [re.fullmatch(r"(.*?)(\d+)(\]?)", n) for n in names]  # stud_3, a pattern's bricks[3]
+    if len(names) > 2 and all(parts) and len({(m.group(1), m.group(3)) for m in parts}) == 1:
+        nums = [int(m.group(2)) for m in parts]
+        if nums == list(range(nums[0], nums[0] + len(nums))):
+            return f"{names[0]}..{names[-1]}"
+    return ", ".join(names)
+
+
 def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
     BOM ids of the part fitted and of the screws driven (`root` the model's root `Built`: `step_numbers`). `setting`
@@ -217,11 +248,12 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
             lines += ["Default order: no build_order is declared in this model." if every_default else
                       "Default order: no build_order is declared on this assembly.", ""]
         on: list = []  # the parts the section's steps so far fitted
+        rows = []  # each step's (number, BOM id or None, part, bits, notes)
         for i, s in enumerate(plan.steps, 1):
-            n = numbers[(plan.node, i)]
             row = bom.row_of.get(f"{plan.node}.{s.part}")
-            head = f"{row.id} {s.part}" if row is not None else s.part
             bits = [s.words.partition(": ")[2] or s.words]
+            if s.how:
+                bits.insert(0, s.how)
             counts: dict = {}  # each fastener id's count over the step's joints (16 x F04, not 4 x F04 four times)
             for joint, count in s.screws:
                 ident = "/".join(screw_ids.get(joint, ["?"]))
@@ -238,11 +270,21 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
             on = [*s.fitted, s.part, *s.companions]
             if s.companions:
                 bits.append(f"with {', '.join(s.companions)}")
-            lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
-            lines += [f"    - note: {t}" for t in s.notes]
             at = f"{plan.node}.{s.part}"
-            lines += [f"    - note: {t}" for path, said in setting.items() if path == at or path.startswith(at + ".")
-                      for t in ([said] if isinstance(said, str) else said)]
+            # the pack's settings (a switch set at assembly) first: what the step's own record adds (a note on what
+            # holds it up) after
+            notes = [*(t for path, said in setting.items() if path == at or path.startswith(at + ".")
+                       for t in ([said] if isinstance(said, str) else said)), *s.notes]
+            rows.append((numbers[(plan.node, i)], None if row is None else row.id, s.part, bits, notes))
+        for run in _like_runs(rows):
+            n, ident, part, bits, notes = run[0]
+            if len(run) == 1:
+                head = f"{ident} {part}" if ident is not None else part
+                lines.append(f"{n}. {head} ({'; '.join(bits)}) — verified")
+            else:  # like steps, one line: a course of bricks, a row of studs
+                lines.append(f"{n}–{run[-1][0]}. {len(run)} x {ident} {_names([r[2] for r in run])} "
+                             f"({'; '.join(bits)}) — verified, each")
+            lines += [f"    - note: {t}" for t in notes]
         if plan.last:
             lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)}")
         lines.append("")

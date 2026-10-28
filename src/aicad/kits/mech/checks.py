@@ -848,9 +848,11 @@ LINKAGE_FIX = ("the links meet as it folds: move a link to another layer along t
 def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     """`turns(self, linkage)` (the folding chair): every link moved to its solved pose from the range's low end to
     its high, continuous; every pair of units of two links (or a link and a still unit) kept apart, but a pin's bolt
-    and the link it turns in (their motion is a turn about the bolt's own axis: checked as built), `rides` pairs and
-    a catch's parts (`mech.holds` sweeps those, but where they meet). A pair side by side along the normal is proved
-    apart at once (`kernel.measure`), and the kernel bisects the rest by each link's rate (`Linkage.rates`)."""
+    and the link it turns in (their motion is a turn about the bolt's own axis: checked as built) and a catch's parts
+    (`mech.holds` sweeps those, but where they meet); a `rides` pair is swept too but at the pose where it bears
+    (`RigidSweep.bears`: the run of touching samples at a range end). A pair side by side along the normal is
+    proved apart at once (`kernel.measure`), and the kernel bisects the rest by each link's rate
+    (`Linkage.rates`)."""
     ground = (linkage.ground,)
     moving = tuple(linkage.moving)
     _children(assembly, moving + ground, "linkage", source, motion=linkage)
@@ -859,10 +861,15 @@ def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     for pin in linkage.pins:
         for bolt in _leaves(pin.bolts):
             skip |= {(id(bolt), id(u)) for u in _leaves(linkage.members(pin.b))}
-    for x, y in tuple(linkage.rides) + tuple(p for c in linkage.catches for p in c.parts):
+    for x, y in tuple(p for c in linkage.catches for p in c.parts):
         for a in _leaves((x,)):
             for b in _leaves((y,)):
                 skip |= {(id(a), id(b)), (id(b), id(a))}
+    ride = set()  # a rides pair bears at one pose: swept everywhere else (`RigidSweep.bears`)
+    for x, y in linkage.rides:
+        for a in _leaves((x,)):
+            for b in _leaves((y,)):
+                ride |= {(id(a), id(b)), (id(b), id(a))}
     pairs = []
     for i, (la, ua) in enumerate(groups):
         for lb, ub in groups[i + 1:]:
@@ -873,14 +880,17 @@ def _linkage_turns(assembly, linkage, steps, also, name, source) -> RigidSweep:
     pairs += list(_also(also, assembly, source, set(_leaves(moving))))
     if not pairs:
         raise _bad("turns: a linkage with nothing to sweep its links against", source)
+    bears = tuple(i for i, (a, b) in enumerate(pairs) if (id(a), id(b)) in ride)
     return linkage_sweep(assembly, linkage, pairs, linkage.lo, linkage.hi, steps, source,
-                         name if name is not None else f"turns({linkage.name})")
+                         name if name is not None else f"turns({linkage.name})", bears=bears)
 
 
-def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source, name: str) -> RigidSweep:
+def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source, name: str,
+                  bears=()) -> RigidSweep:
     """`pairs` kept apart as `linkage` moves from drive `lo` to `hi` (deg, within its range), continuous: `steps`
     samples (default `LINKAGE_STEPS`), the kernel bisecting between them by each link's rate (`Linkage.rates`, read
-    over the whole range, scaled to this stretch of it)."""
+    over the whole range, scaled to this stretch of it). `bears`: the indices of pairs that touch at a range end
+    (`RigidSweep.bears`)."""
     n = LINKAGE_STEPS if steps is None else _steps(steps, source)
 
     def at(t: float):
@@ -894,7 +904,7 @@ def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source,
                   for link in linkage.links if link is not linkage.ground)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=tuple(pairs), between=at, ts=ts, stroke=1.0,
                       fix=LINKAGE_FIX, source=source, planar=(linkage.origin, linkage.n, linkage.frame, bound),
-                      named=own_axis(assembly, linkage), name=name)
+                      named=own_axis(assembly, linkage), bears=bears, name=name)
 
 
 def _relative(a, b, slides, deform) -> frozenset:

@@ -75,6 +75,7 @@ def test_the_timber_pack(result):
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
+    assert profile.timber_longest is not None
     text, gaps = write_timber(result.built, bom_build(result, profile), profile)
     assert not gaps, gaps
     cut = text.split("## Cut list")[1].split("##")[0]
@@ -83,6 +84,7 @@ def test_the_timber_pack(result):
     for row in (line for line in buy.splitlines() if re.match(r"\| \d+ x \d+mm C16 \| [\d.]+ \|", line)):
         _, _, length, qty, pieces, off, _ = row.split("|")
         assert float(off) >= 0, row
+        assert float(length) <= 4.8, row  # the shed's [timber] longest
     schedule = text.split("## Nail schedule")[1]
     joints = [line for line in schedule.split("| nail (d")[0].splitlines() if line.startswith("| ") and "---" not in line]
     nails = [c for c in result.checks if c.name.startswith("framing ") and " nailed " in c.name or "skew-nailed" in c.name]
@@ -90,3 +92,24 @@ def test_the_timber_pack(result):
     assert re.search(r"Bought [\d.]+m, cut [\d.]+m: \d+% offcut and kerf", text)
     anchors = text.split("## Framing anchors")[1]
     assert "| Simpson Strong-Tie H2.5A hurricane tie | 12 | 2.30 (safe working load)" in anchors
+
+
+@pytest.mark.slow
+def test_its_erection_order(tmp_path_factory):
+    """Item 2 of plan rev 2: the floor and four wall panels are assemblies of their own, framed flat and nailed to
+    the floor and each other: the shed goes up floor, walls, gable posts and ridge, ties, rafters, then the anchors;
+    each wall's own order is sole, studs, top plate."""
+    root = Path(shutil.copytree(SHED, tmp_path_factory.mktemp("s") / "shed", ignore=IGNORE))
+    r = build_file("parts/shed.py", root=root, deferred=True, only=["build_order"])
+    orders = [c for c in r.checks if c.name.startswith("build_order")]
+    assert len(orders) == 6 and all(c.passed for c in orders), [c.message for c in orders]
+    top = next(c for c in orders if c.message.startswith("build_order: 40 steps"))
+    parts = [line.split()[1] for line in top.message.splitlines() if line[:2].strip().isdigit()]
+    assert parts[0] == "floor" and set(parts[1:5]) == {"f_wall", "k_wall", "l_wall", "r_wall"}, parts
+    assert parts.index("ridge") < min(i for i, p in enumerate(parts) if "rafter" in p), parts
+    assert all("anchor" in p for p in parts[-12:]), parts
+    assert "(nailed to floor; " in top.message, top.message
+    wall = next(c for c in orders if "stud_5  (nailed to sole; " in c.message)
+    lines = [line.split()[1] for line in wall.message.splitlines() if line[:2].strip().isdigit()]
+    assert lines[0] == "sole" and lines[7] == "top", lines
+    assert "frame the wall flat on the floor deck, then stand it up" in wall.message

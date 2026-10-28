@@ -214,7 +214,7 @@ def test_no_body_or_already_off_has_no_direction():
 def test_the_record_round_trips_and_an_old_one_reads_with_defaults():
     r, c = _order(Bench)
     [plan] = orders_of(r)
-    assert all(len(s) == 15 for s in c.measured[6])
+    assert all(len(s) == 16 for s in c.measured[6])
 
     def cut(n):
         return SimpleNamespace(passed=True, seconds=c.seconds,
@@ -231,6 +231,9 @@ def test_the_record_round_trips_and_an_old_one_reads_with_defaults():
     assert [s.supports for s in fourteen.steps] == [s.supports for s in plan.steps]
     assert [s.passes for s in fourteen.steps] == [None] * 3
     assert plan.steps[0].supports == ()  # recorded: rests on nothing
+    [fifteen] = orders_of([cut(15)])
+    assert [s.passes for s in fifteen.steps] == [s.passes for s in plan.steps]
+    assert [s.how for s in fifteen.steps] == [""] * 3  # plan rev 2 item 2: how it goes on, "" when older
 
 
 def test_a_replayed_plan_carries_them(tmp_path):

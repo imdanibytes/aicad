@@ -107,65 +107,21 @@ def _bought_material(part) -> str:
 
 def _blank(node, frame, process: str, material: str, profile=None) -> str:
     """A made part's blank as `X x Y x Z mm, how` in its shop frame; a part with no shop frame (printed) its box in its
-    own axes, "printed" ("moulded" for a `mould` part); a sheet part its flat, `W x H mm flat from T mm sheet`
-    (`kernel.unfold`)."""
-    if process == "sheet" and profile is not None:
-        from aicad.kernel.sheet_lints import flat_of
-        from aicad.kernel.unfold import NotASheet
-
-        flat = flat_of(node, profile)
-        if not isinstance(flat, NotASheet):
-            w, h = (round(v, 1) + 0.0 for v in flat.size)
-            return f"{w:g} x {h:g} mm flat from {flat.thickness:g}mm sheet, {len(flat.bends)} bends (sheet.md)"
-    from aicad.cnc_rules import stock_for
+    own axes and how it is made (its process's `unframed`: "printed", "moulded"); then its process's `blank` words it
+    (`aicad.process.Process.blank`: a sheet part's flat, `W x H mm flat from T mm sheet`; a turned part's bar)."""
     from aicad.kernel.shop_frame import _box_corners
+    from aicad.process import PROCESSES, named
 
+    entry = PROCESSES.get(process)
     if frame is None:
         pts = _box_corners(node.local_body.shape)
         size = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
-        how = "moulded" if process == "mould" else "printed"
-        return f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, {how}"
-    x, y, z = (round(v, 2) + 0.0 for v in frame.size)
-    text = f"{x:g} x {y:g} x {z:g} mm"
-    if process == "cast":
-        text += ", sand cast (castings.md)"
-    if process == "turn":  # the round bar it is turned from (`kernel.turn_lints`)
-        import numpy as np
-
-        from aicad import turn_rules
-        from aicad.kernel.turn_lints import _envelope
-        from aicad.process import turn_axis_of
-
-        axis = np.array(turn_axis_of(node.part, None).value, float)
-        diameter, length = _envelope(node.local_body.shape, axis / float(np.linalg.norm(axis)))
-        bar = turn_rules.bar_for(diameter)
-        text += (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
-                 if bar is not None else ", turned from a forged blank")
-    if process == "tube":  # the tube it is cut from and how its ends are cut (`kernel.tube_lints`, welds.md)
-        from aicad.kernel.tube_lints import describe, shape_text, stock_text
-        from aicad.kits.weld import Tube
-
-        if isinstance(node.part, Tube):
-            d = describe(node.part, node.local_body.shape)
-            shaped = shape_text(d).rstrip("; ")
-            text += (f", cut from {stock_text(d)} tube, {d['cut']:g}mm, {shaped + ', ' if shaped else ''}ends "
-                     f"{d['ends'][0]} and {d['ends'][1]} (welds.md)")
-    if process == "timber":  # the stock it is sawn from (`kernel.timber_lints`, timber.md)
-        from aicad.kernel.timber_lints import describe
-        from aicad.kits.framing import Member
-
-        if isinstance(node.part, Member):
-            d = describe(node.part, node.local_body.shape)
-            text += f", sawn from {d['section']}, cut {d['cut']}mm (timber.md)"
-    if process == "wood":  # the board it is dressed from (`kernel.wood_lints`, wood.md)
-        from aicad.kernel.wood_lints import describe, stock_text, what_text
-
-        d = describe(node.part, node.local_body.shape, profile)
-        text += f", {what_text(d)}, grain along {d['length']:.4g}, {stock_text(d)} (wood.md)"
-    if process == "cnc" and material.startswith("aluminium"):
-        how, plate = stock_for(z)
-        text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else
-                        f"{how} {plate:g}mm")
+        text = f"{size[0]:g} x {size[1]:g} x {size[2]:g} mm, {entry.unframed if entry is not None else 'printed'}"
+    else:
+        x, y, z = (round(v, 2) + 0.0 for v in frame.size)
+        text = f"{x:g} x {y:g} x {z:g} mm"
+    if entry is not None and entry.blank is not None:
+        text = named(entry.blank)(node, frame, text, material, profile)
     return text
 
 

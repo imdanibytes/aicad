@@ -1,6 +1,7 @@
 """`mech.Linkage` (the folding chair): a planar linkage's solve, its refusals, its motion as `Planar` moves, its sweep
 by `turns`, and `mech.stands`' statics of one pose."""
 import math
+import re
 
 import pytest
 
@@ -160,6 +161,9 @@ def test_turns_sweeps_the_links_through_the_range():
     sweep = next(c for c in result.checks if c.name == "turns(crank)")
     assert sweep.passed, sweep.message
     assert "crank at -20deg to crank at 40deg" in sweep.message
+    # the chair's review: the layers proved apart along the normal are counted under their own reason
+    assert re.search(r"; \d+ pairs side by side along the linkage's plane normal, proved apart at once", sweep.message), \
+        sweep.message
 
 
 def test_turns_finds_the_crank_hitting_a_post():

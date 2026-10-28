@@ -39,8 +39,8 @@ point at 3 and 8 bar, its dead band from the O-rings' friction, and the lift the
 (simulation mode) read the outlet over the tap's pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it
 does not: the flow through the passages beyond the seat's curtain (no CFD), cavitation and noise, water hammer, the rubber's
 ageing, and the threads' sealing (the hose washers do it)."""
-from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, check, hole, mm,
-                   no_interference, polar, sim, thread, threads_mate)
+from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, build_order, check, hole,
+                   mm, no_interference, polar, sim, thread, threads_mate)
 from aicad.kits import fluid, mech
 
 bar = fluid.bar
@@ -212,14 +212,17 @@ class Regulator(Assembly):
         self.head_ring = fluid.ORing(HEAD, (70 + self.lift.value) * mm - HEAD.width / 2)
         self.rod_ring = fluid.ORing(ROD, 32.5 * mm)
         self.static_ring = fluid.ORing(STATIC, 36.2 * mm)
+        # each ring rides the part whose groove holds it: moved with it, fitted with it
+        self.ride(self.head_ring, on=self.piston)
+        self.ride(self.rod_ring, on=self.guide)
+        self.ride(self.static_ring, on=self.guide)
 
     def checks(self):
         inlet = fluid.opening(self.body.inlet, 24 * mm)
         outlet = fluid.opening(self.bonnet.outlet, 20 * mm)
         yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])
-        down = (0 * mm, 0 * mm, -self.lift)  # the piston on its seat, its O-ring with it
-        yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")],
-                             moved={self.piston: down, self.head_ring: down})
+        down = (0 * mm, 0 * mm, -self.lift)  # the piston on its seat, its O-ring riding with it
+        yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")], moved={self.piston: down})
         yield fluid.walls(inlet, outlet, pressure=15 * bar, safety=4)
         yield from HEAD.checks(10 * bar, name="head O-ring")
         yield from ROD.checks(10 * bar, name="tube O-ring")
@@ -234,6 +237,7 @@ class Regulator(Assembly):
         yield no_interference(self.piston, self.bonnet)
         yield no_interference(self.piston, self.seat)
         yield no_interference(self.spring, self.piston)
+        yield build_order(self)
 
     def regulation(self):
         """The set point at the tap's lowest and highest pressure, the O-rings' dead band, and the lift 15 L/min

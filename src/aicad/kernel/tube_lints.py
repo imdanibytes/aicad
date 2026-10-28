@@ -144,3 +144,16 @@ CODES = ("tube-stock",)  # the process registry's interface (`aicad.process.Proc
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the tube's stock (`tube-stock`)."""
     return _stock
+
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A welded tube's BOM blank (`aicad.process.Process.blank`): the tube it is cut from and how its ends are cut
+    (welds.md)."""
+    from aicad.kits.weld import Tube
+
+    if frame is None or not isinstance(node.part, Tube):
+        return text
+    d = describe(node.part, node.local_body.shape)
+    shaped = shape_text(d).rstrip("; ")
+    return text + (f", cut from {stock_text(d)} tube, {d['cut']:g}mm, {shaped + ', ' if shaped else ''}ends "
+                   f"{d['ends'][0]} and {d['ends'][1]} (welds.md)")

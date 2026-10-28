@@ -39,3 +39,7 @@ It builds with all 31 checks passing and no warning. The frame weighs 2262g as m
 ## OpenCascade
 
 No new OCCT issue: the beta-1 slivers (finding 7) didn't reproduce in pure OCP. Block 210-219 is unused.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Finding 8: an assembly whose children are one welded set reads as its tack order: its steps say "tacked to", and its first step notes it is tacked in a jig, welded out, and goes on above as one unit. A welded group inside a larger assembly is not yet one unit from the start.

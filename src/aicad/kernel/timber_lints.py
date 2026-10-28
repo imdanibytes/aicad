@@ -115,3 +115,13 @@ CODES = ("timber-stock", "timber-length")  # the process registry's interface (`
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`."""
     return {"timber-stock": _stock, "timber-length": _length}[code]
+
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A timber member's BOM blank (`aicad.process.Process.blank`): the stock it is sawn from (timber.md)."""
+    from aicad.kits.framing import Member
+
+    if frame is None or not isinstance(node.part, Member):
+        return text
+    d = describe(node.part, node.local_body.shape)
+    return text + f", sawn from {d['section']}, cut {d['cut']}mm (timber.md)"

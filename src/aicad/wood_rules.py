@@ -305,8 +305,9 @@ def mm_text(x: float) -> str:
     return f"{x:.2g}mm" if abs(x) < 1 else f"{x:.3g}mm" if abs(x) < 100 else f"{x:.0f}mm"
 
 
-def check_part(part) -> None:
-    """Raise `bad-profile` for a bad `grain`, `sawn` or `boards` on `part` (`aicad.process.check_parts`)."""
+def check_part(part, profile=None) -> None:
+    """Raise `bad-profile` for a bad `grain`, `sawn` or `boards` on `part` (`aicad.process.check_parts`, the wood
+    process's `part_check`; `profile` unread)."""
     grain_axis(part, (1.0, 1.0, 1.0))
     sawn_of(part)
     boards_of(part)

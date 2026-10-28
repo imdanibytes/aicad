@@ -57,12 +57,15 @@ class StepNote(Record):
 
     part: object = None
     text: str = ""
+    how: str = ""  # how the part goes on, where aicad cannot see it ("heated on", "shimmed"): the step's verb
 
 
-def step_note(part, text: str) -> StepNote:
+def step_note(part, text: str, *, how: str | None = None) -> StepNote:
     """A note for the build step that fits `part` (a direct child), in `checks()`: `step_note(self.lid, "press the
-    inserts first")`. `build_order` prints it under that step. An empty text, or a part that is not a child of the
-    checking assembly, is refused (`bad-check-args`)."""
+    inserts first")`. `build_order` prints it under that step. `how` (a few words) says how the part goes on where
+    aicad cannot see it, and leads the step's line: `step_note(self.bearing, "heat it to 80C on the induction heater",
+    how="heated on")`, `step_note(self.cap, "shim it to 0.05mm end play", how="shimmed")`. An empty text, or a part
+    that is not a child of the checking assembly, is refused (`bad-check-args`)."""
     from aicad.checks import _CHECKING
     from aicad.core.part import Part
 
@@ -77,7 +80,10 @@ def step_note(part, text: str) -> StepNote:
     if not isinstance(text, str) or not text.strip():
         raise ModelError(f"step_note({part.name}) says nothing: step_note(self.<child>, \"what to do at that step\")",
                          code="bad-check-args", source=line)
-    return StepNote(line, part, text.strip())
+    if how is not None and (not isinstance(how, str) or not how.strip()):
+        raise ModelError(f"step_note({part.name}) how= is a few words, how it goes on (\"heated on\"), got "
+                         f"{how!r}", code="bad-check-args", source=line)
+    return StepNote(line, part, text.strip(), (how or "").strip())
 
 
 @dataclass(frozen=True, eq=False)

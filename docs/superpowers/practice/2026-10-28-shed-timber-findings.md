@@ -98,3 +98,7 @@ Findings from this pass:
 ## OpenCascade
 
 No new OCCT issue. The large-tool problem (finding 1) is aicad's own guard, not an OCCT bug. Block 320-329 is unused.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Findings 2 and 9 (the erection order): kit joints now take members a sub-assembly exports, so the shed is a floor and four wall panels, each its own assembly framed flat (sole, studs, top plate) and nailed to the floor and each other, with the roof at the top level. Its build order is the erection order: floor, the four walls, the gable posts and ridge, the ceiling ties, the rafters (each "nailed to" its wall plate, the ridge and its tie), then the hurricane ties.

@@ -123,3 +123,7 @@ In `/mnt/project-files/renders/chair/`:
 - **Open views:** iso, side (`front`: looking along +y), front (`right`) and top, at 1600x1200.
 - **Folded views (`-o fold=86.6deg`):** iso and side.
 - **The fold animated:** a side GIF and an iso GIF, 24 poses each way.
+
+## Follow-up: assemblies and build order (plan rev 2 item 2, 2026-10-28)
+
+Finding 4 (open): a `rides` pair is now swept over the whole fold except the run of samples at the range end where it bears (`RigidSweep.bears`), so a stop pad that hit a rear leg partway through would fail. The chair's fold passes so.

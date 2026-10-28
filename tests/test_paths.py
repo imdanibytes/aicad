@@ -312,8 +312,10 @@ def test_a_port_named_like_a_child_part_is_a_duplicate_name():
 
 def test_a_port_named_like_a_param_is_a_duplicate_name():
     err = _duplicate(PortNamedLikeAParam())
-    assert err.message == ("'wall' is already a parameter; ports and parameters share one namespace, "
-                           "pick another port name")
+    assert err.message == ("'wall' is already a parameter; ports and parameters share one namespace (self.wall, the "
+                           "path port_named_like_a_param.wall and -o wall= all name the parameter), pick another port "
+                           "name, like 'wall_port' (a motion's port is often named for the motion: 'folding' beside a "
+                           "'fold' angle)")
 
 
 def test_a_feature_named_like_a_port_is_a_duplicate_name():

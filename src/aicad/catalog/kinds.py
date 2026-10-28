@@ -29,6 +29,8 @@ KIND_QUERIES = {
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2
     "dowel_pin": "dowel pin",  # hardware spec §3
     "clinch_nut": "clinch nut", "standoff": "m3 standoff",  # hardware spec §5
+    "circlip": "circlip 25", "lip_seal": "lip seal 25x40", "shim": "shim 42x52", "screw_plug": "drain plug m16",
+    "sealing_ring": "sealing ring 16", "breather": "breather",  # hardware spec §5
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '

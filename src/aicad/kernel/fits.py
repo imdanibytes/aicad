@@ -5,7 +5,9 @@ along it by more than `TOUCH`), one convex (a shaft's) in one concave (a bore's)
 - a declared fit (`Part.fit`) on the feature the face belongs to, a lower-case class on a shaft's face and an
   upper-case one on a bore's;
 - a bore of a machined `hole.bore` (its ISO 286 class, H7; a printed part's has none);
-- a bought ball bearing's inner ring (its bore) or outer ring (its outside): ISO 492's normal class.
+- a bought ball bearing's inner ring (its bore) or outer ring (its outside): ISO 492's normal class;
+- a bought lip seal's outside (ISO 6194-1's press-fit allowance: an interference in its bore, H8 asked) and its lip,
+  whose journal must be declared and within the class the seal asks (DIN 3760: h11).
 
 The pairs are those of two children, then of two children of each sub-assembly below that yields no `fits_ok` of
 its own (one that does reads its own). A pair is read where the shaft has a class and the bore has one, or a bearing
@@ -73,6 +75,14 @@ def _pin_spec(part):
     return spec if isinstance(spec, DowelPinSpec) else None
 
 
+def _seal_spec(part):
+    """A lip seal's spec (`aicad.parts.LipSeal`, hardware spec §5), else None."""
+    from aicad.parts.gearbox_data import LipSealSpec
+
+    spec = getattr(part, "spec", None)
+    return spec if isinstance(spec, LipSealSpec) else None
+
+
 def _key(target) -> object:
     """A round's target as a pair's key: a bearing ring's name, else the feature's identity."""
     return target if isinstance(target, str) else id(target)
@@ -112,6 +122,7 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
     fits = leaf.part.declared_fits
     spec = _bearing_spec(leaf.part)
     pin = _pin_spec(leaf.part)
+    seal = _seal_spec(leaf.part) if spec is None else None
     owner = kid if leaf.part.__dict__.get("_owner") is None or kid.endswith(leaf.part.name or "") else \
         f"{kid}.{leaf.part.name}"
     out = []
@@ -141,9 +152,16 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
             out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, f"{kid}'s {pin.name} pin", pin.fit, F.PINNED, None,
                               pin, "pin", True, False))
             continue
+        if seal is not None:  # a lip seal's outside (pressed in) and its lip (on its journal): the whole face
+            for name, size, outside in (("seal_outer", seal.D.value, True), ("seal_lip", seal.d1.value, False)):
+                if abs(2 * r - size) <= 2 * TOUCH and convex == outside:
+                    ring = name
         if ring is not None:
-            what = f"{kid}'s {spec.name} {'bore' if ring == 'inner' else 'outer ring'}"
-            out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, what, None, None, ring, spec, ring))
+            if seal is not None:
+                what = f"{kid}'s {seal.name} {'outside' if ring == 'seal_outer' else 'lip'}"
+            else:
+                what = f"{kid}'s {spec.name} {'bore' if ring == 'inner' else 'outer ring'}"
+            out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, what, None, None, ring, spec or seal, ring))
             continue
         # a face two features share (a turned step k6 beside a run g6 of one diameter, fused): each feature's own
         # part of it, by the span of the tools it was made with
@@ -222,7 +240,18 @@ def _keyed(shaft: _Round, point) -> bool:
 def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     """The verdict of `shaft` in `bore`, None when there is nothing to read (neither side classed nor a bearing)."""
     d = round(2 * (shaft.r + bore.r) / 2, 3)
-    if shaft.ring == "outer":  # a bearing's outer ring in its housing
+    if bore.ring == "seal_lip":
+        return _journal(shaft, bore, d, point)
+    if shaft.ring == "seal_outer":  # a lip seal pressed into its bore (hardware spec §5)
+        if bore.cls is None:
+            return _Read(False, f"{shaft.what} (⌀{num(d, 3)}) is pressed into {bore.what}, which has no class: "
+                                f"declare it, self.fit(self.<bore>, \"{shaft.spec.HOUSING}\") (DIN 3760)", point)
+        upper, lower = shaft.spec.od_limits()
+        shaft_dev = (upper, lower)
+        shaft_text = f"{shaft.what} ⌀{num(d, 3)} (ISO 6194-1, {signed(upper)}/{signed(lower)})"
+        wanted = ("interference",)
+        why = f"a lip seal's outside is pressed into its bore (DIN 3760 asks {shaft.spec.HOUSING})"
+    elif shaft.ring == "outer":  # a bearing's outer ring in its housing
         if bore.cls is None:  # a machined housing's bore takes a class; a printed or bought one's is its own
             if not bore.machined:
                 return None
@@ -285,6 +314,20 @@ def _own_fits_ok(kid) -> bool:
         return False
     finally:
         _CHECKING.reset(token)
+
+
+def _journal(shaft: _Round, bore: _Round, d: float, point) -> _Read:
+    """A shaft's journal under a lip seal (hardware spec §5): declared, and within the class the seal asks (h11)."""
+    asked = bore.spec.JOURNAL
+    if shaft.cls is None:
+        return _Read(False, f"{bore.what} runs on {shaft.what} (⌀{num(d, 3)}) with no fit declared: declare the "
+                            f"journal's class, self.fit(self.<feature>, \"{asked}\") (DIN 3760)", point)
+    upper, lower = limits(shaft.cls, d)
+    hi, lo = limits(asked, d)
+    ok = upper <= hi + 1e-9 and lower >= lo - 1e-9
+    verdict = f"within {asked}" if ok else f"not within {asked} ({signed(hi)}/{signed(lo)}), which DIN 3760 asks"
+    return _Read(ok, f"{shaft.what} ⌀{num(d, 3)} {F.limits_text(shaft.cls, d)} under {bore.what}: {verdict}; its "
+                     f"finish (Ra 0.2-0.8µm) and hardness (45-60 HRC) are the drawing's, not checked", point)
 
 
 def _pairs(node, profile, seen=None, cache=None, prefix="", own=None) -> list[_Read]:

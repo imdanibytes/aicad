@@ -104,3 +104,27 @@ self.ride(self.nut, on=self.chassis)                                            
 - the engagement (1.7–2.2·d) that rule C sizes the screw to.
 
 The screw's BOM row uses the PT series' own lengths ("PT K30x10 (EJOT WN 1452 pan head)"). `wall=` is the part's nominal wall. A boss wall over 60% of it may sink the face behind it, and the mould lint `mould-boss-sink` notes this at info level. Coring the boss, or thinning it to the table's least, is the fix. The worked examples are `examples/pc_case` (the clinch nuts and the board's standoffs), `examples/drill` (the housing's PT K30 screws) and `examples/mouse` (the base screwed into two bosses in the shell).
+
+## Gearbox hardware
+
+A gearbox's small bought parts are in the catalogue too, each sourced (`aicad catalog "lip seal 25x40"`):
+
+- retaining rings (circlips): `Circlip("DIN 471 25")` on a shaft, `Circlip("DIN 472 47")` in a bore;
+- lip seals: `LipSeal("DIN 3760 A 25x40x7")`, form A;
+- shim rings: `Shim("DIN 988 42x52", s=0.3*mm)`, at a stock thickness;
+- screw plugs: `ScrewPlug("DIN 908 M16x1.5")`, with its copper ring `SealingRing(screw_plug(...).ring)` (DIN 7603 A);
+- a breather cap: `Breather("GN 552.1-31-M16x1.5-100")`, Ganter's.
+
+Each one's axis is its own z. A ring, a seal or a shim lies from z = 0 up by its thickness. A plug or a breather has its seat at z = 0 and its thread along +z. The thread is drawn at the tap drill's diameter, so it sits in a cosmetic `hole.tapped(thread.metric("M16x1.5"))` without overlapping.
+
+A ring's groove is turned with `circlip_groove(self, "groove", "DIN 471 25", z=30*mm, end=40*mm)` in the shaft's (or the bore's) `build()`. It cuts the table's d2 and width m and sets a port, `groove_seat`. `joint(shaft.groove_seat, clip.bottom)` puts the ring in. The groove is refused when its collar to `end` is under DIN 471/472's least n. The ring's thrust capacity (F_N, F_R) is not read: neither table page prints it.
+
+`mech.fits_ok` reads a placed seal both ways:
+- its outside against its bore: ISO 6194-1's press-fit allowance (+0.15 to +0.30mm up to Ø50) must make an interference fit. Declare the bore's class: `self.fit(self.seal_bore, "H8")`, as DIN 3760 asks;
+- the journal it runs on: it needs a declared class within h11, `self.fit(self.journal, "h11")`. A k6 bearing seat run on by a seal fails. Split the diameter into its seat and its journal, one feature each.
+
+The journal's finish (Ra 0.2 to 0.8µm) and hardness are named in the reading but not checked. `LipSeal.spec.surface_speed(rpm)` gives the lip's sliding speed against the maker's 14 m/s.
+
+Each piece is a bought BOM row with its designation and source, for example `DIN 988 42x52x0.3 shim ring, steel` or `DIN 908 M16x1.5 screw plug with collar, steel 5.8`.
+
+[examples/reducer/](../../examples/reducer/) fits two lip seals on h11 journals in H8 bores, and a 0.3mm shim under each of wall B's caps to set the shafts' end float. It also has a DIN 908 drain plug on its copper ring (a spot face low in wall B) and a breather in the cover. It has no circlip, because its cross-located shafts need none.

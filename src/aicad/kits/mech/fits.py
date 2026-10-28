@@ -6,7 +6,9 @@ it, found by the assembly's coaxial touches (the build-order graph's, `kernel.co
 
 - a shaft's class in a bore's: a declared hole class (`self.fit(self.hole, "H7")`), a machined `hole.bore`'s (H7), or
   a bought bearing's inner ring (ISO 492's normal class, `catalog.tolerances.BEARING_BORE`);
-- a bearing's outer ring in a classed bore (ISO 492's `BEARING_OD` against the housing's H7).
+- a bearing's outer ring in a classed bore (ISO 492's `BEARING_OD` against the housing's H7);
+- a bought lip seal (`aicad.parts.LipSeal`, hardware spec §5): its outside pressed into its classed bore (ISO 6194-1's
+  allowance, an interference; DIN 3760 asks H8), and the journal it runs on declared within h11.
 
 Each pair's limits (`pair`): the largest clearance and the largest interference, and its kind (clearance,
 transition, interference). It passes when that is the kind the pair asks for: a bearing's rotating inner ring a

@@ -52,6 +52,37 @@ def test_its_fits_are_read_against_their_mates(result):
     runs (clearance)."""
     [fits] = [c for c in result.checks if c.name == "fits_ok"]
     assert fits.passed, fits.message
-    assert "16 fits read (8 clearance, 6 interference, 2 transition)" in fits.message
+    assert "20 fits read (8 clearance, 8 interference, 2 transition)" in fits.message
     assert "mid.seat_g1 ⌀25 k6 (+0.015/+0.002) in g1.hole H7 (+0.021/0): a transition fit" in fits.message
     assert "output.spacer_run ⌀30 g6 (-0.007/-0.02) in spacer_g2.bore H7 (+0.021/0): a clearance fit" in fits.message
+
+
+def test_its_seals_are_pressed_into_h8_and_run_on_h11(result):
+    """hardware-fits §5: each lip seal's outside is an interference in its cap's H8 bore (ISO 6194-1's allowance), and
+    each runs on a journal declared h11 (the 20 fits above: these four among them, two of them no fit's kind)."""
+    [fits] = [c for c in result.checks if c.name == "fits_ok"]
+    assert ("seal_out's DIN 3760 A 25x40x7 outside ⌀40 (ISO 6194-1, +0.3/+0.15) in cap_a_out.seal_bore H8 "
+            "(+0.039/0): an interference fit, 0.111 to 0.3mm tight") in fits.message
+    assert "seal_in's DIN 3760 A 15x26x7 outside ⌀26" in fits.message
+    assert "input.journal ⌀15 h11 (0/-0.11) under seal_in's DIN 3760 A 15x26x7 lip: within h11" in fits.message
+    assert "output.journal ⌀25 h11 (0/-0.13) under seal_out's DIN 3760 A 25x40x7 lip: within h11" in fits.message
+
+
+def test_its_gearbox_hardware_is_bought_with_its_source(result):
+    """hardware-fits §5: two lip seals, wall B's three shims, the drain plug and its copper ring, the breather: each a
+    bought row with its designation and source; no circlip (the cross-located shafts need none)."""
+    from aicad.kernel.fab_bom import bom_rows
+
+    rows, gaps = bom_rows(result, result.profile)
+    bought = {r.designation: r for r in rows if r.kind == "bought"}
+    for name, source in (("DIN 3760 A 15x26x7 lip seal, NBR, steel insert, garter spring", "mercateo"),
+                         ("DIN 3760 A 25x40x7 lip seal, NBR, steel insert, garter spring", "mercateo"),
+                         ("DIN 988 25x35x0.3 shim ring, steel", "westfieldfasteners"),
+                         ("DIN 988 37x47x0.3 shim ring, steel", "westfieldfasteners"),
+                         ("DIN 988 42x52x0.3 shim ring, steel", "westfieldfasteners"),
+                         ("DIN 908 M16x1.5 screw plug with collar, steel 5.8", "fasten.it"),
+                         ("DIN 7603 A 16x20x1.5 sealing ring, copper", "fasten.it"),
+                         ("Ganter GN 552.1-31-M16x1.5-100 breather cap, plastic, with its NBR seal", "ganternorm")):
+        assert bought[name].qty == 1 and source in bought[name].source, name
+    assert not any("retaining ring" in d for d in bought)
+    assert not [g for g in gaps if any(w in g.what for w in ("seal", "shim", "plug", "ring", "breather"))]

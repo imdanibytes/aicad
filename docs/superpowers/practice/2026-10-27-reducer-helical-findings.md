@@ -136,3 +136,31 @@ with its port, its `turn-off-axis` allowance, and its drawing callout (the width
 tolerance). The ISO 286 tables gained j5 to j7 and r; ISO 492's normal class and JTEKT's seat table are read
 sourced (finding 10's "from memory" stays for the rating). Still open: the hub's keyway (JS9) is the reducer's own
 sketch, and the fits do not yet read the load (light, normal, heavy) to pick the makers' class; they check the kind.
+
+## Follow-up (2026-10-28, hardware-fits spec §5, gearbox hardware)
+
+Finding 5's catalogue parts landed in `aicad.parts`, each sourced: retaining rings DIN 471/472 with
+`circlip_groove`, lip seals DIN 3760 form A, shim rings DIN 988, screw plugs DIN 908 with DIN 7603 A copper rings,
+and a Ganter GN 552.1 breather cap. The groove helper cuts d2 x m and refuses a collar under the table's n. The
+rings' thrust capacity is not read.
+
+`mech.fits_ok` now reads a seal both ways. Its outside (ISO 6194-1's press-fit allowance) must be an interference
+in its bore. Its journal must be declared within h11.
+
+The reducer's changes:
+- Its caps' seal bores are declared H8. The seal journals are split from the k6 bearing seats: Ø15 h11 on the
+  input and Ø25 h11 on the output. Its 15x26x7 and 25x40x7 seals sit in the caps.
+- Wall B's caps are made 0.3mm short and shimmed back with a DIN 988 ring against each bearing's outer ring. This
+  sets each cross-located shaft's end float.
+- A DIN 908 M16x1.5 drain plug sits on its copper ring on a spot face low in wall B. The drafted face is not
+  machined that low.
+- A breather in the cover, which is also the filler, answers finding 6's "no breather".
+- No circlip is fitted: every ring is held by a shoulder, a spacer or a cap.
+
+`fits_ok` reads 20 fits. The BOM lists each of the new parts as a bought row with its source.
+
+Still open:
+- the cap and cover screws are still `screw_fits` checks, not parts;
+- no sight glass or oil level;
+- the shim pack is one modelled ring, not chosen from a measured float;
+- the journal's finish and hardness are named, not checked.

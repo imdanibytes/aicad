@@ -26,6 +26,8 @@ from aicad.parts import clinch_data  # hardware spec §5: PEM clinch nuts and st
 from aicad.parts.clinch_data import *  # noqa: F403
 from aicad.parts import plastic_screw_data  # hardware spec §5: thread-forming screws for plastics
 from aicad.parts.plastic_screw_data import *  # noqa: F403
+from aicad.parts import gearbox_data  # hardware spec §5: gearbox hardware
+from aicad.parts.gearbox_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
@@ -54,6 +56,7 @@ from aicad.parts.pins import DowelPin
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
                                    SolidRivet, Washer, grip, grips)
 from aicad.parts.pem import ClinchNut, Standoff
+from aicad.parts.gearbox import Breather, Circlip, LipSeal, ScrewPlug, SealingRing, Shim, circlip_groove
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
@@ -70,6 +73,8 @@ __all__ = [
     "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip", "grips",
     "pin_data", *pin_data.__all__, "DowelPin",
     "clinch_data", *clinch_data.__all__, "ClinchNut", "Standoff", "plastic_screw_data", *plastic_screw_data.__all__,
+    "gearbox_data", *gearbox_data.__all__, "Breather", "Circlip", "LipSeal", "ScrewPlug", "SealingRing", "Shim",
+    "circlip_groove",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",

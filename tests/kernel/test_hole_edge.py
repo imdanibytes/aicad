@@ -142,3 +142,29 @@ def test_a_modelled_thread_is_read_past_its_roots_not_as_a_break_out():
 
     found = [d for d in build(Nut(), PROFILES["fdm"]).diagnostics if d.code == "hole-edge"]
     assert found == [], [d.message for d in found]
+
+
+class Fitting(Part):
+    """A turned Ø20 x 15 brass fitting about its z, an M12 tapped bore down its axis (the valve's body and bonnet: its
+    centre 10mm from the round edge, under EN 1993-1-8's 1.2 x 12) and an M3 cross hole 2.5mm under its top face
+    (under 1.2 x 3.4)."""
+
+    process = "turn"
+    material = "brass"
+
+    def build(self):
+        from aicad import M12, Cylinder, Datum
+
+        self.body = Cylinder(10 * mm, 15 * mm)
+        self.bore = Holes(hole.tapped(M12), depth=10 * mm).through(self.body.top)
+        self.side_at = Datum.frame(at=(10 * mm, 0 * mm, 12.5 * mm), normal="+x")
+        self.cross = Holes(hole.clearance(M3), depth=3 * mm).through(self.side_at)
+
+
+def test_a_turned_parts_coaxial_bore_is_not_read_against_a_plates_edge_rule():
+    """The valve's review: `hole-edge` read the G3/4 socket and the M36 bore against EN 1993-1-8's plate edge distance;
+    `fluid.walls` covers a turned fitting's wall. An off-axis hole on it is still read."""
+    found = [d for d in build(Fitting(), Profile(process="turn", material="brass")).diagnostics
+             if d.code == "hole-edge"]
+    assert [d.path for d in found if "bore" in d.message] == []
+    assert [(d.level, d.message.split(":")[0]) for d in found] == [("info", "fitting.cross")], [d.message for d in found]

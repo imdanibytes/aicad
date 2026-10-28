@@ -1237,17 +1237,53 @@ class Fillet(_EdgeFeature):
     keeps the rolling ball's spring lines but makes each section a curve
     whose curvature matches both faces where it meets them
     (curvature-continuous, `aicad.kernel.blends`): fuller in the middle,
-    no jump. A G2 fillet goes round closed loops of edges (a cap's rim);
-    a run of edges that ends on a third face is refused."""
+    no jump. A G2 fillet goes round closed loops of edges (a cap's rim),
+    ends on a flat third face (the face is rebuilt round its new end
+    section), and meets other G2 rounds at a corner (the corner patch is
+    rebuilt G2 to each, `aicad.kernel.blends`).
 
-    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None,
-                 continuity: str = "G1"):
+    A variable radius: `r=(r0, r1)` runs from `r0` at the start of each
+    chain of edges to `r1` at its end, linearly; `r=[(0, r0), (0.5, r1),
+    (1, r2)]` sets it at fractions along the chain (a smooth law through
+    them). Which end of a chain is its start is OCCT's (`aicad inspect`
+    shows the rounded faces): name one edge chain per Fillet when it
+    matters. `r` reads as the smallest radius (callouts, retries)."""
+
+    def __init__(self, r: "Quantity | tuple | list", edges_of: Ref | None = None,
+                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1"):
         super().__init__(edges_of, edges_between)
-        self.r = positive(r, "Fillet r", self._source)
+        law = _radius_law(r, self._source)  # ((t, r_mm), ...) from t 0 to 1, else None
+        self.r = min(x for _, x in law) if law else positive(r, "Fillet r", self._source)
+        self.radii = law if law and len({x for _, x in law}) > 1 else None  # None: one radius all along
         if continuity not in ("G1", "G2"):
             raise ModelError(f"Fillet continuity must be \"G1\" (a rolling ball) or \"G2\" (curvature-continuous), "
                              f"got {value_text(continuity)}", code="bad-feature-args", source=self._source)
         self.continuity = continuity
+
+
+def _radius_law(r: object, source: str | None) -> tuple | None:
+    """A `Fillet`'s variable radius as ((t, r_mm), ...), t from 0 to 1 along the chain: `(r0, r1)` is
+    ((0, r0), (1, r1)); `[(t, r), ...]` as given (t rising from 0 to 1, at least two). None for one radius."""
+    if isinstance(r, Quantity) or not isinstance(r, (tuple, list)):
+        return None
+    if len(r) == 2 and all(isinstance(x, Quantity) for x in r):
+        points = [(0.0, r[0]), (1.0, r[1])]
+    elif len(r) >= 2 and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r):
+        points = list(r)
+    else:
+        raise ModelError(f"Fillet r is a radius, (r0, r1) (from the chain's start to its end), or [(t, r), ...] (t "
+                         f"from 0 to 1 along the chain), got {value_text(r)}", code="bad-feature-args", source=source)
+    law = []
+    for t, x in points:
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1:
+            raise ModelError(f"Fillet r: each t is a plain number from 0 to 1 along the chain, got {value_text(t)}",
+                             code="bad-feature-args", source=source)
+        law.append((float(t), positive(x, "Fillet r", source)))
+    ts = [t for t, _ in law]
+    if ts[0] != 0 or ts[-1] != 1 or any(b <= a for a, b in zip(ts, ts[1:])):
+        raise ModelError(f"Fillet r: the t of [(t, r), ...] rise from 0 to 1, got {[f'{t:g}' for t in ts]}",
+                         code="bad-feature-args", source=source)
+    return tuple(law)
 
 
 class Chamfer(_EdgeFeature):

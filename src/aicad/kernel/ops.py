@@ -24,8 +24,8 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.collections import Array1_gp_Pnt2d, List_TopoDS_Shape
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -1599,8 +1599,43 @@ def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set
     return extra
 
 
+def radius_at(radii: tuple, t: float) -> float:
+    """A variable fillet's radius at fraction `t` of its chain: through its `(t, r)` points, linear between two,
+    else the monotone cubic (PCHIP) through them, so the radius never overshoots the points it is given."""
+    ts, rs = [p[0] for p in radii], [p[1] for p in radii]
+    if len(radii) == 2:
+        return rs[0] + (rs[1] - rs[0]) * t
+    from scipy.interpolate import PchipInterpolator  # noqa: PLC0415
+
+    return float(PchipInterpolator(ts, rs)(min(1.0, max(0.0, t))))
+
+
+def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
+    """Add `edges` to a fillet builder `op` with the radius law `radii` along each contour (chain of tangent edges)
+    it makes: each edge of a contour gets its stretch of the law, in the contour's order and by arc length (OCCT's
+    law on a whole contour, `SetRadius(..., IinC=0)`, builds a wrong solid), sampled at its ends, the law's points
+    inside it and 4 between."""
+    from OCP.GCPnts import GCPnts_AbscissaPoint  # noqa: PLC0415
+
+    for edge in edges:
+        if op.Contour(edge) == 0:
+            op.Add(edge)
+    for ic in range(1, op.NbContours() + 1):
+        lengths = [GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(op.Edge(ic, j))) for j in range(1, op.NbEdges(ic) + 1)]
+        total, at = sum(lengths), 0.0
+        for j, length in enumerate(lengths, start=1):
+            a, b = at / total, (at + length) / total
+            at += length
+            ts = sorted({a, b, *(a + (b - a) * k / 5 for k in range(1, 5)), *(t for t, _ in radii if a < t < b)})
+            arr = Array1_gp_Pnt2d(1, len(ts))
+            for i, t in enumerate(ts, start=1):
+                arr.SetValue(i, gp_Pnt2d((t - a) / (b - a), radius_at(radii, t)))
+            op.SetRadius(arr, ic, j)
+
+
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
-           trial: bool = False, g2: bool = False) -> TaggedShape | None:
+           trial: bool = False, g2: bool = False, radii: tuple | None = None,
+           notes: list | None = None) -> TaggedShape | None:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`). A failure
@@ -1608,27 +1643,67 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     `_retried`); `trial` is one such retry's build: it checks the
     result and returns None, skipping the tagging, the slow part. `g2`:
     each rolling-ball face is then replaced by a curvature-continuous blend
-    between its spring lines (`blends.g2_blend`), with its tags."""
+    between its spring lines (`blends.g2_blend`), with its tags. `radii`:
+    a variable radius, ((t, r), ...) along each chain (`Fillet`), whose
+    smallest is `r`; a retry at a smaller `r` scales the whole law."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
-    head = f"fillet r={r:g}mm failed"
-    with (_retried(head, fillet, target, edges, r, feature, trial),
+    size = f"{r:g}mm" if radii is None else "..".join(f"{x:g}" for _, x in radii) + "mm"
+    head = f"fillet r={size} failed"
+
+    def again(target, edges, s, feature, trial=False):  # a retry at the smallest radius s, the law scaled
+        law = None if radii is None else tuple((t, x * s / r) for t, x in radii)
+        return fillet(target, edges, s, feature, trial=trial, g2=g2, radii=law)
+
+    with (_retried(head, again, target, edges, r, feature, trial),
           nullcontext() if trial else _explained(head, ("feature-failed",), _explain_fillet, target, edges, r),
           _kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeFillet(target.shape)
-        for edge in edges:
-            op.Add(r, edge)
+        if radii is None:
+            for edge in edges:
+                op.Add(r, edge)
+        else:
+            _add_radius_law(op, edges, radii)
         shape = _shape_or_raise(op, feature, head)
         if trial:
             return None
         extra = _edge_faces(op, target, feature)
         rolled = TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+        pairs = _rolled_pairs(op, target) if g2 else None
     if not g2:
         return rolled
     from aicad.kernel.blends import fillet_faces_of, g2_blend  # blends builds on this module's neighbours
 
-    with _kernel_errors(feature, f"fillet r={r:g}mm G2 failed"):
-        return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r)
+    with _kernel_errors(feature, f"fillet r={size} G2 failed"):
+        return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r, pairs, notes)
+
+
+def _rolled_pairs(op, target: TaggedShape) -> dict:
+    """For each face a fillet builder `op` generated from an edge of `target`: the images, in its result, of the two
+    faces that met at that edge (sets of `FaceKey`): the faces whose edges are its springs (`blends.g2_blend`). A
+    face it generated from a vertex (a corner patch) has none."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    images: dict = {}
+
+    def image(face) -> frozenset:
+        key = FaceKey(face)
+        if key not in images:
+            found = {FaceKey(f) for f in shapes_of(op.Modified(face)) if f.ShapeType() == TopAbs_FACE}
+            images[key] = frozenset(found or ({key} if not op.IsDeleted(face) else set()))
+        return images[key]
+
+    pairs: dict = {}
+    for edge in edges_of(target.shape):
+        made = [f for f in shapes_of(op.Generated(edge)) if f.ShapeType() == TopAbs_FACE]
+        if not made:
+            continue
+        sides = [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge))]
+        if len(sides) != 2:
+            continue
+        for f in made:
+            pairs[FaceKey(TopoDS.Face(f))] = (image(sides[0]), image(sides[1]))
+    return pairs
 
 
 def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable, *,

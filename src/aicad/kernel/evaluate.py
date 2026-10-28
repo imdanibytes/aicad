@@ -1509,7 +1509,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                              "until one is drafted, or tangent), so the edge between them is no corner to round")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
-        return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2")
+        return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2", radii=feature.radii,
+                      notes=notes)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
     if isinstance(feature, Split):

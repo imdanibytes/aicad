@@ -27,6 +27,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
              "draft-reduces",
+             # a G2 fillet's corner patch, tangent only, its curvature jump measured (freeform round two, `kernel.blends`)
+             "g2-corner",
              # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
              "cut-second-wall",
              # the port and assembly lints (M2d Task 3, `aicad.lints`)

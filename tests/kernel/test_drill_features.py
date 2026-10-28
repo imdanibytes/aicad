@@ -124,14 +124,14 @@ def test_a_g2_round_shells():
     assert is_valid(built.body.shape)
 
 
-def test_a_g2_round_must_close_its_loop():
+def test_a_g2_round_may_end_on_a_flat_face():
+    """Once refused (a G2 round had to close its loop): freeform round two rebuilds the end face round its section."""
     class Open(Part):
         def build(self):
             self.body = Extrude(Sketch.rect(40 * mm, 30 * mm), 20 * mm)
             self.round = Fillet(4 * mm, edges_between=(self.body.end, self.body.side["+u"]), continuity="G2")
 
-    [err] = _errors(_built(Open()))
-    assert "G2 failed" in err.message and "cannot be made G2" in err.message
+    assert not _errors(_built(Open()))
 
 
 def test_fillet_continuity_is_g1_or_g2():

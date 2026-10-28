@@ -63,27 +63,41 @@ def _checks(**over):
 
 
 def test_the_checks_by_hand():
-    """At 53.4N·m: F = 53400 / 3.3988 = 15711N. The Ø12 root (A 113.1mm²): 138.9MPa; the thread's torque 15711 x
-    1.7488 = 27.48N·m, tau = 16T / (pi 12³) = 80.98MPa; von Mises sqrt(138.9² + 3 x 80.98²) = 197.4MPa, under steel's
-    250. Shear: 12.5 turns; the screw's teeth 15711 / (pi 12 x 2.536 x 12.5) = 13.14MPa, the nut's 15711 / (pi 16 x
-    2.536 x 12.5) = 9.86MPa, against 250/sqrt3 = 144.3 and 165/sqrt3 = 95.3. Buckling: I = pi 12⁴/64 = 1017.9mm⁴,
-    r 3mm, KL/r = 36.3 under the transition pi sqrt(2 x 200000 / 250) = 125.7: Johnson 113.1 (250 - (250 x 36.33)² /
-    (4 pi² 200000)) = 27.1kN."""
+    """At 53.4N·m: F = 53400 / 3.3988 = 15711N. The root at ISO 2904's d3 = 16 - 4 - 2 x 0.25 = 11.5mm (A 103.87mm²):
+    151.3MPa; the thread's torque 15711 x 1.7488 = 27.48N·m, tau = 16T / (pi 11.5³) = 92.0MPa; von Mises sqrt(151.3² +
+    3 x 92.0²) = 219.7MPa, under steel's 250. Shear: 12.5 turns; the screw's teeth at d3, 2 + (14 - 11.5) tan 15deg =
+    2.670mm wide: 15711 / (pi 11.5 x 2.670 x 12.5) = 13.03MPa; the nut's at the major, 2.536mm: 15711 / (pi 16 x 2.536
+    x 12.5) = 9.86MPa, against 250/sqrt3 = 144.3 and 165/sqrt3 = 95.3. Buckling: r = d3/4 = 2.875mm, KL/r = 37.91
+    under the transition pi sqrt(2 x 200000 / 250) = 125.7: Johnson 103.87 (250 - (250 x 37.91)² / (4 pi² 200000)) =
+    24.8kN."""
     force, root, shear, buckle = _checks()
     assert all(c.ok for c in (force, root, shear, buckle))
     assert force.measured.value == pytest.approx(7856, abs=1) and "rated 5kN" in force.note
     k = 7 * math.tan(math.atan(4 / (math.pi * 14)) + math.atan(0.15 / math.cos(math.radians(15))))  # 1.7488mm
     f = 53400 / (k + 1.65)
-    sigma, tau = f / (math.pi * 36), 16 * f * k / (math.pi * 12 ** 3)
-    assert root.measured.value == pytest.approx(math.sqrt(sigma ** 2 + 3 * tau ** 2), rel=1e-4)
-    assert root.measured.value == pytest.approx(197.4, abs=0.1) and "250MPa" in root.expected
-    # the grey-iron nut governs: 9.86 of 95.3MPa (0.103) against the screw's 13.1 of 144 (0.091)
+    d3 = 11.5
+    assert TR16.screw_minor_d.value == pytest.approx(d3) and TR16.minor_d.value == pytest.approx(12)
+    sigma, tau = f / (math.pi * d3 ** 2 / 4), 16 * f * k / (math.pi * d3 ** 3)
+    assert root.measured.value == pytest.approx(math.sqrt(sigma ** 2 + 3 * tau ** 2), rel=1e-9)
+    assert root.measured.value == pytest.approx(219.7, abs=0.1) and "250MPa" in root.expected
+    # the grey-iron nut governs: 9.86 of 95.3MPa (0.103) against the screw's 13.0 of 144 (0.090)
     assert shear.measured.value == pytest.approx(f / (math.pi * 16 * 2.5359 * 12.5), rel=1e-4)
-    assert "13.1MPa" in shear.note and "nut <= 95.3MPa" in shear.expected
-    slender = 109 / 3
-    johnson = math.pi * 36 * (250 - (250 * slender) ** 2 / (4 * math.pi ** 2 * 200000))
+    w = 2 + 2.5 * math.tan(math.radians(15))
+    assert f"{f / (math.pi * d3 * w * 12.5):.3g}MPa" in shear.note and "nut <= 95.3MPa" in shear.expected
+    slender = 109 / (d3 / 4)
+    johnson = math.pi * d3 ** 2 / 4 * (250 - (250 * slender) ** 2 / (4 * math.pi ** 2 * 200000))
     assert buckle.measured.value == pytest.approx(f) and f"{johnson / 1000:.3g}kN" in buckle.expected
-    assert "Johnson" in buckle.note or "KL/r 36.3" in buckle.note
+    assert johnson == pytest.approx(24790, abs=10) and "KL/r 37.9" in buckle.note
+
+
+def test_the_screws_minor_diameter():
+    """ISO 2904's a_c by pitch (Tr10x2 0.25mm: d3 7.5mm; Tr40x7 0.5mm: 32mm; Tr60x14 1mm: 44mm), ISO 724's metric
+    d3 = d - 1.22687P (M10: 8.160mm)."""
+    assert thread.trapezoidal("Tr10x2").screw_minor_d.value == pytest.approx(7.5)
+    assert thread.trapezoidal("Tr40x7").screw_minor_d.value == pytest.approx(32.0)
+    assert thread.trapezoidal("Tr60x14").screw_minor_d.value == pytest.approx(44.0)
+    assert thread.metric("M10").screw_minor_d.value == pytest.approx(10 - 1.22687 * 1.5)
+    assert thread.pipe("G3/4").screw_minor_d == thread.pipe("G3/4").minor_d
 
 
 def test_the_checks_fail_naming_the_fix():

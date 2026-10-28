@@ -148,3 +148,37 @@ def test_a_stiffness_off_the_tubes_moves_with_its_part():
         weld.frame_checks(t, holds=[weld.Hold((0 * mm, 0 * mm, 0 * mm), fix="all", on=t.run)],
                           cases={"push": [weld.Load(tip, (50 * N, 0 * N, 0 * N))]},
                           stiffness=[weld.Stiffness("push", at=beside)])
+
+
+def test_the_chains_top_run_is_the_tangent_over_ring_and_cog():
+    """Equal ring and cog on a level axle: the top run is level, r above both centres, so the chain pulls straight
+    back with T = 1100 x 175 cos 45deg / r. A smaller cog tilts it down toward the axle: (r - r2) / L of a radian."""
+    level = weld.pedalling((0 * mm, 0 * mm, 0 * mm), (-400 * mm, 0 * mm, 0 * mm), ring=50 * mm, cog=50 * mm)
+    _, chain = level["pedal right"]
+    fx, fy, fz = (f.value for f in chain.force)
+    assert fz == pytest.approx(0, abs=1e-9) and fy == pytest.approx(0, abs=1e-9)
+    assert -fx == pytest.approx(1100 * 175 * math.cos(math.radians(45)) / 50)
+    _, chain = weld.pedalling((0 * mm, 0 * mm, 0 * mm), (-400 * mm, 0 * mm, 0 * mm), ring=101 * mm,
+                              cog=34.7 * mm)["pedal right"]
+    fx, _, fz = (f.value for f in chain.force)
+    assert math.atan2(-fz, -fx) == pytest.approx(math.asin((101 - 34.7) / 400), rel=1e-9)
+
+
+def test_a_branch_beside_its_run_has_its_toe_nearer():
+    """A branch ending 10mm off the run's axis (a seat stay beside the seat tube) leaves the run's outside
+    sqrt(19.05² - 10²) = 16.21mm along it from its end, where a centred one leaves at the run's radius."""
+
+    class Beside(Assembly):
+        def build(self):
+            self.run = weld.tube((-150 * mm, 0 * mm, 0 * mm), (150 * mm, 0 * mm, 0 * mm), od=RUN[0] * mm,
+                                 wall=RUN[1] * mm)
+            self.branch = weld.tube((0 * mm, 10 * mm, 0 * mm), (0 * mm, 10 * mm, L * mm), od=12.7 * mm,
+                                    wall=0.889 * mm)
+            self.j = weld.cope(self.branch, onto=self.run)
+
+    t = Beside()
+    t.record()
+    with using(STEEL):
+        tf = weld.tube_frame(t)
+    [toe] = {e for m, ends in enumerate(tf.toes) for e in ends if tf.member_parts[m] is t.branch and e is not None}
+    assert toe == pytest.approx(math.sqrt(19.05 ** 2 - 10 ** 2))

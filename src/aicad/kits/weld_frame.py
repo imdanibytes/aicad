@@ -8,8 +8,9 @@ A cope welds the branch's end, rigidly, to the nearest point of each run's centr
 off the run's axis, as a seat stay does beside the seat tube); a slot or a socket welds the tube's end to the part it
 is welded to, which is taken as rigid (a dropout plate, a fork crown): one node at the part's origin. The welds are
 rigid: no joint flexes and no tube wall ovalises where another meets it, so the frame reads stiffer than a real one.
-A branch's stresses are read at its weld's toe, the run's radius in from the joint's node along it (a square tee's;
-a slanted branch's toe lies further in on one side, its heel nearer); a run's at the node.
+A branch's stresses are read at its weld's toe, where it leaves the run's outside: sqrt(R² - e²) in from its end,
+R the run's radius and e how far its end lies off the run's axis (a square tee's; a slanted branch's toe lies further
+in on one side, its heel nearer); a run's at the node.
 
 **Loads and holds**: `weld.Load(at=(x, y, z), force=(fx, fy, fz), moment=None, on=None)` and `weld.Hold(at=, fix="xyz",
 on=None)`, points in the assembly's axes; on the tube whose centreline passes nearest within its radius (or `on=` a
@@ -50,9 +51,10 @@ ISO_4210_6 = Source("ISO 4210-6:2014 Cycles, test methods for frame and fork", "
                     note="from memory, unread (the standard is sold; no open copy fetched): check the forces, the "
                          "crank angle and the counts against it before trusting a margin")
 CHAIN = Source("a pedalling crank's torque taken by its chain", "T = F x (the pedal's lever about the spindle) / r "
-               "(the chainring's pitch radius), the chain's top run toward the rear axle", "typical",
-               note="assumed: the test's dummy crank set held by a chain to the rear axle, a 50T ring (r 101mm), "
-                    "the chainline 43.5mm out on the right (a road double's)")
+               "(the chainring's pitch radius), the chain's top run along the tangent over the ring and the rear "
+               "cog", "typical",
+               note="assumed: the test's dummy crank set held by a chain to the rear axle, a 50T ring (r 101mm) and a "
+                    "17T cog (r 34.7mm, 12.7mm pitch), the chainline 43.5mm out on the right (a road double's)")
 EN_1993_1_9 = Source("EN 1993-1-9:2005 Fatigue (and the IIW Recommendations, Hobbacher 2016)", "a fillet-welded "
                      "load-carrying joint, the crack at the toe: detail category 71 (delta sigma_C 71MPa at 2e6 "
                      "cycles), slope m 3: delta sigma_R = delta sigma_C (2e6 / N)^(1/3); gamma_Mf 1.0", "standard",
@@ -277,7 +279,10 @@ def tube_frame(assembly: Assembly, points=(), source=None) -> TubeFrame:
     nodes, bodies, member_parts, toes = {}, {}, [], []
     weld_points = {}  # a tube's key -> [(point, the toe's distance in from it)]
     for bkey, p, okey, q in welds:
-        weld_points.setdefault(bkey, []).append((p, runs[okey].part.od.value / 2 if q is not None else 0.0))
+        # a branch's toe: where it leaves the run's outside, sqrt(R² - e²) along it from its end, e its end's
+        # offset from the run's axis (a seat stay beside the seat tube: less than the run's radius)
+        toe = 0.0 if q is None else math.sqrt(max((runs[okey].part.od.value / 2) ** 2 - math.dist(p, q) ** 2, 0.0))
+        weld_points.setdefault(bkey, []).append((p, toe))
         if q is not None:
             weld_points.setdefault(okey, []).append((q, 0.0))
     for key, run in runs.items():
@@ -345,13 +350,14 @@ def _attach(runs, rigid, p, on, source):
 # --- the loads ------------------------------------------------------------------------------------------------------
 
 def pedalling(bb, axle, *, force=None, crank=175 * mm, angle=45 * deg, tread=150 * mm, ring=101 * mm,
-              chainline=43.5 * mm) -> dict:
+              cog=34.7 * mm, chainline=43.5 * mm) -> dict:
     """ISO 4210-6's pedalling test (4.3, from memory, unread) as two cases, `{"pedal left": [...], "pedal right":
     [...]}`, each its pedal's force and the chain's pull, resolved at the bottom bracket's middle `bb` (a point in
     the assembly's axes). The frame's own axes: x forward, z up, y to the left; the crank `crank` long at `angle`
     forward and down, the pedal `tread` out from the mid-plane; `force` (default 1100N, a racing bicycle's) straight
     down on it. The crank's torque goes to the chain (`CHAIN`): a ring of pitch radius `ring` on the right,
-    `chainline` out, its top run pulling toward the rear `axle`'s middle, so the spindle takes no torque."""
+    `chainline` out, its top run the tangent over the ring and the rear cog (pitch radius `cog`, on the rear `axle`),
+    so the spindle takes no torque."""
     from aicad.core.units import N
 
     source = caller_source()
@@ -360,16 +366,28 @@ def pedalling(bb, axle, *, force=None, crank=175 * mm, angle=45 * deg, tread=150
     a = math.radians(require(angle, "angle", "weld.pedalling angle", source).value)
     q = require(tread, "length", "weld.pedalling tread", source).value
     r = require(ring, "length", "weld.pedalling ring", source).value
+    r2 = require(cog, "length", "weld.pedalling cog", source).value
     cl = require(chainline, "length", "weld.pedalling chainline", source).value
     b, ax = _pt(bb, "weld.pedalling bb", source), _pt(axle, "weld.pedalling axle", source)
-    if not (f > 0 and c > 0 and r > 0):
-        raise _err("weld.pedalling force, crank and ring are more than 0", source)
+    if not (f > 0 and c > 0 and r > 0 and r2 > 0):
+        raise _err("weld.pedalling force, crank, ring and cog are more than 0", source)
+    # the top run: the tangent over both sprockets, its normal n (upward) with n . (cog - ring) = r - r2
+    span = (ax[0] - b[0], ax[2] - b[2])
+    length = math.hypot(*span)
+    if not length > abs(r - r2):
+        raise _err("weld.pedalling axle is too near the bottom bracket for the ring and the cog", source)
+    u = (span[0] / length, span[1] / length)
+    v = (-u[1], u[0]) if u[0] >= 0 else (u[1], -u[0])  # square to the centre line, upward (z > 0)
+    sb = (r - r2) / length
+    cb = math.sqrt(1 - sb * sb)
+    n2 = (v[0] * cb + u[0] * sb, v[1] * cb + u[1] * sb)
+    top = (r * n2[0], -cl, r * n2[1])  # the chain's top run leaves the ring here
+    rear = (span[0] + r2 * n2[0], -cl, span[1] + r2 * n2[1])  # and meets the cog here
     out = {}
     for name, side in (("pedal left", 1.0), ("pedal right", -1.0)):
         pedal = (c * math.cos(a), side * q, -c * math.sin(a))
         fp = (0.0, 0.0, -f)
-        top = (0.0, -cl, r)  # the chain's top run leaves the ring here
-        d = _sub((ax[0] - b[0], -cl, ax[2] - b[2] + r), top)
+        d = _sub(rear, top)
         n = math.sqrt(_dot(d, d))
         d = tuple(x / n for x in d)
         # the pedal's torque about the spindle (y) taken by the chain's pull T along d at `top`
@@ -525,9 +543,9 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
                 if ratio > rows.get(part, (0.0,))[0]:
                     rows[part] = (ratio, rng, allow, "welded" if wld is not None else "parent")
                 if worst is None or ratio > worst[0]:
-                    worst = (ratio, rng, allow, part, wld is not None)
+                    worst = (ratio, rng, allow, part, wld is not None, metal_name)
         between = " to ".join(cyc.cases) if b is not None else f"0 to {cyc.cases[0]}"
-        parent, wld = _allowable(sf.members[0].tag[1].name, cyc.count, True)
+        parent, wld = _allowable(worst[5], cyc.count, True)  # the worst tube's own metal
         listed = ", ".join(f"{t} {_n(r[1])} of {_n(r[2])}" for t, r in sorted(rows.items(), key=lambda kv: -kv[1][0]))
         out.append(check_of(
             f"frame fatigue {between}, {cyc.count:,} cycles", worst[0] <= 1.0, Quantity(worst[1], "stress"),
@@ -535,7 +553,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             f"{worst[3]}'s stress range {_n(worst[1])}MPa is over its {_n(worst[2])}MPa at {cyc.count:,} cycles: a "
             f"larger or thicker tube, or a gusset at the joint",
             f"the worst {worst[3]}, {_n(worst[1])}MPa of {_n(worst[2])}MPa ({'welded end' if worst[4] else 'tube'}); "
-            f"allowable at {cyc.count:,} cycles: a weld {_n(wld)}MPa (FAT {FAT.value:g}, {EN_1993_1_9}), the tube "
+            f"allowable at {cyc.count:,} cycles ({worst[5]}): a weld {_n(wld)}MPa (FAT {FAT.value:g}, {EN_1993_1_9}), the tube "
             + (f"{_n(parent)}MPa ({SHIGLEY_SN})" if parent is not None else "unread")
             + f"; each tube's worst range of its allowable, MPa: {listed}"))
     for st, n in zip(stiffness, stiff_nodes):

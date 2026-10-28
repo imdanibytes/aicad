@@ -11,9 +11,10 @@ from memory).
 
 **The checks** (`thread.clamp_checks`): the force from the hand torque against the rated one; then at the peak
 torque (a handle leaned on, or both hands): the root section (the minor diameter) in compression or tension and the
-thread's torque, by von Mises against the screw's yield; the threads' shear over the engaged length, the screw's
-teeth at its minor diameter and the nut's at the major, each tooth's width there read from the basic profile and
-the load shared evenly (the first turn carries more: Shigley's simple model); and the screw's buckling between its
+thread's torque, by von Mises against the screw's yield, at the screw's minor diameter d3 (`ThreadSpec.screw_minor_d`:
+ISO 2904's d - P - 2a_c, ISO 724's d - 1.22687P); the threads' shear over the engaged length, the screw's teeth at d3
+and the nut's at the major diameter, each tooth's width there read along the basic profile's flanks and the load
+shared evenly (the first turn carries more: Shigley's simple model); and the screw's buckling between its
 thrust collar and its nut (Euler or Johnson, `aicad.structure.data.strut_load`), when it pushes."""
 import math
 
@@ -191,7 +192,7 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
                   f"{_kn(f_hand)} from {t / 1000:g}N·m (rated {_kn(rated_n)}): {k_thread:.3g}mm of torque per N turns "
                   f"the thread, {k_collar:.3g}mm the collar; {how}")]
     # the root section between the collar and the nut: the axial force and the thread's share of the torque
-    d3 = spec.minor_d.value
+    d3 = spec.screw_minor_d.value  # d3: ISO 2904's d - P - 2a_c, ISO 724's d - 1.22687P
     area = math.pi * d3 ** 2 / 4
     sigma = f_peak / area
     tau = 16 * f_peak * k_thread / (math.pi * d3 ** 3)

@@ -10,6 +10,7 @@ back out of those cells. Pure.
   - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`), on its spec's nominal size; a fit outside
     the tables reads its plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286
     class; a press fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
+    a split bore (`mech.split_bore`) adds what it is bored with: `⌀30 H7 (+0.021/0) THRU, bored with cap bolted on`;
   - anything else (a plain `Holes(d)`, a nut trap, a panel cut) `⌀8 THRU`, its seats after it.
   `(text, gaps)`.
 - `hole_callouts(rows)`: the `HoleRow`s grouped by feature (their letter) and face, in table order, one `Callout`
@@ -93,6 +94,8 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
             head = f"{size} {deep}"
         else:
             head = f"⌀{d} {deep}"
+        if getattr(call, "shared", None):  # a split bore (`mech.split_bore`): machined with its other half on
+            head = f"{head}, {call.shared}"
     return _count(n) + ", ".join([head] + seats), gaps
 
 

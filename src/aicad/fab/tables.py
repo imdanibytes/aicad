@@ -45,7 +45,8 @@ class HoleCall:
     ("normal"; None: a mount's, which names no fit), the `item` it is for ("M5", an insert's name), a slot's
     `(width, free length, shop axis)` (its overall length is the two summed), the `feature` it is of (the
     `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on: M9 fix
-    batch 7; None for others)."""
+    batch 7; None for others). `shared`: a split bore's words, "bored with cap bolted on" (`mech.split_bore`, plan
+    rev 2 item 10), which its callout carries; None for others."""
 
     purpose: str
     kind: str
@@ -60,6 +61,7 @@ class HoleCall:
     slot: tuple | None = None
     feature: str = ""
     nominal: float | None = None
+    shared: str | None = None
 
 
 def _mm(v: float) -> str:

@@ -552,6 +552,7 @@ class ZStage(Stage):
         # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
         self.switch = LimitSwitch("D2HW_LONG_HINGE", adjusted=True).at(*Z_SW, axis="-x", turn=180 * deg)
         self.sw_plate = ZSwitchPlate().at(*Z_SW)
+        self.sw_strip = ZSwitchStrip().at(Z_SW[0] + ZSwitchPlate.screws_at[0][0], Z_SW[1], SHELF[1] + BRACKET_T)
 
     def tool_extras(self, lay):
         # the spindle in its clamp, its cutter and the clamp's caps (a subclass that changes the tool overrides this,
@@ -594,7 +595,7 @@ class ZStage(Stage):
         yield reach(self.switch.case.holes)
         # W3 fix batch 14: the switch's plate on its slots (sheet metal round two: into the motor bracket's shelf,
         # before the switch goes on over them)
-        yield screw_fits(M3, 8 * mm, through=self.sw_plate.screws, into=self.mplate.sw_plate_taps)
+        yield screw_fits(M3, 10 * mm, through=self.sw_plate.screws, into=self.sw_strip.taps)
         yield reach(self.sw_plate.screws, without=[self.switch])
         yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
                   "the docstring's option 5)")
@@ -733,7 +734,7 @@ class ZMotorBracket(Part):
     clearance holes into the end's taps), the motor on its outer face, its pilot through it and its four M4 into PEM
     CLS-M4-2 clinch nuts pressed in from the bed's side; and the Z switch's shelf, a flange 17.5mm long bent back from a
     notch in its top over the bed's -y rib, 8mm under the face's old top, where the 12mm plate's step had the switch's
-    plate: the plate's two M3 into CLS-M3-2 nuts in it (its leg past them by their edge distance). The face stands 14mm up over the rails' plane by the notch (no
+    plate: the plate's two M3 through it into a tapped steel strip under it (`ZSwitchStrip`, until hardware round two's CLS-M3-2 clinch nuts land). The face stands 14mm up over the rails' plane by the notch (no
     higher: the brake bends the shelf with the face's top past its line, which dips into the die's V as both sides
     rise; at 16mm it met the die, sheet-bend-order). The coupler's clamp screw, 11.45mm short of the motor's face, is
     over the bed's open trench now, reached from above."""
@@ -774,9 +775,28 @@ class ZMotorBracket(Part):
         self.shelf = Flange(self.notch.end, length=leg, toward=self.body.side["-u"], ends=(0 * mm, self.t),
                             relief=self.t)
         self.shelf_top = Datum.frame(at=(0 * mm, 0 * mm, floor + 2 * self.t), normal="+z")  # r = t, steel's least
-        # (a 2mm tap stands in for the PEM CLS-M3-2's thread until the clinch nuts land)
-        self.sw_plate_taps = Holes(hole.tapped(M3), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
+        # clearance for the switch plate's M3, into the tapped strip under the shelf (until the PEM CLS-M3-2 clinch
+        # nuts of hardware round two land)
+        self.sw_plate_holes = Holes(hole.clearance(M3), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
                                                        for x, y in ZSwitchPlate.screws_at]).through(self.shelf_top)
+
+
+class ZSwitchStrip(Part):
+    """The Z switch plate's nut strip, a 4 x 10mm steel flat bar drilled and tapped, under the motor bracket's shelf
+    (its top on the shelf's underside): the plate's two M3 through the shelf into its taps, over 1·d of thread in
+    steel. It stands in for the PEM CLS-M3-2 clinch nuts that hardware round two brings, which the shelf's 2mm alone
+    cannot hold."""
+
+    process = "cnc"
+    material = "steel"
+    designation = "Z switch nut strip"
+
+    def build(self):
+        (_, y0), (_, y1) = ZSwitchPlate.screws_at
+        self.body = Box(10 * mm, y1 - y0 + 10 * mm, 4 * mm).at(0 * mm, 0 * mm, -4 * mm)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.taps = Holes(hole.tapped(M3), at=[xyz(x=0 * mm, y=y) for _, y in ZSwitchPlate.screws_at]
+                          ).through(self.top)
 
 
 class Base(Part):

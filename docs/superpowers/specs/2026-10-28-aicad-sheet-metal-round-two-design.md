@@ -181,8 +181,8 @@ Carry-overs:
   Until then:
   - the motor's four M4 go into plain holes of the nut's size;
   - `motor_fits` is empty for Z;
-  - the switch plate's M3 go into a tapped placeholder, and its `screw_fits` fails on the 2mm engagement (a visible
-    mismatch, not carved out).
+  - the switch plate's M3 go through the shelf into a tapped 4mm steel strip under it (`ZSwitchStrip`), as the
+    shelf's 2mm alone holds under 1·d of thread.
 - **The fan's leads and its thread-forming screws.** They are not modelled; the fan's `not_checked` says so.
 - **Nesting.** It is bottom-left in quarter turns only: no free rotation, no common-line cuts, no remnants.
 - **The bend order.** Its folds are sharp (the tools are grown by half the thickness instead), and a hem is

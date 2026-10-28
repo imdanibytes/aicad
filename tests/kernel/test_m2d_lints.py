@@ -446,7 +446,9 @@ def test_each_registered_lint_matches_its_implementation():
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
             # the garden shed: the framing members' stock
-            "timber-stock", "timber-length"} == set(LINTS)
+            "timber-stock", "timber-length",
+            # the table: the wood lints
+            "wood-stock", "wood-blank", "wood-grain"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -484,6 +486,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "framing-nail-through", "framing-nail-split", "framing-notch",
                                            # the gripper: flex.checks' warnings, not lints
                                            "flex-fatigue", "flex-layers", "flex-root",
+                                           # the table: wood.checks' warning, not a lint
+                                           "wood-tenon",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

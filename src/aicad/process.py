@@ -149,6 +149,13 @@ PROCESSES = {
                       "and trimmed where it bears, nailed (aicad.kits.framing)", None, ("timber-stock", "timber-length", "hole-edge"),
                       lints_module="aicad.kernel.timber_lints", machined=True, fab_module="aicad.kernel.fab_timber",
                       colour="#C8A165"),
+    # solid wood, sawn from rough stock, planed and joined in a woodshop (by hand, a table saw, a router): the stock it
+    # is dressed from and its grain (`aicad.kernel.wood_lints`, `aicad.wood_rules`); the cut list in the fab pack
+    # (`aicad.kernel.fab_wood`)
+    "wood": Process("wood", "solid wood: sawn from rough stock, planed and joined in a woodshop (hand tools, a table "
+                            "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-grain", "hole-edge"),
+                    lints_module="aicad.kernel.wood_lints", part_file="step", fab_module="aicad.kernel.fab_wood",
+                    colour="#B5835A"),
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None),
 }
@@ -215,6 +222,20 @@ MATERIALS = {
     "c24": 0.42,
     "spf": 0.42,
     "oak": 0.75,
+    # solid woods (the table example), each typical: the specific gravity at 12% moisture content (the Wood Handbook's
+    # table 5-3, remembered: the cloud environment could not open it) times 1.12; their seasonal movement is
+    # `aicad.wood_rules.SPECIES`
+    "white_oak": 0.76,
+    "red_oak": 0.70,
+    "walnut": 0.61,
+    "cherry": 0.56,
+    "maple": 0.70,
+    "ash": 0.67,
+    "beech": 0.72,
+    "birch": 0.69,
+    "poplar": 0.47,
+    "douglas_fir": 0.54,
+    "white_pine": 0.39,
     "plywood": 0.60,
     # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'
     # averages for 3/4in panels, ANSI A208.2 Grade 130). HDF (thin, dry-process): Kronospan-MOFA Thin HDF v5.5
@@ -550,5 +571,9 @@ def check_parts(root, profile) -> None:
     shop_of(root, profile)
     if process_of(root, profile).value == "mould":
         mould_of(root, profile)
+    if process_of(root, profile).value == "wood":
+        from aicad.wood_rules import check_part
+
+        check_part(root)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

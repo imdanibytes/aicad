@@ -364,11 +364,22 @@ def _positions(decl) -> list:
 
 
 def _keys(node, part, decl) -> frozenset:
-    """The units' keys `part` (named in `without=`) stands for (`access._left_out`'s, for one part)."""
+    """The units' keys `part` (named in `without=`) stands for (`access._left_out`'s, for one part); a tuple of parts
+    (a glue-up, taken off as one: `kernel.build_order`) stands for all of theirs."""
+    if isinstance(part, tuple):
+        return frozenset().union(*(_keys(node, p, decl) for p in part))
     unit = _child(node, part, decl)
     if hasattr(part, "instances"):
         return frozenset(unit.children)
     return frozenset(_leaf_keys(node, part, decl))
+
+
+def mover_name(node, part) -> str:
+    """How a step names its mover: a child's path below `node`, a pattern's name, a glue-up's (a tuple) joined with
+    " + "."""
+    if isinstance(part, tuple):
+        return " + ".join(mover_name(node, p) for p in part)
+    return rel(node, part) if not hasattr(part, "instances") else part.name
 
 
 def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
@@ -842,7 +853,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
         return None if found is None else _offer_text(node, decl, *found)
 
     for i, part in enumerate(order):
-        name = rel(node, part) if not hasattr(part, "instances") else part.name
+        name = mover_name(node, part)
         movers = _keys(node, part, decl)
         if movers and movers <= left:  # it came off with an earlier part (a companion): nothing more to do
             offs.append(Off(name, (), (), None, False, 0.0, note="already off (it came off with an earlier part)"))
@@ -974,8 +985,11 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
 
 
 def _paste_part(node, part) -> str:
-    """How the checking node's build() names `part` (`self.lid`, `self.x.z`)."""
+    """How the checking node's build() names `part` (`self.lid`, `self.x.z`); a glue-up's (a tuple) parts each."""
     from aicad.core.part import one_level
+
+    if isinstance(part, tuple):
+        return ", ".join(_paste_part(node, p) for p in part)
 
     if part.owner is node.part:
         return f"self.{part.name}"

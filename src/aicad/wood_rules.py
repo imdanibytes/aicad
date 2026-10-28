@@ -1,0 +1,311 @@
+"""The solid-wood rules the wood lints, the wood kit's checks and the fab pack's cut list read
+(`aicad.kernel.wood_lints`, `aicad.kernel.wood_checks`, `aicad.kernel.fab_wood`), each on its source: how much a
+board moves across its grain as the air's humidity changes with the seasons, the rough stock a hardwood board is
+dressed from, and the proportions of a mortise and tenon.
+
+**Grain.** A `wood` part's class may set `grain`, the axis its grain runs along in its own axes (`"x"`, `"y"`, `"z"`,
+a sign is ignored), else it runs along the part's longest own extent (`grain_of`; a board's length); `sawn`, how its
+board was sawn from the log (`"flat"`, the default: its face is the growth rings' tangent, so its width moves by the
+tangential coefficient and its thickness by the radial one; `"quarter"`: the other way round; `"rift"`: their mean
+both ways); and `boards`, the number of boards a wide part is glued up from (1). A bad value is `bad-profile` at the
+class line that set it.
+
+**Movement** (Wood Handbook, chapters 4 and 13): wood takes up and gives off water until it reaches the equilibrium
+moisture content (EMC) of the air round it, which the Hailwood-Horrobin sorption model gives from the relative
+humidity and temperature (`emc`); between 6% and 14% moisture content a board's size across its grain changes by
+`D · C · ΔMC` (`movement`), C the species' tangential or radial dimensional change coefficient (`SPECIES`), and along
+its grain by about a fiftieth of that (modelled as none). The project's `[wood]` section sets the indoor humidity's
+seasonal range (`rh = ["30%", "65%"]`, a heated home's winter to its humid summer, typical), the temperature (21°C)
+and the moisture content the wood is worked at (`made = "8%"`, kiln-dried furniture stock): a board shrinks from
+`made` to the driest season's EMC and swells to the dampest's (`seasonal`).
+
+**Stock** (NHLA's rules): hardwood is sold rough by the quarter inch, 4/4 (1in) to 16/4, and dressed by the shop;
+`QUARTERS` lists the thickest each dresses to (the standard surfaced-two-sides thickness). A board is sold in random
+widths, and boards wider than about 200mm are scarce and cup: a wider part is glued up from narrower boards
+(`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`) and
+a waste factor to the total (`WASTE`).
+
+The coefficients are the Wood Handbook's table 4-5 (FPL-GTR-282, 2021; the same as the 2010 edition) and the dressed
+thicknesses NHLA's; the cloud environment this was written in could not open fs.usda.gov or NHLA's pages, so the
+figures are given as remembered from those tables and labelled so (`remembered`): check them against the tables.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.cards._core import Source
+from aicad.errors import AicadError
+
+INCH = 25.4  # mm
+
+WOOD_HANDBOOK_EMC = Source("USDA Forest Products Laboratory, Wood Handbook (FPL-GTR-282, 2021)", "chapter 4, "
+                           "equation 4-5 (Hailwood-Horrobin, after Simpson 1973): the equilibrium moisture content "
+                           "from relative humidity and temperature; 9.2% at 21°C (70°F) and 50% RH (table 4-2)",
+                           "standard", url="https://www.fpl.fs.usda.gov/documnts/fplgtr/fplgtr282/fpl_gtr282.pdf",
+                           note="remembered: the cloud environment could not open fs.usda.gov; the coefficients "
+                                "reproduce table 4-2 (6.2% at 30% RH, 12.0% at 65%, 16.0% at 80%, all at 70°F)")
+WOOD_HANDBOOK_SHRINK = Source("USDA Forest Products Laboratory, Wood Handbook (FPL-GTR-282, 2021)", "table 4-5, "
+                              "coefficients for dimensional change due to shrinkage or swelling within moisture "
+                              "content limits of 6% to 14% (radial and tangential, per 1% of moisture content); "
+                              "equation 4-7, ΔD = D·C·(MF − MI)", "standard",
+                              url="https://www.fpl.fs.usda.gov/documnts/fplgtr/fplgtr282/fpl_gtr282.pdf",
+                              note="remembered: the cloud environment could not open fs.usda.gov, so each value is "
+                                   "as remembered from the table; check them. Flatsawn white oak, 0.00365 a point, "
+                                   "gives the woodworkers' rule of 1/4in per 12in of width over a season")
+RH_RANGE = Source("indoor relative humidity over the year", "30% in a heated home's winter to 65% in a humid "
+                  "summer without air conditioning (a range of 6% to 12% EMC at 21°C)", "typical",
+                  note="aicad's default for [wood] rh; a climate-controlled room holds 35% to 55%; a project "
+                       "gives its own")
+MADE_MC = Source("the moisture content furniture is made at", "kiln-dried hardwood for furniture, 6% to 8%; "
+                 "aicad takes 8%", "typical", note="the default of [wood] made: the wood's moisture content when the "
+                                                   "joints are cut and the clearances are set")
+NHLA = Source("NHLA, Rules for the Measurement and Inspection of Hardwood and Cypress", "standard thicknesses of "
+              "rough lumber, 4/4 to 16/4, and their surfaced-two-sides (S2S) thicknesses: 4/4 13/16in, 5/4 "
+              "1-1/16in, 6/4 1-5/16in, 8/4 1-3/4in, 10/4 2-1/4in, 12/4 2-3/4in, 16/4 3-3/4in", "standard",
+              url="https://www.nhla.com/rules-book/",
+              note="remembered: the cloud environment could not open nhla.com; a yard's own dressed sizes differ "
+                   "by a millimetre or two")
+GLUE_UP = Source("gluing up a wide panel", "rip boards to about 100 to 200mm (4 to 8in) wide and edge-glue them: "
+                 "wide boards are scarce and cup", "typical",
+                 note="common shop practice; aicad takes 200mm as the widest one board")
+ALLOWANCES = Source("rough-to-finished allowances", "about 25mm (1in) over the finished length to trim, 6mm (1/4in) "
+                    "over the width to joint and rip; buy 20 to 40% more than the cut list's volume for defects "
+                    "and offcuts", "typical", note="common cut-list practice; aicad takes 25mm, 6mm and 30%")
+TENONS = Source("Popular Woodworking, Tenons rule (and the construction conventions research §4)", "a tenon's "
+                "thickness a third of its rail (up to a half when machine-cut); its length 5 times its thickness or "
+                "more, and at most the leg's width less 6mm", "public",
+                url="https://www.popularwoodworking.com/techniques/tenons-rule-so-here-are-the-rules-on-tenons/",
+                note="docs/superpowers/research/2026-10-01-construction-conventions.md §4")
+CROSS_GRAIN = Source("wood movement and cross-grain fixings (the construction conventions research §4)", "a "
+                     "solid-wood top has no rigid fixing more than 50mm from its fixed line; the other fixings are "
+                     "slotted, buttoned or clipped, the slots running across the grain; breadboard ends are pinned "
+                     "only at the centre, their outer holes elongated", "public",
+                     url="https://workshopcompanion.com/know-how/design/nature-of-wood/wood-movement.html",
+                     note="docs/superpowers/research/2026-10-01-construction-conventions.md §4; aicad reads a glue "
+                          "line as rigid from its middle, so 100mm across the grain")
+BITE = Source("a tabletop button's tongue in its groove", "the tongue keeps at least 3mm in the apron's groove when "
+              "the top has shrunk to its driest", "typical", note="aicad's choice: a button whose tongue leaves "
+                                                                  "its groove no longer holds the top down")
+
+
+@dataclass(frozen=True)
+class Species:
+    """A species' seasonal movement: `title`, and its `radial` and `tangential` dimensional change coefficients
+    (per 1% of moisture content, between 6% and 14%; `WOOD_HANDBOOK_SHRINK`). An engineered sheet (plywood, MDF)
+    has both 0: its cross-laminated or random fibres hold it to a few hundredths of a percent."""
+
+    title: str
+    radial: float
+    tangential: float
+
+    @property
+    def stable(self) -> bool:
+        return self.radial == 0 and self.tangential == 0
+
+
+# by material name (`aicad.process.MATERIALS`): the Wood Handbook's table 4-5, as remembered (`WOOD_HANDBOOK_SHRINK`)
+SPECIES = {
+    "white_oak": Species("white oak", 0.00180, 0.00365),
+    "oak": Species("white oak", 0.00180, 0.00365),  # the built-in "oak" (0.75g/cm³) is white oak
+    "red_oak": Species("northern red oak", 0.00158, 0.00369),
+    "walnut": Species("black walnut", 0.00190, 0.00274),
+    "cherry": Species("black cherry", 0.00126, 0.00248),
+    "maple": Species("sugar (hard) maple", 0.00165, 0.00353),
+    "ash": Species("white ash", 0.00169, 0.00274),
+    "beech": Species("American beech", 0.00190, 0.00431),
+    "birch": Species("yellow birch", 0.00256, 0.00338),
+    "poplar": Species("yellow-poplar", 0.00158, 0.00289),
+    "douglas_fir": Species("Douglas-fir (coast)", 0.00165, 0.00267),
+    "pine": Species("longleaf (southern yellow) pine", 0.00176, 0.00263),  # the built-in pine's 0.55g/cm³
+    "white_pine": Species("eastern white pine", 0.00071, 0.00212),
+    "plywood": Species("plywood", 0.0, 0.0),
+    "birch_plywood": Species("birch plywood", 0.0, 0.0),
+    "mdf": Species("MDF", 0.0, 0.0),
+    "hdf": Species("HDF", 0.0, 0.0),
+    "hardboard": Species("hardboard", 0.0, 0.0),
+}
+
+SAWN = ("flat", "quarter", "rift")
+RH_DEFAULT = (30.0, 65.0)  # %, `RH_RANGE`
+TEMPERATURE_DEFAULT = 21.0  # °C
+MADE_DEFAULT = 8.0  # % moisture content, `MADE_MC`
+MC_VALID = (6.0, 14.0)  # %: the range table 4-5's coefficients hold over
+
+# NHLA's quarters: (name, rough inches, the thickest it dresses to, mm), `NHLA`
+QUARTERS = (("4/4", 1.0, 13 / 16 * INCH), ("5/4", 1.25, 17 / 16 * INCH), ("6/4", 1.5, 21 / 16 * INCH),
+            ("8/4", 2.0, 1.75 * INCH), ("10/4", 2.5, 2.25 * INCH), ("12/4", 3.0, 2.75 * INCH),
+            ("16/4", 4.0, 3.75 * INCH))
+WIDEST_BOARD = 200.0  # mm, `GLUE_UP`
+WIDTH_ALLOWANCE = 6.0  # mm, `ALLOWANCES`
+LENGTH_ALLOWANCE = 25.0  # mm, `ALLOWANCES`
+WASTE = 0.30  # `ALLOWANCES`
+TENON_THICKNESS = (0.25, 0.5)  # of the rail's thickness: refused outside (a third typical), `TENONS`
+TENON_LENGTH = 5.0  # thicknesses: shorter warns, `TENONS`
+CROSS_GRAIN_WIDTH = 100.0  # mm: a glue line across the grain wider than this fails, `CROSS_GRAIN`
+BITE_MIN = 3.0  # mm, `BITE`
+
+
+def remembered() -> tuple:
+    """The sources whose figures are as remembered, not read (the cloud environment blocked them)."""
+    return (WOOD_HANDBOOK_EMC, WOOD_HANDBOOK_SHRINK, NHLA)
+
+
+def emc(rh: float, temperature: float = TEMPERATURE_DEFAULT) -> float:
+    """The equilibrium moisture content (%) of wood in air at `rh` percent relative humidity and `temperature` °C
+    (`WOOD_HANDBOOK_EMC`: the Hailwood-Horrobin model, the Wood Handbook's equation 4-5 with T in °F)."""
+    if not 0 <= rh < 100:
+        raise AicadError(f"relative humidity is from 0% to under 100%, got {rh}", code="bad-profile")
+    t = temperature * 9 / 5 + 32
+    w = 330 + 0.452 * t + 0.00415 * t * t
+    k = 0.791 + 4.63e-4 * t - 8.44e-7 * t * t
+    k1 = 6.34 + 7.75e-4 * t - 9.35e-5 * t * t
+    k2 = 1.09 + 2.84e-2 * t - 9.04e-5 * t * t
+    kh = k * rh / 100
+    return 1800 / w * (kh / (1 - kh) + (k1 * kh + 2 * k1 * k2 * kh * kh) / (1 + k1 * kh + k1 * k2 * kh * kh))
+
+
+def species(material: str | None) -> Species | None:
+    """`material`'s species (`SPECIES`), None for a material that is not a wood aicad knows."""
+    return SPECIES.get(material or "")
+
+
+def coefficient(sp: Species, sawn: str, across: str) -> float:
+    """The dimensional change coefficient of a board of species `sp`, sawn `sawn`, across its `"width"` or its
+    `"thickness"`: a flatsawn board's width moves tangentially and its thickness radially, a quartersawn board's the
+    other way round, a riftsawn board's by their mean both ways."""
+    if sawn == "rift":
+        return (sp.radial + sp.tangential) / 2
+    width = sp.tangential if sawn == "flat" else sp.radial
+    return width if across == "width" else (sp.radial if sawn == "flat" else sp.tangential)
+
+
+def movement(size: float, coeff: float, mc_from: float, mc_to: float) -> float:
+    """The change (mm) of a size `size` (mm) across the grain going from `mc_from` to `mc_to` % moisture content, by
+    the Wood Handbook's equation 4-7 (`WOOD_HANDBOOK_SHRINK`): positive when it swells."""
+    return size * coeff * (mc_to - mc_from)
+
+
+@dataclass(frozen=True)
+class Season:
+    """The year's moisture contents: `driest` and `dampest` (the EMCs of the `[wood] rh` range) and `made` (the
+    wood's when it is worked), %."""
+
+    driest: float
+    dampest: float
+    made: float
+
+    @property
+    def swing(self) -> float:
+        return self.dampest - self.driest
+
+    def strains(self, coeff: float) -> tuple[float, float]:
+        """`(shrink, swell)`: the fractions a size across the grain, with coefficient `coeff`, shrinks by from
+        `made` to the driest season and swells by to the dampest (each 0 or more)."""
+        return max(0.0, coeff * (self.made - self.driest)), max(0.0, coeff * (self.dampest - self.made))
+
+    def text(self) -> str:
+        return f"{self.driest:.1f}% to {self.dampest:.1f}% MC, made at {self.made:.1f}%"
+
+
+def season(profile) -> Season:
+    """The project's `Season` (`[wood] rh`, `temperature`, `made`); the defaults without a profile."""
+    rh = getattr(profile, "wood_rh", RH_DEFAULT) if profile is not None else RH_DEFAULT
+    temp = getattr(profile, "wood_temperature", TEMPERATURE_DEFAULT) if profile is not None else TEMPERATURE_DEFAULT
+    made = getattr(profile, "wood_made", MADE_DEFAULT) if profile is not None else MADE_DEFAULT
+    return Season(emc(min(rh), temp), emc(max(rh), temp), made)
+
+
+def quarter_for(thickness: float) -> tuple | None:
+    """The thinnest NHLA quarter that dresses to `thickness` mm (`QUARTERS`), `(name, rough inches, dressed mm)`, or
+    None when even 16/4 does not (a glued-up or laminated blank)."""
+    for q in QUARTERS:
+        if q[2] >= thickness - 1e-6:
+            return q
+    return None
+
+
+def board_feet(rough_inches: float, width: float, length: float) -> float:
+    """Board feet of rough stock: its thickness in inches (by the quarter) times its width and length in inches,
+    over 144."""
+    return rough_inches * (width / INCH) * (length / INCH) / 144
+
+
+# --- a part's grain, sawing and glue-up (class attributes, read as `aicad.process` reads print_direction) ------------
+
+_AXES = "xyz"
+
+
+def _declared(part, name):
+    from aicad.process import _declared as declared
+
+    return declared(part, name)
+
+
+def _bad(part, where, name: str, message: str) -> AicadError:
+    from aicad.process import _setter_source
+
+    return AicadError(message, path=where.path, source=_setter_source(where, name), code="bad-profile")
+
+
+def grain_axis(part, extents) -> tuple[int, bool]:
+    """`(axis, declared)`: the index (0 x, 1 y, 2 z) of the own axis `part`'s grain runs along, its class's `grain`
+    (`"x"`, `"+x"`, `"-y"` ... ; inherited) else its longest of `extents` (its own box's sizes), and whether it was
+    declared. A bad value is `bad-profile` at the class line that set it."""
+    value, where = _declared(part, "grain")
+    if where is None:
+        return max(range(3), key=lambda i: (extents[i], -i)), False
+    text = value.strip().lstrip("+-") if isinstance(value, str) else None
+    if text not in ("x", "y", "z"):
+        raise _bad(part, where, "grain", f"grain is the own axis the grain runs along, \"x\", \"y\" or \"z\" (a "
+                                        f"board's length), got {value!r}")
+    return _AXES.index(text), True
+
+
+def sawn_of(part) -> str:
+    """`part`'s `sawn` ("flat", "quarter" or "rift"; inherited; "flat" by default)."""
+    value, where = _declared(part, "sawn")
+    if where is None:
+        return "flat"
+    if value not in SAWN:
+        raise _bad(part, where, "sawn", f"sawn is how the board was sawn from the log, one of {', '.join(SAWN)}, got "
+                                        f"{value!r}")
+    return value
+
+
+def boards_of(part) -> int:
+    """How many boards `part` is glued up from (`boards`; inherited; 1)."""
+    value, where = _declared(part, "boards")
+    if where is None:
+        return 1
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise _bad(part, where, "boards", f"boards is how many boards a wide part is glued up from, a whole number "
+                                          f"of at least 1, got {value!r}")
+    return value
+
+
+def axes_across(grain: int, extents) -> tuple[int, int]:
+    """`(width, thickness)`: the two own axes across the grain, the wider first."""
+    a, b = [i for i in range(3) if i != grain]
+    return (a, b) if (extents[a], -a) >= (extents[b], -b) else (b, a)
+
+
+def across_coefficient(sp: Species, sawn: str, grain: int, extents, axis: int) -> float:
+    """The coefficient of a part along its own `axis`: 0 along its grain, else its width's or its thickness's."""
+    if axis == grain:
+        return 0.0
+    width, _ = axes_across(grain, extents)
+    return coefficient(sp, sawn, "width" if axis == width else "thickness")
+
+
+def mm_text(x: float) -> str:
+    return f"{x:.2g}mm" if abs(x) < 1 else f"{x:.3g}mm" if abs(x) < 100 else f"{x:.0f}mm"
+
+
+def check_part(part) -> None:
+    """Raise `bad-profile` for a bad `grain`, `sawn` or `boards` on `part` (`aicad.process.check_parts`)."""
+    grain_axis(part, (1.0, 1.0, 1.0))
+    sawn_of(part)
+    boards_of(part)
+
+
+__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "QUARTERS", "SAWN", "SPECIES", "Season", "Species", "board_feet",
+           "coefficient", "emc", "movement", "quarter_for", "season", "species"]

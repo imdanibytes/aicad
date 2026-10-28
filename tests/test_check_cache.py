@@ -409,7 +409,10 @@ def test_no_check_reads_an_assemblys_meetings():
     src = Path(aicad.__file__).parent
     readers = ("meetings", "meeting_result", "meeting_shape", "meeting_region", "meeting_records")
     allowed = {"kernel/boolean.py", "kernel/evaluate.py", "kernel/lint.py", "kernel/measure_expr.py", "_build.py",
-               "tree.py", "replies.py", "check_cache.py", "core/boolean.py", "core/part.py", "core/graph.py"}
+               "tree.py", "replies.py", "check_cache.py", "core/boolean.py", "core/part.py", "core/graph.py",
+               # wood.checks reads its own kit joints' meetings: a kit's rule is aicad's code, and what it reads (the
+               # two children's bodies and placements) is keyed in the subtree's digest
+               "kernel/wood_checks.py"}
     found = [f"{path.relative_to(src)}: {word}" for path in sorted(src.rglob("*.py"))
              if path.relative_to(src).as_posix() not in allowed
              for word in readers if f".{word}" in path.read_text() or f"{word}(" in path.read_text()]

@@ -447,6 +447,33 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
 ):
     register(_info)
 
+_WOOD = ("wood",)
+
+for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_rules`)
+    LintInfo(
+        "wood-stock", "info", _WOOD,
+        "the rough stock a wood part is dressed from: its finished thickness, width and length (the length along its "
+        "grain), the thinnest hardwood quarter (4/4 to 16/4, NHLA) that dresses to its thickness, the boards it is "
+        "glued up from, its board feet, and its seasonal movement across its width ([wood] rh, made)",
+        "nothing to fix: what the shop buys (aicad export --format fab writes the cut list as wood.md)",
+    ),
+    LintInfo(
+        "wood-blank", "warning", _WOOD,
+        "a wood part no stock gives as one board: thicker than 16/4 dresses to (95mm), or wider than 200mm (a board "
+        "that wide is scarce and cups) with boards = 1",
+        "glue it up: set boards = n on the part (a top of n boards edge-glued), laminate a thick leg, or allow("
+        "'wood-blank', reason=...) naming the stock",
+    ),
+    LintInfo(
+        "wood-grain", "warning", _WOOD,
+        "a wood part whose declared grain runs across its length (its longest extent 3 times or more its extent "
+        "along the grain): short grain, it snaps along the grain",
+        "turn its grain along its length (grain = \"x\" for a part long in x), or allow('wood-grain', reason=...) "
+        "where it is meant (a plug, a button whose tongue the grain runs through)",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
     "hole-edge", "warning", tuple(PROCESSES),  # every process
     "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "

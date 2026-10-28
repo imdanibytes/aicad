@@ -310,7 +310,7 @@ def try_off(ctx: _Ctx, part, left: frozenset) -> Try:
     """`part` (a direct child) taken off with the units in `left` off already: `states.verify`'s step for one part,
     its fixes not searched (`fixes=False`): a failure names what blocks it (`blockers`: the units' keys)."""
     node, decl, g = ctx.node, ctx.decl, ctx.g
-    name = rel(node, part) if not hasattr(part, "instances") else part.name
+    name = S.mover_name(node, part)
     movers = S._keys(node, part, decl)
     if movers and movers <= left:
         return Try(True, movers, "already off (it came off with an earlier part)", (), _Off((), None, 0.0, "", None))
@@ -607,6 +607,33 @@ def _decl(node, decl, declared=None) -> Reach:
     return Reach(targets=(), at=at, desk=False, empty=_empties(node, declared), name=decl.label, source=decl.source)
 
 
+GLUE_UP = "glue-up "  # a glue-up's kid name's head
+GLUE_UP_MOST = 4  # the most parts a glue-up taken off as one holds
+GLUE_UPS = 64  # the most glue-ups tried (each is swept as a part is): the smallest first
+
+
+def glue_ups(assembly, names: list) -> list:
+    """The glue-ups a build order may take off as one, when no part alone frees the rest: each connected set of 2 to
+    `GLUE_UP_MOST` of `names` (children still on) joined by permanent kit joints (`aicad.kits.permanent_pairs`: glued
+    wood joints, welds), smallest first. A woodworker glues a table's end frames up on the bench, then joins them with
+    the long rails: no rail or leg of a mortised frame comes off alone."""
+    from aicad.kits import permanent_pairs
+
+    near: dict = {}
+    on = set(names)
+    for a, b in permanent_pairs(assembly):
+        if a in on and b in on:
+            near.setdefault(a, set()).add(b)
+            near.setdefault(b, set()).add(a)
+    found, frontier = set(), {frozenset([n]) for n in near}
+    for _ in range(GLUE_UP_MOST - 1):
+        frontier = {g | {m} for g in frontier for n in g for m in near[n] if m not in g}
+        found |= frontier
+    order = {n: i for i, n in enumerate(names)}
+    ranked = sorted(found, key=lambda g: (len(g), sorted(g)))[:GLUE_UPS]
+    return [tuple(sorted(g, key=order.get)) for g in ranked]
+
+
 def plan_order(node, decl, profile, declared=None) -> tuple:
     """`(Plan, failure)`: `decl`'s (a `BuildOrder`) build order of `node`'s direct children, planned and verified
     (the module's docstring); `failure` None, or `(code, message)`."""
@@ -638,16 +665,45 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         under.setdefault(t, []).append(s)
 
     def tie(k, remaining):
+        if k.startswith(GLUE_UP):  # a glue-up only after every part alone
+            return (True, math.inf, vols[k])
         support = any(s in remaining and s != k and (s not in riders or s in freed) for s in under.get(k, ()))
-        return (support, vols[k])
+        return (support, vols[k], 0.0)
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
     riders = _riders(node, ctx.g, keys, start)
     found = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+    groups = {}  # a glue-up's kid name -> its members' names, when no part alone frees the rest (`glue_ups`)
+    if found.stuck is not None:
+        for members in glue_ups(node.part, sorted(found.stuck)):
+            name = GLUE_UP + " + ".join(members)
+            groups[name] = members
+            cand[name] = tuple(cand[m] for m in members)
+            keys[name] = frozenset().union(*(keys[m] for m in members))
+            vols[name] = sum(vols[m] for m in members)
+        if groups:
+            freed.clear()
+            again = plan_greedy(sorted(cand), step, tie, order, keys, start,
+                                before={k: (h,) for k, h in riders.items()})
+            if again.stuck is None or len(again.stuck) < len(found.stuck):
+                found = again
     seconds = time.perf_counter() - started
-    for i, (k, r, comps) in enumerate(found.off):  # the riders that came with it (joint() alone)
+    movers = [cand[k] for k, _, _ in found.off]  # in the order taken off, a glue-up as the tuple of its parts
+    glued = {}  # each glue-up taken off: its lead part -> its members
+    for i, (k, r, comps) in enumerate(found.off):  # the riders that came with it (joint() alone); a glue-up's members
+        comps = [c for c in comps if c not in groups]
+        if k in groups:
+            glued[groups[k][0]] = groups[k]
+            k, comps = groups[k][0], [*groups[k][1:], *(c for c in comps if c not in groups[k])]
         found.off[i] = (k, r, sorted({*comps, *(j for j in riders if j not in freed and keys[j] <= r.gone)}))
+    if found.stuck is not None:
+        found.stuck = {k: v for k, v in found.stuck.items() if k not in groups}
     plan = _plan(node, decl, ctx, found, last, seconds)
+    if glued:
+        plan = replace(plan, steps=tuple(
+            replace(st, notes=(*st.notes, f"glued up on the bench first ({', '.join(glued[st.part])}), then fitted as "
+                                          f"one: no part of it comes off alone"))
+            if st.part in glued else st for st in plan.steps))
     if found.broken is not None:
         i, part, previous, r = found.broken
         after = f" after {previous}" if previous is not None else " first"
@@ -664,8 +720,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         return plan, ("build-order-broken", f"{decl.label}: order= entry {i + 1}, {part}{after}: {r.why}; {fix}")
     if found.stuck is not None:
         return plan, ("no-build-order", _stuck_text(node, decl, ctx, found, profile))
-    parts = [cand[k] for k, _, _ in found.off]
-    verdict = S.verify(node, replace(ctx.decl, without=tuple(parts)), profile, fixes=False, tools=ctx.tools)
+    verdict = S.verify(node, replace(ctx.decl, without=tuple(movers)), profile, fixes=False, tools=ctx.tools)
     if not verdict.ok:
         return replace(plan, verified=False), ("no-build-order", f"{decl.label}: the order found does not verify "
                                                f"({verdict.result.message}); fix: give build_order(self, order=[...])"

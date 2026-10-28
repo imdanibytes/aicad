@@ -23,7 +23,7 @@ from aicad.core.graph import ModelError, Node
 from aicad.core.part import Assembly, Part, PartPattern, _recording
 from aicad.core.units import value_text
 
-__all__ = ["KitJoint"]
+__all__ = ["KitJoint", "permanent_pairs"]
 
 
 @dataclass(eq=False)
@@ -74,3 +74,15 @@ def role_of(part: Part) -> str:
     """How a kit names the cut it makes on `part`: its attribute name, a
     pattern instance's `posts[2]` as `posts_2`."""
     return (part.name or "part").replace("[", "_").replace("]", "")
+
+
+def permanent_pairs(assembly: Assembly) -> list:
+    """`(a, b)` child names of each pair `assembly`'s kit calls joined for good: a glued wood joint
+    (`aicad.kits.wood.joints_of`) or a weld (`aicad.kits.weld.joints_of`, the branch and each part it is welded onto).
+    A build order may take such parts off together (`aicad.kernel.build_order.glue_ups`)."""
+    from aicad.kits import weld, wood
+
+    pairs = [(a.name, b.name) for _, _, a, b, _ in wood.joints_of(assembly)]
+    for _, _, branch, onto, _ in weld.joints_of(assembly):
+        pairs += [(branch.name, o.name) for o in onto]
+    return pairs

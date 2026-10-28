@@ -27,10 +27,26 @@ Choosing a joint (rules of thumb, from docs/superpowers/research/
 - a back panel: `rebate` on the back edge of the sides;
 - a hinged lid: `butt_hinge(back, lid)`: two butt hinges, each leaf in a
   mortise open through the back's outside face, set in one hinge length
-  from each end, the knuckle behind the face on the joint line.
+  from each end, the knuckle behind the face on the joint line;
+- a rail into a leg (a table's apron, a frame's rail): `mortise_tenon(leg,
+  rail)`: the tenon modelled on the rail's end, a third of its thickness,
+  reaching into the leg; the leg's mortise is cut by it.
 
-aicad checks only the geometry each rule names; glue, grain direction and
-fixings are not checked. A rule reads a board's thickness as its smallest
+**Grain and movement** (the table example; `aicad.wood_rules`): a `wood`
+part's grain runs along its `grain` axis (else its longest), sawn `sawn`;
+`wood.seasonal(material, size)` is how far a size across the grain shrinks
+and swells over the project's `[wood]` year, to size a slot or a gap with.
+In `checks()`, `yield from wood.checks(self)` checks each glued joint for
+glue across the grain (a glue line more than 100mm across one part's grain
+and along the other's fails: the wood splits or the joint lets go) and each
+tenon's grain (it must run along the tenon); and `wood.movement(top,
+held_by=[...], moves_with=[...])` moves the board through its year against
+every part that holds it (`aicad.kernel.wood_checks`): a slot, a groove or a
+button's gap too short fails, and so does a button whose tongue leaves its
+groove.
+
+Each rule reads only the geometry it names; glue strength and fixings'
+screws are not checked. A rule reads a board's thickness as its smallest
 own-box extent (`RegionInfo.a_thickness`) and a joint's depth along that
 axis (`RegionInfo.depth`): a piece lower than it is thick (a 9mm rim of
 12mm stock) is read across its height, so a rebate, dado or groove in it
@@ -40,17 +56,20 @@ can be refused as going through or too deep; cut such a piece with a
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
+import dataclasses
+
+from aicad.checks import Declaration, Measured, declares
 from aicad.core.boolean import Cut, Meeting, RegionInfo, odd_count
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.graph import ModelError
-from aicad.core.part import Part
+from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 
-__all__ = ["ButtHinge", "butt", "butt_hinge", "dado", "dado_depth", "finger_joint", "groove", "groove_depth", "mitre",
-           "rebate", "rebate_depth"]
+__all__ = ["Button", "ButtHinge", "Movement", "butt", "butt_hinge", "checks", "dado", "dado_depth", "finger_joint",
+           "groove", "groove_depth", "mitre", "mortise_tenon", "movement", "rebate", "rebate_depth", "seasonal"]
 
 _EPS = 1e-6  # mm: thicknesses and depths closer than this agree
 
@@ -585,3 +604,259 @@ def butt_hinge(back: Part, lid: Part, *, length: Quantity = 50 * mm, leaf: Quant
     return KitJoint("wood.butt_hinge", reason, nodes, source,
                     {"a": back.name, "b": lid.name, **{k: v * mm for k, v in sizes.items()}, "count": count,
                      "inset": set_in * mm})
+
+
+# --- mortise and tenon (the table) ---------------------------------------------------------------------------------
+
+
+def _tenon_rule(a: str, b: str, through: bool):
+    def rule(info: RegionInfo) -> str | None:
+        from aicad.wood_rules import TENON_THICKNESS
+
+        refused = _square(a, b, info)
+        if refused:
+            return refused
+        if info.kind == "contact":
+            return (f"{b} only touches {a}: a mortise and tenon needs {b}'s tenon to reach into {a}; model the tenon on "
+                    f"{b}'s end (an Extrude from its end face, about a third of its {_q(info.b_thickness)} thickness "
+                    f"and 5 times that long), reaching into {a}")
+        if len(info.b_rest) != 1:
+            where = ", ".join(info.b_rest) or "no face"
+            return (f"{b} does not end in {a} (it runs on past the overlap at {where}): a tenon is on the end of {b}; "
+                    f"move {b} so only its tenon reaches into {a}")
+        ins = _axis(info.b_rest[0])
+        others = [i for i in range(3) if i != ins]
+        if all(abs(info.extents[i] - info.b_extents[i]) <= 1e-3 for i in others):
+            return (f"{b}'s whole end sits in {a} (its {_q(info.extents[others[0]])} x {_q(info.extents[others[1]])} "
+                    f"section, no shoulders): that is a housing, not a tenon; model a tenon narrower than {b} on its "
+                    f"end, about a third of its {_q(info.b_thickness)} thickness")
+        t = min(info.extents[i] for i in others)
+        lo, hi = TENON_THICKNESS
+        if not lo * info.b_thickness - _EPS <= t <= hi * info.b_thickness + _EPS:
+            return (f"{b}'s tenon is {_q(t)} thick in its {_q(info.b_thickness)} thickness ({t / info.b_thickness:.2f} "
+                    f"of it): a tenon is a quarter to a half of its rail (a third typical: "
+                    f"{_q(info.b_thickness / 3)}), or the mortise's walls or the tenon break")
+        length, across = info.extents[ins], info.a_extents[ins]
+        if length >= across - _EPS:
+            if not through:
+                return (f"{b}'s tenon goes through {a} ({_q(length)}): pass through=True for a through tenon, or "
+                        f"shorten it to at most {_q(across - 6)} ({a}'s {_q(across)} less 6mm)")
+        elif through:
+            return (f"through=True, but {b}'s tenon stops {_q(across - length)} short of {a}'s far face: lengthen it "
+                    f"to {_q(across)}, or leave through out")
+        elif length > across - 6 + _EPS:
+            return (f"{b}'s tenon reaches {_q(length)} into {a}'s {_q(across)}, leaving under 6mm at the mortise's "
+                    f"bottom: shorten it to at most {_q(across - 6)}, or make it a through tenon (through=True)")
+        return None
+    return rule
+
+
+def mortise_tenon(a: Part, b: Part, *, clearance: Quantity = 0 * mm, through: bool = False, glued: bool = True,
+                  reason: str | None = None) -> KitJoint:
+    """A mortise and tenon: `b` (a rail, an apron) carries its tenon,
+    modelled on its own end, reaching into `a` (a leg, a stile); the
+    mortise is cut in `a` by the overlap (`Cut(a, by=meeting)`), grown by
+    `clearance` on every face (0: the tenon's exact size, glued).
+
+    Model the tenon on the rail: an `Extrude` of `Sketch.rect(width,
+    thickness)` from its end face, about a third of its thickness (a
+    quarter to a half), 5 times its thickness long or more, leaving
+    shoulders round it; size the rail so its shoulders sit on the leg's
+    face. Two rails meeting in one leg: offset their tenons so they pass
+    (each centred in its own rail, the rails set back from the leg's
+    faces), or shorten them.
+
+    When: a table's apron into its legs, a frame's rails into its stiles,
+    a chair: the strongest joint of a rail to a post (long grain glued to
+    long grain on the tenon's cheeks). `through=True`: the tenon comes
+    out of the leg's far face (wedged, or shown). `glued=False`: a dry or
+    pegged joint (`wood.checks` reads no glue line).
+
+    Refused (`bad-joinery`): boards not square to each other; a rail
+    that only touches (no tenon modelled); a rail that runs on past the
+    leg; a rail's whole end in the leg (no shoulders: a housing); a tenon
+    thinner than a quarter or thicker than half its rail; a tenon that
+    goes through without `through=True` (or stops short with it), or
+    leaves under 6mm at the mortise's bottom.
+
+    `wood.checks(self)` checks each one: the tenon's grain runs along it
+    (else it snaps across), its glue line across the grain, and its
+    length (under 5 times its thickness warns `wood-tenon`)."""
+    source = caller_source()
+    check_call("wood.mortise_tenon", a, b, reason, source)
+    gap = _clearance(clearance, "wood.mortise_tenon", source)
+    for name, value in (("through", through), ("glued", glued)):
+        if not isinstance(value, bool):
+            raise ModelError(f"wood.mortise_tenon() {name}={value_text(value)}: True or False", code="bad-feature-args",
+                             source=source)
+    m = Meeting(a, b, rule=_tenon_rule(a.name, b.name, through))
+    return KitJoint("wood.mortise_tenon", reason, {"meeting": m, role_of(a): Cut(a, by=m, clearance=gap * mm)},
+                    source, {"a": a.name, "b": b.name, "clearance": gap * mm, "through": through, "glued": glued})
+
+
+# --- seasonal movement --------------------------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class Movement:
+    """How far a size across the grain moves over the year (`seasonal`): `shrink` (from the moisture content it is
+    made at to the driest season's) and `swell` (to the dampest's), each 0mm or more; `total` is both."""
+
+    shrink: Quantity
+    swell: Quantity
+
+    @property
+    def total(self) -> Quantity:
+        return self.shrink + self.swell
+
+
+def seasonal(material: str, size: Quantity, *, sawn: str = "flat", across: str = "width") -> Movement:
+    """How far `size` (a width, or a distance from a board's fixed line) of `material`, sawn `sawn` ("flat",
+    "quarter", "rift"), across its `"width"` or its `"thickness"`, shrinks and swells over the project's `[wood]` year
+    (`aicad.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
+    it in `build()`; `wood.movement` checks the result as modelled.
+
+        grow = wood.seasonal("white_oak", 330 * mm, sawn="quarter")   # a breadboard peg 330mm from the middle
+        self.slot = Extrude(Sketch.slot(peg + grow.total, peg, along="v").on(...), cut=True)"""
+    from aicad import wood_rules as rules
+    from aicad.profile import active_profile
+
+    source = caller_source()
+    sp = rules.species(material) if isinstance(material, str) else None
+    if sp is None:
+        raise ModelError(f"wood.seasonal({value_text(material)}): no movement data for it; a wood of "
+                         f"{', '.join(n for n, v in rules.SPECIES.items() if not v.stable)}", code="bad-feature-args",
+                         source=source)
+    if sawn not in rules.SAWN or across not in ("width", "thickness"):
+        raise ModelError(f"wood.seasonal() sawn={value_text(sawn)}, across={value_text(across)}: sawn is one of "
+                         f"{', '.join(rules.SAWN)}, across \"width\" or \"thickness\"", code="bad-feature-args",
+                         source=source)
+    value = abs(to_mm(size, "wood.seasonal size", source))
+    shrink, swell = rules.season(active_profile()).strains(rules.coefficient(sp, sawn, across))
+    return Movement(value * shrink * mm, value * swell * mm)
+
+
+# --- a tabletop button ---------------------------------------------------------------------------------------------
+
+
+class Button(Part):
+    """A tabletop button: a small block screwed to the top's underside, its tongue in a groove in the apron's inside
+    face, so the top is held down but free to move across its grain. In its own axes: +x toward the apron (the
+    tongue), the top's underside at z = 0, the body below it from x = 0 to `length` and z = -`height` to 0; the
+    tongue runs `tongue` on past the body, `tongue_t` thick, its underside level with the body's. Set the groove's
+    top a little above the tongue's (`height - tongue_t` below the top's underside, less a millimetre or two), so the
+    screw pulls the top down onto the apron. Grain along x, through the tongue (`grain = "x"`). Wood
+    (`process = "wood"`); the screw is not modelled."""
+
+    process = "wood"
+    grain = "x"
+    length: Length = 30 * mm  # the body, along x
+    width: Length = 30 * mm
+    height: Length = 19 * mm  # the body's depth below the top's underside
+    tongue: Length = 12 * mm  # past the body, along x
+    tongue_t: Length = 5 * mm
+
+    def build(self):
+        self.body = Box(self.length, self.width, self.height).at(self.length / 2, 0 * mm, -self.height)
+        self.lip = Box(self.tongue, self.width, self.tongue_t).at(self.length + self.tongue / 2, 0 * mm, -self.height)
+
+
+# --- the checks ----------------------------------------------------------------------------------------------------
+
+_GLUED = ("wood.finger_joint", "wood.rebate", "wood.dado", "wood.mitre", "wood.mortise_tenon")
+
+
+@dataclasses.dataclass(frozen=True)
+class WoodJoint(Declaration):
+    """One glued wood kit joint of the checking assembly (`aicad.kernel.wood_checks.run_joint`): its `call` name,
+    `kind` (`"wood.mortise_tenon"` ...), its parts `a` and `b`, and its `meeting` node."""
+
+    measured_by = Measured("aicad.kernel.wood_checks:run_joint")
+
+    call: str = ""
+    kind: str = ""
+    a: object = None
+    b: object = None
+    meeting: object = dataclasses.field(default=None, compare=False)
+
+    def default_name(self) -> str:
+        return f"wood {self.call}: {self.kind.split('.')[1].replace('_', ' ')} {self.a.name} / {self.b.name}"
+
+
+@dataclasses.dataclass(frozen=True)
+class WoodMovement(Declaration):
+    """`wood.movement` (`aicad.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
+    `moves_with` carried with it; `fixed_at` the part on its fixed line (None: its middle); `bite` (mm)."""
+
+    measured_by = Measured("aicad.kernel.wood_checks:run_movement")
+
+    board: object = None
+    held_by: tuple = ()
+    moves_with: tuple = ()
+    fixed_at: object = None
+    bite: float = 3.0
+
+    def default_name(self) -> str:
+        return f"wood movement: {self.board.name}"
+
+
+def joints_of(assembly: Assembly) -> list:
+    """`(call name, kind, a, b, meeting, glued)` of each glued wood kit call `assembly` recorded, in order."""
+    out = []
+    for call in assembly.__dict__.get("_kit_calls", ()):
+        if call.call not in _GLUED or not call.args.get("glued", True):
+            continue
+        out.append((call.name, call.call, getattr(assembly, call.args["a"]), getattr(assembly, call.args["b"]),
+                    getattr(assembly, f"{call.name}_meeting")))
+    return out
+
+
+@declares(many=True)
+def checks(assembly: Assembly) -> tuple:
+    """A `WoodJoint` check for each glued wood kit joint `assembly` made (`finger_joint`, `rebate`, `dado`, `mitre`,
+    and `mortise_tenon` unless `glued=False`): no glue line wider than 100mm across one part's grain and along the
+    other's (`aicad.wood_rules.CROSS_GRAIN`), and a tenon's grain along the tenon. In the assembly's `checks()`:
+    `yield from wood.checks(self)`."""
+    source = caller_source()
+    if not isinstance(assembly, Assembly) or isinstance(assembly, PartPattern):
+        raise ModelError(f"wood.checks takes the assembly whose build() made the joints (self), got "
+                         f"{value_text(assembly)}", code="bad-check-args", source=source)
+    found = joints_of(assembly)
+    if not found:
+        raise ModelError(f"wood.checks: {assembly.path} made no glued wood joint (wood.mortise_tenon, finger_joint, "
+                         f"rebate, dado, mitre) in its build()", code="bad-check-args", source=source)
+    return tuple(WoodJoint(name, kind, a, b, m, source=source) for name, kind, a, b, m in found)
+
+
+@declares
+def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = None, bite: Quantity = 3 * mm,
+             name: str | None = None) -> WoodMovement:
+    """A check that solid-wood `board` (a table top) can move through its year (`aicad.wood_rules`: the `[wood]`
+    humidity range, its species and how it was sawn) against every part that holds it, `held_by` (the aprons, the
+    breadboard ends, the pegs through its tongue: each fixed to the frame), carrying `moves_with` (the buttons
+    screwed to it): about its fixed line (the middle of its width, or `fixed_at`'s middle: a centre peg), each slice
+    of it (and each part carried, at its own place) is moved out by how far it swells there and in by how far it
+    shrinks, and must not run into a holder; a carried part reaching into a holder (a button's tongue in its groove)
+    must keep `bite` in it at the driest. Each fixing that blocks it fails, with how far it must move and how far it
+    can (`aicad.kernel.wood_checks.run_movement`)."""
+    source = caller_source()
+    if not isinstance(board, Part) or isinstance(board, PartPattern):
+        raise ModelError(f"wood.movement() board must be a part like self.top, got {value_text(board)}",
+                         code="bad-check-args", source=source)
+    held = tuple(held_by) if isinstance(held_by, (list, tuple)) else (held_by,)
+    carried = tuple(moves_with) if isinstance(moves_with, (list, tuple)) else (moves_with,)
+    for what, group in (("held_by", held), ("moves_with", carried)):
+        for p in group:
+            if not isinstance(p, (Part, PartPattern)) or p is board:
+                raise ModelError(f"wood.movement() {what} takes parts (or patterns) other than the board, got "
+                                 f"{value_text(p)}", code="bad-check-args", source=source)
+    if not held:
+        raise ModelError("wood.movement() held_by names no part: name what holds the board (its frame, its pegs)",
+                         code="bad-check-args", source=source)
+    if fixed_at is not None and not isinstance(fixed_at, Part):
+        raise ModelError(f"wood.movement() fixed_at is a part on the board's fixed line (a centre peg), got "
+                         f"{value_text(fixed_at)}", code="bad-check-args", source=source)
+    b = to_mm(bite, "wood.movement bite", source)
+    if b < 0:
+        raise ModelError(f"wood.movement() bite={value_text(bite)} is negative", code="bad-check-args", source=source)
+    return WoodMovement(board, held, carried, fixed_at, b, name=name, source=source)

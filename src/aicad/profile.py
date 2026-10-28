@@ -31,6 +31,11 @@ FDM printer's settings, the fit allowances and the materials.
   part records; `k_factor = 0.33`, the neutral layer's place as a share of the thickness (0.2 to 0.5; else DIN
   6935's figure from each bend's radius over its thickness); `sheet_size = ["1250mm", "2500mm"]`, the stock sheet
   the flat patterns are nested on; `brake_length = "1250mm"`, the longest bend the press brake makes.
+- `[wood]` (the table): solid wood's seasonal movement (`aicad.wood_rules` gives the sources): `rh = ["30%",
+  "65%"]`, the indoor relative humidity's range over the year (a heated home's dry winter to a humid summer,
+  typical), `temperature = 21` (°C), and `made = "8%"`, the moisture content the wood is worked at (kiln-dried
+  furniture stock): a board shrinks from `made` to the driest season's equilibrium moisture content and swells to
+  the dampest's.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -163,6 +168,11 @@ class Profile:
     sheet_k_factor: float | None = None
     sheet_size: tuple = (1250 * mm, 2500 * mm)
     sheet_brake: Quantity = 1250 * mm
+    # `[wood]` (the table): the indoor humidity's seasonal range (%), the temperature (°C) and the moisture content the
+    # wood is worked at (%) (`aicad.wood_rules`)
+    wood_rh: tuple = (30.0, 65.0)
+    wood_temperature: float = 21.0
+    wood_made: float = 8.0
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
     drawing_projection: str = "first"
@@ -275,7 +285,8 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "cast_pull",
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
                                                             "mould_pull", "sheet_radius", "sheet_k_factor",
-                                                            "sheet_size", "sheet_brake"}
+                                                            "sheet_size", "sheet_brake", "wood_rh",
+                                                            "wood_temperature", "wood_made"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 _CAST_KEYS = ("min_wall", "draft", "fillet", "allowance", "shrinkage", "pull_direction")
@@ -285,6 +296,7 @@ DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS 
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction")
 _SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
+_WOOD_KEYS = ("rh", "temperature", "made")
 # the sections: [project], each process's (`aicad.process.Process.settings`; [printer] the old name of [fdm]), the rest
 _SECTIONS = ("project", *(s for p in dict.fromkeys(q.settings for q in PROCESSES.values() if q.settings is not None)
                          for s in ((p, "printer") if p == "fdm" else (p,))),
@@ -835,10 +847,76 @@ def _check_sheet(get) -> tuple:
             ("brake_length", _bad_positive(get("sheet_brake"))))
 
 
+def _percent(raw) -> float | None:
+    """`"30%"`, `"30 %"` or 30 as 30.0; None for anything else."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, str) and raw.strip().endswith("%"):
+        try:
+            return float(raw.strip()[:-1])
+        except ValueError:
+            return None
+    return None
+
+
+def _bad_rh(value) -> str | None:
+    """Why a `[wood] rh` is not one: two percentages from 0 to 95, the drier first or equal."""
+    if not isinstance(value, tuple) or len(value) != 2 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 95
+            for v in value) or value[0] > value[1]:
+        return "expected two relative humidities from 0% to 95%, the drier first, like [\"30%\", \"65%\"]"
+    return None
+
+
+def _bad_wood_temperature(value) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not -10 <= value <= 50:
+        return "expected a temperature in °C from -10 to 50, like 21"
+    return None
+
+
+def _bad_made(value) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
+            not 4 <= value <= 20:
+        return "expected a moisture content from 4% to 20%, like \"8%\" (kiln-dried furniture stock)"
+    return None
+
+
+def _read_wood(section: dict, filename: str) -> dict:
+    kwargs = {}
+    for key, raw in section.items():
+        if key not in _WOOD_KEYS:
+            raise _bad(filename, f"wood.{key}", f"unknown key (keys: {', '.join(_WOOD_KEYS)})")
+        if key == "rh":
+            value = tuple(_percent(r) for r in raw) if isinstance(raw, list) else None
+            problem = _bad_rh(value)
+            field_name = "wood_rh"
+        elif key == "temperature":
+            value = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else raw
+            problem = _bad_wood_temperature(value)
+            field_name = "wood_temperature"
+        else:
+            value = _percent(raw)
+            problem = _bad_made(value)
+            field_name = "wood_made"
+        if problem is not None:
+            raise _bad(filename, f"wood.{key}", problem)
+        kwargs[field_name] = value
+    return kwargs
+
+
+def _check_wood(get) -> tuple:
+    return (("rh", _bad_rh(get("wood_rh"))), ("temperature", _bad_wood_temperature(get("wood_temperature"))),
+            ("made", _bad_made(get("wood_made"))))
+
+
 # Each process section's reader and check, by section, in the registry's order (a test holds every section a process
 # names, but [fdm], to a reader here)
-_READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet}
-_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet}
+_READERS = {"sls": _read_sls, "cnc": _read_cnc, "cast": _read_cast, "mould": _read_mould, "sheet": _read_sheet,
+            "wood": _read_wood}
+_CHECKS = {"cnc": _check_cnc, "cast": _check_cast, "mould": _check_mould, "sheet": _check_sheet, "wood": _check_wood}
 _PROCESS_SECTIONS = tuple(dict.fromkeys(p.settings for p in PROCESSES.values() if p.settings is not None))
 _PROCESS_READERS = {s: _READERS[s] for s in _PROCESS_SECTIONS if s != "fdm"}
 _PROCESS_CHECKS = {s: _CHECKS[s] for s in _PROCESS_SECTIONS if s in _CHECKS}

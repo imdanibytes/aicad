@@ -28,7 +28,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
          "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
          # the garden shed: the timber lints
-         "timber-stock", "timber-length")
+         "timber-stock", "timber-length",
+         # the table: the wood lints
+         "wood-stock", "wood-blank", "wood-grain")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

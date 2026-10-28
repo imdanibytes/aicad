@@ -112,6 +112,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
              "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
              "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank",
+             # the solid-wood lints (`kernel.wood_lints`): the stock a part is dressed from, a blank no stock gives, short
+             # grain; the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
+             "wood-stock", "wood-blank", "wood-grain", "wood-tenon",
              # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
              # (`kernel.hole_edge`)
              "hole-edge",

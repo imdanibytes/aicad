@@ -1,0 +1,10 @@
+# A solid-wood dining table: quartersawn white oak, cut and joined in a woodshop. Every part is a board (process
+# "wood"), its grain declared; the year it lives through is a heated home's (the [wood] defaults, written out).
+[project]
+process = "wood"
+material = "white_oak"
+
+[wood]
+rh = ["30%", "65%"]
+temperature = 21
+made = "8%"

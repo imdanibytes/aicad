@@ -157,6 +157,11 @@ def _blank(node, frame, process: str, material: str, profile=None) -> str:
         if isinstance(node.part, Member):
             d = describe(node.part, node.local_body.shape)
             text += f", sawn from {d['section']}, cut {d['cut']}mm (timber.md)"
+    if process == "wood":  # the board it is dressed from (`kernel.wood_lints`, wood.md)
+        from aicad.kernel.wood_lints import describe, stock_text, what_text
+
+        d = describe(node.part, node.local_body.shape, profile)
+        text += f", {what_text(d)}, grain along {d['length']:.4g}, {stock_text(d)} (wood.md)"
     if process == "cnc" and material.startswith("aluminium"):
         how, plate = stock_for(z)
         text += ", " + (how if how == "cast plate" else f"faced from {plate:g}mm" if how.startswith("faced") else

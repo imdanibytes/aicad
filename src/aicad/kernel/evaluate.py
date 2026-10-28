@@ -53,6 +53,7 @@ from aicad.refs.faceset import (
 )
 from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
+from aicad.core.flats import WrenchFlats
 from aicad.core.sheet import Flange, Louvres
 from aicad.core.freeform import Skin
 from aicad.timing import span
@@ -588,7 +589,8 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
-                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut"}
+                HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut",
+                WrenchFlats: "flats"}
 
 
 def _derived_op(feature) -> str | None:
@@ -1513,6 +1515,13 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_split(feature, body, datums, roles)
     if isinstance(feature, Draft):
         return _apply_draft(feature, body, datums, roles, notes)
+    if isinstance(feature, WrenchFlats):  # wrench flats across a round (`kernel.flats`)
+        from aicad.kernel.flats import flats
+
+        frame = placement_frame(body, datums, feature.placement, feature, roles)
+        if drilled is not None:  # its axis, which the drawing's AF callout reads
+            drilled[(feature, None)] = frame
+        return flats(body, frame, feature)
     if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
         from aicad.kernel import sheet
 

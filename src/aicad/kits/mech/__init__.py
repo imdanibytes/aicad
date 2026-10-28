@@ -216,6 +216,10 @@ pin's force (EN 1993-1-8 Tables 3.3, 3.4; `aicad.kits.mech.linkage`, `stands`):
                            feet=[(self.front, (414, 0)), (self.rear, (-21, 0))],
                            stops=[mech.Stop(self.rear, (412, 419), self.seat, (0, 1))], name="seat 1300N")
 
+Fits (hardware-fits §1): a part declares a diameter's ISO 286 class, `self.fit(self.seat_a, "k6")`, and
+`mech.fits_ok(self)` reads each against its mate by coaxial touch (a bearing's rings by ISO 492, a bore's class),
+naming the fit's kind; `mech.keyseat(self, "key", d=, z0=, z1=)` mills DIN 6885-1's keyseat (`aicad.kits.mech.fits`).
+
 A linkage is designed as well as checked (mechanisms round two, `aicad.kits.mech.synthesis`, `holding`):
 `mech.Linkage.synthesise(turns=[(0*deg, 0*deg), (86.6*deg, 98.8*deg)], input=A, output=B, pin=mech.Along(p, q),
 centre=box, avoid=[mech.Avoid("ground", p, q, 50*mm, of="b1")])` finds four-bars through two or three positions
@@ -245,6 +249,7 @@ from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.covers import covers
+from aicad.kits.mech.fits import FitsOk, KeySeat, fits_ok, keyseat
 from aicad.kits.mech.tip import Dial, tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.linkage import Catch, Linkage, LinkageError, Pin
@@ -277,4 +282,4 @@ __all__ = ["Catch", "Folds", "folds", "holds", "transmission", "Along", "Avoid",
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "stands", "tip_ok", "trips", "Trips",
-           "turns", "BoringBar", "SplitBore", "split_bore", "split_bores"]
+           "turns", "BoringBar", "SplitBore", "split_bore", "split_bores", "FitsOk", "KeySeat", "fits_ok", "keyseat"]

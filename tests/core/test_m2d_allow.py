@@ -255,6 +255,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "turn-off-axis", "wound-cut",
                              # plan rev 2 item 10: a gear's shoulder and its hub's keyway
                              "gear-runout", "gear-keyway",
+                             # hardware spec §5: the boss-sink note flags its pilots, sheet-clinch its Holes
+                             "mould-boss-sink", "sheet-clinch",
                              # the PC case: the sheet lints flag the flange, hole or louvre they read (not the whole
                              # part's unfold and blank)
                              "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",

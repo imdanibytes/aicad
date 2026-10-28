@@ -10,8 +10,9 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
   or torus off it, a curve revolved about another axis, and any other surface but a modelled `Thread`'s on the axis
   (single-point cut): a cross hole, a flat, a keyway. Each is drilled or milled in a second setup; grouped by feature, so
-  `allow('turn-off-axis', on=self.<feature>, reason=...)` scopes it. On a `gear` part (a turned blank) the teeth and
-  the hub's keyways are left out: the gear lints read them (`aicad.kernel.gear_lints`)."""
+  `allow('turn-off-axis', on=self.<feature>, reason=...)` scopes it. A `WrenchFlats`' faces are milled by their
+  nature: their finding comes allowed already ("the wrench flats are milled, a second setup"). On a `gear` part (a
+  turned blank) the teeth and the hub's keyways are left out: the gear lints read them (`aicad.kernel.gear_lints`)."""
 import math
 
 import numpy as np
@@ -99,13 +100,25 @@ def _made(node, profile) -> list[Diagnostic]:
     for faces in groups.values():
         text = " and ".join(dict.fromkeys(names(f) for f in faces))
         many = f" ({len(faces)} faces)" if len(faces) > 1 else ""
+        milled = _milled(faces, node)  # a feature milled by its nature (wrench flats) allows itself
         out.append(Diagnostic(INFO, "turn-off-axis", part.path,
                               f"{text}{many}: not turned about the part's turn axis {_direction(axis)}: drilled or "
                               f"milled in a second setup (a drill press, a mill, or the lathe's live tooling); "
                               f"allow('turn-off-axis', on=..., reason=...) naming the setup",
                               source=source(*faces), flags=source.flags(*faces), measured="off the axis",
-                              expected="turned"))
+                              expected="turned", suppressed_reason=milled))
     return out
+
+
+def _milled(faces, node) -> str | None:
+    """The reason a group of off-axis faces is milled by its feature's nature: every face made by a `WrenchFlats`
+    (its `MILLED`), else None."""
+    from aicad.core.flats import WrenchFlats
+
+    table = node.local_body.table.faces
+    if all(any(isinstance(t.feature, WrenchFlats) for t in table.get(FaceKey(f), ())) for f in faces):
+        return WrenchFlats.MILLED
+    return None
 
 
 def turned(face, axis, node) -> bool:

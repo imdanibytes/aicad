@@ -270,6 +270,18 @@ def through_depth_of(node: Built, holes, profile) -> float | None:
     return depth if depth > 0 else None
 
 
+def through_depth_at(node: Built, holes, a: HoleAxis, profile) -> float | None:
+    """How thick `node`'s part is along its hole `a` of `holes`, as modelled (mm, `_through_depth`): where the far end
+    of a through hole lies (hardware spec §3: a screw driven up through a hole drilled from the other face bears its
+    head there); None where no material is read round it."""
+    if holes.spec is None:
+        return None
+    resolved = holes.spec.resolve(process_of(node.part, profile).value, profile)
+    outline = _outline(a, holes, resolved, print_direction_of(node.part, profile).value)
+    depth = _through_depth(Rays(node.local_body.shape), a, outline)
+    return depth if depth > 0 else None
+
+
 def measure_hole_check(node: Built, decl, profile) -> Outcome:
     """`decl` (a `HoleCheck`) on its `Holes`' part (`node`), as modelled: each hole of all its instances read on
     its own against its spec's `CheckSpec` (`under seat`: the profile's `min_wall`), the worst reported."""
@@ -731,6 +743,12 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     tl = getattr(into.spec, "thread_length", None)  # R2: a tapped hole's thread shorter than its drill
     if tl is not None:
         hi = tl.value
+    # a through clinch standoff (SO, TSO) has no depth, but a screw runs at most its thread (`engage_most`): past its
+    # far end the tip stands out of the sheet's far face (a nut's engage_most is None: a screw may run on through it)
+    most = getattr(into.spec, "engage_most", None)
+    run_out = kind == "clinch_thread" and hi is None and most is not None
+    if run_out:
+        hi = most.value
     # W3 Task 11, fix batch 14: a bought part's own thread shorter than the least engagement (Mean Well's M4, L = 3,
     # in a supply's sheet-steel base): where the part's maker states that depth (`thread_source`), it is the most a
     # screw may run in, so the screw's tip stays its length tolerance under it (the longest of its lot) and the least
@@ -800,7 +818,8 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                     f"{engaged - thread:.1f}mm past it in {hole_text}")
         else:
             said = f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}"
-        floor = ("; its tip at the hole's floor, no room past it"
+        floor = ("; its tip at the thread's far end, no room past it" if run_out and hi - engaged <= FIT_TOL else
+                 "; its tip at the hole's floor, no room past it"
                  if hi is not None and hi - engaged <= FIT_TOL and maker is None else "")
         short = _short_in_aluminium(decl, profile, i_built, kind, threaded, min(g for g, _ in grips),
                                     max(g for g, _ in grips), hi, lambda: thread if plate else
@@ -833,6 +852,10 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind, thread, plate)
     if engaged < lo - FIT_TOL:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
+    elif run_out:
+        message = (f"{size}x{length:g} runs {engaged:.1f}mm into {hole_text}, through: its tip stands "
+                   f"{engaged - hi:.1f}mm out of the {into.spec.item.name}'s far end, past the sheet's far face{fits}"
+                   f"{worst_pair}")
     else:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
                    f"{worst_pair}")

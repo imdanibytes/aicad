@@ -5,13 +5,17 @@ clip's height), plus the thread its mount takes. Where the hole goes through (a 
 base is taken at its full height and the stock length that engages all of the thread is named (it may stand that much
 proud); where something stops it (a blind tapped hole's bottom, a T-nut's slot floor, an insert's hole) it is "length
 to suit", the range past the base given."""
+import dataclasses
+
 import pytest
 
 from aicad.catalog import M3, M3_HEATSET
 from aicad.parts import TIES, clip
 from aicad.parts import clip_rules as clr
 
-MB4A = clip("HT_MB4A")  # 4.7mm high, an M3
+# 4.7mm high, an M3; its base at the hole left unpublished (hardware-fits spec §6 gives the catalogue row a typical
+# one, whose rule C lengths tests/test_buying.py covers): these are the rules for a base no one gives
+MB4A = dataclasses.replace(clip("HT_MB4A"), base=None)
 
 
 def _bought(spec, *args, **kw) -> dict:

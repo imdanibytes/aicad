@@ -5,8 +5,8 @@ and naming the fix.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
-from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, clearance_table, counterbore,
-                           import_name)
+from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, WoodScrew, clearance_table,
+                           counterbore, import_name)
 from aicad.catalog.data import CLEARANCE, ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
@@ -204,6 +204,10 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     at assembly needs (`LimitSwitch(adjusted=True)`). A countersink is not slotted (its cone has no seat across a
     slot): a counterbore or no seat."""
     source = caller_source()
+    if isinstance(screw, WoodScrew):  # hardware spec §3: a wood screw's shank hole (`hole.fixings`)
+        from aicad.hole.fixings import wood_clearance
+
+        return wood_clearance(screw, fit, seat, source)
     bolt = _bolt(screw, "hole.clearance", source)
     if slot is not None or along is not None:
         spec = clearance(bolt, fit, seat, recess, d=d, cbore=cbore, named=named)
@@ -372,29 +376,116 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
                     modelled=modelled, thread_length=thread_length)
 
 
-def pilot(screw: Bolt, kind: str) -> HoleSpec:
-    """A hole a screw cuts or forms its own thread in, in a print (M6a spec §1): `kind="forming"`, a thread-forming
-    screw for plastic, 0.8·d (EJOT DELTA PT); `kind="machine"`, a machine screw, the tap drill + 0.1mm (the Bambu
-    community's PETG figure). Both are as-printed values: FDM adds nothing. Checks: `pilot wall`, at least 0.5·d
-    of material round it (EJOT's boss is about 2·d). On a machined part it cuts the same sizes, a tap drill or a
-    thread-forming screw's hole, and `explain()` says so (`hole.tapped` records a thread)."""
+def pilot(screw: Bolt, kind: str, material: str | None = None, wall: Quantity | None = None) -> HoleSpec:
+    """A hole a screw cuts or forms its own thread in, in a print or a moulding (M6a spec §1): `kind="forming"`, a
+    thread-forming screw for plastic, 0.8·d (EJOT DELTA PT); `kind="machine"`, a machine screw, the tap drill + 0.1mm
+    (the Bambu community's PETG figure). Both are as-printed values: FDM adds nothing. Checks: `pilot wall`, at least
+    0.5·d of material round it (EJOT's boss is about 2·d). On a machined part it cuts the same sizes, a tap drill or a
+    thread-forming screw's hole, and `explain()` says so (`hole.tapped` records a thread).
+
+    Hardware spec §5: a forming pilot for a thread-forming screw (`PT_K30`, or any screw) in a named plastic
+    (`material="abs"`, an aicad material or EJOT's table's name, `"PC"`; or a `PlasticScrew` with none: ABS's row) is
+    sized by EJOT PT's design table (`aicad.parts.plastic_screw_data.boss`): its pilot that plastic's share of d, its
+    `pilot wall` check the boss's wall, (outside - pilot) / 2, and the screw's least engagement that plastic's (2·d in
+    ABS, 1.7·d in PA 6), which `screw_fits` and the fab pack's lengths read. `wall=` the nominal wall the boss stands
+    on: the `mould-boss-sink` lint holds the boss's wall to about 60% of it."""
     source = caller_source()
+    if isinstance(screw, WoodScrew):  # hardware spec §3: a wood screw's pilot, kind "hardwood" or "softwood"
+        from aicad.hole.fixings import wood_pilot
+
+        return wood_pilot(screw, kind, source)
     bolt = _bolt(screw, "hole.pilot", source)
     if kind not in PILOT_KINDS:
         raise HoleError(f"hole.pilot kind is 'forming' (a thread-forming screw for plastic) or 'machine' (a machine "
                         f"screw), got {value_text(kind)}", source=source)
-    if kind == "forming":
+    if wall is not None and kind != "forming":  # the boss-sink lint reads a forming boss's wall, never a tap drill's
+        raise HoleError(f"hole.pilot wall= is the nominal wall a thread-forming screw's boss stands on "
+                        f"(kind='forming'); a machine screw's pilot is its tap drill, got kind={kind!r}",
+                        source=source)
+    if wall is not None:
+        wall = require(wall, "length", "hole.pilot wall", source)
+        if not wall.value > 0:
+            raise HoleError(f"hole.pilot wall is the nominal wall the boss stands on, more than 0mm, got {wall}",
+                            source=source)
+    from aicad.parts.data import PartError
+    from aicad.parts.plastic_screw_data import EJOT_PT, IRWIN_PT, PlasticScrew, boss
+
+    forming_table = kind == "forming" and (material is not None or isinstance(bolt, PlasticScrew))
+    if material is not None and kind != "forming":
+        raise HoleError(f"hole.pilot material= sizes a thread-forming screw's boss (kind='forming'); a machine "
+                        f"screw's pilot is its tap drill, got kind={kind!r}", source=source)
+    extra = {}
+    if forming_table:
+        try:
+            b = boss(bolt, material)
+        except PartError as err:
+            raise HoleError(f"hole.pilot: {err.message}", source=source) from None
+        fp, fo, fe = b.factors
+        segment = Segment("circle", b.pilot * mm, None, allowance="none", label=f"pilot (forming, {b.plastic})",
+                          note=f"{fp:g} x {bolt.d} (EJOT PT, {b.plastic})")
+        sources = (str(IRWIN_PT), str(EJOT_PT))
+        check = CheckSpec("pilot wall", b.wall * mm,
+                          why=f"EJOT PT: a boss {fo:g}·d = {mm_text(b.outside)} across in {b.plastic}")
+        extra = {"engagement": b.engagement * mm, "plastic": b.plastic}
+    elif kind == "forming":
         segment = Segment("circle", bolt.d * 0.8, None, allowance="none", label="pilot (forming)",
                           note=f"0.8 x {bolt.d} (EJOT DELTA PT)")
         sources = (EJOT,)
+        check = CheckSpec("pilot wall", bolt.d * 0.5, why="EJOT: a boss about 2·d")
     else:
         drill = tap_drill(bolt, "hole.pilot", source)
         segment = Segment("circle", drill + 0.1 * mm, None, allowance="none", label="pilot (machine screw)",
                           note=f"tap drill {mm_text(drill.value)} + 0.1mm")
         sources = (TAP, BAMBU, EJOT)
-    wall = CheckSpec("pilot wall", bolt.d * 0.5, why="EJOT: a boss about 2·d")
-    return HoleSpec("pilot", bolt, None, (segment,), checks=(wall,), sources=sources,
-                    call=f"hole.pilot({_name(bolt)}, kind={kind!r})")
+        check = CheckSpec("pilot wall", bolt.d * 0.5, why="EJOT: a boss about 2·d")
+    call = (f"hole.pilot({_name(bolt)}, kind={kind!r}" + (f", material={material!r}" if material is not None else "")
+            + (f", wall={_py(wall)}" if wall is not None else "") + ")")
+    return HoleSpec("pilot", bolt, None, (segment,), checks=(check,), sources=sources, call=call, wall=wall, **extra)
+
+
+def clinch(item) -> HoleSpec:
+    """The hole a PEM self-clinching nut or standoff is pressed into, in a sheet (hardware spec §5): its maker's
+    `hole` (+0.08/0), through the sheet, at its nominal size on every process. `item` a `ClinchSpec` or its name
+    (`hole.clinch("CLS-M3-1")`, `"TSO-M3-8"`). Its sheet is read by the `sheet-clinch` lint: the least sheet, the
+    least distance from the hole's centreline to an edge or a bend, a sheet too hard. Press the fastener in as a part
+    (`ClinchNut`, `Standoff`): a screw is driven into its thread, which the fab pack finds as into a tap."""
+    from aicad.parts.clinch_data import ClinchSpec, clinch as find
+    from aicad.parts.data import PartError
+
+    source = caller_source()
+    try:
+        spec = find(item)
+    except PartError as err:
+        raise CatalogError(f"hole.clinch: {err.message}", source=source) from None
+    if not isinstance(spec, ClinchSpec):  # pragma: no cover - find() returns one or raises
+        raise CatalogError(f"hole.clinch: expected a PEM clinch fastener, got {value_text(item)}", source=source)
+    segment = Segment("circle", _plain(spec.hole), None, allowance="none", label=f"clinch hole ({spec.name})",
+                      note=f"PEM's hole in sheet for {spec.name}, +0.08/0")
+    return HoleSpec("clinch", spec, None, (segment,), sources=(str(spec.hole.source),),
+                    call=f"hole.clinch({spec.name!r})")
+
+
+def clinch_thread(item) -> HoleSpec:
+    """A PEM clinch fastener's own thread (hardware spec §5), as `ClinchNut` and `Standoff` cut it: its tap drill
+    (d - P), through or (a blind standoff) its thread's depth; a screw driven into it engages as the fastener's
+    `engagement()` says (a nut's whole thread, a standoff's 1·d to its thread's length). The connection graph and
+    the fab pack find a screw into it as into a tapped hole."""
+    from aicad.parts.clinch_data import clinch as find
+
+    source = caller_source()
+    spec = find(item)
+    least, most, why = spec.engagement()
+    drill = tap_drill(spec.bolt, "hole.clinch_thread", source)
+    depth = None if spec.thread_depth is None else _plain(spec.thread_depth)
+    segment = Segment("circle", drill, depth, allowance="none", label=f"thread ({spec.name}, {designation(spec.bolt)})",
+                      note=why)
+    return HoleSpec("clinch_thread", spec, None, (segment,), thread=designation(spec.bolt),
+                    sources=(str(spec.hole.source),), call=f"hole.clinch_thread({spec.name!r})",
+                    engagement=least * mm, engage_most=None if most is None else most * mm)
+
+
+def _plain(q: Quantity) -> Quantity:
+    return Quantity(q.value, q.dim)
 
 
 def insert(item: Insert) -> HoleSpec:

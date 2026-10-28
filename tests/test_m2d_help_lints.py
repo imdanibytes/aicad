@@ -40,7 +40,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # plan rev 2 item 10: the profile-cutting lints
          "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
          # plan rev 2 item 10: the sewn lints
-         "sewn-stock", "sewn-width")
+         "sewn-stock", "sewn-width",
+         # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
+         "sheet-clinch", "mould-boss-sink")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

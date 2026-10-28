@@ -75,6 +75,30 @@ def test_its_walls_and_spring_are_cycled(result):
     assert spring.expected == "<= 256MPa (tau_kH from tau_k1 450MPa)"
 
 
+def test_its_wrench_flats(result):
+    """The valve's finding 14: the body's hex 36 across flats over its socket and the bonnet's two flats 41 across,
+    each flat half its width across from the axis; milled, so the turning lint accepts them by itself; each long
+    enough for its open-end spanner's jaw."""
+    import numpy as np
+
+    from aicad.core.flats import WrenchFlats
+    from aicad.kernel.faces import centroid, plane_normal
+
+    def flats(part):
+        node = result.built.children[part]
+        table = node.local_body.table.faces
+        faces = [k.face for k, tags in table.items()
+                 if any(t.role == "flat" and isinstance(t.feature, WrenchFlats) for t in tags)]
+        return [round(abs(float(np.array(centroid(f)) @ np.array(plane_normal(f)))), 6) for f in faces]
+
+    assert flats("body") == [18.0] * 6
+    assert flats("bonnet") == [20.5] * 2
+    milled = [d for d in result.diagnostics if d.code == "turn-off-axis" and ".flats." in d.message]
+    assert len(milled) == 2 and all(d.suppressed_reason == WrenchFlats.MILLED for d in milled)
+    assert _named(result, "body flats take a 36mm spanner").passed
+    assert _named(result, "bonnet flats take a 41mm spanner").measured == "18mm long"
+
+
 def test_its_regulation(result):
     assert _named(result, "regulator: set point at 3bar in").measured == "1.71bar"
     assert _named(result, "regulator: set point at 8bar in").measured == "1.76bar"

@@ -342,6 +342,13 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
         "round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., reason=...)",
     ),
     LintInfo(
+        "mould-boss-sink", "info", _MOULD,
+        "each hole.pilot given wall= (a thread-forming screw's boss): the thinnest wall round its pilot against 60% "
+        "of that nominal wall, over which the boss may sink the face behind it (typical; hardware spec §5)",
+        "core the boss round the screw, thin it toward EJOT's least, stand it off the wall on ribs, or "
+        "allow('mould-boss-sink', on=..., reason=...) where the face is hidden",
+    ),
+    LintInfo(
         "mould-core-pin", "warning", _MOULD,
         "a hole a core pin forms (a Holes hole not machined(), or another bore of a two-plate moulding) deeper than "
         "Envalior's figure (blind 3 x its diameter, 2 x under 5mm; through twice that), or a Holes hole's straight pin "
@@ -510,6 +517,14 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
         "each hole or cut of the flat against the blank's edge (2t) and its own width (at least t, the least a "
         "punch makes; typical)",
         "move it in from the edge, widen it, or allow('sheet-hole-edge', on=..., reason=...) where it is lasered",
+    ),
+    LintInfo(
+        "sheet-clinch", "warning", _SHEET,
+        "each hole.clinch (a PEM self-clinching nut's or standoff's hole) of the flat: the sheet against the part's "
+        "least thickness, the hole's centre against its least distance to the blank's edge and to each bend's zone "
+        "(PennEngineering's tables; typical where none was read), and a stainless sheet (it wants the SP hardware)",
+        "thicker sheet, a part for thinner sheet (TSO for SO), the hole moved in, or "
+        "allow('sheet-clinch', on=..., reason=...) with the maker's figure",
     ),
     LintInfo(
         "sheet-bend-relief", "warning", _SHEET,

@@ -23,6 +23,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import (
     Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Rib, Shell, Split, Sweep,
 )
+from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
 from aicad.core.sheet import Flange, Louvres
 from aicad.core.graph import Feature
@@ -35,7 +36,8 @@ from aicad.thread.feature import Thread
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Rib, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres)
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres,
+                                        WrenchFlats)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -52,6 +54,12 @@ METHODS = {
              "goes on through the far wall"),
     Louvres: ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "
               "toward opening (+u, -u, +v, -v in the face's frame)"),
+    WrenchFlats: ("af: the width across flats, one of ISO 272's (or a size ISO 3318 makes a spanner for); flats=2 "
+                  "(two opposite) or 6 (a hex); cut across the round about the placement's n (.on(face), .at(x, y, z), "
+                  "unplaced the owner's origin along +z), length along +n, the first flat facing +u turned angle; an af "
+                  "not under the diameter there, or leaving a flat under af/4, is refused with the sizes that fit; the "
+                  "turning lint accepts it by itself (milled); the drawing calls out AF <af>; spanner(af) is its "
+                  "open-end spanner, spanner_fits(flats) checks the flats take its jaw"),
     Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
               "twist turns the section right-handed about n over depth (at most 360deg, an add, no taper): exact "
               "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section; "

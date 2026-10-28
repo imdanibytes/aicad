@@ -58,6 +58,7 @@ import math
 
 import dataclasses
 
+from aicad.catalog import WoodScrew
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.boolean import Cut, Meeting, RegionInfo, odd_count
 from aicad.core.datums import Datum
@@ -746,7 +747,11 @@ class Button(Part):
     tongue runs `tongue` on past the body, `tongue_t` thick, its underside level with the body's. Set the groove's
     top a little above the tongue's (`height - tongue_t` below the top's underside, less a millimetre or two), so the
     screw pulls the top down onto the apron. Grain along x, through the tongue (`grain = "x"`). Wood
-    (`process = "wood"`); the screw is not modelled."""
+    (`process = "wood"`). Hardware spec §3: with a `screw` (a `WoodScrew`: `WOOD_8_PAN`) its shank hole runs up
+    through the body's middle (x = `length` / 2, y = 0; `screw_at` gives it placed), the head on the body's underside
+    (`screw_hole`); the
+    top takes a pilot on that axis (`hole.pilot(screw, "hardwood")`), and the fab pack finds the screw, its length by
+    rule C. The screw holds the button to the top; the tongue stays free in its groove."""
 
     process = "wood"
     grain = "x"
@@ -755,10 +760,27 @@ class Button(Part):
     height: Length = 19 * mm  # the body's depth below the top's underside
     tongue: Length = 12 * mm  # past the body, along x
     tongue_t: Length = 5 * mm
+    screw: WoodScrew = None  # its screw (hardware spec §3), or None: no screw hole
 
     def build(self):
         self.body = Box(self.length, self.width, self.height).at(self.length / 2, 0 * mm, -self.height)
         self.lip = Box(self.tongue, self.width, self.tongue_t).at(self.length + self.tongue / 2, 0 * mm, -self.height)
+        if self.screw is not None:
+            from aicad.core.features import Holes
+            from aicad.core.xyz import xyz
+            from aicad.hole import clearance
+
+            self.screw_hole = Holes(clearance(self.screw), at=[xyz(x=self.length / 2, y=0 * mm)]
+                                    ).through(self.body.bottom)
+
+    @staticmethod
+    def screw_at(pose, length: Quantity = 30 * mm) -> tuple[Quantity, Quantity]:
+        """Where a button placed at `pose` (a `Pose`: x, y, turn) has its screw, in its assembly's x and y: its body's
+        middle, `length` / 2 along its own x (the pilot's place in the part it is screwed to)."""
+        u, v, _, turn = pose.mm()
+        a = math.radians(turn)
+        half = length.value / 2
+        return (u + half * math.cos(a)) * mm, (v + half * math.sin(a)) * mm
 
 
 # --- the checks ----------------------------------------------------------------------------------------------------

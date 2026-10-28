@@ -4,9 +4,16 @@
   angle's shorter leg, degrees). A dash in the standard (f over 2000mm, v from 0.5 to 3mm) is None.
 - ISO 286-1, Table 1: the standard tolerance grades IT5 to IT11 for nominal sizes up to 500mm, in µm.
 - ISO 286-1, Tables 2 and 3 (the fundamental deviations, as ISO 286-2 tabulates their classes): shafts f, g, h, k,
-  m, n, p (js is ±IT/2) and holes F, G, H, K, M, N, P (JS is ±IT/2), in µm, with the Δ values of Table 3.
+  m, n, p, r (js is ±IT/2) and holes F, G, H, K, M, N, P (JS is ±IT/2), in µm, with the Δ values of Table 3; shafts
+  j5, j6 and j7, whose deviations ISO 286-2 tabulates outright (no rule from IT); r's ei by the intermediate size
+  steps (Table 2's own rows).
+- ISO 492 (rolling bearings, radial, normal tolerance class): the inner ring's mean bore deviation and the outer
+  ring's mean outside deviation, upper 0 (`BEARING_BORE`, `BEARING_OD`), what a seat's fit is read against
+  (`aicad.kits.mech.fits`).
+- The bearing makers' shaft seats for a rotating inner ring (JTEKT/Koyo Table 9-4 (1), ball bearings on a solid steel
+  shaft) by load and diameter (`SEATS`), named beside a seat's verdict.
 
-Each table carries its `Source`. The values were transcribed from the standards' tables, checked by hand-worked
+Each table carries its `Source`. The ISO 286 values were transcribed from the standards' tables, checked by hand-worked
 classes (⌀8 H7 +15/0, ⌀8 g6 −5/−14, ⌀20 k6 +15/+2, ⌀25 p6 +35/+22 µm) and cell by cell against an independent
 transcription of ISO 286-2's tables for 3 to 400mm (the `isofits` 1.0 package on PyPI). Every Δ equals
 IT(n) − IT(n−1), which a test checks. Pure Python."""
@@ -26,6 +33,24 @@ ISO_286_DEVIATIONS = Source("ISO 286-1:2010 Geometrical product specifications, 
                             "the classes as ISO 286-2:2010 Tables 2 to 17 list them", "standard",
                             note="transcribed, cross-checked against hand-worked values and the isofits 1.0 "
                                  "package's tables (3 to 400mm)")
+ISO_286_J = Source("ISO 286-2:2010 Geometrical product specifications, ISO code system for tolerances on linear "
+                   "sizes", "Table 7 (shafts j5, j6, j7: es and ei)", "standard",
+                   note="transcribed for 3 to 400mm from the isofits 1.0 package's tables (read 2026-10-28); up to "
+                        "3mm and 400 to 500mm from ISO 286-1 Table 2's j row as remembered (typical there)")
+ISO_286_R = Source("ISO 286-1:2010 Geometrical product specifications, ISO code system for tolerances on linear "
+                   "sizes", "Table 2, the shafts' fundamental deviation r (ei) by the intermediate size steps",
+                   "standard", note="cross-checked against the isofits 1.0 package's r6 row for 3 to 400mm (read "
+                                    "2026-10-28)")
+ISO_492_NORMAL = Source("ISO 492:2014 Rolling bearings, radial bearings, geometrical product specifications and "
+                        "tolerance values", "normal tolerance class: the inner ring's t_Δdmp (bore) and the outer "
+                        "ring's t_ΔDmp (outside), upper deviation 0", "standard",
+                        note="read 2026-10-28 from Coolen Bearings' bearing tolerance chart (coolenbearings.com, "
+                             "'bearing tolerance chart table', the Normal class metric radial rows)")
+BEARING_SEATS = Source("JTEKT (Koyo) Ball & Roller Bearings, bearing knowledge 9-4", "Table 9-4 (1): shaft "
+                       "tolerance classes for radial bearings, rotating inner ring load, ball bearings on a solid "
+                       "steel shaft; Table 9-4 (2): housings for a stationary outer ring load (H7, JS6 ...)",
+                       "maker", note="read 2026-10-28 (jtekt.co.jp); light loads P <= 0.05 Cr, normal 0.05 to "
+                                         "0.10 Cr, heavy over 0.10 Cr (no ball bearing entry)")
 
 # ISO 2768-1 Table 1: (over, up to) mm; a range's lower bound is inclusive only for the first (0.5 up to 3)
 LINEAR_RANGES = ((0.5, 3.0), (3.0, 6.0), (6.0, 30.0), (30.0, 120.0), (120.0, 400.0), (400.0, 1000.0),
@@ -74,6 +99,19 @@ SHAFT_EI = {
     "n": (4, 8, 10, 12, 15, 17, 20, 23, 27, 31, 34, 37, 40),
     "p": (6, 12, 15, 18, 22, 26, 32, 37, 43, 50, 56, 62, 68),
 }
+# ISO 286-2 Table 7: shafts j, (es, ei) µm per size step, by grade (ISO_286_J)
+SHAFT_J = {
+    5: ((2, -2), (3, -2), (4, -2), (5, -3), (5, -4), (6, -5), (6, -7), (6, -9), (7, -11), (7, -13), (7, -16), (7, -18),
+        (7, -20)),
+    6: ((4, -2), (6, -2), (7, -2), (8, -3), (9, -4), (11, -5), (12, -7), (13, -9), (14, -11), (16, -13), (16, -16),
+        (18, -18), (20, -20)),
+    7: ((6, -4), (8, -4), (10, -5), (12, -6), (13, -8), (15, -10), (18, -12), (20, -15), (22, -18), (25, -21),
+        (26, -26), (29, -28), (31, -32)),
+}
+# ISO 286-1 Table 2: r's ei, µm, by (up to mm) of the intermediate size steps (ISO_286_R)
+SHAFT_R = ((3, 10), (6, 15), (10, 19), (18, 23), (30, 28), (50, 34), (65, 41), (80, 43), (100, 51), (120, 54),
+           (140, 63), (160, 65), (180, 68), (200, 77), (225, 80), (250, 84), (280, 94), (315, 98), (355, 108),
+           (400, 114), (450, 126), (500, 132))
 K_SHAFT_GRADES = (4, 5, 6, 7)  # k's ei applies at these grades; 0 at the others
 # ISO 286-1 Table 3, Δ in µm per size step, for the grades the K, M, N (≤ IT8) and P (≤ IT7) rules add it at
 DELTA = {
@@ -86,4 +124,17 @@ DELTA = {
 M6_250_315_ES = -9
 # The grades this catalog covers per letter (IT5-IT11; K and M only where Table 3 gives them with Δ, to IT8)
 GRADES = {**{c: tuple(range(5, 12)) for c in ("F", "G", "H", "JS", "N", "P", "f", "g", "h", "js", "k", "m", "n", "p")},
-          "K": (5, 6, 7, 8), "M": (5, 6, 7, 8)}
+          "K": (5, 6, 7, 8), "M": (5, 6, 7, 8), "j": (5, 6, 7), "r": tuple(range(5, 12))}
+
+# ISO 492, normal class, µm: (over, up to) mm and the lower deviation (the upper is 0) of the inner ring's mean bore
+# and of the outer ring's mean outside diameter (ISO_492_NORMAL)
+BEARING_BORE = ((0.6, 2.5, -8), (2.5, 10, -8), (10, 18, -8), (18, 30, -10), (30, 50, -12), (50, 80, -15),
+                (80, 120, -20), (120, 180, -25), (180, 250, -30), (250, 315, -35), (315, 400, -40), (400, 500, -45))
+BEARING_OD = ((2.5, 18, -8), (18, 30, -9), (30, 50, -11), (50, 80, -13), (80, 120, -15), (120, 150, -18),
+              (150, 180, -25), (180, 250, -30), (250, 315, -35), (315, 400, -40), (400, 500, -45), (500, 630, -50))
+
+# JTEKT Table 9-4 (1), ball bearings, rotating inner ring load: load -> ((up to mm, class), ...) (BEARING_SEATS)
+SEATS = {
+    "light": ((18, "h5"), (100, "js6"), (200, "k6")),
+    "normal": ((18, "js5"), (100, "k5"), (140, "m5"), (200, "m6"), (280, "n6")),
+}

@@ -8,10 +8,13 @@ Intake:
   a PC case is 0.8 to 1.0mm SGCC or SECC). The board and the supply are bought.
 - Bending: every bend has an inside radius of 1mm (the sheet's thickness, `[sheet] radius`), K by DIN 6935 (0.325).
 - Plain, not fancy: no front door, no drive bay, no expansion slot (assumed).
-- Fixings: four M3 screws through the cover's sides into clinch nuts (PEM CLS-M3-1, a 4.22mm hole; assumed) pressed
-  into the chassis's side lips; the board on four M3 clinch standoffs (8mm, assumed: ATX 2.2 asks at least 0.250in,
-  6.35mm, under the board, and at 6.35 the I/O aperture's bottom edge falls 3.1mm from the rear panel's bend, inside
-  the 3.5mm a hole keeps from a bend) in 4.22mm holes in the base; the supply by its three #6-32 screws through the
+- Fixings: four M3 screws through the cover's sides into PEM CLS-M3-1 self-clinching nuts pressed into the chassis's
+  side lips (PEM's 4.22mm hole, a 1.0mm sheet at least, 4.8mm from an edge: `hole.clinch`, read by the
+  `sheet-clinch` lint); the board on four PEM TSO-M3-8 standoffs (8mm: ATX 2.2 asks at least 0.250in, 6.35mm, under
+  the board, and at 6.35 the I/O aperture's bottom edge falls 3.1mm from the rear panel's bend, inside the 3.5mm a
+  hole keeps from a bend) in the base, screwed with four M3 screws through the board. PEM's SO standoff wants a
+  1.02mm sheet, so on this 1mm sheet the TSO (for sheets from 0.63mm) is the one. The fab pack finds all eight screws
+  (into the nuts' and the standoffs' threads, as into a tap) and lists them with the nuts and standoffs; the supply by its three #6-32 screws through the
   rear panel, standing on two 2mm self-adhesive rubber strips (assumed, not modelled, as the standoffs are not): on
   the base, its lower screws would sit 3.2mm from the rear bend; four feet through the base.
 
@@ -46,8 +49,9 @@ the figures were wrong):
     uv run aicad build parts/pc_case.py --root examples/pc_case
     uv run aicad export parts/pc_case.py --root examples/pc_case --format flat
 """
-from aicad import (Assembly, Box, Extrude, Flange, Holes, Length, Louvres, Part, Sketch, gap, mm, no_interference,
-                   xyz)
+from aicad import (M3, Assembly, Box, Extrude, Flange, Holes, Length, Louvres, Part, Sketch, gap, hole, mm,
+                   no_interference, xyz)
+from aicad.parts import ClinchNut, Standoff
 
 T = 1.0  # the sheet, mm
 R = 1.0  # every bend's inside radius, mm
@@ -59,8 +63,9 @@ TOP_Z = PANEL_H + R + T  # the lips' top: the cover's top sits on it (78mm)
 GAP = 0.5  # the cover's side to the chassis's side lip, mm
 COVER_W = BASE_W + 2 * (R + T) + 2 * GAP - 2 * R  # the cover's top: its sides' inner faces GAP off the side lips
 COVER_D = BASE_D + 2 * (R + T)  # flush with the front and rear panels' outsides (240mm)
-CLINCH = 4.22  # mm: the hole a PEM CLS-M3-1 clinch nut or an M3 clinch standoff is pressed into (assumed)
-M3_CLEAR = 3.4  # mm: an M3 screw's clearance hole (ISO 273 medium)
+CLINCH = 4.22  # mm: the feet's holes (as a PEM M3 clinch nut's: the feet are not modelled)
+NUT = "CLS-M3-1"  # the side lips' clinch nuts (PEM)
+STANDOFF_PART = "TSO-M3-8"  # the board's standoffs (PEM, for sheets from 0.63mm)
 SCREW_Y = (-80.0, 80.0)  # the cover screws along y, mm
 SCREW_Z = 9.0  # and their height, in the side lips, mm
 
@@ -99,14 +104,14 @@ class Chassis(Part):
         self.right = Flange(self.base.side["+u"], height=SIDE_LIP * mm, toward=self.base.end)
         # every hole and cut is the sheet's thickness deep: a through one would go on through the far panel or lip
         # the base: the board's standoffs and four feet
-        self.standoffs = Holes(CLINCH * mm, T * mm, at=[xyz(x=x * mm, y=y * mm) for x, y in board_holes()]).through(
-            self.base.end)
+        self.standoffs = Holes(hole.clinch(STANDOFF_PART), T * mm, at=[xyz(x=x * mm, y=y * mm)
+                                                                       for x, y in board_holes()]).through(self.base.end)
         feet = [xyz(x=x * mm, y=y * mm) for x in (-150, 150) for y in (-108, 108)]
         self.feet = Holes(CLINCH * mm, T * mm, at=feet).through(self.base.end)
         # the side lips' clinch nuts, for the cover's screws
-        self.left_nuts = Holes(CLINCH * mm, T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
+        self.left_nuts = Holes(hole.clinch(NUT), T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
             self.left.outer)
-        self.right_nuts = Holes(CLINCH * mm, T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
+        self.right_nuts = Holes(hole.clinch(NUT), T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
             self.right.outer)
         # the rear panel: the board's I/O aperture and the supply's opening and screws
         io_x = BOARD_X0 + IO_IN + 158.75 / 2
@@ -142,9 +147,9 @@ class Cover(Part):
         self.left = Flange(self.top.side["-u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
         self.right = Flange(self.top.side["+u"], height=TOP_Z * mm + T * mm, toward=self.top.start)
         z = SCREW_Z - TOP_Z  # the screws' height in the cover's axes
-        self.left_screws = Holes(M3_CLEAR * mm, T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
+        self.left_screws = Holes(hole.clearance(M3), T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
             self.left.outer)
-        self.right_screws = Holes(M3_CLEAR * mm, T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
+        self.right_screws = Holes(hole.clearance(M3), T * mm, at=[xyz(y=y * mm, z=z * mm) for y in SCREW_Y]).through(
             self.right.outer)
         cpu_x, cpu_y = BOARD_X0 + 85, BOARD_Y1 - 85  # the cooler, at the board's middle (assumed)
         self.cpu_vents = Louvres(self.top.end, 40 * mm, 6 * mm, 3 * mm,
@@ -164,13 +169,15 @@ class Cover(Part):
 
 class Board(Part):
     """The mini-ITX board (bought) as its envelope: the board, its rear I/O block and a low-profile cooler (95 x 95 x
-    37mm, assumed)."""
+    37mm, assumed), and its four mounting holes (C, F, H, J) for M3 screws."""
 
     process = "none"
     material = "itx_board"
 
     def build(self):
         self.pcb = Box(170 * mm, 170 * mm, 1.6 * mm).at(85 * mm, -85 * mm, 0 * mm)
+        self.mounts = Holes(hole.clearance(M3), at=[xyz(x=dx * mm, y=-dy * mm) for dx, dy in BOARD_HOLES]).through(
+            self.pcb.top)
         self.io_block = Box(158 * mm, 20 * mm, 40 * mm).at((IO_IN + 79.375) * mm, -10 * mm, 1.6 * mm)
         self.cooler = Box(95 * mm, 95 * mm, 37 * mm).at(85 * mm, -85 * mm, 1.6 * mm)
 
@@ -186,7 +193,8 @@ class Supply(Part):
 
 
 class PcCase(Assembly):
-    """The case: the chassis, the cover on it, the board on its standoffs and the supply on the base."""
+    """The case: the chassis, the cover on it, the board on its standoffs and the supply on the base; the clinch nuts
+    in the side lips (their heads inside) and the standoffs in the base."""
 
     gap: Length = GAP * mm
 
@@ -195,6 +203,18 @@ class PcCase(Assembly):
         self.cover = Cover().at(0 * mm, 0 * mm, TOP_Z * mm)
         self.board = Board().at(BOARD_X0 * mm, BOARD_Y1 * mm, BOARD_Z * mm)
         self.supply = Supply().at(PSU_X * mm, PSU_Y1 * mm, PSU_Z0 * mm)
+        # the PEM hardware, pressed into the chassis's holes before it is assembled: each rides on the chassis, so the
+        # build order fits it with the chassis
+        lip = BASE_W / 2 + R  # the side lips' inner faces, x
+        for side, x, axis in (("left", -lip, "+x"), ("right", lip, "-x")):
+            for i, y in enumerate(SCREW_Y, start=1):
+                nut = ClinchNut(NUT).at(x * mm, y * mm, SCREW_Z * mm, axis=axis)  # its head inside the lip
+                setattr(self, f"nut_{side}_{i}", nut)
+                self.ride(nut, on=self.chassis)
+        for i, (x, y) in enumerate(board_holes(), start=1):
+            standoff = Standoff(STANDOFF_PART).at(x * mm, y * mm, T * mm)  # on the base's top face
+            setattr(self, f"standoff_{i}", standoff)
+            self.ride(standoff, on=self.chassis)
 
     def checks(self):
         for a, b in ((self.chassis, self.cover), (self.chassis, self.board), (self.chassis, self.supply),

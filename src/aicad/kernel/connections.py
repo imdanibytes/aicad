@@ -45,7 +45,7 @@ SLIDE = 0.5  # mm: a rod and a bore whose radii differ by more than TOUCH and at
 # side on FDM), not a clearance hole
 AIR = 10.0  # mm: the most air a screw crosses between two plies (a tensioner's screw its slider's 7mm gap; a shelf
 # 20mm over a base's insert is not screwed to it, though a stock screw would reach)
-TAKES = ("insert", "pilot", "nut_trap", "tapped")  # the holes a screw is driven into (a clearance: a nut beyond)
+TAKES = ("insert", "pilot", "nut_trap", "tapped", "clinch_thread")  # hardware spec §5: a PEM nut's or standoff's  # the holes a screw is driven into (a clearance: a nut beyond)
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ def _apart(w: np.ndarray, *bores: _Bore) -> float:
 def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> Screw:
     """A screw from `head`'s part into `into`'s, along `e`, entering `into`'s bore at `at` along `e`."""
     spec = into.holes.spec
-    item = spec.item.bolt if spec.purpose == "insert" else spec.item
+    item = spec.item.bolt if spec.purpose in ("insert", "clinch_thread") else spec.item
     point = into.mouth + (at - float(into.mouth @ e)) * e
     return Screw(head.kid, into.kid, tuple(float(x) for x in point), tuple(float(x) for x in e), item, kind,
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)
@@ -293,17 +293,27 @@ def _reach(spec) -> float:
     return float(min_engagement(spec)[0].value)
 
 
+def _longest(spec) -> float:
+    """The longest stock screw (mm) that goes into a hole of `spec`: the longest of `hole.checks.stock_lengths` for its
+    screw (a wood screw's to 76.2mm, a thread-forming screw's own), `STOCK_MM`'s 50mm when it names none."""
+    from aicad.hole.checks import STOCK_MM, stock_lengths
+
+    item = getattr(spec, "item", None)
+    screw = getattr(item, "bolt", None) if spec.purpose in ("insert", "clinch_thread") else item
+    own = stock_lengths(screw) if isinstance(getattr(screw, "name", None), str) else ()
+    return float(max(own or STOCK_MM))
+
+
 def _chained(bores: list[_Bore]) -> list[Screw]:
     """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
     bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
     clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
-    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from where its head bears (the ply's outer face, or
-    its seat's floor: `hole.checks.bearing_depth`) through the gap to its least
+    stock screw (the longest of `hole.checks.stock_lengths` for the screw it takes: `_longest`) reaches from where its
+    head bears (the ply's outer face, or its seat's floor: `hole.checks.bearing_depth`) through the gap to its least
     engagement there, across no more than `AIR` between any two plies (a tensioner's screw across its slide's gap;
     not a hole 20mm away). A run of clearance plies no screw went into is a bolt with a nut beyond."""
-    from aicad.hole.checks import STOCK_MM, bearing_depth
+    from aicad.hole.checks import bearing_depth
 
-    longest = float(max(STOCK_MM))
     groups: list[list[_Bore]] = []
     for b in bores:
         for g in groups:
@@ -357,7 +367,8 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
                     entry = ply[0] if way > 0 else -ply[1]
                     walk = order[order.index(head):i + 1]
                     air = max((q[0] - p[1] if way > 0 else p[0] - q[1]) for p, q in zip(walk, walk[1:]))
-                    if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9 and air <= AIR + 1e-9:
+                    reach = entry - outer + _reach(hit.holes.spec)
+                    if reach <= _longest(hit.holes.spec) + 1e-9 and air <= AIR + 1e-9:
                         between = order[order.index(head) + 1:i]
                         mids = _clamped(between, e, hb, {head[2], ply[2]})
                         if head[2] != ply[2]:

@@ -17,7 +17,14 @@ Intake (assumed: this is an example):
 - Shafts: the pinions are cut on their shafts (a 19-tooth pinion's root is too near a keyed bore's keyway: at
   Ø25 its hub would be about 1.4mm over the keyway); the wheels are keyed (DIN 6885-1) and held between a shoulder
   and a spacer. Deep-groove ball bearings, 6202, 6204 and 6205 (SKF), cross-located: each cap holds its bearing's
-  outer ring outward. Lip seals on the input and output (DIN 3760, not modelled: their bores are in the caps).
+  outer ring outward, each inner ring against a shoulder or a spacer, so no shaft needs a circlip (none is fitted).
+- Hardware (hardware-fits spec §5): lip seals DIN 3760 A, 15x26x7 on the input and 25x40x7 on the output, pressed
+  into their caps' H8 bores and running on h11 journals; a DIN 988 shim ring between each of wall B's caps and its
+  bearing (the shims set each shaft's end float: a cross-located shaft is free between its two caps by what the
+  caps' spigots leave, so one side's caps are made 0.3mm short and shimmed back at assembly to 0.05 to 0.1mm of
+  float; wall B's, the side with no output seal, so the float is set without disturbing the output's seal); an oil
+  drain plug DIN 908 M16x1.5 with its copper ring DIN 7603 A low in wall B, on a spot face; a breather cap (Ganter
+  GN 552.1, M16x1.5) in the cover, which is also where the oil goes in.
 
 Options considered: a one-piece open-top box with bored walls and a cover (chosen: one casting, the bores in line
 from one setup); a housing split at the shafts' plane (the usual industrial reducer: easier to assemble, but its two
@@ -32,13 +39,15 @@ pitting and root bending (`mech.Rating`, ISO 6336); each shaft read from the mod
 places and mates from the train placed by its frame, its bearings' places, its steps from its cylinders): each
 bearing's life and static safety under its share of the mesh forces and thrust (ISO 281), DIN 743's fatigue and
 static safety at its shoulders and keyseats, its slope at the bearings, deflection at the gears and twist; each
-key's pressure (DIN 6885-1); the screws; the build order. What it does not: the shoulders' drawn fillets (the
-shafts' corners are sharp; DIN 743 reads a 0.4mm turning radius), the housing's stiffness, oil level, churning
-and heat."""
+key's pressure (DIN 6885-1); the fits (`mech.fits_ok`: k6 bearing seats, the wheels' keyed transition seats, the
+spacers' clearances, the housing's H7 bores, the seals' H8 bores and h11 journals); the screws; the build order.
+What it does not: the shoulders' drawn fillets (the shafts' corners are sharp; DIN 743 reads a 0.4mm turning
+radius), the housing's stiffness, oil level, churning and heat."""
 from aicad import (M5, M6, M8, Assembly, Angle, Length, Box, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch,
-                   build_order, deg, hole, joint, mm, no_interference, rpm, s, screw_fits, sqrt, xyz, N, m)
+                   build_order, deg, hole, joint, mm, no_interference, rpm, s, screw_fits, sqrt, thread, xyz, N, m)
 from aicad.kits import mech
-from aicad.parts import BallBearing, ball_bearing
+from aicad.parts import (BallBearing, Breather, LipSeal, ScrewPlug, SealingRing, Shim, ball_bearing, lip_seal,
+                         screw_plug, shim_for)
 
 # --- the gears: every size from these specs ---------------------------------------------------------------------
 P1 = mech.GearSpec(19, 1.5 * mm, helix_angle=15 * deg, hand="right")  # the input pinion, cut on the input shaft
@@ -75,6 +84,12 @@ X_WALL = 12.0  # the end walls' thickness at the rim (x)
 INNER_X = (-28.0, 237.0)  # the cavity at the rim (x)
 COVER_X = (-10, 105, 220)  # the cover's screws along each bearing wall's rim
 CAP_SCREWS = 4  # at 45deg off the shafts' plane, a pattern that reads the same from either side
+SEAL_IN, SEAL_OUT = lip_seal("15x26x7"), lip_seal("25x40x7")  # DIN 3760 A: the input's and the output's
+SHIM = 0.3  # mm: the shim under each of wall B's caps (DIN 988), its caps' spigots that much short
+PLUG = screw_plug("DIN 908 M16x1.5")  # the oil drain, low in wall B
+DRAIN = (205.0, 24.0)  # its axis (x, z): clear of the caps, its bore's bottom 2mm over the floor
+SPOT = 43.0  # y: the drain's spot face, under the drafted wall's face (44 is machined only higher up)
+BREATHER_AT = (105.0, 10.0)  # x, y in the cover: over G1, clear of the rim's screws
 
 
 def keyed_bore(d, key):
@@ -108,21 +123,12 @@ class Turned(Part):
         """A plain diameter `d` from z0 to z1 (mm)."""
         return Cylinder(d / 2 * mm, (z1 - z0) * mm).at(0 * mm, 0 * mm, z0 * mm)
 
-    def keyseat(self, name, d, z0, z1):
-        """A DIN 6885-1 keyseat `name` on +y of the diameter `d`, from z0 to z1 (mm): milled, a second setup."""
-        key = mech.parallel_key(d * mm)
-        frame = Datum.frame(at=(0 * mm, d / 2 * mm, (z0 + z1) / 2 * mm), normal="+y")
-        setattr(self, f"{name}_at", frame)
-        setattr(self, name, Extrude(Sketch.slot((z1 - z0) * mm, key.b, along="v").on(frame), key.t1, cut=True))
-        floor = Datum.frame(at=(0 * mm, d / 2 * mm - key.t1, (z0 + z1) / 2 * mm), normal="+y")
-        setattr(self, f"{name}_floor", floor)
-        self.port(f"{name}_seat", floor)  # its key's `seat` jointed here: the key comes off with the shaft
-
 
 class InputShaft(Turned):
     """The input shaft with its pinion P1 cut on it (hobbed), along its own z from the pinion's start: the 6202 seats
-    at each end (k6), shoulders for them, and the Ø12 end with its 4x4 key for the motor's coupling. A gear part:
-    turned, then hobbed (its collars stay under the pinion's root, so the hob runs out over them: `gear-runout`)."""
+    at each end (k6), shoulders for them, the seal's journal (Ø15 h11) and the Ø12 end (k6) with its 4x4 key for
+    the motor's coupling. A gear part: turned, then hobbed (its collars stay under the pinion's root, so the hob runs
+    out over them: `gear-runout`)."""
 
     process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G1's along its axis (the build order)
@@ -133,16 +139,18 @@ class InputShaft(Turned):
         self.collar_a = self.step(20, -43, 0)
         self.teeth = Extrude(mech.gear_sketch(P1), W1, twist=P1.twist(W1))
         self.collar_b = self.step(20, W1.value, 31)
-        self.seat_b = self.step(15, 31, 54)
+        self.seat_b = self.step(15, 31, B_FACE - S1)
+        self.journal = self.step(15, B_FACE - S1, 54)  # the input seal's
         self.end = self.step(12, 54, 84)
-        self.keyseat("key", 12, 58, 78)
-        self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
+        mech.keyseat(self, "key", d=12 * mm, z0=58 * mm, z1=78 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.end):
+            self.fit(seat, "k6")
+        self.fit(self.journal, "h11")  # DIN 3760: the seal's lip runs on h11
 
 
 class IntermediateShaft(Turned):
-    """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end,
-    a collar G1 is held against and G1's keyed seat (Ø25), the spacer's run, then the far seat. A gear part, as the
-    input shaft."""
+    """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end
+    (k6), a collar G1 is held against and G1's keyed seat (Ø25 k6), the spacer's run (Ø25 g6), then the far seat. A gear part, as the input shaft."""
 
     process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G2's along its axis (the build order)
@@ -154,28 +162,36 @@ class IntermediateShaft(Turned):
         self.collar_a = self.step(26, -40 + o, 0)
         self.teeth = Extrude(mech.gear_sketch(P2), W2, twist=P2.twist(W2))
         self.collar = self.step(30, W2.value, S1 + o)
-        self.seat_g1 = self.step(25, S1 + o, 28 + o)
+        self.seat_g1 = self.step(25, S1 + o, S1 + W1.value + o)
+        self.run = self.step(25, S1 + W1.value + o, 28 + o)
         self.seat_b = self.step(20, 28 + o, B_FACE - SHORT + o)
-        self.keyseat("key", 25, S1 + 2 + o, S1 + W1.value - 2 + o)
-        self.allow("turn-off-axis", on=self.key, reason="the keyseat is milled, a second setup")
+        mech.keyseat(self, "key", d=25 * mm, z0=(S1 + 2 + o) * mm, z1=(S1 + o) * mm + W1 - 2 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.seat_g1):
+            self.fit(seat, "k6")
+        self.fit(self.run, "g6")  # the spacer slides on
 
 
 class OutputShaft(Turned):
-    """The output shaft, along its own z from G2's start: the Ø22 end with its 6x6 key, the seal's journal and the
-    6205 seat, G2's keyed seat (Ø30) and the spacer's run, a shoulder for G2, then the far seat."""
+    """The output shaft, along its own z from G2's start: the Ø22 end (k6) with its 6x6 key, the seal's journal
+    (Ø25 h11), the 6205 seat (k6), the spacer's run (Ø30 g6) and G2's keyed seat (Ø30 k6), a shoulder for G2, then the far
+    seat."""
 
     def build(self):
         o = -S2
         self.end = self.step(22, -100 + o, -64 + o)
-        self.seat_a = self.step(25, -64 + o, -39 + o)
-        self.seat_g2 = self.step(30, -39 + o, W2.value)
+        self.journal = self.step(25, -64 + o, A_FACE + o)  # the output seal's
+        self.seat_a = self.step(25, A_FACE + o, -39 + o)
+        self.spacer_run = self.step(30, -39 + o, 0)
+        self.seat_g2 = self.step(30, 0, W2.value)
         self.shoulder = self.step(35, W2.value, W2.value + 4)
         self.run = self.step(30, W2.value + 4, 27 + o)
         self.seat_b = self.step(25, 27 + o, B_FACE - SHORT + o)
-        self.keyseat("end_key", 22, -96 + o, -68 + o)
-        self.keyseat("key", 30, 2, W2.value - 2)
-        self.allow("turn-off-axis", on=self.end_key, reason="the keyseats are milled, a second setup")
-        self.allow("turn-off-axis", on=self.key, reason="the keyseats are milled, a second setup")
+        mech.keyseat(self, "end_key", d=22 * mm, z0=(-96 + o) * mm, z1=(-68 + o) * mm, fit="normal")
+        mech.keyseat(self, "key", d=30 * mm, z0=2 * mm, z1=W2 - 2 * mm, fit="normal")
+        for seat in (self.seat_a, self.seat_b, self.seat_g2, self.end):
+            self.fit(seat, "k6")
+        self.fit(self.spacer_run, "g6")  # the spacer slides on
+        self.fit(self.journal, "h11")  # DIN 3760: the seal's lip runs on h11
 
 
 class Wheel(mech.SpurGear):
@@ -185,10 +201,14 @@ class Wheel(mech.SpurGear):
     process = "gear"
     material = "steel"
 
+    def build(self):
+        super().build()
+        self.fit(self.hole, "H7")  # on its keyed k6 seat: a transition fit
+
 
 class Spacer(Turned):
-    """A spacer sleeve between a wheel and a bearing's inner ring: bore `d` (a slide fit), `od`, `length`, from z
-    `start` along its shaft."""
+    """A spacer sleeve between a wheel and a bearing's inner ring: bore `d` (a slide fit, H7 on the shaft's g6 run:
+    a clearance), `od`, `length`, from z `start` along its shaft."""
 
     d: Length = 25 * mm
     od: Length = 30 * mm
@@ -203,21 +223,25 @@ class Spacer(Turned):
 class Cap(Turned):
     """A bearing cap: a flange on the wall's machined face and a spigot `SPIGOT` into the bore that holds the
     bearing's outer ring; four M5 screws on a circle 10mm over the bore. `through` leaves a hole for the shaft and
-    a counterbore for its lip seal (DIN 3760, `seal_d` x `seal_w`), else it is blind. Along its own z from the wall's face, inward -z."""
+    a counterbore for its lip seal (DIN 3760, `seal_d` x `seal_w`, bored H8 as the seal asks), else it is blind.
+    `shim` the shim ring's thickness the spigot is made short by (the shim between it and the bearing sets the
+    shaft's float). Along its own z from the wall's face, inward -z."""
 
     bore_d: Length = 47 * mm
     through: Length = 0 * mm  # the shaft's diameter through it, 0mm for a blind cap
     seal_d: Length = 0 * mm  # the lip seal's outside diameter and width (a through cap)
     seal_w: Length = 0 * mm
+    shim: Length = 0 * mm
 
     def build(self):
         pcd = self.bore_d.value + 10
         self.flange = self.step(pcd + 14, 0, 8)
-        self.spigot = self.step(self.bore_d.value, -SPIGOT, 0)
+        self.spigot = self.step(self.bore_d.value, -(SPIGOT - self.shim.value), 0)
         self.screws = Holes(hole.clearance(M5, seat="counterbore"),
                             at=[polar(pcd / 2, 45 + 90 * k) for k in range(CAP_SCREWS)]).through(self.flange.top)
         if self.through.value:
             self.seal_bore = Holes(hole.bore(self.seal_d, fit="snug"), depth=self.seal_w).through(self.flange.top)
+            self.fit(self.seal_bore, "H8")  # DIN 3760: the seal's outside is pressed into H8
             self.shaft_hole = Holes(hole.bore(self.through + 1 * mm, fit="slide")).through(self.flange.top)
 
 
@@ -232,7 +256,8 @@ class Housing(Part):
     """The housing: an open-top box, sand cast in grey iron, parted at its rim (z 180) and drafted 1.5deg, the
     cavity a hanging core of the cope. Machined: the rim (the cover's seat), the base, the two bearing walls' outer
     faces; bored: the six bearing seats (H7, in line, one setup); drilled and tapped: the caps' and the cover's M5 and
-    M6 holes and four M8 holes in the base for mounting."""
+    M6 holes and four M8 holes in the base for mounting; spot faced, drilled and tapped M16x1.5 low in wall B, the
+    oil drain."""
 
     def build(self):
         import math
@@ -260,6 +285,13 @@ class Housing(Part):
                 setattr(self, f"taps_{tag}", Holes(hole.tapped(M5, thread_length=10 * mm), depth=13 * mm,
                                                    at=[polar(pcd / 2, 45 + 90 * k) for k in range(CAP_SCREWS)]
                                                    ).through(frame))
+        # the oil drain: a spot face for its ring on the drafted face, then the plug's thread through into the sump
+        x, z = DRAIN
+        self.drain_face = Datum.frame(at=(x * mm, (SPOT + 2) * mm, z * mm), normal="+y")
+        self.drain_spot = Extrude(Sketch.circle(13 * mm).on(self.drain_face), 2 * mm, cut=True)
+        self.drain_at = Datum.frame(at=(x * mm, SPOT * mm, z * mm), normal="+y")
+        self.drain = Holes(hole.tapped(thread.metric(PLUG.thread))).through(self.drain_at)
+        self.machined(self.drain_spot)
         rim_y = ((WALL_A[0] + WALL_A[1]) / 2, (WALL_B[0] + WALL_B[1]) / 2)
         self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=16 * mm,
                                 at=[xyz(x=x * mm, y=y * mm) for x in COVER_X for y in rim_y]).through(self.body.end)
@@ -269,7 +301,8 @@ class Housing(Part):
 
 
 class Cover(Part):
-    """The cover: a 6061 aluminium plate, 8mm, milled, on the rim with six M6 screws (a gasket of sealant)."""
+    """The cover: a 6061 aluminium plate, 8mm, milled, on the rim with six M6 screws (a gasket of sealant); tapped
+    M16x1.5 through for the breather, which is also the oil's filler."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -281,6 +314,8 @@ class Cover(Part):
         rim_y = ((WALL_A[0] + WALL_A[1]) / 2, (WALL_B[0] + WALL_B[1]) / 2)
         self.screws = Holes(hole.clearance(M6), at=[xyz(x=x * mm, y=y * mm) for x in COVER_X for y in rim_y]
                             ).through(self.plate.top)
+        self.vent = Holes(hole.tapped(thread.metric("M16x1.5")),
+                          at=[xyz(x=BREATHER_AT[0] * mm, y=BREATHER_AT[1] * mm)]).through(self.plate.top)
 
 
 class Reducer(Assembly):
@@ -322,8 +357,21 @@ class Reducer(Assembly):
                                                seal_d=(40 if out else 0) * mm, seal_w=(7 if out else 0) * mm
                                                ).at(x * mm, WALL_A[0] * mm, H * mm, axis="-y"))
             setattr(self, f"cap_b_{name}", Cap(bore_d=b.od, through=(15 if inp else 0) * mm,
-                                               seal_d=(26 if inp else 0) * mm, seal_w=(7 if inp else 0) * mm
-                                               ).at(x * mm, WALL_B[1] * mm, H * mm, axis="+y"))
+                                               seal_d=(26 if inp else 0) * mm, seal_w=(7 if inp else 0) * mm,
+                                               shim=SHIM * mm).at(x * mm, WALL_B[1] * mm, H * mm, axis="+y"))
+            # wall B's shims, between each bearing's outer ring and its cap's short spigot (the module docstring)
+            setattr(self, f"shim_{name}", Shim(shim_for(b.od, b.bore).name, s=SHIM * mm).at(
+                x * mm, B_FACE * mm, H * mm, axis="+y"))
+        # the lip seals, flush with their caps' outer faces, their lips (-z) to the oil
+        self.seal_in = LipSeal(SEAL_IN.name).at(X_IN * mm, (WALL_B[1] + 8 - SEAL_IN.b.value) * mm, H * mm, axis="+y")
+        self.seal_out = LipSeal(SEAL_OUT.name).at(X_OUT * mm, (WALL_A[0] - 8 + SEAL_OUT.b.value) * mm, H * mm,
+                                                  axis="-y")
+        # the oil drain plug on its copper ring, and the breather in the cover
+        ring = SealingRing(PLUG.ring)
+        self.drain_ring = ring.at(DRAIN[0] * mm, SPOT * mm, DRAIN[1] * mm, axis="+y")
+        self.drain_plug = ScrewPlug(PLUG.name).at(DRAIN[0] * mm, (SPOT + ring.spec.s.value) * mm, DRAIN[1] * mm,
+                                                  axis="-y")
+        self.breather = Breather().at(BREATHER_AT[0] * mm, BREATHER_AT[1] * mm, (TOP + 8) * mm, axis="-z")
 
     def train(self):
         return mech.Train([(STAGE1, self.input, self.g1, 180 * deg), (STAGE2, self.mid, self.g2, 180 * deg)],
@@ -360,6 +408,8 @@ class Reducer(Assembly):
         yield no_interference(self.housing, self.g2)
         yield no_interference(self.housing, self.g1)
         yield no_interference(self.cover, self.g2)
+        yield mech.fits_ok(self)  # the k6 bearing seats, the wheels' keyed transition seats, the spacers' clearances,
+        # the seals pressed into their H8 bores and running on h11 journals
         yield build_order(self)
 
 

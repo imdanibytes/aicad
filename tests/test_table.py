@@ -38,6 +38,28 @@ def test_it_builds_clean(result):
 def test_the_top_moves_freely(result):
     [move] = [c for c in result.checks if c.name == "wood movement: top"]
     assert move.passed, move.message
+    # round two: in its thickness from its underside on the aprons, the aprons and breadboards moving too
+    assert "25mm thick along z, it moves 0.54mm in its thickness, from the face it rests on (apron_n" in move.message
+    assert "about its glued joints (apron_n, apron_s, apron_e, apron_w); its pins (end_e, end_w)" in move.message
+    tenons = [c for c in result.checks if c.name.startswith("wood mt_")]
+    assert all("its tenon moves 0.84mm across its 75mm glued width" in c.message for c in tenons)
+    stock = {d.path.rsplit(".", 1)[-1]: d.message for d in result.diagnostics if d.code == "wood-stock"}
+    assert "its 25mm thickness 0.54mm; no cup (quartersawn)" in stock["top"], stock["top"]
+
+
+def test_a_breadboard_tight_to_the_shoulder_is_blocked(root, tmp_path):
+    """Round two: a breadboard moves across its own grain about its pegs, so its 13mm inside them swells into the
+    top's shoulder; the table stands it off by that swell and a margin."""
+    tight = Path(shutil.copytree(root, tmp_path / "tight", ignore=IGNORE))
+    src = tight / "parts" / "table.py"
+    text = src.read_text()
+    gap = "gap = wood.seasonal(WOOD, Top.peg_x, sawn=Breadboard.sawn).swell + MARGIN"
+    assert gap in text
+    src.write_text(text.replace(gap, "gap = 0 * mm"))
+    r = build_file("parts/table.py", root=tight)
+    bad = [c for c in r.checks if not c.passed]
+    assert len(bad) == 1 and "top runs into end_e along x (along top's grain)" in bad[0].message, \
+        [c.message for c in bad]
 
 
 def test_a_flatsawn_top_loses_its_buttons(root, tmp_path):

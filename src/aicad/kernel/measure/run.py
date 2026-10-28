@@ -29,10 +29,19 @@ from aicad.kernel.measure.static import _fits, _gap, _max_overhang, _min_wall, _
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
 
+def _held_flat(declared) -> None:
+    """The boards `declared`'s `wood.movement` checks name, added to the run's `flat` (when it keeps one)."""
+    flat = memo("flat")
+    if flat is not None:
+        from aicad.kits.wood import WoodMovement
+
+        flat += [d.board for d in declared if isinstance(d, WoodMovement) and d.held_by]
+
+
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                deferred: bool = False, named: Callable[[str], bool] | None = None,
-               skipped: list | None = None, pairs: list | None = None) -> list[CheckResult]:
+               skipped: list | None = None, pairs: list | None = None, flat: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -56,11 +65,12 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `build_order` of its own (the plan's Decision 3).
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
-    added, declared whether run or not. The run's memos are one `aicad.check_run.CheckRun`."""
+    added, declared whether run or not; `flat` (when given) the boards its `wood.movement` checks name (held flat:
+    `aicad.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured
-    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs)
+    check_run = CheckRun(mass=MassReader(built, profile), skipped=skipped, pairs=pairs, flat=flat)
     run = (deferred, named, skipped)
     defaults = deferred or (named is not None and named("build_order"))
     from aicad.kernel import check_pool
@@ -224,6 +234,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         if pairs is not None:
             pairs += [(d.a, d.b) for d in found if isinstance(d, NoInterference)]
             pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
+        _held_flat(found)
         row: list = []
         for i, decl in enumerate(found):
             name = names[i]  # as `_declared` read it, under `_CHECKING` as the serial run reads it (A1)
@@ -540,6 +551,7 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
     if pairs is not None:
         pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
         pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
+    _held_flat(declared)
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
                for decl in declared if kept(decl)]

@@ -39,11 +39,14 @@ and swells over the project's `[wood]` year, to size a slot or a gap with.
 In `checks()`, `yield from wood.checks(self)` checks each glued joint for
 glue across the grain (a glue line more than 100mm across one part's grain
 and along the other's fails: the wood splits or the joint lets go) and each
-tenon's grain (it must run along the tenon); and `wood.movement(top,
-held_by=[...], moves_with=[...])` moves the board through its year against
-every part that holds it (`aicad.kernel.wood_checks`): a slot, a groove or a
-button's gap too short fails, and so does a button whose tongue leaves its
-groove.
+tenon's grain (it must run along the tenon) and how far a glued tenon moves
+across its glue line (over 1mm warns `wood-tenon-width`: twin tenons); and
+`wood.movement(top, held_by=[...], moves_with=[...])` moves the board
+through its year, across its width and in its thickness, against every part
+that holds it, each solid-wood holder moving too about its own fixed line
+(`aicad.kernel.wood_checks`): a slot, a groove or a button's gap too short
+fails, and so does a button whose tongue leaves its groove. A flatsawn board
+cups (`wood-cup` over 1mm, unless a `wood.movement` names it: held flat).
 
 Each rule reads only the geometry it names; glue strength and fixings'
 screws are not checked. A rule reads a board's thickness as its smallest
@@ -808,7 +811,8 @@ class WoodJoint(Declaration):
 @dataclasses.dataclass(frozen=True)
 class WoodMovement(Declaration):
     """`wood.movement` (`aicad.kernel.wood_checks.run_movement`): `board` moved through its year against `held_by`,
-    `moves_with` carried with it; `fixed_at` the part on its fixed line (None: its middle); `bite` (mm)."""
+    `moves_with` carried with it; `fixed_at` the part on its fixed line across its width (None: its middle); `bite`
+    (mm). Naming a board here holds it flat: its `wood-cup` warning is dropped."""
 
     measured_by = Measured("aicad.kernel.wood_checks:run_movement")
 
@@ -855,12 +859,23 @@ def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = Non
              name: str | None = None) -> WoodMovement:
     """A check that solid-wood `board` (a table top) can move through its year (`aicad.wood_rules`: the `[wood]`
     humidity range, its species and how it was sawn) against every part that holds it, `held_by` (the aprons, the
-    breadboard ends, the pegs through its tongue: each fixed to the frame), carrying `moves_with` (the buttons
-    screwed to it): about its fixed line (the middle of its width, or `fixed_at`'s middle: a centre peg), each slice
-    of it (and each part carried, at its own place) is moved out by how far it swells there and in by how far it
-    shrinks, and must not run into a holder; a carried part reaching into a holder (a button's tongue in its groove)
-    must keep `bite` in it at the driest. Each fixing that blocks it fails, with how far it must move and how far it
-    can (`aicad.kernel.wood_checks.run_movement`)."""
+    breadboard ends, the pegs through its tongue), carrying `moves_with` (the buttons screwed to it):
+
+    - across its width, about its fixed line (the middle of its width, or `fixed_at`'s middle: a centre peg), each
+      slice of it (and each part carried, at its own place) is moved out by how far it swells there and in by how
+      far it shrinks;
+    - in its thickness (its thickness coefficient: a quartersawn board's tangential), from the face it rests on (a
+      top on its aprons: lifted and dropped with them), else about its middle; a holder level with it (a breadboard
+      on its tongue) rides on it there;
+    - every holder and carried part that is solid wood (`process = "wood"`) moves too, the same season, across its
+      own grain about its own fixed line: the middle of its glued wood kit joints (an apron: its tenons' middle),
+      else of the other holders pinning it (a breadboard: its pegs), else its middle. A bought dowel holds its size.
+
+    Nothing may run into a holder (a tongue in its groove, a top over a button's tongue); a carried part reaching
+    into a holder (a button's tongue in its groove) must keep `bite` in it, where it enters, through the year. Each
+    fixing that blocks it fails, with how far it must move and how far it can
+    (`aicad.kernel.wood_checks.run_movement`). Naming the board here holds it flat: its `wood-cup` warning is
+    dropped."""
     source = caller_source()
     if not isinstance(board, Part) or isinstance(board, PartPattern):
         raise ModelError(f"wood.movement() board must be a part like self.top, got {value_text(board)}",

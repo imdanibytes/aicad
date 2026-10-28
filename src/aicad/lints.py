@@ -571,6 +571,15 @@ for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_r
         "turn its grain along its length (grain = \"x\" for a part long in x), or allow('wood-grain', reason=...) "
         "where it is meant (a plug, a button whose tongue the grain runs through)",
     ),
+    LintInfo(
+        "wood-cup", "warning", _WOOD,
+        "a flatsawn wood part whose boards (each width / boards wide) cup more than 1mm over the [wood] year "
+        "(aicad.wood_rules.cup, a typical model: the bark face moves tangentially, the pith face partly radially; "
+        "the cup goes as width^2 / thickness), and no wood.movement check names it as its board (nothing holds it "
+        "flat)",
+        "glue it up from narrower boards (boards = n), saw it quarter or rift (sawn = \"quarter\"), or hold it flat "
+        "(breadboard ends, buttons, battens) and check it with wood.movement(part, held_by=[...])",
+    ),
 ):
     register(_info)
 

@@ -33,12 +33,19 @@ def test_marin_basquin_and_goodman_by_hand():
     # kb for a 20mm wall, d_e 16.16mm: 1.24 x 16.16^-0.107 = 0.92; a thin wall's is held at 1
     assert fatigue.size_factor(20) == pytest.approx(1.24 * 16.16 ** -0.107)
     assert fatigue.size_factor(2) == 1.0
-    # brass at 10^6 in tension: Se = 97 x 0.970 x 0.85 = 80.0 at 10^8; Basquin from 0.9 x 330 = 297 at 10^3,
-    # 3/5 of the way down in log: 10^(log 297 + 0.6 (log 80.0 - log 297)) = 135.2
+    # brass at 10^6 in tension: Se = 97 x 0.970 x 0.85 = 80.0 at 10^8; Basquin from 0.75 x 330 = 247.5 at 10^3 (0.9
+    # in bending), 3/5 of the way down in log: 10^(log 247.5 + 0.6 (log 80.0 - log 247.5)) = 125.7
     se = 97 * 4.51 * 330 ** -0.265 * 0.85
     assert fatigue.fatigue_strength("brass", 1e8) == pytest.approx(se)
-    assert fatigue.fatigue_strength("brass", 1e6) == pytest.approx(10 ** (math.log10(297) + 0.6 * math.log10(se / 297)))
-    assert fatigue.fatigue_strength("brass", 1e6) == pytest.approx(135.2, abs=0.1)
+    assert fatigue.fatigue_strength("brass", 1e6) == pytest.approx(
+        10 ** (math.log10(247.5) + 0.6 * math.log10(se / 247.5)))
+    assert fatigue.fatigue_strength("brass", 1e6) == pytest.approx(125.7, abs=0.1)
+    # in bending (t 1mm: kb 1, kc 1): from 0.9 x 330 = 297 down to 97 x 0.970 = 94.1
+    bend = 97 * 4.51 * 330 ** -0.265
+    assert fatigue.fatigue_strength("brass", 1e6, load="bending") == pytest.approx(
+        10 ** (math.log10(297) + 0.6 * math.log10(bend / 297)))
+    # brass has no knee: held flat past its figure's 10^8
+    assert fatigue.fatigue_strength("brass", 1e10) == pytest.approx(se)
     # a steel's knee is 10^6: flat past it; a bending plate's 20mm wall takes kb
     assert fatigue.fatigue_strength("steel", 1e9) == fatigue.fatigue_strength("steel", 1e6)
     assert fatigue.fatigue_strength("steel", 1e6, t=20, load="bending") == pytest.approx(
@@ -79,20 +86,20 @@ def test_a_cross_drilled_port_takes_kt_3():
     walls = _walls()
     assert walls.name == "walls at 15bar, 10^6 cycles"
     assert walls.status == "pass", walls.message
-    # Lamé at r 10 and 15, 1.5MPa: 3.9MPa; Kt 3: 11.7, so 5.85 amplitude and mean; brass at 10^6 135MPa:
-    # 1/n = 5.85/135.2 + 5.85/330 = 0.0610, n 16.4
+    # Lamé at r 10 and 15, 1.5MPa: 3.9MPa; Kt 3: 11.7, so 5.85 amplitude and mean; brass at 10^6 in tension
+    # 125.7MPa: 1/n = 5.85/125.7 + 5.85/330 = 0.0643, n 15.6
     assert "a cylinder of bore r 10.0mm, a cross-drilled port, Kt 3: 5.85MPa amplitude and mean" in walls.message
-    assert "against Sf 135MPa and Sut 330MPa): Goodman safety 16.4" in walls.message
+    assert "against Sf 126MPa and Sut 330MPa): Goodman safety 15.6" in walls.message
 
 
 def test_a_thin_wall_tires_where_it_holds():
     # 2mm at 100 bar: Lamé (144 + 100)/(144 - 100) x 10 = 55.5MPa, under brass's 200MPa yield (safety 1); Kt 3:
-    # 83.2 amplitude and mean, 1/n = 83.2/135.2 + 83.2/330 = 0.867, n 1.15 under 1.5
+    # 83.2 amplitude and mean, 1/n = 83.2/125.7 + 83.2/330 = 0.914, n 1.09 under 1.5
     walls = _walls(wall=2 * mm, pressure=100 * mm)
     assert walls.status == "fail"
-    assert "tube's wall tires at" in walls.message and "Goodman safety 1.15, under 1.5" in walls.message
+    assert "tube's wall tires at" in walls.message and "Goodman safety 1.09, under 1.5" in walls.message
     assert "tube's wall is" not in walls.message  # its static check holds
-    # 3mm: Lamé 39.0MPa, half of Kt 3 58.5: n 1.64
+    # 3mm: Lamé 39.0MPa, half of Kt 3 58.5: 1/n = 58.5/125.7 + 58.5/330, n 1.56
     assert _walls(wall=3 * mm, pressure=100 * mm).status == "pass"
 
 
@@ -130,10 +137,12 @@ def test_a_thread_root_bounds_the_wall():
     assert walls.status == "pass", walls.message
     # the bore r 10 to M36x1.5's minor radius 17.19: a closed end's axial stress 1 x 100/(295.4 - 100) = 0.512MPa,
     # Kt 5.16: 1.32MPa amplitude and mean (over the plain wall's Lamé at r 20, 1.67MPa / 2, and the root's hoop
-    # 2.02MPa / 2); 1/n = 1.32/135.2 + 1.32/330, n 72.4
-    assert "the M36x1.5 thread's root, the wall r 10.00 to 17.19mm: the end load's axial stress, Kt 5.2: 1.32MPa" in \
+    # 2.02MPa / 2); the end load is p inside the largest wetted radius, the bore's 10: 1/n = 1.32/125.7 + 1.32/330,
+    # n 68.9
+    assert ("the M36x1.5 thread's root, the wall r 10.00 to 17.19mm: the end load's axial stress (p inside r "
+            "10.0mm), Kt 5.2: 1.32MPa") in \
         walls.message, walls.message
-    assert "Goodman safety 72." in walls.message
+    assert "Goodman safety 68.9" in walls.message
 
 
 @pytest.mark.parametrize("kwargs, words", [
@@ -152,3 +161,89 @@ def test_refusals(kwargs, words):
 
     with pytest.raises(ModelError, match=words):
         fluid.walls(fluid.opening(P().p, 5 * mm), pressure=1 * fluid.bar, **kwargs)
+
+
+class Collar(Part):
+    """A brass ring over the nipple's thread, z 30 to 42, from r 17 (inside the thread's root) to 25: the part a
+    joint's thread mates with, its far side loaded."""
+
+    process = "turn"
+    material = "brass"
+
+    def build(self):
+        self.axial = Datum.axial("+z")
+        self.ring = Revolve(Sketch.polygon(points=[(17 * mm, 30 * mm), (25 * mm, 30 * mm), (25 * mm, 42 * mm),
+                                                   (17 * mm, 42 * mm)]).on(self.axial))
+
+
+class Joint(Fitting):
+    def build(self):
+        super().build()
+        self.collar = Collar()
+
+
+def test_a_thread_under_its_mating_part_is_read():
+    """Review fix 1: the wall's ray comes out on the nipple's thread under the collar, not in the air; it is read to
+    the thread's root, statically (Lamé r 10 to 17.19 at 1MPa: (295.4 + 100)/(295.4 - 100) = 2.02MPa) and for
+    fatigue (the same root reading as the free thread's, n 68.9)."""
+    [walls] = build(Joint(), Profile(process="turn")).checks
+    assert walls.status == "pass", walls.message
+    assert "nipple 7.19mm at" in walls.message
+    assert "(a cylinder of bore r 10.0mm to the M36x1.5 thread's root under its mating part): 2.0MPa" in walls.message
+    assert "Goodman safety 68.9" in walls.message
+
+
+def _flat_faces(part):
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Plane
+    from OCP.TopAbs import TopAbs_WIRE
+    from OCP.TopExp import TopExp_Explorer
+
+    from aicad.kernel.faces import faces_of
+
+    shape = build(part, Profile(process="turn")).built.local_body.shape
+
+    def wires(face):
+        e, n = TopExp_Explorer(face, TopAbs_WIRE), 0
+        while e.More():
+            n, _ = n + 1, e.Next()
+        return n
+
+    return shape, [f for f in faces_of(shape) if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane and wires(f) > 1]
+
+
+class Disc(Part):
+    """A brass disc Ø40 x 6 with a Ø10 bore on its axis, and with `off` a Ø4 hole 12mm off it."""
+
+    process = "turn"
+    material = "brass"
+    off: Length = 0 * mm
+
+    def build(self):
+        from aicad import Holes
+
+        self.axial = Datum.axial("+z")
+        self.body = Revolve(Sketch.polygon(points=[(5 * mm, 0 * mm), (20 * mm, 0 * mm), (20 * mm, 6 * mm),
+                                                   (5 * mm, 6 * mm)]).on(self.axial))
+        if self.off.value:
+            self.top = Datum.frame(at=(12 * mm, 0 * mm, 6 * mm), normal="+z")
+            self.hole = Holes(4 * mm).through(self.top)
+            self.allow("turn-off-axis", on=self.hole, reason="a test")
+
+
+def test_a_concentric_bore_is_no_port_an_off_axis_hole_is():
+    """Review fix 3: an annulus turned about its axis has two wires but no port; a hole off the axis is one."""
+    from aicad.kernel.fluid_checks import _Ported
+
+    shape, faces = _flat_faces(Disc())
+    assert len(faces) == 2 and not any(_Ported(shape)(f) for f in faces)
+    shape, faces = _flat_faces(Disc(off=1 * mm))
+    assert len(faces) == 2 and all(_Ported(shape)(f) for f in faces)
+
+
+def test_an_unknown_thread_family_has_no_root_radius():
+    from aicad.thread.spec import ThreadError, ThreadSpec
+
+    with pytest.raises(ThreadError, match="no root radius for ACME1, a thread of family .acme."):
+        fatigue.root_radius(ThreadSpec("ACME1", "acme", 25 * mm, 5 * mm))
+    assert fatigue.root_radius(thread.trapezoidal("Tr10x2")) == pytest.approx(0.125)  # R1 = 0.5 x a_c 0.25

@@ -163,9 +163,10 @@ class Post(Part):
 
 
 class Rail(Part):
-    """A rail along +x from x = 0 (its shoulder), 22 thick (y), 100 tall (z); a tenon on its -x end, 75 tall."""
+    """A rail along +x from x = 0 (its shoulder), 22 thick (y), 100 tall (z); a tenon on its -x end, 75 tall.
+    Quartersawn, as the table's aprons: its 75mm tenon moves under 1mm across its glue line (no wood-tenon-width)."""
 
-    grain = "x"
+    grain, sawn = "x", "quarter"
     tenon_t: Length = 8 * mm
     tenon_w: Length = 75 * mm
     tenon_l: Length = 40 * mm

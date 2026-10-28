@@ -44,8 +44,7 @@ beginner's model, however well it builds.
 | a hinged lid | butt hinges: one leaf in the back's top edge, one in the lid's underside, the mortises open through the back's outside face; a lid stay | `wood.butt_hinge(back, lid)`; name the stay |
 
 Never a plain glued butt for a box corner or a loaded shelf, and never a
-loaded board in an end rebate: the load pulls it out of the joint. More rules in
-`resources/decisions.md`; the numbers in `resources/numbers.md`.
+loaded board in an end rebate: the load pulls it out of the joint. More rules in `resources/decisions.md`.
 
 ## Steps
 
@@ -90,13 +89,8 @@ loaded board in an end rebate: the load pulls it out of the joint. More rules in
 
 ## Sounds like
 
-| the user says | they mean |
-|---|---|
-| "corners keep coming apart", "strong corner" | a named corner joint, not a butt |
-| "box with a lid that slides out" | grooves in three walls, the front lowered |
-| "my bookcase wobbles side to side" | a back in rebates, shelves in dados |
-
-More in `resources/sounds-like.md`.
+"Corners keep coming apart": a named corner joint, not a butt. "A lid that slides out": grooves in three
+walls, the front lowered. "My bookcase wobbles": a back in rebates, shelves in dados. More in `resources/sounds-like.md`.
 
 ## Grain and movement (solid wood)
 
@@ -115,35 +109,22 @@ across the grain, a tenon moving over 1mm across its glue line warns
 `wood-tenon-width`: twin tenons) and `yield wood.movement(board,
 held_by=[...], moves_with=[...])`.
 
-`wood.movement` moves the board across its width and in its thickness
-(from the face it rests on, a top on its aprons, else its middle), and
-every solid-wood holder and carried part moves too, the same season, about
-its own fixed line: its glued joints' middle (an apron's tenons), else the
-pegs through it (a breadboard), else its middle. So size for both:
-
-- a tongue in a groove: the same wood and sawing either side moves alike in
-  thickness; a groove in other stock needs the difference;
-- a breadboard end: it swells across its own width, about its pegs,
-  toward the top's shoulder: stand it off the shoulder by
-  `wood.seasonal(wood, peg_x, sawn=...).swell` and a margin;
-- a button: its stand-off and its tongue's bite in the groove, as the top
-  and the apron both move;
-- naming a board in `wood.movement` holds it flat (no `wood-cup`).
+How `wood.movement` moves the board and its holders, and how to size a breadboard,
+a tongue and a button for both: `resources/decisions.md` ("Movement, round two").
 
 ## What aicad does not check
 
-Plywood, MDF and `process = "none"` boards carry no grain: say it in the docstring. Sliding dovetails and dovetailed
+Plywood, MDF and `process = "none"` boards carry no grain: say it in the docstring. A board's thickness is its
+smallest extent (step 4). Sliding dovetails and dovetailed
 housings are not kit joints (write them out with `meeting` and `Cut`). A carcass's layout (full-height sides, levels,
 a plinth, spans, anchoring a tall case), frames and tables are in `resources/decisions.md`, numbers in `numbers.md`.
 
 ## Known limits
 
 - The skill is listed only for the woods its `aicad.toml` names (pine, oak, plywood, birch_plywood, mdf, birch, beech, maple, walnut, ash, white_oak, red_oak, cherry, poplar, douglas_fir, white_pine), the `wood` process or a wood kit call; a project's own wood (`[materials.sapele]`) does not list it: read it by name (`aicad skill making-joints`).
-- A board's thickness is its smallest extent (see step 4).
 
 ## Resources
 
-- `resources/decisions.md`: which joint where, by tools and material; lids, notches, hinges and stays; carcass layout, frames and tables.
-- `resources/numbers.md`: depths, clearances and spans, with sources.
-- `resources/sounds-like.md`: a user's words, and the joint they mean.
+- `resources/decisions.md`: which joint where; lids, hinges and stays; carcass layout, frames, tables, movement.
+- `resources/numbers.md` (depths, clearances and spans, with sources); `resources/sounds-like.md` (a user's words).
 - `example/`: a pine drawer, finger-jointed, its 6mm plywood bottom in a groove.

@@ -1,5 +1,6 @@
 """The flexure rules the flex kit's checks read (`aicad.kits.flex`, `aicad.kernel.flexures`), each on its source: a
-leaf root's stress concentration, printed PETG's fatigue, Goodman's mean-stress line, Euler's buckling load, and
+leaf root's stress concentration, a notch hinge's (circular and elliptical) and its rotational compliance, printed
+PETG's fatigue, Goodman's mean-stress line, Euler's buckling load, and
 the printing rules a flexure needs (its thickness in whole perimeters, the gap that keeps two bodies apart on the
 bed, its bending kept in the layers).
 
@@ -50,6 +51,32 @@ BED_GAP = Source("printing a one-piece mechanism", "the bodies of a print-in-pla
                  note="design choice: 0.4mm or the nozzle's width, the larger; makers' print-in-place guides give "
                       "0.3 to 0.5mm")
 
+NOTCH_KT = Source("SNU OCW, Precision Mechanical Design, Week 12: Flexure Design (lecture notes)",
+                  "a circular notch hinge in bending: σmax = Kt·6M/(bt²), Kt = 0.325 + (2.7t + 5.4R)/(t + 8R)",
+                  "public", url="https://ocw.snu.ac.kr/sites/default/files/NOTE/Week12%20-%20Flexure%20Design.pdf",
+                  note="read this session; the notes give it unattributed (it reads 1.0 as t/R → 0 and 3.0 for a sharp "
+                       "notch); the flexure literature's other common form, (1 + t/2R)^(9/20), agrees within 2.5% "
+                       "for t/R up to 1 (tests) but its source (attributed to Peterson via Lobontiu) could not be read")
+NOTCH_RHO = Source("Chen, Wang and Liu, Generalized equations for estimating stress concentration factors of various "
+                   "notch flexure hinges, J. Mech. Des. 136(3), 031009 (2014)", "a notch hinge's bending Kt fitted "
+                   "to FEA with the ratio of the notch's radius of curvature at its neck to the neck's thickness as "
+                   "the only variable, for circular, elliptic, parabolic, hyperbolic and corner-filleted hinges",
+                   "public", url="https://scholar.xjtu.edu.cn/zh/publications/"
+                                 "generalized-equations-for-estimating-stress-concentration-factors/",
+                   note="its abstract read this session, not its fits; assumed from it: an elliptical notch's Kt is the "
+                        "circular one's (NOTCH_KT) at the ellipse's radius of curvature at the neck, a²/b (a its "
+                        "semi-axis along the hinge, b across it)")
+PAROS_WEISBORD = Source("Paros and Weisbord, How to design flexure hinges, Machine Design 37, 151-156 (1965)",
+                        "a circular notch hinge's rotational stiffness M/θ = 2Ebt^(5/2)/(9πR^(1/2)) for t ≪ R; the "
+                        "exact Euler-Bernoulli compliance ∫12dx/(Ebt(x)³) over the notch in closed form", "public",
+                        url="https://ocw.snu.ac.kr/sites/default/files/NOTE/Week12%20-%20Flexure%20Design.pdf",
+                        note="the simplified form read in the SNU notes this session; the paper itself not read: the "
+                             "exact form here, θ/M = 3/(2EbR²)·[...] in β = t/2R, is checked against the integral "
+                             "it is (tests), not against the paper's printing of it")
+NOTCH_BUCKLING = Source("aicad's varying leaf in buckling", "Euler's load of its thinnest section over its length",
+                        "typical", note="assumed: conservative; a taper or notch thicker away from its thinnest is "
+                                        "stiffer than this in its first mode")
+
 FATIGUE_SAFETY = 2.0  # the S-N curve's stress over this (`FATIGUE_SF`)
 BUCKLE_SAFETY = 2.0  # a leaf's compression under its Euler load over this (`BUCKLE_SF`)
 MIN_PERIMETERS = 2  # a leaf at least two perimeters thick (`PERIMETERS`)
@@ -85,17 +112,51 @@ def kt_root(t: float, r: float) -> float:
     return max(1.0, c[0] + c[1] * x + c[2] * x ** 2 + c[3] * x ** 3)
 
 
-def peak_stress(fibres, kt: float) -> tuple:
+def kt_notch(t: float, rho: float) -> float:
+    """A notch hinge's bending stress concentration at its neck (`NOTCH_KT`): its neck `t` thick (mm), the notch's
+    radius of curvature there `rho` (mm: a circular notch's radius; an elliptical one's a²/b, `NOTCH_RHO`)."""
+    return 0.325 + (2.7 * t + 5.4 * rho) / (t + 8 * rho)
+
+
+def notch_rho(shape: str, along: float, across: float) -> float:
+    """A notch's radius of curvature at its neck: a circle's radius, an ellipse's a²/b (`NOTCH_RHO`); `along` its
+    semi-axis along the hinge, `across` its depth."""
+    return along if shape == "circular" else along ** 2 / across
+
+
+def notch_compliance(e: float, b: float, t: float, r: float) -> float:
+    """A circular notch hinge's rotational compliance θ/M (rad/(N·mm); MPa, mm) under a moment, Euler-Bernoulli over
+    the whole notch (`PAROS_WEISBORD`'s exact form): its neck `t`, radius `r`, depth `b`."""
+    be = t / (2 * r)
+    q = 2 * be + be ** 2
+    return 3 / (2 * e * b * r ** 2) / q * ((3 + 4 * be + 2 * be ** 2) / ((1 + be) * q)
+                                           + 6 * (1 + be) / q ** 1.5 * math.atan(math.sqrt((2 + be) / be)))
+
+
+def notch_stiffness_thin(e: float, b: float, t: float, r: float) -> float:
+    """Paros and Weisbord's simplified rotational stiffness M/θ = 2Ebt^(5/2)/(9π√R) (N·mm/rad), for t ≪ r."""
+    return 2 * e * b * t ** 2.5 / (9 * math.pi * math.sqrt(r))
+
+
+def peak_stress(fibres, kt) -> tuple:
     """`(stress MPa, where 0..1)`: a leaf state's peak surface stress from its nodes' `fibres` (each node's two
-    surface stresses), its end nodes' bending times `kt`."""
+    surface stresses), each node's bending times its Kt: `kt` a number (its end nodes', a root's) or one per node."""
     best, at = 0.0, 0.0
     last = len(fibres) - 1
+    kts = node_kts(kt, last + 1)
     for k, (left, right) in enumerate(fibres):
         axial, bend = (left + right) / 2, (right - left) / 2
-        s = abs(axial) + abs(bend) * (kt if k in (0, last) else 1.0)
+        s = abs(axial) + abs(bend) * kts[k]
         if s > best:
             best, at = s, k / last
     return best, at
+
+
+def node_kts(kt, nodes: int) -> tuple:
+    """Each node's Kt: `kt` a number (the two end nodes', 1 between) or already one per node."""
+    if isinstance(kt, (int, float)):
+        return tuple(kt if k in (0, nodes - 1) else 1.0 for k in range(nodes))
+    return tuple(kt)
 
 
 def reversed_amplitude(amp: float, mean: float, su: float) -> float:

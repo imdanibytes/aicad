@@ -140,7 +140,7 @@ def sim_text() -> str:
         "",
         "The sweep: aicad sim TARGET --sweep KEY=START..STOP [--steps N]  (or KEY=V1,V2,..., catalog items too)",
         "  aicad sim parts/valve.py --sweep inlet=1bar..8bar --steps 15",
-        "  aicad sim parts/gripper.py --sweep travel=-2.4mm..2.4mm --steps 13",
+        "  aicad sim parts/gripper.py --sweep turn=-14deg..14deg --steps 15",
         "  KEY is an override's (-o): a pose (travel, fold), a load (inlet) or a size (wall); other -o's hold still.",
         "  Each step is a build through the cache (a part the value does not reach is a hit), then every probe;",
         "  --probe PREFIX,... keeps some, --measure EXPR adds an aicad measure expression read at each step",

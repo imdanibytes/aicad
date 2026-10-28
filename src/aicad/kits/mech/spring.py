@@ -1,6 +1,7 @@
 """Helical compression springs (the hose valve, 2026-10-28): a spring as a value (`CompressionSpring`, EN 13906-1's
 cold-coiled round-wire spring) with its rate, forces, stresses, solid length and buckling, the checks of a working
-range of lengths, and the spring as a part (`CoilSpring`). Pure Python: never imports OCP or aicad.kernel.
+range of lengths, its fatigue when it is cycled over them (`fatigue_checks`: the corrected stress range against the
+wire's Goodman diagram), and the spring as a part (`CoilSpring`). Pure Python: never imports OCP or aicad.kernel.
 
 EN 13906-1 and the wire standards (EN 10270-1's patented DH, EN 10270-3's stainless 1.4310) were first written from
 memory; on 2026-10-28 they were read where samples and wire makers' tables open, and each `Source` says what was."""
@@ -40,6 +41,25 @@ EN_10270 = Source("EN 10270-1 (DH) and EN 10270-3 (1.4310 NS) spring wire", "the
                        "and 1400 (EN 10270-3 table 2, tubingchina's; HS's from Rapid Online's excerpt run 150 higher). "
                        "The 1.4310 fit was 2000 - 220 ln d, recalled, 150 to 250MPa over NS: HS's line. G and E "
                        "match EN 10270-3 table A.1 (Rapid Online's: G 70 to 73, E 180 to 195GPa)")
+# EN 13906-1's fatigue (Goodman) diagrams of cold-coiled springs as VDFI L-001 redrew them, 10^7 cycles: the upper
+# stress tau_k2 a spring stands from a lower stress tau_k1 is TU(d) + slope tau_k1, cut off at TO(d); TU and TO fall
+# with log10 d from their values at d 1mm, and shot peening raises TU and flattens the slope. Per wire: (TO at 1mm,
+# its fall a decade of d, TU at 1mm, its fall, the slope; peened: TU, its fall, the slope; the 10^6 line's stroke over
+# the 10^7 line's, not peened and peened; the diagrams' largest d, mm)
+FATIGUE = {"stainless_302": (900.0, 305.0, 335.0, 138.0, 0.911, 595.0, 172.0, 0.804, 1.17, 1.14, 8.0),
+           "music_wire": (1195.0, 435.0, 430.0, 150.0, 0.879, 710.0, 180.0, 0.773, 1.10, 1.10, 10.0)}
+STATIC_CYCLES = 1e4  # EN 13906-1: under 10^4 cycles a spring is loaded statically (`checks` holds it)
+VDFI = Source("VDFI L-001 Goodman diagrams for EN 13906-1 springs (IGF 19693 BR), HEXAGON's records 112 (DH) and 113 "
+              "(1.4310)", "N 10^7: tau_k2 = TU + slope tau_k1, at most TO; DH TO 1195 - 435 lg d, TU 430 - 150 lg d, "
+              "slope 0.879 (peened TU 710 - 180 lg d, slope 0.773), d 1 to 10mm; 1.4310 TO 900 - 305 lg d, TU 335 - "
+              "138 lg d, slope 0.911 (peened TU 595 - 172 lg d, slope 0.804), d 1 to 8mm; the 10^6 line's stroke "
+              "1.10 x the 10^7 line's (DH), 1.17 and peened 1.14 (1.4310)", "typical",
+              url="https://www.hexagon.de/pdf/info202e.pdf",
+              note="read 2026-10-28 (HEXAGON Info 202, as quoted lines): TU is the stroke at tau_k1 = 0 (\"stroke "
+                   "tension at tau1=0 and d=1mm\"), TO the cut-off. EN 13906-1:2013's own Figures 13 to 22 were not "
+                   "open; HEXAGON Info 195 says the VDFI lines sit under them at a low tau_k1 (1.4310 at d 3mm). The "
+                   "stroke between the 10^6 and 10^7 lines is taken log-linear in N (aicad's reading); DH stands "
+                   "for music wire")
 
 
 class SpringError(AicadError):
@@ -54,7 +74,7 @@ class CompressionSpring:
     length L0, closed `ends` ("ground" or "closed": two dead coils either way) and wire `material` ("stainless_302",
     EN 10270-3's 1.4310; "music_wire", EN 10270-1's DH). `rate`, `force(L)`, `stress(L)` (Bergstrasser-corrected),
     `solid` (L_c), `shortest` (L_c + S_a, the least working length), `buckles(L)`; `checks(shortest, longest)` the
-    working range's."""
+    working range's, `fatigue_checks(shortest, longest, cycles=)` its fatigue cycled over it."""
 
     kind: ClassVar[str] = "spring"  # a Part param type, as catalog items are (`core.part` reads `kind`)
 
@@ -206,6 +226,56 @@ class CompressionSpring:
                            fix="guide it on a rod or in a bore (axis_guided=True), or a stubbier spring")
         yield check_of(f"{label}: preload", hi.value < self.free.value - 1e-9, measured=f"{hi.value:.2f}mm",
                        expected=f"< {self.free.value:g}mm (L0)", fix="a longer free length: it would rattle")
+
+    def fatigue_strength(self, lower: float, *, cycles: float = 1e7, peened: bool = False) -> float:
+        """The stroke tau_kH (MPa) the spring stands `cycles` times from a lower corrected stress `lower` (MPa): its
+        wire's Goodman diagram (`VDFI`), min(TU(d) + slope lower, TO(d)) - lower at 10^7 cycles, that times the 10^6
+        line's factor at 10^6 (log-linear in N between), the upper stress never past TO. Past 10^7 it is the 10^7 line, under 10^6 the 10^6 one; a
+        wire under 1mm reads the 1mm line, one over the diagram's largest d its lines carried on."""
+        to1, dto, tu1, dtu, slope, ktu1, kdtu, kslope, e6, ke6, _ = FATIGUE[self.material]
+        lg = math.log10(max(self.d.value, 1.0))
+        top = to1 - dto * lg
+        tu, s, f6 = (ktu1 - kdtu * lg, kslope, ke6) if peened else (tu1 - dtu * lg, slope, e6)
+        decades = min(max(7.0 - math.log10(cycles), 0.0), 1.0)  # 0 at 10^7 and over, 1 at 10^6 and under
+        stroke = min(tu + s * lower, top) - lower
+        return max(min(stroke * f6 ** decades, top - lower), 0.0)  # every line's cut-off is TO
+
+    def fatigue_checks(self, shortest, longest, *, cycles: float, peened: bool = False, name: str | None = None):
+        """The spring cycled `cycles` times between `longest` and `shortest` (lengths): the corrected stress range
+        tau_kh = tau_k2 - tau_k1 (Bergstrasser's k, at the shortest and the longest length) against the stroke
+        tau_kH its wire's Goodman diagram stands from tau_k1 (`fatigue_strength`: EN 13906-1's, as VDFI L-001
+        drew it), shot-`peened` or not. Under 10^4 cycles a spring is loaded statically, and `checks` holds it.
+        Yields one check."""
+        source = caller_source()
+        lo = require(shortest, "length", "CompressionSpring.fatigue_checks shortest", source)
+        hi = require(longest, "length", "CompressionSpring.fatigue_checks longest", source)
+        if not (isinstance(cycles, (int, float)) and not isinstance(cycles, bool) and math.isfinite(cycles)
+                and cycles >= STATIC_CYCLES):
+            raise SpringError(f"fatigue_checks cycles= is a number of cycles, 10^4 or more (under it a spring is "
+                              f"loaded statically: spring.checks(...) holds it), got {value_text(cycles)}",
+                              source=source)
+        if not isinstance(peened, bool):
+            raise SpringError(f"fatigue_checks peened= is True or False, got {value_text(peened)}", source=source)
+        if not lo.value < hi.value <= self.free.value + 1e-9:
+            raise SpringError(f"fatigue_checks takes the shortest length, then the longer one it is cycled from, at "
+                              f"most the free length {self.free}: got {lo} and {hi}", source=source)
+        if self.material not in FATIGUE:
+            raise SpringError(f"no Goodman diagram for {self.material} wire: fatigue_checks reads "
+                              f"{', '.join(FATIGUE)}", source=source)
+        label = name or f"spring {self.d.value:g} x {self.D.value:g}"
+        t1, t2 = self.stress(hi), self.stress(lo)
+        allow = self.fatigue_strength(t1, cycles=cycles, peened=peened)
+        line = ("the 10^7 line" + (", the diagrams' last" if cycles > 1e7 else "") if cycles >= 1e7 else
+                "the 10^6 line" if cycles <= 1e6 else "between the 10^6 and 10^7 lines")
+        largest = FATIGUE[self.material][10]
+        wide = f", past the diagram's {largest:g}mm: its lines carried on" if self.d.value > largest else ""
+        fix = "a thicker wire, a larger coil, more coils or a shorter stroke"
+        yield check_of(f"{label}: fatigue", t2 - t1 <= allow + 1e-9, measured=f"{t2 - t1:.0f}MPa",
+                       expected=f"<= {allow:.0f}MPa (tau_kH from tau_k1 {t1:.0f}MPa)",
+                       fix=fix if peened else fix + ", or a shot-peened spring (peened=True)",
+                       note=f"tau_k1 {t1:.0f}MPa at {hi.value:.2f}mm, tau_k2 {t2:.0f}MPa at {lo.value:.2f}mm; "
+                            f"{cycles:.3g} cycles ({line}), {self.material} {'shot-peened' if peened else 'not peened'}"
+                            f" at Ø{self.d.value:g}{wide} ({VDFI.title}, typical)")
 
 
 _SAMPLE = CompressionSpring(1 * mm, 8 * mm, 5, 20 * mm)

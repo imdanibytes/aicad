@@ -67,3 +67,5 @@ def test_a_chosen_contact_takes_the_core_and_none_only_where_none_does(name, mm2
         assert not any(c.takes(mm2) for c in choices)
     else:
         assert chosen.takes(mm2) and chosen in choices
+        # within the maker's range but for the rounding of its printed sections (GAUGE_ROUNDING)
+        assert chosen.wire[0] * 0.98 - 1e-12 <= mm2 <= chosen.wire[1] * 1.02 + 1e-12

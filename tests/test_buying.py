@@ -118,6 +118,7 @@ def test_a_contact_is_chosen_by_the_cables_core():
     assert xh.contact_for(0.5)[0] is None
     assert vh.contact_for(0.5)[0].part == "SVH-21T-P1.1"  # both take 0.5mm²: the one centred nearer
     assert vh.contact_for(1.0)[0].part == "SVH-41T-P1.1"
+    assert vh.contact_for(0.326)[0].part == "SVH-21T-P1.1"  # AWG 22's own section: JST prints it 0.33mm²
     assert vh.contact_for(None)[0] is None and len(vh.contact_for(None)[1]) == 2
 
 
@@ -155,7 +156,7 @@ def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(
     rows, gaps, diags = _contacts(monkeypatch, [
         _cable("m.limit", CABLES["CF9_3X014"], (xh, xh)),
         _cable("m.motor", CABLES["CF9_4X05"], (vh, None)),
-        _cable("m.lead", CABLES["LEAD_23HS22"], (None, vh)),  # its core section unpublished
+        _cable("m.lead", CABLES["LEAD_17HS19"], (None, vh)),  # its core section unpublished
         _cable("m.fat", CABLES["CF10_4G15C"], (xh, None)),  # 1.5mm² into an XH: no contact takes it
     ])
     named = {r.designation: r.note for r in rows}

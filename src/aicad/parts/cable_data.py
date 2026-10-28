@@ -365,6 +365,9 @@ class CableSpec(_BoughtIn):
 TERMINAL_FORMS = ("housing", "ferrule", "ring")
 
 
+GAUGE_ROUNDING = 0.02  # a maker's printed mm² for an AWG is its section to two figures: 2% covers the rounding
+
+
 @dataclass(frozen=True)
 class CrimpContact:
     """A crimp housing's contact (hardware-fits-buying spec §6): its maker's `part` number, the core sections it takes
@@ -391,7 +394,9 @@ class CrimpContact:
                             f"and wire range: no part number without a source", source=caller_source())
 
     def takes(self, mm2: float) -> bool:
-        return self.wire[0] - 1e-9 <= mm2 <= self.wire[1] + 1e-9
+        """Whether a core of `mm2` is in its range, within `GAUGE_ROUNDING`: makers print an AWG's section rounded
+        (JST's AWG 22 is 0.33mm², the gauge's own 0.326)."""
+        return self.wire[0] * (1 - GAUGE_ROUNDING) <= mm2 <= self.wire[1] * (1 + GAUGE_ROUNDING)
 
     @property
     def range_text(self) -> str:

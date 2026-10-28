@@ -13,7 +13,9 @@ It passes on the torque and speed at b, so a second stage rates from the first:
 `Shaft(...)` is one shaft's statics: the mesh forces of the gears on it (each a `Rating`'s a or b, where it sits along
 the shaft and toward which side its mate is), two bearings, and their reactions; `checks()` holds each bearing's
 L10 life (ISO 281's basic rating life, deep-groove ball bearings' X and Y) and its static safety (ISO 76) and the
-thrust left on the shaft. `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and `key_checks` its bearing
+thrust left on the shaft; with its steps, DIN 743's strength at its notches and its stiffness
+(`aicad.kits.mech.shaft_strength`). `Shaft.of(assembly, shaft, train=, ratings=, bearings=)` reads all of it from
+the model (`aicad.kits.mech.shaft_model`). `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and `key_checks` its bearing
 pressure.
 
 Every figure that is not computed is a `Source`, kind "standard" or "typical", noting where it is from. The tables
@@ -29,13 +31,15 @@ from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, N, Quantity, deg, m, mm, require, rpm, s, value_text
+from aicad.core.units import Length, N, Quantity, deg, m, mm, require, rpm, s, um, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
+from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, Beam, NotchResult, ShaftSteel,
+                                             circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
 from aicad.kits.mech.spec import GearError, check_of, inv
 
-__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
-           "parallel_key"]
+__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "Shaft",
+           "ShaftSteel", "key_checks", "parallel_key"]
 
 _UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27 and 2026-10-28)"
 _UR_M56 = "https://raw.githubusercontent.com/kimghw/ontology_iacs/master/UR/UR_M_md/UR-M56-Rev.4-Corr.3-Sep-2025-CLN.md"
@@ -395,6 +399,30 @@ class _Gear:
     role: str
     z: float
     toward: float
+    label: str = ""
+
+
+_NOTCH_KINDS = ("shoulder", "keyseat", "groove")
+
+
+def _notch(item, source) -> tuple:
+    """A typed notch: ("shoulder", z, r), ("keyseat", z0, z1) or ("groove", z, depth, r), in mm."""
+    if isinstance(item, tuple) and item and item[0] in _NOTCH_KINDS:
+        kind, *rest = item
+        size = {"shoulder": 2, "keyseat": 2, "groove": 3}[kind]
+        if len(rest) == size:
+            return (kind, *(require(v, "length", f"Shaft notch {kind}", source).value for v in rest))
+    raise GearError(f"a Shaft notch is ('shoulder', z, fillet r), ('keyseat', z0, z1) or ('groove', z, depth, root r), "
+                    f"lengths along the shaft's own z, got {value_text(item)}", source=source)
+
+
+def _limit(value, dim: str, what: str, source) -> float | None:
+    if value is None:
+        return None
+    q = require(value, dim, what, source)
+    if not (math.isfinite(q.value) and q.value > 0):
+        raise GearError(f"{what} is over 0, got {q}", source=source)
+    return q.value
 
 
 class Shaft:
@@ -405,14 +433,33 @@ class Shaft:
     bearings take thrust: "cross" (each held outward by a cap: thrust goes to the bearing it points at) or the
     index of the one locating bearing. Power flows from each Rating's a to its b.
 
+    `Shaft.of(self, self.shaft, train=, ratings=, bearings=[self.bearing_a, self.bearing_b])` reads all of that from
+    the model instead (the gears' and bearings' placements, the train's turning senses) and the shaft's `steps`
+    from its own cylinders: the form for an assembly, kept in step with its layout.
+
     `reactions`: each bearing's (radial, axial) load in N; `checks(life=)`: each bearing's L10 life (ISO 281,
     90% reliability, a1 = 1, a_ISO = 1) at the nominal load times `load_factor` (1.2) against `life` (20000 hours),
-    and its static safety (ISO 76) at the peak, K_A times the nominal."""
+    and its static safety (ISO 76) at the peak, K_A times the nominal.
+
+    With its `steps` (`[(z0, z1, d)]`, solid round sections along its z; `Shaft.of` reads them) the checks also hold
+    its strength and stiffness (`aicad.kits.mech.shaft_strength`): DIN 743's fatigue and static safety at each notch
+    (each shoulder between steps, its fillet `fillet` (0.4mm, a turning insert's nose: the model's corners are
+    sharp); each keyseat; any `notches=[("shoulder", z, r), ("keyseat", z0, z1), ("groove", z, depth, r)]`), the
+    worst against 1.2, the fatigue loads K_A (`application`) times the nominal, the static `peak` (2: a motor's
+    starting torque) times it, bending fully reversed and the torque steady (`reversing=True`: fully reversed);
+    `material` a `SHAFT_STEELS` name or a `ShaftSteel`, `roughness` Rz (6.3um, fine turned), `bar` the bar it is
+    turned from (its largest step) for DIN 743's K1; the slope at each bearing against `slope` (0.001rad, a
+    deep-groove ball bearing's), the deflection at each gear against `deflection` (0.01 m_n of the gear); the twist
+    between the torque's points (its gears, and `coupling` z, where a shaft's own torque enters or leaves), an
+    information against 0.25deg/m unless `twist=` (an angle per metre) asks it."""
 
     def __init__(self, *, gears, bearings, speed, turning="ccw", thrust="cross", load_factor=1.2, application=None,
-                 name: str = "shaft"):
+                 name: str = "shaft", steps=None, notches=(), coupling=None, material="42CrMo4",
+                 fillet=0.4 * mm, roughness=6.3 * um, peak=2.0, reversing=False, bar=None, slope=None,
+                 deflection=None, twist=None):
         source = caller_source()
         self.name = name
+        self._source = source
         self.speed = require(speed, "angular speed", "Shaft speed", source)
         if turning not in ("ccw", "cw"):
             raise GearError(f"Shaft turning is 'ccw' or 'cw' about the shaft's +z, got {value_text(turning)}",
@@ -420,13 +467,14 @@ class Shaft:
         self.turning = turning
         self.gears = []
         for item in gears:
-            if not (isinstance(item, tuple) and len(item) == 4 and isinstance(item[0], Rating)
+            if not (isinstance(item, tuple) and len(item) in (4, 5) and isinstance(item[0], Rating)
                     and item[1] in ("a", "b")):
                 raise GearError(f"a Shaft gear is (rating, 'a' or 'b', z, toward), got {value_text(item)}",
                                 source=source)
             z = require(item[2], "length", "Shaft gear z", source).value
             toward = math.radians(require(item[3], "angle", "Shaft gear toward", source).value)
-            self.gears.append(_Gear(item[0], item[1], z, toward))
+            label = item[4] if len(item) == 5 and isinstance(item[4], str) else ""
+            self.gears.append(_Gear(item[0], item[1], z, toward, label))
         if not self.gears:
             raise GearError("a Shaft carries at least one gear: gears=[(rating, 'a', z, toward)]", source=source)
         if not (isinstance(bearings, (list, tuple)) and len(bearings) == 2):
@@ -448,7 +496,73 @@ class Shaft:
         self.load_factor = _factor(load_factor, "Shaft load_factor", 1, source)
         self.application = (max(g.rating.application for g in self.gears) if application is None
                             else _factor(application, "Shaft application", 1, source))
+        self._strength_inputs(steps, notches, coupling, material, fillet, roughness, peak, reversing, bar, slope,
+                              deflection, twist, source)
+        self.read = None  # Shaft.of: what it read from the model, for the checks' notes
         self._solve()
+
+    @classmethod
+    def of(cls, assembly, shaft, *, train, ratings, bearings, input="ccw", speed=None, steps=None, notches=(),
+           coupling=None, name: str | None = None, **options) -> "Shaft":
+        """The `Shaft` of `shaft` (a child part of `assembly`, a member of `train`) read from the model: each gear on
+        it (the train's members on its shaft: itself and its `same_shaft` partners), its face's middle along the
+        shaft (where its face and its mate's overlap, each `width` along its own +z from its origin: a `SpurGear`'s
+        `width`, else its rating's), the direction to its mate's axis and the turning sense (the train's ratio from
+        the input, which turns `input` about its own +z), all from the parts' placements; each of `bearings` (two
+        parts with a rated `spec`, a `BallBearing`) at its centre projected on the shaft's axis; `speed` from the
+        ratings unless given; the steps from the shaft's own coaxial `Cylinder`s (a pinion cut on it at its root
+        diameter) unless `steps=` is given; its keyseats from the `mech.Key`s jointed to its ports or built in its
+        axes; `coupling` (the end where its own torque enters or leaves) the middle of its longest end beyond a
+        bearing. `ratings` are the `Rating`s of the train's pairs. A gear or bearing off the shaft's axis is
+        refused, naming how far. `options` are `Shaft`'s own (thrust, material, fillet, ...)."""
+        from aicad.kits.mech.shaft_model import read_shaft
+
+        source = caller_source()
+        got = read_shaft(assembly, shaft, train=train, ratings=ratings, bearings=bearings, input=input, speed=speed,
+                         steps=steps, notches=notches, coupling=coupling, source=source)
+        read = got.pop("read")
+        made = cls(**got, **options, name=name or getattr(shaft, "name", None) or "shaft")
+        made.read = read
+        return made
+
+    def _strength_inputs(self, steps, notches, coupling, material, fillet, roughness, peak, reversing, bar, slope,
+                         deflection, twist, source) -> None:
+        if isinstance(material, str) and material in SHAFT_STEELS:
+            material = SHAFT_STEELS[material]
+        if not isinstance(material, ShaftSteel):
+            raise GearError(f"Shaft material is a shaft steel, one of {', '.join(SHAFT_STEELS)}, or a "
+                            f"mech.ShaftSteel(...) of your own, got {value_text(material)}", source=source)
+        self.material = material
+        self.steps = None
+        if steps is not None:
+            if not isinstance(steps, (list, tuple)) or not steps:
+                raise GearError(f"Shaft steps is a list of (z0, z1, d), got {value_text(steps)}", source=source)
+            made = []
+            for item in steps:
+                if not (isinstance(item, tuple) and len(item) == 3):
+                    raise GearError(f"a Shaft step is (z0, z1, d), lengths, got {value_text(item)}", source=source)
+                z0, z1, d = (require(v, "length", "Shaft step", source).value for v in item)
+                if not (z1 > z0 and d > 0):
+                    raise GearError(f"a Shaft step runs from z0 to a larger z1 at a diameter over 0, got "
+                                    f"{value_text(item)}", source=source)
+                made.append((z0, z1, d))
+            self.steps = tuple(sorted(made))
+            for (a0, a1, _), (b0, _, _) in zip(self.steps, self.steps[1:]):
+                if b0 > a1 + 1e-6:
+                    raise GearError(f"Shaft steps leave a gap from z {a1:g} to {b0:g}mm: give the section there",
+                                    source=source)
+        if not isinstance(notches, (list, tuple)):
+            raise GearError(f"Shaft notches is a list, got {value_text(notches)}", source=source)
+        self.notches = tuple(_notch(n, source) for n in notches)
+        self.coupling = None if coupling is None else require(coupling, "length", "Shaft coupling", source).value
+        self.fillet = _limit(fillet, "length", "Shaft fillet", source)
+        self.roughness = _limit(roughness, "length", "Shaft roughness", source) * 1000  # um
+        self.peak = _factor(peak, "Shaft peak", 1, source)
+        self.reversing = bool(reversing)
+        self.bar = _limit(bar, "length", "Shaft bar", source)
+        self.slope_limit = math.radians(_limit(slope, "angle", "Shaft slope", source) or math.degrees(0.001))
+        self.deflection_limit = _limit(deflection, "length", "Shaft deflection", source)
+        self.twist_limit = _limit(twist, "angle", "Shaft twist (an angle per metre)", source)
 
     def _forces(self):
         """Each gear's force on the shaft and where it acts: ((fx, fy, fz), (px, py, pz)), N and mm."""
@@ -481,6 +595,7 @@ class Shaft:
         # bearing b's reaction (rbx, rby) at span along z: moment span*k x R_b = (-span*rby, span*rbx, 0)
         rbx, rby = -my / span, mx / span
         rax, ray = -fx - rbx, -fy - rby
+        self.reaction_vectors = ((rax, ray), (rbx, rby))
         radial = [math.hypot(rax, ray), math.hypot(rbx, rby)]
         if self.thrust == "cross":
             # +z thrust on the shaft is held by the bearing at the +z end
@@ -506,9 +621,180 @@ class Shaft:
             out.append((p, l10, c0 / p0 if p0 > 0 else math.inf))
         return out
 
+    # --- strength and stiffness (DIN 743, the stepped beam) -------------------------------------------------------
+
+    def beam(self) -> Beam:
+        """The shaft as a `shaft_strength.Beam`: its steps, the gears' forces and the bearings' reactions (the
+        thrust on the bearing that takes it), the coupling's torque (what the gears leave over), the bearings as its
+        pins. Needs `steps`."""
+        if self.steps is None:
+            raise GearError(f"{self.name}: its strength and stiffness need its steps: Shaft.of(...) reads them from "
+                            f"the part, or give steps=[(z0, z1, d)]", source=self._source)
+        forces = list(self._forces())
+        fz = self.net_thrust.value
+        for i, ((z, _), (rx, ry)) in enumerate(zip(self.bearings, self.reaction_vectors)):
+            forces.append(((rx, ry, -fz if i == self.thrust_on else 0.0), (0.0, 0.0, z)))
+        torques = []
+        if self.coupling is not None:
+            gear_t = sum(px * f[1] - py * f[0] for f, (px, py, _) in self._forces())
+            torques.append((self.coupling, -gear_t))
+        lo, hi = self.steps[0][0], self.steps[-1][1]
+        for _, (_, _, z) in forces:
+            if not lo - 1e-6 <= z <= hi + 1e-6:
+                raise GearError(f"{self.name}: a load at z {z:g}mm lies off its steps ({lo:g} to {hi:g}mm)",
+                                source=self._source)
+        return Beam(self.steps, forces, torques, (self.bearings[0][0], self.bearings[1][0]), self.material.youngs,
+                    self.material.shear)
+
+    def _all_notches(self) -> list:
+        """(kind, z, d, label, betas) of every notch: each shoulder between steps (its fillet the typed one at that
+        z, else `fillet`), each keyseat, each groove."""
+        steel = self.material
+        d_eff = self.bar or max(d for _, _, d in self.steps)
+        k1m, k1e = k1(d_eff)
+        rm_d, re_d = k1m * steel.tensile, k1e * steel.yield_strength
+        typed_r = {round(z, 6): r for kind, z, r in (n for n in self.notches if n[0] == "shoulder")}
+        out = []
+        for (a0, a1, da), (b0, b1, db) in zip(self.steps, self.steps[1:]):
+            if abs(da - db) < 1e-6:
+                continue
+            z = a1
+            r = typed_r.pop(round(z, 6), None) or self.fillet
+            d, big = min(da, db), max(da, db)
+            out.append(("shoulder", z, d, f"shoulder at z {z:g}mm (Ø{d:g}/{big:g}, r {r:g})",
+                        circumferential_betas("shoulder", d, big, r, re_d)))
+        for z in typed_r:
+            raise GearError(f"{self.name}: notch ('shoulder', z {z:g}mm) is at no step of its diameters",
+                            source=self._source)
+        for n in self.notches:
+            if n[0] == "keyseat":
+                z0, z1 = sorted(n[1:])
+                d = min(section_at(self.steps, z) or math.inf for z in (z0, z1, (z0 + z1) / 2))
+                if not math.isfinite(d):
+                    raise GearError(f"{self.name}: its keyseat from z {z0:g} to {z1:g}mm lies off its steps",
+                                    source=self._source)
+                out.append(("keyseat", (z0, z1), d, f"keyseat z {z0:g} to {z1:g}mm (Ø{d:g})",
+                            keyseat_betas(d, rm_d)))
+            elif n[0] == "groove":
+                _, z, depth, r = n
+                big = section_at(self.steps, z)
+                if big is None or depth >= big / 2:
+                    raise GearError(f"{self.name}: its groove at z {z:g}mm lies off its steps or cuts past the "
+                                    f"axis", source=self._source)
+                d = big - 2 * depth
+                out.append(("groove", z, d, f"groove at z {z:g}mm (Ø{d:g} in Ø{big:g}, r {r:g})",
+                            circumferential_betas("groove", d, big, r, re_d)))
+        return out
+
+    def notch_results(self) -> list[NotchResult]:
+        """DIN 743's reading at every notch (`shaft_strength.NotchResult`), the worst fatigue safety first."""
+        beam = self.beam()
+        d_eff = self.bar or max(d for _, _, d in self.steps)
+        out = []
+        plain = []  # each step's plain section where it bends most (beta 1): a thin shaft fails between its notches
+        for z0, z1, d in self.steps:
+            zs = [p for p in beam.points if z0 - 1e-9 <= p <= z1 + 1e-9]
+            z = max(zs, key=lambda p: (max(math.hypot(*beam.at(p, left)[:2]) for left in (False, True)),
+                                       beam.torque(p)))
+            plain.append(("plain", z, d, f"plain Ø{d:g} at z {z:g}mm", (1.0, 1.0, 1.0)))
+        for kind, where, d, label, betas in self._all_notches() + plain:
+            if kind == "keyseat":
+                z0, z1 = where
+                zs = [z0, z1] + [p for p in beam.points if z0 < p < z1]
+            else:
+                zs = [where]
+            m = t = n = 0.0
+            for z in zs:
+                for left in (False, True):
+                    mx, my, _, nz = beam.at(z, left)
+                    m, n = max(m, math.hypot(mx, my)), max(n, abs(nz))
+                    t = max(t, beam.torque(z, left))
+            z = where if kind != "keyseat" else (where[0] + where[1]) / 2
+            out.append(notch_safety(kind, z, d, label, betas, self.material, d_eff, self.roughness, m, t, n,
+                                    application=self.application, peak=self.peak, reversing=self.reversing))
+        return sorted(out, key=lambda r: r.fatigue)
+
+    def stiffness(self) -> dict:
+        """{"bearings": [(z, slope rad)], "gears": [(gear, z, deflection mm, slope rad)], "twist": (rad, length mm,
+        z0, z1) or None}."""
+        beam = self.beam()
+        bent = beam.deflection()
+        bearings = [(z, math.hypot(*bent[z][1])) for z, _ in self.bearings]
+        gears = [(g, g.z, math.hypot(*bent[g.z][0]), math.hypot(*bent[g.z][1])) for g in self.gears]
+        points = sorted({g.z for g in self.gears} | ({self.coupling} if self.coupling is not None else set()))
+        twist = None
+        if len(points) >= 2:
+            twist = (beam.twist(points[0], points[-1]), points[-1] - points[0], points[0], points[-1])
+        return {"bearings": bearings, "gears": gears, "twist": twist}
+
+    def strength_checks(self):
+        """DIN 743's fatigue and static safety at the worst notch against S_min 1.2 (every notch in the note)."""
+        results = self.notch_results()
+        if not results:
+            return
+        listed = "; ".join(f"{r.label} S {r.fatigue:.2f} / {r.static:.2f}" if math.isfinite(r.fatigue)
+                           else f"{r.label} S - / {r.static:.2f}" for r in results[:4])
+        duty = (f"fatigue at K_A {self.application:g} x the nominal (bending reversed, torque "
+                f"{'reversed' if self.reversing else 'steady'}), static at {self.peak:g} x; {self.material.name}, "
+                f"Rz {self.roughness:g}um")
+        worst = results[0]
+        sf = worst.fatigue
+        yield check_of(f"{self.name}: fatigue (DIN 743)", sf >= DIN_743_MIN,
+                       measured=f"S {sf:.2f} at the {worst.label}" if math.isfinite(sf) else "unloaded",
+                       expected=f">= {DIN_743_MIN:g}",
+                       note=f"{duty}: {listed} (fatigue / static)" + self._read_note(),
+                       fix=f"the {worst.label}: sigma_ba {worst.bending:.0f}MPa, beta {worst.betas[1]:.2f}: a larger "
+                           f"fillet radius, a larger diameter there, or a stronger steel")
+        worst_s = min(results, key=lambda r: r.static)
+        yield check_of(f"{self.name}: static strength (DIN 743)", worst_s.static >= DIN_743_MIN,
+                       measured=f"S {worst_s.static:.2f} at the {worst_s.label}" if math.isfinite(worst_s.static)
+                       else "unloaded", expected=f">= {DIN_743_MIN:g}",
+                       fix=f"the {worst_s.label}: a larger diameter there, or a stronger steel")
+
+    def stiffness_checks(self):
+        """The slope at the bearings, the deflection at the gears and the twist (an information unless `twist=`)."""
+        got = self.stiffness()
+        z, worst = max(got["bearings"], key=lambda b: b[1])
+        both = ", ".join(f"{math.degrees(s) * 60:.2f}' at z {zz:g}" for zz, s in got["bearings"])
+        yield check_of(f"{self.name}: slope at the bearings", worst <= self.slope_limit,
+                       measured=f"{math.degrees(worst) * 60:.2f} arcmin ({worst * 1000:.3f}mrad) at z {z:g}mm",
+                       expected=f"<= {math.degrees(self.slope_limit) * 60:.2f} arcmin",
+                       note=f"each bearing: {both} (a deep-groove ball bearing: 2 to 10 arcmin)",
+                       fix="a stiffer shaft (a larger diameter between the bearings) or the bearings nearer the gears")
+        rows, ok, worst_ratio = [], True, 0.0
+        for g, zz, w, s in got["gears"]:
+            spec = g.rating.mesh.a if g.role == "a" else g.rating.mesh.b
+            limit = self.deflection_limit or 0.01 * spec.module.value
+            worst_ratio = max(worst_ratio, w / limit)
+            ok = ok and w <= limit
+            misalign = s * g.rating.width.value * 1000
+            rows.append(f"{g.label or spec.label} at z {zz:g}: {w * 1000:.1f}um against {limit * 1000:.0f}um, slope "
+                        f"{s * 1000:.3f}mrad, {misalign:.1f}um across its face (f_sh; K_Hbeta "
+                        f"{g.rating.face_load:g} assumed)")
+        yield check_of(f"{self.name}: deflection at the gears", ok, measured=f"{worst_ratio:.2f} of the limit",
+                       expected="<= 1 (0.01 m_n)" if self.deflection_limit is None else
+                       f"<= {self.deflection_limit:g}mm", note="; ".join(rows),
+                       fix="a stiffer shaft (a larger diameter under the gear) or the bearings nearer it")
+        if got["twist"] is not None:
+            angle, length, z0, z1 = got["twist"]
+            rate = math.degrees(angle) / length * 1000
+            limit = self.twist_limit or 0.25
+            text = f"{math.degrees(angle) * 60:.1f} arcmin over {length:g}mm (z {z0:g} to {z1:g}): {rate:.2f}deg/m"
+            if self.twist_limit is None:
+                note = (f"info: {text}; a machine shaft's usual limit is 0.25deg/m (give twist= to check it)"
+                        if rate > limit else f"{text}, within 0.25deg/m")
+                yield check_of(f"{self.name}: twist", True, measured=f"{rate:.2f}deg/m", expected="info", note=note)
+            else:
+                yield check_of(f"{self.name}: twist", rate <= limit, measured=f"{rate:.2f}deg/m",
+                               expected=f"<= {limit:g}deg/m", note=text, fix="a larger diameter between the gears")
+
+    def _read_note(self) -> str:
+        return f"; read from the model: {self.read}" if self.read else ""
+
     def checks(self, life=20000 * HOUR, min_static=1.0):
         """Each bearing's L10 life against `life` and its static safety s0 against `min_static`; the thrust's
-        size and which bearing takes it is in the life check's note."""
+        size and which bearing takes it is in the life check's note. With the shaft's steps, its strength
+        (`strength_checks`) and stiffness (`stiffness_checks`) too."""
         source = caller_source()
         life = require(life, "time", "Shaft.checks life", source)
         hours = life.value / 3600
@@ -524,6 +810,9 @@ class Shaft:
             yield check_of(f"{where}: static safety", s0 >= min_static,
                            measured=f"s0 {s0:.1f}" if s0 < 1e9 else "unloaded",
                            expected=f">= {min_static:g}", fix="a larger bearing")
+        if self.steps is not None:
+            yield from self.strength_checks()
+            yield from self.stiffness_checks()
 
 
 # --- keys ----------------------------------------------------------------------------------------------------------

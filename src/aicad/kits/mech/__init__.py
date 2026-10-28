@@ -186,14 +186,18 @@ and the pull-off clears its release band. `turns` leaves the switch's actuator t
 
 Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
 6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for
-the next stage); `mech.Shaft(gears=[(rating, "a", z, toward)], bearings=[(z, spec), (z, spec)], speed=)` solves a
-shaft's bearing reactions, thrust included, and checks each bearing's L10 life (ISO 281) and static safety; and
-`mech.parallel_key(d)` is DIN 6885-1's key for a shaft, `mech.key_checks(d, torque, length)` its pressure:
+the next stage); `mech.Shaft.of(self, self.shaft, train=, ratings=, bearings=[part, part])` reads a shaft's gears
+(their places along it, toward their mates, its turning sense), bearings and steps from the model and solves its
+bearing reactions, thrust included, checking each bearing's L10 life (ISO 281) and static safety, DIN 743's
+strength at its notches, its slope, deflection and twist (`mech.Shaft(gears=[(rating, "a", z, toward)],
+bearings=[(z, spec), (z, spec)], speed=, steps=)` the same typed); `mech.Train(..., frame=)` lays a train in a
+frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 6885-1's key for a shaft,
+`mech.key_checks(d, torque, length)` its pressure:
 
     R1 = mech.Rating(STAGE1, torque=4.97 * N * m, speed=1440 * rpm, width=20 * mm)
     yield from R1.checks()
-    yield from mech.Shaft(gears=[(R1, "a", 10 * mm, 0 * deg)], bearings=[(-44 * mm, B6203), (32 * mm, B6203)],
-                          speed=1440 * rpm).checks()
+    yield from mech.Shaft.of(self, self.input, train=self.train(), ratings=[R1],
+                             bearings=[self.bearing_a, self.bearing_b]).checks()
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
 parts or sub-assemblies, built at drive 0 in their own frames) by `mech.Pin(name, a, pa, b, pb, d=, bolt=)`s into
@@ -230,6 +234,7 @@ from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, Rating,
                                      Shaft, key_checks, parallel_key)
+from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
 from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
@@ -241,7 +246,8 @@ from aicad.kits.mech.trips import Trips, trips
 from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
-           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
+           "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "Shaft", "ShaftSteel",
+           "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Slide",
            "SpurGear", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",

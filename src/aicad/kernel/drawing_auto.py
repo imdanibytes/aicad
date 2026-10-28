@@ -540,7 +540,12 @@ def _edges(a: _Auto, node) -> None:
 
 def thread_designation(spec, tolerance: str | None) -> str:
     """An external thread's designation on a drawing (ISO 965-1, ISO 2904, ISO 6410-1), as its spec writes it and
-    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation."""
+    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation.
+    A sealing pipe thread has no class: `R3/4`, `R3/4 LH` (ISO 7-1), `3/4-14 NPT`, `3/4-14 NPT-LH` (ASME B1.20.1);
+    the hose thread its class after a hyphen, `3/4-11.5 NH-2A` (ASME B1.20.7: `-LH` last)."""
+    if spec.family in ("iso7", "npt", "nh"):
+        left = ("" if spec.hand != "left" else " LH" if spec.family == "iso7" else "-LH")
+        return spec.designation + (f"-{tolerance}" if tolerance else "") + left
     text = calls.thread_text(spec.designation) + ("LH" if spec.hand == "left" else "")
     if spec.family == "pipe":  # ISO 228-1 writes the class after the size: G3/4A
         return f"{text}{tolerance or ''}"
@@ -560,11 +565,15 @@ def _threads(a: _Auto, node, profile) -> None:
             continue
         path = f.path
         start, end = a.measured(f"{path}.start.normal"), a.measured(f"{path}.end.normal")
-        if start is None or end is None:
-            a.notes.append(f"not placed: the thread {path}: measure finds no start or end face of it")
+        if end is None:
+            a.notes.append(f"not placed: the thread {path}: measure finds no end face of it")
             continue
-        p, q = a.shop.point(start["location"]), a.shop.point(end["location"])
+        q = a.shop.point(end["location"])
         u = a.shop.direction(end["value"])
+        # a thread standing on a wider face (a fitting's collar) has its start fused into it: its start lies its
+        # length back along the axis from its end
+        p = a.shop.point(start["location"]) if start is not None else np.array(q) - float(f.length) * np.array(u)
+        basis = {end["expr"]: end} if start is None else {start["expr"]: start, end["expr"]: end}
         k = int(np.argmax(np.abs(u)))
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
@@ -578,7 +587,7 @@ def _threads(a: _Auto, node, profile) -> None:
             tol = None
         text = thread_designation(f.spec, tol)
         length = float(f.length)
-        a.linear(view, p, q, k, length, f"{path}.end.normal", {start["expr"]: start, end["expr"]: end},
+        a.linear(view, p, q, k, length, f"{path}.end.normal", basis,
                  located=(path,), sized=(path,), what="thread length")
         a.records[-1]["covers"] = (f"located {path} {AXES[k]}", f"sized {path} {AXES[k]}")
         r = float(f.spec.major_d.value) / 2

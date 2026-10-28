@@ -25,6 +25,30 @@ ISO_228_1 = ("ISO 228-1 pipe threads (G, parallel, the BSPP of hose taps and fit
              "the basic depth here); external classes A and B and the internal thread have no fundamental deviation "
              "(Wikipedia, British Standard Pipe: https://en.wikipedia.org/wiki/British_Standard_Pipe; the sizes and tap "
              "drills from memory: the cloud network blocks the standard)")
+ISO_7_1 = ("ISO 7-1 sealing pipe threads (R external taper, Rc internal taper, Rp internal parallel; R mates Rc or "
+           "Rp): the Whitworth form of ISO 228-1, 55deg, depth 0.640327P, taper 1:16 on diameter, the diameters at the "
+           "gauge plane G's (read: ISO 7-1:1994's Table 1 sample, https://cdn.standards.iteh.ai/samples/20819/"
+           "7860e4c71b9647f68baf76cd62d6e320/ISO-7-1-1994.pdf, and Wikipedia's British Standard Pipe); the basic gauge "
+           "lengths (read: Wikipedia; machiningdoctor.com's BSPT pages, https://www.machiningdoctor.com/threadinfo-"
+           "bspt?tid=4505 and on); an R's least useful thread, the gauge length + the fitting allowance, 2.75 turns to "
+           "1 1/2 and 3.25 at 2 (read for R3/4, R1 1/2 and R2 there; the other sizes' 2.75 from memory of ISO 7-1's "
+           "table); the Rc and Rp tap drills machiningdoctor's (read; Rc's the drill for tapping without a taper "
+           "reamer), Rp1 1/2's 45.0mm Wikipedia's (machiningdoctor's page did not load)")
+ASME_B1_20_1 = ("ASME B1.20.1 NPT: 60deg, taper 1:16 on diameter, thread height 0.8P; per size the pipe's OD, E0 (the "
+                "pitch diameter at the small end), L1 (hand-tight engagement) and L2 (effective thread length) (read: "
+                "Chicago Tube's ASME table, https://www.chicagotube.com/products-2/valves-fittings/asme-standard-taper-"
+                "pipe-thread-dimensions/, 1/8 to 2; 1/16's E0 and L1 TorqBolt's table, https://torqbolt.com/npt-"
+                "threads-national-tapered-pipe-threads-dimensions-specifications, its L2 the standard's formula "
+                "(0.8D + 6.8)p, from memory, which every read row obeys); the drills for tapping without a taper "
+                "reamer (read: the LBL tap chart, https://bl831.als.lbl.gov/~gmeigs/scripting_help/NPT_tap_size.htm; "
+                "1/4 to 2 also Wikipedia's National pipe thread)")
+ASME_B1_20_7 = ("ASME B1.20.7 NH (the US garden hose thread, GHT): parallel, the American National 60deg form (ISO 68-1's "
+                "basic profile); 3/4-11.5 NH: basic major 1.0725in (the internal thread's least), class 2A's allowance "
+                "0.010in (its major at most 1.0625in and pitch diameter 1.006in, against 2B's least 1.016in), 2B's "
+                "least minor 0.9595in, taken as the tap drill (read: the Autodesk Fusion forum's table from B1.20.7, "
+                "https://forums.autodesk.com/t5/fusion-design-validate-document/garden-hose-threads/m-p/10734181; the "
+                "1.0625in OD also JME's chart, https://www.jmesales.com/content/docs/thread.pdf); the fire-hose NH sizes "
+                "are not in aicad (no source read)")
 ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
             "catalog holds the same rows for M3 to M6)")
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
@@ -40,6 +64,30 @@ NUTS = {3: (5.5, 2.4), 4: (7.0, 3.2), 5: (8.0, 4.7), 6: (10.0, 5.2), 8: (13.0, 6
 PIPE = {"1/16": (28, 7.723, 6.8), "1/8": (28, 9.728, 8.8), "1/4": (19, 13.157, 11.8), "3/8": (19, 16.662, 15.25),
         "1/2": (14, 20.955, 19.0), "5/8": (14, 22.911, 21.0), "3/4": (14, 26.441, 24.5), "7/8": (14, 30.201, 28.25),
         "1": (11, 33.249, 30.75), "1 1/4": (11, 41.910, 39.5), "1 1/2": (11, 47.803, 45.25), "2": (11, 59.614, 57.0)}
+# ISO 7-1: size -> (threads per inch, major diameter at the gauge plane mm, basic gauge length mm, fitting allowance
+# in turns, Rc tap drill mm (tapping without a taper reamer), Rp tap drill mm)
+ISO7 = {"1/16": (28, 7.723, 4.0, 2.75, 6.4, 6.6), "1/8": (28, 9.728, 4.0, 2.75, 8.4, 8.6),
+        "1/4": (19, 13.157, 6.0, 2.75, 11.2, 11.5), "3/8": (19, 16.662, 6.4, 2.75, 14.75, 15.0),
+        "1/2": (14, 20.955, 8.2, 2.75, 18.25, 18.5), "3/4": (14, 26.441, 9.5, 2.75, 23.75, 24.0),
+        "1": (11, 33.249, 10.4, 2.75, 30.0, 30.2), "1 1/4": (11, 41.910, 12.7, 2.75, 38.5, 39.0),
+        "1 1/2": (11, 47.803, 12.7, 2.75, 44.5, 45.0), "2": (11, 59.614, 15.9, 3.25, 56.0, 56.4)}
+# ASME B1.20.1: size -> (threads per inch, pipe OD in, E0 in, L1 in, L2 in, tap drill in (without a taper reamer),
+# the drill's name)
+NPT = {"1/16": (27, 0.3125, 0.27118, 0.160, 0.2611, 0.246, "D"),
+       "1/8": (27, 0.405, 0.36351, 0.1615, 0.2639, 0.332, "Q"),
+       "1/4": (18, 0.540, 0.47739, 0.2278, 0.4018, 7 / 16, "7/16"),
+       "3/8": (18, 0.675, 0.61201, 0.240, 0.4078, 37 / 64, "37/64"),
+       "1/2": (14, 0.840, 0.75843, 0.320, 0.5337, 23 / 32, "23/32"),
+       "3/4": (14, 1.050, 0.96768, 0.339, 0.5457, 59 / 64, "59/64"),
+       "1": (11.5, 1.315, 1.21363, 0.400, 0.6828, 1 + 5 / 32, "1 5/32"),
+       "1 1/4": (11.5, 1.660, 1.55713, 0.420, 0.7068, 1.5, "1 1/2"),
+       "1 1/2": (11.5, 1.900, 1.79609, 0.420, 0.7235, 1 + 47 / 64, "1 47/64"),
+       "2": (11.5, 2.375, 2.26902, 0.436, 0.7565, 2 + 7 / 32, "2 7/32")}
+# ASME B1.20.7: size -> (threads per inch, basic major in, class 2A's allowance in, 2B's least minor in)
+NH = {"3/4": (11.5, 1.0725, 0.010, 0.9595)}
+TAPER = 1 / 16  # ISO 7-1 and ASME B1.20.1: the taper on diameter
+INCH = 25.4  # mm
+NPT_DEPTH = 0.8  # h/P, ASME B1.20.1's thread height
 WHITWORTH_DEPTH = 0.640327  # h/P, the Whitworth form's basic depth
 FLOOR_D = 5.0  # mm: a metric thread under this is refused on FDM
 RELIABLE_D = 6.0  # mm: from this up a printed metric thread is reliable; M5 warns
@@ -49,6 +97,14 @@ _HAND_SUFFIX = re.compile(r"(.+?)[\s-]*(?:LH|RH)", re.IGNORECASE)
 _CLASS_SUFFIX = re.compile(r"(.+?)[\s-]+\d[a-zA-Z]")
 _METRIC = re.compile(r"M(\d+(?:\.\d+)?)(?:\s*[xX×]\s*(\d+(?:\.\d+)?))?")
 _PIPE = re.compile(r"G\s*(\d+(?:\s+\d+)?(?:/\d+)?)")
+_SIZE = r"(\d+(?:\s+\d+)?(?:/\d+)?)"
+_ISO7 = re.compile(r"(Rc|Rp|R)\s*" + _SIZE)
+_NPT = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NPT)?")
+_NH = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NH)?")
+WHITWORTH = ("pipe", "iso7")  # the families of the 55deg Whitworth form
+SIXTY = ("metric", "nh")  # the families of ISO 68-1's basic profile (NH's American National form is the same)
+SEALING = ("iso7", "npt")  # the sealing pipe threads: never printed
+CALLS = {"iso7": "pipe"}  # a family's constructor, where it is not the family's own name
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
 
 
@@ -169,9 +225,18 @@ class NutHex:
 
 @dataclass(frozen=True)
 class ThreadSpec:
-    """A screw thread (G2a spec §2.1): `thread.metric("M10")`, `thread.trapezoidal("Tr10x2")`, `thread.pipe("G3/4")`.
-    `family` is `"metric"` (ISO 68-1, 60deg), `"trapezoidal"` (ISO 2904, 30deg) or `"pipe"` (ISO 228-1, the 55deg
-    Whitworth form). Its dimensions are the basic profile's; `form()` gives what a process prints."""
+    """A screw thread (G2a spec §2.1): `thread.metric("M10")`, `thread.trapezoidal("Tr10x2")`, `thread.pipe("G3/4")`,
+    `thread.pipe("R3/4")`, `thread.npt("3/4")`, `thread.nh("3/4")`. `family` is `"metric"` (ISO 68-1, 60deg),
+    `"trapezoidal"` (ISO 2904, 30deg), `"pipe"` (ISO 228-1, the 55deg Whitworth form), `"iso7"` (ISO 7-1's sealing R,
+    Rc and Rp: Whitworth), `"npt"` (ASME B1.20.1, 60deg, height 0.8P) or `"nh"` (ASME B1.20.7's hose thread, ISO
+    68-1's 60deg basic profile). Its dimensions are the basic profile's; `form()` gives what a process prints.
+
+    A taper (R, Rc, NPT) has `taper` 1/16 (on diameter; 0 for a parallel thread), and its diameters are the gauge
+    plane's: `major_d`, `pitch_d` and `minor_d` there (ISO 7-1's gauge plane; NPT's hand-tight plane, E1), which lies
+    `gauge_length` from the small end (ISO 7-1's basic gauge length; NPT's L1). `useful_length` is an external
+    taper's least thread (ISO 7-1: the gauge length and the fitting allowance; NPT: L2, the effective thread).
+    `sides` is `"external"` (R), `"internal"` (Rc, Rp) or `"both"`; `drill` the tap drill a table gives (None: the
+    d - P rule); `size` the nominal size (`"3/4"`)."""
 
     designation: str
     family: str
@@ -179,6 +244,12 @@ class ThreadSpec:
     pitch: Quantity
     hand: str = "right"
     source: str = ""
+    taper: float = 0.0
+    gauge_length: Quantity | None = None
+    useful_length: Quantity | None = None
+    drill: Quantity | None = None
+    sides: str = "both"
+    size: str = ""
 
     @property
     def d(self) -> Quantity:
@@ -194,8 +265,18 @@ class ThreadSpec:
         return self.designation + (" LH" if self.hand == "left" else "")
 
     @property
+    def tapered(self) -> bool:
+        return self.taper > 0
+
+    @property
+    def call(self) -> str:
+        """How it is made: `thread.pipe("R3/4")`, `thread.npt("3/4-14 NPT")`."""
+        hand = ', hand="left"' if self.hand == "left" else ""
+        return f'thread.{CALLS.get(self.family, self.family)}("{self.designation}"{hand})'
+
+    @property
     def thread_angle(self) -> Quantity:
-        return {"metric": 60.0, "pipe": 55.0}.get(self.family, 30.0) * deg
+        return (55.0 if self.family in WHITWORTH else 30.0 if self.family == "trapezoidal" else 60.0) * deg
 
     @property
     def flank_angle(self) -> Quantity:
@@ -204,19 +285,23 @@ class ThreadSpec:
 
     @property
     def depth(self) -> Quantity:
-        """The basic thread depth: 5H/8 (metric, H = 0.866P), P/2 (Tr), 0.640327P (pipe, Whitworth)."""
+        """The basic thread depth: 5H/8 (metric and NH, H = 0.866P), P/2 (Tr), 0.640327P (G, R, Rc, Rp: Whitworth),
+        0.8P (NPT)."""
         p = self.pitch.value
-        if self.family == "pipe":
+        if self.family in WHITWORTH:
             return WHITWORTH_DEPTH * p * mm
-        return (5 / 8 * math.sqrt(3) / 2 * p if self.family == "metric" else p / 2) * mm
+        if self.family == "npt":
+            return NPT_DEPTH * p * mm
+        return (5 / 8 * math.sqrt(3) / 2 * p if self.family in SIXTY else p / 2) * mm
 
     @property
     def pitch_d(self) -> Quantity:
-        """d2: d - 0.6495P (metric, d - 3H/4), d - P/2 (Tr), d - 0.640327P (pipe)."""
+        """d2: d - 0.6495P (metric and NH, d - 3H/4), d - P/2 (Tr), d - h (Whitworth and NPT: the pitch line halves
+        the height); a taper's at its gauge plane."""
         d, p = self.major_d.value, self.pitch.value
-        if self.family == "pipe":
-            return (d - WHITWORTH_DEPTH * p) * mm
-        return (d - 3 / 4 * math.sqrt(3) / 2 * p if self.family == "metric" else d - p / 2) * mm
+        if self.family in WHITWORTH or self.family == "npt":
+            return self.major_d - self.depth
+        return (d - 3 / 4 * math.sqrt(3) / 2 * p if self.family in SIXTY else d - p / 2) * mm
 
     @property
     def minor_d(self) -> Quantity:
@@ -224,9 +309,29 @@ class ThreadSpec:
         return self.major_d - 2 * self.depth
 
     @property
+    def small_d(self) -> Quantity:
+        """A taper's major diameter at its small end (the pipe's end): `gauge_length` short of the gauge plane, 1:16;
+        a parallel thread's major diameter."""
+        if not self.tapered:
+            return self.major_d
+        return self.major_d - self.gauge_length * self.taper
+
+    @property
+    def e0(self) -> Quantity:
+        """The pitch diameter at the small end (NPT's E0; an R's at its pipe end)."""
+        return self.pitch_d - (self.gauge_length * self.taper if self.tapered else 0 * mm)
+
+    def major_at(self, s: float) -> float:
+        """A taper's major diameter (mm) `s` mm from its small end, toward its large end, 1:16."""
+        return self.small_d.value + s * self.taper
+
+    @property
     def tap_drill(self) -> Quantity:
         """The drill a machined internal thread is tapped in: d - P (metric and Tr, the usual rule), ISO 228-1's
-        table for a pipe thread (G3/4 24.5mm)."""
+        table for a G thread (G3/4 24.5mm), ISO 7-1's Rc and Rp and NPT's tables (Rc and NPT: the drill for tapping
+        without a taper reamer), NH's least minor diameter."""
+        if self.drill is not None:
+            return self.drill
         if self.family == "pipe":
             return PIPE[self.designation[1:]][2] * mm
         return self.major_d - self.pitch
@@ -245,11 +350,15 @@ class ThreadSpec:
         so that adjacent turns of the sweep do not overlap."""
         t = math.tan(math.radians(self.flank_angle.value))
         # the foot's depth below the pitch radius, in P
-        c = {"metric": math.sqrt(3) / 8, "pipe": WHITWORTH_DEPTH / 2}.get(self.family, 1 / 4)
+        c = (math.sqrt(3) / 8 if self.family in SIXTY else WHITWORTH_DEPTH / 2 if self.family in WHITWORTH else
+             NPT_DEPTH / 2 if self.family == "npt" else 1 / 4)
         return math.ceil(2 * FOOT * t / (0.5 - 2 * c * t) * 100 - 1e-9) / 100
 
     def check_foot(self, source: str | None = None) -> None:
-        """Refuse a pitch so fine that the foot reaches the next turn (`bad-thread`)."""
+        """Refuse a pitch so fine that the foot reaches the next turn (`bad-thread`). An NPT is never swept (a taper
+        is drawn as its cone, its tapped hole cosmetic), and its 0.8P height leaves no room for a foot, so it passes."""
+        if self.family == "npt":
+            return
         if self.foot_width() >= self.pitch.value - 1e-12:
             raise ThreadError(f"{self.designation}: the pitch is too fine to draw: the {FOOT:g}mm foot would reach "
                               f"the next turn (the outline is {self.foot_width():.3f}mm wide at its foot on a "
@@ -269,6 +378,13 @@ class ThreadSpec:
         p = profile if profile is not None else active_profile()
         fdm = _process(process, source) == "fdm"
         d = self.major_d.value
+        if fdm and self.family in SEALING:
+            what = "a taper" if self.tapered else "an Rp, the parallel socket of a sealing R"
+            raise ThreadError(f"{self.label} is a sealing pipe thread ({what}): it seals metal to metal on its "
+                              f"flanks and sealant, which a print does not hold, so aicad does not print it; on a "
+                              f"print use a G thread sealed by an O-ring or a flat gasket "
+                              f'(thread.pipe("G{self.size}"), aicad help fluid), or a brass threaded insert, or make '
+                              f'the part machined (process = "cnc")', source=source)
         if fdm and self.family == "metric" and d < FLOOR_D - 1e-9:
             raise ThreadError(f"{self.label}: printed threads below M5 do not hold; use hole.insert(...) or a pilot "
                               f"(hole.pilot(...)) for a screw into a print, and buy the screw", source=source)
@@ -287,6 +403,10 @@ class ThreadSpec:
             tolerance = "6g" if external else "6H"
         elif self.family == "pipe":
             tolerance = "A" if external else None  # ISO 228-1: class A (or B) outside, one class inside
+        elif self.family in SEALING:
+            tolerance = None  # ISO 7-1 and ASME B1.20.1: no class, gauged at the gauge plane (+/- 1 turn)
+        elif self.family == "nh":
+            tolerance = "2A" if external else "2B"  # ASME B1.20.7's one class pair
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
@@ -298,8 +418,12 @@ class ThreadSpec:
         return self.form(external, process, profile).sketch
 
     def to_plain(self) -> dict:
-        return {"designation": self.designation, "family": self.family, "major_d": self.major_d.to_plain(),
-                "pitch": self.pitch.to_plain(), "hand": self.hand}
+        out = {"designation": self.designation, "family": self.family, "major_d": self.major_d.to_plain(),
+               "pitch": self.pitch.to_plain(), "hand": self.hand}
+        if self.tapered:
+            out.update(taper=self.taper, gauge_length=self.gauge_length.to_plain(),
+                       useful_length=self.useful_length.to_plain())
+        return out
 
 
 def metric(name: str, hand: str = "right") -> ThreadSpec:
@@ -347,20 +471,142 @@ def trapezoidal(name: str, hand: str = "right") -> ThreadSpec:
 
 
 def pipe(name: str, hand: str = "right") -> ThreadSpec:
-    """An ISO 228-1 parallel pipe thread, `"G3/4"` (BSPP: hose taps and fittings; the 55deg Whitworth form). Sizes
-    G1/16 to G2; tapers (ISO 7-1's R and Rp, NPT) are not in aicad."""
+    """A pipe thread: ISO 228-1's parallel `"G3/4"` (BSPP: hose taps and fittings, sealed by a gasket or an O-ring;
+    the 55deg Whitworth form), G1/16 to G2; ISO 7-1's sealing threads of the same form and gauge-plane diameters,
+    `"R3/4"` (external, taper 1:16 on diameter), `"Rc3/4"` (internal taper) and `"Rp3/4"` (internal parallel), each
+    mating an R, R1/16 to R2. An NPT (`"3/4-14 NPT"`) or NH (`"3/4-11.5 NH"`) name is `thread.npt` or
+    `thread.nh`'s."""
     source = caller_source()
     _hand(hand, source)
-    m = _PIPE.fullmatch(name.strip()) if isinstance(name, str) else None
+    text = name.strip() if isinstance(name, str) else None
+    if text is not None and text.upper().endswith("NPT"):
+        return _npt(text, hand, source)
+    if text is not None and text.upper().endswith("NH"):
+        return _nh(text, hand, source)
+    m = None if text is None else _ISO7.fullmatch(text)
+    if m is not None:
+        return _iso7(m.group(1), " ".join(m.group(2).split()), name, hand, source)
+    m = None if text is None else _PIPE.fullmatch(text)
     size = None if m is None else " ".join(m.group(1).split())
     if size not in PIPE:
         sizes = ", ".join(f"G{k}" for k in PIPE)
-        raise ThreadError(f"a pipe thread is named like \"G3/4\" (ISO 228-1: {sizes}), got {value_text(name)}"
+        raise ThreadError(f"a pipe thread is named like \"G3/4\" (ISO 228-1: {sizes}), \"R3/4\", \"Rc3/4\" or "
+                          f"\"Rp3/4\" (ISO 7-1: R1/16 to R2) or \"3/4-14 NPT\", got {value_text(name)}"
                           f"{_name_hint(name, _PIPE)}", source=source)
     tpi, d, _ = PIPE[size]
-    spec = ThreadSpec(f"G{size}", "pipe", d * mm, round(25.4 / tpi, 6) * mm, hand, ISO_228_1)
+    spec = ThreadSpec(f"G{size}", "pipe", d * mm, round(25.4 / tpi, 6) * mm, hand, ISO_228_1, size=size)
     spec.check_foot(source)
     return spec
+
+
+def _iso7(kind: str, size: str, name, hand: str, source) -> ThreadSpec:
+    """ISO 7-1's `kind` (R, Rc, Rp) of `size`."""
+    if size not in ISO7:
+        sizes = ", ".join(f"{kind}{k}" for k in ISO7)
+        raise ThreadError(f"a sealing pipe thread is named like \"{kind}3/4\" (ISO 7-1: {sizes}), got "
+                          f"{value_text(name)}", source=source)
+    tpi, d, gauge, turns, rc, rp = ISO7[size]
+    pitch = round(INCH / tpi, 6)
+    useful = round(gauge + turns * pitch, 1)  # ISO 7-1's least useful thread for the basic gauge length
+    spec = ThreadSpec(f"{kind}{size}", "iso7", d * mm, pitch * mm, hand, ISO_7_1,
+                      taper=0.0 if kind == "Rp" else TAPER, gauge_length=gauge * mm, useful_length=useful * mm,
+                      drill=None if kind == "R" else (rc if kind == "Rc" else rp) * mm,
+                      sides="external" if kind == "R" else "internal", size=size)
+    spec.check_foot(source)
+    return spec
+
+
+def _tpi_text(tpi: float) -> str:
+    return f"{tpi:g}"
+
+
+def _npt(name, hand: str, source) -> ThreadSpec:
+    m = _NPT.fullmatch(name.strip()) if isinstance(name, str) else None
+    size = None if m is None else " ".join(m.group(1).split())
+    if size not in NPT:
+        sizes = ", ".join(f"{k}-{_tpi_text(v[0])}" for k, v in NPT.items())
+        raise ThreadError(f'an NPT thread is named like "3/4-14 NPT" or "3/4" (ASME B1.20.1: {sizes} NPT), got '
+                          f"{value_text(name)}", source=source)
+    tpi, _, e0, l1, l2, drill, _ = NPT[size]
+    if m.group(2) is not None and float(m.group(2)) != tpi:
+        raise ThreadError(f"{size} NPT has {_tpi_text(tpi)} threads per inch (ASME B1.20.1), not {m.group(2)}: "
+                          f'"{size}-{_tpi_text(tpi)} NPT"', source=source)
+    pitch = INCH / tpi
+    # the hand-tight plane's diameters: E1 = E0 + L1/16, the major a thread height over it
+    major = (e0 + l1 * TAPER) * INCH + NPT_DEPTH * pitch
+    spec = ThreadSpec(f"{size}-{_tpi_text(tpi)} NPT", "npt", round(major, 6) * mm, round(pitch, 6) * mm, hand,
+                      ASME_B1_20_1, taper=TAPER, gauge_length=round(l1 * INCH, 6) * mm,
+                      useful_length=round(l2 * INCH, 6) * mm, drill=round(drill * INCH, 6) * mm, size=size)
+    spec.check_foot(source)
+    return spec
+
+
+def _nh(name, hand: str, source) -> ThreadSpec:
+    m = _NH.fullmatch(name.strip()) if isinstance(name, str) else None
+    size = None if m is None else " ".join(m.group(1).split())
+    if size not in NH:
+        sizes = ", ".join(f"{k}-{_tpi_text(v[0])} NH" for k, v in NH.items())
+        raise ThreadError(f'a hose thread is named like "3/4-11.5 NH" or "3/4" (ASME B1.20.7: {sizes}, the garden '
+                          f"hose thread; the fire-hose sizes are not in aicad), got {value_text(name)}", source=source)
+    tpi, major, _, minor = NH[size]
+    if m.group(2) is not None and float(m.group(2)) != tpi:
+        raise ThreadError(f"{size} NH has {_tpi_text(tpi)} threads per inch (ASME B1.20.7), not {m.group(2)}: "
+                          f'"{size}-{_tpi_text(tpi)} NH"', source=source)
+    spec = ThreadSpec(f"{size}-{_tpi_text(tpi)} NH", "nh", round(major * INCH, 6) * mm, round(INCH / tpi, 6) * mm,
+                      hand, f"{ASME_B1_20_7}; {ISO_68_1}", drill=round(minor * INCH, 6) * mm, size=size)
+    spec.check_foot(source)
+    return spec
+
+
+def npt(name: str, hand: str = "right") -> ThreadSpec:
+    """An NPT thread (ASME B1.20.1, the US taper pipe thread): `"3/4"` or `"3/4-14 NPT"`, 1/16 to 2: 60deg, taper
+    1:16 on diameter, thread height 0.8P; E0 (`e0`), L1 (`gauge_length`, the hand-tight engagement, whose plane
+    holds `major_d` and `pitch_d`, E1) and L2 (`useful_length`); the tap drill for tapping without a taper reamer."""
+    source = caller_source()
+    _hand(hand, source)
+    return _npt(name, hand, source)
+
+
+def nh(name: str, hand: str = "right") -> ThreadSpec:
+    """The US garden hose thread (ASME B1.20.7, GHT): `"3/4"` or `"3/4-11.5 NH"`, parallel, the American National
+    60deg form (ISO 68-1's basic profile), class 2A outside (0.010in allowance) and 2B inside. Modelled like a metric
+    thread (printed too: its 2.2mm pitch prints)."""
+    source = caller_source()
+    _hand(hand, source)
+    return _nh(name, hand, source)
+
+
+TAPER_NOTE = {"iso7": "ISO 7-1's basic gauge length, the least a sealing R engages",
+              "npt": "L1, the hand-tight engagement (ASME B1.20.1)"}
+GAUGED = {"iso7": "gauged at the gauge plane, +/-1 turn, by ISO 7-2's plug and ring gauges",
+          "npt": "gauged at the hand-tight plane, +/-1 turn, by ASME B1.20.1's L1 plug and ring gauges"}
+
+
+def mate_fault(screw: ThreadSpec, nut: ThreadSpec) -> str | None:
+    """Why `screw` (an external thread) does not mate `nut` (an internal one), or None: one hand, one size, and
+    one thread, except ISO 7-1's R, which mates an Rc or an Rp of its size (never a G: ISO 7-1's R seals on its taper,
+    a G takes a G and a gasket) and never an NPT (55deg against 60deg, and other pitches)."""
+    if screw.sides == "internal":
+        return (f"{screw.label} is an internal thread (ISO 7-1's {screw.designation[:2]}): the screw is an R, "
+                f'thread.pipe("R{screw.size}")')
+    if nut.sides == "external":
+        return f'{nut.label} is an external thread: the nut is an Rc or an Rp, thread.pipe("Rc{nut.size}")'
+    families = {screw.family, nut.family}
+    if families == {"iso7", "npt"}:
+        return (f"{screw.label} and {nut.label} do not mate: ISO 7-1 is the 55deg Whitworth form, NPT 60deg, at other "
+                f"pitches; give both one standard")
+    if screw.family == "iso7" and nut.family == "pipe":
+        return (f"{screw.label} into {nut.label}: ISO 7-1's R mates an Rc or an Rp (it seals on its taper); a G thread "
+                f'takes a G and a gasket or O-ring: make the nut thread.pipe("Rp{screw.size}") or the screw '
+                f'thread.pipe("G{screw.size}")')
+    if screw.family == "iso7" and nut.family == "iso7":
+        if (screw.size, screw.hand) == (nut.size, nut.hand):
+            return None
+        return (f"the screw is {screw.label} and the nut {nut.label}: they mate only on one size and hand; give the "
+                f"nut Rc{screw.size} or Rp{screw.size}")
+    if (screw.designation, screw.hand) != (nut.designation, nut.hand):
+        return f"the screw is {screw.label} and the nut {nut.label}: they mate only on one thread; give both {screw.label}"
+    return None
 
 
 def thread_of(bolt) -> ThreadSpec:

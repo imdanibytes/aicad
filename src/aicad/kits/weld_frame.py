@@ -194,12 +194,15 @@ class _Run:
 
     def wall(self, s0: float, s1: float) -> float:
         """The tube's wall (mm) between arc positions `s0` and `s1`: its one wall, or a butted tube's least there
-        (`weld.wall_at` at both ends: the wall runs linearly between its stations, so its least is at an end)."""
+        (`weld.wall_at` at both ends and at any butt station within MERGE of the stretch: the wall runs linearly
+        between the butt stations, each a station of the run unless it merged into one nearby)."""
         if not getattr(self.part, "butt", ()):
             return self.part.wall.value
-        from aicad.kits.weld import wall_at
+        from aicad.kits.weld import butt_stations, wall_at
 
-        return min(wall_at(self.part, s0), wall_at(self.part, s1))
+        lo, hi = min(s0, s1) - MERGE, max(s0, s1) + MERGE
+        inside = [w for s, w in butt_stations(self.part) if lo < s < hi]
+        return min([wall_at(self.part, s0), wall_at(self.part, s1)] + inside)
 
     def nearest(self, p) -> tuple[float, tuple, float]:
         """`(s, q, gap)`: the polyline's point q nearest p, its arc position s and the distance."""

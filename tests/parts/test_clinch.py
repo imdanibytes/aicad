@@ -180,3 +180,30 @@ def test_the_screws_into_their_threads_are_found_and_sized_and_the_bom_lists_the
     assert screws.qty == 2 and "grip 1.6 to 2.53 + engagement 2.47 to 3.4" in screws.source
     assert set(screws.used_on.split(", ")) == {"lid–nut x 1", "card–standoff x 1"}
     assert not any(r.designation.startswith("ISO 4032") for r in rows)  # no loose nut: the clinch nut is its row
+
+
+class FitIntoTheNut(Clinched):
+    length = 5
+
+    def checks(self):
+        from aicad import screw_fits
+
+        yield screw_fits(M3, self.length * mm, through=self.lid.screw, into=self.nut.thread)
+
+
+@pytest.mark.parametrize("length, passed", [(4, False), (5, True), (6, True)])
+def test_screw_fits_up_into_a_clinch_nut_from_the_sheets_other_face(length, passed):
+    # the nut's thread is drilled from its shank's end, the face its screw comes from: not "face opposite ways"
+    fit = FitIntoTheNut()
+    fit.length = length
+    [c] = [c for c in build(fit, SHEET).checks if c.name.startswith("screw_fits")]
+    assert c.passed is passed, c.message
+    assert "opposite ways" not in c.message
+    if not passed:
+        assert "engages only 1.5mm < 2.47mm" in c.message
+
+
+def test_a_clinch_nuts_thread_opens_on_its_shank_a_standoffs_on_its_top():
+    nut, standoff = ClinchNut("CLS-M3-1"), Standoff("SO-M3-8")
+    assert (nut.thread.target.node, nut.thread.target.role) == (nut.shank, "bottom")
+    assert (standoff.thread.target.node, standoff.thread.target.role) == (standoff.body, "top")

@@ -130,7 +130,9 @@ METHODS = {
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
            "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
            "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
-           "bin above them) comes after that feature"),
+           "bin above them) comes after that feature; spline sections are interpolated through their points at "
+           "parameters shared by all (OCCT-350), so a section can sit a little off the sketch's own spline (0.02mm "
+           "on a 20mm ring spaced unevenly)"),
     Sweep: ("along: a Spine in the owner's axes: Spine.lines([p0, p1, ...], bend=r) (straight legs, each corner a "
             "tangent arc of centreline radius r: a bent tube) or Spine.spline([p0, ...], start_tangent=, "
             "end_tangent=, closed=False) (closed=True: a periodic ring, no start or end); the profile lies square to "

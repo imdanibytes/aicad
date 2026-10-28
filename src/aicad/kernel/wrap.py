@@ -16,7 +16,8 @@ sidewall, sipes in a block. Here a sketch's (x, y) are lengths along the face, f
   ruled faces between each pair of edges (every ruling along the face's normal at its point), sewn.
 
 Faces: `top` (the far face: a raised pattern's top, a sunk one's floor) and `side`. Refused: a face that is not one
-face, an anchor or a point of the sketch off the face (`off-face`, with how far), a wrap whose solid does not close
+face, an anchor or a point of the sketch off the face (`off-face`, naming the point; past a trimmed face's
+boundary too), a wrap whose solid does not close
 (a depth past a concave face's radius)."""
 import math
 from collections.abc import Hashable
@@ -52,6 +53,7 @@ from aicad.refs.tags import Tag, TagTable
 TABLE = 400  # points along each of the anchor's u and v lines, for the arc-length maps
 SAMPLES = 16  # points along a sketch edge (a line: 8)
 BEHIND = 0.05  # mm: the solid starts this far behind the face, into what it joins (or out of what it cuts)
+ON_FACE = 1e-7  # the face classifier's tolerance, in the face's parameters
 MARGIN = 0.05  # the fitted offset patches reach this fraction of the pattern's (u, v) size past it each way
 FIT = 1e-5  # mm: how far a fitted offset patch may stray from the true offset
 VOLUME_TOL = 1e-3  # of the pattern's volume: how far the body's change may be from the material (`joined`)
@@ -109,10 +111,22 @@ class Mapping:
             return mid - p / 2, mid + p / 2
         return lo, hi
 
+    def _inside(self, u: float, v: float) -> bool:
+        """Whether (u, v) lies on the face (in or on its boundary), a periodic parameter brought into the face's
+        range first."""
+        u0, u1, v0, v1 = self.bounds
+        if self.surface.IsUPeriodic():
+            u = u0 + (u - u0) % self.surface.UPeriod()
+        if self.surface.IsVPeriodic():
+            v = v0 + (v - v0) % self.surface.VPeriod()
+        return BRepClass_FaceClassifier(self.face, gp_Pnt2d(u, v), ON_FACE).State() in (TopAbs_IN, TopAbs_ON)
+
     def uv(self, x: float, y: float) -> tuple[float, float]:
         u = self.mu.param(self.flip * x)
         v = self.mv.param(y)
         if math.isnan(u) or math.isnan(v):
+            raise ValueError(f"the sketch's point ({x:.4g}, {y:.4g})mm lies off the face")  # builtin-ok
+        if not self._inside(u, v):  # within the surface's range but past the face's own boundary (a trimmed face)
             raise ValueError(f"the sketch's point ({x:.4g}, {y:.4g})mm lies off the face")  # builtin-ok
         # lengths along u at this v against the anchor's: a revolved face's circles grow with their radius
         p = gp_Pnt()

@@ -137,3 +137,24 @@ def test_g2_rounds_meeting_at_a_mitre_are_refused():
 
     [err] = _errors(_built(Rim()))
     assert "mitre" in err.message and "round that edge first" in err.message
+
+
+class Rim(Part):
+    """A stadium's top rim, one closed chain of tangent edges, rounded by a law."""
+
+    r = (0.5 * mm, 2.5 * mm)
+
+    def build(self):
+        self.body = Extrude(Sketch.slot(40 * mm, 20 * mm), 10 * mm)
+        self.rim = Fillet(self.r, edges_between=(self.body.end, self.body.side))
+
+
+def test_a_law_round_a_closed_loop_needs_equal_ends():
+    """A closed chain has no start or end: OCCT pulls the radius back to the start's at the seam (on a rounded
+    rectangle's rim, 2.37 to 0.47mm within its last 3mm: valid and silent), so a law whose ends differ is refused; one that comes back to its start builds."""
+    [err] = _errors(_built(Rim()))
+    assert err.code == "feature-failed" and "closed loop" in err.message
+    part = Rim()
+    part.r = [(0, 1 * mm), (0.5, 2 * mm), (1, 1 * mm)]
+    result = _built(part)
+    assert not _errors(result) and is_valid(result.built.body.shape)

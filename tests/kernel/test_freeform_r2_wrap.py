@@ -130,3 +130,25 @@ def test_wrap_onto_two_faces_is_refused():
 
     [err] = _errors(_built(Two()))
     assert err.code == "reference-cardinality"
+
+
+class HalfDrum(Part):
+    """A half cylinder (its round side a trimmed half turn, 62.8mm round) with a band wrapped on it."""
+
+    w = 30.0
+
+    def build(self):
+        self.body = Extrude(Sketch.path(start=(-R * mm, 0 * mm)).arc_to((R * mm, 0 * mm), center=(0 * mm, 0 * mm),
+                                                                        key="round").close(), LENGTH * mm)
+        self.band = Wrap(Sketch.rect(self.w * mm, 10 * mm), onto=self.body.side["round"], depth=1 * mm)
+
+
+def test_a_band_past_a_trimmed_faces_edge_is_refused():
+    """Round a periodic surface the lengths run on past the face's own edges: a 100mm band on the 62.8mm half
+    turn is off the face, not wrapped on round into the air."""
+    fits = _built(HalfDrum())
+    assert not _errors(fits)
+    part = HalfDrum()
+    part.w = 100.0
+    [err] = _errors(_built(part))
+    assert err.code == "off-face" and "off the face" in err.message

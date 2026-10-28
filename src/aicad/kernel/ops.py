@@ -1613,9 +1613,12 @@ def radius_at(radii: tuple, t: float) -> float:
 
 def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
     """Add `edges` to a fillet builder `op` with the radius law `radii` along each contour (chain of tangent edges)
-    it makes: each edge of a contour gets its stretch of the law, in the contour's order and by arc length (OCCT's
-    law on a whole contour, `SetRadius(..., IinC=0)`, builds a wrong solid), sampled at its ends, the law's points
-    inside it and 4 between."""
+    it makes: each edge of a contour gets its stretch of the law, the stretches shared out by the edges' arc lengths
+    in the contour's order (OCCT's law on a whole contour, `SetRadius(..., IinC=0)`, builds a wrong solid), sampled
+    at its ends, the law's points inside it and 4 between; within an edge OCCT lays its stretch along the edge's own
+    parameter (arc length on a line or an arc, near it on a spline). A closed contour (a rim all round) has no start
+    or end: OCCT pulls its radius back to the start's at the seam, so a law whose ends differ is refused there
+    (`_require_open_law`)."""
     from OCP.GCPnts import GCPnts_AbscissaPoint  # noqa: PLC0415
 
     for edge in edges:
@@ -1632,6 +1635,21 @@ def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
             for i, t in enumerate(ts, start=1):
                 arr.SetValue(i, gp_Pnt2d((t - a) / (b - a), radius_at(radii, t)))
             op.SetRadius(arr, ic, j)
+
+
+def _require_open_law(target: TaggedShape, edges: list[TopoDS_Edge], radii: tuple, feature: Hashable,
+                      head: str) -> None:
+    """A radius law whose ends differ needs every chain of edges open: a closed one has no start or end."""
+    if abs(radius_at(radii, 0.0) - radius_at(radii, 1.0)) <= 1e-9:
+        return
+    op = BRepFilletAPI_MakeFillet(target.shape)
+    for edge in edges:
+        if op.Contour(edge) == 0:
+            op.Add(edge)
+    if any(op.Closed(ic) for ic in range(1, op.NbContours() + 1)):
+        raise KernelOpError(feature, f"{head}: the edges run round a closed loop, which has no start or end for the "
+                                     "radius to run between: give the law the same radius at t=0 and t=1",
+                            code="feature-failed")
 
 
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
@@ -1652,9 +1670,12 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     size = f"{r:g}mm" if radii is None else "..".join(f"{x:g}" for _, x in radii) + "mm"
     head = f"fillet r={size} failed"
 
+    if radii is not None:
+        _require_open_law(target, edges, radii, feature, head)
+
     def again(target, edges, s, feature, trial=False):  # a retry at the smallest radius s, the law scaled
         law = None if radii is None else tuple((t, x * s / r) for t, x in radii)
-        return fillet(target, edges, s, feature, trial=trial, g2=g2, radii=law)
+        return fillet(target, edges, s, feature, trial=trial, g2=g2, radii=law, notes=notes)
 
     with (_retried(head, again, target, edges, r, feature, trial),
           nullcontext() if trial else _explained(head, ("feature-failed",), _explain_fillet, target, edges, r),

@@ -103,11 +103,11 @@ def test_a_model_with_its_own_curve_reads_it_as_the_datasheets():
     assert _input(c, "pull-out").value == pytest.approx(76 / 102)
 
 
-def test_a_reseller_models_holding_and_assumed_rotor_are_typical():
-    """The 23HS22's holding torque is a reseller's (StepperOnline, typical), its rotor assumed (the M-2222's:
-    typical)."""
+def test_the_makers_holding_and_an_assumed_rotor():
+    """The 23HS22's holding torque is its maker's drawing's (StepperOnline, read 2026-10-27: a datasheet; a
+    reseller's, typical, before), its rotor assumed (the M-2222's: typical)."""
     c = _drives(supply=48)
-    assert [_input(c, n).provenance for n in ("holding", "rotor")] == ["typical", "typical"]
+    assert [_input(c, n).provenance for n in ("holding", "rotor")] == ["datasheet", "typical"]
     assert "StepperOnline" in _input(c, "holding").source and "M-2222-3.0" in _input(c, "rotor").source
 
 

@@ -11,7 +11,7 @@ CM2 = (10 * mm) ** 2
 
 def test_the_models():
     m22 = dd.nema23_model("23HS22-2804S")
-    assert m22.length.value == 56 and m22.torque.holding.to(N * m) == pytest.approx(1.2)
+    assert m22.length.value == 56 and m22.torque.holding.to(N * m) == pytest.approx(1.26)
     assert m22.torque.rotor.source is dd.ROTOR_23_TYPICAL and m22.torque.twin == "M-2222-3.0"
     pkp = dd.nema23_model("PKP268D28M-L")
     assert pkp.brake.to(N * m) == pytest.approx(2.26) and pkp.brake.source is dd.BRAKE_TYPICAL

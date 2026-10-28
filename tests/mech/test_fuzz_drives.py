@@ -46,7 +46,7 @@ NOVANTA = {  # the curve's own motor's holding N·m, and N·cm at 300, 600, 1200
     "M2231": (1.69, {24: (74, 29, 18), 45: (106, 53, 36), 75: (135, 106, 54)}),
 }
 MODELS = {  # NEMA 23 model: holding N·m, rotor g·cm², its curve, its brake N·m
-    "23HS22-2804S": (1.2, 260, "M2222", None),
+    "23HS22-2804S": (1.26, 260, "M2222", None),  # its drawing (2026-10-27)
     "23HS30-2804S": (1.9, 500, "M2231", None),
     "PKP268D28AA": (2.26, 494, "M2231", None),
     "PKP268D28M-L": (2.26, 640, "M2231", 2.26),

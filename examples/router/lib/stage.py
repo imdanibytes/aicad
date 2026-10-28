@@ -223,7 +223,7 @@ class Stage(Assembly):
     mp_t = 12 * mm              # the motor plate's thickness: the coupler's clamp screw 0.55mm inside it
     left_ext = 0 * mm           # the bed's extra length past the rails on the -x side (a beam against an upright)
     bk_at = BK_SETBACK          # the BK10's centre past the stroke's end
-    model = "23HS22-2804S"      # StepperOnline's 56mm NEMA 23, 1.2N·m: under the 2N·m coupler; stalled, under the BK10
+    model = "23HS22-2804S"      # StepperOnline's 56mm NEMA 23, 1.26N·m: under the 2N·m coupler; stalled, under the BK10
     accel = 1000 * mm / s ** 2
     speed = 100 * mm / s
     cut = 30 * N                # the cutting force designed to (parts/router.py has cutting_force's working)

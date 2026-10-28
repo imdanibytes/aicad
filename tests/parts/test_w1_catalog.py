@@ -55,7 +55,7 @@ def test_the_cable_module_leaves_items_to_data():
 
 def test_the_stock_leads():
     a, b = cable("LEAD_17HS19"), cable("LEAD_23HS22")
-    assert (a.stock.value, a.tolerance.value, b.stock.value, b.tolerance) == (1000, 15, 300, None)
+    assert (a.stock.value, a.tolerance.value, b.stock.value, b.tolerance.value) == (1000, 15, 500, 10)  # its drawing
     assert a.pins == ("A+", "A-", "B+", "B-") and a.colors == ("BK", "GN", "RD", "BU")
     assert not a.flex_rated and a.typical and a.od.source is cd.LEAD_OD and a.mm2 is None
     assert a.radius(True) == a.radius(False) == 40.0 and a.k_moving.source is cd.KABELSCHLEPP_10D
@@ -181,7 +181,9 @@ def test_a_cables_catalog_line():
     assert out["k_moving"] == "5 x d (igus chainflex catalogue 2012-06 (mirror))" and out["needs"] == "R45 in a chain"
     assert out["values"] == "datasheet" and out["import"] == "CF10_4G15C"
     lead = catalog_item(cable("LEAD_23HS22"), Profile())
-    assert lead["values"] == "typical" and lead["section"] == "unpublished" and lead["weight"] == "unpublished: no mass"
+    assert lead["values"] == "typical" and lead["weight"] == "unpublished: no mass"
+    assert "section" not in lead and lead["mm2"]["value"] == pytest.approx(0.3255, abs=1e-4)  # AWG 22, its drawing
+    assert catalog_item(cable("LEAD_17HS19"), Profile())["section"] == "unpublished"
 
 
 def _made(line: str, call: str):

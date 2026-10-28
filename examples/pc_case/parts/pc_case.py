@@ -9,8 +9,11 @@ Intake:
 - Bending: every bend has an inside radius of 1mm (the sheet's thickness, `[sheet] radius`), K by DIN 6935 (0.325).
 - Plain, not fancy: no front door, no drive bay, no expansion slot (assumed).
 - Fixings: four M3 screws through the cover's sides into clinch nuts (PEM CLS-M3-1, a 4.22mm hole; assumed) pressed
-  into the chassis's side lips; the board on four M3 clinch standoffs (6.35mm, the ATX height) in 4.22mm holes in the
-  base; the supply by four #6-32 screws through the rear panel; four feet through the base.
+  into the chassis's side lips; the board on four M3 clinch standoffs (8mm, assumed: ATX 2.2 asks at least 0.250in,
+  6.35mm, under the board, and at 6.35 the I/O aperture's bottom edge falls 3.1mm from the rear panel's bend, inside
+  the 3.5mm a hole keeps from a bend) in 4.22mm holes in the base; the supply by its three #6-32 screws through the
+  rear panel, standing on two 2mm self-adhesive rubber strips (assumed, not modelled, as the standoffs are not): on
+  the base, its lower screws would sit 3.2mm from the rear bend; four feet through the base.
 
 Options considered:
 1. A chassis bent from one blank (the base, the front and rear panels bent up with return lips at their tops, and
@@ -26,9 +29,19 @@ the rear panel; the supply at the rear right, its fan on top under the cover's l
 power button, a USB-C port and nine intake louvres opening down; the cover's top has louvres over the cooler and the
 supply, its sides a row each.
 
-Assumed, not read from the standards (the cloud environment could not open them): the mini-ITX hole positions (holes
-C, F, H and J of ATX 2.2's figure), the I/O aperture's place (158.75 x 44.45mm, its bottom 2.24mm under the board's
-top), and the SFX supply's rear screw pattern (113 x 50mm, #6-32).
+Read from the standards (2026-10-27, fetched on a host that could open them; first written from memory, and three of
+the figures were wrong):
+- the board's holes: Intel's Mini-ITX Addendum v2.0 to the microATX specification v1.2, Table 3 and Figure 3: holes
+  C, F, H and J; C 0.25in (6.35mm) from the left edge and 0.40in (10.16mm) from the rear, F at (6.20, 0.90)in, H at
+  (0, 6.10)in and J at (6.20, 6.10)in from C. As written.
+- the I/O aperture: ATX 2.2, Figure 4 and section 3.3.5: 6.250 x 1.750in (158.75 x 44.45mm), its near edge 5.196in from
+  the datum (0.296in, 7.52mm, past hole C toward F), its bottom 0.150in under the top of a 0.062in board, so 0.088in
+  (2.24mm) under the board's underside (the standoffs' top). Was 5.6mm from the board's edge (now 13.87mm) and 2.24mm
+  under the board's top (now under its underside).
+- the supply: Intel's ATX 3 power supply design guide (doc 336521 rev 2.1a), chapter 14 (SFX12V 4.1), Figure 14-8,
+  the standard SFX package: 100 wide x 63.5 high at the rear, 125 deep; three No. 6-32 UNC-2B holes in the rear face,
+  at (6, 6), (6, 57.5) and (94, 31.8)mm from its bottom left corner as drawn (taken as seen from behind). Was a 125mm
+  wide face and four holes 113 x 50 apart, outside the supply.
 
     uv run aicad build parts/pc_case.py --root examples/pc_case
     uv run aicad export parts/pc_case.py --root examples/pc_case --format flat
@@ -53,13 +66,18 @@ SCREW_Z = 9.0  # and their height, in the side lips, mm
 
 # the board: 170 x 170mm at the rear left, its rear edge 12mm in from the rear panel; holes C, F, H, J (assumed)
 BOARD_X0, BOARD_Y1 = -150.0, BASE_D / 2 + R + T - T - 12.0  # its left edge, its rear edge (107mm)
-STANDOFF = 6.35  # mm
+STANDOFF = 8.0  # mm: over ATX 2.2's 0.250in least, see the docstring
 BOARD_HOLES = ((6.35, 10.16), (163.83, 33.02), (6.35, 165.10), (163.83, 165.10))  # from its rear-left corner, mm
 BOARD_Z = T + STANDOFF  # its underside
-# the supply: SFX, 125 x 100 x 63.5mm, at the rear right on the base, 0.5mm off the rear panel
-PSU = (125.0, 100.0, 63.5)
+# the supply: SFX, 100 wide x 125 deep x 63.5mm high, at the rear right, 0.5mm off the rear panel, on 2mm strips
+PSU = (100.0, 125.0, 63.5)
 PSU_X = 92.5  # its centre across, mm
-PSU_Y1 = BASE_D / 2 - 0.5  # its rear face (just inside the rear panel's inner face, 119mm)
+PSU_Y1 = BASE_D / 2 - 0.5  # its rear face (just inside the rear panel's inner face, 117.5mm)
+PSU_Z0 = T + 2.0  # its underside: on two 2mm rubber strips on the base (assumed)
+# its rear face's three #6-32 holes, (from its left edge seen from behind, from its bottom), mm: SFX12V 4.1 Fig 14-8
+PSU_SCREWS = ((6.0, 6.0), (6.0, 57.5), (94.0, 31.8))
+IO_IN = 6.35 + 7.52  # the I/O aperture's near edge from the board's left edge, mm (ATX 2.2 Figure 4)
+IO_DROP = 2.24  # its bottom under the board's underside, mm (ATX 2.2 Figure 4: 0.088in)
 
 
 def board_holes():
@@ -91,17 +109,19 @@ class Chassis(Part):
         self.right_nuts = Holes(CLINCH * mm, T * mm, at=[xyz(y=y * mm, z=SCREW_Z * mm) for y in SCREW_Y]).through(
             self.right.outer)
         # the rear panel: the board's I/O aperture and the supply's opening and screws
-        io_x = BOARD_X0 + 5.6 + 158.75 / 2
-        io_z = BOARD_Z + 1.6 - 2.24 + 44.45 / 2
+        io_x = BOARD_X0 + IO_IN + 158.75 / 2
+        io_z = BOARD_Z - IO_DROP + 44.45 / 2
         self.io = Extrude(Sketch.rect(158.75 * mm, 44.45 * mm).on(self.rear.outer, offset=xyz(x=io_x * mm,
                                                                                                z=io_z * mm)),
                           T * mm, cut=True)
-        psu_z = T + PSU[2] / 2
-        self.psu_opening = Extrude(Sketch.rect(100 * mm, 50 * mm).on(self.rear.outer, offset=xyz(x=PSU_X * mm,
-                                                                                                 z=psu_z * mm)),
+        psu_z = PSU_Z0 + PSU[2] / 2
+        # its exhaust: 76 x 50mm, clear of the screws (assumed: the design guide gives no chassis cutout)
+        self.psu_opening = Extrude(Sketch.rect(76 * mm, 50 * mm).on(self.rear.outer, offset=xyz(x=PSU_X * mm,
+                                                                                                z=psu_z * mm)),
                                    T * mm, cut=True)
-        self.psu_screws = Holes(3.6 * mm, T * mm, at=[xyz(x=(PSU_X + dx) * mm, z=(psu_z + dz) * mm)
-                                              for dx in (-56.5, 56.5) for dz in (-25, 25)]).through(self.rear.outer)
+        # seen from behind, the supply's left edge is at +x
+        self.psu_screws = Holes(3.6 * mm, T * mm, at=[xyz(x=(PSU_X + PSU[0] / 2 - u) * mm, z=(PSU_Z0 + w) * mm)
+                                                      for u, w in PSU_SCREWS]).through(self.rear.outer)
         # the front panel: the power button (16mm), a USB-C port and nine intake louvres opening down
         self.button = Holes(16 * mm, T * mm, at=[xyz(x=125 * mm, z=39 * mm)]).through(self.front.outer)
         self.usb = Extrude(Sketch.rect(9.5 * mm, 4 * mm).on(self.front.outer, offset=xyz(x=100 * mm, z=39 * mm)),
@@ -151,12 +171,12 @@ class Board(Part):
 
     def build(self):
         self.pcb = Box(170 * mm, 170 * mm, 1.6 * mm).at(85 * mm, -85 * mm, 0 * mm)
-        self.io_block = Box(158 * mm, 20 * mm, 40 * mm).at((5.6 + 79.375) * mm, -10 * mm, 1.6 * mm)
+        self.io_block = Box(158 * mm, 20 * mm, 40 * mm).at((IO_IN + 79.375) * mm, -10 * mm, 1.6 * mm)
         self.cooler = Box(95 * mm, 95 * mm, 37 * mm).at(85 * mm, -85 * mm, 1.6 * mm)
 
 
 class Supply(Part):
-    """The SFX supply (bought) as its 125 x 100 x 63.5mm box, its rear face at y 0."""
+    """The SFX supply (bought) as its 100 x 125 x 63.5mm box, its rear face at y 0."""
 
     process = "none"
     material = "sfx_supply"
@@ -174,7 +194,7 @@ class PcCase(Assembly):
         self.chassis = Chassis()
         self.cover = Cover().at(0 * mm, 0 * mm, TOP_Z * mm)
         self.board = Board().at(BOARD_X0 * mm, BOARD_Y1 * mm, BOARD_Z * mm)
-        self.supply = Supply().at(PSU_X * mm, PSU_Y1 * mm, T * mm)
+        self.supply = Supply().at(PSU_X * mm, PSU_Y1 * mm, PSU_Z0 * mm)
 
     def checks(self):
         for a, b in ((self.chassis, self.cover), (self.chassis, self.board), (self.chassis, self.supply),

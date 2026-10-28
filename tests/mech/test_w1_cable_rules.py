@@ -1,5 +1,5 @@
 """cables_ok's per-cable rules past the turn (W1 spec §6, §7): reaches, strain, length, slack, current, resistance and
-life. A rig: a NEMA 23 (23HS22, 2.8A, 0.9Ω) on a carriage over a 300mm stroke, its stock 300mm lead to a junction
+life. A rig: a NEMA 23 (23HS22, 2.8A, 0.9Ω) on a carriage over a 300mm stroke, its stock 500mm lead to a junction
 on the carriage (a JST_XH), a CF10_4X05C from there through an IGUS_08_30_R48 to a ferrule on the base, and a
 CF9_4X05 straight from the carriage's side to the base: a span the slide moves apart."""
 import math
@@ -106,19 +106,20 @@ def _lead_need(motor_y: float) -> float:
 
 
 def test_a_stock_lead_reaches_its_junction_with_a_coil_to_stow(rules):
-    """Spec §6: the lead's path and its terminal, of the 23HS22's 300mm (no tolerance published)."""
+    """Spec §6: the lead's path and its terminal, of the 23HS22's 500 ± 10mm (its drawing, 2026-10-27; a reseller's
+    300mm before)."""
     reaches = rules["lead:reaches"]
     need = _lead_need(100)  # 21π + 58√2 + 10 = 158.0mm (W2: R42)
     assert reaches.passed and f"lead reaches as built (no listed motion moves its ends apart): {round(need, 1):g}mm " \
-        f"needed of LEAD_23HS22's 300mm (no tolerance published: none taken off" in reaches.message, reaches.message
-    assert f"{round(300 - need, 1):g}mm over: a coil to stow" in reaches.message
+        f"needed of LEAD_23HS22's 500mm less its 10mm tolerance" in reaches.message, reaches.message
+    assert f"{round(490 - need, 1):g}mm over: a coil to stow" in reaches.message
 
 
 def test_a_stock_lead_too_short_names_the_shortfall_and_the_fix():
-    reaches = _rules(motor_y=300.0)["lead:reaches"]
-    need = _lead_need(300)  # 21π + 264.4 + 10 = 340.4mm (W2: R42)
+    reaches = _rules(motor_y=470.0)["lead:reaches"]
+    need = _lead_need(470)  # 21π + 431.9 + 10 = 507.9mm (W2: R42), over the 490 the lead gives
     assert not reaches.passed and "lead is too short as built" in reaches.message and \
-        f"{need:.1f}mm needed" in reaches.message and \
+        f"{round(need, 1):g}mm needed" in reaches.message and \
         "a junction nearer motor and an extension Cable from it" in reaches.message, reaches.message
 
 
@@ -176,10 +177,10 @@ def test_a_cut_cable_from_a_motors_exit_says_its_lead_is_taken_as_cut_off():
 def test_a_stock_lead_is_not_cut(rules):
     """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
     length = rules["lead:length"]
-    assert length.message.startswith("lead: not cut (a stock lead of 300mm: the reaches line compares): its run "
+    assert length.message.startswith("lead: not cut (a stock lead of 500mm: the reaches line compares): its run "
                                      "158mm: free 148mm (one length: no listed motion moves its ends apart) + "
                                      "motor's exit 0 (its lead starts there) + JST_XH 10"), length.message
-    assert _inputs(length)["given"].value == 300
+    assert _inputs(length)["given"].value == 500
 
 
 def test_the_length_record_names_each_values_source(rules):
@@ -187,7 +188,7 @@ def test_the_length_record_names_each_values_source(rules):
     not being flex-rated; CF10_4X05C's section and weight named no source); the slack names its own."""
     lead = {i.name: i for i in rules["lead:length"].inputs}
     z = {i.name: i for i in rules["z:length"].inputs}
-    assert lead["spec"].provenance == "datasheet" and "Oz Robotics" in lead["spec"].source
+    assert lead["spec"].provenance == "datasheet" and "StepperOnline 23HS22-2804S drawing" in lead["spec"].source
     assert lead["od"].provenance == "typical" and lead["given"].provenance == "datasheet"
     assert z["mm2"].source.startswith("igus") and z["g_per_m"].source.startswith("igus")
     assert z["slack"].source.startswith("Solid Edge") and z["cut"].source.startswith("rounded up to 10mm (Autodesk")
@@ -268,14 +269,14 @@ def test_the_motors_current_reaches_the_chain_cable_through_the_junction():
 
 
 def test_a_terminal_under_its_current_warns():
-    """Spec §6: "2.8A on JST_PH, rated 2A (JST)", naming one rated for it. W3: on the lead (its core's section
-    unpublished: its fit not read); the chain cable's 0.5mm² core is not held by a PH (AWG 30 to 24): cable-fit, naming
-    JST_VH."""
+    """Spec §6: "2.8A on JST_PH, rated 2A (JST)", naming one rated for it. The lead's AWG 22 core (0.326mm², its
+    drawing, 2026-10-27; unpublished before, its fit not read) is not held by a PH (AWG 30 to 24): cable-fit, naming
+    JST_XH, and its 2A named too; so is the chain cable's 0.5mm² core, naming JST_VH."""
     xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
     rules = _rules(carriage_kind=xh_less)
     current = rules["lead:current"]
-    assert current.warns == "cable-current" and "on JST_PH, rated 2A (JST" in current.message and \
-        "JST_XH (3A), or allow('cable-current', reason=...)" in current.message, current.message
+    assert not current.passed and current.code == "cable-fit" and "on JST_PH, rated 2A (JST" in current.message and \
+        "crimp JST_XH" in current.message, current.message
     current = rules["z:current"]
     assert not current.passed and current.code == "cable-fit" and "JST_PH at carriage.j holds" in current.message \
         and "crimp JST_VH" in current.message, current.message
@@ -291,7 +292,7 @@ def test_a_cables_current_is_its_own_when_given():
     assert current.code == "cable-fit" and current.message.startswith("1.5A (z's current=): ") and \
         "on JST_PH" not in current.message, current.message  # under its 2A: no cable-current
     assert "rating 2A; amps 1.5A" in _inputs(current)["terminal: JST_PH"], _inputs(current)
-    assert rules["lead:current"].warns == "cable-current" and "2.8A (motor's winding)" in rules["lead:current"].message
+    assert rules["lead:current"].code == "cable-fit" and "2.8A (motor's winding)" in rules["lead:current"].message
 
 
 def test_a_cable_given_its_length_is_weighed_and_measured_at_it():
@@ -318,7 +319,9 @@ def test_resistance_is_a_share_of_the_winding(rules):
     resistance = rules["z:resistance"]
     assert f"{ohm:.3g}Ω out and back over {cut:g}mm of 0.5mm²" in resistance.message and \
         f"{100 * ohm / 0.9:.0f}% of motor's 0.9Ω winding" in resistance.message, resistance.message
-    assert "core section is unpublished: not checked" in rules["lead:resistance"].message
+    # the lead's AWG 22 (0.326mm², its drawing) is not an IEC 60228 size: its resistance is not read
+    assert "0.325534mm²: aicad has IEC 60228 class 5" in rules["lead:resistance"].message and \
+        rules["lead:resistance"].message.endswith("only: not checked"), rules["lead:resistance"].message
 
 
 def test_life_at_the_k_used(rules):

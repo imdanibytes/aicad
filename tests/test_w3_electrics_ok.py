@@ -576,8 +576,9 @@ def test_the_volts_fix_never_names_a_supply_that_fails_the_supply_rule():
     assert not [s for s in SUPPLIES if s in message], message
 
 
-def test_a_stock_leads_assumed_gauge_is_counted():
-    """Task 2's LEAD_* ratings rest on an assumed gauge (their source is typical): `rated` lists them."""
+def test_a_stock_leads_rating_from_vdes_table_is_counted():
+    """Task 2's LEAD_* ratings rest on VDE 0298-4's table at their gauge (the 23HS22's AWG 22 read on its drawing,
+    2026-10-27; the 17HS19's assumed), not a maker's rating (their source is typical): `rated` lists them."""
     class Lead(Assembly):
         def build(self):
             self.src = Src()
@@ -585,7 +586,7 @@ def test_a_stock_leads_assumed_gauge_is_counted():
             self.c = Cable("LEAD_23HS22", ends=(self.src.dc_out, self.load.dc_in))
 
     status, message, _, _ = _rule(_run(Lead), "electrics_ok(rated, lead)", rated="all")
-    assert status == FAIL and "LEAD_23HS22" in message and "assumed" in message, message
+    assert status == FAIL and "LEAD_23HS22" in message and "not by its maker" in message, message
 
 
 def test_a_conductor_rated_only_from_vdes_table_is_counted():

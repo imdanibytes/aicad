@@ -42,11 +42,8 @@ GAPS = (
     "board.dc_in: its draw is not published",
     "converter.dc_in: its draw is not published",
     # W3 fix batch 16 (the final review's I3): the draws counted but not read from their makers, by their rows'
-    # source kinds: the three 23HS22s' 2.8A (StepperOnline's row, from resellers' and the maker's titles: typical)
-    # and the spindle's 500W (generic listings: typical)
-    "x.motor.lead: 2.8A from its draw, typical, not its maker's",
-    "y.motor.lead: 2.8A from its draw, typical, not its maker's",
-    "x.z.motor.lead: 2.8A from its draw, typical, not its maker's",
+    # source kinds: the spindle's 500W (generic listings: typical). The three 23HS22s' 2.8A left the list on
+    # 2026-10-27, read on StepperOnline's drawing (docs/superpowers/practice/2026-10-27-standards-check.md)
     "x.z.spindle.lead: 5A from its draw, typical, not its maker's",
     # W3 fix batch 17 (the re-review's I-a): Geckodrive's 0.67 is its own drivers' rule, applied to StepperOnline's
     # DM556T: a typical figure, not the maker's, so the three drivers' draws are listed too
@@ -73,19 +70,19 @@ GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for 
 
 def test_the_router_builds_clean_with_every_link_rated(router):
     """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly, so the router runs
-    `rated="list"` (the docstring's recorded decision) and the record names each of these nineteen gaps and no other
-    (9 links, 1 derating, 2 draws unpublished, and since W3 fix batch 16 4 draws not their makers': the motors'
-    windings and the spindle's watts, from typical rows, and since batch 17 the 3 drivers' shares, Gecko's rule, typical), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
-    assumed, the three motors' stock leads' gauge (StepperOnline publishes none); unpublished, the drivers' DC blocks
+    `rated="list"` (the docstring's recorded decision) and the record names each of these sixteen gaps and no other
+    (9 links, 1 derating, 2 draws unpublished, and since W3 fix batch 16 a draw not its maker's: the spindle's watts,
+    from a typical row (the motors' windings until 2026-10-27, now read on their drawing), and since batch 17 the 3 drivers' shares, Gecko's rule, typical), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
+    rated by VDE's table, not the maker, the three motors' stock leads (their AWG 22 read on the drawing, 2026-10-27); unpublished, the drivers' DC blocks
     (Leadshine rates no block), the board's and the converter's draws; not modelled, the governor's spindle terminal
     and the board's and the converter's input terminals (no drawing names them; the converter's is a GAPS.md line of
     its own, `not_checked`), and the governor's derating (no supply row to read)."""
     assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
     assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
     rated = _check(router, "electrics_ok(rated, router)")
-    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows)
+    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows); 11 since the motors' drawing was read (2026-10-27)
     assert rated.message.startswith("31 links not rated, 2 sources' deratings not read, 2 loads' draws not "
-                                    "published, 14 loads' draws not their makers' (listed; rated=\"all\" fails "
+                                    "published, 11 loads' draws not their makers' (listed; rated=\"all\" fails "
                                     "while any remains)"), rated.message
     for gap in GAPS:
         assert gap in rated.message, gap

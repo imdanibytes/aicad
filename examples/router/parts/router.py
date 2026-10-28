@@ -32,7 +32,7 @@ SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter,
 rated feet; wood, MDF and plastics. Stated (nothing published decides them): the spindle's nose, 45mm from its clamp
 band to its collet nut's face (`NOSE`: no maker publishes it, measure yours); the cut, 30N (below); Z's
 counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Assumed: the controller's
-100 x 75mm board (the MKS DLC32's holes, kept). W1, the cables (spec §8): each motor's stock 300mm lead (LEAD_23HS22)
+100 x 75mm board (the MKS DLC32's holes, kept). W1, the cables (spec §8): each motor's stock 500mm lead (LEAD_23HS22)
 to a JST_VH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
 spindle cable: running a 48V DC spindle on it is this example's choice, no datasheet covers DC spindle leads), its
 10.4A derived (500W in at 48V; W3: no current= now, the circuit gives 5A, the governor's 100V into its 500W);
@@ -98,7 +98,7 @@ ties are its cut list's, with 21 M3
 screws for the mounts (W4: nine more, the cords' clips under the base), length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
 the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
-(+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (300mm; 172.8,
+(+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (500mm; 172.8,
 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow), and W3's thirteen more (the three
 feeds, three step cables, three limit cables, the board's and the converter's feeds, the PWM and speed cables); to buy
 1.57m of CF10_4G15C, 2.24m of CF10_4X05C and 2.06m of CF9_4X05, 5.98m of CF9_3X014, 6 JST_VH housings (a pair at each
@@ -149,10 +149,10 @@ motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at ev
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
 once), the cables re-solved with it, the spindle's (which X and Z both move) proved apart over their whole box,
 nearest the riser at 5.15mm. covers on the 300 x 300 working area (0mm to spare: the travel is the area). drives on
-each axis, four results each: the torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 162,
-x1.0 (1.04), its 10.8kg moving mass carrying Z, the riser, the mast and the cables' ends; Z 93.1 against 894 at
+each axis, four results each: the torque (Y 155mN·m needed at 1500rpm against 178 available at 48V, x1.1; X 162,
+x1.1 (1.10), its 10.8kg moving mass carrying Z, the riser, the mast and the cables' ends; Z 93.2 against 939 at
 300rpm), the speed (critical speeds 9,556 to 56,157rpm and the DN limit 4,082rpm: x2.7),
-the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
+the thrust (a stalled 1.26N·m motor pushes 1.8kN into a BK10 rated 3.1kN, x1.7; under the coupler's 2N·m, x1.6) and
 the holding (Z's 34.8N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
@@ -169,7 +169,7 @@ moving its ends apart, the slack on the terminal and moving spans alone; every s
 horizontal or 400mm vertical (d ≤ 9mm), each first clip at least 25mm from its terminal (NASA); each clip fits its
 bundle (16mm in each of the three the chain cables share: 7 + 9mm in the beam clip and the drop, 7 + 9 + 5.5mm in the
 foot, where Y's joins them; on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
-grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 300mm); 2.8A
+grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 500mm); 2.8A
 through each junction's JST_VH (rated 7A, AWG 22 to 16: W3, XH does not hold a 0.5mm² core), the spindle's 5A
 (W3: the circuit's, its governor's 100V into the spindle's 500W) at the governor's terminal, which no drawing names
 (listed by rated); the chain bends at
@@ -299,11 +299,12 @@ seek ($25) at 500mm/min or less; the fab pack's build order says so at each swit
 limit cables go down the bay's west lane (a clip on each of the governor's straps), Z's through X's chain with Z's
 cable. electrics_ok(self, rated="list", margin=0.1) at 40°C: the LRS-350-48 gives 5.63A of 7.3A (77%, three drivers
 at 0.67 x 2.8A), the governor 5A of 6A (83%), the LRS-50-24 counts no draw. Decision (recorded, against the spec's
-rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists nineteen gaps, none
-fitted away: the three stock motor leads' gauge (assumed), the three drivers' DC blocks (Leadshine rates no block),
-the governor's spindle terminal and the board's and the converter's input terminals (no drawing names them: none
+rated="all", §8 and §10): rated="list". "all" cannot pass honestly, and the rated record lists sixteen gaps, none
+fitted away: the three stock motor leads' ratings (VDE's table at their AWG 22, not the maker's), the three
+drivers' DC blocks (Leadshine rates no block), the governor's spindle terminal and the board's and the converter's input terminals (no drawing names them: none
 modelled), the governor's derating (no supply row to read), the board's and the converter's draws (unpublished), and
-(W3 fix batch 16, a draw is its maker's or it is listed) the three motors' 2.8A windings and the spindle's 500W, and (batch 17) the three drivers' 0.67 shares (Geckodrive's rule
+(W3 fix batch 16, a draw is its maker's or it is listed) the spindle's 500W (the three motors' 2.8A windings too,
+until their drawing was read, 2026-10-27), and (batch 17) the three drivers' 0.67 shares (Geckodrive's rule
 applied to StepperOnline's driver), from typical rows. The DM556Ts set up to 5.6A, over the 2.8A windings, so the walk
 and drives read each motor's own 2.8A.
 W3 fix batch 14 tried to close the router's own: the converter's terminals are not on its sheet (its 5.08mm class is

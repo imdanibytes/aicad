@@ -1219,8 +1219,11 @@ MORE_BALL_BEARINGS = {"695": B695, "F695": F695}  # G2b: kept out of BALL_BEARIN
 SKF_62 = Source("SKF deep groove ball bearings, the 62 series (SKF Rolling bearings catalogue)",
                 "d, D, B, the basic load ratings C and C0, the abutments da min and Da max", "maker",
                 url="https://www.skf.com/group/products/rolling-bearings/ball-bearings/deep-groove-ball-bearings",
-                note="transcribed from memory of SKF's tables, not re-read this session (the cloud network blocks "
-                     "maker sites): check against skf.com before ordering")
+                note="read 2026-10-27: skf.com's product pages render no text without a browser, so the figures "
+                     "were read in SKF's data as its distributors print it: every d, D, B, C, C0, da min and Da max "
+                     "matches simplybearings.co.uk/products/62NN-skf (6202 to 6206), and C and C0 match RS's SKF 6204 "
+                     "(2867990) and an SKF table of the series (haxb-bearings.com, DEEP-GROOVE-BALL-BEARING-SKF-"
+                     "BEARINGS-DATA.pdf)")
 _SKF_62 = {  # d, D, B, C kN, C0 kN, da min, Da max (the helical reducer, 2026-10-27)
     "6202": (15, 35, 11, 8.06, 3.75, 19.2, 30.8), "6203": (17, 40, 12, 9.95, 4.75, 21.2, 35.8),
     "6204": (20, 47, 14, 13.5, 6.55, 25.6, 41.4), "6205": (25, 52, 15, 14.8, 7.8, 30.6, 46.4),

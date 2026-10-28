@@ -86,6 +86,9 @@ be modelled as a shelled solid, but it had sharp corners, no blank, and nothing 
 7. **Standards read by assumption.** The mini-ITX hole positions, the I/O aperture's place and the SFX screw
    pattern were set from memory and are labelled as assumed (the network blocks the standards). The SFX pattern was
    moved to 113 x 50mm to clear the rear bend (`sheet-hole-bend`), so it needs checking against a real supply.
+   **Checked 2026-10-27** (`2026-10-27-standards-check.md`): the holes were right; the aperture was 8.3mm off
+   sideways and 1.6mm high, and the supply's face was 125 wide with four holes outside it (the standard's face is
+   100 wide, three #6-32). Fixed; clearing the rear bend now takes 8mm standoffs and 2mm strips under the supply.
 8. **Shop drawings show the formed part only.** `drawings/` dimensions the bent chassis like a machined part. It has
    no flat view with bend lines or ordinate dimensions of the blank: those live only in `sheet/`'s DXF.
    Fixed 2026-10-27: a sheet part's drawing adds its flat pattern, out of projection (`Flat pattern, 1mm`): the

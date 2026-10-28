@@ -73,7 +73,7 @@ def test_help_screws_numbers_are_the_checks():
     slit = {c.od.value: c.torque for c in (aicad.parts.COUPLER_SLIT_25_6_35X8, aicad.parts.COUPLER_SLIT_20_6_35X8)}
     assert f"the 25mm class ({slit[25.0]}) unless od=20*mm ({slit[20.0]})" in text
     assert f"rated {aicad.parts.COUPLER_6_35X8.torque} (typical)" in text and aicad.parts.COUPLER_6_35X8.torque.typical
-    assert f"{dd.NEMA23_MODELS['23HS22-2804S'].torque.holding}" in text  # its 1.2N·m, against the hobby coupler
+    assert f"{dd.NEMA23_MODELS['23HS22-2804S'].torque.holding}" in text  # its 1.26N·m, against the hobby coupler
     for name in ("SFU1204", "SFU1605", "SFU1610", "SFU2005", "BK10", "BF10", "FK10", "FF10"):
         assert name in text and hasattr(sd, name), name
 

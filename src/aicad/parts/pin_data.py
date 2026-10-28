@@ -3,7 +3,7 @@ and of unhardened steel, ISO 2338 (m6 or h8). Every dimension is a `Sourced` val
 `typical` source that says what it was drawn from.
 
 Read on 2026-10-28 (WebFetch): the standards' own preview pages (iTeh: ISO 8734:1997 and ISO 2338:1997, Table 1: the
-diameters, their tolerance class, the end chamfer and the nominal length series; Table 2: hardness). Neither preview
+diameters, their tolerance class, the end chamfer (c ≈, each standard's own row) and the nominal length series; Table 2: hardness). Neither preview
 printed each diameter's range of commercial lengths in a readable form: those ranges are typical (each diameter's
 range as the standard's Table 1 and the stockists' lists usually give it, from memory), and a length outside a
 diameter's range is refused with what the range is. The holes they go in are `hole.dowel` (the press side reamed H7,
@@ -20,7 +20,8 @@ _DAY = "read 2026-10-28 (hardware spec §3)"
 # --- sources --------------------------------------------------------------------------------------------------------
 
 ISO_8734 = Source("ISO 8734:1997 parallel pins, of hardened steel and martensitic stainless steel (dowel pins)",
-                  "Table 1: d m6, a (the end's chamfer, approx.), the nominal lengths 3 to 100mm; Table 2: type A "
+                  "Table 1: d m6, c ≈ (the end's chamfer, approx.), the nominal lengths 3 to 100mm (no 18: 16, then "
+                  "20); Table 2: type A "
                   "through hardened 550 to 650 HV30", "standard",
                   url="https://cdn.standards.iteh.ai/samples/20002/ba95529de6a64437ac7454e14dbd2ef6/ISO-8734-1997.pdf",
                   note=f"{_DAY}; the standard's preview")
@@ -106,13 +107,16 @@ class DowelPinSpec(_BoughtIn):
 
 # --- the tables -----------------------------------------------------------------------------------------------------
 
+# ISO 8734's own Table 1 (re-read 2026-10-28, the preview's l column, nom./min./max.): 16 (15,5 to 16,5) then 20 (19,5
+# to 20,5); there is no 18 in this standard's series, unlike ISO 2338's. Its chamfer row reads "c ≈ 0,2 0,3 0,35 0,4
+# 0,5 0,63 0,8 1,2 1,6 2 2,5 3 3,5": the same figures as ISO 2338's c, read from ISO 8734 itself.
 _SERIES_8734 = (3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80,
                 85, 90, 95, 100)
 _SERIES_2338 = (2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75,
                 80, 85, 90, 95, 100, 120, 140, 160, 180, 200)
-#        d: (a/c approx., shortest, longest)
+#        d: (c approx., shortest, longest); an 8734 range starts on a length of its own series (8mm: 20, not 18)
 _8734 = {1: (0.2, 3, 10), 1.5: (0.3, 4, 16), 2: (0.35, 5, 20), 2.5: (0.4, 6, 24), 3: (0.5, 8, 30), 4: (0.63, 10, 40),
-         5: (0.8, 12, 50), 6: (1.2, 14, 60), 8: (1.6, 18, 80), 10: (2.0, 22, 100), 12: (2.5, 26, 100),
+         5: (0.8, 12, 50), 6: (1.2, 14, 60), 8: (1.6, 20, 80), 10: (2.0, 22, 100), 12: (2.5, 26, 100),
          16: (3.0, 40, 100), 20: (3.5, 50, 100)}
 _2338 = {1: (0.2, 4, 10), 1.5: (0.3, 4, 16), 2: (0.35, 6, 20), 2.5: (0.4, 6, 24), 3: (0.5, 8, 30), 4: (0.63, 8, 40),
          5: (0.8, 10, 50), 6: (1.2, 12, 60), 8: (1.6, 14, 80), 10: (2.0, 18, 95), 12: (2.5, 22, 140),

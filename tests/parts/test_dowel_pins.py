@@ -22,6 +22,18 @@ def test_every_pin_is_sourced_and_its_band_is_iso_286s():
     assert (lo, hi) == pytest.approx((5.982, 6.0))  # h8 at 6mm: 0/-0.018
 
 
+def test_each_range_runs_between_lengths_of_its_standards_own_series():
+    from aicad.parts.pin_data import _2338, _8734, _SERIES_2338, _SERIES_8734
+
+    assert 18 not in _SERIES_8734 and 18 in _SERIES_2338  # ISO 8734 Table 1: 16 then 20; ISO 2338 has 18
+    for table, series in ((_8734, _SERIES_8734), (_2338, _SERIES_2338)):
+        for d, (_c, lo, hi) in table.items():
+            assert lo in series and hi in series, d
+    assert dowel_pin("ISO 8734 8").lengths[0] == 20
+    assert [_8734[d][0] for d in (1, 3, 6, 20)] == [0.2, 0.5, 1.2, 3.5]  # ISO 8734's own "c ≈" row
+    assert "c ≈" in dowel_pin("ISO 8734 8").source_text
+
+
 def test_a_pin_is_found_by_a_word_naming_it_and_iso_2338_defaults_to_m6():
     names = [i.name for i in lookup("dowel pin")]
     assert "ISO 8734 2" in names and "ISO 2338 6 h8" in names

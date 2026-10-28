@@ -118,7 +118,8 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
         assert {"reach(rails[0].holes)", "reach(rails[1].holes)", "reach(nut.holes)", "reach(bk.holes)",
                 "reach(bf.holes)", "reach(motor.screw_holes)", "reach(coupler.set_a, coupler.set_b)"} <= names, names
         assert len([c for c in fits if c.path == stage]) >= 12
-    assert "reach(board.mounting_holes)" in {c.name for c in reaches if c.path == "router"}
+    # sheet metal round two: with the bay's cover and its fan off first
+    assert "reach(board.mounting_holes) without cover, fan" in {c.name for c in reaches if c.path == "router"}
 
 
 def test_every_carriage_screw_is_reached_in_its_build_state(router):

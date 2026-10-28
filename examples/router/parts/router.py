@@ -1,6 +1,7 @@
 """A desktop CNC router, R1's showcase: one ball-screw axis (lib/stage.py's `Stage`) built once and placed three
 times. A moving table on Y under a fixed gantry, X on the gantry's beam, Z on X's plate (Z nested in X: X exports
-Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`); every drive part is bought from
+Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`; sheet metal round two: Z's motor
+bracket and the bay's cover are bent steel, `process = "sheet"`); every drive part is bought from
 `aicad.parts`: MGN12 rails and MGN12H carriages, SFU1204 ball screws on a BK10 (fixed, at the motor) and a BF10,
 Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V drivers, a 52mm 500W DC spindle with
 its ERM11 collet and an LMT Onsrud 63-620 (1/4in, one flute, 32.8mm out: R2's tip_ok named it, below), an MDF
@@ -110,7 +111,8 @@ between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
 under it. The machine is 596 x 590 x 585mm on its feet (Y's motor stands 46mm past the base at the back, the cable
-mast's shelf is its top) and 54.7kg (W4: 52.5kg before the mains box; W3: 49.5kg before the bay). X's drag chain lies on the beam's top, its fixed
+mast's shelf is its top) and 55.3kg (sheet metal round two: 54.7kg before the bay's cover; W4: 52.5kg before the mains box; W3: 49.5kg
+before the bay). X's drag chain lies on the beam's top, its fixed
 end at mid-stroke, drawn whole
 (its lower run on the beam, its bend, its upper run back to its moving bracket on the riser, 33.5mm over X's plate).
 The cables (W2: each clip a catalogue clip, the cable at its axis: H + D/2 over its face, straight across it): Z's lead
@@ -140,7 +142,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (1001 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (1004 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -156,7 +158,7 @@ the thrust (a stalled 1.26N·m motor pushes 1.8kN into a BK10 rated 3.1kN, x1.7;
 the holding (Z's 34.8N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
-motor plate. feet_ok: 8.25 to 10.4kg on each of six feet at 54.7kg (W4: the mains box's 2.2kg on the right put a
+motor plate. feet_ok: 8.19 to 10.7kg on each of six feet at 55.3kg (8.25 to 10.4 at W4's 54.7kg; W4: the mains box's 2.2kg on the right put a
 fifth foot over its 12kg at the moved pose wherever it stood, so a sixth, the back middle at x 30 and the right edge at
 y 40; five carried 9.53 to 11.6kg at W3's 52.5kg with the bay, the back middle foot at x 160; 9.3 to 10.3kg at 49.5kg
 before it), within their 8 to 12kg. cables_ok over the three axes, fourteen rules
@@ -225,7 +227,7 @@ is still 25.7µm); and
 play alone, 56µm along each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204
 takes the nut's out; firmware backlash compensation acts only on commanded reversals, not where the cut reverses its
 force on the nut (climb milling, a slot's cross-feed). The straddles are allowed, saying why; the spindle's nose is
-left unstated, so its break-even shows (X's stiff end holds while it is over 0.54 N/µm).
+left unstated, so its break-even shows (X's stiff end holds while it is over 0.55 N/µm).
 
 Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
 moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
@@ -265,7 +267,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 1001 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 1004 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot; W4's mains box took a sixth), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals
@@ -285,7 +287,8 @@ M3 through 3mm slots along x) on a 6061 block on the left upright's inner face, 
 on a 6061 post on the base under the table's west overhang, the post's foot on two M4 through 3mm slots along y, its
 dog under the table; Z a D2HW_LONG_HINGE head-on on a 6061 plate (`ZSwitchPlate`, two M3 through slots along Z's
 travel) in a step 8mm down Z's motor plate's front face, flush with it (the plate on the face put the lever 8mm
-off its striker: trips failed "not struck"). Each switch's own M3 and post stay round in its plate (a tapped hole
+off its striker: trips failed "not struck"; sheet metal round two: on the sheet bracket's shelf there, the plate
+stepped so its M3 stand clear of the shelf's bend, into clinch nuts). Each switch's own M3 and post stay round in its plate (a tapped hole
 cannot be slotted; a post in a slot would not locate it); each mount's slots give 1.5mm each way of the 0.7 to 0.8mm
 its trips asks. First failures (recorded): at the rapid and not adjusted, X failed no false trip, in time and not
 crushed (pressed 2.7mm), Y no false trip and in time, Z not crushed (pressed 4.4 of 3.65mm, head-on); adjusted, Z

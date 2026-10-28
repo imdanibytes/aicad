@@ -180,6 +180,9 @@ Deviations from §6:
 Carry-overs:
 
 - **The fan's leads and its thread-forming screws.** They are not modelled; the fan's `not_checked` says so.
+- **A sheet part's folded views on its drawing.** Their automatic dimensions name faces the flanges consumed
+  (`router.cover.top.side`), so `measure` cannot re-derive them; the router's drawing test re-derives every other
+  sheet's dimensions and leaves the two sheet parts' out.
 - **Nesting.** It is bottom-left in quarter turns only: no free rotation, no common-line cuts, no remnants.
 - **The bend order.** Its folds are sharp (the tools are grown by half the thickness instead), and a hem is
   ordered but not checked against its flattening tool.

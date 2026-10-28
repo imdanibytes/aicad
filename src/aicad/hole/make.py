@@ -339,8 +339,9 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
     if isinstance(screw, ThreadSpec):
         hand = ', hand="left"' if screw.hand == "left" else ""
         item, spec, who = screw, screw, f'thread.{screw.family}("{screw.designation}"{hand})'
-        drill, thread = screw.major_d - screw.pitch, screw.label
-        note = f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}"
+        drill, thread = screw.tap_drill, screw.label
+        note = (f"ISO 228-1's tap drill for {screw.designation}" if screw.family == "pipe"
+                else f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}")
     else:
         item = _bolt(screw, "hole.tapped", source)
         spec, who, drill, thread = None, _name(item), tap_drill(item, "hole.tapped", source), designation(item)

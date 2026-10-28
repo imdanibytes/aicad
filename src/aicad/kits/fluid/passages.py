@@ -1,0 +1,156 @@
+"""Fluid passages as declarations (the hose valve, 2026-10-28): the openings a device's fluid comes in and goes out
+by, and two checks the kernel measures on the placed assembly (`aicad.kernel.fluid_checks`).
+
+`passages(...)`: the space inside the assembly is the air box round it less every placed body, each opening closed by
+a thin disc on its outward side; its connected pieces are the device's chambers. The openings named together in
+`joined` must share one chamber (the fluid gets through), those in `apart` must not (a closed valve shuts), no
+opening's chamber may be the outside air (it is sealed: every gap a seal closes is closed), and each of `vents` must
+reach the outside. `moved` shifts parts first (a valve's piston onto its seat), so one build checks both states.
+
+`walls(...)`: every metal part those chambers wet, its thinnest wall between a wetted face and one in the outside
+air, read as a thick cylinder (Lamé) under `pressure` and held against its material's yield over `safety`.
+
+Pure Python: never imports OCP or aicad.kernel."""
+from dataclasses import dataclass, field
+
+from aicad.checks import Declaration, Measured, check_part, declares
+from aicad.core.graph import ModelError
+from aicad.core.part import Port
+from aicad.core.units import Quantity, require, value_text
+from aicad.errors import caller_source
+
+CAP = 0.5  # mm: the disc that closes an opening stands this far outside it
+INSET = 0.5  # mm: and this far inside it (a mouth on a curved face is closed to a sagitta of this)
+PROBE = 0.3  # mm: an opening's chamber is the one this far inside the disc
+
+
+@dataclass(frozen=True)
+class Opening:
+    """Where fluid comes in or goes out: a frame or datum port `port` of a direct child, its origin at the opening's
+    middle and its n out of the fluid, closed by a disc of diameter `d` (what the hose's washer or the tap's spout
+    seals on) from `INSET` inside the mouth to `CAP` outside it; `name` names it in `joined` and `apart`."""
+
+    port: Port
+    d: Quantity
+    name: str
+
+
+def opening(port, d, name: str | None = None) -> Opening:
+    """An opening at frame port `port` (its n pointing out of the fluid), closed by a disc of diameter `d`; named
+    `name` (the port's own name by default)."""
+    source = caller_source()
+    if not isinstance(port, Port) or port.kind not in ("frame", "datum"):
+        raise ModelError(f"an opening is at a frame port of a child (self.port(name, Datum.frame(...))), its n out of "
+                         f"the fluid, got {value_text(port)}", code="bad-check-args", source=source)
+    d = require(d, "length", "opening d", source)
+    if not d.value > 0:
+        raise ModelError(f"an opening's disc is more than 0mm across, got {d}", code="bad-check-args", source=source)
+    return Opening(port, d, name if name is not None else port.name)
+
+
+def _moved(moved, what: str, source) -> tuple:
+    if moved is None:
+        return ()
+    if not isinstance(moved, dict):
+        raise ModelError(f"{what} moved= is a dict of child part to (dx, dy, dz) lengths in this assembly's axes, got "
+                         f"{value_text(moved)}", code="bad-check-args", source=source)
+    out = []
+    for part, vector in moved.items():
+        check_part(part, f"{what} moved", source)
+        if not (isinstance(vector, (tuple, list)) and len(vector) == 3):
+            raise ModelError(f"{what} moved: a shift is three lengths (dx, dy, dz), got {value_text(vector)}",
+                             code="bad-check-args", source=source)
+        out.append((part, tuple(require(v, "length", f"{what} moved", source).value for v in vector)))
+    return tuple(out)
+
+
+def _openings(openings, what: str, source) -> tuple:
+    if not openings:
+        raise ModelError(f"{what} needs at least one opening, fluid.opening(port, d)", code="bad-check-args",
+                         source=source)
+    for o in openings:
+        if not isinstance(o, Opening):
+            raise ModelError(f"{what} takes fluid.opening(port, d)s, got {value_text(o)}", code="bad-check-args",
+                             source=source)
+    names = [o.name for o in openings]
+    if len(set(names)) != len(names):
+        raise ModelError(f"{what}: two openings share a name ({', '.join(names)}); name them, opening(..., name=)",
+                         code="bad-check-args", source=source)
+    return tuple(openings)
+
+
+@dataclass(frozen=True, eq=False)
+class Passages(Declaration):
+    measured_by = Measured("aicad.kernel.fluid_checks:run_passages")
+
+    openings: tuple = ()
+    joined: tuple = ()
+    apart: tuple = ()
+    vents: tuple = ()
+    moved: tuple = field(default=(), compare=False)
+
+    def default_name(self) -> str:
+        shut = " shut" if self.apart else ""
+        return f"passages({', '.join(o.name for o in self.openings)}){shut}"
+
+
+@dataclass(frozen=True, eq=False)
+class Walls(Declaration):
+    measured_by = Measured("aicad.kernel.fluid_checks:run_walls")
+
+    openings: tuple = ()
+    pressure: Quantity | None = None
+    safety: float = 4.0
+    moved: tuple = field(default=(), compare=False)
+
+    def default_name(self) -> str:
+        return f"walls at {self.pressure.value * 10:g}bar"
+
+
+@declares
+def passages(*openings: Opening, joined=None, apart=(), vents=(), moved=None, name: str | None = None) -> Passages:
+    """The assembly's chambers (see the module): `joined`, groups of opening names that must share a chamber (all
+    the openings, by default; `()` for none); `apart`, pairs that must not; `vents`, frame ports of children (their
+    origin in a chamber, or 0.3mm inside a vent hole's mouth along -n) that must reach the outside air; `moved`,
+    {child: (dx, dy, dz)} shifted first (list a moved part's O-rings too: they are parts of their own). Every
+    opening's chamber must be sealed from the outside."""
+    source = caller_source()
+    openings = _openings(openings, "passages", source)
+    names = {o.name for o in openings}
+    groups = (tuple(o.name for o in openings),) if joined is None else tuple(tuple(g) for g in joined)
+    pairs = tuple(tuple(p) for p in apart)
+    for g in (*groups, *pairs):
+        bad = [n for n in g if n not in names]
+        if bad:
+            raise ModelError(f"passages: no opening named {', '.join(map(repr, bad))} (openings: {', '.join(names)})",
+                             code="bad-check-args", source=source)
+    for p in pairs:
+        if len(p) != 2:
+            raise ModelError(f"passages apart= takes pairs of opening names, got {value_text(p)}",
+                             code="bad-check-args", source=source)
+    for v in vents:
+        if not isinstance(v, Port) or v.kind not in ("frame", "datum"):
+            raise ModelError(f"passages vents= are frame ports of children, got {value_text(v)}",
+                             code="bad-check-args", source=source)
+    return Passages(openings, groups, pairs, tuple(vents), _moved(moved, "passages", source), name=name,
+                    source=source)
+
+
+@declares
+def walls(*openings: Opening, pressure, safety: float = 4.0, moved=None, name: str | None = None) -> Walls:
+    """Every metal part the openings' chambers wet holds `pressure` (a stress: `15*bar`) with `safety` on its
+    material's yield: its thinnest wall between a wetted face and the outside air, as a thick cylinder (Lamé's hoop
+    stress at the bore, the wetted face's radius where it is a cylinder, else the part's largest wetted one)."""
+    source = caller_source()
+    openings = _openings(openings, "walls", source)
+    pressure = require(pressure, "stress", "walls pressure", source)
+    if not pressure.value > 0:
+        raise ModelError(f"walls pressure is more than 0, got {pressure}", code="bad-check-args", source=source)
+    if not (isinstance(safety, (int, float)) and not isinstance(safety, bool) and safety >= 1):
+        raise ModelError(f"walls safety is a number, at least 1, got {value_text(safety)}", code="bad-check-args",
+                         source=source)
+    return Walls(openings, pressure, float(safety), _moved(moved, "walls", source), name=name, source=source)
+
+
+bar = Quantity(0.1, "stress")  # 1 bar = 0.1MPa
+lpm = Quantity(1e6 / 60, "L3 M0 T-1 A0")  # a litre a minute, in mm³/s

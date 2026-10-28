@@ -540,8 +540,10 @@ def _edges(a: _Auto, node) -> None:
 
 def thread_designation(spec, tolerance: str | None) -> str:
     """An external thread's designation on a drawing (ISO 965-1, ISO 2904, ISO 6410-1), as its spec writes it and
-    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`; a printed thread (no class) its bare designation."""
+    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation."""
     text = calls.thread_text(spec.designation) + ("LH" if spec.hand == "left" else "")
+    if spec.family == "pipe":  # ISO 228-1 writes the class after the size: G3/4A
+        return f"{text}{tolerance or ''}"
     return f"{text}-{tolerance}" if tolerance else text
 
 

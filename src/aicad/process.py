@@ -198,6 +198,10 @@ MATERIALS = {
     "servo_mg90s": 1.60,
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
+    # the hose valve's seals and spring (typical): an NBR 70 Shore A O-ring compound 1.2 to 1.3; spring wire EN 10270-3
+    # 1.4310 (AISI 302) 7.9
+    "nbr": 1.25,
+    "stainless_302": 7.90,
     # the tire example's elastomers, each typical: carbon-black filled compounds run 1.10 to 1.20g/cm³ (a tread's
     # SBR/BR about 1.15, a sidewall's NR/BR about 1.12, a bead apex's hard filler about 1.20, a halobutyl inner liner
     # about 1.12; assumed: the makers' compound sheets are not open, so these are typical, not read)

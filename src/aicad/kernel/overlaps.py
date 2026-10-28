@@ -14,6 +14,8 @@ Left out, as their own checks read them:
 - a belt against its own wraps and its clamps' parts (`mech.belt_ok`; its teeth sit in a pulley's grooves);
 - two toothed parts (gears, worms, racks): their mesh is `mech.meshes`' and `mech.turns`' (at zero backlash their
   flanks touch by design, an overlap of microns, which those forgive);
+- a seal (trait "seal", `fluid.ORing`) against anything: it is squeezed into its groove and onto the cylinder it seals
+  on by design; its gland's checks read the squeeze (`fluid.Gland.checks`) and `fluid.passages` the seal it makes;
 - a part jointed at a port its part lists in `seats_inside` (a spindle's collet nut: the cutter's shank sits in its
   nose).
 - a part with a body of its own and child parts (deprecated, an error from M3) against those children: its children
@@ -135,10 +137,20 @@ def _exempt(built, a, b, held) -> bool:
 
     if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
         return True
+    if _seal(a) or _seal(b):
+        return True
     for band, other in ((a, b), (b, a)):
         if isinstance(band, Belt) and any(p is other for p in _sits_on(band, built.part)):
             return True
     return False
+
+
+def _seal(part) -> bool:
+    """A seal (trait "seal": `fluid.ORing`) overlaps the parts it seals between by its squeeze, by design: its gland's
+    checks read the squeeze, and `fluid.passages` that it closes the gap."""
+    from aicad.traits import has
+
+    return has(part, "seal")
 
 
 def _holds(parent, part) -> bool:

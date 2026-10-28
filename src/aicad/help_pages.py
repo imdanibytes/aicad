@@ -409,6 +409,8 @@ TOPICS = (
      "Stack, xyz, what measures and checks take, and a part's print direction"),
     ("threads", "aicad.thread:threads_text",
      "modelled threads: specs, [fits] thread, Thread, hole.tapped, threads_mate"),
+    ("fluid", "aicad.kits.fluid.help:fluid_text",
+     "sealed passages and pressure: O-ring glands, fluid.passages and walls, springs, pipe threads"),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
     ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),

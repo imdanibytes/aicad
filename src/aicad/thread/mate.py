@@ -1,16 +1,15 @@
 """`threads_mate` (G2a spec §2.3): a check declaration for an assembly's checks(). Pure Python: the kernel measures
 it (`aicad.kernel.thread_checks`)."""
-from aicad.checks import ThreadsMate
+from aicad.checks import ThreadsMate, declares
 from aicad.core.features import Holes
 from aicad.core.graph import ModelError
-from aicad.core.units import value_text
+from aicad.core.units import require, value_text
 from aicad.errors import caller_source
 from aicad.thread.feature import Thread
-from aicad.checks import declares
 
 
 @declares
-def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
+def threads_mate(screw, nut, *, engagement=None, name: str | None = None) -> ThreadsMate:
     """The screw's thread mates with the nut's (G2a spec §2.3): `screw` a `Thread` of one direct child
     (`self.screw.thread`), `nut` a `Holes` made from `hole.tapped(...)` of another (`self.nut.tapped`). Measured
     on the placed assembly: coaxial within 0.05mm and one thread; the screw's crest at least a quarter of the
@@ -23,7 +22,8 @@ def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
     basic profiles always touch, and it passes by class (6g/6H metric, 7e/7H Tr) once its thread, axis and axial
     engagement hold, the nut modelled or cosmetic, naming the least clearance the class leaves. A trapezoidal thread's
     window is about a third of a metric one's at one clearance (its 15deg flanks: Tr10x2 30deg at 0.2mm, M10x1.5
-    100deg)."""
+    100deg). `engagement=` (a length) sets the least axial engagement instead of 0.8·d, where the joint's own
+    strength check sets it (a fine-pitch bonnet thread holding a pressure's end load: `fluid.thread_holds`)."""
     source = caller_source()
     if not isinstance(screw, Thread):
         raise ModelError(f"threads_mate screw: expected a Thread feature of a child part, like self.screw.thread, "
@@ -34,4 +34,9 @@ def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
     if screw.owner is nut.owner:
         raise ModelError(f"threads_mate: {screw.path} and {nut.path} are one part's: a screw and a nut are two "
                          f"parts", code="bad-check-args", source=source)
-    return ThreadsMate(screw=screw, nut=nut, name=name, source=source)
+    if engagement is not None:
+        engagement = require(engagement, "length", "threads_mate engagement", source)
+        if not engagement.value > 0:
+            raise ModelError(f"threads_mate engagement is more than 0mm, got {engagement}", code="bad-check-args",
+                             source=source)
+    return ThreadsMate(screw=screw, nut=nut, engagement=engagement, name=name, source=source)

@@ -859,6 +859,7 @@ class ThreadsMate(Declaration):
 
     screw: object = None
     nut: object = None
+    engagement: Quantity | None = None  # the least axial engagement, where a strength check sets it (else 0.8·d)
 
     def default_name(self) -> str:
         return f"threads_mate({_feature_name(self.screw)}, {_feature_name(self.nut)})"

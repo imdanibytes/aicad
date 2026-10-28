@@ -77,7 +77,7 @@ def test_help_threads_covers_what_the_spec_names():
                   "below M5", "hole.insert(...) or a pilot", "M6 and up print reliably", "Thread(", "bevel=True",
                   "side, flank, start, end", "hole.tapped", "modelled=True", "6g/6H", "threads_mate", "0.05mm",
                   "0.8·d", "20deg", "36", "threads-interfere", "bad-thread", "printed-thread-small", "HelicalSweep",
-                  "OCCT-043", "UNF, BSP and NPT",
+                  "OCCT-043", "UNF, NPT and tapered pipe threads", "ISO 228-1",
                   # the reviews' notes (G2a Tasks 4 and 5): what was built
                   "M8 and up", "M6 26%, M8 41%, M10 51%", "a quarter of the thread's depth", "threads-misfit",
                   "Tr10x2 about 30deg", "no [fits] hole", "modelled=False"):
@@ -104,7 +104,9 @@ def test_the_numbers_in_the_text_are_aicads():
         assert round(100 * engaged / t.depth.value) == share, name
     m5 = metric("M5")
     assert round(100 * (m5.form(True).crest_r - m5.form(False).root_r) / m5.depth.value) == 8 and "M5 8%" in text
-    from aicad.kernel.thread_checks import RADIAL  # threads_mate's floor: crest over bore by RADIAL of the depth
+    from aicad.kernel.thread_checks import (
+        RADIAL,  # threads_mate's floor: crest over bore by RADIAL of the depth
+    )
 
     for name in ("M5", "M6", "M8", "M10"):  # the most [fits] thread a side that keeps that overlap
         most = (1 - RADIAL) * metric(name).depth.value / 2

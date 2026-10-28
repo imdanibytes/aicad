@@ -81,7 +81,8 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
-`aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
+`aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fluid` that of `aicad help fluid`
+(`aicad.kits.fluid.help.fluid_text`), `aicad://reference/fdm` that of `aicad help fdm`
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
 (`aicad.structure.structure_text`, E1), `aicad://reference/stiffness` that of `aicad help stiffness`
 (`aicad.structure.stiffness_help.stiffness_text`, R2); `aicad://reference/addressing`,
@@ -145,6 +146,7 @@ from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
+from aicad.kits.fluid.help import fluid_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.traits import traits_text
 from aicad.kits.fdm import fdm_text
@@ -1036,6 +1038,7 @@ STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
 FLEX_URI = "aicad://reference/flex"  # aicad help flex (the gripper)
+FLUID_URI = "aicad://reference/fluid"  # aicad help fluid
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
@@ -1225,6 +1228,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(FLEX_URI, name="flex", mime_type="text/plain",
                     description="flexures: flex.Mechanism's bodies, leaves, drive and jaws, flex.make at a pose, and "
                                 "the six flex checks (the text of aicad help flex)")(flex_text)
+    server.resource(FLUID_URI, name="fluid", mime_type="text/plain",
+                    description="sealed passages and pressure: O-ring glands, fluid.passages and walls, springs, "
+                                "pipe threads (the text of aicad help fluid)")(fluid_text)
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

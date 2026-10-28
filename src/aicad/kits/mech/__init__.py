@@ -232,6 +232,7 @@ from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial,
                                      Shaft, key_checks, parallel_key)
 from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
+from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
@@ -239,7 +240,7 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["CoilSpring", "CompressionSpring", "SpringError", "BallScrewPair", "Belt", "BeltError", "Dial", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "Idler", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "Shaft", "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "Pin", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Slide",

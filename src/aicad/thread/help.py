@@ -9,6 +9,8 @@ _LINES = (
     '  M10 = thread.metric("M10")   ISO 68-1 basic profile, ISO 262 coarse pitch (M3 0.5 ... M10 1.5 ... M20 2.5): '
     'M10x1.5; thread.metric("M10x1.25") a fine pitch; hand="left"',
     '  thread.trapezoidal("Tr10x2")   ISO 2904: 30deg, depth P/2, a lead screw\'s',
+    '  thread.pipe("G3/4")   ISO 228-1 (BSPP, hose taps and fittings): 55deg Whitworth, depth 0.640327P, G1/16 to G2; '
+    "hole.tapped takes the standard's drill; class A on the drawing (aicad help fluid)",
     "  M10.pitch_d 9.026mm, M10.minor_d 8.376mm (D1), M10.flank_angle 30deg (half the 60deg thread angle), "
     "M10.depth 0.812mm",
     "  NUT = thread.nut_hex(M10)   ISO 4032 (M3 to M20): 16mm across flats, 8.4mm thick: "
@@ -26,7 +28,7 @@ _LINES = (
     "the default), M8 0.25mm, M10 0.30mm: if a pair may need more clearance, M8 or larger",
     "  print a thread's axis vertical; a 60deg thread's flanks are 30deg off the bed: "
     'self.allow("potential-overhang", on=self.thread, reason="a 60deg thread\'s flank, as on any printed screw")',
-    "  any other process: the basic profile, and the class to put on the drawing (6g/6H; 7e/7H for Tr)",
+    "  any other process: the basic profile, and the class to put on the drawing (6g/6H; 7e/7H for Tr; A for G)",
     "",
     "An external thread",
     "  self.thread = Thread(M10, 15*mm).on(self.knob.top)   a core at the minor diameter and the tooth along a true "
@@ -46,7 +48,8 @@ _LINES = (
     "  yield threads_mate(self.screw.thread, self.nut.tapped)   a Thread of one child, a tapped Holes of another: "
     "coaxial within 0.05mm and one thread; the screw's crest over the nut's bore by at least a quarter of the "
     "thread's depth; engaged at least 0.8·d along the axis (both typical, for a printed nut); else threads-misfit, "
-    "naming the fix",
+    "naming the fix; threads_mate(..., engagement=9 * mm) sets the least engagement where a strength check sets it "
+    "(fluid.thread_holds)",
     "  then clear over at least 20deg of a turn: the screw's phase is searched, not computed: 36 rotations of the "
     "built screw about its axis; the failure, threads-interfere, names the window, the worst phase and the "
     "clearance to add",
@@ -66,7 +69,8 @@ _LINES = (
     "Refusals",
     "  bad-thread: an unknown designation (it lists the sizes); below M5 on FDM; a Thread under two pitches long, a "
     "tapped hole with under two pitches of material; an inch screw modelled",
-    "  not in aicad yet: UNF, BSP and NPT, tapers, thread callouts on drawings",
+    "  not in aicad yet: UNF, NPT and tapered pipe threads (ISO 7-1), the US hose thread (NH), thread callouts on "
+    "drawings",
 )
 
 

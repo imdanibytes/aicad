@@ -20,6 +20,11 @@ ISO_262 = ("ISO 261/262 coarse pitches (Wikipedia, ISO metric screw thread; Opti
            "(Machinery's Handbook, AmesWeb)")
 ISO_2904 = ("ISO 2904 trapezoidal (Tr): 30deg, depth P/2, d2 = d - P/2 (Wikipedia, Trapezoidal thread forms: "
             "https://en.wikipedia.org/wiki/Trapezoidal_thread_forms; bd_warehouse's TrapezoidalThread)")
+ISO_228_1 = ("ISO 228-1 pipe threads (G, parallel, the BSPP of hose taps and fittings): the Whitworth form, 55deg, "
+             "H = 0.960491P, depth h = 0.640327P, d2 = d - h, crests and roots rounded r = 0.137329P (drawn flat at "
+             "the basic depth here); external classes A and B and the internal thread have no fundamental deviation "
+             "(Wikipedia, British Standard Pipe: https://en.wikipedia.org/wiki/British_Standard_Pipe; the sizes and tap "
+             "drills from memory: the cloud network blocks the standard)")
 ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
             "catalog holds the same rows for M3 to M6)")
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
@@ -31,6 +36,11 @@ SMALL = {2: 0.4, 2.5: 0.45}  # below M3: the sizes aicad's catalog has (M2, M2.5
 COARSE = {3: 0.5, 4: 0.7, 5: 0.8, 6: 1.0, 8: 1.25, 10: 1.5, 12: 1.75, 16: 2.0, 20: 2.5}  # ISO 262, mm
 NUTS = {3: (5.5, 2.4), 4: (7.0, 3.2), 5: (8.0, 4.7), 6: (10.0, 5.2), 8: (13.0, 6.8), 10: (16.0, 8.4),
         12: (18.0, 10.8), 16: (24.0, 14.8), 20: (30.0, 18.0)}  # ISO 4032: (s, m max), mm
+# ISO 228-1: size -> (threads per inch, major diameter mm, tap drill mm)
+PIPE = {"1/16": (28, 7.723, 6.8), "1/8": (28, 9.728, 8.8), "1/4": (19, 13.157, 11.8), "3/8": (19, 16.662, 15.25),
+        "1/2": (14, 20.955, 19.0), "5/8": (14, 22.911, 21.0), "3/4": (14, 26.441, 24.5), "7/8": (14, 30.201, 28.25),
+        "1": (11, 33.249, 30.75), "1 1/4": (11, 41.910, 39.5), "1 1/2": (11, 47.803, 45.25), "2": (11, 59.614, 57.0)}
+WHITWORTH_DEPTH = 0.640327  # h/P, the Whitworth form's basic depth
 FLOOR_D = 5.0  # mm: a metric thread under this is refused on FDM
 RELIABLE_D = 6.0  # mm: from this up a printed metric thread is reliable; M5 warns
 FOOT = 0.05  # mm: the outline runs this far into the core or bore, so the boolean overlaps (bd_warehouse)
@@ -38,6 +48,7 @@ HANDS = ("right", "left")
 _HAND_SUFFIX = re.compile(r"(.+?)[\s-]*(?:LH|RH)", re.IGNORECASE)
 _CLASS_SUFFIX = re.compile(r"(.+?)[\s-]+\d[a-zA-Z]")
 _METRIC = re.compile(r"M(\d+(?:\.\d+)?)(?:\s*[xX×]\s*(\d+(?:\.\d+)?))?")
+_PIPE = re.compile(r"G\s*(\d+(?:\s+\d+)?(?:/\d+)?)")
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
 
 
@@ -158,9 +169,9 @@ class NutHex:
 
 @dataclass(frozen=True)
 class ThreadSpec:
-    """A screw thread (G2a spec §2.1): `thread.metric("M10")`, `thread.trapezoidal("Tr10x2")`. `family` is
-    `"metric"` (ISO 68-1, 60deg) or `"trapezoidal"` (ISO 2904, 30deg). Its dimensions are the basic profile's;
-    `form()` gives what a process prints."""
+    """A screw thread (G2a spec §2.1): `thread.metric("M10")`, `thread.trapezoidal("Tr10x2")`, `thread.pipe("G3/4")`.
+    `family` is `"metric"` (ISO 68-1, 60deg), `"trapezoidal"` (ISO 2904, 30deg) or `"pipe"` (ISO 228-1, the 55deg
+    Whitworth form). Its dimensions are the basic profile's; `form()` gives what a process prints."""
 
     designation: str
     family: str
@@ -184,7 +195,7 @@ class ThreadSpec:
 
     @property
     def thread_angle(self) -> Quantity:
-        return (60.0 if self.family == "metric" else 30.0) * deg
+        return {"metric": 60.0, "pipe": 55.0}.get(self.family, 30.0) * deg
 
     @property
     def flank_angle(self) -> Quantity:
@@ -193,20 +204,32 @@ class ThreadSpec:
 
     @property
     def depth(self) -> Quantity:
-        """The basic thread depth: 5H/8 (metric, H = 0.866P), P/2 (Tr)."""
+        """The basic thread depth: 5H/8 (metric, H = 0.866P), P/2 (Tr), 0.640327P (pipe, Whitworth)."""
         p = self.pitch.value
+        if self.family == "pipe":
+            return WHITWORTH_DEPTH * p * mm
         return (5 / 8 * math.sqrt(3) / 2 * p if self.family == "metric" else p / 2) * mm
 
     @property
     def pitch_d(self) -> Quantity:
-        """d2: d - 0.6495P (metric, d - 3H/4), d - P/2 (Tr)."""
+        """d2: d - 0.6495P (metric, d - 3H/4), d - P/2 (Tr), d - 0.640327P (pipe)."""
         d, p = self.major_d.value, self.pitch.value
+        if self.family == "pipe":
+            return (d - WHITWORTH_DEPTH * p) * mm
         return (d - 3 / 4 * math.sqrt(3) / 2 * p if self.family == "metric" else d - p / 2) * mm
 
     @property
     def minor_d(self) -> Quantity:
         """The basic minor diameter (an internal thread's D1): d - 1.0825P (metric, d - 5H/4), d - P (Tr)."""
         return self.major_d - 2 * self.depth
+
+    @property
+    def tap_drill(self) -> Quantity:
+        """The drill a machined internal thread is tapped in: d - P (metric and Tr, the usual rule), ISO 228-1's
+        table for a pipe thread (G3/4 24.5mm)."""
+        if self.family == "pipe":
+            return PIPE[self.designation[1:]][2] * mm
+        return self.major_d - self.pitch
 
     def half_width(self, rho: float) -> float:
         """Half the basic tooth's axial width at basic radius `rho` (mm): P/4 at the pitch radius, narrowing
@@ -221,7 +244,8 @@ class ThreadSpec:
         """The smallest pitch (mm, rounded up to 0.01mm) at which the outline's foot is narrower than the pitch,
         so that adjacent turns of the sweep do not overlap."""
         t = math.tan(math.radians(self.flank_angle.value))
-        c = math.sqrt(3) / 8 if self.family == "metric" else 1 / 4  # the foot's depth below the pitch radius, in P
+        # the foot's depth below the pitch radius, in P
+        c = {"metric": math.sqrt(3) / 8, "pipe": WHITWORTH_DEPTH / 2}.get(self.family, 1 / 4)
         return math.ceil(2 * FOOT * t / (0.5 - 2 * c * t) * 100 - 1e-9) / 100
 
     def check_foot(self, source: str | None = None) -> None:
@@ -261,6 +285,8 @@ class ThreadSpec:
             tolerance = None
         elif self.family == "metric":
             tolerance = "6g" if external else "6H"
+        elif self.family == "pipe":
+            tolerance = "A" if external else None  # ISO 228-1: class A (or B) outside, one class inside
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
@@ -316,6 +342,23 @@ def trapezoidal(name: str, hand: str = "right") -> ThreadSpec:
     if not 0 < pitch < d / 2:
         raise ThreadError(f"{name}: the pitch must be more than 0mm and under half the diameter", source=source)
     spec = ThreadSpec(f"Tr{_num(d)}x{_num(pitch)}", "trapezoidal", d * mm, pitch * mm, hand, ISO_2904)
+    spec.check_foot(source)
+    return spec
+
+
+def pipe(name: str, hand: str = "right") -> ThreadSpec:
+    """An ISO 228-1 parallel pipe thread, `"G3/4"` (BSPP: hose taps and fittings; the 55deg Whitworth form). Sizes
+    G1/16 to G2; tapers (ISO 7-1's R and Rp, NPT) are not in aicad."""
+    source = caller_source()
+    _hand(hand, source)
+    m = _PIPE.fullmatch(name.strip()) if isinstance(name, str) else None
+    size = None if m is None else " ".join(m.group(1).split())
+    if size not in PIPE:
+        sizes = ", ".join(f"G{k}" for k in PIPE)
+        raise ThreadError(f"a pipe thread is named like \"G3/4\" (ISO 228-1: {sizes}), got {value_text(name)}"
+                          f"{_name_hint(name, _PIPE)}", source=source)
+    tpi, d, _ = PIPE[size]
+    spec = ThreadSpec(f"G{size}", "pipe", d * mm, round(25.4 / tpi, 6) * mm, hand, ISO_228_1)
     spec.check_foot(source)
     return spec
 

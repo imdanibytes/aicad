@@ -32,6 +32,7 @@ from aicad.errors import AicadError
 NAMESPACES = (
     ("", "aicad", None),
     ("mech", "aicad.kits.mech", "from aicad.kits import mech"),
+    ("fluid", "aicad.kits.fluid", "from aicad.kits import fluid"),
     ("parts", "aicad.parts", None),
     ("hole", "aicad.hole", "from aicad import hole"),
     ("thread", "aicad.thread", "from aicad import thread"),

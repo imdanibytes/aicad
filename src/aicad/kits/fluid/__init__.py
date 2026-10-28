@@ -1,0 +1,56 @@
+"""The fluid kit (the hose valve, 2026-10-28): sealed passages, O-ring glands and pressure.
+
+    from aicad.kits import fluid
+
+    RING = fluid.oring(23.52 * mm, 2.62 * mm)                # ISO 3601-1's sections; NBR 70 Shore A
+    HEAD = fluid.Gland(RING, "piston", 28 * mm)              # the groove in the piston, sealing in a Ø28 bore
+    self.groove = Revolve(HEAD.section(z).on(Datum.axial("+z")), cut=True)
+    self.ring = fluid.ORing(HEAD, z)                         # the ring as fitted (it overlaps by its squeeze)
+    yield from HEAD.checks(10 * fluid.bar)                   # squeeze, stretch, fill, extrusion gap
+    HEAD.friction(3 * fluid.bar)                             # its sliding friction (typical)
+
+In an assembly's checks(), the chambers of the placed model (`aicad.kernel.fluid_checks`):
+
+    inlet = fluid.opening(self.body.inlet, 24 * mm)          # a frame port, n out of the fluid; the disc closing it
+    outlet = fluid.opening(self.bonnet.outlet, 20 * mm)
+    yield fluid.passages(inlet, outlet, vents=[self.bonnet.vent])          # joined, sealed, the vent open
+    yield fluid.passages(inlet, outlet, joined=(), apart=[("inlet", "outlet")],
+                         moved={self.piston: (0 * mm, 0 * mm, -lift)})    # shut on its seat
+    yield fluid.walls(inlet, outlet, pressure=15 * fluid.bar, safety=4)    # every wetted metal wall
+
+The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds(...)` (a
+threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute). Springs are
+`mech.CompressionSpring` and `mech.CoilSpring`; pipe threads `thread.pipe("G3/4")`."""
+from aicad.kits.fluid.passages import (
+           Opening,
+           Passages,
+           Walls,
+           bar,
+           lpm,
+           opening,
+           passages,
+           walls,
+)
+from aicad.kits.fluid.pressure import WATER, orifice_drop, orifice_flow, thread_holds
+from aicad.kits.fluid.seals import SECTIONS, Gland, ORing, ORingSpec, SealError, oring
+
+__all__ = [
+           "SECTIONS",
+           "WATER",
+           "Gland",
+           "ORing",
+           "ORingSpec",
+           "Opening",
+           "Passages",
+           "SealError",
+           "Walls",
+           "bar",
+           "lpm",
+           "opening",
+           "orifice_drop",
+           "orifice_flow",
+           "oring",
+           "passages",
+           "thread_holds",
+           "walls",
+]

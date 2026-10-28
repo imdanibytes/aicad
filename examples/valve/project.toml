@@ -1,0 +1,5 @@
+# A garden hose pressure regulator: a turned brass body and bonnet, a hollow brass piston on a stainless spring,
+# NBR O-rings, an EPDM hose washer and seat pad.
+[project]
+process = "turn"
+material = "brass"

@@ -39,7 +39,14 @@ from OCP.TopoDS import TopoDS
 
 from aicad import tube_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of, volume, volume_props
+from aicad.kernel.faces import (
+    FaceKey,
+    edges_of,
+    faces_of,
+    solids_of,
+    volume,
+    volume_props,
+)
 from aicad.kernel.history import shapes_of
 
 SAMPLES = 720  # generators read round a cope

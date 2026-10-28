@@ -146,7 +146,7 @@ PROCESSES = {
     # sawn to length from a timber merchant's stock section, notched and trimmed where it bears, nailed into a frame
     # (`aicad.kits.framing`, `aicad.kernel.timber_lints`, `aicad.framing_rules`); its cut list in `timber.md`
     "timber": Process("timber", "sawn timber: cut to length from a merchant's stock section (the timber card), notched "
-                      "and trimmed where it bears, nailed (aicad.kits.framing)", None, ("timber-stock", "timber-length", "hole-edge"),
+                      "and trimmed where it bears, nailed (aicad.kits.framing)", "timber", ("timber-stock", "timber-length", "hole-edge"),
                       lints_module="aicad.kernel.timber_lints", machined=True, fab_module="aicad.kernel.fab_timber",
                       colour="#C8A165"),
     # solid wood, sawn from rough stock, planed and joined in a woodshop (by hand, a table saw, a router): the stock it

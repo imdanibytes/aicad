@@ -1258,6 +1258,27 @@ def skills_lines(skills: list[dict]) -> list[str]:
     return lines
 
 
+CARD_WHYS = 4  # a card followed on more parts than this is summarised by spec
+CARD_NAMED = 2  # the parts named per spec in the summary
+
+
+def _card_why(card: dict) -> str:
+    """Why the block lists `card`: each part that follows it, or, on more than `CARD_WHYS` parts (and an `"on"`
+    entry), each spec with how many parts follow it and the first `CARD_NAMED` of them."""
+    on = card.get("on")
+    if not on or len(card["why"]) <= CARD_WHYS:
+        return "; ".join(card["why"])
+    out = []
+    for spec, paths in on.items():
+        if len(paths) == 1:
+            out.append(f"{spec} on {paths[0]}")
+            continue
+        more = len(paths) - CARD_NAMED
+        named = ", ".join(paths[:CARD_NAMED]) + (f" and {more} more" if more > 0 else "")
+        out.append(f"{spec} on {len(paths)} parts: {named}")
+    return "; ".join(out)
+
+
 def cards_lines(cards: list[dict]) -> list[str]:
     """The block after the skills block (M2e Task 4), from a build reply's `"cards"`: a line naming the cards the
     build follows and how to read one, then each card's conventions as Check items, with their sources, under a line
@@ -1265,12 +1286,16 @@ def cards_lines(cards: list[dict]) -> list[str]:
 
         cards: vesa (aicad card NAME, aicad://cards/NAME)
         check vesa MIS-D 100 (follows on bracket):
-          [ ] pad-only: The bracket touches the display only on the pad. (VESA FDMI, the mounting pad)"""
+          [ ] pad-only: The bracket touches the display only on the pad. (VESA FDMI, the mounting pad)
+
+    A card followed on more than `CARD_WHYS` parts is summarised by spec (the shed's 64 timber members):
+    `check timber (timber 47 x 100mm C16 on 21 parts: shed.bearer_0, shed.bearer_1 and 19 more; ...)`."""
     if not cards:
         return []
     lines = [f"cards: {', '.join(c['name'] for c in cards)} (aicad card NAME, aicad://cards/NAME)"]
     for c in cards:
-        lines.append(f"check {', '.join(c['specs'])} ({'; '.join(c['why'])}):")
+        summarised = c.get("on") and len(c["why"]) > CARD_WHYS
+        lines.append(f"check {c['name'] if summarised else ', '.join(c['specs'])} ({_card_why(c)}):")
         lines += [f"  [ ] {item['id']}: {item['text']} ({item['source']})" for item in c["checks"]]
     return lines
 

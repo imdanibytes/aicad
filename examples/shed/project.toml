@@ -3,3 +3,7 @@
 [project]
 process = "timber"
 material = "c16"
+
+# the lengths the cut list buys: none over 4.8m, which fits a car's roof rack (the merchant sells up to 7.2m)
+[timber]
+longest = "4.8m"

@@ -25,7 +25,7 @@ from aicad.core.features import (
 )
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
-from aicad.core.sheet import Flange, Louvres
+from aicad.core.sheet import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 from aicad.core.graph import Feature
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
@@ -36,7 +36,8 @@ from aicad.thread.feature import Thread
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Rib, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres,
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres, Corner,
+                                        Hem, Jog, Embosses, ExtrudedHoles, Perforation,
                                         WrenchFlats)
 
 # What a shorthand is (spec §3.4).
@@ -49,7 +50,9 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 METHODS = {
     Flange: ("sheet metal (process = \"sheet\", aicad help project's [sheet]): bends a leg off an edge face "
              "(an Extrude's side[\"+u\"], a flange's end) toward a face of the sheet; height= the outside height (up "
-             "to 90deg), or length the leg past the bend; side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
+             "to 90deg), or length the leg past the bend, or outline= a Sketch of the leg in its own frame (origin at the "
+             "root's middle on its inner face, u along the edge, v along the leg: a tapered tab, a notched leg); "
+             "side[\"-u\"] and side[\"+u\"] are its ends; a flange that "
              "runs into the sheet is feature-failed; on a bent sheet give a hole or cut depth= the thickness, or it "
              "goes on through the far wall"),
     Louvres: ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "
@@ -60,6 +63,21 @@ METHODS = {
                   "not under the diameter there, or leaving a flat under af/4, is refused with the sizes that fit; the "
                   "turning lint accepts it by itself (milled); the drawing calls out AF <af>; spanner(af) is its "
                   "open-end spanner, spanner_fits(flats) checks the flats take its jaw"),
+    Corner: ("closes the corner two flanges leave: Corner(self.front, self.left, kind=\"overlap\", gap=0.2*mm) runs "
+             "the first's leg on to the second's outside face and the second's to gap short of the first's inside "
+             "(kind=\"mitre\": both cut on the plane between their outer faces); the bends stop at their edges, "
+             "so the square corner relief stays open; relief=d also cuts a round relief at the corner"),
+    Hem: ("a 180deg flange folded flat onto the sheet: Hem(self.base.side[\"+u\"], 6*mm, toward=self.base.end) "
+          "is closed (flattened), gap= opens it; the sheet-hem lint reads its leg and gap"),
+    Jog: ("a step in a leg: Jog(edge, 20*mm, toward=..., offset=5*mm) bends toward toward, rises, bends back, and "
+          "runs on 20mm parallel to the sheet and 5mm from it (face to face); its rise faces are rise"),
+    Embosses: ("bosses pressed out of a planar face (a form, left out of the blank): d= round or size=(l, w), height "
+               "out of the face (negative: into it), walls at angle (60deg), at= as Holes; faces top, wall"),
+    ExtrudedHoles: ("collars drawn out of a planar face round holes of inside diameter d, height from the face: a "
+                    "thread formed in thin sheet; the blank's pre-pierced hole is cut on the flat (sheet-form reads "
+                    "its flanging ratio); faces collar, wall"),
+    Perforation: ("a field of round holes, d at pitch, staggered (60deg) or square, over size=(l, w) centred at at= "
+                  "on a planar face, every hole whole inside it; built at scale (thousands of holes); faces wall"),
     Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
               "twist turns the section right-handed about n over depth (at most 360deg, an add, no taper): exact "
               "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section; "

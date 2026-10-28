@@ -1,6 +1,7 @@
 """A desktop CNC router, R1's showcase: one ball-screw axis (lib/stage.py's `Stage`) built once and placed three
 times. A moving table on Y under a fixed gantry, X on the gantry's beam, Z on X's plate (Z nested in X: X exports
-Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`); every drive part is bought from
+Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`; sheet metal round two: Z's motor
+bracket and the bay's cover are bent steel, `process = "sheet"`); every drive part is bought from
 `aicad.parts`: MGN12 rails and MGN12H carriages, SFU1204 ball screws on a BK10 (fixed, at the motor) and a BF10,
 Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V drivers, a 52mm 500W DC spindle with
 its ERM11 collet and an LMT Onsrud 63-620 (1/4in, one flute, 32.8mm out: R2's tip_ok named it, below), an MDF
@@ -56,14 +57,14 @@ radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.
 and 15.7N (17.5N: x1.17 at the 15N).
 
 The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
-The Onsrud 63-620 at 0.04mm a tooth reads X 44.6 to 119, Y 28.6 to 89.1 (a pass), Z 36.2 to 71.7. At three times
-that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.1 to 235, Y 44.1 to
+The Onsrud 63-620 at 0.04mm a tooth reads X 45.3 to 119, Y 28.6 to 89.1 (a pass), Z 36.3 to 71.8. At three times
+that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X 60.8 to 235, Y 44.1 to
 205; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective tooth under the DC52's
-0.05mm and peaks at 81.9N too: X 103 to 524, Y 87.2 to 495; X fails there even at its stiff end; under 20µm of
-runout (a better collet) its three flutes all cut, 27.3N: X 58.9 to 215, Y 42.9 to 186, level with the Onsrud at
+0.05mm and peaks at 81.9N too: X 104 to 524, Y 87.2 to 495; X fails there even at its stiff end; under 20µm of
+runout (a better collet) its three flutes all cut, 27.3N: X 59.5 to 215, Y 42.9 to 186, level with the Onsrud at
 that feed rate. So the choice rests on the runout: on
 the DC52's listed 0.05mm the Onsrud at 0.04mm a tooth is the stiffest by far, its price a third of the #201's feed
-rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.6 with the #201: along the
+rate; under 20µm the #201 matches the Onsrud feed rate for feed rate. Z reads 36.1 to 71.7 with the #201: along the
 tool the cutter is a fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as
 the #201's three.
 
@@ -110,7 +111,8 @@ between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
 under it. The machine is 596 x 590 x 585mm on its feet (Y's motor stands 46mm past the base at the back, the cable
-mast's shelf is its top) and 54.7kg (W4: 52.5kg before the mains box; W3: 49.5kg before the bay). X's drag chain lies on the beam's top, its fixed
+mast's shelf is its top) and 55.3kg (sheet metal round two: 54.7kg before the bay's cover; W4: 52.5kg before the mains box; W3: 49.5kg
+before the bay). X's drag chain lies on the beam's top, its fixed
 end at mid-stroke, drawn whole
 (its lower run on the beam, its bend, its upper run back to its moving bracket on the riser, 33.5mm over X's plate).
 The cables (W2: each clip a catalogue clip, the cable at its axis: H + D/2 over its face, straight across it): Z's lead
@@ -140,7 +142,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (1001 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (1004 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -156,7 +158,7 @@ the thrust (a stalled 1.26N·m motor pushes 1.8kN into a BK10 rated 3.1kN, x1.7;
 the holding (Z's 34.8N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
-motor plate. feet_ok: 8.25 to 10.4kg on each of six feet at 54.7kg (W4: the mains box's 2.2kg on the right put a
+motor plate. feet_ok: 8.19 to 10.7kg on each of six feet at 55.3kg (8.25 to 10.4 at W4's 54.7kg; W4: the mains box's 2.2kg on the right put a
 fifth foot over its 12kg at the moved pose wherever it stood, so a sixth, the back middle at x 30 and the right edge at
 y 40; five carried 9.53 to 11.6kg at W3's 52.5kg with the bay, the back middle foot at x 160; 9.3 to 10.3kg at 49.5kg
 before it), within their 8 to 12kg. cables_ok over the three axes, fourteen rules
@@ -208,9 +210,9 @@ passing; the cut list and harness exported).
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle,
 Z at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's
 derived point, stated there at 25N, here at 30N), then at the research's aluminium point (0.025mm at 15N: 0.6 N/µm).
-Wood, with the Onsrud at 0.04mm a tooth: X straddles, 44.6 to 119µm (its first mode 38.9Hz, Dunkerley 24.7 to
+Wood, with the Onsrud at 0.04mm a tooth: X straddles, 45.3 to 119µm (its first mode 38.9Hz, Dunkerley 24.6 to
 Rayleigh 63.5), the cutter at its stiff end settling it alone (68.9µm); Y passes even at its soft end, 28.6 to 89.1µm
-(41.6Hz, 25.8 to 191); Z passes even at its soft end, 36.2 to 71.7µm (38.9Hz, 24.7 to 45.4) (W4: the sixth
+(41.6Hz, 25.8 to 191); Z passes even at its soft end, 36.3 to 71.8µm (38.9Hz, 24.6 to 45.3) (W4: the sixth
 foot holds the base at a fourth node; 34.2, 35.2 and 34.2Hz on five). The first mode is the
 lumped model's own (R3), between Dunkerley's and Rayleigh's bounds: every part on the loop but the spoilboard a mass at
 its centre with its rotary inertia, carried from its own nodes (their mean: a plate's attach nodes, a member's along
@@ -218,14 +220,14 @@ it), the machine held where the bench holds it (the spoilboard, and the base at 
 the research's 30Hz, so no low-first-mode. R3 reads the five flat plates (the base, the left upright, X's motor
 plate, X's and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the screws
 grip, where R2 banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the aluminium
-point every axis straddles: X 23 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
+point every axis straddles: X 23.3 to 63.8µm (no three terms settle it: with the cutter, X's bed and the left
 upright's joint to it at their stiff ends it is still 31.2µm against 25), Y 14.9 to 48.9µm (the cutter settles it),
 Z 18.2 to 36µm (no three terms settle it: with the base, its foot joints and a foot bracket at their stiff ends it
 is still 25.7µm); and
 play alone, 56µm along each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204
 takes the nut's out; firmware backlash compensation acts only on commanded reversals, not where the cut reverses its
 force on the nut (climb milling, a slot's cross-feed). The straddles are allowed, saying why; the spindle's nose is
-left unstated, so its break-even shows (X's stiff end holds while it is over 0.54 N/µm).
+left unstated, so its break-even shows (X's stiff end holds while it is over 0.55 N/µm).
 
 Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
 moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
@@ -265,7 +267,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 1001 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 1004 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot; W4's mains box took a sixth), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals
@@ -285,7 +287,8 @@ M3 through 3mm slots along x) on a 6061 block on the left upright's inner face, 
 on a 6061 post on the base under the table's west overhang, the post's foot on two M4 through 3mm slots along y, its
 dog under the table; Z a D2HW_LONG_HINGE head-on on a 6061 plate (`ZSwitchPlate`, two M3 through slots along Z's
 travel) in a step 8mm down Z's motor plate's front face, flush with it (the plate on the face put the lever 8mm
-off its striker: trips failed "not struck"). Each switch's own M3 and post stay round in its plate (a tapped hole
+off its striker: trips failed "not struck"; sheet metal round two: on the sheet bracket's shelf there, the plate
+stepped so its M3 stand clear of the shelf's bend, into clinch nuts). Each switch's own M3 and post stay round in its plate (a tapped hole
 cannot be slotted; a post in a slot would not locate it); each mount's slots give 1.5mm each way of the 0.7 to 0.8mm
 its trips asks. First failures (recorded): at the rapid and not adjusted, X failed no false trip, in time and not
 crushed (pressed 2.7mm), Y no false trip and in time, Z not crushed (pressed 4.4 of 3.65mm, head-on); adjusted, Z
@@ -345,17 +348,18 @@ Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
-                         LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok, controller_ok,
-                         cutting_force, electrics_ok, estop_ok)
+from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut, Clip, DragChain, EndMill,
+                         EndMillSpec, Foot, LimitSwitch, PowerSupply, SpeedController, Spindle, StepperDriver, cables_ok,
+                         clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
                               YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
+from lib.bay_cover import COVER_FOOT, COVER_TOP, COVER_T, FAN, NOTCHES, POSTS, BayCover, BayFan, BayPost
 from lib.mains_box import CASE_SCREWS, GLANDS_AT, MainsBox
-from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
+from lib.stage import AXIS_Z, BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
 FZ = 0.04 * mm                     # the router's feed a tooth, a setting (Router(fz=)): the docstring's "The cut"
@@ -397,12 +401,18 @@ Z_LANE = -140 * mm                 # the converter's inputs' clip, between the l
 LANE_X = 35 * mm                   # the west lane's clips on the governor's straps, from their middle (world x -193)
 # the limit switches (W3 Task 11): X's D2HW_ROLLER on a block on the left upright, its dog on X's plate (lib/
 # router_parts); Y's on a post on the base under the table's left overhang, its dog under the table; Z's D2HW_LONG_HINGE
-# head-on on its motor plate's front face (machined holes), struck by Z's plate at the high end
+# head-on over its motor bracket's shelf, struck by Z's plate at the high end
 X_SW = (-216.9 * mm, 140.3 * mm, 152.35 * mm)   # the X switch's origin (its mounting face on the block's top)
 Y_SW = (-164.35 * mm, 235 * mm, 46.7 * mm)      # the Y switch's origin (its mounting face on the post's -x face)
-Z_SW = (136.7 * mm, -44 * mm, 16 * mm)          # the Z switch's origin, Z's frame (its plate's top, flush with its
-# motor plate's front face: the plate sits in a step 8mm down, `ZMotorPlate.sw_step`)
-SW_STEP = (-27.5 * mm, 8 * mm)  # W3 fix batch 14: the step's inner wall along Z's y (open to the plate's -y end), depth
+Z_SW = (136.7 * mm, -48 * mm, 16 * mm)          # the Z switch's origin, Z's frame (its plate's top, where the 12mm
+# plate's step had it: its plate sits on the bracket's shelf, 8mm down; 4mm further -y, so the shelf's notch clears
+# the motor's upper M4 nut by its edge distance)
+# sheet metal round two: Z's motor bracket, 2mm steel (`ZMotorBracket`): the notch its shelf is bent from, its wall
+# along Z's y (open to the bracket's -y end) and its floor's height; the shelf's leg past its bend; the motor's four M4
+# and the switch plate's two M3 into PEM clinch nuts pressed into it
+SHELF = (-30.5 * mm, 4 * mm, 18 * mm)
+BRACKET_T = 2 * mm
+MOTOR_NUT, SW_NUT = "CLS-M4-2", "CLS-M3-2"   # the PEM nuts (code 2: for sheets from 1.4mm)
 # R2 fix F2 (fix-F-rereview m5): why a screw standing out of a through tap matters, in each short-engagement allow
 BURR = "standing out unguarded, a knock burrs its thread, which then has to come back out through the tap"
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
@@ -520,17 +530,19 @@ class ZStage(Stage):
     counter = 35 * N
     motor_turn = 180 * deg  # W1: its lead leaves toward -x, over X's plate to the junction behind the chain
 
-    def make_bed(self, lay):
-        return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
-                   bk_x=lay["x_bk"], bf_x=lay["x_bf"], mount_x=112 * mm, mount_y=24 * mm)
-
     def make_plate(self):
         return ZPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm,
                       cradle_x=cradle_x(self.end_mill, self.insert))
 
+    mp_t = BRACKET_T  # sheet metal round two: the motor on a 2mm steel bracket, the bed 10mm longer to its face
+    bed_screw = 16 * mm  # through the 2mm bracket, the whole 14mm of the bed's end taps
+
+    def make_bed(self, lay):
+        return ZBed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
+                    bk_x=lay["x_bk"], bf_x=lay["x_bf"], mount_x=112 * mm, mount_y=24 * mm)
+
     def make_motor_plate(self, lay):
-        return ZMotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-60 * mm, y_hi=60 * mm, z_lo=-DEPTH, z_hi=16 * mm,
-                           slot_x=lay["x_set"])
+        return ZMotorBracket(x1=lay["x1"], t=self.mp_t, y_lo=-64 * mm, y_hi=60 * mm, z_lo=-DEPTH, z_hi=14 * mm)
 
     def extras(self, lay):
         self.switch_extras()
@@ -542,6 +554,18 @@ class ZStage(Stage):
         # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
         self.switch = LimitSwitch("D2HW_LONG_HINGE", adjusted=True).at(*Z_SW, axis="-x", turn=180 * deg)
         self.sw_plate = ZSwitchPlate().at(*Z_SW)
+        # the PEM nuts, pressed into the motor bracket before it goes on (each rides on it): the motor's four with
+        # their heads on its bed side (the bed's end pocketed for the lower two), the switch plate's two with theirs
+        # under its shelf
+        x1 = self.mplate.x1
+        for i, (u, v) in enumerate(MOTOR.pattern(), start=1):
+            nut = ClinchNut(MOTOR_NUT).at(x1, u, AXIS_Z + v, axis="-x")
+            setattr(self, f"motor_nut_{i}", nut)
+            self.ride(nut, on=self.mplate)
+        for i, (x, y) in enumerate(ZSwitchPlate.screws_at, start=1):
+            nut = ClinchNut(SW_NUT).at(Z_SW[0] + x, Z_SW[1] + y, SHELF[1] + BRACKET_T, axis="-z")
+            setattr(self, f"sw_nut_{i}", nut)
+            self.ride(nut, on=self.mplate)
 
     def tool_extras(self, lay):
         # the spindle in its clamp, its cutter and the clamp's caps (a subclass that changes the tool overrides this,
@@ -561,6 +585,12 @@ class ZStage(Stage):
         for name in ("spindle", "cutter", "cap_a", "cap_b", "switch"):
             self.port(name, getattr(self, name))
 
+    def motor_fits(self):
+        """Sheet metal round two: the motor's four M4 through its flange and the bracket into the PEM nuts pressed
+        into the bracket."""
+        nuts = [getattr(self, f"motor_nut_{i}") for i in range(1, 5)]
+        yield screw_fits(M4, 10 * mm, through=self.motor.screw_holes, into=[n.thread for n in nuts])
+
     def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
         return [self.cap_a, self.cap_b, self.spindle], None, None
 
@@ -577,9 +607,10 @@ class ZStage(Stage):
         yield reach(self.cap_b.screws)
         yield screw_fits(M3, 12 * mm, through=self.switch.case.holes, into=self.sw_plate.sw_tap)  # W3 Task 11
         yield reach(self.switch.case.holes)
-        # W3 fix batch 14: the switch's plate on its slots
-        yield screw_fits(M3, 12 * mm, through=self.sw_plate.screws, into=self.mplate.sw_plate_taps)
-        yield reach(self.sw_plate.screws)
+        # W3 fix batch 14: the switch's plate on its slots (sheet metal round two: into the motor bracket's shelf,
+        # before the switch goes on over them)
+        yield screw_fits(M3, 8 * mm, through=self.sw_plate.screws, into=[self.sw_nut_1.thread, self.sw_nut_2.thread])
+        yield reach(self.sw_plate.screws, without=[self.switch])
         yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
                   "the docstring's option 5)")
 
@@ -699,24 +730,68 @@ class RightUpright(MotorPlate):
         self.port("x_join", self.x_join_frame, hardware=JST_VH)
 
 
-class ZMotorPlate(MotorPlate):
-    """Z's motor plate. W3 Task 11: its front face (+z, toward the moving plate's top at the high end) carries the Z
-    switch. W3 fix batch 14: on the switch's own plate (`ZSwitchPlate`), whose two M3 pass its slots into the two
-    taps here."""
+class ZBed(Bed):
+    """Z's bed. Sheet metal round two: its end, where the motor's bracket bears, pocketed for the heads of the two
+    lower PEM nuts the motor's screws go into (the upper two stand over the bed's top)."""
 
     def build(self):
         super().build()
-        self.front = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
-        # the step the switch's plate sits in, milled across the plate's thickness from its -y end to `SW_STEP`'s
-        # wall (1.9mm of metal to the motor's upper M4's thread at y -23.57), so the switch stays where the moving
-        # plate strikes it
-        y0, (wall, depth) = self.y_lo - 1 * mm, SW_STEP
-        mouth = Sketch.rect(self.t + 2 * mm, wall - y0).on(self.front, offset=xyz(x=self.x1 + self.t / 2,
-                                                                                    y=(y0 + wall) / 2))
-        self.sw_step = Extrude(mouth, depth, cut=True)
-        self.step_floor = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi - depth), normal="+z")
-        self.sw_plate_taps = Holes(*tap(M3, 8 * mm), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
-                                                          for x, y in ZSwitchPlate.screws_at]).through(self.step_floor)
+        spec = clinch(MOTOR_NUT)
+        d, t = spec.head_d, spec.height
+        self.nut_pockets = Holes(d + 1 * mm, t + 1 * mm, at=[xyz(y=u, z=AXIS_Z + v) for u, v in MOTOR.pattern()
+                                                             if AXIS_Z + v < 0 * mm]).through(self.end_plane)
+        self.allow("hole-edge", on=self.nut_pockets, reason="each pocket breaks into the trench over the floor by "
+                   "design: it only clears the nut's head where the bracket bears on the bed's end")
+
+
+class ZMotorBracket(Part):
+    """Z's motor bracket (sheet metal round two), 2mm DX51D steel, one bend: its face on the bed's end (four M5
+    clearance holes into the end's taps), the motor on its outer face, its pilot through it and its four M4 into PEM
+    CLS-M4-2 clinch nuts pressed in from the bed's side; and the Z switch's shelf, a flange 18mm long bent back from a
+    notch in its top over the bed's -y rib, 8mm under the face's old top, where the 12mm plate's step had the switch's
+    plate: the plate's two M3 into CLS-M3-2 nuts in it. The face stands 14mm up over the rails' plane by the notch (no
+    higher: the brake bends the shelf with the face's top past its line, which dips into the die's V as both sides
+    rise; at 16mm it met the die, sheet-bend-order). The coupler's clamp screw, 11.45mm short of the motor's face, is
+    over the bed's open trench now, reached from above."""
+
+    process = "sheet"
+    material = "steel"
+    x1: Length = 140.7 * mm
+    t: Length = BRACKET_T
+    y_lo: Length = -64 * mm
+    y_hi: Length = 60 * mm
+    z_lo: Length = -50 * mm
+    z_hi: Length = 14 * mm
+    bolt_ya: Length = 46 * mm
+    bolt_yb: Length = 46 * mm
+    bolt_za: Length = -10 * mm
+    bolt_zb: Length = -30 * mm
+
+    def build(self):
+        self.body = Box(self.t, self.y_hi - self.y_lo, self.z_hi - self.z_lo).at(
+            self.x1 + self.t / 2, (self.y_lo + self.y_hi) / 2, self.z_lo)
+        self.motor_face = Datum.frame(at=(self.x1 + self.t, 0 * mm, AXIS_Z), normal="+x")
+        self.pilot = Holes(MOTOR.pilot_hole(), at=[xyz(y=0 * mm, z=AXIS_Z)]).through(self.motor_face)
+        self.motor_taps = Holes(hole.clinch(MOTOR_NUT), at=[xyz(y=u, z=AXIS_Z + v) for u, v in MOTOR.pattern()]
+                                ).through(self.motor_face)
+        self.follows(MOTOR, pilot=self.pilot, holes=self.motor_taps)
+        self.allow("sheet-hole-bend", on=self.motor_taps, reason="the upper -y nut's hole is beside the shelf's bend's "
+                   "end, across its relief (the cut between them): the bend does not stretch the sheet round it")
+        pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
+              [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
+        self.bed_screws = Holes(hole.clearance(M5), at=pts).through(self.motor_face)
+        # the shelf: a notch from the face's -y end to its wall, down to its floor, and the floor's edge bent back
+        # toward the stage (-x), its +y end inset by the thickness with a relief beside the notch's wall
+        wall, floor, leg = SHELF
+        self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
+        y0 = self.y_lo - 1 * mm
+        self.notch = Extrude(Sketch.rect(self.t + 2 * mm, wall - y0).on(
+            self.top_plane, offset=xyz(x=self.x1 + self.t / 2, y=(y0 + wall) / 2)), self.z_hi - floor, cut=True)
+        self.shelf = Flange(self.notch.end, length=leg, toward=self.body.side["-u"], ends=(0 * mm, self.t),
+                            relief=self.t)
+        self.shelf_top = Datum.frame(at=(0 * mm, 0 * mm, floor + 2 * self.t), normal="+z")  # r = t, steel's least
+        self.sw_nut_holes = Holes(hole.clinch(SW_NUT), at=[xyz(x=Z_SW[0] + x, y=Z_SW[1] + y)
+                                                       for x, y in ZSwitchPlate.screws_at]).through(self.shelf_top)
 
 
 class Base(Part):
@@ -773,6 +848,9 @@ class Base(Part):
             setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
                                                                          for sx in (-1, 1)]).through(self.top))
         self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
+        # sheet metal round two: the bay cover's four posts, an M4 up from under the base into each, counterbored
+        self.cover_holes = Holes(hole.clearance(M4, seat="counterbore"), at=[xyz(x=x, y=y) for x, y in POSTS]
+                                 ).through(self.under)
         for name, (x, y, slot, along) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
             if slot.value > 0:
                 setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).on(
@@ -844,6 +922,11 @@ class Router(Assembly):
         self.y_sw_post = YSwitchPost(sw_z=Y_SW[2]).at(Y_SW[0], Y_SW[1], 0 * mm)
         self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT, 0 * mm, turn=180 * deg)
         self.converter = PwmConverter().at(*CONV_AT, 0 * mm, turn=90 * deg)
+        # sheet metal round two: the bay's cover over the controller, the LRS-50-24 and the governor, on its four
+        # posts, its fan under its top over the controller
+        self.cover_posts = BayPost().at_each([Pose(x, y, 0 * mm) for x, y in POSTS])
+        self.cover = BayCover()
+        self.fan = BayFan().at(*FAN, COVER_TOP - COVER_T)
         # the cables (W3 Task 11: first, each straight between its ends)
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
         self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
@@ -994,10 +1077,12 @@ class Router(Assembly):
             for bracket in (left, right):
                 yield reach(bracket.across)
                 yield reach(bracket.down)
+        # (the bay's cover and its fan come off for them; its posts stand clear of both)
+        bay_cover = [self.cover, self.fan]  # off in this order
         yield screw_fits(M4, 10 * mm, through=self.tray.screws, into=self.base.tray_taps)
-        yield reach(self.tray.screws, tool=ball_key())
+        yield reach(self.tray.screws, tool=ball_key(), without=bay_cover)
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
-        yield reach(self.board.mounting_holes)
+        yield reach(self.board.mounting_holes, without=bay_cover)
         # W3 Task 11: the switches' screws
         yield screw_fits(M3, 12 * mm, through=self.x_switch.case.holes, into=self.x_sw_plate.sw_tap)
         yield reach(self.x_switch.case.holes, tool=ball_key())
@@ -1031,6 +1116,14 @@ class Router(Assembly):
         for i, strap in enumerate((self.strap_a, self.strap_b)):
             yield screw_fits(M4, 16 * mm, through=strap.screws, into=getattr(self.base, f"strap_taps_{i}"))
             yield reach(strap.screws, tool=ball_key(room=20 * mm))
+        # sheet metal round two: the bay cover on its posts, the posts on the base from under it
+        yield screw_fits(M4, 10 * mm, through=self.cover.posts, into=[p.top_tap for p in self.cover_posts])
+        yield reach(self.cover.posts)
+        yield screw_fits(M4, 16 * mm, through=self.base.cover_holes, into=[p.foot_tap for p in self.cover_posts])
+        yield reach(self.base.cover_holes, desk=False, without=[self.feet[0]])
+        grommet = sum((2 * (z - COVER_FOOT) + (n1 - n0) for (n0, n1), z in NOTCHES.values()), 0 * mm)
+        yield buy("edge grommet strip, for 1mm sheet", round(float(grommet.value) / 1000 + 0.05, 2), unit="m",
+                  why="round the bay cover's cable notch, so its edge does not cut the cables through it")
         yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
         # F1: the fab pack (aicad export parts/router.py --format fab): the tray's step note and the root's order,
@@ -1045,7 +1138,8 @@ class Router(Assembly):
                                        self.psu24, self.governor, self.strap_a, self.strap_b, self.converter,
                                        self.y_sw_post, self.y_switch, self.y, self.x, self.brackets_r[0],
                                        self.brackets_r[1], self.left, self.brackets_l[0], self.brackets_l[1],
-                                       self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch],
+                                       self.tray, self.x_sw_block, self.x_sw_plate, self.x_switch,
+                                       *self.cover_posts, self.fan, self.cover],
                           at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 

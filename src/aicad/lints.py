@@ -539,9 +539,40 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
         "a lower or smaller louvre, moved in, or allow('sheet-louvre', on=..., reason=...)",
     ),
     LintInfo(
+        "sheet-corner", "warning", _SHEET,
+        "a Corner's gap between its two legs: under 0.1mm the second leg binds on the first as it is bent, over the "
+        "thickness the corner is open (typical)",
+        "gap= from 0.1mm to the thickness, or allow('sheet-corner', on=..., reason=...) for a corner welded shut",
+    ),
+    LintInfo(
+        "sheet-hem", "warning", _SHEET,
+        "a Hem's leg against 4t, and an open hem's gap against the thickness (typical)",
+        "a longer leg, gap=0 (closed) or gap= the thickness, or allow('sheet-hem', on=..., reason=...)",
+    ),
+    LintInfo(
+        "sheet-form", "warning", _SHEET,
+        "each emboss's height (3t) and its distance from the blank's edge (3t) and a bend (3t + r), and each extruded "
+        "hole's flanging ratio, its pre-pierced hole over its collar's mean diameter, against 0.65 (typical)",
+        "a lower or smaller form, moved in, or allow('sheet-form', on=..., reason=...) with the shop's tool",
+    ),
+    LintInfo(
+        "sheet-bend-order", "warning", _SHEET,
+        "the bend order on a press brake (aicad.kernel.bend_order): no order makes every bend with [sheet] tooling's "
+        "punches (a straight punch and a gooseneck; typical sizes), each bend air bent with the part laid out in 3D "
+        "from its flat, its legs against the punch, the ram, the die and the bed",
+        "bend a leg the other way, shorten or move the leg in the way, add a punch to [sheet] tooling, make the part "
+        "two parts, or allow('sheet-bend-order', on=..., reason=...) with the shop's tooling",
+    ),
+    LintInfo(
+        "sheet-brake-force", "warning", _SHEET,
+        "each bend's air-bending force (1.33 Rm L t² / V; typical) against [sheet] brake_force (400kN)",
+        "split the bend, or set the shop's brake in [sheet] brake_force",
+    ),
+    LintInfo(
         "sheet-blank", "info", _SHEET,
         "the flat pattern: its size and area, how many a stock sheet holds (a plain grid), its bends up and down, "
-        "its louvres, and the part's mass against its blank's",
+        "its forms, a perforation's open area, the bend order found (its hits, the punches, the largest force), and "
+        "the part's mass against its blank's",
         "nothing to fix: what the shop is sent (aicad export --format fab writes the flat as sheet/<part>.dxf)",
     ),
 ):

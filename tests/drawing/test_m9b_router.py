@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from aicad.kernel.drawing_flat import KEY as FLAT  # sheet metal round two: a flat pattern's view
 from aicad.project import build_file
 
 pytestmark = pytest.mark.slow
@@ -86,6 +87,8 @@ def rederive(result, node, frame, rec: dict) -> float | None:
     `measure` path names what it measures (a clip's mount)."""
     from aicad.kernel.drawing_dims import _Shop
 
+    if rec.get("view") == FLAT:  # sheet metal round two: a sheet part's flat pattern, read off its unfold, not measure
+        return None
     shop = _Shop(node, frame)
     if not rec.get("auto"):
         return _declared(result, rec)
@@ -218,12 +221,16 @@ def swept(root):
 # joined solids whose steps are not dimensioned: before the automatic step dimensions (2026-10-27) P01, P02, P04, P07,
 # P09, P10, P12, P15, P16, P19, P20, P22 and P25; now none
 BODIES: set = set()
+# sheet metal round two: a sheet part's sheet (the bay cover, Z's motor bracket) is not re-derived here: its flat's
+# dimensions are its unfold's, and its folded views' name faces its flanges consumed (`router.cover.top.side`), which
+# `measure` cannot read (a carry-over in the spec's Outcome)
 
 
 def test_every_made_rows_drawing_has_no_undimensioned_feature(drawn):
     _, sheets = drawn
-    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27)
-    assert len(sheets) == 27
+    # the sheaths change added the cable bridge (26); crossings removed it; W4: the mains case and its cover (27);
+    # sheet metal round two: the bay cover and its posts (29; Z's motor plate a sheet bracket, still drawn)
+    assert len(sheets) == 29
     found = {i: [d.message for d in s.findings if d.code != "undimensioned-body"] for i, (_, _, _, s) in sheets.items()}
     assert {i: f for i, f in found.items() if f} == {}
     # fix batch 8: a body joined from solids whose steps nothing dimensions says so
@@ -259,8 +266,10 @@ def test_every_dimension_equals_measure(drawn):
     result, sheets = drawn
     checked, unmeasured = 0, []
     for i, (path, node, frame, sheet) in sheets.items():
+        if node.part.process == "sheet":  # sheet metal round two: SHEET_UNMEASURED
+            continue
         for rec in (*sheet.auto, *sheet.dims):
-            if rec["kind"] not in MEASURED:
+            if rec["kind"] not in MEASURED or rec.get("view") == FLAT:  # a flat pattern's: its unfold's, not measure's
                 continue
             got = rederive(result, node, frame, rec)
             if got is None:
@@ -337,7 +346,7 @@ def test_a_sweep_of_the_upright_height_keeps_every_dimension_attached(drawn, swe
             assert sorted(map(_key, (*sheet.auto, *sheet.dims))) == sorted(map(_key, (*base.auto, *base.dims))), i
             assert not [d for d in sheet.findings if d.code != "undimensioned-body"], (h, i, sheet.findings)
             for rec in (*sheet.auto, *sheet.dims):
-                if rec["kind"] not in MEASURED:
+                if rec["kind"] not in MEASURED or node.part.process == "sheet":  # SHEET_UNMEASURED
                     continue
                 got = rederive(result, node, frame, rec)
                 if got is not None:

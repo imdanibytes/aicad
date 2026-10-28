@@ -373,7 +373,8 @@ def test_processes_are_a_closed_set():
     # the PC case: the sheet lints, read off the flat pattern
     assert PROCESSES["sheet"].lints == ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length",
                                         "sheet-hole-bend", "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",
-                                        "sheet-blank", "sheet-clinch", "hole-edge")
+                                        "sheet-blank", "sheet-clinch", "sheet-corner", "sheet-hem", "sheet-form",
+                                        "sheet-bend-order", "sheet-brake-force", "hole-edge")
     # the garden shed: the timber lints, read off each framing member
     assert PROCESSES["timber"].lints == ("timber-stock", "timber-length", "hole-edge")
     # the shed's sheet goods: the board lints, read off each sheet

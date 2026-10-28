@@ -197,6 +197,11 @@ class Profile:
     cut_method: str = "laser"
     cut_kerf: Quantity | None = None
     cut_thickest: tuple = ()
+    # round two (spec 2026-10-28): the press brake's punches (`aicad.sheet_rules.PUNCHES`), its force, and the gap
+    # nested parts keep apart and from the sheet's edge
+    sheet_tooling: tuple = ("straight", "gooseneck")
+    sheet_brake_force: Quantity = 400 * kN
+    sheet_nest_gap: Quantity = 5 * mm
     # `[wood]` (the table): the indoor humidity's seasonal range (%), the temperature (°C) and the moisture content the
     # wood is worked at (%) (`aicad.wood_rules`)
     wood_rh: tuple = (30.0, 65.0)
@@ -323,8 +328,9 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlas
                                                             "mould_min_wall", "mould_draft", "mould_fillet",
                                                             "mould_pull", "mould_shrinkage", "mould_sink",
                                                             "mould_shutoff", "sheet_radius", "sheet_k_factor",
-                                                            "sheet_size", "sheet_brake", "cut_method", "cut_kerf",
-                                                            "cut_thickest", "wood_rh",
+                                                            "sheet_size", "sheet_brake", "sheet_tooling",
+                                                            "sheet_brake_force", "sheet_nest_gap", "cut_method",
+                                                            "cut_kerf", "cut_thickest", "wood_rh",
                                                             "wood_temperature", "wood_made", "timber_longest",
                                                             "board_sheets", "board_kerf", "sewn_roll"}
 _CNC_KEYS = ("shop", "cutter", "tolerance")
@@ -335,7 +341,8 @@ DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps t
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material")
 _MOULD_KEYS = ("min_wall", "draft", "fillet", "pull_direction", "shrinkage", "sink", "shutoff")
-_SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length")
+_SHEET_KEYS = ("radius", "k_factor", "sheet_size", "brake_length", "tooling", "brake_force", "nest_gap")
+SHEET_PUNCHES = ("straight", "gooseneck")  # aicad.sheet_rules.PUNCH_NAMES (a test keeps them one)
 _CUT_KEYS = ("method", "kerf", "thickest")
 _WOOD_KEYS = ("rh", "temperature", "made")
 _TIMBER_KEYS = ("longest",)
@@ -899,19 +906,49 @@ def _read_sheet(section: dict, filename: str) -> dict:
                 raise _bad(filename, "sheet.sheet_size", problem)
             kwargs["sheet_size"] = value
             continue
+        if key == "tooling":
+            if not isinstance(raw, list) or not raw or any(p not in SHEET_PUNCHES for p in raw):
+                raise _bad(filename, "sheet.tooling", f"expected a list of the punches the shop has, from "
+                                                      f"{', '.join(SHEET_PUNCHES)}, like [\"straight\"]")
+            kwargs["sheet_tooling"] = tuple(dict.fromkeys(raw))
+            continue
+        if key == "brake_force":
+            value = _parse_quantity(raw, "force", filename, "sheet.brake_force")
+            problem = _bad_force(value)
+            if problem is not None:
+                raise _bad(filename, "sheet.brake_force", problem)
+            kwargs["sheet_brake_force"] = value
+            continue
         value = _parse_quantity(raw, "length", filename, f"sheet.{key}")
         problem = _bad_positive(value)
         if problem is not None:
             raise _bad(filename, f"sheet.{key}", problem)
-        kwargs["sheet_radius" if key == "radius" else "sheet_brake"] = value
+        kwargs[{"radius": "sheet_radius", "brake_length": "sheet_brake", "nest_gap": "sheet_nest_gap"}[key]] = value
     return kwargs
+
+
+def _bad_force(value) -> str | None:
+    """Why a `[sheet] brake_force` is not one: a force more than 0N."""
+    if not isinstance(value, Quantity) or value.dim != "force" or not math.isfinite(value.value) or value.value <= 0:
+        return "expected a force more than 0N, like \"400kN\""
+    return None
+
+
+def _bad_tooling(value) -> str | None:
+    """Why a `[sheet] tooling` is not one: a non-empty tuple of `SHEET_PUNCHES`."""
+    if not isinstance(value, tuple) or not value or any(p not in SHEET_PUNCHES for p in value):
+        return f"expected the punches the shop has, from {', '.join(SHEET_PUNCHES)}"
+    return None
 
 
 def _check_sheet(get) -> tuple:
     return (("radius", None if get("sheet_radius") is None else _bad_positive(get("sheet_radius"))),
             ("k_factor", _bad_k_factor(get("sheet_k_factor"))),
             ("sheet_size", _bad_sheet_size(get("sheet_size"))),
-            ("brake_length", _bad_positive(get("sheet_brake"))))
+            ("brake_length", _bad_positive(get("sheet_brake"))),
+            ("brake_force", _bad_force(get("sheet_brake_force"))),
+            ("tooling", _bad_tooling(get("sheet_tooling"))),
+            ("nest_gap", _bad_positive(get("sheet_nest_gap"))))
 
 
 def _percent(raw) -> float | None:

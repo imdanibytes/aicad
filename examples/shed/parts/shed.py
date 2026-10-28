@@ -21,8 +21,12 @@ Intake:
 - Loads (assumed, typical UK): the roof's dead load 0.3kPa (felt on 11mm OSB) and snow 0.6kPa on plan; the floor's
   0.25kPa dead and 1.5kPa imposed (EN 1991-1-1's domestic floor). Wind: 1.0kPa of net uplift on the roof
   (EN 1991-1-4 for an exposed inland UK site: a peak velocity pressure about 0.8kPa at 3m, times a net pressure
-  coefficient about 1.2 over a 25deg roof's worst zone with internal pressure).
-- Not modelled: the floor deck, the cladding and roof sheathing, the door, windows, felt, fixings to the ground or a
+  coefficient about 1.2 over a 25deg roof's worst zone with internal pressure). The same 1.0kPa, as a pressure on
+  the walls' and roof's faces, racks the walls.
+- Sheathing: 9mm OSB/3 on each wall's outside, nailed with 2.65 x 50mm nails at 150mm round each sheet's edges
+  (100mm on the door wall's two narrow sheets), its joints on studs; the rafters are notched over it at the side
+  walls. Chosen over diagonal braces: a face-nailed brace's end nails into the plates carry far too little.
+- Not modelled: the floor deck, the cladding over the sheathing, the roof's sheathing, the door, windows, felt, fixings to the ground or a
   base, and the timber's preservative treatment.
 
 Options considered:
@@ -42,11 +46,14 @@ the ground; the floor's top at 200mm. Every member is placed by its centreline a
 
 What aicad checks: each nail joint (its members touch, the nails reach 8d into the second member and fit the contact
 at Eurocode 5's spacings), each birdsmouth (a third of the rafter's depth at most) and trim (one piece, bearing on
-what it is cut to); a rafter and a joist as beams (bending against C16's design strength, sag against
-span/300); each rafter's uplift under the wind, down through its hurricane tie, the stud under it and that stud's
-ties to both plates; no two members share volume; every member is a stock section and length. What it does not
-check: racking (the cladding or sheathing braces the walls), the fixings below the sole plate (to the floor and the
-base), the nails' capacity under the loads, the notched rafter's shear at its seat.
+what it is cut to); the rafters, a joist, the ridge and the door header as beams (bending, shear and sag), the
+ridge under the end rafters' reactions and the header under the ridge post's, each read from the model
+(`framing.reaction`), and each rafter's birdsmouth for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails and
+the end rafters' skew nails against the rafters' thrust (`framing.thrust`, `framing.nails_hold`); each rafter's
+uplift under the wind, down through its hurricane tie, the stud under it and that stud's ties to both plates; each
+sheet's nails landing in the framing, and each wall's racking under the wind (method A); no two members share volume;
+every member is a stock section and length. What it does not check: the hold-downs racking needs at each sheathed
+run's ends (stated), the fixings below the sole plate (to the floor and the base), the roof as a diaphragm.
 
     uv run aicad build parts/shed.py --root examples/shed
     uv run aicad export parts/shed.py --root examples/shed --format fab"""
@@ -62,7 +69,15 @@ RIDGE = timber.metric(47, 150)
 HEADER = timber.metric(75, 100)
 T, W = 47.0, 75.0  # the wall framing's thickness and depth (mm)
 D = 100.0  # the joists' and rafters' depth (mm)
-BEARING = 75.0  # a rafter's seat on its plate: the birdsmouth's heel at the plate's inside face
+BEARING = 65.0  # a rafter's seat on its plate, from its outside face: the seat's inner end 10mm short of the plate's
+# inside face, so that with the wall's sheathing (`SHEATHING`) the birdsmouth stays within a third of the rafter's
+# depth; its heel (plumb cut) is the sheathing's outside face
+SHEATHING = "OSB/3 9"  # the walls' sheathing: 9mm OSB/3, nailed with 2.65 x 50mm nails
+SHEET_NAILS = "2.65x50"
+EDGE_NAILS = 150.0  # the sheets' perimeter nail spacing (mm), the usual; the door gable's at 100 (`GableWall`)
+WIND = 1.0  # kPa: the wind's net horizontal pressure on a wall or gable, windward and leeward (EN 1991-1-4 for an
+# exposed inland UK site: a peak velocity pressure about 0.8kPa at 3m, times about 0.8 + 0.5, with the 0.85 lack of
+# correlation), and the net uplift on the roof
 CENTRES = 600.0  # the most a stud, joist or rafter's centre lies from the next (mm)
 SMALL, LARGE = "3.35x75", "3.75x90"  # the nails
 
@@ -91,6 +106,42 @@ def centres(start: float, end: float, most: float = CENTRES) -> list:
     """Evenly spaced centres from `start` to `end` (mm), at most `most` apart."""
     n = max(1, math.ceil((end - start) / most - 1e-9))
     return [start + (end - start) * i / n for i in range(n + 1)]
+
+
+def sheets_along(lo: float, hi: float, studs: list) -> list:
+    """`[(x0, x1)]`: sheathing from `lo` to `hi` (mm along a wall) cut into sheets no wider than an OSB sheet's
+    1220mm, each joint on a stud's centre (`studs`)."""
+    widest = framing_rules.SHEETS[SHEATHING].size[0]
+    out, at = [], lo
+    while hi - at > 1e-6:
+        if hi - at <= widest:
+            out.append((at, hi))
+            break
+        joint = max(x for x in studs if at < x <= at + widest)
+        out.append((at, joint))
+        at = joint
+    return out
+
+
+def _framed_first(wall) -> list:
+    """A wall panel's build order (`build_order(order=)`): its members from the bottom up (the sole, the studs, the
+    top plate), its anchors, then its sheets, nailed on over the frame while it lies flat."""
+    kids = list(wall.__dict__.get("_children", {}).values())
+    members = sorted((c for c in kids if isinstance(c, framing.Member)),
+                     key=lambda c: min(c.__dict__["_framing"][0][2], c.__dict__["_framing"][1][2]))
+    return (members + [c for c in kids if isinstance(c, framing.Anchor)]
+            + [c for c in kids if isinstance(c, framing.Sheet)])
+
+
+def _sheathe(wall, ranges: list, side: int, height: float, spacing: float) -> None:
+    """Nail sheets over `ranges` of `wall`'s outside face (its own y = `side` x W/2, out along `side`), sole to top
+    plate, and export each (`sheet_<k>`: the rafters are notched around the side walls')."""
+    y = side * W / 2
+    for k, (x0, x1) in enumerate(ranges):
+        sheet = framing.sheet(at(x0, y, 0), at(x1, y, height), out=(0, side, 0), spec=SHEATHING, nails=SHEET_NAILS,
+                              spacing=spacing * mm)
+        setattr(wall, f"sheet_{k}", sheet)
+        wall.port(f"sheet_{k}", sheet)
 
 
 class Floor(Assembly):
@@ -153,11 +204,20 @@ class SideWall(Assembly):
             setattr(self, f"st_{j}", framing.tie(stud, self.top, anchor="SSP", face=face,
                                                  offset=(0 * mm, shift[1] * mm)))
             setattr(self, f"sb_{j}", framing.tie(stud, self.sole, anchor="SSP", face=face))
+        # sheathed on its outside face, sole to top plate: what resists racking (`Shed.checks`)
+        out = -1 if self.side == "l" else 1
+        _sheathe(self, sheets_along(0.0, L, xs), out, H, EDGE_NAILS)
+        for j in ends:  # a corner stud's ties are on the outside face, under the sheathing
+            for tie in (f"st_{j}", f"sb_{j}"):
+                for leg in ("anchor", "leg"):
+                    self.allow("parts-overlap", on=getattr(self, f"{tie}_{leg}"),
+                               reason="the sheathing is nailed on over the stud tie's 1.2mm leg")
 
     def checks(self):
         yield from framing.checks(self)
-        yield step_note(self.sole, "frame the wall flat on the floor deck, then stand it up")
-        yield build_order(self)
+        yield step_note(self.sole, "frame the wall flat on the floor deck, sheathe it, then stand it up")
+        yield step_note(self.sheet_0, "nail the sheets on round their edges while the frame lies flat, square to it")
+        yield build_order(self, order=_framed_first(self))
 
 
 class LeftWall(SideWall):
@@ -177,6 +237,7 @@ class GableWall(Assembly):
     length: Length = 2.25 * m
     height: Length = 1.9 * m
     door: Length = 0 * mm  # 0: no door
+    outside = 1  # the side of its own y its sheathing goes on (`FrontGable`, `BackGable`)
 
     def build(self):
         Lg, H, door = self.length.value, self.height.value, self.door.value
@@ -214,11 +275,27 @@ class GableWall(Assembly):
             self.hl = framing.nail(studs[1], self.header, nails=3, size=SMALL, reason="the king into the header's "
                                                                                      "end")
             self.hr = framing.nail(studs[2], self.header, nails=3, size=SMALL)
+            for name in ("header", "jack_l", "jack_r"):  # the header's span check reads it on its jacks
+                self.port(name, getattr(self, name))
+            # sheathed either side of the door, its edge nails closer: two narrow panels resist the racking
+            ranges, spacing = [(0.0, mid - half), (mid + half, Lg)], 100.0
+        else:
+            ranges, spacing = sheets_along(0.0, Lg, xs), EDGE_NAILS
+        _sheathe(self, ranges, self.outside, H, spacing)
 
     def checks(self):
         yield from framing.checks(self)
-        yield step_note(self.sole, "frame the wall flat on the floor deck, then stand it up")
-        yield build_order(self)
+        yield step_note(self.sole, "frame the wall flat on the floor deck, sheathe it, then stand it up")
+        yield step_note(self.sheet_0, "nail the sheets on round their edges while the frame lies flat, square to it")
+        yield build_order(self, order=_framed_first(self))
+
+
+class FrontGable(GableWall):
+    outside = 1  # its own +y is the shed's -x: the front
+
+
+class BackGable(GableWall):
+    outside = -1
 
 
 class Shed(Assembly):
@@ -258,7 +335,8 @@ class Shed(Assembly):
                                                              size=LARGE, predrill=j in (0, last)))
         span = (B - 2 * W) * mm  # the gable walls between the side walls: their own x along the shed's y
         for g, x in (("f", W / 2), ("k", L - W / 2)):
-            wall = GableWall(length=span, height=self.wall, door=self.door if g == "f" else 0 * mm).at(
+            kind = FrontGable if g == "f" else BackGable
+            wall = kind(length=span, height=self.wall, door=self.door if g == "f" else 0 * mm).at(
                 x * mm, W * mm, floor * mm, turn=90 * deg)
             setattr(self, f"{g}_wall", wall)
             j = 0 if g == "f" else last
@@ -276,7 +354,7 @@ class Shed(Assembly):
         tan, cos = math.tan(a), math.cos(a)
         mid = B / 2
 
-        def bottom(y):  # the rafters' underside over the left half: its heel at the plate's inside face
+        def bottom(y):  # the rafters' underside over the left half: at the plate's top `BEARING` in from its outside
             return top + (y - BEARING) * tan
 
         rise = D / 2 / cos  # the centreline above the underside, plumb
@@ -294,6 +372,12 @@ class Shed(Assembly):
                 setattr(self, name, rafter)
                 setattr(self, f"{side}_bm_{j}", framing.notch(rafter, onto=plate, reason="a birdsmouth on the "
                                                                                        "wall plate"))
+                # the heel at the sheathing's face: the rafter notched around each sheet its tail crosses
+                wall = getattr(self, f"{side}_wall")
+                for k, (x0, x1) in enumerate(sheets_along(0.0, L, self._xs())):
+                    if x0 < x + T / 2 and x1 > x - T / 2:
+                        setattr(self, f"{side}_bs_{j}_{k}", framing.notch(rafter, onto=getattr(wall, f"sheet_{k}"),
+                                                                          reason="its heel over the sheathing"))
                 setattr(self, f"{side}_rr_{j}", framing.trim(rafter, to=self.ridge))
                 setattr(self, f"{side}_rp_{j}", framing.nail(rafter, plate, size=LARGE, skew=True))
                 # a hurricane tie on the rafter's -x side (a ceiling tie sits on its +x side), its leg on the plate's
@@ -302,6 +386,9 @@ class Shed(Assembly):
                 setattr(self, f"{side}_ht_{j}", framing.tie(rafter, plate, anchor="H2.5A", face=face,
                                                             a_face=(-1, 0, 0), reason="holds the roof down",
                                                             offset=(0 * mm, shift[0] * mm)))
+                if j in (0, len(self._xs()) - 1):  # at a corner its plate leg is on the outside, under the sheathing
+                    self.allow("parts-overlap", on=getattr(self, f"{side}_ht_{j}_leg"),
+                               reason="the sheathing is nailed on over the hurricane tie's 1.2mm leg")
             setattr(self, f"rl_{j}", framing.nail(self.ridge, getattr(self, f"l_rafter_{j}"), size=LARGE,
                                                   predrill=j in (0, len(self._xs()) - 1),
                                                   reason="through the ridge into the rafter's plumb cut"))
@@ -330,14 +417,54 @@ class Shed(Assembly):
         yield from framing.checks(self)
         n = len(self._xs()) // 2
         spacing = self._xs()[1] - self._xs()[0]
-        yield framing.span(getattr(self, f"l_rafter_{n}"), supports=[self.l_wall.top, self.ridge], dead=0.3 * kPa,
-                           imposed=0.6 * kPa, spacing=spacing * mm)
+        last = len(self._xs()) - 1
+        roof = dict(dead=0.3 * kPa, imposed=0.6 * kPa)
+        middle = framing.span(getattr(self, f"l_rafter_{n}"), supports=[self.l_wall.top, self.ridge],
+                              spacing=spacing * mm, **roof)
+        yield middle
+        # an inner rafter pair is tied at plate level: the ceiling tie's nails carry its thrust (every inner rafter
+        # is alike, so the middle one's)
+        for j in range(1, last):
+            for side in ("l", "r"):
+                yield framing.nails_hold(getattr(self, f"t{side}_{j}"), shear=framing.thrust(middle))
+        # an end rafter (half a bay of roof, to the gable's face) has no ceiling tie: its skew nails to the plate
+        # carry its thrust, and the ridge board carries it at the top, onto the gable's post
+        share = spacing / 2 + T / 2
+        ends = {}
+        for j in (0, last):
+            for side in ("l", "r"):
+                rafter = getattr(self, f"{side}_rafter_{j}")
+                top = getattr(self, f"{side}_wall").top
+                e = framing.span(rafter, supports=[top, self.ridge], spacing=share * mm, **roof)
+                ends[side, j] = e
+                yield e
+                yield framing.nails_hold(getattr(self, f"{side}_rp_{j}"), shear=framing.thrust(e))
+        ridge = framing.span(self.ridge, supports=[self.f_gable_1, self.k_gable_1], dead=0 * kPa, imposed=0 * kPa,
+                             spacing=T * mm, point=[
+                                 (framing.reaction(ends["l", j], at=self.ridge)
+                                  + framing.reaction(ends["r", j], at=self.ridge), getattr(self, f"l_rafter_{j}"))
+                                 for j in (0, last)])
+        yield ridge
+        # the door's header carries the ridge's post, through the gable's top plate
+        gable = self.f_wall
+        yield framing.span(gable.header, supports=[gable.jack_l, gable.jack_r], dead=0 * kPa, imposed=0 * kPa,
+                           spacing=T * mm, point=[(framing.reaction(ridge, at=self.f_gable_1), self.f_gable_1)])
         for j in range(len(self._xs())):  # every rafter, down to the floor through the stud under it
             for side in ("l", "r"):
                 wall = getattr(self, f"{side}_wall")
                 top, stud, sole = wall.top, getattr(wall, f"stud_{j}"), wall.sole
-                yield framing.uplift(getattr(self, f"{side}_rafter_{j}"), supports=[top, self.ridge], wind=1.0 * kPa,
-                                     dead=0.3 * kPa, spacing=spacing * mm, path=[(top, stud), (stud, sole)])
+                yield framing.uplift(getattr(self, f"{side}_rafter_{j}"), supports=[top, self.ridge],
+                                     wind=WIND * kPa, dead=0.3 * kPa, spacing=spacing * mm,
+                                     path=[(top, stud), (stud, sole)])
+        # racking: the wind on a gable end carried by the two side walls, on a side by the two gables
+        rafters = [getattr(self, f"{s}_rafter_{j}") for s in ("l", "r") for j in range(len(self._xs()))]
+        end_face = [self.f_wall, self.l_wall, self.r_wall, self.f_gable_0, self.f_gable_1, self.f_gable_2,
+                    self.l_rafter_0, self.r_rafter_0, self.ridge]
+        side_face = [self.l_wall, *rafters[:len(self._xs())], self.ridge]
+        for wall in (self.l_wall, self.r_wall):
+            yield framing.racking(wall, wind=WIND * kPa, face=end_face, shared=2)
+        for wall in (self.f_wall, self.k_wall):
+            yield framing.racking(wall, wind=WIND * kPa, face=side_face, shared=2)
         # the erection order (planned: each part goes on after what it stands on): the floor, the walls stood up on
         # it, then the roof
         yield build_order(self)

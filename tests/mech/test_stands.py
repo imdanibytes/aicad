@@ -1,13 +1,15 @@
 """`mech.stands`, round two (loads from the model, spec section B): each link's own weight, loads off the middle split
 between the sides, a canvas slung between two rails, the cross rails as beams, tube buckling (EN 1993-1-1 6.3.1) and
-a round tube's crushing at a pin (EN 1993-1-8 Table 7.2), each against a hand calculation."""
+a pin's bearing and tear-out in a tube's walls and the tube's shear beside it, and its bearing on a plate tab (EN
+1993-1-8 Tables 3.3 and 3.4, the tab's e1 along the pin's force), each against a hand calculation."""
 import math
 
 import pytest
 
-from aicad import Assembly, Box, N, Part, deg, kg, mm
+from aicad import Assembly, Box, Cut, Cylinder, Length, N, Part, Tool, build, deg, kg, mm
 from aicad.kits import mech, weld
-from aicad.kits.mech.stands import _chord_face, buckling, chi, sling_pull
+from aicad.kits.mech.stands import bearing_resistance, buckling, chi, sling_pull, tube_shear
+from aicad.profile import Profile
 
 G = 9.80665
 
@@ -130,15 +132,103 @@ def test_buckling_follows_en_1993_1_1():
     assert nb == pytest.approx(c * area * 250.0)
 
 
-def test_a_tubes_crushing_at_a_pin_is_table_7_2s_chord_face():
-    # a 1 x .065in tube, an 8mm pin: beta = 8 / 25.4 = 0.315, gamma = 25.4 / 3.302 = 7.69,
-    # N_Rd = 7.69^0.2 x 250 x 1.651^2 (2.8 + 14.2 x 0.315^2) = 1.504 x 681.4 x 4.209 = 4.31kN with no compression
-    rd, beta, gam = _chord_face(25.4, 1.651, 8.0, 250.0, 0.0)
-    assert beta == pytest.approx(0.315, abs=1e-3) and gam == pytest.approx(7.69, abs=1e-2)
-    assert rd == pytest.approx(gam ** 0.2 * 250 * 1.651 ** 2 * (2.8 + 14.2 * beta ** 2))
-    assert rd == pytest.approx(4.31e3, rel=5e-3)
-    # half its yield in compression: k_p = 1 - 0.3 x 0.5 x 1.5 = 0.775
-    assert _chord_face(25.4, 1.651, 8.0, 250.0, 125.0)[0] == pytest.approx(0.775 * rd)
+def test_bearing_follows_table_3_4():
+    # an M8 pin in an 8.4mm hole through 5mm of S235 (f_u 360MPa), e1 = e2 = 10.2mm:
+    # alpha_b = min(10.2 / (3 x 8.4), 800 / 360, 1) = 0.4048, k1 = min(2.8 x 10.2 / 8.4 - 1.7, 2.5) = 1.7,
+    # F_b,Rd = 1.7 x 0.4048 x 360 x 8 x 5 / 1.25 = 7.93kN
+    rd, k1, alpha = bearing_resistance(8.0, 8.4, 5.0, 10.2, 10.2, 360.0)
+    assert alpha == pytest.approx(10.2 / 25.2) and k1 == pytest.approx(1.7)
+    assert rd == pytest.approx(7927, rel=1e-3)
+    # far from the end and the edge: alpha_b and k1 at their caps, 1 and 2.5: 2.5 x 360 x 8 x 5 / 1.25 = 28.8kN
+    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, 100.0, 360.0)[0] == pytest.approx(28800)
+    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, None, 360.0)[1] == 2.5  # no edge across
+    # a weak bolt: alpha_b = f_ub / f_u = 300 / 360
+    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, 100.0, 360.0, f_ub=300.0)[2] == pytest.approx(300 / 360)
+    # an edge so near that k1 = 2.8 e2 / d0 - 1.7 falls to 0 (e2 = 0.607 d0) and under
+    assert bearing_resistance(8.0, 8.4, 5.0, 10.0, 5.0, 360.0)[1] == 0.0
+
+
+def test_a_tubes_shear_beside_a_pin_is_its_net_shear_area():
+    # a 1 x .083in tube, an 8mm pin: A = pi (25.4^2 - 21.184^2) / 4 = 154.25mm^2, A_v = 2 A / pi - 2 x 8 x 2.108
+    # = 98.20 - 33.73 = 64.47mm^2, V_Rd = 64.47 x 250 / sqrt(3) = 9.31kN
+    v, a_v = tube_shear(25.4, 2.108, 8.0, 250.0)
+    assert a_v == pytest.approx(64.47, abs=0.01) and v == pytest.approx(64.47 * 250 / math.sqrt(3), rel=1e-4)
+
+
+class TabPlate(Part):
+    """A 5mm steel tab in its own x and y: from x -`left` to 60, y -10 to `top`; its pin's hole at (0, 0) cut by the
+    assembly's `Room`."""
+
+    process = "cnc"
+    material = "steel"
+    left: Length = 11 * mm
+    top: Length = 12 * mm
+
+    def build(self):
+        w, h = self.left + 60 * mm, self.top + 10 * mm
+        self.body = Box(w, h, 5 * mm).at(30 * mm - self.left / 2, (self.top - 10 * mm) / 2, -2.5 * mm)
+
+
+class Room(Tool):
+    def build(self):
+        self.body = Cylinder(4.2 * mm, 30 * mm).at(0 * mm, 0 * mm, -15 * mm)
+
+
+class TabLink(Assembly):
+    """The tab and its pin's hole, cut in its own frame (as the chair's links are)."""
+
+    left: Length = 11 * mm
+    top: Length = 12 * mm
+
+    def build(self):
+        self.plate = TabPlate(left=self.left, top=self.top)
+        self.room = Room()
+        self.hole = Cut(self.plate, by=self.room)
+
+
+class Lever(Assembly):
+    """A ground block pinned at (0, 0) to a tab resting on the ground's stop at (40, 0); 2000N down at (20, 0)."""
+
+    left: Length = 11 * mm
+    top: Length = 12 * mm
+
+    def build(self):
+        self.ground = Block()
+        self.tab = TabLink(left=self.left, top=self.top)
+        self.lk = mech.Linkage(self.ground, [mech.Pin("a", self.ground, (0, 0), self.tab, (0, 0), d=8 * mm)],
+                               drive="a", range=(0 * deg, 10 * deg), normal="-y", name="lever")
+        self.lk.place()
+
+    def checks(self):
+        yield from mech.stands(self.lk, loads=[mech.Push(self.tab, (20, 0), (0 * N, -2000 * N))], sides=1,
+                               weight=False, feet=[(self.ground, (0, -100)), (self.ground, (400, -100))],
+                               stops=[mech.Stop(self.ground, (40, 0), self.tab, (0, 1))], name="lever")
+
+
+def _pins(**kw):
+    found = build(Lever(**kw), Profile())
+    return next(c for c in found.checks if c.name == "lever: pins")
+
+
+def test_a_pins_tab_is_read_along_its_force():
+    # the pin holds the tab up, 1000N (half the load, the stop the other half): e1 up to the tab's top 12mm, e2
+    # across to its left end 11mm (60mm to its right): alpha_b = 12 / 25.2 = 0.4762, k1 = 2.8 x 11 / 8.4 - 1.7 =
+    # 1.967, F_b,Rd = 1.967 x 0.4762 x 360 x 8 x 5 / 1.25 = 10.79kN; 1000 / 10790 = 0.0927, under shear's
+    # 1000 / 50.27mm^2 = 19.9MPa against 384MPa (0.0518) and Table 3.3's 10.08 / 11 = 0.916, which governs
+    pins = _pins()
+    assert pins.passed, pins.message
+    assert "the tab tab.plate (5mm, Ø8.4mm hole): e1 12.0mm along the force, e2 11.0mm across" in pins.message, pins.message
+    assert "bearing 1kN against 10.8kN" in pins.message, pins.message
+    assert float(pins.measured) == pytest.approx(10.08 / 11, abs=2e-3)
+
+
+def test_a_pins_tab_short_of_table_3_3s_edge_fails():
+    # its left end 9mm from the hole's axis: under 1.2 x 8.4 = 10.08mm, 10.08 / 9 = 1.12
+    pins = _pins(left=9 * mm)
+    assert not pins.passed and float(pins.measured) == pytest.approx(1.12, abs=2e-3), pins.message
+    # its top 9mm over it instead: e1 short along the force
+    pins = _pins(top=9 * mm)
+    assert not pins.passed and "e1 9.0mm along the force" in pins.message, pins.message
 
 
 @pytest.mark.parametrize("make, message", [

@@ -117,6 +117,22 @@ def test_help_projects_values_load_as_the_defaults(tmp_path):
     assert loaded.safety == (data.SF_SHORT.value, data.SF_SUSTAINED.value)
 
 
+def test_help_projects_process_line_lists_every_process_in_registry_order():
+    """Review: the `[project] process` line had dropped cut and sewn; it is written from the registry, wrapped as the
+    page is."""
+    from aicad.help_pages import PAGE_WIDTH
+    from aicad.process import PROCESSES
+
+    text = project_text()
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith('  process = "fdm"'))
+    end = next(i for i in range(start + 1, len(lines)) if not lines[i].startswith("    "))
+    said = " ".join(line.strip() for line in lines[start:end])
+    kinds = list(PROCESSES)
+    assert f"{', '.join(kinds[:-1])} or {kinds[-1]}." in said, said
+    assert all(len(line) <= PAGE_WIDTH for line in lines[start:end])
+
+
 def test_help_project_names_what_reads_each_section():
     text = project_text()
     for words in ("thin-wall", "potential-overhang", "exceeds-build-volume", "load-across-layers", "min_wall()",

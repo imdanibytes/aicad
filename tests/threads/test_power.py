@@ -56,8 +56,8 @@ def test_the_teeth_are_wider_at_their_roots():
 
 
 def _checks(**over):
-    args = dict(torque=nm(26.7), peak=nm(53.4), rated=5 * kN, collar=22 * mm, engaged=50 * mm, free_length=109 * mm,
-                screw="steel", nut="grey_iron")
+    args = {"torque": nm(26.7), "peak": nm(53.4), "rated": 5 * kN, "collar": 22 * mm, "engaged": 50 * mm, "free_length": 109 * mm,
+                "screw": "steel", "nut": "grey_iron"}
     args.update(over)
     return thread.clamp_checks(TR16, **args)
 

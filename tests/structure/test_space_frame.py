@@ -32,13 +32,13 @@ def test_a_cantilever_tube_bends_as_pl3_over_3ei():
     """P 100N at L 500mm: PL³/3EI = 100 x 1.25e8 / (3 x 190000 x I), plus the shear's PL / (G A/2) (Timoshenko,
     the thin tube's shear area); the slope PL²/2EI; the root's moment PL = 50N·m, its top fibre in tension at
     M r / I."""
-    sf, a, b, sol = _cantilever()
+    _sf, a, b, sol = _cantilever()
     bending = 100 * 500 ** 3 / (3 * E * S.inertia)
     shear = 100 * 500 / (G * S.shear_area)
     assert sol.u[b][2] == pytest.approx(-(bending + shear), rel=1e-9)
     assert shear / bending < 0.01  # a slender tube: the shear's share is small
     assert sol.u[b][4] == pytest.approx(100 * 500 ** 2 / (2 * E * S.inertia), rel=1e-9)
-    n, vy, vz, t, my, mz = sol.forces(0, 0)
+    n, vy, _vz, t, my, mz = sol.forces(0, 0)
     assert (n, vy, t, mz) == pytest.approx((0, 0, 0, 0), abs=1e-6) and my == pytest.approx(50000)
     sigma, tau = sol.stresses(0, 0)
     assert sigma.max() == pytest.approx(50000 * D / 2 / S.inertia) and tau == pytest.approx(0, abs=1e-9)

@@ -25,7 +25,7 @@ pedalling load as two cases, the left and the right pedal.
   lesser of the weld's (`FAT` class 71, EN 1993-1-9 and IIW, slope 3: FAT (2e6 / N)^(1/3)) and the parent tube's
   (Shigley's S-N line for 4130, fully reversed); elsewhere the tube's. Nominal stresses: the hot-spot stress at a
   tube-to-tube toe is higher (no joint's concentration factor is read), and 4130's heat-affected zone is softer.
-- `weld.Stiffness(case, at=, along=(0, 1, 0), per=None, floor=None)`: the load per mm the point moves along `along`
+- `weld.Stiffness(case, at=, along=(0, 1, 0), per=None, floor=None, on=None)`: the load per mm the point moves along `along`
   (`per` the force, default the case's first load's): information, or against `floor`.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -104,13 +104,15 @@ class Cycles:
 @dataclasses.dataclass(frozen=True)
 class Stiffness:
     """The stiffness at `at` along `along` under `case`: `per` (a force; default the case's first load's) over the
-    point's movement; `floor` (N/mm, a force per length) to check it against, or None for information."""
+    point's movement; `floor` (N/mm, a force per length) to check it against, or None for information; `on` the tube
+    or welded part the point moves with (default the tube nearest it, within its radius)."""
 
     case: str
     at: tuple
     along: tuple = (0.0, 1.0, 0.0)
     per: object = None
     floor: object = None
+    on: object = None
 
 
 def _err(msg: str, source) -> ModelError:
@@ -375,8 +377,6 @@ def pedalling(bb, axle, *, force=None, crank=175 * mm, angle=45 * deg, tread=150
         arm = _cross(top, d)[1]
         tension = -torque / arm
         fc = tuple(tension * x for x in d)
-        total = tuple(x + y for x, y in zip(fp, fc))
-        moment = tuple(x + y for x, y in zip(_cross(pedal, fp), _cross(top, fc)))
         at = tuple(x * mm for x in b)
         out[name] = [Load(at, tuple(x * N for x in fp), tuple(Quantity(x / 1000, "torque") for x in _cross(pedal, fp)),
                           None, source),
@@ -441,7 +441,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
     points = [(_pt(h.at, "weld.Hold at", source), h.on) for h in holds]
     loads = [(name, ld) for name, v in cases.items() for ld in v]
     points += [(_pt(ld.at, "weld.Load at", source), ld.on) for _, ld in loads]
-    points += [(_pt(s.at, "weld.Stiffness at", source), None) for s in stiffness]
+    points += [(_pt(s.at, "weld.Stiffness at", source), s.on) for s in stiffness]
     tf = tube_frame(assembly, points, source)
     sf = tf.model
     extra = {}
@@ -469,12 +469,15 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             raise _err(f"weld.Hold fix= {e}", h.source or source) from None
         n = node_for(k)
         held[n] = tuple(sorted(set(held.get(n, ())) | set(dofs)))
+    # every point's node before any solve: an off-axis point adds a node and an arm
+    load_nodes = [node_for(len(holds) + j) for j in range(len(loads))]
+    stiff_nodes = [node_for(len(holds) + len(loads) + j) for j in range(len(stiffness))]
     solved, per_case = {}, {}
-    k = len(holds)
+    k = 0
     for name, v in cases.items():
         f = {}
         for ld in v:
-            n = node_for(k)
+            n = load_nodes[k]
             k += 1
             force = _vec(ld.force, "force", "weld.Load force", ld.source or source)
             moment = (0.0, 0.0, 0.0) if ld.moment is None else tuple(
@@ -535,11 +538,9 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             f"allowable at {cyc.count:,} cycles: a weld {_n(wld)}MPa (FAT {FAT.value:g}, {EN_1993_1_9}), the tube "
             + (f"{_n(parent)}MPa ({SHIGLEY_SN})" if parent is not None else "unread")
             + f"; each tube's worst range of its allowable, MPa: {listed}"))
-    for st in stiffness:
+    for st, n in zip(stiffness, stiff_nodes):
         sol = solved[st.case]
         p = _pt(st.at, "weld.Stiffness at", source)
-        i = len(holds) + len(loads) + list(stiffness).index(st)
-        n = node_for(i)
         along = tuple(float(c) for c in st.along)
         size = math.sqrt(_dot(along, along))
         if not size > 0:

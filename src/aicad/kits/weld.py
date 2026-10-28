@@ -891,8 +891,31 @@ def _bead(assembly, branch: Tube, run: Tube, end: int, leg: float, nodes: dict, 
     nodes[f"bead_{key}"] = bead
     nodes[f"trim_{key}"] = trim
     nodes[f"bead_{key}_trimmed"] = lambda: Cut(bead, by=trim)
-    object.__setattr__(bead, "_bead_against", tuple(dict.fromkeys((branch, *runs, *by))))
+    object.__setattr__(bead, "_bead_joint", (branch, run))
+    tabs = _tabs_on(assembly, (branch, run))  # the tab plates welded on already (a gusset beside the joint)
+    if tabs:
+        nodes[f"bead_{key}_tabbed"] = lambda: _tab_cut(bead, tabs)
+    object.__setattr__(bead, "_bead_against", tuple(dict.fromkeys((branch, *runs, *by, *tabs))))
     return True
+
+
+def _tabs_on(assembly, tubes) -> list:
+    """The plates of `assembly`'s `weld.tab` calls so far welded onto one of `tubes`, in order."""
+    out = []
+    for call in assembly.__dict__.get("_kit_calls", ()):
+        a = call.args
+        if call.call == "weld.tab" and any(t.name in a["onto"] for t in tubes):
+            out.append(getattr(assembly, a["branch"]))
+    return out
+
+
+def _tab_cut(bead: "Bead", tabs: list) -> Cut:
+    """`bead` cut by the tab `tabs` welded beside its joint (a gusset against the branch's foot): weld metal and
+    plate don't share the space, nor count its mass twice. A tab clear of the bead is passed over (`Cut._may_miss`):
+    which plate reaches it is the kernel's to know."""
+    cut = Cut(bead, by=list(tabs))
+    cut._may_miss = True
+    return cut
 
 
 def _inward(tube: Tube, end: int) -> tuple:
@@ -1050,7 +1073,13 @@ def tab(tab: Part, *, onto: Part, normal=(0, 0, 1), reason: str | None = None) -
     object.__setattr__(fit, "_placement", dataclasses.replace(onto._placement))
     object.__setattr__(fit, "_placed_by", onto._placed_by)
     fit.record()
-    return KitJoint("weld.tab", reason, {"fit": fit, role_of(tab): lambda: Cut(tab, by=fit)}, source,
+    nodes = {"fit": fit, role_of(tab): lambda: Cut(tab, by=fit)}
+    assembly = check_call("weld.tab", tab, onto, reason, source)
+    for bead in [c for c in assembly._children.values() if "_bead_joint" in c.__dict__]:  # beads welded already
+        if any(onto is t for t in bead.__dict__["_bead_joint"]):  # the plate trims it (`_tab_cut`), fitted first
+            nodes[f"{role_of(bead)}_tabbed"] = lambda bead=bead: _tab_cut(bead, [tab])
+            object.__setattr__(bead, "_bead_against", (*bead.__dict__["_bead_against"], tab))
+    return KitJoint("weld.tab", reason, nodes, source,
                     {"kind": "tab", "branch": tab.name, "onto": [onto.name], "vent": False})
 
 

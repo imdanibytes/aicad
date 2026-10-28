@@ -167,6 +167,9 @@ class Cut(Feature):
         self.tools = tuple(tools)
         self.clearance = float(gap)
         self._kit = None  # the kit call that made it (M2d Task 2), else None
+        # a kit's cut by parts that may not reach the target (a weld bead by the tabs welded near it): a part
+        # tool that overlaps none of it is passed over, not refused `no-effect`
+        self._may_miss = False
 
     @staticmethod
     def _target(assembly: Part, target: object, source: str | None) -> Part:

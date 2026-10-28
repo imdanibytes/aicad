@@ -103,7 +103,7 @@ _LINES = (
     "  the checks: each bearing's radial and axial load, L10 life (ISO 281) and static safety; DIN 743's fatigue and "
     "static safety at the worst notch (shoulders, keyseats, notches=[(\"groove\", z, depth, r)], plain sections) "
     "against 1.2; the slope at the bearings (0.001rad), the deflection at the gears (0.01 m_n), the twist (an "
-    "information against 0.25deg/m unless twist=); material=\"42CrMo4\" (mech.SHAFT_STEELS), fillet=0.4*mm (the "
+    "information against 0.25deg/m unless twist_per_m=0.25*deg); material=\"42CrMo4\" (mech.SHAFT_STEELS), fillet=0.4*mm (the "
     "model's shoulders are sharp), roughness=6.3*um, peak=2 (static), reversing=False",
     "  mech.Shaft(gears=[(R, \"a\", z, toward)], bearings=[(z0, ball_bearing(\"6204\")), (z1, ...)], speed=..., "
     "turning=\"ccw\", thrust=\"cross\", steps=[(z0, z1, d)], coupling=z)   the same typed, in the shaft's own axes "

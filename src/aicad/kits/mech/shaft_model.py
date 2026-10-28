@@ -7,14 +7,15 @@ What it reads, in the shaft's own axes (its own z along its axis, from its own o
 - each gear on the shaft: the train's members on its shaft (the shaft itself, cut with a pinion, and its
   `same_shaft` partners), each in a link with a `Rating` given; its face's middle along the shaft (where its face and
   its mate's overlap, each `width` along its own +z from its origin, as `SpurGear` and `Mesh.pose_b` lay a face);
-  the direction from the shaft's axis to its mate's; its turning sense, from the train's ratio to the input and the
-  sense the input turns;
+  the direction from the shaft's axis to its mate's (a gear may sit either way up on the shaft); the shaft's
+  turning sense, from its own train ratio to the input and the sense the input turns;
 - each bearing's centre (half its width along its own z) projected on the axis;
 - the shaft's steps: its own `Cylinder` features on its axis, their union, a pinion cut on it at its root diameter;
-- its keyseats: each `mech.Key` jointed to one of its ports (its seat's place along the axis, its length), or built
-  in its axes (`Key(middle=)`) and placed where the shaft is;
+- its keyseats: each slot cut into its surface along its axis (an `Extrude(Sketch.slot(...), cut=True)` on a radial
+  `Datum.frame`), and each `mech.Key` jointed to one of its ports (its seat's place along the axis, its length) or
+  built in its axes (`Key(middle=)`) and placed where the shaft is, unless it sits in a cut seat already;
 - the coupling (where its own torque enters or leaves): the middle of the end step on its longest end beyond a
-  bearing, when its gears' torques do not balance.
+  bearing, when its gears' torques leave over `COUPLING_SHARE` (5%) of the largest unbalanced.
 
 A gear, its mate or a bearing whose axis is off the shaft's (by more than `AXIS_TOL`) or tilted is refused
 (`bad-gear`), naming how far."""
@@ -177,6 +178,47 @@ def _steps_of(part: Part, cut, call: str, source) -> list:
     return steps
 
 
+def _cut_keyseats(shaft: Part, steps) -> list:
+    """("keyseat", z0, z1) of each slot cut into `shaft`'s surface along its axis: an `Extrude(Sketch.slot(...),
+    cut=True)` on a `Datum.frame` of the shaft whose normal is radial, at the surface of the step it cuts, the slot's
+    length along the axis (a keyseat milled with no `mech.Key` part in it)."""
+    from aicad.core.datums import Datum
+    from aicad.core.features import Extrude
+    from aicad.kits.mech.shaft_strength import section_at
+    from aicad.kits.mech.train import train_axes
+
+    plain = [tuple(v.value for v in st) for st in steps]
+    out = []
+    for f in shaft.features:
+        if not isinstance(f, Extrude) or not f.cut or getattr(f.sketch, "kind", None) != "slot":
+            continue
+        p = f.sketch.placement
+        datum = getattr(p, "ref", None)
+        if (p is None or not isinstance(datum, Datum) or getattr(datum, "kind", None) != "frame"
+                or datum.ref is not None or p.count is not None or p.point is not None):
+            continue
+        o, u, v, n = train_axes(datum, None)
+        if abs(n[2]) > 1e-6:
+            continue  # not cut toward the axis
+        a = math.radians(p.turn)
+        along = u if f.sketch.dims.get("along", "u") == "u" else v
+        side = v if along is u else u
+        sign = 1.0 if along is u else -1.0
+        # the slot's length direction after the placement's turn about n (u' = c u + s v, v' = -s u + c v)
+        c, s_ = math.cos(a), math.sin(a)
+        d = tuple(c * along[k] + sign * s_ * side[k] for k in range(3))
+        if abs(abs(d[2]) - 1) > 1e-6:
+            continue  # its length is not along the axis
+        centre = tuple(o[k] + p.offset[0] * u[k] + p.offset[1] * v[k] for k in range(3))
+        radius = math.hypot(centre[0], centre[1])
+        section = section_at(plain, centre[2])
+        if section is None or abs(radius - section / 2) > 0.5:
+            continue  # not on the shaft's surface
+        half = f.sketch.dims["length"] / 2
+        out.append(("keyseat", centre[2] - half, centre[2] + half))
+    return out
+
+
 def _keyseats(assembly, shaft: Part, local: _Local, call: str, source) -> list:
     """("keyseat", z0, z1) of each `mech.Key` jointed to a port of `shaft` or placed in its axes."""
     from aicad.core.datums import Datum
@@ -251,7 +293,7 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
     local = _Local(frame)
     on = _shaft_members(train, shaft)
     s_in = 1.0 if input == "ccw" else -1.0
-    gears, cut, senses, speeds, words = [], [], [], [], []
+    gears, cut, speeds, words = [], [], [], []
     for link in train.links:
         for member, mate, role in ((link.a, link.b, "a"), (link.b, link.a, "b")):
             if member not in on:
@@ -275,9 +317,6 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
                                 f"they are not in mesh", source=source)
             mx, my, _ = local.point(m_frame[0])
             toward = math.degrees(math.atan2(my, mx))
-            kind, factor = train._factors[member]
-            spin = s_in * factor * local.direction(g_frame[3])[2]
-            senses.append("ccw" if spin > 0 else "cw")
             speeds.append(rating.speed if role == "a" else rating.speed_b)
             label = f"{short_name(member)} ({(rating.mesh.a if role == 'a' else rating.mesh.b).label})"
             gears.append((rating, role, (lo + hi) / 2 * mm, toward * deg, label))
@@ -288,9 +327,11 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
                 cut.append((a0, a1, spec.root_d.value, spec.tip_d.value))
     if not gears:
         raise GearError(f"{call}: no link of {train!r} has a gear on {short_name(shaft)}'s shaft", source=source)
-    if len(set(senses)) > 1:
-        raise GearError(f"{call}: the gears on {short_name(shaft)} turn opposite ways by the train: they are not on "
-                        f"one shaft", source=source)
+    # the shaft's own sense: its train motion about its own +z (a gear flipped on it turns with it all the same)
+    kind, factor = train._factors[shaft]
+    if kind != "turn":
+        raise GearError(f"{call}: {short_name(shaft)} does not turn in {train!r} (it {kind}s)", source=source)
+    sense = "ccw" if s_in * factor > 0 else "cw"
     placed = []
     for b in bearings:
         spec = getattr(b, "spec", None)
@@ -310,16 +351,17 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
         got_steps = [(z0 * mm, z1 * mm, d * mm) for z0, z1, d in found]
         bar = max([d for _, _, d in found] + [c[3] for c in cut]) * mm
         words.append("its steps " + ", ".join(f"Ø{d:g} z {z0:g}..{z1:g}" for z0, z1, d in found))
-    seats = [tuple(v * mm if i else v for i, v in enumerate(k)) for k in _keyseats(assembly, shaft, local, call,
-                                                                                    source)]
-    if seats:
-        words.append("keyseats " + ", ".join(f"z {k[1].value:.4g}..{k[2].value:.4g}" for k in seats))
+    cuts = _cut_keyseats(shaft, got_steps)
+    keyed = [k for k in _keyseats(assembly, shaft, local, call, source)
+             if not any(c[1] - 0.5 <= k[1] and k[2] <= c[2] + 0.5 for c in cuts)]  # a Key in a seat read already
+    seats = [tuple(v * mm if i else v for i, v in enumerate(k)) for k in cuts + keyed]
+    words.append(("keyseats " + ", ".join(f"z {k[1].value:.4g}..{k[2].value:.4g}" for k in seats) if seats
+                  else "no keyseats") + " (slots cut on its surface along its axis, and mech.Keys jointed to it)")
     got_coupling = coupling
     if coupling is None:
-        got_coupling = _coupling(gears, placed, got_steps)
-        if got_coupling is not None:
-            words.append(f"the coupling at z {got_coupling.value:.4g}mm")
-    out = dict(gears=gears, bearings=placed, speed=speed if speed is not None else speeds[0], turning=senses[0],
+        got_coupling, why = _coupling(gears, placed, got_steps)
+        words.append(why)
+    out = dict(gears=gears, bearings=placed, speed=speed if speed is not None else speeds[0], turning=sense,
                steps=got_steps, notches=list(seats) + list(notches), coupling=got_coupling,
                read="; ".join(words))
     if bar is not None:
@@ -327,23 +369,32 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
     return out
 
 
+COUPLING_SHARE = 0.05  # gears' torques unbalanced by more than this share of the largest: a coupling's torque
+
+
 def _coupling(gears, bearings, steps):
-    """The middle of the end step on the shaft's longest end beyond a bearing, where its gears' torques do not
-    balance (a shaft driven or driving through its end); None when they do (or no end reaches past a bearing)."""
+    """`(z, why)`: the middle of the end step on the shaft's longest end beyond a bearing, where its gears' torques
+    do not balance (by over `COUPLING_SHARE` of the largest: a shaft driven or driving through its end); None when
+    they do (a mesh's loss) or no end reaches past a bearing; `why` says which, for the checks' note."""
     torques = []
     for rating, role, *_ in gears:
         torques.append(rating.torque.value if role == "a" else -rating.torque.value * rating.mesh.b.teeth
                        / rating.mesh.a.teeth)
     biggest = max(abs(t) for t in torques)
-    if abs(sum(torques)) <= 0.05 * biggest:  # a mesh's loss, not a coupling's torque
-        return None
+    share = abs(sum(torques)) / biggest
+    if share <= COUPLING_SHARE:
+        return None, (f"no coupling: its gears' torques balance within {share:.0%} (under {COUPLING_SHARE:.0%}: a "
+                      f"mesh's loss)")
     zs = sorted(z.value for z, _ in bearings)
     lo, hi = steps[0][0].value, steps[-1][1].value
     over_lo, over_hi = zs[0] - lo, hi - zs[-1]
     if max(over_lo, over_hi) <= 0:
-        return None
+        return None, (f"no coupling: its gears' torques leave {share:.0%} unbalanced (over {COUPLING_SHARE:.0%}) but "
+                      f"no end reaches past a bearing (give coupling=)")
     if over_hi >= over_lo:
         z0, z1, _ = steps[-1]
     else:
         z0, z1, _ = steps[0]
-    return (z0 + z1) / 2
+    z = (z0 + z1) / 2
+    return z, (f"the coupling at z {z.value:.4g}mm (its gears' torques leave {share:.0%} unbalanced, over "
+               f"{COUPLING_SHARE:.0%}: the middle of its longest end past a bearing)")

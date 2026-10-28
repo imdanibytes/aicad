@@ -345,10 +345,9 @@ class Reducer(Assembly):
         # input turns ccw about its own +z), its bearings' places and its steps; its bearings' lives, DIN 743's
         # strength at its shoulders and keyseats, its deflection, slope and twist
         train, ratings = self.train(), [R1, R2]
-        motor_key = [("keyseat", 58 * mm, 78 * mm)]  # the motor coupling's keyseat: its key is not a part here
-        for name, shaft, tag, notches in (("input", self.input, "in", motor_key),
-                                          ("intermediate", self.mid, "mid", []), ("output", self.output, "out", [])):
-            yield from mech.Shaft.of(self, shaft, train=train, ratings=ratings, name=name, notches=notches,
+        for name, shaft, tag in (("input", self.input, "in"), ("intermediate", self.mid, "mid"),
+                                 ("output", self.output, "out")):
+            yield from mech.Shaft.of(self, shaft, train=train, ratings=ratings, name=name,
                                      bearings=[getattr(self, f"bearing_a_{tag}"), getattr(self, f"bearing_b_{tag}")]
                                      ).checks(life=LIFE)
         yield from mech.key_checks(25 * mm, R1.torque_b, (W1.value - 4 - 8) * mm, name="G1's key")

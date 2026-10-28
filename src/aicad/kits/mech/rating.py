@@ -15,7 +15,8 @@ the shaft and toward which side its mate is), two bearings, and their reactions;
 L10 life (ISO 281's basic rating life, deep-groove ball bearings' X and Y) and its static safety (ISO 76) and the
 thrust left on the shaft; with its steps, DIN 743's strength at its notches and its stiffness
 (`aicad.kits.mech.shaft_strength`). `Shaft.of(assembly, shaft, train=, ratings=, bearings=)` reads all of it from
-the model (`aicad.kits.mech.shaft_model`). `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and `key_checks` its bearing
+the model (`aicad.kits.mech.shaft_model`). `parallel_key(d)` is DIN 6885-1's parallel key for a shaft, and
+`key_checks` its bearing
 pressure.
 
 Every figure that is not computed is a `Source`, kind "standard" or "typical", noting where it is from. The tables
@@ -451,12 +452,12 @@ class Shaft:
     turned from (its largest step) for DIN 743's K1; the slope at each bearing against `slope` (0.001rad, a
     deep-groove ball bearing's), the deflection at each gear against `deflection` (0.01 m_n of the gear); the twist
     between the torque's points (its gears, and `coupling` z, where a shaft's own torque enters or leaves), an
-    information against 0.25deg/m unless `twist=` (an angle per metre) asks it."""
+    information against 0.25deg/m unless `twist_per_m=` (the angle a metre of shaft may twist: 0.25*deg) asks it."""
 
     def __init__(self, *, gears, bearings, speed, turning="ccw", thrust="cross", load_factor=1.2, application=None,
                  name: str = "shaft", steps=None, notches=(), coupling=None, material="42CrMo4",
                  fillet=0.4 * mm, roughness=6.3 * um, peak=2.0, reversing=False, bar=None, slope=None,
-                 deflection=None, twist=None):
+                 deflection=None, twist_per_m=None):
         source = caller_source()
         self.name = name
         self._source = source
@@ -497,7 +498,7 @@ class Shaft:
         self.application = (max(g.rating.application for g in self.gears) if application is None
                             else _factor(application, "Shaft application", 1, source))
         self._strength_inputs(steps, notches, coupling, material, fillet, roughness, peak, reversing, bar, slope,
-                              deflection, twist, source)
+                              deflection, twist_per_m, source)
         self.read = None  # Shaft.of: what it read from the model, for the checks' notes
         self._solve()
 
@@ -526,7 +527,7 @@ class Shaft:
         return made
 
     def _strength_inputs(self, steps, notches, coupling, material, fillet, roughness, peak, reversing, bar, slope,
-                         deflection, twist, source) -> None:
+                         deflection, twist_per_m, source) -> None:
         if isinstance(material, str) and material in SHAFT_STEELS:
             material = SHAFT_STEELS[material]
         if not isinstance(material, ShaftSteel):
@@ -551,9 +552,21 @@ class Shaft:
                 if b0 > a1 + 1e-6:
                     raise GearError(f"Shaft steps leave a gap from z {a1:g} to {b0:g}mm: give the section there",
                                     source=source)
+                if b0 < a1 - 1e-6:
+                    raise GearError(f"Shaft steps overlap from z {b0:g} to {a1:g}mm: give each length of the shaft "
+                                    f"once, a step ending where the next begins", source=source)
         if not isinstance(notches, (list, tuple)):
             raise GearError(f"Shaft notches is a list, got {value_text(notches)}", source=source)
         self.notches = tuple(_notch(n, source) for n in notches)
+        if self.steps is not None:
+            changes = {round(a1, 6) for (_, a1, da), (_, _, db) in zip(self.steps, self.steps[1:])
+                       if abs(da - db) > 1e-6}
+            for n in self.notches:
+                if n[0] == "shoulder" and round(n[1], 6) not in changes:
+                    raise GearError(f"{self.name}: notch ('shoulder', z {n[1]:g}mm) is at no step of its diameters "
+                                    f"(its "
+                                    f"shoulders: {', '.join(f'{z:g}' for z in sorted(changes)) or 'none'}mm)",
+                                    source=source)
         self.coupling = None if coupling is None else require(coupling, "length", "Shaft coupling", source).value
         self.fillet = _limit(fillet, "length", "Shaft fillet", source)
         self.roughness = _limit(roughness, "length", "Shaft roughness", source) * 1000  # um
@@ -562,7 +575,8 @@ class Shaft:
         self.bar = _limit(bar, "length", "Shaft bar", source)
         self.slope_limit = math.radians(_limit(slope, "angle", "Shaft slope", source) or math.degrees(0.001))
         self.deflection_limit = _limit(deflection, "length", "Shaft deflection", source)
-        self.twist_limit = _limit(twist, "angle", "Shaft twist (an angle per metre)", source)
+        self.twist_limit = _limit(twist_per_m, "angle", "Shaft twist_per_m (the twist a metre of shaft may take)",
+                                  source)
 
     def _forces(self):
         """Each gear's force on the shaft and where it acts: ((fx, fy, fz), (px, py, pz)), N and mm."""
@@ -663,9 +677,6 @@ class Shaft:
             d, big = min(da, db), max(da, db)
             out.append(("shoulder", z, d, f"shoulder at z {z:g}mm (Ø{d:g}/{big:g}, r {r:g})",
                         circumferential_betas("shoulder", d, big, r, re_d)))
-        for z in typed_r:
-            raise GearError(f"{self.name}: notch ('shoulder', z {z:g}mm) is at no step of its diameters",
-                            source=self._source)
         for n in self.notches:
             if n[0] == "keyseat":
                 z0, z1 = sorted(n[1:])
@@ -752,7 +763,8 @@ class Shaft:
                        fix=f"the {worst_s.label}: a larger diameter there, or a stronger steel")
 
     def stiffness_checks(self):
-        """The slope at the bearings, the deflection at the gears and the twist (an information unless `twist=`)."""
+        """The slope at the bearings, the deflection at the gears and the twist (an information unless
+        `twist_per_m=`)."""
         got = self.stiffness()
         z, worst = max(got["bearings"], key=lambda b: b[1])
         both = ", ".join(f"{math.degrees(s) * 60:.2f}' at z {zz:g}" for zz, s in got["bearings"])
@@ -781,7 +793,7 @@ class Shaft:
             limit = self.twist_limit or 0.25
             text = f"{math.degrees(angle) * 60:.1f} arcmin over {length:g}mm (z {z0:g} to {z1:g}): {rate:.2f}deg/m"
             if self.twist_limit is None:
-                note = (f"info: {text}; a machine shaft's usual limit is 0.25deg/m (give twist= to check it)"
+                note = (f"info: {text}; a machine shaft's usual limit is 0.25deg/m (give twist_per_m= to check it)"
                         if rate > limit else f"{text}, within 0.25deg/m")
                 yield check_of(f"{self.name}: twist", True, measured=f"{rate:.2f}deg/m", expected="info", note=note)
             else:

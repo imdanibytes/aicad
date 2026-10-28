@@ -162,6 +162,71 @@ def test_a_simply_supported_shaft_matches_the_hand_formulas():
     assert length == 160 and angle == pytest.approx(20000 * 160 / (STEEL.shear * j))
 
 
+def test_an_off_centre_load_matches_the_hand_formula():
+    # a spur pinion at a = 60 on a 200mm span (b = 140): the reactions P b/L and P a/L, the deflection under the load
+    # P a^2 b^2 / (3 E I L)
+    rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    shaft = mech.Shaft(gears=[(rating, "a", 60 * mm, 0 * deg)], speed=500 * rpm,
+                       bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
+                       steps=[(-20 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
+    p = math.hypot(rating.ft.value, rating.fr.value)
+    (ra, _), (rb, _) = shaft.reactions
+    assert ra.value == pytest.approx(p * 140 / 200) and rb.value == pytest.approx(p * 60 / 200)
+    ei = STEEL.youngs * math.pi * 30 ** 4 / 64
+    [(_, _, w, _)] = shaft.stiffness()["gears"]
+    assert w == pytest.approx(p * 60 ** 2 * 140 ** 2 / (3 * ei * 200))
+
+
+def test_a_helical_gears_thrust_shifts_the_reactions_by_its_moment():
+    # a helical pinion at mid-span: its thrust Fa at the pitch radius r is a couple Fa r in the radial plane, so the
+    # reactions are hypot(Fr/2 -+ Fa r / L, Ft/2), and the moment along the shaft jumps by Fa r at the gear
+    rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    shaft = mech.Shaft(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
+                       bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
+                       steps=[(-20 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
+    ft, fr, fa = rating.ft.value, rating.fr.value, rating.fa.value
+    c = fa * P.pitch_d.value / 2 / 200
+    hand = sorted([math.hypot(fr / 2 - c, ft / 2), math.hypot(fr / 2 + c, ft / 2)])
+    assert sorted(r.value for r, _ in shaft.reactions) == pytest.approx(hand)
+    assert abs(shaft.net_thrust.value) == pytest.approx(fa)
+    beam = shaft.beam()
+    left, right = beam.at(100, left=True), beam.at(100)
+    jump = math.hypot(right[0] - left[0], right[1] - left[1])
+    assert jump == pytest.approx(fa * P.pitch_d.value / 2)
+
+
+def test_a_typed_shoulder_fillet_is_used_and_one_at_no_step_refused():
+    rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    kw = dict(gears=[(rating, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
+              bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
+              steps=[(-20 * mm, 50 * mm, 25 * mm), (50 * mm, 280 * mm, 30 * mm)], coupling=260 * mm)
+    sharp = {r.z: r for r in mech.Shaft(**kw).notch_results() if r.kind == "shoulder"}
+    round_ = {r.z: r for r in mech.Shaft(**kw, notches=[("shoulder", 50 * mm, 2 * mm)]).notch_results()
+              if r.kind == "shoulder"}
+    assert "r 0.4" in sharp[50].label and "r 2" in round_[50].label
+    assert round_[50].betas[1] < sharp[50].betas[1] and round_[50].fatigue > sharp[50].fatigue
+    with pytest.raises(AicadError, match=r"at no step of its diameters \(its shoulders: 50mm\)"):
+        mech.Shaft(**kw, notches=[("shoulder", 60 * mm, 1 * mm)])
+
+
+def test_shaft_of_reads_a_keyseat_cut_with_no_key():
+    r = rig(cut=True)
+    rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    read = mech.Shaft.of(r, r.shaft_p, train=r.train(), ratings=[rating], bearings=[r.bearing_p0, r.bearing_p1])
+    assert [n[1:] for n in read.notches] == [pytest.approx((40.0, 56.0))]
+    assert "keyseats z 40..56" in read.read
+
+
+def test_a_gear_flipped_on_its_shaft_reads_the_same():
+    rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    plain, flipped = rig(link_at=30.0), rig(link_at=30.0, flip_pinion=True)
+    a, b = (mech.Shaft.of(x, x.shaft_p, train=x.train(), ratings=[rating], bearings=[x.bearing_p0, x.bearing_p1])
+            for x in (plain, flipped))
+    assert world_frame(flipped, flipped.pinion, "t", None)[3] == pytest.approx((0.0, -1.0, 0.0))
+    assert b.gears[0].z == pytest.approx(a.gears[0].z) and b.turning == a.turning
+    assert [x.value for x, _ in b.reactions] == pytest.approx([x.value for x, _ in a.reactions])
+
+
 def test_a_stepped_shaft_bends_more_where_it_is_thinner():
     _, plain = _simple()
     rating = mech.Rating(mech.Mesh(SPUR_P, SPUR_G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
@@ -195,7 +260,7 @@ def test_the_twist_is_information_unless_asked():
     _, shaft = _simple(d=14)
     [twist] = [c for c in shaft.checks() if c.name.endswith("twist")]
     assert twist.ok and twist.note.startswith("info")
-    _, asked = _simple(d=14, twist=0.25 * deg)
+    _, asked = _simple(d=14, twist_per_m=0.25 * deg)
     [twist] = [c for c in asked.checks() if c.name.endswith("twist")]
     assert not twist.ok
 
@@ -211,6 +276,7 @@ def test_the_typed_shaft_without_steps_keeps_its_bearing_checks_only():
 
 @pytest.mark.parametrize("bad", [dict(steps=[(0 * mm, 0 * mm, 20 * mm)]), dict(notches=[("hole", 1 * mm)]),
                                  dict(material="cheese"),
+                                 dict(steps=[(0 * mm, 20 * mm, 20 * mm), (15 * mm, 30 * mm, 25 * mm)]),
                                  dict(steps=[(0 * mm, 10 * mm, 20 * mm), (20 * mm, 30 * mm, 20 * mm)])])
 def test_bad_strength_inputs_are_refused(bad):
     rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)

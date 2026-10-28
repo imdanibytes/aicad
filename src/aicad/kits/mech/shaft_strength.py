@@ -23,6 +23,7 @@ import math
 from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
+from aicad.kits.mech.spec import GearError
 
 _FROM_MEMORY = ("from memory of the standard: the cloud network blocks DIN's and Beuth's sites and no open source "
                 "printing the formulas was found (2026-10-28); read it against DIN 743-1/-2:2012 before trusting a "
@@ -281,7 +282,7 @@ class Beam:
             h = b - a
             d = section_at(self.steps, (a + b) / 2)
             if d is None:
-                raise ValueError(f"no section between z {a:g} and {b:g}mm")
+                raise GearError(f"a shaft has no section between z {a:g} and {b:g}mm: give its steps there")
             ei = self.youngs * math.pi * d ** 4 / 64
             mx0, my0, _, _ = self.at(a)
             mx1, my1, _, _ = self.at(b, left=True)

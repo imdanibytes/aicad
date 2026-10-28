@@ -262,6 +262,26 @@ def strength_lines() -> list[str]:
     return out
 
 
+_PROCESS_LINE = object()  # where `_PROJECT_LINES` takes the `[project] process` lines (`_process_lines`)
+PAGE_WIDTH = 116  # the project page's widest line
+
+
+def _process_lines() -> list[str]:
+    """The `[project] process` key's lines: every process kind in the registry's order (`aicad.process.PROCESSES`),
+    wrapped as the page wraps, under the key's indent."""
+    import textwrap
+
+    from aicad.process import PROCESSES
+
+    kinds = list(PROCESSES)
+    text = (f"process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): "
+            f"{', '.join(kinds[:-1])} or {kinds[-1]}. Default fdm when the file has an [fdm] section, else none. fdm "
+            f"parts get the printing lints (aicad help lints) and the printed holes' allowances (aicad help holes); a "
+            f"part's class sets its own:")
+    return textwrap.wrap(text, PAGE_WIDTH, initial_indent="  ", subsequent_indent="    ", break_long_words=False,
+                         break_on_hyphens=False)
+
+
 # `aicad help project`: each `  key = value` line is TOML as project.toml takes it, the value its default unless the
 # line says otherwise (tests/test_help_discovery.py loads them all and holds the keys to `aicad.profile`'s parser).
 _PROJECT_LINES = (
@@ -273,9 +293,7 @@ _PROJECT_LINES = (
     "  the line says otherwise; with no project.toml every default holds and the process is none.",
     "",
     "[project]",
-    "  process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): fdm, sls, cnc,",
-    "    cast, mould, turn, tube, sheet or none. Default fdm when the file has an [fdm] section, else none. fdm parts get the printing lints",
-    "    (aicad help lints) and the printed holes' allowances (aicad help holes); a part's class sets its own:",
+    _PROCESS_LINE,  # written out by `project_text`: every process, from the registry
     "    process = \"cnc\"",
     "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",
     "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
@@ -316,14 +334,20 @@ _PROJECT_LINES = (
     "  pull_direction = [0, 0, 1]  the way the pattern is drawn from the sand, in each part's own axes (a part's",
     "    class sets its own: pull_direction = (1, 0, 0))",
     "",
-    "[mould]  moulding in rubber or another elastomer, read on mould parts (the moulding lints, aicad help lints);",
+    "[mould]  moulding (rubber, or plastics injection moulded), read on mould parts (the moulding lints, aicad help lints);",
     "  each default typical, on its source in aicad.mould_rules: a moulder's own figures go here",
     "  min_wall = \"1mm\"  mould-thin-wall: a moulded wall thinner warns",
     "  draft = \"0.5deg\"  mould-draft: a face standing nearer its mould piece's way out warns (2deg in most",
     "    situations), 0 to 30deg",
     "  fillet = \"0.5mm\"  mould-inside-corner: a sharp inside corner, or a fillet under this, warns",
     "  pull_direction = [0, 0, 1]  the way a two-plate mould opens, in each part's own axes (a part's class sets its",
-    "    own mould: mould = Mould.segmented(axis=\"+z\", split=290*mm, segments=9) or Mould.two_plate(pull=\"+x\"))",
+    "    own mould: mould = Mould.segmented(axis=\"+z\", split=290*mm, segments=9) or Mould.two_plate(pull=\"+x\",",
+    "    parting=Parting.stepped(0*mm, steps=[Parting.step(points, at=8*mm)])): a parting surface reads each face by",
+    "    its place against it; self.mould_slide(..., toward=) and self.mould_lifter(..., toward=, angle=) name the side actions)",
+    "  shrinkage = 0.025  the cavity is the part scaled up by this (rubber's 2.5%; ABS 0.004 to 0.007): the fab",
+    "    pack's mould/ pieces, a fraction from 0 to 0.05",
+    "  sink = 0.6  mould-sink: a rib or boss thicker than this times the wall it stands on sinks the face opposite",
+    "  shutoff = \"3deg\"  the draft of a stepped parting surface's risers in the fab pack's mould pieces",
     "",
     "[sheet]  sheet metal, read on sheet parts (Flange, Louvres, the flat pattern, the sheet lints, aicad help lints);",
     "  each default typical, on its source in aicad.sheet_rules: a shop's own figures go here",
@@ -333,6 +357,28 @@ _PROJECT_LINES = (
     "    thickness, 0.2 to 0.5, which sets each bend's developed length in the flat",
     "  sheet_size = [\"1250mm\", \"2500mm\"]  the stock sheet: sheet-size, and sheet-blank's parts per sheet",
     "  brake_length = \"1250mm\"  the press brake's longest bend: sheet-size",
+    "",
+    "[cut]  profile cutting from plate, read on cut parts (the cut lints, aicad help lints; the fab pack's cut.md and",
+    "  cut/); each default typical, on its source in aicad.cut_rules: a shop's own figures go here",
+    "  method = \"laser\"  or \"waterjet\" or \"plasma\": cut-small-hole's least hole (a laser about the thickness, a",
+    "    waterjet 1mm, a plasma 1.5 times the thickness) and cut-thickness's thickest plate",
+    "  kerf = \"0.2mm\"  an example (default: the method's, laser 0.2, waterjet 0.9, plasma 1.5mm): no hole is cut",
+    "    narrower; cut.md names it (the shop offsets its path by half of it)",
+    "  thickest = { steel = \"12mm\" }  an example (default: the method's, a laser's mild steel 20mm): the thickest",
+    "    plate the shop cuts, by material name or family (steel, stainless, aluminium, brass): cut-thickness",
+    "",
+    "[sewn]  sewn textile, read on sewn panels (aicad.kits.sewn; the sewn lints, aicad help lints; the fab pack's",
+    "  sewn.md and sewn/)",
+    "  roll_width = \"1524mm\"  the fabric roll's width (60in, typical): sewn-width, and sewn.md's length of roll",
+    "",
+    "[timber]  sawn timber's cut list (the fab pack's timber.md, aicad.kits.framing)",
+    "  longest = \"4.8m\"  an example (default: any length the timber card sells): the longest length the cut list",
+    "    buys; a piece no shorter length holds is still bought, over it, and timber.md says so",
+    "",
+    "[board]  sheet goods' cut list (plywood, OSB, MDF, cladding: the fab pack's boards.md, aicad.kits.framing.sheet)",
+    "  sheets = [[\"2440mm\", \"1220mm\"], [\"2400mm\", \"1200mm\"]]  an example (default: each product's own, the",
+    "    timber card's, else these two): the sheet sizes the pieces are nested on and bought as (board-size)",
+    "  kerf = \"3mm\"  the saw's kerf between pieces on a sheet",
     "",
     "[wood]  solid wood's year, read on wood parts (wood-stock's movement, wood.seasonal, wood.movement, the fab",
     "  pack's wood.md); the sorption model and coefficients are in aicad.wood_rules",
@@ -378,7 +424,10 @@ _PROJECT_LINES = (
 
 
 def project_text() -> str:
-    return "\n".join(_PROJECT_LINES)
+    lines = []
+    for line in _PROJECT_LINES:
+        lines += _process_lines() if line is _PROCESS_LINE else [line]
+    return "\n".join(lines)
 
 
 # Every `aicad help` topic, in the index's order: (name, "module:function" printing its page, a one-line summary).

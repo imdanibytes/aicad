@@ -1,6 +1,7 @@
-"""The freeform mouse example (`examples/mouse`): it builds clean, every check passing and no warning; its mouldings
-read no moulding lint; the top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the
-docstring gives (118 x 63 x 39mm); its ends are G1, their curvature jumping as a rolling-ball fillet's does."""
+"""The freeform mouse example (`examples/mouse`): it builds, every check passing, its only warnings the moulding lints'
+true findings (the solid posts' sink, the wheel's straight axle pin, the screws' straight pins and deep pilots); the
+top shell is the smooth offset (OCCT-160), its rim on the floor; its size is the one the docstring gives
+(118 x 63 x 39mm); its ends are G1, their curvature jumping as a rolling-ball fillet's does."""
 import shutil
 from pathlib import Path
 
@@ -28,12 +29,20 @@ def test_it_builds_clean(result):
     bad = [c for c in result.checks if not c.passed]
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning")]
-    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    assert {d.code for d in loud} == {"mould-sink", "mould-core-pin"}, [(d.code, d.message[:200]) for d in loud]
     assert len(result.checks) == 9  # hardware spec §5: the bosses' pilot wall, the floor under the screw heads
 
 
-def test_its_mouldings_read_no_moulding_lint_and_the_shell_says_how_it_was_built(result):
-    assert not [d for d in result.diagnostics if d.code.startswith("mould-") and d.code != "mould-boss-sink"]
+def test_its_mouldings_read_only_the_posts_sink_the_straight_pins_and_the_bosses_note(result):
+    """The posts' sink and the wheel's straight axle pin (mould tooling); the base's screws (hardware spec §5) add
+    their pilots' core pins, 4 x their 2mm deep and straight, the base's straight clearance and counterbore pins, and
+    the bosses' sink note."""
+    found = sorted((d.code, d.message.split(":")[0]) for d in result.diagnostics if d.code.startswith("mould-"))
+    assert found == [("mould-boss-sink", "mouse.shell.pilots (2 of its 2 bosses)"),
+                     ("mould-core-pin", "mouse.base.screws.seat and mouse.base.screws.wall (4 holes)"),
+                     ("mould-core-pin", "mouse.shell.pilots[1].wall and mouse.shell.pilots[0].wall (2 holes)"),
+                     ("mould-core-pin", "mouse.wheel.axle.wall"), ("mould-sink", "mouse.shell.post_l.side"),
+                     ("mould-sink", "mouse.shell.post_r.side")], found
     [sink] = [d for d in result.diagnostics if d.code == "mould-boss-sink"]  # a note: the bosses may sink the top
     assert sink.level == "info" and "1.8mm wall" in sink.message
     [note] = [d for d in result.diagnostics if d.code == "shell-smooth-offset"]

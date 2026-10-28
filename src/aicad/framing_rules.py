@@ -9,6 +9,7 @@ EN 1995-1-1 (Eurocode 5) is sold, not read: its nail rules are the ones the desi
 labelled `typical`, never quoted from the standard. A project's engineer replaces them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
@@ -104,11 +105,28 @@ def min_through(d: float, rho_k: float) -> float:
     return max(MIN_T * d, (13 * d - 30) * rho_k / 400)
 
 
-def lay_out(pieces: list, stock: list) -> list:
+def lay_out(pieces: list, stock: list, longest: float | None = None) -> list:
     """Lay `pieces` (lengths, mm) out on lengths of `stock` (mm, any order): first-fit decreasing, each piece and a
     `KERF` after it on a length whose ends lose `END_TRIM` each; a length is bought as the shortest that holds what
     it carries. `[(stock length, [pieces])]`; a piece longer than the longest stock is a length of its own, bought as
-    None (it needs splicing or a longer section)."""
+    None (it needs splicing or a longer section). `longest` (mm, `[timber] longest`) caps the lengths bought: a piece
+    no length within it holds is laid out on the lengths sold over it (`over_longest` names them)."""
+    capped = [s for s in stock if longest is None or s <= longest + 1e-9] or [min(stock)]
+    if len(capped) == len(stock):
+        return _first_fit(pieces, stock)
+    reach = max(capped) - 2 * END_TRIM + 1e-9
+    return _first_fit([p for p in pieces if p <= reach], capped) + \
+        _first_fit([p for p in pieces if p > reach], [s for s in stock if s > max(capped)])
+
+
+def over_longest(laid: list, longest: float | None) -> list:
+    """The lengths of `lay_out`'s `laid` bought over `longest` (mm), as `(stock length, [pieces])`."""
+    return [x for x in laid if longest is not None and x[0] is not None and x[0] > longest + 1e-9]
+
+
+def _first_fit(pieces: list, stock: list) -> list:
+    if not pieces:
+        return []
     longest = max(stock)
     sizes = sorted(stock)
     boards: list = []  # [used, [pieces]]
@@ -129,6 +147,88 @@ def lay_out(pieces: list, stock: list) -> list:
         need = used + 2 * END_TRIM
         out.append((next(s for s in sizes if s >= need - 1e-9), ps))
     return out + out_of
+
+
+# --- convex outlines: a nail joint's contact patch, a sheet's contact strip -----------------------------------------
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def hull(points: list) -> list:
+    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
+    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
+    if len(pts) < 3:
+        return pts
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 1e-12:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 1e-12:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def clip(poly: list, n: tuple, c: float) -> list:
+    """The part of convex `poly` where n·p >= c (Sutherland-Hodgman, one half-plane)."""
+    out = []
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]
+        dp, dq = _dot(n, p) - c, _dot(n, q) - c
+        if dp >= 0:
+            out.append(p)
+        if (dp >= 0) != (dq >= 0):
+            t = dp / (dp - dq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def area(poly: list) -> float:
+    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))) / 2 if len(poly) > 2 else 0.0
+
+
+def inset(poly: list, distance_of) -> list:
+    """Convex counter-clockwise `poly` with each edge moved in by `distance_of(p, q)` (mm)."""
+    out = list(poly)
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]
+        ex, ey = q[0] - p[0], q[1] - p[1]
+        n = math.hypot(ex, ey)
+        if n < 1e-9 or not out:
+            continue
+        inward = (-ey / n, ex / n)  # left of a counter-clockwise edge
+        out = clip(out, inward, _dot(inward, p) + distance_of(p, q))
+    return out
+
+
+def fits(poly: list, along: float, across: float) -> int:
+    """How many points of a grid `along` apart in x and `across` apart in y fit in convex `poly`, its rows from
+    `poly`'s lowest y and each row from its left end."""
+    if not poly:
+        return 0
+    ys = [p[1] for p in poly]
+    lo, hi = min(ys), max(ys)
+    count, j = 0, 0
+    while lo + j * across <= hi + 1e-9:
+        y = lo + j * across
+        xs = []
+        for i, p in enumerate(poly):
+            q = poly[(i + 1) % len(poly)]
+            if (p[1] - y) * (q[1] - y) <= 0 and abs(q[1] - p[1]) > 1e-12:
+                xs.append(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]))
+            elif abs(p[1] - y) <= 1e-9:
+                xs.append(p[0])
+        if xs:
+            count += int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1
+        j += 1
+    return count
 
 
 # --- framing anchors: hurricane ties and stud-plate ties ----------------------------------------------------------

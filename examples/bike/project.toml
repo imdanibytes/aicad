@@ -1,5 +1,5 @@
-# A welded steel road bicycle frame and fork: 4130 chromoly tubes cut from stock, coped and TIG welded; the dropouts and
-# the fork crown machined from 4130 plate and bar; the wheels bought.
+# A welded steel road bicycle frame and fork: 4130 chromoly tubes cut from stock, coped and TIG welded; the dropouts laser
+# cut from 4130 plate and the fork crown machined from bar; the wheels bought.
 [project]
 process = "none"
 material = "steel_4130"

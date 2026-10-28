@@ -73,3 +73,68 @@ def test_the_kit_builds_one_solid_in_any_pose(length, gap, share):
     p.travel = 2.0 * share * mm
     built = evaluate(p)
     assert is_valid(built.body.shape) and len(solids_of(built.body.shape)) == 1
+
+
+# --- round two: a load, a crank, hard stops, notch hinges --------------------------------------------------------
+
+
+def _tip(drive, contacts=(), length=50.0, t=1.0):
+    leaf = fx.Leaf("l", "g", "tip", (0, 0), (length, 0), t, B, E)
+    return fx.Model((fx.Body("g", (0, 0), True), fx.Body("tip", (length, 0))), (leaf,), drive, contacts=contacts)
+
+
+@settings(max_examples=SOLVES, deadline=None)
+@given(st.floats(25.0, 70.0), st.floats(0.6, 1.6), st.floats(-0.4, 0.4))
+def test_a_load_reaches_the_travel_a_push_needs_its_force_for(length, t, share):
+    d = share * length
+    f = fx.solve(_tip(fx.Push("tip", (length, 0), (0, 1)), length=length, t=t), d).force
+    s = fx.solve(_tip(fx.Load("tip", (length, 0), (0, 1)), length=length, t=t), f)
+    assert s.moved == pytest.approx(d, rel=1e-5, abs=1e-7)
+
+
+@settings(max_examples=SOLVES, deadline=None)
+@given(st.floats(0.3, 6.0), st.floats(0.0, 2.0))
+def test_a_hard_stop_never_lets_its_point_past_its_gap_nor_pulls(gap, load):
+    stop = fx.Contact("s", "tip", (50.0, 0), (0, 1), gap)
+    s = fx.solve(_tip(fx.Load("tip", (50.0, 0), (0, 1)), (stop,)), load)
+    assert s.moved <= gap + 1e-7 and s.contacts["s"] >= 0.0
+    free = fx.solve(_tip(fx.Load("tip", (50.0, 0), (0, 1))), load).moved
+    if free < gap - 1e-6:  # it would not reach the stop: the stop stays open and takes nothing
+        assert s.contacts["s"] == 0.0 and s.moved == pytest.approx(free, rel=1e-6, abs=1e-9)
+    else:
+        assert s.moved == pytest.approx(gap, abs=1e-7)
+
+
+@settings(max_examples=SOLVES, deadline=None)
+@given(st.floats(5.0, 15.0), st.floats(0.05, 0.35))
+def test_a_cranks_torque_is_the_energys_slope(radius, turn):
+    model = _tip(fx.Crank("tip", (50.0 - radius, 0), (50.0, 0), (1, 0)))
+    s = fx.solve(model, turn)
+    h = 1e-4
+    up, down = fx.solve(model, turn + h, start=s), fx.solve(model, turn - h, start=s)
+    assert s.force == pytest.approx((up.energy - down.energy) / (2 * h), rel=1e-3)
+
+
+@settings(max_examples=SOLVES, deadline=None)
+@given(st.floats(0.3, 1.5), st.floats(1.6, 8.0))
+def test_a_circular_notchs_stiffness_is_its_closed_form(t, r):
+    import math
+
+    from aicad import flex_rules as rules
+
+    prof = lambda s: t + 2 * r * (1 - math.sqrt(max(0.0, 1 - (2 * s - 1) ** 2)))
+    notch = fx.varying_leaf("n", "g", "arm", (-r, 0), (r, 0), prof, B, E)
+    model = fx.Model((fx.Body("g", (-r, 0), True), fx.Body("arm", (60.0, 0))), (notch,),
+                     fx.Push("arm", (60.0, 0), (0, 1)))
+    s = fx.solve(model, 0.01)
+    assert s.force * 60.0 / s.poses["arm"][2] == pytest.approx(1 / rules.notch_compliance(E, B, t, r), rel=1e-2)
+
+
+@settings(max_examples=SLOW, deadline=None)
+@given(st.sampled_from(["circular", "elliptical"]), st.floats(-1.0, 1.0))
+def test_a_notch_hinge_builds_one_solid_in_any_pose(kind, share):
+    from tests.kernel.test_flexures import posed
+
+    p = posed(kind, 2.5 * share * mm)
+    built = evaluate(p)
+    assert is_valid(built.body.shape) and len(solids_of(built.body.shape)) == 1

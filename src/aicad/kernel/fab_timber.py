@@ -95,12 +95,11 @@ def _facts(root, node, profile) -> dict:
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     """A timber member's notes on its drawing and the feature paths they give: `(notes, covered)`. `TIMBER:` its stock
-    and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (marked from
-    the member it sits on, on assembly). `covered`: each framing kit cut of it in `parent` (its tools the kit's
-    envelopes and trim boxes), which the `undimensioned-feature` lint then does not ask of. Nothing for any other
-    part."""
-    from aicad.core.boolean import Cut
-    from aicad.kits.framing import Member, MemberEnvelope, TrimTool
+    and the length to cut; `START:` and `END:` how each end is cut; `NOTCHES:` what it is notched over (drawings,
+    round two: each notch's seat and plumb cut are dimensioned in the view that sees it end on, from the region it
+    removes, `kernel.drawing_regions`). `covered`: none since round two (the kit's notches and trims are dimensioned,
+    so the `undimensioned-feature` lint asks of them). Nothing for any other part."""
+    from aicad.kits.framing import Member
 
     part = node.part
     if not isinstance(part, Member) or node.local_body is None:
@@ -109,10 +108,9 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     out = [f"TIMBER: {d['section']}, cut {d['cut']} long (its longest edge)", f"START: {d['words'][0]}",
            f"END: {d['words'][1]}"]
     if d["notches"]:
-        out.append(f"NOTCHES: over {', '.join(d['notches'])}: mark each from the member it sits on, as set out")
-    cuts = [f for f in (parent.part.features if parent is not None else ()) if isinstance(f, Cut) and
-            f.target is part and f.tools and all(isinstance(t, (MemberEnvelope, TrimTool)) for t in f.tools)]
-    return out, {f.path for f in cuts}
+        out.append(f"NOTCHES: over {', '.join(d['notches'])}: seat and plumb cut as dimensioned; check each against "
+                   f"the member it sits on")
+    return out, set()
 
 
 def write_timber(root, bom, profile) -> tuple[str, list]:
@@ -145,18 +143,22 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     lines += ["", "## Pieces to cut", "", "| stock | cut (mm) | start | end | notched | qty |", "|---|---|---|---|---|---|"]
     lines += [f"| {s} | {c} | {a} | {b} | {'yes' if n else 'no'} | {q} |"
               for (s, c, a, b, n), q in sorted(pieces.items(), key=lambda kv: (kv[0][0], -kv[0][1]))]
+    cap = profile.timber_longest.value if profile is not None and profile.timber_longest is not None else None
+    capped = f", none longer than {cap / 1000:g}m (`[timber] longest`) where its pieces allow" if cap is not None else ""
     lines += ["", "## Lengths to buy", "",
               f"Each section's pieces laid out on the lengths it is sold in ({rules.CUT_LIST.title}: first fit "
               f"decreasing, a {rules.KERF:g}mm kerf between pieces, {rules.END_TRIM:g}mm trimmed off each end), each "
-              f"length the shortest sold that holds its pieces.", "",
+              f"length the shortest sold that holds its pieces{capped}.", "",
               "| stock | length (m) | qty | pieces (mm) | offcut (mm) |", "|---|---|---|---|---|"]
     total_bought = total_used = 0.0
+    over = []
     for section, (spec, cuts) in by_section.items():
         stock = [q.value for q in spec.stock_lengths] if spec is not None else []
         if not stock:
             gaps.append(Gap(section, f"{section}: no stock lengths known", "use a timber card stock"))
             continue
-        laid = rules.lay_out(cuts, stock)
+        laid = rules.lay_out(cuts, stock, cap)
+        over += [(section, x) for x in rules.over_longest(laid, cap)]
         groups: dict = {}
         for length, ps in laid:
             if length is None:
@@ -174,11 +176,14 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
     for section, (spec, cuts) in by_section.items():
         if spec is None:
             continue
-        laid = [x for x in rules.lay_out(cuts, [q.value for q in spec.stock_lengths]) if x[0] is not None]
+        laid = [x for x in rules.lay_out(cuts, [q.value for q in spec.stock_lengths], cap) if x[0] is not None]
         lines.append(f"| {section} | {len(laid)} | {sum(x[0] for x in laid) / 1000:g} |")
     if total_bought:
         lines += ["", f"Bought {total_bought / 1000:g}m, cut {total_used / 1000:.2f}m: "
                       f"{100 * (1 - total_used / total_bought):.0f}% offcut and kerf."]
+    for section, (length, ps) in over:
+        lines += ["", f"A {length / 1000:g}m length of {section} is over `[timber] longest` ({cap / 1000:g}m): "
+                      f"{' + '.join(str(x) for x in ps)}mm needs it (or a splice over a support)."]
     nails = nail_totals(root)
     if nails:
         lines += ["", "## Nail schedule", "", "| joint | through | into | nails | how |", "|---|---|---|---|---|"]
@@ -212,9 +217,12 @@ def write_timber(root, bom, profile) -> tuple[str, list]:
             lines.append(f"| {spec.title} | {n} | {spec.uplift / 1000:.2f} ({kind}) | {spec.source.title} |")
         lines += ["", "Each anchor's nails come with it or are bought to its maker's list (galvanised, as the anchor "
                       "is); `framing.uplift` checks what each carries."]
+    from aicad.kernel.fab_boards import board_nodes
+
+    sheets = "" if board_nodes(root, profile) else " the cladding, roof sheathing and floor deck,"
     lines += ["", "Not given: the timber's moisture content and preservative treatment (outdoor framing is pressure "
-                  "treated), the order of erection, the cladding, roof sheathing and floor deck, and any fixing "
-                  "to the ground.", ""]
+                  f"treated), the order of erection,{sheets} and any fixing to the ground."
+              + (" The sheets' cut list is `boards.md`." if not sheets else ""), ""]
     return "\n".join(lines), gaps
 
 

@@ -437,10 +437,14 @@ def test_each_registered_lint_matches_its_implementation():
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
             # the tire example: the moulding lints
             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+            # mould tooling: core pins, sink, ribs
+            "mould-core-pin", "mould-sink", "mould-rib",
             # the vise's gaps: the turning lints
             "turn-stock", "turn-off-axis", "wound-cut",
+            # plan rev 2 item 10: the gear-cutting lints
+            "gear-runout", "gear-keyway", "gear-teeth",
             # the bicycle example: the welded tubes' stock
-            "tube-stock",
+            "tube-stock", "tube-bend",
 
             # the PC case: the sheet lints, read off the flat pattern
             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
@@ -449,6 +453,12 @@ def test_each_registered_lint_matches_its_implementation():
             "timber-stock", "timber-length",
             # the table: the wood lints
             "wood-stock", "wood-blank", "wood-grain",
+            # the shed's sheet goods: the boards' stock and size
+            "board-stock", "board-size",
+            # plan rev 2 item 10: the profile-cutting lints
+            "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
+            # plan rev 2 item 10: the sewn lints
+            "sewn-stock", "sewn-width",
             # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
             "sheet-clinch", "mould-boss-sink"} == set(LINTS)
     for code, info in LINTS.items():
@@ -507,7 +517,10 @@ def test_each_registered_lint_matches_its_implementation():
                                            # F1: a B-rep hole no feature lists, raised by the pack (Task 6)
                                            "unlisted-hole",
                                            # F1: a rail's end distance outside its maker's, raised by the pack (Task 7)
-                                           "fab-rail-end"}
+                                           "fab-rail-end",
+                                           # hardware spec §6: a cut over its maker's longest piece, a cable core no
+                                           # crimp contact takes, raised by the pack
+                                           "fab-stock-length", "fab-contact-wire"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

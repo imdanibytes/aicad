@@ -39,10 +39,13 @@ How it is made (each half; `SIDE` mirrors it):
 
 What it reports: the halves do not interfere; the moulding lints find the letters' sides undrafted (OCCT cannot draft
 a font's outline: OCCT-200, so lettering is refused a taper) and the counterbores' floors and the letters' feet sharp
-inside corners. Those are true of the model and stay visible. The bosses' 3.3mm walls round their pilots are over 60%
-of the 2mm wall they stand on, so `mould-boss-sink` notes they may sink on the outside (cored bosses are the fix,
-not modelled). Not modelled: the parting line's shut-off and the mould's gates, ejector pins and cooling (aicad models
-no mould, only reads a part for one), the motor and the battery's latch."""
+inside corners; the bosses solid below their pilots, 10mm across on a 2mm wall, sinking the face opposite
+(`mould-sink`: Fabcon's 0.6 x the wall), and their 3.3mm walls round the pilots over 60% of that wall
+(`mould-boss-sink`, an info: the screw's own rule); the pilots' core pins 12mm deep, 5 x their 2.4mm and straight,
+and the clearance holes' pins straight (`mould-core-pin`: Envalior's 2 x for a blind pin under 5mm, and drafted pins;
+a `Holes` hole is straight). Those are true of the model and stay visible: a production drill cores its bosses out
+round the screw and drafts its pins. Not modelled: the parting line's shut-off and the mould's gates, ejector pins and
+cooling, the motor and the battery's latch."""
 
 from aicad import (
     Assembly,

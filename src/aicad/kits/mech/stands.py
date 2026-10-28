@@ -87,8 +87,9 @@ class Stop:
 
 
 class Member:
-    """One beam of a link's: its line (u, v points in the link's own frame), its tube's `od` and `wall` (mm) and how
-    many `sides` share it. `stands` reads them from the link's `weld.tube`s that lie in its own x and y."""
+    """One beam of a link's: its line (u, v points in the link's own frame), its tube's `od` and `wall` (mm: a butted
+    tube's thinnest, its middle's) and how many `sides` share it. `stands` reads them from the link's `weld.tube`s
+    that lie in its own x and y."""
 
     def __init__(self, link, points, od: float, wall: float, sides: int, name: str):
         self.link, self.points, self.od, self.wall, self.sides, self.name = link, points, od, wall, sides, name
@@ -106,7 +107,12 @@ class Member:
 def members_of(link) -> list:
     """`Member`s of `link` (a sub-assembly of `weld.tube`s, or one): its tubes whose legs lie in its own x and y,
     alike ones (their legs the same in x and y: a left and a right) as one with `sides` = how many."""
-    from aicad.kits.weld import Tube
+    from aicad.kits.weld import Tube, butt_stations
+
+    def thinnest(t) -> float:
+        # a butted tube's thinnest wall (its middle's) for the whole member, conservative: the section's area and
+        # modulus where it is least, which is where its stress is read against the yield, and the pin's bearing too
+        return min(w for _, w in butt_stations(t)) if getattr(t, "butt", ()) else t.wall.value
 
     tubes = [link] if isinstance(link, Tube) else [c for c in getattr(link, "children", {}).values()
                                                    if isinstance(c, Tube)]
@@ -118,12 +124,12 @@ def members_of(link) -> list:
         if any(abs(a[2] - b[2]) > 1e-6 * max(1.0, math.dist(a, b)) for a, b in legs):
             continue  # it crosses the plane (a cross rail): not one of the link's beams in the plane
         pts = [legs[0][0][:2]] + [b[:2] for _, b in legs]
-        key = tuple((round(p[0], 3), round(p[1], 3)) for p in pts) + (round(t.od.value, 4), round(t.wall.value, 4))
+        key = tuple((round(p[0], 3), round(p[1], 3)) for p in pts) + (round(t.od.value, 4), round(thinnest(t), 4))
         groups.setdefault(key, []).append((t, pts))
     out = []
     for key, items in groups.items():
         t, pts = items[0]
-        out.append(Member(link, [tuple(p) for p in pts], t.od.value, t.wall.value, len(items),
+        out.append(Member(link, [tuple(p) for p in pts], t.od.value, thinnest(t), len(items),
                           f"{short_name(t)}" + (f" (x{len(items)})" if len(items) > 1 else "")))
     return out
 

@@ -346,8 +346,9 @@ def _rest(r) -> tuple:
 def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:
     """`(rows, findings)` for one machined part `node` (a `Built`) in its shop `frame`: a row for each hole of each of
     its `Holes` features in declaration order, then of the mounts of the clips screwed to it (`assembly`, the
-    `Built` that holds the part and its clips; `kernel.clips.mount_hole`); the positions are the mouths in the shop
-    frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
+    `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then of the split bores the assembly bored
+    it with another part (`mech.split_bore`: its half, "bored with <other> bolted on", `kernel.split_bores`); the
+    positions are the mouths in the shop frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
     feature or mount lists is an `unlisted-hole` warning, never a row."""
     from aicad.core.features import Holes
     from aicad.kernel.hole_checks import hole_axes
@@ -372,11 +373,46 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
+        from aicad.kernel.split_bores import split_rows
+
+        for rows, axis in split_rows(node, frame, assembly):  # its half of a bore shared with the part bolted on
+            groups.append(rows)
+            axes.append(axis)
+    axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)
     from aicad.process import process_of
 
     if process_of(node.part, profile).value == "tube":  # its bore and the weld kit's vents: welds.md lists them
         return _numbered(groups), []
     return _numbered(groups), _unlisted(node, frame, axes)
+
+
+def _turned_axes(node) -> list:
+    """`[(point, direction)]` in the part's own axes: each cylinder a cutting `Revolve` of `node`'s part made, on its
+    axis at the middle of its extent (a turned bore, which a lathe bores and the drawing dimensions as the turned
+    profile's: `kernel.drawing_auto._turned`, never a `Holes` feature)."""
+    from aicad.core.features import Revolve
+    from aicad.kernel.lint import _tight_bounds
+
+    body = node.local_body
+    cuts = [f for f in node.part.features if isinstance(f, Revolve) and getattr(f, "cut", False)]
+    if body is None or not cuts:
+        return []
+    out = []
+    for key, tags in body.table.faces.items():
+        if not any(t.feature in cuts for t in tags):
+            continue
+        face = getattr(key, "face", key)
+        srf = BRepAdaptor_Surface(face)
+        if srf.GetType() != GeomAbs_Cylinder:
+            continue
+        ax = srf.Cylinder().Axis()
+        o, d = ax.Location(), ax.Direction()
+        o, d = (o.X(), o.Y(), o.Z()), (d.X(), d.Y(), d.Z())
+        b = _tight_bounds(face)
+        mid = tuple((b[i] + b[i + 3]) / 2 for i in range(3))
+        t = _dot(tuple(m - c for m, c in zip(mid, o)), d)
+        out.append((tuple(c + t * e for c, e in zip(o, d)), d))
+    return out
 
 
 def _unlisted(node, frame, axes) -> list[Diagnostic]:

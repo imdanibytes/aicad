@@ -174,7 +174,11 @@ def test_the_builtin_materials():
                               "c16", "c24", "spf",
                               # the table example: solid woods
                               "white_oak", "red_oak", "walnut", "cherry", "maple", "ash", "beech", "birch", "poplar",
-                              "douglas_fir", "white_pine"}
+                              "douglas_fir", "white_pine",
+                              # the shed: its deck and roof sheathing
+                              "osb3",
+                              # plan rev 2 item 10: the chair's sewn canvas
+                              "polyester_canvas"}
 
 
 def test_the_fibreboards_are_built_in():
@@ -216,7 +220,7 @@ def test_an_unknown_process_stops_the_build_at_the_class_line():
     result = build(Lasered())
     [d] = result.diagnostics
     assert (d.level, d.code, d.path) == ("error", "unknown-process", "lasered")
-    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, tube, sheet, timber, wood, wound, none)"
+    assert d.message == "unknown process 'laser' (kinds: fdm, sls, cnc, cast, mould, turn, gear, tube, sheet, cut, timber, wood, wound, board, sewn, none)"
     assert d.source == f"{HERE}:{line_of('class Lasered(')}"
     assert not result.ok and result.built is None
 
@@ -406,9 +410,9 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 
 def test_every_process_has_a_settings_section_or_none():
-    assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None,
-                                                                     "tube": None, "sheet": "sheet", "timber": None, "wood": "wood",
-                                                                     "wound": None, "none": None}
+    assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None, "gear": None,
+                                                                     "tube": None, "sheet": "sheet", "cut": "cut", "timber": "timber", "wood": "wood",
+                                                                     "wound": None, "board": "board", "sewn": "sewn", "none": None}
 
 
 # --- process and material are reserved for everything but the class attribute ----------------

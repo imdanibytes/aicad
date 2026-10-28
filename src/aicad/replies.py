@@ -1058,6 +1058,15 @@ def card_text(card) -> str:
     return "\n".join(lines)
 
 
+def animation_text(shown: dict, path) -> str:
+    """An animation's line: `iso  800x600  46 frames (fold 0 to 86.6deg; camera orbit)  <path>`."""
+    said = [", ".join(f"{m['motion']} {m['low']:g} to {m['high']:g}{m['unit']}" for m in shown["motions"])]
+    if shown.get("camera"):
+        said.append(f"camera {shown['camera']}")
+    return (f"{shown['view']}  {shown['width']}x{shown['height']}  {shown['frames']} frames "
+            f"({'; '.join(s for s in said if s)})  {path}")
+
+
 def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     """A view's legend, indented: its numbered markers, then how many
     labelled faces are not visible in this view (`--json` lists them); an
@@ -1258,6 +1267,27 @@ def skills_lines(skills: list[dict]) -> list[str]:
     return lines
 
 
+CARD_WHYS = 4  # a card followed on more parts than this is summarised by spec
+CARD_NAMED = 2  # the parts named per spec in the summary
+
+
+def _card_why(card: dict) -> str:
+    """Why the block lists `card`: each part that follows it, or, on more than `CARD_WHYS` parts (and an `"on"`
+    entry), each spec with how many parts follow it and the first `CARD_NAMED` of them."""
+    on = card.get("on")
+    if not on or len(card["why"]) <= CARD_WHYS:
+        return "; ".join(card["why"])
+    out = []
+    for spec, paths in on.items():
+        if len(paths) == 1:
+            out.append(f"{spec} on {paths[0]}")
+            continue
+        more = len(paths) - CARD_NAMED
+        named = ", ".join(paths[:CARD_NAMED]) + (f" and {more} more" if more > 0 else "")
+        out.append(f"{spec} on {len(paths)} parts: {named}")
+    return "; ".join(out)
+
+
 def cards_lines(cards: list[dict]) -> list[str]:
     """The block after the skills block (M2e Task 4), from a build reply's `"cards"`: a line naming the cards the
     build follows and how to read one, then each card's conventions as Check items, with their sources, under a line
@@ -1265,12 +1295,16 @@ def cards_lines(cards: list[dict]) -> list[str]:
 
         cards: vesa (aicad card NAME, aicad://cards/NAME)
         check vesa MIS-D 100 (follows on bracket):
-          [ ] pad-only: The bracket touches the display only on the pad. (VESA FDMI, the mounting pad)"""
+          [ ] pad-only: The bracket touches the display only on the pad. (VESA FDMI, the mounting pad)
+
+    A card followed on more than `CARD_WHYS` parts is summarised by spec (the shed's 64 timber members):
+    `check timber (timber 47 x 100mm C16 on 21 parts: shed.bearer_0, shed.bearer_1 and 19 more; ...)`."""
     if not cards:
         return []
     lines = [f"cards: {', '.join(c['name'] for c in cards)} (aicad card NAME, aicad://cards/NAME)"]
     for c in cards:
-        lines.append(f"check {', '.join(c['specs'])} ({'; '.join(c['why'])}):")
+        summarised = c.get("on") and len(c["why"]) > CARD_WHYS
+        lines.append(f"check {c['name'] if summarised else ', '.join(c['specs'])} ({_card_why(c)}):")
         lines += [f"  [ ] {item['id']}: {item['text']} ({item['source']})" for item in c["checks"]]
     return lines
 
@@ -1334,13 +1368,27 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False) -> str:
+def animation_file(name: str, view: str, fmt: str = "gif", camera: str | None = None) -> str:
+    """The file an animation writes: `<name>-animate-<view>.<fmt>`; along a camera path `<name>-animate-<v1>-<v2>...`,
+    an orbit `<name>-animate-<view>-orbit...`."""
+    if camera and camera != "orbit":
+        view = camera.replace(",", "-")
+    elif camera == "orbit":
+        view = f"{view}-orbit"
+    return f"{name}-animate-{view}.{fmt}"
+
+
+def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False,
+                field: str | None = None) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (M2d Task 8: friction 22). A negative
     offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
     part in its print pose (L1 `render --print`) is `<name>-print-<view>...`,
-    an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`."""
+    an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`, a field's (`render --field stress`)
+    `<name>-stress-<view>...`."""
+    if field:
+        name = f"{name}-{field}"
     if print_pose:
         name = f"{name}-print"
     if explode:

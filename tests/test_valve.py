@@ -1,7 +1,9 @@
 """The hose pressure regulator example (`examples/valve`): it builds clean, every check passing; its chambers join the
 inlet to the outlet through the piston, sealed, the spring chamber vented, and the piston on its seat parts them; its
-wetted walls hold 15 bar; the three glands, the spring, the bonnet's thread and the regulation pass. Without the
-head's O-ring the outlet leaks into the vented spring chamber."""
+wetted walls hold 15 bar; the three glands, the spring, the bonnet's thread, the hose washer and the regulation pass
+(fluids round two: the seal line matched to the tube's O-ring holds the set point within 0.1 bar over 3 to 8 bar in).
+The diaphragm variant (`parts/diaphragm.py`) builds clean open and shut, its diaphragm clamped, its dead band the
+tube's X-ring's alone."""
 import shutil
 from pathlib import Path
 
@@ -32,7 +34,7 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 33
+    assert len(result.checks) == 37
 
 
 def test_its_chambers(result):
@@ -75,33 +77,35 @@ def test_its_wrench_flats(result):
 
 
 def test_its_regulation(result):
-    assert _named(result, "set point at 3bar").measured == "1.69bar"
-    assert _named(result, "set point at 8bar").measured == "1.99bar"
-    assert _named(result, "dead band").measured == "±0.21bar"
+    assert _named(result, "regulator: set point at 3bar in").measured == "1.71bar"
+    assert _named(result, "regulator: set point at 8bar in").measured == "1.76bar"
+    assert _named(result, "regulator: set point drift over 3 to 8bar in").measured == "+0.055bar"
+    assert _named(result, "regulator: dead band").measured == "±0.47bar"  # both ways: twice the earlier reading
+    assert "the outlet line drops" in _named(result, "regulator: droop at 15 L/min").message
 
 
 def test_its_probes_read_the_regulation(result):
-    """Simulation mode: at the default inlet (3 bar) the outlet probe is the set point check's 1.69bar, the dead band
+    """Simulation mode: at the default inlet (3 bar) the outlet probe is the set point check's 1.71bar, the dead band
     either side of it, and the lift the full flow needs is the check's."""
     from aicad.sim import read_probes
 
     probes, errors = read_probes(result.built, result.profile)
     by = {p.name: p for p in probes}
     assert not errors
-    assert by["outlet pressure"].unit == "bar" and f"{by['outlet pressure'].value:.2f}bar" == "1.69bar"
-    assert by["outlet, rising (closes)"].value - by["outlet pressure"].value == pytest.approx(0.21, abs=0.01)
-    assert f"{by['lift for 15 L/min'].value:.2f}mm" == _named(result, "lift for 15 L/min at 3bar").measured
+    assert by["outlet pressure"].unit == "bar" and f"{by['outlet pressure'].value:.2f}bar" == "1.71bar"
+    assert by["outlet, rising (closes)"].value - by["outlet pressure"].value == pytest.approx(0.47, abs=0.01)
+    assert f"{by['lift for 15 L/min'].value:.2f}mm" == _named(result, "regulator: lift for 15 L/min at 3bar").measured
 
 
 def test_a_sweep_of_the_inlet(tmp_path):
     """Below the set point the outlet follows the inlet (the piston stands open, no lift is read); above it the
-    outlet holds about 1.7 bar, rising a little with the inlet; only the root's param changes, so the parts hit."""
+    outlet holds about 1.7 bar, rising a little with the inlet (the rim's land: 0.055 bar over 3 to 8); only the root's param changes, so the parts hit."""
     from aicad.sim.sweep import csv_text, parse_range, run
 
     root = Path(shutil.copytree(VALVE, tmp_path / "valve", ignore=IGNORE))
     out = run("parts/valve.py", root, parse_range("inlet=1bar,3bar,8bar"))
     by = {s.name: s for s in out["series"]}
-    assert by["outlet pressure"].values == pytest.approx([1.0, 1.688, 1.994], abs=0.005)
+    assert by["outlet pressure"].values == pytest.approx([1.0, 1.707, 1.762], abs=0.005)
     assert by["lift for 15 L/min"].values[0] is None and by["lift for 15 L/min"].values[1] > 0
     assert csv_text(out).splitlines()[0].startswith("inlet (bar),outlet pressure (bar),")
 
@@ -133,3 +137,21 @@ def test_a_seal_left_loose_names_ride(tmp_path_factory):
     [c] = [c for c in r.checks if c.name.startswith("build_order")]
     assert not c.passed and c.code == "no-build-order", c.message
     assert "goes on with the part whose groove holds it: ride it on that part" in c.message, c.message
+
+
+@pytest.fixture(scope="module", params=[1.0, 0.0], ids=["open", "shut"])
+def diaphragm(request, tmp_path_factory):
+    root = Path(shutil.copytree(VALVE, tmp_path_factory.mktemp("d") / "valve", ignore=IGNORE))
+    return request.param, build_file("parts/diaphragm.py", root=root, overrides={"lift": f"{request.param}mm"})
+
+
+def test_the_diaphragm_variant_builds_clean(diaphragm):
+    lift, result = diaphragm
+    bad = [c for c in result.checks if not c.passed]
+    assert not bad, [c.message for c in bad]
+    loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
+    assert not loud, [(d.code, d.message[:200]) for d in loud]
+    names = {c.name: c for c in result.checks}
+    assert ("passages(inlet, outlet) shut" in names) == (lift == 0)
+    assert "compressed 25%" in names["diaphragm seated"].message
+    assert names["regulator: dead band"].measured == "±0.08bar"

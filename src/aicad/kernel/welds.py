@@ -16,7 +16,9 @@ Sampled at `SAMPLES` generators; the curve's length within 0.1% of a finer read 
 
 **As built** (`run_joint`): the branch touches each part it is welded to (within `TOUCH`), and its body is one
 solid (a cope that leaves a piece past the run is a stub); a slot and a socket cut something. Their weld lengths are
-read from the B-rep: a slot's, the slot's edges on the tube's outside; a socket's, its mouth's edges.
+read from the B-rep: a slot's, the slot's edges on the tube's outside; a socket's, its mouth's edges. A plate tab on a
+tube's side (`tab_welds`): its fitted edges on its two plate faces (the weld down each side), and the dihedral
+between each plate face and the tube's outside along them; a tab is no vent concern.
 
 **Vents** (`run_vents`): a tube is vented when one of its ends is sealed by no joint, it has a `Holes` feature, or a
 cope's `vent=True` joins its bore to a vented tube's."""
@@ -37,7 +39,14 @@ from OCP.TopoDS import TopoDS
 
 from aicad import tube_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of, volume
+from aicad.kernel.faces import (
+    FaceKey,
+    edges_of,
+    faces_of,
+    solids_of,
+    volume,
+    volume_props,
+)
 from aicad.kernel.history import shapes_of
 
 SAMPLES = 720  # generators read round a cope
@@ -296,6 +305,75 @@ def _mouth(block, call: str) -> float:
     return total
 
 
+def _plate_normal(shape) -> np.ndarray:
+    """A plate's normal: its largest planar face's (`kernel.cut_lints`' plate, read without a profile)."""
+    from aicad.kernel.faces import area, is_planar, plane_normal
+
+    planes = [f for f in faces_of(shape) if is_planar(f)]
+    return np.asarray(plane_normal(max(planes, key=area)), float) if planes else np.array((0.0, 0.0, 1.0))
+
+
+def _tube_axes(run) -> list:
+    """A built tube's straight legs as `(point, unit direction)` in the frame its `placement` puts it in."""
+    out = []
+    for a, b in _own_legs(run.part):
+        pa, pb = _trsf_point(run.placement, a), _trsf_point(run.placement, b)
+        d = pb - pa
+        out.append((pa, d / np.linalg.norm(d), float(np.linalg.norm(d))))
+    return out
+
+
+def _radial(axes, p) -> np.ndarray:
+    """The unit vector from the nearest point of the nearest leg's axis (kept between its ends) out to `p`."""
+    best = None
+    for o, d, length in axes:
+        t = max(0.0, min(length, float((p - o) @ d)))
+        w = p - (o + t * d)
+        gap = float(np.linalg.norm(w))
+        if best is None or gap < best[0]:
+            best = (gap, w)
+    w = best[1]
+    return w / np.linalg.norm(w) if np.linalg.norm(w) > 1e-12 else w
+
+
+def tab_welds(branch, run, call: str) -> dict:
+    """A tab welded to a tube's side, as built (`weld.tab`): `length` (mm, the fitted edges on its two plate faces:
+    the weld down each side), `psi` (least, most) deg (the dihedral between the plate face and the tube's outside
+    along those edges, 180deg less the angle between their outward normals: 90deg for a tab square to the tube's
+    surface) or None, and `t` (the plate's thickness, mm)."""
+    from aicad.kernel.faces import extent_along, is_planar, plane_normal
+
+    shape = branch.local_body.shape
+    n = _plate_normal(shape)
+    lo, hi = extent_along(shape, (0.0, 0.0, 0.0), tuple(n))
+    mine = {FaceKey(f) for f in _cut_faces(branch, call)}
+    owners = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, owners)
+    axes = _tube_axes(run)
+    rot = branch.placement
+    total, psi = 0.0, []
+    for edge in edges_of(shape):
+        faces = [TopoDS.Face(f) for f in shapes_of(owners.FindFromKey(edge))]
+        if not any(FaceKey(f) in mine for f in faces):
+            continue
+        plate = [f for f in faces if FaceKey(f) not in mine and is_planar(f)
+                 and abs(abs(float(np.asarray(plane_normal(f)) @ n)) - 1) < 1e-6]
+        if not plate:
+            continue  # an edge across the thickness, or onto another cut face
+        total += _edge_length(edge)
+        n1 = np.asarray(plane_normal(plate[0]), float)
+        if rot is not None:
+            n1 = _trsf_point(rot, n1) - _trsf_point(rot, (0.0, 0.0, 0.0))
+        c = BRepAdaptor_Curve(edge)
+        for s in np.linspace(c.FirstParameter(), c.LastParameter(), 5):
+            q = c.Value(float(s))
+            p = _trsf_point(rot, (q.X(), q.Y(), q.Z()))
+            er = _radial(axes, p)
+            if np.linalg.norm(er) > 0:
+                psi.append(180.0 - math.degrees(math.acos(max(-1.0, min(1.0, float(n1 @ er))))))
+    return {"length": total, "psi": (min(psi), max(psi)) if psi else None, "t": hi - lo}
+
+
 def _name(node, part) -> str:
     return part.path[len(node.part.path) + 1:] if part.path.startswith(node.part.path + ".") else part.path
 
@@ -328,6 +406,19 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
                               "psi": (float(read.min()), float(read.max())),
                               "beta": branch.part.od.value / onto[i].part.od.value})
                 least = float(read.min()) if least is None else min(least, float(read.min()))
+    elif kind == "tab":
+        tw = tab_welds(branch, onto[0], call)
+        if tw["length"] < 1e-6:
+            problems.append(f"the tab's fit cuts nothing from {bname}: it does not reach {names[0]}'s outside; move "
+                            f"its edge onto the tube (inside its wall: the fit leaves it on the round)")
+        welds.append({"onto": names[0], "length": tw["length"], "end": None, "psi": tw["psi"], "beta": None,
+                      "tab": True})
+        if tw["psi"] is not None:
+            least = tw["psi"][0]
+        # the tube's wall where the tab sits (a butted tube's: its butt or its middle), not its butts' everywhere
+        at = node.to_local(_centre(branch.body.shape))
+        leg = min(tw["t"], *(_wall_there(o.part, at) for o in onto if hasattr(o.part, "wall")))
+        return {"problems": problems, "welds": welds, "least": least, "leg": leg}
     else:
         target = branch if kind == "slot" else onto[0]
         removed = volume(target.own.shape) - volume(target.local_body.shape) if target.own is not None else 0.0
@@ -339,12 +430,58 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
                   _mouth(target, call))
         welds.append({"onto": names[0], "length": length, "end": _sealed_end(branch, onto[0]), "psi": None,
                       "beta": None})
-    leg = min([branch.part.wall.value] + [o.part.wall.value for o in onto if hasattr(o.part, "wall")])
-    return {"problems": problems, "welds": welds, "least": least, "leg": leg}
+    legs = _kit_args(node, call).get("legs")
+    beads = beads_of(node, call)
+    if legs:  # a cope's, per run: `weld.cope` reads each from the walls where it is welded (a butted tube's), or leg=
+        leg = min(legs)
+    else:  # a slot's or a socket's: the walls at the weld, the branch's at its welded end (a butted tube's butt)
+        from aicad.kits.weld import end_walls
+
+        end = _sealed_end(branch, onto[0])
+        tip = node.to_local(branch.to_world(tips(branch.part)[end]))
+        leg = min([end_walls(branch.part)[end]] + [_wall_there(o.part, tip) for o in onto if hasattr(o.part, "wall")])
+    for w in welds:
+        i = names.index(w["onto"]) if w["onto"] in names else None
+        w["leg"] = legs[i] if legs and i is not None else leg
+        w["bead"] = beads.get(onto[i].part.name) if i is not None else None
+    return {"problems": problems, "welds": welds, "least": least, "leg": leg, "beads": list(beads.values())}
+
+
+def _wall_there(part, p) -> float:
+    """`part`'s wall (mm) where its centreline passes nearest `p` (its assembly's axes): a butted tube's there
+    (`weld._wall_near`), else its one wall."""
+    from aicad.kits.weld import Tube, _wall_near
+
+    return _wall_near(part, tuple(p)) if isinstance(part, Tube) else part.wall.value
+
+
+def _centre(shape) -> tuple:
+    """`shape`'s centre of mass (its volume's)."""
+    c = volume_props(shape).CentreOfMass()
+    return (c.X(), c.Y(), c.Z())
+
+
+def _kit_args(node, call: str) -> dict:
+    """The arguments the weld kit recorded for its call `call` in `node`'s assembly (`KitCall.args`)."""
+    return next((c.args for c in node.part.__dict__.get("_kit_calls", ()) if c.name == call), {})
+
+
+def beads_of(node, call: str) -> dict:
+    """`{run name: (bead's built node, volume mm³)}` of each bead the cope `call` made in `node`'s assembly
+    (`weld.Bead`), as built."""
+    out = {}
+    for role in _kit_args(node, call).get("beads", ()):
+        b = node.children.get(f"{call}_{role}")
+        if b is not None and b.local_body is not None:
+            out[role.removeprefix("bead_")] = (b, volume(b.local_body.shape))
+    return out
 
 
 def weld_text(w: dict) -> str:
     """One weld in words: `onto head: weld 96.3mm round, dihedral 73.0 to 139.7deg, beta 0.75`."""
+    if w.get("tab"):
+        angles = "" if w["psi"] is None else f", dihedral {w['psi'][0]:.1f} to {w['psi'][1]:.1f}deg"
+        return f"onto {w['onto']}: weld {w['length']:.1f}mm down both sides{angles}"
     if w["psi"] is None:
         return f"onto {w['onto']}: weld {w['length']:.1f}mm along its edges"
     return (f"onto {w['onto']}: weld {w['length']:.1f}mm round, dihedral {w['psi'][0]:.1f} to {w['psi'][1]:.1f}deg, "
@@ -359,12 +496,17 @@ def run_joint(node, decl, call) -> CheckResult:
     f = joint_facts(node, decl.kind, branch, onto, decl.call, _name(node, decl.branch),
                     [_name(node, p) for p in decl.onto])
     problems, least = list(f["problems"]), f["least"]
-    text = "; ".join([*(weld_text(w) for w in f["welds"]), f"fillet, leg about the thinner wall ({f['leg']:.3g}mm)"])
+    if decl.kind == "cope":
+        beads = "".join(f", its bead {v:.0f}mm³" for _, v in f["beads"])
+        leg = f"fillet, leg {f['leg']:.3g}mm (the thinner wall where it is welded, or leg=){beads}"
+    else:
+        leg = f"fillet, leg about the thinner wall ({f['leg']:.3g}mm)"
+    text = "; ".join([*(weld_text(w) for w in f["welds"]), leg])
     if least is not None and least < rules.ACUTE_FAIL:
         problems.append(f"its smallest dihedral {least:.1f}deg is under {rules.ACUTE_FAIL:g}deg: a torch can't reach "
                         f"the weld's root ({rules.DOWSWELL.title.split(',')[0]}); meet the run more squarely, or join "
                         f"it another way")
-    expected = f">= {rules.ACUTE_WARN:g}deg" if decl.kind == "cope" else None
+    expected = f">= {rules.ACUTE_WARN:g}deg" if decl.kind in ("cope", "tab") else None
     shown = None if least is None else f"{least:.1f}deg"
     if problems:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({text})", shown, expected)
@@ -397,6 +539,8 @@ def run_vents(node, decl, call) -> CheckResult:
         return tubes.setdefault(p, {"sealed": {}, "how": []})
 
     for kind, branch, onto, vent in decl.joints:
+        if kind == "tab":  # a plate on a tube's side seals nothing: no vent concern
+            continue
         b = _child(node, branch, decl)
         e = entry(branch)
         end = _sealed_end(b, _child(node, onto[0], decl))
@@ -435,4 +579,7 @@ def run_vents(node, decl, call) -> CheckResult:
                        f"vent (a Holes feature in the tube's class), or weld.cope(..., vent=True); or allow("
                        f"'weld-vent', reason=...)" + (f". Vented: {said}" if said else ""),
                        f"{len(sealed)} sealed", "0 sealed", warns="weld-vent")
+    if not tubes:  # only tabs: a plate on a tube's side seals no end
+        return _result(node, decl, PASS, f"{decl.label}: no weld seals a tube's end (its tabs seal none)", "0 sealed",
+                       "0 sealed")
     return _result(node, decl, PASS, f"{decl.label}: every tube has a way out: {said}", "0 sealed", "0 sealed")

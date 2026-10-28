@@ -1,6 +1,7 @@
 """`mech.Linkage` (the folding chair): a planar linkage's solve, its refusals, its motion as `Planar` moves, its sweep
 by `turns`, and `mech.stands`' statics of one pose."""
 import math
+import re
 
 import pytest
 
@@ -160,6 +161,9 @@ def test_turns_sweeps_the_links_through_the_range():
     sweep = next(c for c in result.checks if c.name == "turns(crank)")
     assert sweep.passed, sweep.message
     assert "crank at -20deg to crank at 40deg" in sweep.message
+    # the chair's review: the layers proved apart along the normal are counted under their own reason
+    assert re.search(r"; \d+ pairs side by side along the linkage's plane normal, proved apart at once", sweep.message), \
+        sweep.message
 
 
 def test_turns_finds_the_crank_hitting_a_post():
@@ -252,6 +256,25 @@ def test_the_grip_is_shared_by_push():
                           feet=[(f, (430, 0)), (r, (-40, 0))], stops=stop, friction=1.0))
     # 300N along the floor on 1300N of push: each foot needs about the same ratio when they share it by push
     assert float(got["grip"].measured) == pytest.approx(300 / 1300, rel=0.05)
+
+
+def test_a_butted_members_section_is_its_thinnest_wall():
+    """Review: a frame member read a butted tube's `wall` (its butts'); its section is the middle's, thinnest,
+    conservative for its stress and its pin's bearing."""
+    from aicad.kits import weld
+    from aicad.kits.mech.stands import members_of
+
+    class Frame(Assembly):
+        def build(self):
+            self.plain = weld.tube((0 * mm, 0 * mm, 0 * mm), (400 * mm, 0 * mm, 0 * mm), od=25.4 * mm, wall=1.2 * mm)
+            self.butted = weld.tube((0 * mm, 50 * mm, 0 * mm), (400 * mm, 50 * mm, 0 * mm), od=25.4 * mm,
+                                    wall=1.2 * mm, butt=weld.Butt(0.7 * mm, length=(80 * mm, 60 * mm)))
+
+    r = build(Frame())
+    [plain] = members_of(r.built.children["plain"].part)
+    [butted] = members_of(r.built.children["butted"].part)
+    assert plain.wall == 1.2 and butted.wall == 0.7
+    assert butted.area == pytest.approx(math.pi * (25.4 ** 2 - 24.0 ** 2) / 4)
 
 
 def test_a_stop_that_would_pull_fails():

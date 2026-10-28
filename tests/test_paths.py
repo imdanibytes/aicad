@@ -312,8 +312,10 @@ def test_a_port_named_like_a_child_part_is_a_duplicate_name():
 
 def test_a_port_named_like_a_param_is_a_duplicate_name():
     err = _duplicate(PortNamedLikeAParam())
-    assert err.message == ("'wall' is already a parameter; ports and parameters share one namespace, "
-                           "pick another port name")
+    assert err.message == ("'wall' is already a parameter; ports and parameters share one namespace (self.wall, the "
+                           "path port_named_like_a_param.wall and -o wall= all name the parameter), pick another port "
+                           "name, like 'wall_port' (a motion's port is often named for the motion: 'folding' beside a "
+                           "'fold' angle)")
 
 
 def test_a_feature_named_like_a_port_is_a_duplicate_name():
@@ -355,7 +357,7 @@ def _feature_classes() -> list[type]:
 
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
-    from aicad import Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Sketch, Spine, Split, Sweep, deg
+    from aicad import Chamfer, Cylinder, Draft, Extrude, HelicalSweep, Loft, Revolve, Rib, Sketch, Spine, Split, Sweep, deg
     from aicad.core.features import Placed
 
     return {
@@ -367,6 +369,7 @@ def _instances() -> dict[type, Feature]:
         Chamfer: Chamfer(1 * mm, edges_of=face),
         Shell: Shell(face, 1 * mm),
         Extrude: Extrude(Sketch.rect(1 * mm, 1 * mm), 1 * mm),
+        Rib: Rib(Sketch.stroke([(0 * mm, 0 * mm), (5 * mm, 0 * mm)], 1 * mm), 1 * mm),
         Revolve: Revolve(Sketch.rect(1 * mm, 1 * mm), offset=-0.5 * mm),
         Loft: Loft([Sketch.rect(1 * mm, 1 * mm), Sketch.rect(1 * mm, 1 * mm).at(0 * mm, 0 * mm, 1 * mm)]),
         Split: Split(face, at=face),

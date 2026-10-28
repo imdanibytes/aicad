@@ -11,6 +11,7 @@ registered but never recorded shows no features, ports or children.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, HelicalSweep, Holes, Loft, Revolve, Split, Sweep
+from aicad.core.freeform import Skin
 from aicad.core.graph import Feature
 from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child, source_of
 from aicad.core.placement import Placement
@@ -154,6 +155,8 @@ def feature_args(feature: Feature) -> dict:
         return _with_kit(out, feature.sketch)
     if isinstance(feature, Loft):
         return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
+    if isinstance(feature, Skin):
+        return {"rings": feature.how, **({"cut": True} if feature.cut else {})}
     if isinstance(feature, Sweep):
         out = {"along": feature.along.describe()}
         if len(feature.sections) > 1:

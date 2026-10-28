@@ -258,3 +258,17 @@ def _per_sheet(w: float, h: float, sw: float, sh: float) -> int:
     if w <= 0 or h <= 0:
         return 0
     return int(sw // w) * int(sh // h)
+
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A sheet part's BOM blank (`aicad.process.Process.blank`): its flat, `W x H mm flat from T mm sheet, n bends`,
+    else `text` (a part that does not unfold)."""
+    from aicad.kernel.unfold import NotASheet
+
+    if profile is None:
+        return text
+    flat = flat_of(node, profile)
+    if isinstance(flat, NotASheet):
+        return text
+    w, h = (round(v, 1) + 0.0 for v in flat.size)
+    return f"{w:g} x {h:g} mm flat from {flat.thickness:g}mm sheet, {len(flat.bends)} bends (sheet.md)"

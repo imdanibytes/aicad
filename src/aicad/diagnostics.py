@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, _plain, _text
+from aicad.process import PROCESSES
 
 # The version of the structured output (`BuildResult.to_dict()` and every
 # worker message carry it as `"schema"`); spec §4.3, §5.6.
@@ -87,39 +88,21 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips",
-             # R2: the CNC lints from features (`kernel.cnc_lints`): a hole's depth, a small hole, a blind tap's relief,
-             # a thread under M6
-             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
-             # R2: the CNC lints from the B-rep (`kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock,
-             # knife edges; and the face a rail is screwed to
-             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-             "cnc-acute-edge", "rail-datum",
-             # the casting lints (`kernel.cast_lints`): draft, undercuts, walls and inside corners of a cast part
-             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
-             # the moulding lints (`kernel.mould_lints`): draft, undercuts, walls and inside corners of a moulded part
-             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink",
-             # the turning lints (`kernel.turn_lints`): the bar a turned part is cut from, what is not turned
-             "turn-stock", "turn-off-axis",
-             # the tube lint (`kernel.tube_lints`): the stock a welded frame's tube is cut from; the weld kit's
-             # checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
-             "tube-stock", "weld-acute", "weld-vent",
-             # the timber lints (`kernel.timber_lints`): a member's stock and length; the framing kit's checks'
-             # warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch
-             "timber-stock", "timber-length", "framing-nail-through", "framing-nail-split", "framing-notch",
+             # every process's body lints (`aicad.process.PROCESSES`: the CNC, casting, moulding, turning, tube, timber,
+             # sheet-metal, profile-cutting and solid-wood lints; `hole-edge` on every process)
+             *dict.fromkeys(c for p in PROCESSES.values() for c in p.lints),
+             # R2: the face a rail is screwed to
+             "rail-datum",
+             # the weld kit's checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent
+             "weld-acute", "weld-vent",
+             # the framing kit's checks' warnings (`kernel.framing`): a nail out of the far side, a member a nail may
+             # split, a deep notch
+             "framing-nail-through", "framing-nail-split", "framing-notch",
              # the flex kit's checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf
              # lying flat or not whole extrusion lines thick, a leaf meeting its body with no root fillet
              "flex-fatigue", "flex-layers", "flex-root",
-             # the sheet-metal lints (`kernel.sheet_lints`): the flat pattern, bends, flanges, holes, reliefs, louvres
-             "sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend",
-             "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre", "sheet-blank", "sheet-clinch",
-             # the solid-wood lints (`kernel.wood_lints`): the stock a part is dressed from, a blank no stock gives, short
-             # grain; the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
-             "wood-stock", "wood-blank", "wood-grain", "wood-tenon",
-             # the winding lint (`kernel.wound_lints`): a cut through a wound part's plies
-             "wound-cut",
-             # a hole breaking out of its body's edge, on every process, or a made part's bore under 1.2·d from it
-             # (`kernel.hole_edge`)
-             "hole-edge",
+             # the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
+             "wood-tenon",
              # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
@@ -132,6 +115,7 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # hardware spec §6: a cut longer than its maker's longest piece, a cable core no crimp contact of its
              # terminal takes (`kernel.fab_cuts`), raised by the pack
              "fab-stock-length", "fab-contact-wire")
+ALLOWABLE = tuple(dict.fromkeys(ALLOWABLE))  # once each: the process lints repeat the core ones
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
 PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length", "fab-contact-wire"})
@@ -140,17 +124,11 @@ PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fa
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
             "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void",
-            # R2: the CNC lints, by the feature (and its faces) each flags
-            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
-            "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
-            "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
-            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-boss-sink",
-            "turn-off-axis", "wound-cut",
-            # the sheet-metal lints that flag a feature (a Flange, a Holes or cut, a Louvres)
-            "sheet-size", "sheet-bend-radius", "sheet-flange-length", "sheet-hole-bend", "sheet-hole-edge",
-            "sheet-bend-relief", "sheet-louvre", "sheet-clinch",
-            # the hole-edge lint, by the Holes feature it flags; parts-overlap, by either part (on= a child holding it)
-            "hole-edge", "parts-overlap",
+            # each process's lints that flag a feature (and its faces): `aicad.process.Process.scopable`
+            *dict.fromkeys(c for p in PROCESSES.values() for c in p.scopable if c not in ("thin-wall",
+                                                                                           "potential-overhang")),
+            # parts-overlap, by either part (on= a child holding it)
+            "parts-overlap",
             # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
             "short-engagement",
             # W3 fix batch 7: cables_ok's current warning, by the cable it flags (allow on= that cable)
@@ -161,7 +139,11 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
-                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"})
+                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                              # a gear's shoulder in its cutter's way (`aicad.kernel.gear_lints`)
+                              "gear-runout",
+                              # plan rev 2 item 10: a profile-cut part's face off its profile, machined after
+                              "cut-profile"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({
@@ -202,6 +184,8 @@ STOPPING = frozenset({
     "bad-follows",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
     "bad-render-args",
+    # `render --animate --format mp4|webm` with no ffmpeg to encode it (`aicad.kernel.animate`)
+    "needs-encoder",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)
     "unknown-path",
     # a `measure` expression (`aicad.kernel.measure_expr`): malformed, naming something with no such measure,

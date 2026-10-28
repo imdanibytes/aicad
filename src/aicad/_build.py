@@ -637,16 +637,20 @@ def _followed(part: Part) -> list[tuple[str, object]]:
 
 def card_entries(followed: list[tuple[str, object]]) -> list[dict]:
     """The reply's `"cards"`: a card per followed card, sorted by name,
-    `{"name", "specs": [str(spec)], "why": ["follows on <path>"], "checks":
-    [{"id", "text", "source"}]}`, `checks` its followed specs' conventions,
-    each id once."""
+    `{"name", "specs": [str(spec)], "why": ["follows on <path>"], "on":
+    {str(spec): [path]}, "checks": [{"id", "text", "source"}]}`, `checks`
+    its followed specs' conventions, each id once; `on` the parts that follow
+    each spec, for the block's summary (`replies.cards_lines`)."""
     cards: dict[str, dict] = {}
     for path, follows in followed:
         spec = follows.spec
-        entry = cards.setdefault(spec.card, {"name": spec.card, "specs": [], "why": [], "checks": []})
+        entry = cards.setdefault(spec.card, {"name": spec.card, "specs": [], "why": [], "on": {}, "checks": []})
         for key, value in (("specs", str(spec)), ("why", f"follows on {path}")):
             if value not in entry[key]:
                 entry[key].append(value)
+        on = entry["on"].setdefault(str(spec), [])
+        if path not in on:
+            on.append(path)
         seen = {c["id"] for c in entry["checks"]}
         entry["checks"] += [{"id": c.id, "text": c.text, "source": str(c.source)} for c in spec.conventions
                             if c.id not in seen]

@@ -23,6 +23,7 @@ from aicad import (
     Pose,
     Revolve,
     Section,
+    Shell,
     Sketch,
     build,
     hole,
@@ -253,15 +254,24 @@ class Cutter(Assembly):
         self.notch = Cut(self.plate, by=self.tool)
 
 
+class Hollow(Base):
+    def build(self):
+        super().build()
+        self.cavity = Shell(self.body.top, 2 * mm)
+
+
 def test_other_cuts_are_not_checked_until_a_dim_names_them():
-    _, sheet, _ = _drawn(Rev)
+    _, sheet, _ = _drawn(Hollow)
     [d] = sheet.findings
-    assert d.message.startswith("rev.groove: not checked (revolve cut)") and d.code == CODE and d.source
+    assert d.message.startswith("hollow.cavity: not checked (shell)") and d.code == CODE and d.source
+    # drawings, round two: a revolve cut is dimensioned by its profile, an assembly's cut by its region
+    _, sheet, _ = _drawn(Rev)
+    assert _found(sheet) == []
     _, sheet, _ = _drawn(RevDeclared)
     assert _found(sheet) == []
     r = build(Cutter(), checks=False)
     sheet, _ = part_drawing(r, "cutter.plate", r.profile)
-    assert [d.message.split(":")[:2] for d in sheet.findings] == [["cutter.notch", " not checked (assembly cut)"]]
+    assert sheet.findings == ()
 
 
 def test_a_clip_mount_is_coverable_by_declared_dims(monkeypatch):

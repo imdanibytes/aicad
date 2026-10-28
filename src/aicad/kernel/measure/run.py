@@ -714,16 +714,34 @@ def run_part_distance(node: Built, decl: PartDistance, call: Call) -> CheckResul
 
 def run_apart(node: Built, decl, call: Call) -> CheckResult:
     """`apart(a, b, at_least)`: the smallest distance between every body of `a` and every body of `b`, as
-    placed, against `at_least`, located at the nearest points."""
+    placed, against `at_least`, located at the nearest points. The pairs are read nearest box first, and a pair
+    whose boxes lie further apart than the nearest distance found so far is not measured (its bodies can't be
+    nearer than their boxes): a frame of many bodies (a bicycle's tubes and weld beads) costs its near ones."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
     a, b = call.named
+
+    def boxed(bodies):
+        out = []
+        for _, x in bodies:
+            box = Bnd_Box()
+            BRepBndLib.Add_s(x.shape, box)
+            out.append((x, box))
+        return out
+
+    xs, ys = boxed(_placed_bodies(a)), boxed(_placed_bodies(b))
+    pairs = sorted(((bx.Distance(by), i, j, x, y) for i, (x, bx) in enumerate(xs) for j, (y, by) in enumerate(ys)),
+                   key=lambda t: t[:3])
     best = None
-    for _, x in _placed_bodies(a):
-        for _, y in _placed_bodies(b):
-            d = BRepExtrema_DistShapeShape(x.shape, y.shape)
-            d.Perform()
-            if d.IsDone() and (best is None or d.Value() < best[0]):
-                p, q = d.PointOnShape1(1), d.PointOnShape2(1)
-                best = (d.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z()))
+    for gap, _, _, x, y in pairs:
+        if best is not None and gap > best[0]:
+            break
+        d = BRepExtrema_DistShapeShape(x.shape, y.shape)
+        d.Perform()
+        if d.IsDone() and (best is None or d.Value() < best[0]):
+            p, q = d.PointOnShape1(1), d.PointOnShape2(1)
+            best = (d.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z()))
     if best is None:
         return _result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
     value, p, q = best
@@ -855,8 +873,12 @@ def _allow_note(result: CheckResult, allow) -> CheckResult:
 
 
 def _check(node: Built, decl: Check) -> CheckResult:
-    if decl.ok:
-        return _result(node, decl, PASS, decl.note or "passed", decl.measured, decl.expected)
+    if decl.ok:  # with no note, its numbers (the valve's gland stretch and fill, and spring index, said "passed")
+        shown = (lambda v: f"{v:.3g}" if isinstance(v, float) else _text(v))  # a kit's raw ratio to 3 figures
+        said = [f"measured {shown(decl.measured)}"] if decl.measured is not None else []
+        if said and decl.expected is not None:
+            said.append(f"expected {shown(decl.expected)}")
+        return _result(node, decl, PASS, decl.note or ", ".join(said) or "passed", decl.measured, decl.expected)
     parts = []
     if decl.measured is not None:
         parts.append(f"measured {_text(decl.measured)}")

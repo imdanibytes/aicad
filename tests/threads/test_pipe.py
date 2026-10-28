@@ -38,7 +38,7 @@ def test_class_and_designation():
     assert thread_designation(thread.pipe("G3/4"), "A") == "G3/4A"
 
 
-@pytest.mark.parametrize("name", ["G3/5", "R3/4", "G", "3/4"])
+@pytest.mark.parametrize("name", ["G3/5", "Rs3/4", "G", "3/4"])
 def test_unknown_sizes_are_refused(name):
     with pytest.raises(thread.ThreadError, match='named like "G3/4"'):
         thread.pipe(name)

@@ -120,3 +120,13 @@ This closes the first two gaps of finding 9 and the "screws themselves" line of 
 - **The servo's M2 screws** were the same case, upside down: the servo hangs flipped, so its tab holes point up while the screws go down. They are now M2x8 (a 2.5mm tab and 5.5mm into the 4mm plate, the tip 1.5mm through it under the plate).
 
 Still open: the BOM names the screws ISO 4762 socket heads, as every graph screw is. A thread-forming screw for plastics (a PT-style screw) is section 5's. The slot's drawing gap (finding 9's third item) is untouched.
+
+## Follow-up: mechanisms, round two (plan rev 2 item 7, 2026-10-28)
+
+Spec `docs/superpowers/specs/2026-10-28-aicad-mechanisms-round-two-design.md`.
+
+- Finding 3 (closed): `m.leaf(t=(ends, middle))` tapers a leaf, and `m.notch` makes circular and elliptical notch hinges with their Kt (`flex_rules.kt_notch`).
+- Finding 4 (written up, not built): `docs/superpowers/research/2026-10-28-spatial-linkages-and-out-of-plane-flexures.md`.
+- Finding 5 (closed): `m.guide` adds a ground pin in a slot. Two pins now guide the shuttle; unguided, the 30mm grip found no equilibrium.
+- Finding 6 (closed): `m.stop` makes hard stops, solved as contact. The guide slots' ends are stops 3mm out.
+- Finding 7 (closed): `m.crank` is a rotary drive with its torque solved, and `m.drive(load=)` is a force drive. The servo is now a crank (±14deg, 0.0885 N·m limit), and the grip stalls at 1.64 N a jaw on the 20mm object and 2.76 N on the 30mm.

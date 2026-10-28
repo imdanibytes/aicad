@@ -178,7 +178,7 @@ for _info in (
     register(_info)
 
 _CNC = ("cnc",)
-_DRILLED = ("cnc", "turn")  # the drilled-hole and wall lints: a turned part's holes and walls too
+_DRILLED = ("cnc", "turn", "gear")  # the drilled-hole and wall lints: a turned part's holes and walls too
 
 for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
     LintInfo(
@@ -316,16 +316,18 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
     LintInfo(
         "mould-draft", "warning", _MOULD,
         "a moulded face with less than [mould] draft (0.5deg, Protolabs' least for rubber) to the piece of the part's "
-        "mould that draws it (a two-plate half, a tire's tread segment or side plate: aicad.mould); faces cored() "
-        "names and Holes are not read",
+        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.mould); "
+        "faces cored() names, machined() faces and Holes (mould-core-pin's) are not read",
         "draft the face toward the piece's way out, or self.cored(...) on the faces a core forms",
     ),
     LintInfo(
         "mould-undercut", "warning", _MOULD,
         "a moulded face no piece of the part's mould can draw: at a sample it leans back from its piece's way out, "
-        "or a ray from it along that way meets the part (aicad's reading: no parting surface is modelled)",
-        "open it to the piece's way out, self.cored(..., core=...) on the faces a core forms, or "
-        "allow('mould-undercut', on=..., reason=...) naming the slide or the elastomer's give",
+        "or a ray from it along that way meets the part (with a parting surface, a face's half is the side of it it "
+        "lies on); or a core pin across the pull that no mould_slide() draws",
+        "open it to the piece's way out, self.mould_slide(..., toward=...) or self.mould_lifter(..., toward=...) on the faces a "
+        "side action or lifter forms, self.cored(..., core=...) on a core's, or allow('mould-undercut', on=..., "
+        "reason=...) naming the elastomer's give",
     ),
     LintInfo(
         "mould-thin-wall", "warning", _MOULD,
@@ -346,10 +348,31 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
         "core the boss round the screw, thin it toward EJOT's least, stand it off the wall on ribs, or "
         "allow('mould-boss-sink', on=..., reason=...) where the face is hidden",
     ),
+    LintInfo(
+        "mould-core-pin", "warning", _MOULD,
+        "a hole a core pin forms (a Holes hole not machined(), or another bore of a two-plate moulding) deeper than "
+        "Envalior's figure (blind 3 x its diameter, 2 x under 5mm; through twice that), or a Holes hole's straight pin "
+        "under [mould] draft",
+        "shorten it or core it from both sides, draft it (an Extrude cut with taper=), self.machined(...) on a hole "
+        "drilled after moulding, or allow('mould-core-pin', on=..., reason=...)",
+    ),
+    LintInfo(
+        "mould-sink", "warning", _MOULD,
+        "a rib or boss standing on a wall that runs on past it, thicker than [mould] sink (0.6, Fabcon) times the "
+        "wall: the face opposite sinks; a boss whose pilot stops short of its root reads its whole width",
+        "thin it to 0.6 x the wall (core a boss out round its screw), or allow('mould-sink', on=..., reason=...) where "
+        "the face opposite is hidden",
+    ),
+    LintInfo(
+        "mould-rib", "warning", _MOULD,
+        "a Rib taller than 3 x the wall it stands on (hard to fill and to eject) or thinner than 0.4 x it (its tip may "
+        "not fill), Fabcon's figures",
+        "make it 0.5 to 0.6 x the wall thick and at most 3 x the wall tall, or allow('mould-rib', on=..., reason=...)",
+    ),
 ):
     register(_info)
 
-_TURN = ("turn",)
+_TURN = ("turn", "gear")  # a gear's blank is turned
 
 for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rules`)
     LintInfo(
@@ -367,6 +390,34 @@ for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rule
 ):
     register(_info)
 
+_GEAR = ("gear",)
+
+for _info in (  # the gear-cutting lints (`aicad.kernel.gear_lints`, `aicad.gear_rules`)
+    LintInfo(
+        "gear-runout", "error", _GEAR,
+        "a shoulder wider than a toothed band's root closer along the axis to the teeth's end than the cutter needs: "
+        "a hob's run-out, sqrt(h (D - h)) / cos(helix) for teeth h deep and a hob of outside diameter D (by module, "
+        "typical, or the class's hob_d), or a shaper's over-travel (2.5mm + 0.5 module) into a relief groove",
+        "move the shoulder off, turn it below the root there, shape the teeth (gear_method = \"shape\") over a relief "
+        "groove, or allow('gear-runout', on=..., reason=...) naming how the teeth are cut",
+    ),
+    LintInfo(
+        "gear-keyway", "warning", _GEAR,
+        "a hub keyway (faces neither turned nor teeth that meet a bore on the axis) that does not run the bore's whole "
+        "length or is not parallel to the axis: a broach can't cut it",
+        "run it through the bore along the axis, slot it, or allow('gear-keyway', on=..., reason=...) naming how",
+    ),
+    LintInfo(
+        "gear-teeth", "info", _GEAR,
+        "each toothed band read off the body (faces a lathe does not turn, all round the axis on one stretch and "
+        "ring): its method (gear_method, hob by default), module, teeth and helix (from the part's GearSpec where "
+        "it has one), face width, root and tip, and the room its cutter needs past each end",
+        "nothing: it says how the teeth are cut; a gear part with no teeth found is a turned part (process = "
+        "\"turn\")",
+    ),
+):
+    register(_info)
+
 register(LintInfo(  # the winding lint (`aicad.kernel.wound_lints`)
     "wound-cut", "warning", ("wound",),
     "the faces of a filament-wound part that are not surfaces of revolution about its winding axis (its turn_axis, "
@@ -380,7 +431,16 @@ register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rule
     "the round tube a tube part is cut from: its OD and wall against the 4130 sizes a stockist lists (inch ODs in "
     "eighths, walls .028 to .120in), its cut length (the longest generator plus 3mm), each end square or coped, and "
     "its mass",
-    "a listed OD and wall, or allow('tube-stock', reason=...) naming the stock (a bought shell, a butted tube)",
+    "a listed OD and wall (or a butted set's profile), or allow('tube-stock', reason=...) naming the stock (a "
+    "bought shell)",
+))
+register(LintInfo(  # the tube's bends on a rotary-draw bender (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
+    "tube-bend", "warning", ("tube",),
+    "each bend of a bent tube: its D of bend (centreline radius over OD) against a shop's standard rotary-draw die "
+    "(1.5 D; 3/4 D the tightest with special tooling), its wall factor (OD over wall) and the mandrel and wiper the "
+    "two want (Tingley's chart, a rule of thumb), and its springback (a fully plastic section's elastic recovery: "
+    "the overbend and the die to set); info unless too tight",
+    "a larger bend=, or allow('tube-bend', reason=...) naming the bender and die that make it",
 ))
 
 for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card, `aicad.framing_rules`)
@@ -395,6 +455,23 @@ for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card
         "a timber member longer than the longest length its stock is sold in (the timber card's stock lengths, less "
         "the cut list's end trim)",
         "split the member and splice it over a support, or allow('timber-length', reason=...) naming the longer stock",
+    ),
+):
+    register(_info)
+
+for _info in (  # the board lints (`aicad.kernel.board_lints`, `aicad.board_rules`, the timber card's sheets)
+    LintInfo(
+        "board-stock", "info", ("board",),
+        "the sheet a board part is cut from: its product (the timber card's plywood or OSB, else its material), its "
+        "thickness, its cut size (length along its grain by width), its cut-outs (a raked or shaped outline, "
+        "openings) and its mass",
+        "nothing: it is the sheet cut list's line (boards.md)",
+    ),
+    LintInfo(
+        "board-size", "warning", ("board",),
+        "a board part bigger than every sheet sold ([board] sheets, else its product's), turned across the sheet "
+        "only where its grain lets it",
+        "split it into pieces that meet over a member, or allow('board-size', reason=...) naming the larger sheet",
     ),
 ):
     register(_info)
@@ -493,6 +570,60 @@ for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_r
         "along the grain): short grain, it snaps along the grain",
         "turn its grain along its length (grain = \"x\" for a part long in x), or allow('wood-grain', reason=...) "
         "where it is meant (a plug, a button whose tongue the grain runs through)",
+    ),
+):
+    register(_info)
+
+_CUT = ("cut",)
+
+for _info in (  # the profile-cutting lints (`aicad.kernel.cut_lints`, `aicad.cut_rules`): read off the plate's profile
+    LintInfo(
+        "cut-profile", "error", _CUT,
+        "a cut part's faces against its plate (its largest face's plane and the face opposite): every face one of the "
+        "two plate faces, or a wall square to them through the whole thickness; a pocket's floor, a step, a "
+        "chamfer, a counterbore or a tilted wall can't be cut as a profile, nor a part that bends",
+        "make it a profile (Extrude a sketch through the plate, cut holes through), machine it after (allow("
+        "'cut-profile', on=..., reason=...) naming the second operation), or make it process = \"cnc\" or \"sheet\"",
+    ),
+    LintInfo(
+        "cut-small-hole", "warning", _CUT,
+        "each hole of a cut part's profile across its narrowest (a circle's diameter, a slot's width) against the "
+        "least the [cut] method cuts round: a laser about the plate's thickness, a waterjet about 1mm, a plasma about "
+        "1.5 times the thickness, and never under the kerf (typical)",
+        "open the hole up, or drill it after cutting: allow('cut-small-hole', on=..., reason=...)",
+    ),
+    LintInfo(
+        "cut-thickness", "warning", _CUT,
+        "a cut part's plate thickness against the thickest the [cut] method cuts in its material (a fibre laser: mild "
+        "steel 20mm, stainless 15mm, aluminium 12mm; a plasma: steel 25mm; a waterjet: 150mm; typical; [cut] "
+        "thickest sets the shop's own)",
+        "use thinner plate, another method ([cut] method = \"waterjet\" or \"plasma\"), or machine it (process = "
+        "\"cnc\")",
+    ),
+    LintInfo(
+        "cut-stock", "info", _CUT,
+        "the plate a cut part is cut from: its material and thickness, the method and its kerf, the profile's blank "
+        "size, its cut length (every outline and hole round) and its pierces (one per outline and hole), and its mass",
+        "nothing: it is the cut list's line (cut.md)",
+    ),
+):
+    register(_info)
+
+_SEWN = ("sewn",)
+
+for _info in (  # the sewn lints (`aicad.kernel.sewn_lints`, `aicad.kits.sewn`): read off the panel's cut pattern
+    LintInfo(
+        "sewn-stock", "info", _SEWN,
+        "the fabric a sewn panel is cut from: its material, thickness and weight per area, the roll's width ([sewn] "
+        "roll_width), the panel's finished and cut size (each end's hem or sleeve and the side hems added), its cut "
+        "area, its sleeves and the cut piece's mass; a sewn part not made by sewn.panel has no pattern to read",
+        "nothing: it is the cutting list's line (sewn.md)",
+    ),
+    LintInfo(
+        "sewn-width", "warning", _SEWN,
+        "a sewn panel's cut piece against the roll it is cut from: its narrower side wider than the roll ([sewn] "
+        "roll_width, 60in by default) can't be cut in one piece",
+        "narrow the panel, buy a wider roll ([sewn] roll_width), or make it of two panels seamed together",
     ),
 ):
     register(_info)

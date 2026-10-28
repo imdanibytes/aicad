@@ -1,17 +1,36 @@
-"""Pose animation (X1's carry-over, the folding chair): `aicad render --animate MOTION` draws a build moved through a
-motion's whole range as an animated GIF a view, out and back, so it loops without a jump.
+"""Pose animation (X1's carry-over, the folding chair; plan item 14, viewing round two): `aicad render --animate MOTION`
+draws a build moved through a motion's whole range, out and back, so it loops without a jump, as a GIF, an animated
+WebP, an MP4 or a WebM a view; `--camera` moves the camera along a path while it plays.
 
 A motion is a motion port's (`self.port("fold", linkage)`; `x.travel`, a sub-assembly's export, by its path from the
 root): a `mech.Slide`, `Swing` or `Linkage`. Several, comma-separated, move together, each over its own range at the
 same pace. Each frame moves the built solids rigidly, as a sweep's step does (`kernel.measure._step_moves`): no part
-is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed once and its mesh placed per frame,
-and every frame of a view is fitted to the box all the frames fill, so the camera holds still.
+is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed once and its mesh placed per frame.
+Each frame says the pose under the view's name (`fold 43.3deg`).
+
+**The camera.** Without `camera`, each view in `views` is one animation, its camera still. `camera="orbit"` turns
+each view's camera one full turn about the world's z over the loop (its height kept: an iso orbits at the iso's
+elevation). `camera="iso,front,top"` (two or more view names) moves one camera from view to view and back to the
+first, one leg each, along the great circle between them: one animation (`views` is not read). With a camera path the
+motion is optional: no motion turns the build as built. Every frame is drawn at one scale, about one centre (the box
+every frame's bodies fill, fitted in the frame that needs the most room), so nothing jumps or breathes.
+
+**The formats** (`fmt`): `gif` (the default: 255 colours, one palette for every frame, each frame only where it
+changed), `webp` (Pillow's animated WebP, lossless: about half the GIF, every colour kept), `mp4` (H.264, yuv420p, so
+browsers and phones play it) and `webm` (VP9). MP4 and WebM need `ffmpeg`: `AICAD_FFMPEG` (a path), else `ffmpeg` on
+the PATH, else the `imageio-ffmpeg` package's; with none it is `needs-encoder`, naming the formats that need nothing.
 
 What it leaves as built: cables and belts (a sweep re-solves them; a frame does not), and a follower (a `Swing`'s),
 drawn where it is built. A pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is
 the motion's own, which its checks prove."""
+import math
+import os
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,30 +44,44 @@ from aicad.errors import AicadError
 from aicad.kernel.render import (
     BAD_ARGS_CODE,
     FONT_SIZE,
+    MARGIN,
     _bodies,
+    _camera,
     _draw_view,
     _scene,
     check_args,
+    view_direction,
 )
 from aicad.kernel.units import rel
 from aicad.timing import timed
 
-FRAMES = 24  # one way; the GIF plays them out and back
+FRAMES = 24  # one way; the animation plays them out and back
 MAX_FRAMES = 240
-FRAME_MS = 80  # a frame's time in the GIF (12.5 frames a second)
+FRAME_MS = 80  # a frame's time (12.5 frames a second)
+FORMATS = ("gif", "webp", "mp4", "webm")
+ORBIT = "orbit"
+ENCODER_CODE = "needs-encoder"
 
 
 @dataclass(frozen=True)
 class Animation:
-    """One view's animation: the GIF's bytes, its frame count (out and back), the first frame's PNG and its size."""
+    """One animation: `data` (the file's bytes, in `format`), its frame count (out and back), the first frame's PNG
+    and its size, each motion's `(path, low, high, unit)` and the camera (`None`, `"orbit"` or the views' path)."""
 
     view: str
-    gif: bytes = field(repr=False)
+    data: bytes = field(repr=False)
     frames: int
     png: bytes = field(repr=False)
     width: int
     height: int
-    motions: tuple = ()  # each motion's `(path, low, high, unit)`
+    motions: tuple = ()
+    format: str = "gif"
+    camera: str | None = None
+
+    @property
+    def gif(self) -> bytes:
+        """The GIF's bytes (`format` gif)."""
+        return self.data
 
 
 def _span(motion) -> tuple:
@@ -114,43 +147,295 @@ def _placed(built, bodies, moves) -> list:
     return out
 
 
+# --- the camera ------------------------------------------------------------------------------------------------------
+
+
+def camera_path(camera) -> list | None:
+    """The view names a camera path visits (`"iso,front,top"`), `[ORBIT]`, or None (still); `bad-render-args` for a
+    path of one view or an unknown name."""
+    if camera is None:
+        return None
+    names = [c.strip() for c in camera.split(",")] if isinstance(camera, str) else list(camera)
+    if names == [ORBIT]:
+        return names
+    if len(names) < 2:
+        raise AicadError(f"camera is \"orbit\" or two or more views to move between (iso,front,top), got {camera!r}",
+                         code=BAD_ARGS_CODE)
+    for name in names:
+        if view_direction(name) is None:
+            from aicad.kernel.render import VIEW_SPELLINGS
+
+            raise AicadError(f"camera: unknown view {name!r}; use {VIEW_SPELLINGS}", code=BAD_ARGS_CODE)
+    return names
+
+
+def _slerp(a: np.ndarray, b: np.ndarray, f: float) -> np.ndarray:
+    """The unit vector a fraction `f` along the great circle from unit `a` to unit `b` (opposite ones: by a vector
+    square to `a`)."""
+    dot = float(np.clip(a @ b, -1.0, 1.0))
+    if dot > 1 - 1e-12:
+        return a
+    if dot < -1 + 1e-9:  # opposite: turn about any axis square to a (z when a is level)
+        axis = np.cross(a, (0.0, 0.0, 1.0) if abs(a[2]) < 0.9 else (1.0, 0.0, 0.0))
+        axis /= np.linalg.norm(axis)
+        th = math.pi * f
+        return a * math.cos(th) + np.cross(axis, a) * math.sin(th)
+    th = math.acos(dot)
+    return (math.sin((1 - f) * th) * a + math.sin(f * th) * b) / math.sin(th)
+
+
+def _unit(v) -> np.ndarray:
+    v = np.asarray(v, dtype=float)
+    return v / np.linalg.norm(v)
+
+
+def _cameras(path, view: str, count: int) -> list:
+    """`(direction, up)` of each of `count` frames: still (`path` None), an orbit from `view`, or along the views."""
+    d0, up0 = (_unit(c) for c in view_direction(view))
+    if path is None:
+        return [(tuple(d0), tuple(up0))] * count
+    out = []
+    if path == [ORBIT]:
+        for k in range(count):
+            th = 2 * math.pi * k / count
+            c, s = math.cos(th), math.sin(th)
+            turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+            out.append((tuple(turn @ d0), tuple(turn @ up0)))
+        return out
+    keys = [tuple(_unit(c) for c in view_direction(n)) for n in path]
+    keys.append(keys[0])  # back to the first: the loop closes
+    legs = len(keys) - 1
+    for k in range(count):
+        x = legs * k / count
+        i = min(int(x), legs - 1)
+        f = x - i
+        f = f * f * (3 - 2 * f)  # eased: the camera rests a moment on each view
+        d = _slerp(keys[i][0], keys[i + 1][0], f)
+        up = _slerp(keys[i][1], keys[i + 1][1], f)
+        up = up - (up @ d) * d  # square to the direction
+        if np.linalg.norm(up) < 1e-6:
+            up = np.array((0.0, 1.0, 0.0)) if abs(d[2]) > 0.9 else np.array((0.0, 0.0, 1.0))
+            up = up - (up @ d) * d
+        out.append((tuple(d), tuple(_unit(up))))
+    return out
+
+
+def _fit(corners: np.ndarray, cameras: list, w: int, h: int) -> float:
+    """The scale (px a mm) at which `corners` fit every camera's frame with the margin."""
+    scale = math.inf
+    for cam in cameras:
+        _, right, up = _camera(cam)
+        x, y = corners @ right, corners @ up
+        ex, ey = max(float(x.max() - x.min()), 1e-6), max(float(y.max() - y.min()), 1e-6)
+        scale = min(scale, w * (1 - 2 * MARGIN) / ex, h * (1 - 2 * MARGIN) / ey)
+    return scale
+
+
+# --- encoding -------------------------------------------------------------------------------------------------------
+
+
+def ffmpeg() -> str | None:
+    """The ffmpeg to encode MP4 and WebM with: `AICAD_FFMPEG`, else `ffmpeg` on the PATH, else `imageio-ffmpeg`'s."""
+    given = os.environ.get("AICAD_FFMPEG")
+    if given:
+        return given
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # builtin-ok: not installed, or its binary is missing: no encoder
+        return None
+
+
+def _gif(images: list, ms: int) -> bytes:
+    """A looping GIF: one 255-colour palette for every frame (from a strip of up to eight of them), each frame
+    after the first only where it differs from the one before (the rest transparent)."""
+    picks = images[:: max(1, len(images) // 8)][:8]
+    strip = Image.new("RGB", (images[0].width, images[0].height * len(picks)))
+    for k, im in enumerate(picks):
+        strip.paste(im, (0, k * im.height))
+    palette = strip.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    frames = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im in images]
+    out = []
+    for k, fr in enumerate(frames):
+        if k == 0:
+            out.append(fr)
+            continue
+        a, b = np.asarray(frames[k - 1]), np.asarray(fr)
+        same = a == b
+        pixels = b.copy()
+        pixels[same] = 255  # index 255 is unused by the palette: transparent
+        im = Image.fromarray(pixels, "P")
+        im.putpalette(palette.getpalette())
+        im.info["transparency"] = 255
+        out.append(im)
+    buf = BytesIO()
+    out[0].save(buf, format="GIF", save_all=True, append_images=out[1:], duration=ms, loop=0, optimize=False,
+                disposal=1, transparency=255)
+    return buf.getvalue()
+
+
+def _webp(images: list, ms: int) -> bytes:
+    buf = BytesIO()
+    images[0].save(buf, format="WEBP", save_all=True, append_images=images[1:], duration=ms, loop=0,
+                   lossless=True, method=4)  # lossless: flat colours and hard edges, about half lossy's size
+    return buf.getvalue()
+
+
+def _video(images: list, ms: int, fmt: str) -> bytes:
+    """An MP4 (H.264) or WebM (VP9) through ffmpeg, the frames piped in raw."""
+    exe = ffmpeg()
+    if exe is None:
+        raise AicadError(f"--format {fmt} needs ffmpeg, and none was found (AICAD_FFMPEG, the PATH, imageio-ffmpeg): "
+                         f"install it (brew install ffmpeg, apt install ffmpeg, or uv pip install imageio-ffmpeg), or "
+                         f"use --format gif or webp, which need nothing", code=ENCODER_CODE)
+    w, h = images[0].size
+    codec = (["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+             if fmt == "mp4" else
+             ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-pix_fmt", "yuv420p", "-row-mt", "0"])
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"out.{fmt}"
+        cmd = [exe, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+               "-s", f"{w}x{h}", "-framerate", f"{1000 / ms:g}", "-i", "-",
+               "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2:color=white", *codec, "-threads", "1",
+               "-fflags", "+bitexact", "-flags:v", "+bitexact", "-map_metadata", "-1", "-an", str(path)]
+        raw = b"".join(im.tobytes() for im in images)
+        try:
+            done = subprocess.run(cmd, input=raw, capture_output=True, timeout=600, check=False)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            raise AicadError(f"ffmpeg ({exe}) could not encode the {fmt}: {err}", code=ENCODER_CODE) from None
+        if done.returncode != 0 or not path.exists():
+            why = done.stderr.decode(errors="replace").strip().splitlines()
+            raise AicadError(f"ffmpeg ({exe}) could not encode the {fmt}: {why[-1] if why else done.returncode}",
+                             code=ENCODER_CODE)
+        return path.read_bytes()
+
+
+def encode(images: list, fmt: str, ms: int = FRAME_MS) -> bytes:
+    """`images` (RGB) as one looping animation in `fmt` (`FORMATS`)."""
+    if fmt == "gif":
+        return _gif(images, ms)
+    if fmt == "webp":
+        return _webp(images, ms)
+    return _video(images, ms, fmt)
+
+
+# --- the animation --------------------------------------------------------------------------------------------------
+
+
+def parse_sweep(text: str) -> tuple:
+    """`(name, low, high, unit)` of a param sweep, `travel=-2.4mm:2.4mm` (both ends in one unit, or none: a plain
+    number); `bad-render-args` for anything else."""
+    import re
+
+    name, _, span = text.partition("=")
+    ends = span.split(":")
+    got = [re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([a-zA-Z]*)\s*", e) for e in ends]
+    if not name.strip().isidentifier() or len(ends) != 2 or not all(got) or got[0][2] != got[1][2]:
+        raise AicadError(f"animate {text!r}: a param sweep is NAME=LOW:HIGH in one unit (travel=-2.4mm:2.4mm)",
+                         code=BAD_ARGS_CODE)
+    return name.strip(), float(got[0][1]), float(got[1][1]), got[0][2]
+
+
+def check_animate(*, fmt="gif", camera=None, motions=None) -> list | None:
+    """The camera path (`camera_path`), with the format, camera and motions checked together (`bad-render-args`)."""
+    if fmt not in FORMATS:
+        raise AicadError(f"format must be one of {', '.join(FORMATS)}, got {fmt!r}", code=BAD_ARGS_CODE)
+    path = camera_path(camera)
+    if not motions and path is None:
+        raise AicadError("animate names a motion port (fold, x.travel), or a camera (orbit, iso,front,top) to turn "
+                         "the build as built", code=BAD_ARGS_CODE)
+    return path
+
+
 @timed("render.animate")
-def animate(result, motions, *, views=("iso",), size=(800, 600), frames: int = FRAMES) -> list[Animation]:
+def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: int = FRAMES, fmt: str = "gif",
+            camera=None, sweep=None, field=None) -> list[Animation]:
     """An `Animation` a view of `result` moved through `motions` (motion port paths from the root, or the motions
-    themselves) over `frames` poses, out and back."""
+    themselves; None or empty with a camera path: as built) over `frames` poses, out and back, in `fmt`, the camera
+    still or along `camera` (`"orbit"`, or view names to move between).
+
+    `sweep` (a param swept, the render action's `--animate travel=-2.4mm:2.4mm`) is `(name, unit, [(value,
+    result)])`: a build a frame, each drawn as built, in place of motions (a flexure bends; nothing rigid moves it).
+    `field` (`kernel.fields.NAMES`) colours each frame's parts by it, one scale for every frame (from the largest
+    value of any): with a sweep or a camera alone, not with motions (a rigid move solves no field)."""
     built = getattr(result, "built", result)
     if built is None:
         raise AicadError("nothing to animate: the build failed before any geometry was made", code="needs-body")
     if isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= MAX_FRAMES:
         raise AicadError(f"frames is a whole number from 2 to {MAX_FRAMES}, got {frames!r}", code=BAD_ARGS_CODE)
-    names, w, h = check_args(views=views, size=size)
-    items = [m.strip() for m in motions.split(",")] if isinstance(motions, str) else list(motions)
+    path = check_animate(fmt=fmt, camera=camera, motions=motions or sweep)
+    names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field)
+    items = ([m.strip() for m in motions.split(",") if m.strip()] if isinstance(motions, str) else
+             list(motions or ()))
+    if items and sweep is not None:
+        raise AicadError("animate sweeps a param or moves motions, not both", code=BAD_ARGS_CODE)
+    if items and field is not None:
+        raise AicadError("field and a motion don't combine: a rigid move solves no field; sweep the param that "
+                         "poses it (--animate travel=-2.4mm:2.4mm) or give a camera alone", code=BAD_ARGS_CODE)
     found = [motion_named(built.part, m) if isinstance(m, str) else m for m in items]
-    for m in found:
-        _span(m)
-    stub = RigidSweep(name="animate")
+    spans = []
+    for m, f in zip(items, found):
+        lo, hi, _, unit = _span(f)
+        spans.append((m if isinstance(m, str) else getattr(m, "name", type(m).__name__), lo, hi, unit))
     bodies = _bodies(built)
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to animate: no part in it has a body", code="needs-body")
-    poses = [_placed(built, bodies, _frame_moves(built, found, k / (frames - 1), stub)) for k in range(frames)]
+    stub = RigidSweep(name="animate")
+    roots = [built]
+    if sweep is not None:
+        pname, unit, made = sweep
+        roots = [getattr(r, "built", r) for _, r in made]
+        poses = [_bodies(r) for r in roots]
+        n = len(poses)
+        order = list(range(n)) + list(range(n - 2, 0, -1))
+        captions = [f"{pname} {made[k][0]:.2f}{unit}" for k in order]
+        spans = [(pname, made[0][0], made[-1][0], unit)]
+    elif found:
+        poses = [_placed(built, bodies, _frame_moves(built, found, k / (frames - 1), stub)) for k in range(frames)]
+        order = list(range(frames)) + list(range(frames - 2, 0, -1))  # out and back: the ends are not shown twice
+        captions = [", ".join(f"{m} {a + k / (frames - 1) * (b - a):.1f}{u}" for m, a, b, u in spans) for k in order]
+    else:  # a camera path round the build as built: one pose, `frames` camera stops each way
+        poses, order = [bodies], [0] * (2 * frames - 2)
+        captions = [None] * len(order)
     meshes: dict = {}
-    scenes = [_scene(p, set(), None, False, meshes=meshes) for p in poses]
+    scenes = [_scene(p, set(), None, False, meshes=meshes if sweep is None else None) for p in poses]
+    panel = 0
+    if field is not None:
+        from dataclasses import replace
+
+        from aicad.kernel.fields import field_of
+        from aicad.kernel.render import FIELD_PANEL
+
+        profile = getattr(result, "profile", None)
+        fields = [field_of(r, field, profile) for r in roots]
+        top = max(fields, key=lambda f: f.hi)
+        for scene, fld, pose in zip(scenes, fields, poses):
+            fld = replace(fld, hi=top.hi)
+            by_path = {span.path: span for span in fld.spans}
+            scene.colour_field, scene.body_spans = fld, [by_path.get(node.part.path) for node, _ in pose]
+        panel = FIELD_PANEL
     every = np.concatenate([s.vertices for s in scenes])
     lo, hi = every.min(axis=0), every.max(axis=0)
     corners = np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
-    for s in scenes:
-        s.fit_points = corners
+    centre = (lo + hi) / 2
     font = ImageFont.load_default(size=FONT_SIZE)
-    spans = tuple((m if isinstance(m, str) else getattr(m, "name", type(m).__name__), *_span(f)[:2], _span(f)[3])
-                  for m, f in zip(items, found))
+    shown = None if path is None else (ORBIT if path == [ORBIT] else ",".join(path))
     out = []
     for name in names:
-        pngs = [_draw_view(s, name, (w, h), font).png for s in scenes]
-        images = [Image.open(BytesIO(p)).convert("RGB") for p in pngs]
-        loop = images + images[-2:0:-1]  # out and back: the last frame and the first are not shown twice
-        palette = [im.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for im in loop]
-        buf = BytesIO()
-        palette[0].save(buf, format="GIF", save_all=True, append_images=palette[1:], duration=FRAME_MS, loop=0,
-                        optimize=False, disposal=1)
-        out.append(Animation(name, buf.getvalue(), len(loop), pngs[0], w, h, spans))
+        cams = _cameras(path, name, len(order))
+        scale = _fit(corners, cams, w - panel, h)
+        images, first = [], None
+        for k, pose in enumerate(order):
+            scene = scenes[pose]
+            scene.caption = captions[k] or None
+            label = name if path is None else (f"{name} orbit" if path == [ORBIT] else shown)
+            png = _draw_view(scene, label, (w, h), font, panel, camera=(*cams[k], centre, scale)).png
+            first = first or png
+            images.append(Image.open(BytesIO(png)).convert("RGB"))
+        out.append(Animation(name if path is None or path == [ORBIT] else shown, encode(images, fmt), len(images),
+                             first, w, h, tuple(spans), fmt, shown))
     return out

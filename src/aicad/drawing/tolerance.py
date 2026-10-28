@@ -17,8 +17,10 @@
   never moved to fit.
 
 Lengths are plain mm or length Quantities. Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 import re
 from bisect import bisect_left
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from aicad.catalog import tolerances as tab
 from aicad.core.units import Quantity
@@ -47,8 +49,16 @@ def _mm(x) -> float:
 
 
 def num(x: float, places: int = 4) -> str:
-    """`x` to `places` decimals, trailing zeros trimmed: `0.015`, `40`, `0.0105`; never `-0`."""
-    text = f"{round(float(x), places):.{places}f}".rstrip("0").rstrip(".")
+    """`x` to `places` decimals, halves rounded away from zero (`8.5` to 0 places is `9`), trailing zeros of the
+    decimals trimmed: `0.015`, `40`, `710`, `0.0105`; never `-0`."""
+    if not math.isfinite(float(x)):
+        return f"{float(x)}"
+    with localcontext() as ctx:
+        ctx.prec = 400  # any float's digits: a huge number never overflows the quantize
+        q = Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    text = f"{q:f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return "0" if text in ("-0", "") else text
 
 

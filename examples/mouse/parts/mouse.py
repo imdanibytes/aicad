@@ -43,9 +43,13 @@ How it is made:
 
 What aicad checks: the shell's moulding (draft, undercuts, walls, inside corners: none flagged), both ends' fillets
 G1, each post 0.3mm over its switch's plunger at rest, the wheel, the board and the base clear of the shell, the
-bosses' walls round their pilots and the floor under the screw heads. What it does not check: the tongues' flex and
-click force (no plastic bending check), the switches' travel through the posts, the wheel's yoke and encoder,
-shrinkage.
+bosses' walls round their pilots and the floor under the screw heads. It reports, and they stay visible because they
+are true of the model: the posts solid, 4.7mm across at their roots on the 1.8mm wall (`mould-sink`: over Fabcon's
+0.6 x, a dimple over each post on the buttons; a production mouse cores or ribs its posts), the wheel's axle hole, the
+base's screw holes and the bosses' pilots straight core pins, the pilots also 8mm deep, 4 x their 2mm, over
+Envalior's 2 x (`mould-core-pin`: a `Holes` hole has no draft), and the bosses' sink note (`mould-boss-sink`).
+What it does not check: the tongues' flex and click force (no plastic bending check), the switches' travel through the
+posts, the wheel's yoke and encoder, shrinkage.
 """
 import math
 

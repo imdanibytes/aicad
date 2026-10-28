@@ -294,3 +294,29 @@ def test_a_part_drawn_through_another_is_said_not_hidden(bench):
     assert render(bench, views="iso", size=(120, 90), explode=0, plans=[down])[0].overlaps == ()
     assert not_exploded_text({"overlaps": [{"a": "bench.base", "b": "bench.lid"}]}) == [
         "overlaps in the exploded view: bench.base / bench.lid"]
+
+
+def test_a_co_base_held_inside_an_earlier_parts_box_rides_with_it():
+    """The table: a button's tongue sits in the apron's groove touching neither, so its step rests on nothing and was
+    a co-base left in place while the apron was pulled away (`explode-iso.png` overlapped). Its box reaching into the
+    apron's makes the apron its support: it rides with it, then comes off its own way."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.gp import gp_Pnt
+
+    from aicad.explode import ExplodeStep
+    from aicad.kernel.exploded import _held
+
+    def box(lo, hi):
+        b = Bnd_Box()
+        b.Add(gp_Pnt(*lo))
+        b.Add(gp_Pnt(*hi))
+        return b
+
+    steps = (ExplodeStep("leg"), ExplodeStep("apron", direction=(0.0, -1.0, 0.0), travel=700.0, supports=("leg",)),
+             ExplodeStep("button", direction=(1.0, 0.0, 0.0), travel=47.0, supports=()),
+             ExplodeStep("foot", direction=(0.0, 0.0, -1.0), travel=20.0, supports=()))
+    boxes = {"leg": box((0, 0, 0), (60, 60, 700)), "apron": box((10, 60, 500), (32, 900, 620)),
+             "button": box((25, 300, 590), (70, 320, 610)),  # its tongue 7mm into the apron's box
+             "foot": box((200, 200, 0), (220, 220, 10))}  # apart from everything: still a co-base
+    held = _held(steps, boxes)
+    assert held[2].supports == ("apron",) and held[3].supports == () and held[:2] == steps[:2]

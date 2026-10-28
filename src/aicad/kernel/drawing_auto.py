@@ -56,8 +56,19 @@ SIZE_VIEWS = {0: ("top", "bottom", "front", "back"), 1: ("top", "bottom", "right
 KEY = 6  # ordinates closer than 1e-6mm share one
 
 
-def _num(x: float) -> str:
-    return tolerance.num(x, 3)
+def _num(x: float, places: int = 3) -> str:
+    return tolerance.num(x, places)
+
+
+def places_of(part, profile) -> int:
+    """The decimals a drawing of `part` prints its sizes to: its process's (`Process.places`: a timber or wood part to
+    the millimetre, sheet metal to 0.1mm, a machined part to 0.001mm)."""
+    from aicad.process import PROCESSES, process_of
+
+    try:
+        return PROCESSES[process_of(part, profile).value].places
+    except (AicadError, KeyError):
+        return 3
 
 
 def _vec(q) -> np.ndarray:
@@ -91,8 +102,8 @@ class _View:
 class _Auto:
     """The records and marks being gathered for one part."""
 
-    def __init__(self, result, node, frame, drawn):
-        self.result, self.node, self.frame = result, node, frame
+    def __init__(self, result, node, frame, drawn, places: int = 3):
+        self.result, self.node, self.frame, self.places = result, node, frame, places
         self.shop = _Shop(node, frame)
         self.views = {n: _View(n) for n in drawn if n in ORTHO}
         self.records, self.notes = [], []
@@ -110,6 +121,9 @@ class _Auto:
             out.append(AXES[j] if abs(abs(w[j]) - 1) < 1e-9 else None)
         return out
 
+    def num(self, x: float) -> str:
+        return _num(x, self.places)
+
     def view_for(self, names) -> str | None:
         return next((n for n in names if n in self.views), None)
 
@@ -122,17 +136,36 @@ class _Auto:
         got = self.measured(expr)
         if got is None:
             return None
+        if None in self.world:  # turned off the world's axes (a pitched rafter): the world box's corners overreach
+            b = self.shop_bounds(expr)
+            if b is not None:
+                return got, np.array(b[:3]), np.array(b[3:])
         lo, hi = _vec(got["value"]["min"]), _vec(got["value"]["max"])
         corners = np.array([self.shop.point((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                             for z in (lo[2], hi[2])])
         return got, corners.min(axis=0), corners.max(axis=0)
+
+    def shop_bounds(self, expr: str):
+        """The tight box, in the shop frame, of what `bbox(...)` in `expr` measures (`bbox(<path>)`), or None: the
+        same faces (`measure`'s target) moved into the part's own axes and then its shop frame."""
+        from aicad.kernel.measure_expr import _Evaluator
+        from aicad.measure_parse import parse
+        from aicad.profile import Profile
+
+        try:
+            tree = parse(expr)
+            profile = getattr(self.result, "profile", None) or Profile()
+            target = _Evaluator(self.result.built, profile).target(tree.args[0], whole=True)
+        except (AicadError, AttributeError, IndexError):
+            return None
+        return shop_bounds(target.shape, self.node, self.frame)
 
     def linear(self, view: str, a, b, k: int, value: float, expr: str, basis: dict, located=(), sized=(),
                what: str = "size") -> None:
         """A linear size along shop axis `k` from `a` to `b` (shop points) on `view`."""
         v = self.views[view]
         e = np.eye(3)[k]
-        text = _num(value)
+        text = self.num(value)
         self.records.append({"kind": "size", "auto": True, "what": what, "expr": expr, "axis": AXES[k],
                              "world_axis": self.world[k], "value": float(value), "view": view, "text": text,
                              "a_pt": _pt(a), "b_pt": _pt(b), "direction": _pt(e), "basis": basis,
@@ -169,7 +202,7 @@ class _Auto:
         for key in sorted(self.ordinates, key=lambda k: (k[0], k[1], k[2])):
             view, edge, _ = key
             slot = self.ordinates[key]
-            text = _num(slot["value"])
+            text = self.num(slot["value"])
             holes = tuple(x for x in slot["items"] if "hole" in x)
             located = tuple(sorted({x["feature"] for x in slot["items"]}))
             sized = tuple(sorted({x["feature"] for x in slot["items"] if x.get("sizes")}))
@@ -191,6 +224,24 @@ class _Auto:
                                                  ("auto", len(self.records) - 1)))
 
 
+def to_shop_shape(shape, node, frame, placed: bool = True):
+    """`shape` moved into `node`'s shop frame: from the world (`placed`, as `measure` gives it) or from the part's own
+    axes."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.TopLoc import TopLoc_Location
+
+    if placed and node.placement is not None:
+        shape = shape.Moved(TopLoc_Location(node.placement.Inverted()))
+    return BRepBuilderAPI_Transform(shape, frame.trsf(), True).Shape()
+
+
+def shop_bounds(shape, node, frame, placed: bool = True) -> tuple:
+    """The tight box `(xmin, ymin, zmin, xmax, ymax, zmax)` of `shape` in `node`'s shop frame (`to_shop_shape`)."""
+    from aicad.kernel.lint import _tight_bounds
+
+    return _tight_bounds(to_shop_shape(shape, node, frame, placed))
+
+
 def _radius(call) -> float:
     """A hole's widest radius on the drawing (its seats', its slot's half length)."""
     r = max([call.d] + [s[1] for s in call.seats if s[1] is not None]) / 2
@@ -209,7 +260,7 @@ def _sizes(a: _Auto, path: str, frame) -> dict:
     for k in range(3):
         view = a.view_for(SIZE_VIEWS[k])
         if view is None:
-            a.notes.append(f"not placed: the overall {AXES[k].upper()} ({_num(frame.size[k])}): no drawn view shows it")
+            a.notes.append(f"not placed: the overall {AXES[k].upper()} ({a.num(frame.size[k])}): no drawn view shows it")
             continue
         a.linear(view, ends[k][0], ends[k][1], k, frame.size[k], f"bbox({path})", basis, sized=(path,))
         out[k] = a.records[-1]
@@ -264,25 +315,52 @@ def _sketch_face(f):
     return placement.ref if placement is not None and isinstance(placement.ref, Datum) else None
 
 
-def cut_items(result, node, frame) -> tuple[list, list]:
+def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
     """`(items, notes)`: each instance of each cutting `Extrude` of `node`'s part (a pattern's `pk[0]`, `pk[1]`, ...;
-    one that is not a pattern is its own path), in feature order: `{"item", "feature", "source", "k" (its depth axis,
-    the shop axis of its sketch's normal), "normal", "depth" (None: a through cut), "floor" (a blind one's
-    `<item>.end.normal` reply), "lo", "hi" (its plan extent in the shop frame: a blind one's floor box, a through
-    one's walls')}`; one `measure` cannot read is noted and has `k` None."""
+    one that is not a pattern is its own path), in feature order, then each region each `Cut` of it in its `parent`
+    assembly removed (drawings, round two; no clip's mount cut, and none whose path is in `skip`: a welded tube's
+    copes, which their templates give): `{"item", "feature", "source", "k" (its depth axis, the shop axis of its
+    sketch's normal), "normal", "depth" (None: a through cut), "floor" (a blind one's `<item>.end.normal` reply),
+    "lo", "hi" (its plan extent in the shop frame: a blind one's floor box, a through one's walls')}`. An instance
+    `measure` cannot read (a kit's cut placed on the owner's origin with a lift), and each assembly cut, is read from
+    the region its tool removed from the blank (`kernel.drawing_regions`), which adds `shape`, `floor_pt`, `verts`
+    and `round`; one neither reads (or whose region's boolean fails) is noted and has `k` None, and one whose tool
+    removes nothing inside the blank is `shape` "outside", which needs nothing."""
+    from aicad.core.boolean import Cut
     from aicad.core.features import Extrude, Holes
+    from aicad.kernel.drawing_regions import RegionError, region_items
+    from aicad.parts.clips import MountCut
 
     a = _Auto(result, node, frame, ())
     out, notes = [], []
+
+    def from_region(f, path, item, index, why):
+        try:
+            got = region_items(node, frame, f, path if index is None else item, f._source, index)
+        except RegionError as e:
+            got, why = None, f"not placed: {e}"
+        if got == [] and why is None:  # it cut only outside the blank (a member cut to length): its size gives it
+            out.append({"item": item, "feature": path, "source": f._source, "k": None, "normal": None,
+                        "depth": None, "floor": None, "lo": None, "hi": None, "shape": "outside"})
+            return
+        if not got:
+            notes.append(why or f"not placed: the cut {item}: no tool of it was kept to read its region from")
+            out.append({"item": item, "feature": path, "source": f._source, "k": None, "normal": None,
+                        "depth": None, "floor": None, "lo": None, "hi": None})
+            return
+        for g in got:
+            g["feature"] = path
+        out.extend(got)
+
     for f in node.part.features:
         if not isinstance(f, Extrude) or isinstance(f, Holes) or not getattr(f, "cut", False):
             continue
         n = f.pattern_count
-        for item in ([f.path] if n is None else [f"{f.path}[{i}]" for i in range(n)]):
+        for i, item in enumerate([f.path] if n is None else [f"{f.path}[{i}]" for i in range(n)]):
+            index = None if n is None else i
             rec = {"item": item, "feature": f.path, "source": f._source, "k": None, "normal": None,
                    "depth": None if f.depth is None else float(getattr(f.depth, "value", f.depth)), "floor": None,
                    "lo": None, "hi": None}
-            out.append(rec)
             floor = got = None
             on = _sketch_face(f)
             if rec["depth"] is not None:
@@ -290,8 +368,8 @@ def cut_items(result, node, frame) -> tuple[list, list]:
                 if (floor is None or got is None) and on is not None and a.box(f"bbox({item})") is not None:
                     rec["depth"] = None  # W4: its depth the wall's, it broke through: no floor, a cut-out
                 elif floor is None or got is None:
-                    notes.append(f"not placed: the pocket {item}: measure finds no floor ({item}.end) to dimension "
-                                 f"it by")
+                    from_region(f, f.path, item, index, f"not placed: the pocket {item}: measure finds no floor "
+                                f"({item}.end) to dimension it by, nor its tool a region of the blank")
                     continue
                 else:
                     rec["floor"], normal = floor, floor["value"]
@@ -299,38 +377,107 @@ def cut_items(result, node, frame) -> tuple[list, list]:
                 floor = a.measured(f"{on}.normal") if on is not None else None
                 got = a.box(f"bbox({item})")
                 if floor is None or got is None:
-                    notes.append(f"not placed: the cut-out {item}: measure finds no face its sketch is on or no "
-                                 f"wall of it to dimension it by")
+                    from_region(f, f.path, item, index, f"not placed: the cut-out {item}: measure finds no face its "
+                                f"sketch is on or no wall of it to dimension it by, nor its tool a region of the blank")
                     continue
                 normal = floor["value"]
+            out.append(rec)
             u = a.shop.direction(normal)
             rec["normal"], rec["k"] = u, int(np.argmax(np.abs(u)))
             rec["lo"], rec["hi"] = got[1], got[2]
+    for f in (parent.part.features if parent is not None else ()):
+        if isinstance(f, Cut) and not isinstance(f, MountCut) and f.target is node.part and f.path not in skip:
+            from_region(f, f.path, f.path, None, None)
     return out, notes
+
+
+def _end(v: float, lo: float, hi: float) -> str:
+    return "lo" if abs(v - lo) <= 1e-6 else "hi" if abs(v - hi) <= 1e-6 else "mid"
 
 
 def _pockets(a: _Auto, cuts) -> None:
     """Each pocket's depth (one per feature and face it opens on: its instances share it) and each instance's floor
-    corners by ordinates (fix batch 6: per instance; a through cut's walls' extent)."""
+    corners by ordinates (fix batch 6: per instance; a through cut's walls' extent). A region read from its tool
+    (`kernel.drawing_regions`): a prism's corners by ordinates, each along both axes of its section; a round one's
+    centre by ordinates and its diameter (and depth) by a callout; a slot's ends' centres by ordinates and its width
+    and length by a callout; one of any other shape by its box's corners, with a
+    note."""
     depths: dict = {}
     for c in cuts:
         if c["k"] is None:
             continue
         item, k, n = c["item"], c["k"], c["normal"]
-        if c["depth"] is not None:
-            depths.setdefault((c["feature"], _face_of(n)), []).append(c)
+        shape = c.get("shape", "box")
+        if c["depth"] is not None and shape not in ("round", "slot"):  # their callout gives their depth
+            depths.setdefault((c["feature"], _face_of(n), round(c["depth"], 6)), []).append(c)
         end_on = a.view_for(FACE_VIEWS[_face_of(n)])
-        what = "pocket" if c["depth"] is not None else "cut-out"
+        what = {"round": "hole", "slot": "slot", "prism": "notch", "other": "cut"}.get(shape, "pocket" if c["depth"] is not None
+                                                                          else "cut-out")
         if end_on is None:
             a.notes.append(f"not placed: the {what} {item}'s location and plan sizes: no drawn view sees it end on")
             continue
+        lo, hi = c["lo"], c["hi"]
+        if shape == "prism":  # its section's corners: a birdsmouth's seat and plumb cut, a trim's line
+            for p in c["verts"]:
+                for j in range(3):
+                    if j != k:
+                        a.ordinate(end_on, p, {"feature": item, "corner": _pt(p), "end": _end(p[j], lo[j], hi[j]),
+                                               "sizes": True}, axis=j)
+            continue
+        if shape == "round":
+            centre, d = c["round"]
+            for j in range(3):
+                if j != k:
+                    a.ordinate(end_on, centre, {"feature": item, "corner": _pt(centre), "end": "centre"}, axis=j)
+            text = f"⌀{a.num(d)} " + ("THRU" if c["depth"] is None else f"↧{a.num(c['depth'])}")
+            plan = [AXES[j] for j in range(3) if j != k]
+            covers = tuple(sorted({f"sized {item} {ax}" for ax in plan} |
+                                  ({f"sized {item} {AXES[k]}"} if c["depth"] is not None else set())))
+            a.records.append({"kind": "callout", "auto": True, "view": end_on, "feature": item, "text": text,
+                              "gaps": (), "located": (), "sized": (item,), "far": False, "covers": covers})
+            a.marks[end_on].append(CalloutMark(a.views[end_on].flat(centre), text, d / 2,
+                                               ref=("auto", len(a.records) - 1)))
+            continue
+        if shape == "slot":  # its ends' centres by ordinates, its width and length by a callout
+            e0, e1, w = c["slot"]
+            for e in (e0, e1):
+                for j in range(3):
+                    if j != k:
+                        a.ordinate(end_on, e, {"feature": item, "corner": _pt(e), "end": "centre"}, axis=j)
+            length = float(np.linalg.norm(np.asarray(e1, float) - np.asarray(e0, float))) + w
+            text = f"slot {a.num(w)} × {a.num(length)} " + ("THRU" if c["depth"] is None else f"↧{a.num(c['depth'])}")
+            plan = [AXES[j] for j in range(3) if j != k]
+            covers = tuple(sorted({f"sized {item} {ax}" for ax in plan} |
+                                  ({f"sized {item} {AXES[k]}"} if c["depth"] is not None else set())))
+            a.records.append({"kind": "callout", "auto": True, "view": end_on, "feature": item, "text": text,
+                              "gaps": (), "located": (), "sized": (item,), "far": False, "covers": covers})
+            a.marks[end_on].append(CalloutMark(a.views[end_on].flat(e1), text, w / 2,
+                                               ref=("auto", len(a.records) - 1)))
+            continue
+        if shape == "other":
+            bore = c.get("bore")
+            a.notes.append(f"{item}: located and sized by its box; " + (
+                f"a ⌀{a.num(bore)} drilled at a slant to the shop axes, its angle not dimensioned" if bore else
+                "its shape is not dimensioned"))
+            if bore:
+                centre = (np.asarray(lo, float) + np.asarray(hi, float)) / 2
+                text = f"⌀{a.num(bore)} (slant: see the model)"
+                a.records.append({"kind": "callout", "auto": True, "view": end_on, "feature": item, "text": text,
+                                  "gaps": (), "located": (), "sized": (item,), "far": False, "covers": ()})
+                a.marks[end_on].append(CalloutMark(a.views[end_on].flat(centre), text, bore / 2,
+                                                   ref=("auto", len(a.records) - 1)))
         # dimensioned once (fix batch 5): its floor's two corners' ordinates locate it and give its plan sizes
-        for corner, end in ((c["lo"], "lo"), (c["hi"], "hi")):
+        for corner, end in ((lo, "lo"), (hi, "hi")):
             a.ordinate(end_on, corner, {"feature": item, "corner": _pt(corner), "end": end, "sizes": True})
     for group in depths.values():
         c = group[0]
         k, n = c["k"], c["normal"]
-        p = a.shop.point(c["floor"]["location"])
+        if c.get("floor_pt") is not None:  # a region's: its floor from the blank's face it opens on
+            p = np.array(c["floor_pt"], float)
+            expr, basis = f"bbox({c['feature']})", {}
+        else:
+            p = a.shop.point(c["floor"]["location"])
+            expr, basis = f"{c['item']}.end.normal", {c["floor"]["expr"]: c["floor"]}
         mouth = p + c["depth"] * np.sign(n[k]) * np.eye(3)[k]
         side = a.view_for([v for v in ("front", "right", "top", "back", "left", "bottom")
                            if v in a.views and a.views[v].shows(k)])
@@ -338,8 +485,7 @@ def _pockets(a: _Auto, cuts) -> None:
         if side is None:
             a.notes.append(f"not placed: the depth of {', '.join(items)}: no drawn view shows it true")
             continue
-        a.linear(side, p, mouth, k, c["depth"], f"{c['item']}.end.normal", {c["floor"]["expr"]: c["floor"]},
-                 sized=items, what="depth")
+        a.linear(side, p, mouth, k, c["depth"], expr, basis, sized=items, what="depth")
 
 
 SOLID_TOL = 1e-6  # mm: a solid's face this near the blank's is given by the overall size
@@ -404,6 +550,47 @@ def body_needs(items) -> dict:
     return out
 
 
+def _inner(a: _Auto, it, X) -> None:
+    """The steps inside one solid (round two: an L-profile extrude's inner corner, the step-dims carry-over): each
+    planar face of its own square to a shop axis that lies inside its box (not on its two faces there, nor the
+    blank's), by its ordinate along that axis in the view that shows the axis true. A `Revolve`'s are its turned
+    profile's (`_turned`)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.GeomAbs import GeomAbs_Plane
+
+    from aicad.core.features import Revolve
+    from aicad.kernel.lint import _tight_bounds
+
+    f = next((x for x in a.node.part.features if x.path == it["feature"]), None)
+    if f is None or isinstance(f, Revolve) or a.node.local_body is None:
+        return
+    index = int(it["item"][len(f.path) + 1:-1]) if it["item"] != f.path else None
+    rot, trsf = np.array(a.frame.rotation, float), a.frame.trsf()
+    lo, hi = it["lo"], it["hi"]
+    for key, tags in a.node.local_body.table.faces.items():
+        if not any(t.feature is f and (index is None or t.index == index) for t in tags):
+            continue
+        face = getattr(key, "face", key)
+        srf = BRepAdaptor_Surface(face)
+        if srf.GetType() != GeomAbs_Plane:
+            continue
+        d = srf.Plane().Axis().Direction()
+        u = rot @ np.array([d.X(), d.Y(), d.Z()])
+        k = int(np.argmax(np.abs(u)))
+        if abs(abs(float(u[k])) - 1) > 1e-9:
+            continue
+        b = _tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
+        z = (b[k] + b[k + 3]) / 2
+        if min(abs(z - lo[k]), abs(z - hi[k]), abs(z), abs(z - X[k])) <= SOLID_TOL:
+            continue
+        view = a.view_for(SIZE_VIEWS[k])
+        if view is None:
+            continue
+        p = np.array([(b[i] + b[i + 3]) / 2 for i in range(3)])
+        a.ordinate(view, p, {"feature": it["item"], "corner": _pt(p), "end": "mid"}, axis=k)
+
+
 def _steps(a: _Auto, items, size_rec) -> None:
     """Each solid's walls and steps (the M9 carry-over): its faces square to each shop axis by ordinates from the
     shop origin, in the view that shows the axis true (`SIZE_VIEWS`: `top` for X and Y, `front` for Z); a face on
@@ -440,6 +627,7 @@ def _steps(a: _Auto, items, size_rec) -> None:
                 p = np.array(lo, float)
                 p[k] = val
                 a.ordinate(view, p, {"feature": item, "corner": _pt(p), "end": end, "sizes": True}, axis=k)
+        _inner(a, it, X)
         if rnd is None:
             continue
         k, d = rnd
@@ -456,7 +644,7 @@ def _steps(a: _Auto, items, size_rec) -> None:
         keys = {f"sized {item} {AXES[x]}" for x in plan} | {f"located {item} {ax}" for ax in it.get("on_axis", ())}
         whole = next((size_rec[x] for x in plan if x in size_rec), None) if spans(it) else None
         fit = declared_fit(a.node.part, it["feature"], shaft=True)
-        text = f"⌀{_num(d)}" if fit is None else tolerance.fit_text(d, fit, strict=False)  # hardware-fits §1
+        text = f"⌀{a.num(d)}" if fit is None else tolerance.fit_text(d, fit, strict=False)  # hardware-fits §1
         if whole is not None:  # the blank's own diameter (a turned part's largest): its overall size reads ⌀
             whole["text"], whole["what"] = text, "diameter"
             if fit is not None:
@@ -483,6 +671,150 @@ def _steps(a: _Auto, items, size_rec) -> None:
         if fit is not None:
             rec["fit"] = fit
         a.marks[view][-1] = replace(a.marks[view][-1], text=rec["text"])
+
+
+def _feature_faces(node, f) -> list:
+    """The faces of `node`'s own body that `f` made (any role), in the part's own axes."""
+    body = node.local_body
+    if body is None:
+        return []
+    return [getattr(key, "face", key) for key, tags in body.table.faces.items() if any(t.feature is f for t in tags)]
+
+
+def turned_faces(node, frame, f):
+    """`(k, centre, cylinders, planes)` of the faces `f` made, in the shop frame, when they are all about one line
+    along shop axis `k` (each cylinder on it, each plane square to it; a cone or a torus is left out): `centre` a
+    point of that line, `cylinders` `[(diameter, z0, z1)]` (their extent along `k`), `planes` the positions along `k`
+    of the planes; else None."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
+
+    from aicad.kernel.lint import _tight_bounds
+
+    rot = np.array(frame.rotation, float)
+    trsf = frame.trsf()
+    cylinders, planes, line = [], [], None
+    for face in _feature_faces(node, f):
+        srf = BRepAdaptor_Surface(face)
+        t = srf.GetType()
+        if t not in (GeomAbs_Cylinder, GeomAbs_Plane):
+            continue
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+
+        b = _tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
+        lo, hi = np.array(b[:3]), np.array(b[3:])
+        if t == GeomAbs_Cylinder:
+            cy = srf.Cylinder()
+            d, p = cy.Axis().Direction(), cy.Location()
+            u = rot @ np.array([d.X(), d.Y(), d.Z()])
+            k = int(np.argmax(np.abs(u)))
+            if abs(abs(float(u[k])) - 1) > 1e-9:
+                return None
+            c = np.array(frame.apply((p.X(), p.Y(), p.Z())))
+            if line is None:
+                line = (k, c)
+            elif line[0] != k or any(abs(c[j] - line[1][j]) > 1e-6 for j in range(3) if j != k):
+                return None
+            cylinders.append((2 * float(cy.Radius()), float(lo[k]), float(hi[k])))
+        else:
+            n = srf.Plane().Axis().Direction()
+            planes.append((rot @ np.array([n.X(), n.Y(), n.Z()]), lo, hi))
+    if line is None:
+        return None
+    k, centre = line
+    at = []
+    for n, lo, hi in planes:
+        if abs(abs(float(n[k])) - 1) > 1e-9:
+            return None
+        at.append(float(lo[k]))
+    return k, centre, cylinders, sorted(set(round(z, 9) + 0.0 for z in at))
+
+
+def _turned(a: _Auto, node) -> None:
+    """Each `Revolve`'s profile on a turned part (round two: a bore's steps, a groove; the solid's own steps inside
+    one sketch): each diameter it makes (but the blank's, the overall size) in a view showing its axis true, and each
+    shoulder (a plane square to the axis, but the blank's ends) by its ordinate along the axis. An O-ring groove
+    (`kits.fluid.Gland.section`, its sketch's `kit` "fluid") gets its floor's ISO 3601-2 fit (h9 in a piston, H9 in a
+    bore) and its width's +0.25/0. A profile whose axis is off the blank's (a turned bore in a plate) has its centre
+    located by ordinates in a view seeing it end on."""
+    from aicad.core.features import Revolve
+    from aicad.drawing import tolerance as tol
+    from aicad.kits.fluid.seals import GROOVE_FIT, GROOVE_WIDTH_TOL
+
+    X = np.array(a.frame.size, float)
+    drawn = a.__dict__.setdefault("diameters", {})  # (view, d): the record drawing it, which another's covers join
+    for f in node.part.features:
+        if not isinstance(f, Revolve):
+            continue
+        got = turned_faces(node, a.frame, f)
+        if got is None:
+            continue
+        k, centre, cylinders, planes = got
+        plan = [j for j in range(3) if j != k]
+        view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
+                           if v in a.views and a.views[v].shows(k)])
+        if view is None:
+            a.notes.append(f"not placed: the turned profile of {f.path}: no drawn view shows its axis true")
+            continue
+        j = next(i for i in plan if a.views[view].shows(i))
+        v = a.views[view]
+        i = 0 if v.kx != k else 1  # the view's coordinate across the axis: the ordinate's leader runs along it
+
+        def at(c):
+            q = np.array(centre, float)
+            q[j] = c
+            return v.flat(q)[i]
+        near = min((0.0, float(X[j])), key=at)
+        if any(abs(centre[i] - X[i] / 2) > 1e-3 for i in plan):  # off the blank's axis (its box's centre, to a µm)
+            end_on = a.view_for([w for w in ("top", "front", "right", "back", "bottom", "left")
+                                 if w in a.views and not a.views[w].shows(k)])
+            if end_on is None:
+                a.notes.append(f"not placed: the axis of {f.path}: no drawn view sees it end on")
+            else:
+                for i2 in plan:
+                    a.ordinate(end_on, centre, {"feature": f.path, "corner": _pt(centre), "end": "centre"},
+                               axis=i2)
+        groove = getattr(f.sketch, "kit", None) == "fluid" and getattr(f, "cut", False)
+        rs = [float(p[0].value if hasattr(p[0], "value") else p[0]) for p in f.sketch.dims.get("points", ())]
+        for z in planes:
+            if abs(z) <= SOLID_TOL or abs(z - X[k]) <= SOLID_TOL:
+                continue
+            p = np.array(centre, float)
+            p[k] = z
+            p[j] = near  # on the blank's outline nearer the ordinate's edge, where its leader starts
+            a.ordinate(view, p, {"feature": f.path, "corner": _pt(p), "end": "mid"}, axis=k)
+        for d, z0, z1 in sorted(cylinders):
+            whole = all(abs(X[i] - d) <= 1e-3 for i in plan)
+            keys = {f"sized {f.path}"} | {f"sized {f.path} {AXES[i]}" for i in plan}
+            if whole:
+                continue
+            if (view, round(d, 6)) in drawn:  # another revolve's diameter, drawn once, sizes this one too
+                rec = drawn[(view, round(d, 6))]
+                rec["covers"] = tuple(sorted(set(rec["covers"]) | keys))
+                continue
+            zm = (z0 + z1) / 2
+            p, q = np.array(centre, float), np.array(centre, float)
+            p[k] = q[k] = zm
+            p[j], q[j] = centre[j] - d / 2, centre[j] + d / 2
+            a.linear(view, p, q, j, d, f"bbox({f.path})", {}, sized=(f.path,), what="diameter")
+            rec = a.records[-1]
+            drawn[(view, round(d, 6))] = rec
+            text = f"⌀{a.num(d)}"
+            if groove and rs and abs(d / 2 - min(rs)) <= 1e-6:
+                text = tol.fit_text(d, GROOVE_FIT["piston"], strict=False)
+            elif groove and rs and abs(d / 2 - max(rs)) <= 1e-6:
+                text = tol.fit_text(d, GROOVE_FIT["rod"], strict=False)
+            rec["text"], rec["covers"] = text, tuple(sorted(keys))
+            a.marks[view][-1] = replace(a.marks[view][-1], text=text)
+        if groove and len(planes) == 2:  # its width, toleranced
+            z0, z1 = planes
+            p, q = np.array(centre, float), np.array(centre, float)
+            p[k], q[k] = z0, z1
+            p[j] = q[j] = float(X[j]) if near == 0.0 else 0.0  # on the far side, clear of the ordinates
+            a.linear(view, p, q, k, z1 - z0, f"bbox({f.path})", {}, sized=(f.path,), what="groove width")
+            text = tol.tol_text(z1 - z0, GROOVE_WIDTH_TOL)
+            a.records[-1]["text"] = text
+            a.marks[view][-1] = replace(a.marks[view][-1], text=text)
 
 
 # the views a fillet's or chamfer's callout goes in, best first, among those that see its edges end on
@@ -547,7 +879,12 @@ def _edges(a: _Auto, node) -> None:
 
 def thread_designation(spec, tolerance: str | None) -> str:
     """An external thread's designation on a drawing (ISO 965-1, ISO 2904, ISO 6410-1), as its spec writes it and
-    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation."""
+    with its class: `M10×1.5-6g`, `Tr16×4-7e`, `Tr16×4LH-7e`, `G3/4A` (ISO 228-1); a printed thread (no class) its bare designation.
+    A sealing pipe thread has no class: `R3/4`, `R3/4 LH` (ISO 7-1), `3/4-14 NPT`, `3/4-14 NPT-LH` (ASME B1.20.1);
+    the hose thread its class after a hyphen, `3/4-11.5 NH-2A` (ASME B1.20.7: `-LH` last)."""
+    if spec.family in ("iso7", "npt", "nh"):
+        left = ("" if spec.hand != "left" else " LH" if spec.family == "iso7" else "-LH")
+        return spec.designation + (f"-{tolerance}" if tolerance else "") + left
     text = calls.thread_text(spec.designation) + ("LH" if spec.hand == "left" else "")
     if spec.family == "pipe":  # ISO 228-1 writes the class after the size: G3/4A
         return f"{text}{tolerance or ''}"
@@ -558,7 +895,9 @@ def _threads(a: _Auto, node, profile) -> None:
     """Each external `Thread` (the vise's finding: a turned screw's thread had no callout): its designation and
     class (`thread_designation`) on a leader to its side, in the first drawn view that shows its axis true, and its
     length from its start face along the axis, in that view; the class is what the part's process gets
-    (`ThreadSpec.form`)."""
+    (`ThreadSpec.form`). A thread whose start or end face the feature table lost (a later boolean split it) is read
+    from its site (`drawing_views.thread_sites`), its length then from the part's box."""
+    from aicad.kernel.drawing_views import thread_sites
     from aicad.process import process_of
     from aicad.thread.feature import Thread
 
@@ -567,11 +906,20 @@ def _threads(a: _Auto, node, profile) -> None:
             continue
         path = f.path
         start, end = a.measured(f"{path}.start.normal"), a.measured(f"{path}.end.normal")
-        if start is None or end is None:
-            a.notes.append(f"not placed: the thread {path}: measure finds no start or end face of it")
-            continue
-        p, q = a.shop.point(start["location"]), a.shop.point(end["location"])
-        u = a.shop.direction(end["value"])
+        basis = {x["expr"]: x for x in (start, end) if x is not None}
+        if end is not None:
+            q = a.shop.point(end["location"])
+            u = a.shop.direction(end["value"])
+            # a thread standing on a wider face (a fitting's collar) has its start fused into it: its start lies its
+            # length back along the axis from its end
+            p = a.shop.point(start["location"]) if start is not None else np.array(q) - float(f.length) * np.array(u)
+        else:  # its end face lost to a later cut: read from its core
+            site = next((s for s in thread_sites(node, a.frame) if s.feature == path), None)
+            if site is None:
+                a.notes.append(f"not placed: the thread {path}: measure finds no end face of it, nor its core an "
+                               f"axis along the shop's")
+                continue
+            p, q, u = np.array(site.start, float), site.end(), np.array(site.axis, float)
         k = int(np.argmax(np.abs(u)))
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
@@ -585,7 +933,7 @@ def _threads(a: _Auto, node, profile) -> None:
             tol = None
         text = thread_designation(f.spec, tol)
         length = float(f.length)
-        a.linear(view, p, q, k, length, f"{path}.end.normal", {start["expr"]: start, end["expr"]: end},
+        a.linear(view, p, q, k, length, f"{path}.end.normal" if end is not None else f"bbox({path})", basis,
                  located=(path,), sized=(path,), what="thread length")
         a.records[-1]["covers"] = (f"located {path} {AXES[k]}", f"sized {path} {AXES[k]}")
         r = float(f.spec.major_d.value) / 2
@@ -650,9 +998,9 @@ def _keyseats(a: _Auto, node) -> None:
             a.notes.append(f"not placed: the keyseat {path}'s width and depth: no orthographic view is drawn")
             continue
         try:
-            text = f"keyseat {ks.width_text()}, {ks.depth_text()} (⌀{_num(ks.d)} - t1)"
+            text = f"keyseat {ks.width_text()}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
         except tolerance.ToleranceError as err:
-            text = f"keyseat {_num(ks.key.b.value)} {ks.width_fit}, {ks.depth_text()} (⌀{_num(ks.d)} - t1)"
+            text = f"keyseat {a.num(ks.key.b.value)} {ks.width_fit}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
             a.notes.append(err.message)
         a.records.append({"kind": "callout", "auto": True, "view": view, "feature": path, "text": text,
                           "keyseat": ks.key.name, "fit": ks.width_fit, "depth": ks.depth, "gaps": (), "located": (),
@@ -661,7 +1009,8 @@ def _keyseats(a: _Auto, node) -> None:
                                          ref=("auto", len(a.records) - 1)))
 
 
-OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut"}
+OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Sweep": "sweep cut",
+              "Skin": "skin cut"}
 OTHER = {"Shell": "shell", "Split": "split", "Draft": "draft"}
 
 
@@ -670,15 +1019,38 @@ def _any(item: str, half: str) -> tuple:
     return tuple((f"{half} {item}{s}",) for s in ("", " x", " y", " z", " angle"))
 
 
+def _cut_feature(path: str, source, recs):
+    """The lint's `Feature` of a cut from its instances or regions (`cut_items`): each located along its plan axes
+    and sized along them (a dimension between its faces, or both its corners) and along its depth."""
+    from aicad.drawing.lint import Feature
+
+    located, sized = [], []
+    for c in recs:
+        i = c["item"]
+        if c.get("shape") == "outside":  # cut away outside the blank: the overall sizes give it
+            continue
+        if c["k"] is None:
+            located.append(_any(i, "located"))
+            sized.append(_any(i, "sized"))
+            continue
+        plan = [ax for j, ax in enumerate(AXES) if j != c["k"]]
+        located += [((f"located {i} {ax}",),) for ax in plan]
+        sized += [((f"sized {i} {ax}",), (f"corner {i} {ax} lo", f"corner {i} {ax} hi")) for ax in plan]
+        if c["depth"] is not None:
+            sized.append(((f"sized {i} {AXES[c['k']]}",),))
+    return Feature(path, (), source, tuple(located), tuple(sized), items=tuple(c["item"] for c in recs))
+
+
 def features(node, parent, rows, cuts) -> list:
     """The manufacturing features spec §10's lint (`drawing.lint`) asks of, as `lint.Feature`s, in feature order:
     each `Holes` (each hole located along the two shop axes square to its axis, and sized), each cutting `Extrude`
-    instance of `cuts` (`cut_items`), each fillet and chamfer, then each cut the drawing dimensions nothing of by
-    itself (a cutting `Revolve`, `Loft`, `HelicalSweep`, a `Shell`, `Split` or `Draft`, a `Cut` of the part in its
-    `parent` assembly that is no clip's mount: `auto` False), and the clip mounts of `rows` last (at the part's
-    line)."""
+    instance of `cuts` (`cut_items`), each fillet and chamfer, each cutting `Revolve` (its profile, `_turned`) and
+    external `Thread`, then each `Cut` of the part in its `parent` assembly that is no clip's mount (dimensioned from
+    the region it removes, `drawing_regions`, when `cuts` holds it), each cut the drawing dimensions nothing of by
+    itself (a `Loft`, `HelicalSweep`, a `Shell`, `Split` or `Draft`: `auto` False), and the clip mounts of `rows`
+    last (at the part's line)."""
     from aicad.core.boolean import Cut
-    from aicad.core.features import Chamfer, Fillet, Holes
+    from aicad.core.features import Chamfer, Fillet, Holes, Revolve
     from aicad.drawing.lint import Feature
     from aicad.parts.clips import MountCut
     from aicad.core.flats import WrenchFlats
@@ -702,22 +1074,12 @@ def features(node, parent, rows, cuts) -> list:
         if isinstance(f, Holes):
             out.append(holes(f.path, f._source))
         elif f.path in by_feature:
-            located, sized = [], []
-            for c in by_feature[f.path]:
-                i = c["item"]
-                if c["k"] is None:
-                    located.append(_any(i, "located"))
-                    sized.append(_any(i, "sized"))
-                    continue
-                plan = [ax for j, ax in enumerate(AXES) if j != c["k"]]
-                located += [((f"located {i} {ax}",),) for ax in plan]
-                sized += [((f"sized {i} {ax}",), (f"corner {i} {ax} lo", f"corner {i} {ax} hi")) for ax in plan]
-                if c["depth"] is not None:
-                    sized.append(((f"sized {i} {AXES[c['k']]}",),))
-            out.append(Feature(f.path, (), f._source, tuple(located), tuple(sized),
-                               items=tuple(c["item"] for c in by_feature[f.path])))
+            out.append(_cut_feature(f.path, f._source, by_feature[f.path]))
         elif isinstance(f, (Fillet, Chamfer)):
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
+                               items=(f.path,)))
+        elif isinstance(f, Revolve) and getattr(f, "cut", False):  # its profile (`_turned`): shoulders, diameters
+            out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
                                items=(f.path,)))
         elif isinstance(f, (Thread, WrenchFlats)):  # its callout sizes it (a designation, AF), its length locates it
             out.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (((f"sized {f.path}",),),),
@@ -728,7 +1090,9 @@ def features(node, parent, rows, cuts) -> list:
                 others.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                       auto=False, kind=kind, items=(f.path,)))
     for f in (parent.part.features if parent is not None else ()):
-        if isinstance(f, Cut) and not isinstance(f, MountCut) and f.target is node.part:
+        if isinstance(f, Cut) and f.path in by_feature:  # read from the region it removed (drawing_regions)
+            others.append(_cut_feature(f.path, f._source, by_feature[f.path]))
+        elif isinstance(f, Cut) and not isinstance(f, MountCut) and f.target is node.part:
             others.append(Feature(f.path, (), f._source, (_any(f.path, "located"),), (_any(f.path, "sized"),),
                                   auto=False, kind="assembly cut", items=(f.path,)))
     out += others
@@ -844,7 +1208,7 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     cutting extrudes (`cut_items`, with their notes) and `solids` its solids (`solid_items`) where the caller has them."""
     from aicad.kernel.fab_holes import hole_rows
 
-    a = _Auto(result, node, frame, drawn)
+    a = _Auto(result, node, frame, drawn, places_of(node.part, profile))
     size_recs = _sizes(a, node.part.path, frame)
     if rows is None:
         rows, _ = hole_rows(node, frame, profile, {}, assembly=parent)
@@ -858,6 +1222,7 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     _threads(a, node, profile)
     _flats(a, node)
     _keyseats(a, node)
+    _turned(a, node)
     got, notes = solid_items(result, node, frame) if solids is None else solids
     a.notes += notes
     _steps(a, got, size_recs)

@@ -2,7 +2,9 @@
 C16 at an EN 336 size inside the longest length sold; the middle rafter and joist pass their span checks; and the fab
 pack's `timber.md`: a cut list row per member, every length bought holding its pieces, and a nail schedule row per
 nail joint with the nails to buy; every rafter is tied down, its uplift carried to the sole plate, and the anchors
-are bought rows of the BOM."""
+are bought rows of the BOM. The sheet goods (plan rev 2 item 10): the floor deck, the walls' cladding and the roof's
+sheathing are stock sheets, each nailed to every member under it at Eurocode 5's spacings, and the fab pack's
+`boards.md` nests them on the sheets sold."""
 import re
 import shutil
 from pathlib import Path
@@ -52,7 +54,7 @@ def test_the_anchors_are_bought(result):
 
 def test_every_member_is_stock(result):
     stock = [d for d in result.diagnostics if d.code == "timber-stock"]
-    assert len(stock) == 64
+    assert len(stock) == 66  # the 64 framing members and the two trimmer joists under the deck's edges
     assert all("C16" in d.message for d in stock)
     notched = [d.path.rsplit(".", 1)[1] for d in stock if "notched" in d.message]
     assert len(notched) == 12 and all("rafter" in n for n in notched)
@@ -75,14 +77,16 @@ def test_the_timber_pack(result):
     from aicad.profile import Profile
 
     profile = getattr(result, "profile", None) or Profile()
+    assert profile.timber_longest is not None
     text, gaps = write_timber(result.built, bom_build(result, profile), profile)
     assert not gaps, gaps
     cut = text.split("## Cut list")[1].split("##")[0]
-    assert len([line for line in cut.splitlines() if line.startswith("| P")]) == 64
+    assert len([line for line in cut.splitlines() if line.startswith("| P")]) == 66
     buy = text.split("## Lengths to buy")[1].split("##")[0]
     for row in (line for line in buy.splitlines() if re.match(r"\| \d+ x \d+mm C16 \| [\d.]+ \|", line)):
         _, _, length, qty, pieces, off, _ = row.split("|")
         assert float(off) >= 0, row
+        assert float(length) <= 4.8, row  # the shed's [timber] longest
     schedule = text.split("## Nail schedule")[1]
     joints = [line for line in schedule.split("| nail (d")[0].splitlines() if line.startswith("| ") and "---" not in line]
     nails = [c for c in result.checks if c.name.startswith("framing ") and " nailed " in c.name or "skew-nailed" in c.name]
@@ -92,20 +96,80 @@ def test_the_timber_pack(result):
     assert "| Simpson Strong-Tie H2.5A hurricane tie | 12 | 2.30 (safe working load)" in anchors
 
 
+def test_the_sheets_are_stock_and_nailed_down(result):
+    stock = [d for d in result.diagnostics if d.code == "board-stock"]
+    # 3 deck sheets, 6 on the side walls, 9 on the gables (4 of them raked), 6 on the roof
+    assert len(stock) == 24, [d.path for d in stock]
+    kinds = {}
+    for d in stock:
+        product = d.message.split(": ", 1)[1].split(",")[0]
+        kinds[product] = kinds.get(product, 0) + 1
+    assert kinds == {"18mm OSB/3": 3, "12mm plywood": 15, "11mm OSB/3": 6}, kinds
+    boards = {d.path.rsplit(".", 1)[1] for d in stock}
+    nails = [c for c in result.checks if c.name.startswith("framing ") and c.name.split(": ")[1].split()[0] in boards]
+    nailed = {c.name.split(": ")[1].split()[0] for c in nails}
+    assert nailed == boards, boards - nailed  # every sheet nailed down
+    assert all(c.passed and not c.warns for c in nails), [c.message for c in nails if not c.passed or c.warns]
+    edge = [c for c in nails if "the sheet's edge on it: at most 150mm" in c.message]
+    field = [c for c in nails if "an intermediate support: at most 300mm" in c.message]
+    assert edge and field and len(edge) + len(field) == len(nails)
+    for c in nails:  # the row's spacing inside its limit
+        gap, most = re.search(r"(\d+)mm apart \((?:the sheet's edge on it|an intermediate support): at most (\d+)mm",
+                              c.message).groups()
+        assert int(gap) <= int(most), c.message
+
+
+def test_the_boards_pack(result, tmp_path):
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_boards import write_boards
+    from aicad.profile import Profile
+
+    profile = getattr(result, "profile", None) or Profile()
+    text, files, gaps = write_boards(result.built, bom_build(result, profile), tmp_path, profile)
+    assert not gaps, gaps
+    cut = text.split("## Cut list")[1].split("##")[0]
+    rows = [line for line in cut.splitlines() if line.startswith("| P")]
+    assert len(rows) == 24
+    assert all("no: grain along the sheet" in r for r in rows if "plywood" in r)  # the cladding's grain up the wall
+    assert len([r for r in rows if "cut to its outline (5 sides)" in r]) == 4  # the gables' raked sheets
+    totals = text.split("| product | sheets |")[1]
+    for product, n in (("18mm OSB/3", 3), ("12mm plywood", 12), ("11mm OSB/3", 6)):
+        assert re.search(rf"\| {re.escape(product)} \| {n} \|", totals), totals
+    svgs = [f for f in files if f.suffix == ".svg"]
+    assert len(svgs) == 21 and all(f.read_text().startswith("<svg") for f in svgs)
+    for row in (line for line in text.split("## Sheets to buy")[1].splitlines() if re.match(r"\| \d+mm ", line)):
+        cells = [c.strip() for c in row.split("|")]
+        if " x " in cells[3]:  # a sheet's row (not a total's): its yield a share of what it holds
+            assert 0 < int(cells[7].rstrip("%")) <= 100, row
+    # the timber pack no longer lists the sheets as not given
+    from aicad.kernel.fab_timber import write_timber
+    timber, _ = write_timber(result.built, bom_build(result, profile), profile)
+    assert "floor deck" not in timber.split("Not given")[1] and "`boards.md`" in timber
+
+
 @pytest.mark.slow
 def test_its_erection_order(tmp_path_factory):
     """Item 2 of plan rev 2: the floor and four wall panels are assemblies of their own, framed flat and nailed to
     the floor and each other: the shed goes up floor, walls, gable posts and ridge, ties, rafters, then the anchors;
-    each wall's own order is sole, studs, top plate."""
+    each wall's own order is sole, studs, top plate; the sheets go on after what they are nailed to."""
     root = Path(shutil.copytree(SHED, tmp_path_factory.mktemp("s") / "shed", ignore=IGNORE))
     r = build_file("parts/shed.py", root=root, deferred=True, only=["build_order"])
     orders = [c for c in r.checks if c.name.startswith("build_order")]
     assert len(orders) == 6 and all(c.passed for c in orders), [c.message for c in orders]
-    top = next(c for c in orders if c.message.startswith("build_order: 40 steps"))
+    top = next(c for c in orders if c.message.startswith("build_order: 64 steps"))
     parts = [line.split()[1] for line in top.message.splitlines() if line[:2].strip().isdigit()]
     assert parts[0] == "floor" and set(parts[1:5]) == {"f_wall", "k_wall", "l_wall", "r_wall"}, parts
     assert parts.index("ridge") < min(i for i, p in enumerate(parts) if "rafter" in p), parts
-    assert all("anchor" in p for p in parts[-12:]), parts
+    # each anchor after its rafter; the sheets (plan rev 2 item 10) after what they are nailed to: the deck and the
+    # cladding after the walls, each roof sheet after its rafters
+    anchors = [p for p in parts if "anchor" in p]
+    assert len(anchors) == 12 and all(parts.index(p) > parts.index(p.replace("_ht_", "_rafter_").removesuffix(
+        "_anchor")) for p in anchors), parts
+    walls = max(parts.index(w) for w in ("f_wall", "k_wall", "l_wall", "r_wall"))
+    assert all(parts.index(p) > walls for p in parts if "deck" in p or "clad" in p), parts
+    for p in (p for p in parts if "_roof_" in p):
+        nailed = top.message.split(f" {p}  (nailed to ")[1].split(";")[0].split(", ")
+        assert nailed and all(parts.index(r) < parts.index(p) for r in nailed), (p, nailed)
     assert "(nailed to floor; " in top.message, top.message
     wall = next(c for c in orders if "stud_5  (nailed to sole; " in c.message)
     lines = [line.split()[1] for line in wall.message.splitlines() if line[:2].strip().isdigit()]

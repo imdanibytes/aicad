@@ -179,7 +179,9 @@ def test_a_failed_checks_message_ends_with_its_fix_and_a_passed_one_reads_its_no
                                  "width after the backlash")
     assert land.source.startswith(__file__)
     assert by_name["pinion: module at least 1mm"].message.startswith("warning: module 0.8mm is under 1mm")
-    assert by_name["pinion: no undercut"].message == "passed"
+    # with no note, a pass states its numbers (the valve's review: "passed" alone hid them)
+    assert by_name["pinion: no undercut"].message == ("measured 0.298, expected >= 0.30 (down to 0.07 below it is a "
+                                                       "slight undercut, accepted)")
 
 
 # --- minors round ---------------------------------------------------------------------------------------------------

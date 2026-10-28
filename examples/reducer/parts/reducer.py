@@ -124,8 +124,10 @@ class Turned(Part):
 class InputShaft(Turned):
     """The input shaft with its pinion P1 cut on it (hobbed), along its own z from the pinion's start: the 6202 seats
     at each end (k6), shoulders for them, the seal's journal (Ø15 h11) and the Ø12 end (k6) with its 4x4 key for
-    the motor's coupling."""
+    the motor's coupling. A gear part: turned, then hobbed (its collars stay under the pinion's root, so the hob runs
+    out over them: `gear-runout`)."""
 
+    process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G1's along its axis (the build order)
     spec = P1
 
@@ -141,13 +143,13 @@ class InputShaft(Turned):
         for seat in (self.seat_a, self.seat_b, self.end):
             self.fit(seat, "k6")
         self.fit(self.journal, "h11")  # DIN 3760: the seal's lip runs on h11
-        self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
 
 
 class IntermediateShaft(Turned):
     """The intermediate shaft with its pinion P2 cut on it, along its own z from P2's start: 6204 seats at each end
-    (k6), a collar G1 is held against and G1's keyed seat (Ø25 k6), the spacer's run (Ø25 g6), then the far seat."""
+    (k6), a collar G1 is held against and G1's keyed seat (Ø25 k6), the spacer's run (Ø25 g6), then the far seat. A gear part, as the input shaft."""
 
+    process = "gear"
     traits = frozenset({"gear"})  # its teeth slide out of G2's along its axis (the build order)
     spec = P2
 
@@ -164,7 +166,6 @@ class IntermediateShaft(Turned):
         for seat in (self.seat_a, self.seat_b, self.seat_g1):
             self.fit(seat, "k6")
         self.fit(self.run, "g6")  # the spacer slides on
-        self.allow("turn-off-axis", on=self.teeth, reason="the pinion's teeth are hobbed on a gear hobber")
 
 
 class OutputShaft(Turned):
@@ -191,15 +192,15 @@ class OutputShaft(Turned):
 
 
 class Wheel(mech.SpurGear):
-    """A wheel bored for its shaft (H7) with a DIN 6885-1 keyway: turned, then hobbed and the keyway broached."""
+    """A wheel bored for its shaft (H7) with a DIN 6885-1 keyway: turned, then hobbed and the keyway broached (a gear
+    part: its keyway runs through the bore along the axis, so `gear-keyway` reads it broachable)."""
 
-    process = "turn"
+    process = "gear"
     material = "steel"
 
     def build(self):
         super().build()
         self.fit(self.hole, "H7")  # on its keyed k6 seat: a transition fit
-        self.allow("turn-off-axis", reason="the teeth are hobbed and the keyway broached")
 
 
 class Spacer(Turned):

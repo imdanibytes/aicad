@@ -178,7 +178,7 @@ def _enclosed(rays: AxialRays, point: Vec, axis: Vec, reach: float) -> bool:
     return False
 
 
-def _wall_end(rays: AxialRays, start: Vec, axis: Vec, found: list, bridge: float) -> tuple[float, int]:
+def wall_end(rays: AxialRays, start: Vec, axis: Vec, found: list, bridge: float) -> tuple[float, int]:
     """Where a ray's first run of material ends, a re-entry within `bridge` across air the wall closes round (a cross
     bore, a channel: `_enclosed`) counted as the same material, and the index of the run after it."""
     end, k = found[0][1], 1
@@ -198,7 +198,7 @@ def wall_reach(rays: AxialRays, starts: list[Vec], axis: Vec, bridge: float) -> 
         return None
     exits, met = [], []
     for start, runs in found:
-        end, k = _wall_end(rays, start, axis, runs, bridge)
+        end, k = wall_end(rays, start, axis, runs, bridge)
         exits.append(RAY_STEP + end)
         if k < len(runs):
             met.append((RAY_STEP + runs[k][0], runs[k][2]))
@@ -214,7 +214,7 @@ def second_wall(rays: AxialRays, starts: list[Vec], axis: Vec, bridge: float, de
     into air)."""
     met = []
     for start, runs in _first_runs(rays, starts, axis):
-        _, k = _wall_end(rays, start, axis, runs, bridge)
+        _, k = wall_end(rays, start, axis, runs, bridge)
         if k < len(runs) and RAY_STEP + runs[k][0] < depth - 1e-3:
             met.append((RAY_STEP + runs[k][0], runs[k][2]))
     return sorted(met, key=lambda m: m[0]) or None

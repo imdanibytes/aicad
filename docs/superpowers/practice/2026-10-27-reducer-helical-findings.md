@@ -164,3 +164,32 @@ Still open:
 - no sight glass or oil level;
 - the shim pack is one modelled ring, not chosen from a measured float;
 - the journal's finish and hardness are named, not checked.
+
+## Follow-up: gear cutting and the split bore (plan rev 2 item 10, 2026-10-28)
+
+Finding 1: `process = "gear"` is a turned blank whose teeth are hobbed or shaped (`gear_method = "hob"` by default, or
+`"shape"`; `hob_d` names the shop's hob). It runs the turned part's lints and `aicad.kernel.gear_lints`. The teeth
+are read off the body, not a spec: the faces a lathe does not turn, at least 12, on one stretch of the axis and one
+ring of radii, all round it, counted where their end edges cross the mid-tooth circle. `gear-runout` (error,
+allowable) finds a shoulder wider than the root inside the cutter's room: sqrt(h (D - h)) / cos(beta) for a hob (D
+by module from a typical table of DIN 3968 hobs, remembered, not read: `aicad.gear_rules`), or a shaper's
+over-travel into a relief groove (aicad's choice, 2.5mm + 0.5 module). `gear-keyway` (warning) is a hub keyway not
+through its bore along the axis: a broach can't cut it, so slot it. `gear-teeth` (info) states the method, module,
+teeth and helix (from the part's `GearSpec` where it has one). A gear's teeth and hub keyways are no longer
+`turn-off-axis`; the BOM's blank and the drawing's note say how the teeth are cut. The reducer's two wheels and two
+pinion shafts are gear parts and their teeth allows went: the wheels' keyways read broachable, and the pinions'
+collars sit under their roots, so the hobs run out over them. The shafts' milled keyseats keep their
+`turn-off-axis` allows. Still open: ground or shaved teeth; internal (ring) teeth, read as an external band; a
+crowned or chamfered tooth end, where the count reads none and the info says "teeth not counted"; and a cluster
+gear's second band, read as a shoulder beside the first (which it is, for the hob).
+
+Finding 8: `mech.split_bore(a, b, start=, end=, d=, fit=)` bores one bar through two parts bolted together (a
+`BoringBar` tool and its cut in both), so the two half-bores are one cylinder. Each part's hole table lists its half
+as a `split bore` with its fit, "bored with <other> bolted on", and its drawing's callout reads `⌀30 H7 (+0.021/0)
+THRU, bored with cap bolted on`. `mech.split_bores(self)` passes a split through the bar's axis and fails one off it,
+naming how far off it passes. It is proved on a small plummer-block housing (`tests/mech/test_split_bore.py`). The
+reducer keeps its one-piece box, because splitting it at the shafts' plane is not cheap. Its housing is one drafted
+casting with a hanging core. Split, it becomes two castings, each drafted from the joint, with a new pattern and
+parting line. The cover goes, the six caps' tapped holes straddle the joint, and the build order changes from shafts
+pushed through the walls to shafts dropped in with their bearings, which means re-running the 4-minute plan. No
+OpenCascade misbehaviour came up (OCCT 464-465 unused).

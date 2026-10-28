@@ -340,3 +340,8 @@ def lint(code: str):
         return [d for d in findings(node, profile) if d.code == code]
 
     return run
+
+
+def blank(node, frame, text: str, material: str, profile) -> str:
+    """A cast part's BOM blank (`aicad.process.Process.blank`): its size in its shop frame, sand cast."""
+    return text if frame is None else text + ", sand cast (castings.md)"

@@ -92,9 +92,21 @@ def test_the_timber_pack(result):
         assert float(off) >= 0, row
         assert float(length) <= 4.8, row  # the shed's [timber] longest
     schedule = text.split("## Nail schedule")[1]
-    joints = [line for line in schedule.split("| nail (d")[0].splitlines() if line.startswith("| ") and "---" not in line]
+    joints = [line for line in schedule.split("### Skew nails")[0].splitlines() if line.startswith("| ")
+              and "---" not in line]
     nails = [c for c in result.checks if c.name.startswith("framing ") and " nailed " in c.name or "skew-nailed" in c.name]
     assert len(joints) - 1 == len(nails)
+    # wood and timber round two: where each skew nail goes, a line read from the members as cut, its lengths in the
+    # two members within its own
+    skew = [line for line in schedule.split("### Skew nails")[1].split("| nail (d")[0].splitlines()
+            if re.match(r"\| \S+ \| \d+ \|", line)]
+    skewed = [c for c in nails if "skew-nailed" in c.name]
+    assert len(skew) == 2 * len(skewed) == 108, len(skew)
+    for row in skew:
+        cells = [c.strip() for c in row.split("|")]
+        size = next(c.name for c in skewed if c.name.split(": ")[0].endswith(cells[1].rsplit(".", 1)[-1]))
+        length = float(re.search(r"x(\d+)\)", size).group(1))
+        assert 0 < float(cells[6]) and 0 < float(cells[7]) and float(cells[6]) + float(cells[7]) <= length + 0.5, row
     assert re.search(r"Bought [\d.]+m, cut [\d.]+m: \d+% offcut and kerf", text)
     anchors = text.split("## Framing anchors")[1]
     assert "| Simpson Strong-Tie H2.5A hurricane tie | 12 | 2.30 (safe working load)" in anchors
@@ -220,4 +232,24 @@ def test_every_wall_resists_racking(result):
     assert float(door.measured.rstrip("%")) > float(racks["k_wall"].measured.rstrip("%"))
     # each clad run's ends held down to the sole: by the door, 2.40kN x 1.9 / 0.725 over 2 runs = 3.14kN on two SSPs
     assert "jack_l, stud_1 to sole: 2 x SSP resist 3.56kN of 3.14kN (88%)" in door.message, door.message
-    assert "stud_0 to sole: 1 x SSP resist 1.78kN of 1.08kN" in racks["l_wall"].message
+    # 1.08kN before the rafters' tails were cut plumb (round two): the end rafter's face in the wind is a little less
+    assert "stud_0 to sole: 1 x SSP resist 1.78kN of 1.07kN" in racks["l_wall"].message
+
+
+def test_the_rafter_tails_are_cut_plumb_and_the_skew_nails_are_lines(result):
+    """Wood and timber round two (D): each rafter's tail is cut plumb on the fascia's line (`framing.end_cut`), and
+    each skew nail is a line whose lengths in its two members are read from the bodies as built."""
+    cuts = [c for c in result.checks if c.name.startswith("framing ") and "'s end a cut plumb" in c.name]
+    assert len(cuts) == 12 and all(c.passed for c in cuts), [c.message for c in cuts if not c.passed]
+    assert all("25deg off square, 109.6cm3 off" in c.message for c in cuts), cuts[0].message
+    stock = [d for d in result.diagnostics if d.code == "timber-stock" and "rafter" in d.path]
+    assert len(stock) == 12 and all("its start angled 25.0deg" in d.message for d in stock), stock[0].message
+    skew = {c.name.split(":")[0].split()[-1]: c for c in result.checks if "skew-nailed into" in c.name}
+    assert len(skew) == 54 and all(c.passed and not c.warns for c in skew.values())
+    # a rafter on its 47mm plate: a 90mm nail started 30mm up at 30deg ran 1mm out of the plate's underside, so it is
+    # a 75mm one, 29mm in the rafter and 46mm in the plate (two thirds of 90, 60mm, before round two)
+    assert "29mm in l_rafter_1, 46mm in top (8d 26.8mm)" in skew["l_rp_1"].message, skew["l_rp_1"].message
+    assert "35mm in joist_1, 55mm in bearer_1 (8d 30.0mm)" in skew["jb_1_1"].message, skew["jb_1_1"].message
+    # the gable stud is 75mm deep and the end rafter 47mm thick: the nail on its outer face crosses the joint beyond
+    # the rafter and reaches only 34mm into it, still over 8d
+    assert "34 to 55mm in l_rafter_0" in skew["f_gr_0"].message, skew["f_gr_0"].message

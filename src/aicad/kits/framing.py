@@ -13,6 +13,7 @@ notched or trimmed where it bears on another, and nailed; the checks, the lints 
             self.ss = framing.nail(self.sole, self.stud, nails=2, size="3.75x90")                # through the plate into its end
             self.bm = framing.notch(self.rafter, onto=self.plate)                                # a birdsmouth
             self.rr = framing.trim(self.rafter, to=self.ridge)                                   # a plumb cut flush to the ridge
+            self.tc = framing.end_cut(self.rafter, end="a", cut="plumb")                         # its tail on a fascia's line
 
         def checks(self):
             yield from framing.checks(self)
@@ -39,13 +40,24 @@ grain), `width` across, its face looking `out`. `outline=` a convex shape in its
 - `nail(through, into, nails=2, size="3.35x75", skew=False)`: `nails` round wire nails of `size` (`framing_rules.NAILS`)
   driven through `through` into `into` where they touch, square to their contact (face nailing; through a plate into
   a stud's end is end nailing), or `skew=True` at an angle through `through`'s side (toe nailing, where no face of
-  `through` lies flat on `into`). It makes no node: the check reads the two members as built. `through` a sheet: nailed
+  `through` lies flat on `into`). It makes no node: the check reads the two members as built. A face-nailed joint's
+  nails fit its true contact patch (the common face of the two bodies: a parallelogram where they cross at an angle,
+  a notched face's roomiest convex part). Each skew nail is a line (`aicad.kernel.framing.skew_lines`, placed from
+  the members as built): started on a side face of `through` (the two most square to the joint, its broad ones
+  where both are; alternate faces) `framing_rules.SKEW_START` (a third of its length) back from the joint's face,
+  driven at `SKEW_ANGLE` (30deg) to the square of that face, leaning in; each face's nails in a row along the joint,
+  centred on it, 10d apart along `through`'s grain (5d across) and 5d from the joint's ends. `through` a sheet: nailed
   square through its face in a row along the member, by default the fewest nails at Eurocode 5's sheathing spacings
   (at most 150mm where the sheet's edge lands, 300mm on an intermediate support; `board_rules`). Never `into` a sheet.
 - `notch(member, onto=other)`: `member` is cut by `other`'s section (its envelope, a Tool), so it sits down over it: a
   rafter's birdsmouth on a wall plate, its heel over the wall's cladding (`other` a sheet), a housing. Overlap the member with `other` by the notch's depth.
 - `trim(member, to=other)`: `member`'s end is cut flush to the face of `other` it reaches first from its start `a`: a
   rafter's plumb cut against the ridge, a gable stud's raking top under a rafter. Run the member to or past that face.
+- `end_cut(member, end="b", cut="plumb", at=None)`: a free end cut `"plumb"` (a vertical plane, square to the member
+  on plan: a rafter's tail on a fascia's line), `"level"` (a horizontal one: a tail's soffit) or `"square"` (to
+  `at`), through `at` (a point of the assembly) or the end's long point (the corner of its square end the cut keeps
+  at full length: a plumb tail's lower edge), by a `TrimTool` sized to what it removes. Run the member's line on so
+  that point is where the cut goes (the shed's rafters run on half their depth's slope past the fascia's line).
 
 - `tie(a, b, anchor="H2.5A", face=, a_face=None, offset=None)`: a bought framing anchor (`framing_rules.ANCHORS`: a
   hurricane tie, a stud-plate tie) tying `a` down to `b`, its legs flush on their side faces that look out the way
@@ -55,9 +67,14 @@ grain), `width` across, its face looking `out`. `outline=` a convex shape in its
 **Checks.** `framing.checks(self)` declares one check per joint (`aicad.kernel.framing`): a nail joint's members touch,
 its nails go in square to a flat contact (or skew), each reaches 8 diameters into the second member and does not run
 out of it (`framing-nail-through`), the member it goes through is thick enough not to split (7d), and the nails fit
-the contact at Eurocode 5's spacings and edge distances; a notch or trim leaves the member in one piece touching what
-it bears on, and a notch cuts no more than a third of the member's depth (`framing-notch`). A sheet's nails lie on a
-side of the member (never its end grain), reach 8d into it, and their row keeps within the sheathing spacings.
+the contact at Eurocode 5's spacings and edge distances (its true patch: the message gives its size, area and the
+members' angle). A skew nail's line is intersected with both bodies: its length in each (the head side's and the
+point's, which `nails_hold`, `uplift` and `racking` read) must reach 8d into `into`, and a nail that runs out of a face
+of `into` (`framing-nail-through`) or misses it fails, naming how far; each face's row must fit the joint. A notch or
+trim leaves the member in one piece touching what it bears on, and a notch cuts no more than a third of the member's
+depth (`framing-notch`); an end cut leaves it one piece and removes something (the angle off square and the volume
+named). A sheet's nails lie on a side of the member (never its end grain), reach 8d into it, and their row keeps
+within the sheathing spacings.
 `framing.span(member, supports=, dead=, imposed=, spacing=)` checks a member as a beam on those supports: bending
 against its spec's design strength and its sag against span/300. An anchor's legs lie flush on their members and
 clear of both. `framing.uplift(rafter, supports=, wind=, dead=, spacing=, path=[(plate, stud), (stud, sole)])`
@@ -96,10 +113,12 @@ the end to the sole, or else their nails' withdrawal, or the check fails naming 
 counted; the stud's bearing under the down force, and the sole's fixing below, not checked).
 
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
-and ends), the lengths to buy laid out with a saw kerf, and the nail schedule; the BOM's fasteners count the nails.
+and ends, an end cut named), the lengths to buy laid out with a saw kerf, and the nail schedule with where each skew
+nail goes (its face, start, direction and its length in each member); the BOM's fasteners count the nails.
 The sheets' cut list and their layouts on the sheets sold are `boards.md` and `boards/` (`aicad.kernel.fab_boards`).
 
-Not modelled: the nails as bodies (a joint's nails are a count and a size), an anchor's bend or twist between its
+Not modelled: the nails as bodies (a face-nailed joint's nails are a count and a size fitted to its contact; skew
+nails are lines, not drawn), a skew nail through a third member on its way, an anchor's bend or twist between its
 legs and its own nails' placing, screws, bolts, glue, braces, a roof's diaphragm, the fixing below a sole plate,
 racking by method B, an axial force in a sloped member, sheets with an inside corner (split them in two), tongue and
 groove, shiplap boards, the timber's moisture and shrinkage, its preservative treatment, and splices.
@@ -121,7 +140,8 @@ from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 
 __all__ = ["Anchor", "AnchorLeg", "Board", "Member", "MemberEnvelope", "NailJoint", "CutJoint", "Span", "TieJoint",
-           "TrimTool", "Uplift", "checks", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under", "uplift",
+           "TrimTool", "Uplift", "checks", "end_cut", "member", "nail", "notch", "sheet", "span", "tie", "trim", "under",
+           "uplift",
            "Load", "NailsHold", "Racking", "load", "nails_hold", "racking", "reaction", "thrust"]
 
 
@@ -758,6 +778,79 @@ def trim(member: Part, *, to: Part, reason: str | None = None) -> KitJoint:
                     source, {"kind": "trim", "a": member.name, "b": path_in(assembly, to)})
 
 
+_CUTS = ("plumb", "level", "square")
+_SHALLOW = 0.1  # the least sine of a cut's plane to the member's length (about 6deg): flatter cuts along it
+
+
+def end_cut(member: Part, *, end: str = "b", cut: str = "plumb", at=None, reason: str | None = None) -> KitJoint:
+    """Cut `member`'s free end `end` (`"a"`, its start, or `"b"`) `cut`: `"plumb"` (a vertical plane square to the
+    member on plan: a rafter's tail on a fascia's line), `"level"` (a horizontal plane: a tail's soffit) or
+    `"square"` (square to its length: shortening it to `at`), vertical being the assembly's +z. The plane goes
+    through `at` (a point of the assembly) or, by default, the end's long point: the corner of its square end the
+    cut keeps at full length (a plumb-cut tail's lower edge, a plumb-cut top's upper one), so the whole end is cut.
+    Everything of `member` beyond the plane is cut away by a `TrimTool` sized to what it removes. Assigned
+    (`self.tc = framing.end_cut(self.rafter, end="a")`), it registers `tc_tool` and the cut `tc_<member>`;
+    `framing.checks` checks the member stays one piece and the cut removes something. Refused (`bad-feature-args`):
+    a plumb cut on a vertical member or a level one on a horizontal member (that is `"square"`), a cut nearly along
+    the member, a square cut with no `at`."""
+    from aicad.core.placement import axis_frame
+
+    source = caller_source()
+    assembly = check_call("framing.end_cut", member, member, reason, source, nested=True)
+    member = _cut_member(assembly, member, "framing.end_cut", source)
+    if end not in ("a", "b"):
+        raise ModelError(f"framing.end_cut end= is \"a\" (the member's start) or \"b\" (its end), got "
+                         f"{value_text(end)}", code="bad-feature-args", source=source)
+    if cut not in _CUTS:
+        raise ModelError(f"framing.end_cut cut= is one of {', '.join(repr(c) for c in _CUTS)}, got {value_text(cut)}",
+                         code="bad-feature-args", source=source)
+    a0, _, (ex, ey, ez) = _here(assembly, member, "framing.end_cut", source)
+    L = member.length.value
+    out = tuple(-c for c in ez) if end == "a" else ez  # the end's outward way along the member
+    tip = a0 if end == "a" else tuple(o + L * c for o, c in zip(a0, ez))
+    if cut == "plumb":
+        flat = math.hypot(out[0], out[1])
+        if flat < _SHALLOW:
+            raise ModelError(f"framing.end_cut: {member.name} stands vertical, so a plumb cut runs along it: cut its "
+                             f"end square (cut=\"square\", at=)", code="bad-feature-args", source=source)
+        m = (out[0] / flat, out[1] / flat, 0.0)
+    elif cut == "level":
+        if abs(out[2]) < _SHALLOW:
+            raise ModelError(f"framing.end_cut: {member.name} lies level, so a level cut runs along it: cut its end "
+                             f"square (cut=\"square\", at=), or plumb", code="bad-feature-args", source=source)
+        m = (0.0, 0.0, 1.0 if out[2] > 0 else -1.0)
+    else:
+        if at is None:
+            raise ModelError("framing.end_cut cut=\"square\" names where: at=, a point of the assembly the cut goes "
+                             "through (a square end is already square)", code="bad-feature-args", source=source)
+        m = out
+    hw, ht = member.width.value / 2, member.thickness.value / 2
+    sides = [(i * hw, j * ht) for i in (-1, 1) for j in (-1, 1)]
+    ends = [tuple(t + i * x + j * y for t, x, y in zip(tip, ex, ey)) for i, j in sides]
+    p = _point(at, "at", source, "end_cut") if at is not None else min(ends, key=lambda c: _dot(m, c))
+    u, v, _ = axis_frame(m, source)
+    # what lies beyond the plane: the member's corners there and where its long edges cross it
+    beyond = []
+    for i, j in sides:
+        e0 = tuple(o + i * x + j * y for o, x, y in zip(a0, ex, ey))
+        e1 = tuple(c + L * z for c, z in zip(e0, ez))
+        s0, s1 = (_dot(m, c) - _dot(m, p) for c in (e0, e1))
+        beyond += [c for c, s in ((e0, s0), (e1, s1)) if s >= 0]
+        if (s0 >= 0) != (s1 >= 0):
+            t = s0 / (s0 - s1)
+            beyond.append(tuple(x0 + t * (x1 - x0) for x0, x1 in zip(e0, e1)))
+    local = [tuple(_dot(tuple(c - q for c, q in zip(pt, p)), axis) for axis in (u, v, m)) for pt in beyond] or \
+        [(0.0, 0.0, 0.0)]
+    lo = [min(c[k] for c in local) - 1.0 for k in range(2)]
+    hi = [max(c[k] for c in local) + 1.0 for k in range(2)]
+    deep = max(max(c[2] for c in local), 0.0) + 1.0
+    tool = TrimTool(x0=lo[0] * mm, y0=lo[1] * mm, z0=0 * mm, x1=hi[0] * mm, y1=hi[1] * mm, z1=deep * mm)
+    tool.at(p[0] * mm, p[1] * mm, p[2] * mm, axis=m)
+    tool.record()
+    return KitJoint("framing.end_cut", reason, {"tool": tool, role_of(member): lambda: Cut(member, by=tool)},
+                    source, {"kind": "end_cut", "a": member.name, "b": member.name, "end": end, "cut": cut})
+
+
 def _anchor_face(m: Part, frame: tuple, d: tuple, what: str, source) -> tuple:
     """`(face deg, h, across)`: the side face of `m` whose outward normal is nearest the direction `d`: its angle
     about `m`'s +z from its +x, its distance from the axis, and its width across."""
@@ -874,8 +967,12 @@ class CutJoint(Declaration):
     a: object = None
     b: object = None
     call: str = ""
+    end: str = ""  # an end cut's: its end ("a" or "b") and how it is cut ("plumb", "level", "square")
+    cut: str = ""
 
     def default_name(self) -> str:
+        if self.kind == "end_cut":
+            return f"framing {self.call}: {self.a.name}'s end {self.end} cut {self.cut}"
         what = "notched over" if self.kind == "notch" else "trimmed to"
         return f"framing {self.call}: {self.a.name} {what} {self.b.name}"
 
@@ -929,6 +1026,8 @@ def checks(assembly: Assembly) -> tuple:
         elif kind == "tie":
             out.append(TieJoint(a, b, args["anchor"], getattr(assembly, f"{name}_anchor"),
                                 getattr(assembly, f"{name}_leg"), name, source=source))
+        elif kind == "end_cut":
+            out.append(CutJoint(kind, a, a, name, args["end"], args["cut"], source=source))
         else:
             out.append(CutJoint(kind, a, b, name, source=source))
     return tuple(out)

@@ -1600,7 +1600,7 @@ def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set
     return extra
 
 
-def radius_at(radii: tuple, t: float) -> float:
+def _radius_at(radii: tuple, t: float) -> float:
     """A variable fillet's radius at fraction `t` of its chain: through its `(t, r)` points, linear between two,
     else the monotone cubic (PCHIP) through them, so the radius never overshoots the points it is given."""
     ts, rs = [p[0] for p in radii], [p[1] for p in radii]
@@ -1633,14 +1633,14 @@ def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
             ts = sorted({a, b, *(a + (b - a) * k / 5 for k in range(1, 5)), *(t for t, _ in radii if a < t < b)})
             arr = Array1_gp_Pnt2d(1, len(ts))
             for i, t in enumerate(ts, start=1):
-                arr.SetValue(i, gp_Pnt2d((t - a) / (b - a), radius_at(radii, t)))
+                arr.SetValue(i, gp_Pnt2d((t - a) / (b - a), _radius_at(radii, t)))
             op.SetRadius(arr, ic, j)
 
 
 def _require_open_law(target: TaggedShape, edges: list[TopoDS_Edge], radii: tuple, feature: Hashable,
                       head: str) -> None:
     """A radius law whose ends differ needs every chain of edges open: a closed one has no start or end."""
-    if abs(radius_at(radii, 0.0) - radius_at(radii, 1.0)) <= 1e-9:
+    if abs(_radius_at(radii, 0.0) - _radius_at(radii, 1.0)) <= 1e-9:
         return
     op = BRepFilletAPI_MakeFillet(target.shape)
     for edge in edges:
@@ -1756,8 +1756,8 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     """Hollow inward by `thickness`, removing `openings`: OCCT's join offset (`_join_shell`), else, on a freeform
     body whose kept faces all meet tangent, the smooth (simple) offset (`_smooth_shell`, OCCT-160: the join offset
     leaves a lofted B-spline body unhollowed or throws), which adds a `shell-smooth-offset` info note to `notes`.
-    A join failure on a body with no freeform face, or one the fallback refuses, is the join's error (the
-    fallback's reason added when the join's has none)."""
+    A join failure on a body with no freeform face is the join's error; on one the fallback refuses, the join's
+    error with the fallback's reason added."""
     if not openings:
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
@@ -1777,7 +1777,10 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     if result is None:
         if joined.cause is None:
             joined.explained(head, f"OCCT's join offset fails on this freeform body (OCCT-160), and {why}")
-            joined.code = "feature-failed"
+        else:  # the join's own reason, and why the smooth offset cannot stand in for it (the fix is often there)
+            joined.explained(head, f"{joined.cause}; the smooth offset that stands in for OCCT's join offset on a "
+                                   f"freeform body (OCCT-160) cannot either: {why}")
+        joined.code = "feature-failed"
         raise joined
     if notes is not None:
         notes.append((feature, "shell-smooth-offset",

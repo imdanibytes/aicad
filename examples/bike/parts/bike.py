@@ -99,8 +99,6 @@ SEATSTAY = (15.875, 0.889)  # 5/8 x .035
 STEERER = (28.575, 1.651)  # 1-1/8 x .065
 BLADE = (22.225, 1.245)  # 7/8 x .049
 SHELL = (40.0, 2.6)  # a BSA bottom bracket shell, 68mm wide
-BOSS_HOLE = ("drilled through the curved wall into the bore for a brazed-on boss: past the wall's thinnest line the lint's "
-             "rays meet the bore, not an edge (a .049in wall's holes read so, a .035in wall's did not)")
 
 
 def _v(*c):
@@ -189,7 +187,6 @@ class DownTube(weld.Tube):
         r = self.od.value / 2
         self.boss_at = Datum.frame(at=(r * mm, 0 * mm, 0.45 * self.length), normal="+x")
         self.bosses = Holes(6.5 * mm, depth=2 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 64 * mm)]).through(self.boss_at)
-        self.allow("hole-edge", on=self.bosses, reason=BOSS_HOLE)
 
 
 class SeatTube(weld.Tube):
@@ -200,7 +197,6 @@ class SeatTube(weld.Tube):
         r = self.od.value / 2
         self.boss_at = Datum.frame(at=(r * mm, 0 * mm, 0.3 * self.length), normal="+x")
         self.bosses = Holes(6.5 * mm, depth=2 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 64 * mm)]).through(self.boss_at)
-        self.allow("hole-edge", on=self.bosses, reason=BOSS_HOLE)
 
 
 class Blade(weld.Tube):

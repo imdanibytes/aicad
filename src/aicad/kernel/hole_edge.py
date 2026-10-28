@@ -290,7 +290,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
         tuple[float | None, tuple | None, float | None]:
     """The thinnest wall round hole `a` between `start` and `end` along its axis: `(wall, point, reach)`, `reach` the
     least distance from the axis to where a ray leaves the body (the centre's edge distance); wall 0 where
-    the hole breaks out (a ray from the axis meets no wall at the hole's side, in a slice that meets material); None
+    the hole breaks out (a ray from the axis meets no wall at the hole's side, in a slice that meets material, unless
+    the slice lies past the material that way: `_past`); None
     where no slice meets material. A slice where most rays meet their first face past the side (a wider section: a
     chamfer, a counterbore above) is not read. `rays` holds only the faces within `pad` of the hole (`_Near`): a ray
     that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round."""
@@ -308,6 +309,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
         for k, f in enumerate(found):
             if late[k] and flare:
                 continue
+            if (not f or late[k]) and _past(rays, a, sides[k] + OFF, angles[k], depth):
+                continue  # the slice lies past the material that way (a radial hole into a tube's bore)
             if not f or late[k]:
                 wall, out = 0.0, 0.0
             else:
@@ -317,6 +320,15 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
                 best = (wall, a.at(depth, sides[k], angles[k]))
             reach = out if reach is None else min(reach, out)
     return (*best, reach)
+
+
+def _past(rays, a, r: float, angle: float, depth: float) -> bool:
+    """Whether hole `a`'s slice at `depth` lies past the material at `angle`: the line `r` out from its axis that way,
+    parallel to it, met material from the mouth on and left it before `depth` (a hole drilled radially through a
+    tube's wall into its bore: its deeper slice lies in the bore, where a ray along the tube meets nothing, which is
+    not a break-out). A line that meets no material above the slice is a hole open at its side there: a break-out."""
+    runs = rays.runs(a.at(-1.0, r, angle), a.direction, depth + 1.0)
+    return bool(runs) and runs[-1][1] is not None and runs[-1][1] < depth + 1.0 - SEAM
 
 
 class _Near:

@@ -50,7 +50,7 @@ from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
-from aicad.kernel import cnc_lints, overlaps
+from aicad.kernel import cnc_lints, overlaps, wood_lints
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -454,10 +454,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         with span("build.checks"):
             # F1: only what is asked for is passed (the deferred labels a run skips come back in `skipped`)
             extra = {k: v for k, v in (("deferred", deferred), ("named", chosen.names if chosen else None)) if v}
-            pairs = []
+            pairs, flat = [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, skipped=skipped, pairs=pairs, **extra)
+                                store=store, skipped=skipped, pairs=pairs, flat=flat, **extra)
             diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
+            diagnostics = wood_lints.held_flat(diagnostics, flat)  # a board wood.movement names is held flat
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if store is not None and stats is not None:

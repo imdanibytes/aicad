@@ -455,9 +455,10 @@ def _pockets(a: _Auto, cuts) -> None:
                                                ref=("auto", len(a.records) - 1)))
             continue
         if shape == "other":
-            bore = c.get("bore")
+            bore, rounded = c.get("bore"), c.get("rounded")
             a.notes.append(f"{item}: located and sized by its box; " + (
                 f"a ⌀{a.num(bore)} drilled at a slant to the shop axes, its angle not dimensioned" if bore else
+                f"its edges along {AXES[rounded[0]]} rounded R{a.num(rounded[1])}" if rounded else
                 "its shape is not dimensioned"))
             if bore:
                 centre = (np.asarray(lo, float) + np.asarray(hi, float)) / 2

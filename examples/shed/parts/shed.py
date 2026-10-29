@@ -10,11 +10,12 @@ Intake:
   and rafters, 47 x 75 wall framing, a 47 x 150 ridge board and a 75 x 100 door header. Lengths as sold, 1.8 to 7.2m
   in 0.6m steps (the card's): the cut list lays the pieces out on them.
 - Fixings: bright round wire nails (galvanised outdoors), 3.35 x 75 and 3.75 x 90mm, face-nailed where a member lies
-  flat on another and skew-nailed where it doesn't (a rafter on its plate, a joist on its bearer); members nailed
-  near the end of the member they go through are pre-drilled (Eurocode 5's end distance). Framing anchors hold the
-  roof down against the wind: a Simpson Strong-Tie H2.5A hurricane tie from each rafter to its wall plate (sold in
-  the UK with a published safe working load, 2.3kN, and the commonest rafter tie on both sides of the Atlantic),
-  and an SSP stud-plate tie from each side-wall stud to its top plate and its sole plate (the SSP fits a 47mm
+  flat on another and skew-nailed where it doesn't (a rafter on its plate, a joist on its bearer), a skew nail into
+  a 47mm member 3.35 x 75 (a 90mm one, started a third of its length from the joint at 30deg, runs out of it);
+  members nailed near the end of the member they go through are pre-drilled (Eurocode 5's end distance). Framing
+  anchors hold the roof down against the wind: a Simpson Strong-Tie H2.5A hurricane tie from each rafter to its
+  wall plate (sold in the UK with a published safe working load, 2.3kN, and the commonest rafter tie on both sides
+  of the Atlantic), and an SSP stud-plate tie from each side-wall stud to its top plate and its sole plate (the SSP fits a 47mm
   stud's narrow face, where the wider SP1 needs a 2x4's 89mm face; no UK-published stud tie value was found, so its
   US catalog figure), inside the walls but at the corners, where the gable walls abut the plates' insides. No screws
   or bolts.
@@ -54,14 +55,16 @@ from the shed itself, not its wall panels (each wall framed flat, stood up, then
 with a 10mm expansion gap at them (where the ties' sole legs sit); the side walls' cladding from 100mm below the
 floor's top (over the joists' ends) to the top plates' tops, the rafters' heels notched over it; the gables' lower
 sheets to their top plates' middle, past the side walls' cladding, a sheet each side of the door and one over it,
-and a raked sheet each side of the ridge above (`outline=`); the roof's sheets from the rafters' tails to the
+and a raked sheet each side of the ridge above (`outline=`); the rafters' tails cut plumb on a fascia's line
+(`framing.end_cut`), `eaves` out from the walls on plan; the roof's sheets from the tails' plumb cuts to the
 ridge's middle. Each run is broken on a member's line (`breaks`), so sheets are cut down from whole ones.
 
 What aicad checks: each nail joint (its members touch, the nails reach 8d into the second member and fit the contact
-at Eurocode 5's spacings), each birdsmouth (a third of the rafter's depth at most) and trim (one piece, bearing on
-what it is cut to); the rafters, a joist, the ridge and the door header as beams (bending, shear, sag and an
-overhang's tip), the ridge under the end rafters' tops (on its short overhangs past the gables' posts: the end rafters
-bear on it as on a beam) and the header under the ridge post's reaction, each read from the model
+at Eurocode 5's spacings; each skew nail a line, its length in each member read from the bodies, none running out of
+the member it goes into), each birdsmouth (a third of the rafter's depth at most), trim (one piece, bearing on what
+it is cut to) and tail cut (one piece); the rafters, a joist, the ridge and the door header as beams (bending,
+shear, sag and an overhang's tip), the ridge under the end rafters' tops (on its short overhangs past the gables'
+posts: the end rafters bear on it as on a beam) and the header under the ridge post's reaction, each read from the model
 (`framing.reaction`), and each rafter's notches at its plate (the birdsmouth and the heel over the cladding, the
 deeper governing) for notch shear (EN 1995-1-1 6.5.2); the ceiling ties' nails against the inner rafter pairs'
 thrust (`framing.thrust`, `framing.nails_hold`); each rafter's uplift under the wind, down through its hurricane tie,
@@ -440,13 +443,14 @@ class Shed(Assembly):
         ridge_top = bottom(mid - T / 2) + D / cos  # flush with the rafters' tops at its faces
         self.ridge = framing.member(at(0, mid, ridge_top - RIDGE.width.value / 2),
                                     at(L, mid, ridge_top - RIDGE.width.value / 2), spec=RIDGE, up=(0, 0, 1))
-        tail = -self.eaves.value
+        # each tail cut plumb on the fascia's line, `eaves` out from the walls on plan: the rafter's line runs on to
+        # where its square end's lower corner (the plumb cut's long point) is on that line
+        tail = -self.eaves.value - D / 2 * math.sin(a)
         for j, x in enumerate(self._xs()):
             for side, sign, plate in (("l", 1, self.l_wall.top), ("r", -1, self.r_wall.top)):
                 ys = (tail, mid) if sign > 0 else (B - tail, mid)
-                a = at(x, ys[0], bottom(tail) + rise)
-                b = at(x, ys[1], bottom(mid) + rise)
-                rafter = framing.member(a, b, spec=RAFTER, up=(0, 0, 1))
+                rafter = framing.member(at(x, ys[0], bottom(tail) + rise), at(x, ys[1], bottom(mid) + rise),
+                                        spec=RAFTER, up=(0, 0, 1))
                 name = f"{side}_rafter_{j}"
                 setattr(self, name, rafter)
                 setattr(self, f"{side}_bm_{j}", framing.notch(rafter, onto=plate, reason="a birdsmouth on the "
@@ -457,7 +461,11 @@ class Shed(Assembly):
                         setattr(self, f"{side}_bs_{j}_{k}", framing.notch(rafter, onto=getattr(self, f"{side}_clad_{k}"),
                                                                           reason="its heel over the cladding"))
                 setattr(self, f"{side}_rr_{j}", framing.trim(rafter, to=self.ridge))
-                setattr(self, f"{side}_rp_{j}", framing.nail(rafter, plate, size=LARGE, skew=True))
+                setattr(self, f"{side}_tc_{j}", framing.end_cut(rafter, end="a", cut="plumb",
+                                                                reason="the tail on the fascia's line"))
+                # a 75mm nail: a 90mm one, started a third of its length up and driven at 30deg, runs out of the
+                # 47mm plate's underside
+                setattr(self, f"{side}_rp_{j}", framing.nail(rafter, plate, size=SMALL, skew=True))
                 # a hurricane tie on the rafter's -x side (a ceiling tie sits on its +x side; the end rafters', their
                 # inner side), its leg on the plate's inside face
                 face, _, rafter_face, shift = _anchors(side, j, (0, len(self._xs()) - 1))
@@ -467,8 +475,9 @@ class Shed(Assembly):
             setattr(self, f"rl_{j}", framing.nail(self.ridge, getattr(self, f"l_rafter_{j}"), size=LARGE,
                                                   predrill=j in (0, len(self._xs()) - 1),
                                                   reason="through the ridge into the rafter's plumb cut"))
-            setattr(self, f"rr_{j}", framing.nail(getattr(self, f"r_rafter_{j}"), self.ridge, size=LARGE, skew=True,
-                                                  reason="its pair's nails come through the ridge"))
+            setattr(self, f"rr_{j}", framing.nail(getattr(self, f"r_rafter_{j}"), self.ridge, size=SMALL, skew=True,
+                                                  reason="its pair's nails come through the ridge (75mm: a 90mm "
+                                                         "skew nail runs out of the 47mm ridge)"))
         # ceiling ties at plate level beside the inner rafters, nailed to both of a pair
         for j, x in enumerate(self._xs()[1:-1], start=1):
             tie = framing.member(at(x + T, 10, top + W / 2), at(x + T, B - 10, top + W / 2), spec=STUD, up=(0, 0, 1))
@@ -485,7 +494,7 @@ class Shed(Assembly):
                 setattr(self, f"{g}_gable_{k}", stud)
                 over = getattr(self, under)
                 setattr(self, f"{g}_gt_{k}", framing.trim(stud, to=over))
-                setattr(self, f"{g}_gb_{k}", framing.nail(stud, plate, size=LARGE, skew=True))
+                setattr(self, f"{g}_gb_{k}", framing.nail(stud, plate, size=SMALL, skew=True))  # the plate is 47mm
                 setattr(self, f"{g}_gr_{k}", framing.nail(stud, over, size=LARGE, skew=True))
         self._sheathing(L, B, top, ridge_top, bottom, rise)
         self._gable_cladding(L, B, top, ridge_top, bottom)
@@ -497,14 +506,13 @@ class Shed(Assembly):
         two slopes' sheets meet), their long way down the slope, each edge along the shed on a rafter."""
         a = math.radians(self.pitch.value)
         sin, cos, tan = math.sin(a), math.cos(a), math.tan(a)
-        mid, tail = B / 2, -self.eaves.value
+        mid, eaves = B / 2, self.eaves.value
         cuts = breaks(0.0, L, self._xs(), ROOF.sheet[0].value)
         for side, sign in (("l", 1), ("r", -1)):
             rafters = [getattr(self, f"{side}_rafter_{j}") for j in range(len(self._xs()))]
-            # the back face's line starts at the rafters' top corner at the tail: the centreline's start plus half
-            # the depth square to the slope
-            y0 = (tail if sign > 0 else B - tail) - sign * D / 2 * sin
-            z0 = bottom(tail) + rise + D / 2 * cos
+            # the back face's line starts at the rafters' top at their tails' plumb cuts, on the fascia's line
+            y0 = -eaves if sign > 0 else B + eaves
+            z0 = bottom(-eaves) + D / cos
             z1 = z0 + abs(mid - y0) * tan
             for k, (x0, x1) in enumerate(zip(cuts, cuts[1:])):
                 sheet = framing.sheet(at((x0 + x1) / 2, y0, z0), at((x0 + x1) / 2, mid, z1), width=(x1 - x0) * mm,

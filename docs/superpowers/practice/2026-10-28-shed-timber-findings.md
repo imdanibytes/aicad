@@ -235,3 +235,90 @@ lay on the walls' outsides. One sheet is kept, master's `Board`:
   725mm sheets by the door, nails at 138mm at most: 4.33kN against 3.60kN; the hold-downs 3.14kN on two SSPs' 3.56kN),
   the back gable 57%. The sheet over the door and the gables' raked sheets are not counted (not on the sole).
 - 442 checks pass, no warning.
+
+## Follow-up: wood and timber round two, D (2026-10-28)
+
+Findings 5 and 7 (spec `2026-10-28-aicad-wood-timber-round-two-design.md`, D).
+
+- **`framing.end_cut(member, end=, cut="plumb" | "level" | "square", at=)`** cuts a free end through `at`, or by
+  default through the end's long point: the corner of its square end that the cut keeps at full length. A `TrimTool`
+  sized to what the cut removes does the cutting. `framing.checks` checks that the member stays one piece and names
+  the angle off square and the volume removed. A cut that removes nothing is already refused when it is built (the
+  `Cut`'s `no-effect` guard). The cut list writes "angled 25.0deg, cut plumb".
+- **Skew nails are lines** (`aicad.kernel.framing.skew_lines`).
+  - Each nail starts on a side face of `through` (the faces most square to the joint, alternating), a third of its
+    length (`framing_rules.SKEW_START`) back from the joint's face. It is driven at 30deg (`SKEW_ANGLE`) to the
+    square of that face. The joint's face is the common face of the two bodies (`common_face`).
+  - Each line is intersected with both bodies, which gives its length in each member. Those lengths replace
+    `SKEW_IN`'s two thirds. `nails_hold`, `uplift` and `racking` read the head side's and the point side's lengths
+    from them, the least over the joint's nails.
+  - A nail fails if it runs out of a face of `into` (named `framing-nail-through`), misses `into`, or reaches less
+    than 8d into it. The message says how far.
+  - Each face's row must fit the joint: 10d apart along `through`'s grain, or 5d across it, and 5d from the joint's
+    ends. The old rule counted nails across the member's whole depth.
+  - The fab pack's nail schedule has a "Skew nails" table: each nail's face, start point, direction and its length in
+    each member.
+- **The true contact patch.** A face-nailed member joint fits its nails to the common face of the two bodies
+  (`contact_patch`, OCCT's common of their faces on the contact plane). Where a notch leaves the patch with an inside
+  corner, it uses the roomiest convex piece (`framing_rules.convex_parts`). A's end distances are read from its end
+  faces as cut, square or angled. The message gives the patch's extent, area and the angle between the members.
+
+**The shed** now has 454 checks (442 before), all passing with no warning; the 12 new ones are its tail cuts. Each
+rafter's tail is cut plumb on the fascia's line, 150mm out from the walls on plan. The rafter's line runs on 21mm, so
+the plumb cut's long point (its lower edge) lands on that line. Each cut takes 109.6cm3 off, 25deg off square. The
+roof sheets now start at the plumb cut's top.
+
+Skew-nail penetrations, before (two thirds of the length, wherever the nail went) and after (the lines):
+
+| Joint | Before | After |
+|---|---|---|
+| A joist or trimmer on its bearer (24, 3.75 x 90) | 60mm in the bearer | 35mm in the joist, 55mm in the bearer |
+| A rafter on its 47mm plate (12) | 60mm (3.75 x 90) | a 3.75 x 90 runs 1mm out of the plate's underside, which fails; now 3.35 x 75: 29mm in the rafter, 46mm in the plate |
+| A right rafter into the 47mm ridge (6) | 60mm (3.75 x 90) | a 3.75 x 90 runs 1mm out of the ridge's far face (into its pair's plumb cut); now 3.35 x 75: 29 and 46mm |
+| A gable stud on its 47mm top plate (6) | 60mm (3.75 x 90) | a 3.75 x 90 runs 1mm out of the plate's underside; now 3.35 x 75: 29 and 46mm |
+| A gable stud up into the ridge or an end rafter (6, 3.75 x 90) | 60mm | 35mm in the stud, 55mm in the ridge or rafter; at an end rafter one nail reaches only 34mm |
+
+So the shed's skew nails into 47mm members changed from 3.75 x 90 to 3.35 x 75 (24 joints, 48 nails). That is the
+real finding: a 90mm nail started a third of its length up and driven at 30deg goes 47.9mm past the joint's face,
+which is just through a 47mm member. A carpenter would steepen the nail, but the rule as written doesn't fit.
+
+At the end rafters the gable stud is 75mm deep and the rafter 47mm thick. The nail on the stud's outer face crosses
+the joint beside the rafter and reaches only 34mm into it, which is still over 8d (30mm). The check shows the range
+("34 to 55mm") rather than hiding it.
+
+The true contact patches equal the old ones (the hull of `into`'s vertices on the face, clipped to `through`'s face)
+on every face-nailed member joint of the shed. The ceiling ties' patches on the rafters are parallelograms: 216 x
+75mm, 10156mm2, the rafter at 25deg. No shed joint's patch has an inside corner. A test (a brace over a notched
+member) shows where the two differ.
+
+Other changes:
+
+- The left side wall's racking hold-down reads 1.07kN (was 1.08kN): the plumb tails take a little off the end rafter's
+  face in the wind.
+- The ceiling ties' and joists' checks are unchanged.
+- The build is about 6.5s on the 4-CPU cloud box (5.9s before).
+
+Decisions:
+
+1. **The lines are placed in the kernel, not the kit.** They are placed from the members as built, at check time and
+   by the fab pack. The kit can't see the cuts (a birdsmouth's seat is where a rafter's skew nails start from), and
+   `aicad.kits` never imports the kernel. `framing.nail(..., skew=True)` records the same arguments as before.
+2. **The spec says "the long point on the member's upper face".** For a plumb-cut tail that point is on the lower
+   face: a plumb plane through the upper corner of a downward end cuts nothing. The cut goes through the corner it
+   keeps at full length, and the docstring says so.
+3. **The skew angle is read as 30deg to the square of the joint's face.** That is "30deg to the member" for a stud on
+   its plate, and the only reading that works for a joist lying across its bearer.
+4. **Out of the face is a failure, not a warning.** A skew nail can't be clenched where it comes out, so the check
+   fails and names it `framing-nail-through`.
+5. **A row is spaced along the grain** when it runs within 45deg of `through`'s grain, and across it otherwise.
+
+Not done:
+
+- Skew nails aren't drawn on the shop drawings. The lines are there for that, but the drawing doesn't read them yet.
+- A skew nail passing through a third member on its way isn't read.
+- The faces a skew nail is driven from aren't chosen to keep it over `into`. At the end rafters, a different face
+  would put both nails' points 55mm in.
+
+There is no framing skill to update (`src/aicad/skills` has none). The kit's module docstring is its help.
+
+No OpenCascade issue: 498 and 499 are unused.

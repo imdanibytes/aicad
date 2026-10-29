@@ -1,18 +1,27 @@
 """The framing kit's checks (`aicad.kits.framing`), read from the members as built.
 
 **A nail joint** (`run_nail`). The two members touch (within `TOUCH`). Face nailed, the nails go in square to a face of
-`a` (the member nailed through) that the other member lies flat on: the contact patch is where the other's vertices
-on that plane, as a convex outline, overlap `a`'s face (`patch`). The nail's head side is `a`'s thickness along it,
-its point side the rest of its length (skew nailed, two thirds of it: `framing_rules.SKEW_IN`), which must reach 8
-diameters into `b` and not run out of `b`'s far side (`framing-nail-through`, a warning: a clenched nail); `a` at
-least 7d thick (`framing-nail-split`, a warning: pre-drill). The nails fit the patch when a grid at 10d along `a`'s
-grain (12d from d 5mm) and 5d across it, inside the patch inset 5d from its edges and 10d from `a`'s end (read as
-unloaded: a loaded end wants 15d, which the check names), holds as many (`fits`; `framing_rules.EC5_NAILS`); a skew nail's place is not read. Into `b`'s end grain it
-says so: a smooth nail there carries no withdrawal or lateral load (Eurocode 5).
+`a` (the member nailed through) that the other member lies flat on (`patch` finds the face); the contact patch is the
+true common face of the two bodies there (`common_face`, `contact_patch`: OCCT's common of their faces on that plane, a
+parallelogram where they cross at an angle), as convex pieces (`framing_rules.convex_parts`), the roomiest read. The
+nail's head side is `a`'s thickness along it, its point side the rest of its length, which must reach 8 diameters into
+`b` and not run out of `b`'s far side (`framing-nail-through`, a warning: a clenched nail); `a` at least 7d thick
+(`framing-nail-split`, a warning: pre-drill). The nails fit the patch when a grid at 10d along `a`'s grain (12d from d
+5mm) and 5d across it, inside the patch inset 5d from its edges and 10d from `a`'s end faces (square or cut at an angle;
+read as unloaded: a loaded end wants 15d, which the check names), holds as many (`fits`; `framing_rules.EC5_NAILS`).
+Into `b`'s end grain it says so: a smooth nail there carries no withdrawal or lateral load (Eurocode 5).
 
-**A notch or a trim** (`run_cut`): the member is one piece, touches what it was cut to, and the cut removed
-something; a notch's depth is its extent across the member's depth (its own x) where it does not run through it,
-over a third of that depth warns `framing-notch`.
+**A skew-nailed joint** (`skew_facts`, `skew_lines`): each nail a line from a side face of `a`, a third of its length
+back from the joint's face (`common_face`, the flat contact), at 30deg to its square (`framing_rules.SKEW_START`,
+`SKEW_ANGLE`), on alternate faces, each face's row centred on the joint (`skew_room`, `skew_places`); each line
+intersected with both bodies (`_stretches`: OCCT's line and face intersections, each stretch classified in or out)
+gives its length in `a` (the head side, `t1`) and in `b` (the point side): under 8d, running out of a face of `b`
+(`framing-nail-through`) or missing `b` fails. The least of each over its nails is what `nail_capacity` reads.
+
+**A notch, a trim or an end cut** (`run_cut`): the member is one piece, touches what it was cut to (an end cut: no
+other member), and the cut removed something (an end cut: what its own tool takes off, `end_cut_removes`); a notch's
+depth is its extent across the member's depth (its own x) where it does not run through it, over a third of that
+depth warns `framing-notch`.
 
 **A span** (`run_span`, `span_facts`): the member's line, the bearing of each support (the stretch of the line its
 vertices project onto, its middle the support's point), its end bays overhanging their outer bearings: the gravity
@@ -43,17 +52,24 @@ one, reduced by k_mod / gamma_M, against 1.5W - 0.9G); a nailed link with no anc
 (`nails_withdraw`)."""
 import math
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.TopAbs import TopAbs_IN
+from OCP.TopoDS import TopoDS_Compound
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.kernel.nondestructive import nd_common
 from aicad import framing_rules as rules
 from aicad.framing_rules import area, clip, fits, hull, inset, row_counts  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.faces import solids_of, vertices_of, volume
+from aicad.kernel.faces import area as area_of, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of
+from aicad.kernel.faces import volume
 
 TOUCH = 0.02  # mm: two members this near touch
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
@@ -146,6 +162,243 @@ def patch(a_built, b_built, a_part) -> dict | None:
     return None
 
 
+def _planes(shape) -> list:
+    """`(face, outward normal, offset)` of each planar face of `shape` (its plane n·p = offset)."""
+    out = []
+    for f in faces_of(shape):
+        if is_planar(f):
+            n = plane_normal(f)
+            out.append((f, n, _dot(n, centroid(f))))
+    return out
+
+
+def _outline(face) -> list:
+    """The points of a planar face's outer boundary, in order round it (its edges' vertices)."""
+    wire = BRepTools.OuterWire_s(face)
+    out, walk = [], BRepTools_WireExplorer(wire, face)
+    while walk.More():
+        p = BRep_Tool.Pnt_s(walk.CurrentVertex())
+        out.append((p.X(), p.Y(), p.Z()))
+        walk.Next()
+    return out
+
+
+def _compound(faces):
+    out, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(out)
+    for f in faces:
+        builder.Add(out, f)
+    return out
+
+
+def common_face(a_shape, b_shape, normal=None) -> dict | None:
+    """Where two bodies that touch lie flat on each other (the contact patch, exact): the common face of `a`'s planar
+    faces and `b`'s on one plane, facing each other, the plane with the most of it (or the one whose normal is
+    `normal`, a's outward normal there). `{"normal": a's outward normal (from a into b), "offset": the plane's n·p,
+    "polys": [[world points], ...] each common face's outline in order, "area": mm2}`; None where no face of one
+    lies on a face of the other over more than `AREA`."""
+    groups: dict = {}
+    pa, pb = _planes(a_shape), _planes(b_shape)
+    for fa, na, oa in pa:
+        if normal is not None and _dot(na, normal) < 1 - 1e-6:
+            continue
+        for fb, nb, ob in pb:
+            if _dot(na, nb) > -1 + 1e-6 or abs(oa + ob) > PLANE:
+                continue
+            key = (tuple(round(c, 4) for c in na), round(oa, 2))
+            g = groups.setdefault(key, (na, oa, [], []))
+            if not any(f.IsSame(fa) for f in g[2]):
+                g[2].append(fa)
+            if not any(f.IsSame(fb) for f in g[3]):
+                g[3].append(fb)
+    best = None
+    for na, oa, fas, fbs in groups.values():
+        common = nd_common(_compound(fas), _compound(fbs))  # the members' faces are shared by like members
+        if not common.IsDone():
+            continue
+        got = [f for f in faces_of(common.Shape()) if area_of(f) >= AREA]
+        total = sum(area_of(f) for f in got)
+        if got and (best is None or total > best["area"]):
+            best = {"normal": na, "offset": oa, "polys": [_outline(f) for f in got], "area": total}
+    return best
+
+
+def _stretches(shape, p0, u, length: float) -> list:
+    """`[(t0, t1)]`: the stretches of the line from `p0` along unit `u`, `length` mm, inside the solid `shape`."""
+    hits = IntCurvesFace_ShapeIntersector()
+    hits.Load(shape, 1e-6)
+    hits.Perform(gp_Lin(gp_Pnt(*p0), gp_Dir(*u)), -1e-6, length + 1e-6)
+    ts = sorted({0.0, length, *(min(max(hits.WParameter(i), 0.0), length) for i in range(1, hits.NbPnt() + 1))})
+    solids = solids_of(shape)
+    out = []
+    for t0, t1 in zip(ts, ts[1:]):
+        if t1 - t0 < 1e-6:
+            continue
+        m = tuple(p + (t0 + t1) / 2 * c for p, c in zip(p0, u))
+        if any(BRepClass3d_SolidClassifier(s, gp_Pnt(*m), 1e-6).State() == TopAbs_IN for s in solids):
+            if out and abs(out[-1][1] - t0) < 1e-6:
+                out[-1] = (out[-1][0], t1)
+            else:
+                out.append((t0, t1))
+    return out
+
+
+def _cross(a, b) -> tuple:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(v) -> tuple:
+    n = math.sqrt(_dot(v, v))
+    return tuple(c / n for c in v)
+
+
+def _solve(rows: tuple, rhs: tuple) -> tuple:
+    """`x` with `rows[i]·x = rhs[i]` (three planes' point; Cramer's rule)."""
+    det = _dot(rows[0], _cross(rows[1], rows[2]))
+    cols = (_cross(rows[1], rows[2]), _cross(rows[2], rows[0]), _cross(rows[0], rows[1]))
+    return tuple(sum(rhs[i] * cols[i][k] for i in range(3)) / det for k in range(3))
+
+
+def skew_lines(a_built, b_built, a_part, b_part, nails: int, size: str) -> dict:
+    """Where `nails` skew (toe) nails of `size` go through `a` into `b`, as built: each a line, started on a side
+    face of `a` (alternate faces, the two most square to the joint, its broad ones where both are)
+    `framing_rules.SKEW_FROM` of its length back from the joint's face (`common_face`: the flat contact, a birdsmouth's
+    seat, a plumb cut's face), driven at `SKEW_DEG` to the square of that face, leaning in toward `a`'s middle; each
+    face's nails in a row along the joint's face, centred on the contact, at `skew_room`'s spacing. Each line is
+    intersected with both bodies. `{"lines": [{"start", "dir", "side", "in_a", "in_b", "out"}], "room", "contact",
+    "normal", "along_grain", "problem"}`: `in_a` and `in_b` its length (mm) in each, `out` how far it runs on past
+    `b` once it has entered it (out of one of its faces), `problem` why no line could be placed."""
+    d, length = rules.nail(size)
+    c = common_face(a_built.body.shape, b_built.body.shape)
+    if c is None:
+        return {"problem": f"no face of {a_part.name} lies flat on a face of {b_part.name}: a skew nail is driven "
+                           f"from a member's side across the face it bears on"}
+    n = c["normal"]
+    o, ex, ey, ez = _axes(a_built)
+    use_x = abs(_dot(n, ex)) < abs(_dot(n, ey)) - 1e-6
+    ax, half = (ex, a_part.width.value / 2) if use_x else (ey, a_part.thickness.value / 2)
+    e = tuple(x - _dot(ax, n) * y for x, y in zip(ax, n))
+    if math.sqrt(_dot(e, e)) < 1e-6:
+        return {"problem": f"{b_part.name} lies on {a_part.name}'s side: nail square through it (skew=False)"}
+    e = _unit(e)
+    w = _cross(n, e)  # along the joint's face, square to the side faces' normal: each face's row
+    pts = [p for poly in c["polys"] for p in poly]
+    ws = [_dot(p, w) for p in pts]
+    lo, hi = min(ws), max(ws)
+    along_grain = abs(_dot(w, ez)) > math.sqrt(0.5)
+    room = rules.skew_room(hi - lo, d, along_grain)
+    h, th = rules.SKEW_FROM * length, math.radians(rules.SKEW_DEG)
+    lines = []
+    for side, at in rules.skew_places(nails, (lo + hi) / 2, d, along_grain):
+        face = tuple(side * x for x in ax)
+        start = _solve((n, face, w), (c["offset"] - h, _dot(face, o) + half, at))
+        u = _unit(tuple(math.cos(th) * x - math.sin(th) * side * y for x, y in zip(n, e)))
+        in_a = _stretches(a_built.body.shape, start, u, length)
+        in_b = _stretches(b_built.body.shape, start, u, length)
+        out = length - in_b[-1][1] if in_b and in_b[-1][1] < length - 1e-3 else 0.0
+        lines.append({"start": start, "dir": u, "side": side, "in_a": sum(t1 - t0 for t0, t1 in in_a),
+                      "in_b": sum(t1 - t0 for t0, t1 in in_b), "out": out})
+    return {"lines": lines, "room": room, "contact": hi - lo, "normal": n, "along_grain": along_grain,
+            "start_at": h, "problem": None}
+
+
+def _span(values: list, unit: str = "mm") -> str:
+    lo, hi = min(values), max(values)
+    return f"{lo:.0f}{unit}" if round(lo) == round(hi) else f"{lo:.0f} to {hi:.0f}{unit}"
+
+
+def skew_facts(a_built, b_built, a_part, b_part, nails: int, size: str) -> dict:
+    """A skew-nailed joint's facts as built (`nail_facts` with `skew`), from its lines (`skew_lines`): each nail
+    reaches 8d into `b` and stays in it (out of a face of `b`, `framing-nail-through`, or missing it: a failure),
+    and each side face's row fits the contact."""
+    d, _ = rules.nail(size)
+    need = rules.PENETRATION * d
+    problems, warns, words = [], [], []
+    got = skew_lines(a_built, b_built, a_part, b_part, nails, size)
+    if got["problem"]:
+        return {"problems": [got["problem"]], "warns": warns, "words": words}
+    lines = got["lines"]
+    per = {s: sum(1 for x in lines if x["side"] == s) for s in (1, -1)}
+    words.append(f"{nails} x {size}mm skew-nailed ({rules.SKEW.title}), {per[1]} and {per[-1]} on {a_part.name}'s "
+                 f"two faces, started {got['start_at']:.0f}mm from the joint at {rules.SKEW_DEG:g}deg: "
+                 f"{_span([x['in_a'] for x in lines])} in {a_part.name}, {_span([x['in_b'] for x in lines])} in "
+                 f"{b_part.name} (8d {need:.1f}mm)")
+    spacing = (rules.along(d) if got["along_grain"] else rules.ACROSS)
+    words.append(f"each face holds {got['room']} over the {got['contact']:.0f}mm joint, {spacing:g}d apart "
+                 f"{'along' if got['along_grain'] else 'across'} {a_part.name}'s grain and {rules.EDGE:g}d from its "
+                 f"ends")
+    if max(per.values()) > got["room"]:
+        problems.append(f"{nails} skew nails don't fit: {a_part.name}'s two faces hold {2 * got['room']} over the "
+                        f"{got['contact']:.0f}mm joint; use fewer or thinner nails")
+    kinds: dict = {}  # each way a nail fails -> the nails that do
+    for i, x in enumerate(lines):
+        if x["in_b"] < 1e-3:
+            kinds.setdefault("miss", []).append(i)
+        elif x["out"] > 0.5:
+            kinds.setdefault("out", []).append(i)
+        elif x["in_b"] < need - 1e-9:
+            kinds.setdefault("short", []).append(i)
+        if x["in_a"] < 1e-3:
+            kinds.setdefault("outside", []).append(i)
+
+    def which(idx: list) -> str:
+        names = ", ".join(str(i + 1) for i in idx[:6]) + (f" and {len(idx) - 6} more" if len(idx) > 6 else "")
+        return f"skew nail{'s' if len(idx) > 1 else ''} {names}"
+
+    for kind, idx in kinds.items():
+        got_ = [lines[i] for i in idx]
+        if kind == "miss":
+            problems.append(f"{which(idx)} miss{'' if len(idx) > 1 else 'es'} {b_part.name}: "
+                            f"{_span([x['in_a'] for x in got_])} in {a_part.name}, the rest in neither")
+        elif kind == "out":
+            problems.append(f"{which(idx)} run{'' if len(idx) > 1 else 's'} {_span([x['out'] for x in got_])} out "
+                            f"of a face of {b_part.name} after {_span([x['in_b'] for x in got_])} in it "
+                            f"(framing-nail-through): use a shorter nail")
+        elif kind == "short":
+            problems.append(f"{which(idx)} reach{'' if len(idx) > 1 else 'es'} {_span([x['in_b'] for x in got_])} "
+                            f"into {b_part.name}, under 8d ({need:.1f}mm, {rules.EC5_NAILS.title.split(',')[0]}): "
+                            f"use a longer nail")
+        else:
+            problems.append(f"{which(idx)} start{'' if len(idx) > 1 else 's'} outside {a_part.name}")
+    _, bx, by, bz = _axes(b_built)
+    n = got["normal"]
+    end_grain = abs(_dot(n, bz)) > max(abs(_dot(n, bx)), abs(_dot(n, by)))
+    if end_grain:
+        words.append("into end grain: a smooth nail there carries no withdrawal load, and Eurocode 5 counts no "
+                     "lateral load on it either (secondary members at a third)")
+    t1 = min(x["in_a"] for x in lines)
+    pen = min(x["in_b"] for x in lines)
+    # in a row across the joint on each face, never a row of more than one along a's grain counted: no n_ef reduction
+    return {"problems": problems, "warns": warns, "words": words, "d": d, "t1": t1, "pen": pen, "t2": pen,
+            "end_grain": end_grain, "rows": [1] * nails, "along": None, "lines": lines}
+
+
+def contact_patch(a_built, b_built, got: dict) -> dict | None:
+    """The true contact patch of a face-nailed joint on `patch`'s face of `a` (`got`): the common face of the two
+    bodies there (`common_face`), in `a`'s face axes (z along its grain, v across), as convex pieces
+    (`framing_rules.convex_parts`: one for a rectangle or a parallelogram, more where a notch leaves an inside
+    corner), the largest first; `area` (mm2); `angle`, `b`'s grain to `a`'s in the face (deg; None where `b` meets it
+    end on). None where OCCT gives no common face."""
+    c = common_face(a_built.body.shape, b_built.body.shape, normal=got["normal"])
+    if c is None:
+        return None
+    other = 1 - got["axis"]
+    pieces = []
+    for poly in c["polys"]:
+        local = [a_built.to_local(p) for p in poly]
+        pieces += rules.convex_parts([(p[2], p[other]) for p in local])
+    if not pieces:
+        return None
+    pieces.sort(key=area, reverse=True)
+    _, _, _, az = _axes(a_built)
+    _, _, _, bz = _axes(b_built)
+    n = got["normal"]
+    lay = tuple(x - _dot(bz, n) * y for x, y in zip(bz, n))
+    norm = math.sqrt(_dot(lay, lay))
+    angle = None if norm < 0.5 else math.degrees(math.acos(min(1.0, abs(_dot(lay, az)) / norm)))
+    return {"pieces": pieces, "area": c["area"], "angle": angle}
+
+
 def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bool, predrill: bool = False) -> dict:
     """What a nail joint is as built: `problems` (failures), `warns` (`(code, words)` each), `words` (what it reads)."""
     d, length = rules.nail(size)
@@ -161,23 +414,7 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     rho = rules.RHO_K.get(getattr(a_part.spec, "grade", None) or "", rules.RHO_K_DEFAULT)
     need = rules.PENETRATION * d
     if skew:
-        t1 = length * (1 - rules.SKEW_IN)
-        pen = length - t1
-        words.append(f"skew-nailed: about {pen:.0f}mm of each {size}mm nail in {b_part.name} "
-                     f"({rules.SKEW.title.split(',')[0]})")
-        if pen < need - 1e-9:
-            problems.append(f"a skew nail's {pen:.0f}mm in {b_part.name} is under 8d ({need:.1f}mm): use a longer nail")
-        # started on a's two broad faces, in a row across its depth: 5d apart and 5d from its edges (`EC5_NAILS`)
-        room = 2 * (int(math.floor((a_part.width.value - 2 * rules.EDGE * d) / (rules.ACROSS * d) + 1e-9)) + 1)
-        room = max(room, 0) if a_part.width.value >= 2 * rules.EDGE * d else 0
-        words.append(f"{a_part.name}'s two faces hold {room} skew nails, {rules.ACROSS:g}d apart across its "
-                     f"{a_part.width.value:g}mm depth and {rules.EDGE:g}d from its edges")
-        if room < nails:
-            problems.append(f"{nails} skew nails don't fit: {a_part.name}'s faces hold {room}; use fewer or thinner "
-                            f"nails")
-        # in a row across a's depth, not along its grain: no n_ef reduction
-        return {"problems": problems, "warns": warns, "words": words, "d": d, "t1": t1, "pen": pen, "t2": pen,
-                "end_grain": False, "rows": [1] * nails, "along": None}
+        return skew_facts(a_built, b_built, a_part, b_part, nails, size)
     got = patch(a_built, b_built, a_part)
     if got is None:
         problems.append(f"no face of {a_part.name} lies flat on {b_part.name}: nail square to a face they share, or "
@@ -206,21 +443,42 @@ def nail_facts(a_built, b_built, a_part, b_part, nails: int, size: str, skew: bo
     if t1 < tmin - 1e-9 and not predrill:
         warns.append(("framing-nail-split", f"{a_part.name} is {t1:g}mm thick, under {tmin:.1f}mm for a {d:g}mm "
                                             f"nail without a pilot hole: pre-drill, or use a thinner nail"))
-    a_len = a_part.length.value
     along, across, end_d, edge_d = ((rules.ALONG_PRE, rules.ACROSS_PRE, rules.END_PRE, rules.EDGE_PRE) if predrill
                                     else (rules.along(d), rules.ACROSS, rules.END, rules.EDGE))
 
-    def edge(p, q) -> float:  # from a's end (an edge at z 0 or its length), and from the rest
-        at_end = all(abs(c[0]) < PLANE or abs(c[0] - a_len) < PLANE for c in (p, q)) and abs(p[0] - q[0]) < PLANE
+    half = (a_part.width.value / 2, a_part.thickness.value / 2)
+    axis, sign = got["axis"], got["sign"]
+
+    def lift(p) -> tuple:  # a point (z, v) of the contact in a's own axes
+        return (sign * half[0], p[1], p[0]) if axis == 0 else (p[1], sign * half[1], p[0])
+
+    # a's ends, square or cut at an angle (a trim, an end cut): faces of its body as cut that look along its grain
+    ends = [(n, off) for _, n, off in _planes(a_built.local_body.shape) if abs(n[2]) > 0.5]
+
+    def edge(p, q) -> float:  # from a's end (an edge on one of its end faces), and from the rest
+        at_end = any(all(abs(_dot(n, lift(c)) - off) < PLANE for c in (p, q)) for n, off in ends)
         return (end_d if at_end else edge_d) * d
 
-    poly = got["poly"]
-    rows = row_counts(inset(poly, edge), along * d, across * d)
+    true = contact_patch(a_built, b_built, got)
+    best = None
+    for piece in (true["pieces"] if true is not None else [got["poly"]]):
+        got_rows = row_counts(inset(piece, edge), along * d, across * d)
+        if best is None or (sum(got_rows), area(piece)) > (sum(best[1]), area(best[0])):
+            best = (piece, got_rows)
+    poly, rows = best
     room = sum(rows)
     zs, vs = [p[0] for p in poly], [p[1] for p in poly]
-    words.append(f"the contact {max(zs) - min(zs):.0f} x {max(vs) - min(vs):.0f}mm holds {room} at {along:g}d along "
-                 f"the grain, {across:g}d across, {edge_d:g}d from its edges and {end_d:g}d from {a_part.name}'s end"
-                 f"{' (pre-drilled)' if predrill else ''}, read as unloaded (a loaded end wants "
+    if true is None:  # kept visible: the fit then reads the members' outlines
+        shape = " (read from the members' outlines: OCCT gave no common face)"
+    else:
+        sides = (f"{len(poly)} sides" if len(true["pieces"]) == 1 else
+                 f"{len(true['pieces'])} convex parts, the roomiest read")
+        angle = (f", {b_part.name}'s grain at {true['angle']:.0f}deg to {a_part.name}'s"
+                 if true["angle"] is not None and true["angle"] > 0.5 else "")
+        shape = f" (the common face, {true['area']:.0f}mm2, {sides}{angle})"
+    words.append(f"the contact {max(zs) - min(zs):.0f} x {max(vs) - min(vs):.0f}mm{shape} holds {room} at "
+                 f"{along:g}d along the grain, {across:g}d across, {edge_d:g}d from its edges and {end_d:g}d from "
+                 f"{a_part.name}'s end{' (pre-drilled)' if predrill else ''}, read as unloaded (a loaded end wants "
                  f"{rules.END_LOADED_PRE if predrill else rules.END_LOADED:g}d)")
     if room < nails:
         problems.append(f"{nails} nails don't fit the contact: it holds {room} at Eurocode 5's spacings"
@@ -329,12 +587,25 @@ def notch_box(a_built, b_built) -> tuple | None:
     b_shape = b_built.own.shape if b_built.own is not None else b_built.local_body.shape
     world = _moved(b_shape, b_built.placement)
     local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
-    common = BRepAlgoAPI_Common(a_built.own.shape, local).Shape()
+    common = nd_common(a_built.own.shape, local).Shape()
     if volume(common) < CUT:
         return None
     box = Bnd_Box()
     BRepBndLib.Add_s(common, box)
     return box.CornerMin().X(), box.CornerMax().X(), box.CornerMin().Z(), box.CornerMax().Z()
+
+
+def end_cut_removes(node, a_built, decl) -> float:
+    """The volume (mm3) a `framing.end_cut`'s tool takes off its member as it stood before its cuts (`own`)."""
+    from aicad.kernel.measure import _child
+
+    if a_built.own is None:
+        return 0.0
+    tool = _child(node, getattr(node.part, f"{decl.call}_tool"), decl)
+    shape = tool.own.shape if tool.own is not None else tool.local_body.shape
+    world = _moved(shape, tool.placement)
+    local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
+    return volume(nd_common(a_built.own.shape, local).Shape())  # its own shape is shared by like members
 
 
 def notch_depth(a_built, b_built, a_part) -> tuple[float, bool] | None:
@@ -355,16 +626,26 @@ def run_cut(node, decl, call) -> CheckResult:
 
     a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
     problems, warns, words = [], [], []
-    gap = _distance(a.body.shape, b.body.shape)
+    gap = _distance(a.body.shape, b.body.shape) if decl.kind != "end_cut" else 0.0
     if gap > TOUCH:
         problems.append(f"{decl.a.name} is {gap:.3g}mm from {decl.b.name} after the cut: it no longer bears on it")
     pieces = len(solids_of(a.body.shape))
     if pieces > 1:
-        problems.append(f"{decl.a.name} is cut into {pieces} pieces: it runs on past {decl.b.name}")
-    removed = volume(a.own.shape) - volume(a.local_body.shape) if a.own is not None else 0.0
+        problems.append(f"{decl.a.name} is cut into {pieces} pieces: " + (
+            "the cut's plane crosses it away from its end" if decl.kind == "end_cut" else
+            f"it runs on past {decl.b.name}"))
+    if decl.kind == "end_cut":
+        removed = end_cut_removes(node, a, decl)
+    else:
+        removed = volume(a.own.shape) - volume(a.local_body.shape) if a.own is not None else 0.0
     if removed < CUT:
-        problems.append(f"the {decl.kind} cuts nothing from {decl.a.name}")
-    if decl.kind == "notch":
+        problems.append(f"the {decl.kind.replace('_', ' ')} cuts nothing from {decl.a.name}")
+    if decl.kind == "end_cut":
+        _, _, _, ez = _axes(a)
+        _, _, _, m = _axes(_child(node, getattr(node.part, f"{decl.call}_tool"), decl))
+        words.append(f"its end {decl.end} cut {decl.cut}, {math.degrees(math.acos(min(1.0, abs(_dot(m, ez))))):.0f}deg "
+                     f"off square, {removed / 1000:.1f}cm3 off")
+    elif decl.kind == "notch":
         got = notch_depth(a, b, decl.a)
         if got is not None:
             depth, through = got
@@ -960,7 +1241,7 @@ def run_span(node, decl, call) -> CheckResult:
 # --- a framing anchor ------------------------------------------------------------------------------------------
 
 def _overlap(a, b) -> float:
-    return volume(BRepAlgoAPI_Common(a, b).Shape())
+    return volume(nd_common(a, b).Shape())
 
 
 def run_tie(node, decl, call) -> CheckResult:

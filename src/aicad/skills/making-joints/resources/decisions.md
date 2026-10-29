@@ -11,10 +11,12 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   for its large long-grain glue area.
 - A show piece where end grain should be hidden: **mitre** with splines or
   keys. A plain glued mitre is weak (end grain to end grain).
-- A skilled maker, an heirloom: **dovetail** (not in the kit yet: write it
-  out with `meeting()` and `Cut`, or say so). On a drawer the tails are on
-  the sides and the pins on the front (and back): pulling the drawer by its
-  front then cannot draw the joint apart.
+- A skilled maker, an heirloom: **dovetail** (`wood.dovetail(tails, pins)`).
+  On a drawer the tails are on the sides and the pins on the front (and
+  back): pulling the drawer by its front then cannot draw the joint apart.
+  Half-blind at the front (`half_blind=True`), so the tails do not show on
+  its face; through at the back. Tails slope 1:8 in a hardwood, 1:6 in a
+  softwood (typical); a pin is never under 3mm at its narrow end.
 - **Never** a plain glued butt for a box corner.
 
 ## By material
@@ -201,7 +203,7 @@ a lid not on the back's top edge, with the fix.
 
 ## Writing a joint out
 
-A joint the kit lacks (a dovetail, a lock mitre, a stopped dado) is
+A joint the kit lacks (a sliding dovetail, a lock mitre, a stopped dado) is
 `meeting(a, b)` and `Cut(a, by=...)` in the assembly: the kit's calls are
 exactly these, recorded. Name it in the docstring.
 
@@ -288,3 +290,20 @@ From the research's §4 and the M2c guide's tables.
       self.draft = Draft(self.split.below, self.taper, neutral=self.knee)
 
   The table turns each leg so its tapered faces point inward.
+
+## Movement, round two
+
+`wood.movement` moves the board across its width and in its thickness
+(from the face it rests on, a top on its aprons, else its middle), and
+every solid-wood holder and carried part moves too, the same season, about
+its own fixed line: its glued joints' middle (an apron's tenons), else the
+pegs through it (a breadboard), else its middle. So size for both:
+
+- a tongue in a groove: the same wood and sawing either side moves alike in
+  thickness; a groove in other stock needs the difference;
+- a breadboard end: it swells across its own width, about its pegs,
+  toward the top's shoulder: stand it off the shoulder by
+  `wood.seasonal(wood, peg_x, sawn=...).swell` and a margin;
+- a button: its stand-off and its tongue's bite in the groove, as the top
+  and the apron both move;
+- naming a board in `wood.movement` holds it flat (no `wood-cup`).

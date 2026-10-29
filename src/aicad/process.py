@@ -210,7 +210,8 @@ PROCESSES = {
     # is dressed from and its grain (`aicad.kernel.wood_lints`, `aicad.wood_rules`); the cut list in the fab pack
     # (`aicad.kernel.fab_wood`)
     "wood": Process("wood", "solid wood: sawn from rough stock, planed and joined in a woodshop (hand tools, a table "
-                            "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-grain", "hole-edge"),
+                            "saw, a router)", "wood", ("wood-stock", "wood-blank", "wood-mixed", "wood-grain", "wood-cup",
+                                                     "hole-edge"),
                     lints_module="aicad.kernel.wood_lints", part_file="step", fab_module="aicad.kernel.fab_wood",
                     colour="#B5835A", scopable=("hole-edge",), blank="aicad.kernel.wood_lints:blank",
                     part_check="aicad.wood_rules:check_part", places=0),

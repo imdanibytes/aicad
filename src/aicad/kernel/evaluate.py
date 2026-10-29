@@ -1733,7 +1733,7 @@ def _placement_order(part: Part) -> list[Step]:
         if kind == "cut":
             parts = [what.target, *what.parts]
             return ([placing[id(p)] for p in parts if id(p) in placing]
-                    + [meeting_step[id(r.meeting)] for r in what.regions if id(r.meeting) in meeting_step]
+                    + [meeting_step[id(m)] for r in what.regions for m in r.meetings if id(m) in meeting_step]
                     + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
                     + earlier_cuts(step))
         return after_frame(what.anchor)

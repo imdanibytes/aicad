@@ -103,8 +103,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # the flex kit's checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf
              # lying flat or not whole extrusion lines thick, a leaf meeting its body with no root fillet
              "flex-fatigue", "flex-layers", "flex-root",
-             # the wood kit's checks' warning (`kernel.wood_checks`): a tenon shorter than 5 times its thickness
-             "wood-tenon",
+             # the wood kit's checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a
+             # glued tenon moving more than `wood_rules.GLUE_MOVE` across its glue line over the year
+             "wood-tenon", "wood-tenon-width",
              # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),

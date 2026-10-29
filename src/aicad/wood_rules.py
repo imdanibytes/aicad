@@ -7,23 +7,32 @@ dressed from, and the proportions of a mortise and tenon.
 a sign is ignored), else it runs along the part's longest own extent (`grain_of`; a board's length); `sawn`, how its
 board was sawn from the log (`"flat"`, the default: its face is the growth rings' tangent, so its width moves by the
 tangential coefficient and its thickness by the radial one; `"quarter"`: the other way round; `"rift"`: their mean
-both ways); and `boards`, the number of boards a wide part is glued up from (1). A bad value is `bad-profile` at the
-class line that set it.
+both ways), or a tuple of these, one per board of a glue-up (`sawn = ("quarter", "flat", "quarter")`, a `Sawings`);
+`boards`, the number of boards a wide part is glued up from (1); and `board_widths`, each board's finished width
+(mm, or lengths), summing to the part's (else each `width / boards`). A bad value is `bad-profile` at the class line
+that set it.
 
 **Movement** (Wood Handbook, chapters 4 and 13): wood takes up and gives off water until it reaches the equilibrium
 moisture content (EMC) of the air round it, which the Hailwood-Horrobin sorption model gives from the relative
 humidity and temperature (`emc`); between 6% and 14% moisture content a board's size across its grain changes by
-`D · C · ΔMC` (`movement`), C the species' tangential or radial dimensional change coefficient (`SPECIES`), and along
-its grain by about a fiftieth of that (modelled as none). The project's `[wood]` section sets the indoor humidity's
-seasonal range (`rh = ["30%", "65%"]`, a heated home's winter to its humid summer, typical), the temperature (21°C)
-and the moisture content the wood is worked at (`made = "8%"`, kiln-dried furniture stock): a board shrinks from
-`made` to the driest season's EMC and swells to the dampest's (`seasonal`).
+`D · C · ΔMC` (`movement`), C the species' tangential or radial dimensional change coefficient (`SPECIES`; a glue-up of
+mixed sawings moves across its width by the sum of its boards', each by its own C, and through its thickness by its
+worst board's), and along its grain by about a fiftieth of that (modelled as none). The project's `[wood]` section
+sets the indoor humidity's seasonal range (`rh = ["30%", "65%"]`, a heated home's winter to its humid summer,
+typical), the temperature (21°C) and the moisture content the wood is worked at (`made = "8%"`, kiln-dried furniture
+stock): a board shrinks from `made` to the driest season's EMC and swells to the dampest's (`seasonal`).
 
 **Stock** (NHLA's rules): hardwood is sold rough by the quarter inch, 4/4 (1in) to 16/4, and dressed by the shop;
 `QUARTERS` lists the thickest each dresses to (the standard surfaced-two-sides thickness). A board is sold in random
 widths, and boards wider than about 200mm are scarce and cup: a wider part is glued up from narrower boards
-(`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`) and
-a waste factor to the total (`WASTE`).
+(`boards=`). The cut list adds allowances to each part's finished size (`WIDTH_ALLOWANCE`, `LENGTH_ALLOWANCE`),
+lays the rough blanks out on the boards a yard sells (`STOCK_WIDTHS` by `STOCK_LENGTHS`, else `[wood] stock`; the
+packing is `aicad.wood_layout`'s) with a saw kerf (`KERF`), and adds `DEFECTS` to the boards' board feet for the knots
+and checks cut out of them.
+
+**Cup and glue lines** (round two): a flatsawn board cups as its faces move apart over the year (`cup`, a typical
+model, `CUPPING`): the more than `CUP_LIMIT` a board cups, the more it wants holding flat or sawing narrower; a glue
+line across one part's grain that moves more than `GLUE_MOVE` over the year (a wide tenon in its leg) is warned.
 
 The coefficients are the Wood Handbook's table 13-5 (FPL-GTR-282, 2021; table 12-5 in the 1999 edition) and the
 dressed thicknesses NHLA's (the 1999 Handbook's table 5-4). First written from memory, they were read against
@@ -79,7 +88,20 @@ GLUE_UP = Source("gluing up a wide panel", "rip boards to about 100 to 200mm (4 
                  note="common shop practice; aicad takes 200mm as the widest one board")
 ALLOWANCES = Source("rough-to-finished allowances", "about 25mm (1in) over the finished length to trim, 6mm (1/4in) "
                     "over the width to joint and rip; buy 20 to 40% more than the cut list's volume for defects "
-                    "and offcuts", "typical", note="common cut-list practice; aicad takes 25mm, 6mm and 30%")
+                    "and offcuts", "typical", note="common cut-list practice; aicad takes 25mm and 6mm, and lays the "
+                                                   "blanks out on boards instead of the flat 20 to 40% (STOCK_SOLD, "
+                                                   "DEFECT_ALLOWANCE)")
+STOCK_SOLD = Source("the rough hardwood a timber yard sells", "random widths, commonly 100 to 300mm (4 to 12in), in "
+                    "lengths of 1.8 to 4.8m (6 to 16ft) by the foot or 300mm; aicad takes 150, 200 and 250mm wide by "
+                    "2.4, 3.0 and 3.6m long in every quarter", "typical",
+                    note="from memory: hardwood yards' listings, unread; a yard sells what its logs gave, so a "
+                         "project names its own in [wood] stock")
+DEFECT_ALLOWANCE = Source("defects in rough hardwood", "knots, checks, splits, wane and sapwood cut out of a board: "
+                          "about 10% of its board feet beyond the cut list's own offcuts, for a good grade",
+                          "typical", note="from memory: common shop practice; NHLA's FAS grade guarantees 83-1/3% of "
+                                          "a board's face in clear cuttings, a lower grade less; aicad takes 10%")
+SAW_KERF = Source("a table saw's or a bandsaw's kerf in hardwood", "about 3mm (a 2.4 to 3.2mm blade)", "typical",
+                  note="from memory: the common blades' widths (aicad.board_rules.KERF_SOURCE)")
 TENONS = Source("Popular Woodworking, Tenons rule (and the construction conventions research §4)", "a tenon's "
                 "thickness a third of its rail (up to a half when machine-cut); its length 5 times its thickness or "
                 "more, and at most the leg's width less 6mm", "public",
@@ -147,7 +169,10 @@ QUARTERS = (("4/4", 1.0, 13 / 16 * INCH), ("5/4", 1.25, 17 / 16 * INCH), ("6/4",
 WIDEST_BOARD = 200.0  # mm, `GLUE_UP`
 WIDTH_ALLOWANCE = 6.0  # mm, `ALLOWANCES`
 LENGTH_ALLOWANCE = 25.0  # mm, `ALLOWANCES`
-WASTE = 0.30  # `ALLOWANCES`
+DEFECTS = 0.10  # of the boards' board feet, `DEFECT_ALLOWANCE`
+KERF = 3.0  # mm between blanks on a board, `SAW_KERF`
+STOCK_WIDTHS = (150.0, 200.0, 250.0)  # mm, `STOCK_SOLD`
+STOCK_LENGTHS = (2400.0, 3000.0, 3600.0)  # mm, `STOCK_SOLD`
 TENON_THICKNESS = (0.25, 0.5)  # of the rail's thickness: refused outside (a third typical), `TENONS`
 TENON_LENGTH = 5.0  # thicknesses: shorter warns, `TENONS`
 CROSS_GRAIN_WIDTH = 100.0  # mm: a glue line across the grain wider than this fails, `CROSS_GRAIN`
@@ -173,10 +198,36 @@ def species(material: str | None) -> Species | None:
     return SPECIES.get(material or "")
 
 
-def coefficient(sp: Species, sawn: str, across: str) -> float:
+class Sawings(tuple):
+    """A glue-up's sawing board by board, across its width (`("quarter", "flat", "quarter")`), and each board's
+    `shares` of its width (fractions summing to 1; equal unless `board_widths` gives them)."""
+
+    def __new__(cls, sawings, shares=None):
+        self = super().__new__(cls, sawings)
+        self.shares = tuple(shares) if shares is not None else (1 / len(self),) * len(self)
+        return self
+
+    def text(self) -> str:
+        return "mixed (" + ", ".join(self) + ")"
+
+
+def sawn_text(sawn) -> str:
+    """`quarter`, or `mixed (quarter, flat, quarter)` for a `Sawings`."""
+    return sawn if isinstance(sawn, str) else Sawings(sawn).text()
+
+
+def coefficient(sp: Species, sawn, across: str) -> float:
     """The dimensional change coefficient of a board of species `sp`, sawn `sawn`, across its `"width"` or its
     `"thickness"`: a flatsawn board's width moves tangentially and its thickness radially, a quartersawn board's the
-    other way round, a riftsawn board's by their mean both ways."""
+    other way round, a riftsawn board's by their mean both ways. A glue-up of mixed sawings (a `Sawings`, or a tuple:
+    equal boards) moves across its width by its boards' coefficients weighted by their shares of it (the sum of their
+    movements), and through its thickness by its worst board's."""
+    if not isinstance(sawn, str):
+        each = [coefficient(sp, s, across) for s in sawn]
+        if across != "width":
+            return max(each)
+        shares = getattr(sawn, "shares", None) or (1 / len(each),) * len(each)
+        return sum(c * f for c, f in zip(each, shares))
     if sawn == "rift":
         return (sp.radial + sp.tangential) / 2
     width = sp.tangential if sawn == "flat" else sp.radial
@@ -265,14 +316,21 @@ def grain_axis(part, extents) -> tuple[int, bool]:
     return _AXES.index(text), True
 
 
-def sawn_of(part) -> str:
-    """`part`'s `sawn` ("flat", "quarter" or "rift"; inherited; "flat" by default)."""
+def sawn_of(part):
+    """`part`'s `sawn` ("flat", "quarter" or "rift"; inherited; "flat" by default), or a `Sawings` for a glue-up of
+    mixed sawings (a tuple of these, one per board, as many as its `boards`; one sawing throughout is that sawing)."""
     value, where = _declared(part, "sawn")
     if where is None:
         return "flat"
-    if value not in SAWN:
-        raise _bad(part, where, "sawn", f"sawn is how the board was sawn from the log, one of {', '.join(SAWN)}, got "
-                                        f"{value!r}")
+    if isinstance(value, (tuple, list)):
+        boards = boards_of(part)
+        if len(value) != boards or any(not isinstance(v, str) or v not in SAWN for v in value):
+            raise _bad(part, where, "sawn", f"sawn as a tuple is each board's sawing, one of {', '.join(SAWN)}, as "
+                                            f"many as its boards ({boards}), got {value!r}")
+        return value[0] if len(set(value)) == 1 else Sawings(value)
+    if not isinstance(value, str) or value not in SAWN:
+        raise _bad(part, where, "sawn", f"sawn is how the board was sawn from the log, one of {', '.join(SAWN)} (or a "
+                                        f"tuple of them, one per board), got {value!r}")
     return value
 
 
@@ -285,6 +343,56 @@ def boards_of(part) -> int:
         raise _bad(part, where, "boards", f"boards is how many boards a wide part is glued up from, a whole number "
                                           f"of at least 1, got {value!r}")
     return value
+
+
+def _mm(v) -> float | None:
+    from aicad.core.units import Quantity
+
+    if isinstance(v, Quantity):
+        return float(v.value) if v.dim == "length" else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v)
+
+
+def board_widths_of(part) -> tuple | None:
+    """Each board's finished width (mm) across `part`, its `board_widths` (lengths or mm, as many as its boards, each
+    over 0; inherited), or None when it has none (each `width / boards`)."""
+    value, where = _declared(part, "board_widths")
+    if where is None or value is None:
+        return None
+    boards = boards_of(part)
+    widths = tuple(_mm(v) for v in value) if isinstance(value, (tuple, list)) else None
+    if widths is None or len(widths) != boards or any(w is None or not 0 < w < float("inf") for w in widths):
+        raise _bad(part, where, "board_widths", f"board_widths is each glued-up board's finished width, as many as "
+                                                f"its boards ({boards}), each over 0, like (180 * mm, 150 * mm), got "
+                                                f"{value!r}")
+    return widths
+
+
+WIDTHS_TOLERANCE = 1.0  # mm: board_widths sum to the part's width within this
+
+
+def board_widths(part, width: float) -> tuple:
+    """Each board's finished width (mm) across `part`, `width` wide: its `board_widths`, which must sum to `width`
+    (within `WIDTHS_TOLERANCE`; `bad-profile` else), or `width / boards` each."""
+    widths = board_widths_of(part)
+    if widths is None:
+        boards = boards_of(part)
+        return (width / boards,) * boards
+    if abs(sum(widths) - width) > WIDTHS_TOLERANCE:
+        _, where = _declared(part, "board_widths")
+        raise _bad(part, where, "board_widths", f"board_widths sum to {sum(widths):.4g}mm but {part.path} is "
+                                                f"{width:.4g}mm wide across its grain: give each board's width")
+    return widths
+
+
+def with_shares(sawn, widths: tuple):
+    """`sawn` with each board's share of the width from `widths`: a `Sawings` for a mixed one, else `sawn`."""
+    if isinstance(sawn, str):
+        return sawn
+    total = sum(widths)
+    return Sawings(sawn, tuple(w / total for w in widths))
 
 
 def axes_across(grain: int, extents) -> tuple[int, int]:
@@ -306,12 +414,123 @@ def mm_text(x: float) -> str:
 
 
 def check_part(part, profile=None) -> None:
-    """Raise `bad-profile` for a bad `grain`, `sawn` or `boards` on `part` (`aicad.process.check_parts`, the wood
-    process's `part_check`; `profile` unread)."""
+    """Raise `bad-profile` for a bad `grain`, `sawn`, `boards` or `board_widths` on `part` (`aicad.process.check_parts`,
+    the wood process's `part_check`; `profile` unread)."""
     grain_axis(part, (1.0, 1.0, 1.0))
     sawn_of(part)
     boards_of(part)
+    board_widths_of(part)
 
 
-__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "QUARTERS", "SAWN", "SPECIES", "Season", "Species", "board_feet",
-           "coefficient", "emc", "movement", "quarter_for", "season", "species"]
+# --- seasonal movement, round two: cup, and a glue line's movement across the grain --------------------------------
+
+CUPPING = Source("cup in a flatsawn board (after the Wood Handbook, FPL-GTR-282, chapter 13, 'Dimensional changes "
+                 "in wood' and its figure of the distortions of flats, squares and rounds as they dry)", "a flatsawn "
+                 "board cups away from the pith: its face nearer the bark lies along the growth rings and moves by "
+                 "the tangential coefficient, its face nearer the pith crosses them and moves partly by the radial "
+                 "one; quartersawn and riftsawn boards cup little", "typical",
+                 note="from memory (fs.usda.gov unreachable from the cloud box, 2026-10-28); the Handbook explains "
+                      "cup by the tangential to radial difference and gives no formula. aicad's model: the bark face "
+                      "moves by C_T, the pith face by the mean of C_T and C_R (PITH_FACE = 0.5 of the way to C_R), "
+                      "so over a moisture swing the faces' strains differ by de = PITH_FACE (C_T - C_R) swing; the "
+                      "board bends to the curvature de / t, and its cup (the sagitta across its width w) is "
+                      "w^2 de / (8 t). Quartersawn and riftsawn: none. A 180mm flatsawn white oak board 25mm thick "
+                      "cups about 0.85mm over a 6% to 12% year")
+GLUE_MOVEMENT = Source("a glue line across the grain", "a glued joint whose part moves more than about 1mm across "
+                       "the glue line over the year (a tenon wider than about 75 to 100mm in hardwood) shears the "
+                       "glue or splits the cheek: twin tenons halve it", "typical",
+                       note="from memory, shop practice (the construction conventions research §4 gives 100mm as "
+                            "the widest cross-grain glue line, `CROSS_GRAIN`); aicad takes 1mm of movement")
+CUP_FLAT = Source("how much cup a board may have", "a board that cups more than about 1mm across its width shows on "
+                  "a table top and wants planing, holding flat (breadboard ends, buttons, battens) or sawing "
+                  "narrower", "typical", note="from memory, shop practice; aicad's CUP_LIMIT")
+
+GLUE_MOVE = 1.0  # mm: a glue line moving more than this across the grain over the year warns, `GLUE_MOVEMENT`
+CUP_LIMIT = 1.0  # mm: a board cupping more than this, held flat by nothing, warns, `CUP_FLAT`
+PITH_FACE = 0.5  # how far the pith face's coefficient is from C_T toward C_R in a flatsawn board, `CUPPING`
+
+
+def cup(sp, sawn: str, width: float, thickness: float, swing: float) -> float:
+    """The cup (mm: the sagitta across its width) one board of species `sp` (a `Species`, or a material name in
+    `SPECIES`), sawn `sawn`, `width` x `thickness` mm, takes over a moisture swing of `swing` % (`Season.swing`:
+    the year's): `width^2 de / (8 thickness)`, `de` the two faces' strain difference, `PITH_FACE (C_T - C_R) swing`
+    for a flatsawn board and none for a quartersawn or riftsawn one (`CUPPING`, a typical model). 0 for an
+    engineered sheet. Refused (`bad-profile`) for a size not over 0, an unknown species or sawing."""
+    if isinstance(sp, str):
+        name, sp = sp, species(sp)
+        if sp is None:
+            raise AicadError(f"cup: no movement data for {name!r}; one of {', '.join(SPECIES)}", code="bad-profile")
+    if not isinstance(sp, Species):
+        raise AicadError(f"cup: a Species or a material name, got {sp!r}", code="bad-profile")
+    if sawn not in SAWN:
+        raise AicadError(f"cup: sawn is one of {', '.join(SAWN)}, got {sawn!r}", code="bad-profile")
+    if not (width > 0 and thickness > 0):
+        raise AicadError(f"cup: a board's width and thickness are over 0mm, got {width} x {thickness}",
+                         code="bad-profile")
+    if sawn != "flat" or sp.stable:
+        return 0.0
+    de = PITH_FACE * (sp.tangential - sp.radial) * abs(swing)
+    return width * width * de / (8 * thickness)
+
+
+__all__ = ["BITE_MIN", "CROSS_GRAIN_WIDTH", "CUP_LIMIT", "DEFECTS", "GLUE_MOVE", "QUARTERS", "SAWN", "SPECIES",
+           "Sawings", "Season", "Species", "board_feet", "coefficient", "cup", "emc", "movement", "quarter_for",
+           "season", "species"]
+
+
+# --- joinery, round two (`aicad.kits.wood`: dovetails, a mortise's extra depth, drawbores, wedges, tenons that meet) --
+
+DOVETAILS = Source("dovetail proportions (hand-cut box and drawer dovetails)", "tails sloped 1:8 in hardwood and 1:6 "
+                   "in softwood (1:5 to 1:9 seen); a tail about 1.5 to 2.5 times a pin's widest, half pins at each "
+                   "edge; a pin's narrow end no less than about 3mm (an eighth of an inch: the narrowest a chisel "
+                   "cleans out); a half-blind dovetail's lap about a quarter of the drawer front's thickness, and "
+                   "never thinner than about 3mm", "typical",
+                   note="from memory (common bench practice: Tage Frid, Ian Kirby; unread here); aicad lays the tails "
+                        "out twice a pin's widest, at a pitch about twice the joint's depth, and refuses a lap over "
+                        "half the pins board")
+MORTISE = Source("a glued mortise's depth", "the mortise 1 to 2mm (1/16in) deeper than its tenon, for the glue the "
+                 "tenon pushes ahead of it and the chips left at the bottom", "typical",
+                 note="from memory (common bench practice; unread here); aicad takes 2mm on a blind tenon")
+DRAWBORE = Source("a drawbored mortise and tenon", "the peg hole through the tenon offset 1 to 3mm (1/32 to 1/8in) "
+                  "toward its shoulder from the hole through the mortise's cheeks, so the driven peg pulls the "
+                  "shoulder tight; a peg a quarter to a third of the tenon's width at most; each hole at least a "
+                  "peg's diameter from the tenon's end and the leg's face", "typical",
+                  note="from memory (Peter Follansbee, Chris Schwarz on drawboring; unread here); aicad takes a "
+                       "1.5mm offset and places the peg a third of the tenon's length from the leg's face, at least "
+                       "1.5 peg diameters")
+WEDGES = Source("a wedged through tenon", "two saw kerfs across the tenon's end, about a quarter of its width in "
+                "from each edge and two thirds of its length deep; the mortise's ends flared on the far face about "
+                "1:8 over a third of its depth, toward the leg's end grain (spreading along the leg's grain), so "
+                "the wedges spread the tenon into a dovetail it cannot pull out of", "typical",
+                note="from memory (common bench practice; unread here); aicad takes a 2mm kerf")
+TENONS_MEET = Source("two tenons meeting in one leg", "mitre their ends, or shorten one, leaving about 1mm between "
+                     "them; tenons closer than about 0.5mm, or overlapping, cannot both seat", "typical",
+                     note="aicad's choice (from memory of common practice)")
+
+SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine"})  # the softwoods of `SPECIES`
+DOVETAIL_SLOPE = {"hardwood": 8.0, "softwood": 6.0}  # run per unit rise: 1:8, 1:6, `DOVETAILS`
+DOVETAIL_SLOPES = (5.0, 9.0)  # 1:5 to 1:9, `DOVETAILS`
+DOVETAIL_PIN_MIN = 3.0  # mm at a pin's narrow end, `DOVETAILS`
+DOVETAIL_RATIO = 2.0  # a tail's widest over a pin's widest (1.5 to 2.5 typical), `DOVETAILS`
+DOVETAIL_PITCH = 2.0  # the default pitch, in the joint's depth (the pins board's thickness), `DOVETAILS`
+DOVETAIL_LAP = 0.25  # of the pins board's thickness, a half-blind dovetail's default lap, `DOVETAILS`
+DOVETAIL_LAP_MIN = 3.0  # mm, `DOVETAILS`
+DOVETAIL_LAP_MAX = 0.5  # of the pins board's thickness, `DOVETAILS`
+MORTISE_EXTRA = 2.0  # mm deeper than a blind tenon, `MORTISE`
+DRAWBORE_OFFSET = 1.5  # mm, `DRAWBORE`
+DRAWBORE_OFFSETS = (0.5, 3.0)  # mm, `DRAWBORE`
+DRAWBORE_PEG_MAX = 1 / 3  # of the tenon's width, `DRAWBORE`
+DRAWBORE_EDGE = 1.0  # peg diameters of wood between a hole and the tenon's end or the leg's face, `DRAWBORE`
+DRAWBORE_AT = 1 / 3  # the peg's place from the leg's face, of the tenon's length, `DRAWBORE`
+WEDGE_FLARE = (8.0, 1 / 3)  # the flare's slope (1:8) and its depth (of the mortise's), `WEDGES`
+WEDGE_KERF = 2.0  # mm, a saw kerf, `WEDGES`
+WEDGE_KERF_AT = 0.25  # each kerf in from its edge, of the tenon's width, `WEDGES`
+WEDGE_KERF_DEPTH = 2 / 3  # of the tenon's length, `WEDGES`
+TENON_GAP = 0.5  # mm: two tenons in one leg closer than this fail, `TENONS_MEET`
+TENONS_MEET_GAP = 1.0  # mm: `wood.tenons_meet`'s default gap, `TENONS_MEET`
+
+
+def dovetail_slope(material: str | None) -> float:
+    """The default slope of dovetails in `material` (run per unit rise, `DOVETAIL_SLOPE`): 1:6 in a softwood, 1:8
+    otherwise (a hardwood, or a material aicad has no species for)."""
+    return DOVETAIL_SLOPE["softwood" if material in SOFTWOODS else "hardwood"]

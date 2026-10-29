@@ -454,7 +454,7 @@ def test_each_registered_lint_matches_its_implementation():
             # the garden shed: the framing members' stock
             "timber-stock", "timber-length",
             # the table: the wood lints
-            "wood-stock", "wood-blank", "wood-grain",
+            "wood-stock", "wood-blank", "wood-mixed", "wood-grain", "wood-cup",
             # the shed's sheet goods: the boards' stock and size
             "board-stock", "board-size",
             # plan rev 2 item 10: the profile-cutting lints
@@ -501,8 +501,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "framing-nail-through", "framing-nail-split", "framing-notch",
                                            # the gripper: flex.checks' warnings, not lints
                                            "flex-fatigue", "flex-layers", "flex-root",
-                                           # the table: wood.checks' warning, not a lint
-                                           "wood-tenon",
+                                           # the table: wood.checks' warnings, not lints
+                                           "wood-tenon", "wood-tenon-width",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

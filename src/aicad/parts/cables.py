@@ -30,6 +30,14 @@ class CableError(AicadError):
     code = "bad-cable"
 
 
+class WiringError(CableError):
+    """A cable's `wiring=` or `spare=` that cannot be declared, or a landing that cannot be made (W5 spec §2,
+    `bad-wiring`): an unknown core, a core named twice, a pin its port does not have, a pin two cores land on that
+    their other ends do not share, a core neither named nor spare; at the cable's line, naming the fix."""
+
+    code = "bad-wiring"
+
+
 def _frame_port(port, what: str, source) -> Port:
     if isinstance(port, Port) and port.kind in FRAME_KINDS:
         _no_bracket(port, what, source)
@@ -138,7 +146,7 @@ def _spec(spec, source):
 
 class Cable(Part):
     """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None, span=None, terminals=(None,
-    None))` (W1 spec §3): a cable
+    None), wiring=None, spare=None)` (W1 spec §3): a cable
     `spec` (a catalogue name, `aicad catalog cable`, or a `CableSpec`) from `ends[0]` to `ends[1]` (frame ports: it
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
@@ -151,7 +159,10 @@ class Cable(Part):
     each end is crimped with where its port is a `Socket` (a device's block or header): a `Terminal`, its catalogue name,
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
     hardware is a `Terminal` (W1's form) only None or that terminal. `pe` (W4) a cord's green-yellow core, `(a, b)`:
-    the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). A child part (`process = "none"`); its body is the
+    the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). `wiring` (W5 spec §2) which
+    core lands on which pin where matching by role would not (`aicad.parts.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
+    "1")}`, keyed by core number or colour, each `(pin at end a, pin at end b)` by name, a tuple at one end a bridge,
+    None that end not landed; `spare` the cores it leaves (every core named or spare). A child part (`process = "none"`); its body is the
     kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
@@ -169,7 +180,7 @@ class Cable(Part):
         return alongside(self)
 
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
-                 terminals=(None, None), over=(), pe=None):
+                 terminals=(None, None), over=(), pe=None, wiring=None, spare=None):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -240,9 +251,11 @@ class Cable(Part):
                 raise CableError(f"pe= is a cord's green-yellow core: {spec.name} has none beside its lines (a "
                                  f"CableSpec with earth=True and two cores or more: H05VV_F_3G1)", source=source)
             pe = tuple(pe)
+        wiring, spare = _wiring(wiring, spare, spec, ends, pe, source)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
-                            ("_span", span), ("_terminals", terminals), ("_over", over), ("_pe", pe)):
+                            ("_span", span), ("_terminals", terminals), ("_over", over), ("_pe", pe),
+                            ("_wiring", wiring), ("_spare", spare)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -317,6 +330,17 @@ class Cable(Part):
     def pe(self) -> tuple | None:
         """W4: `pe=`, the two earth ports its green-yellow core runs between, or None."""
         return self.__dict__.get("_pe")
+
+    @property
+    def wiring(self) -> dict | None:
+        """W5: `wiring=` as `{core number: (pin names at end a, pin names at end b)}` (each a tuple, `()` that end not
+        landed), in core order; None: matched by role."""
+        return self.__dict__.get("_wiring")
+
+    @property
+    def spare(self) -> tuple:
+        """W5: `spare=` as core numbers, in order."""
+        return self.__dict__.get("_spare", ())
 
     @property
     def terminals(self) -> tuple:
@@ -486,6 +510,127 @@ def _terminals(terminals, ends, source) -> tuple:
                                  f"and the port hardware={entry.name} for a terminal of its own", source=source)
         out.append(entry)
     return tuple(out)
+
+
+def _core_key(key, spec, what: str, source) -> int:
+    """A `wiring=` or `spare=` key, a core number (1 to `spec.cores`) or its colour, as the core's number."""
+    n, colors = spec.cores, spec.colors
+    named = f", or its colour ({', '.join(colors)})" if colors else " (it has no colours: number them)"
+    if isinstance(key, int) and not isinstance(key, bool):
+        if 1 <= key <= n:
+            return key
+        raise WiringError(f"{what}: {spec.name} has {n} core{'s' if n != 1 else ''}, 1 to {n}{named}; core {key} is not "
+                          f"one of them", source=source)
+    if isinstance(key, str):
+        hit = next((i for i, c in enumerate(colors) if c.strip().upper() == key.strip().upper()), None)
+        if hit is not None:
+            return hit + 1
+        raise WiringError(f"{what}: {spec.name} has no core {key!r}: name a core by its number, 1 to {n}{named}",
+                          source=source)
+    raise WiringError(f"{what}: a core is its number (1 to {n}){named}, got {value_text(key)}", source=source)
+
+
+def _pin_names(value, k: int, end: int, source) -> tuple:
+    if value is None:
+        return ()
+    if isinstance(value, str) and value.strip():
+        return (value,)
+    if isinstance(value, (tuple, list)) and value and all(isinstance(v, str) and v.strip() for v in value):
+        if len(set(value)) != len(value):
+            raise WiringError(f"wiring=: core {k}'s end {end} names a pin twice in its bridge {value_text(tuple(value))}: "
+                              f"a bridge lands one core on two or more different pins", source=source)
+        return tuple(value)
+    raise WiringError(f"wiring=: core {k}'s end {end} is a pin's name (\"PUL+\"), a tuple of names (a bridge: "
+                      f"(\"PUL-\", \"DIR-\")), or None (not landed), got {value_text(value)}", source=source)
+
+
+def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
+    """`wiring=` and `spare=` checked (W5 spec §2; `bad-wiring` at the cable's line): `({core: (a names, b names)} or
+    None, (spare cores...))`. Pin names are held against an end's pins where its port has any (`pins_of`); a junction's
+    (a port with none) are held when the cables are landed."""
+    from collections.abc import Mapping
+
+    from aicad.core.pins import pins_of
+    from aicad.parts.landing import earth_core
+
+    if wiring is None:
+        if spare is not None:
+            raise WiringError("spare= names the cores a declared wiring= leaves: give wiring= with it, or leave "
+                              "spare= out (matched by role, the cores left over are spares)", source=source)
+        return None, ()
+    if not isinstance(wiring, Mapping) or not wiring:
+        raise WiringError(f"wiring= is {{core: (pin at end a, pin at end b)}}, like wiring={{1: (\"S\", \"PUL+\"), 2: "
+                          f"(\"D\", \"DIR+\"), 3: (\"G\", (\"PUL-\", \"DIR-\"))}}, got {value_text(wiring)}",
+                          source=source)
+    earth = earth_core(spec) if pe is not None else None
+    out = {}
+    for key, value in wiring.items():
+        k = _core_key(key, spec, "wiring=", source)
+        if k in out:
+            raise WiringError(f"wiring= names core {k} twice ({value_text(key)} is core {k}): one entry a core",
+                              source=source)
+        if k == earth:
+            raise WiringError(f"wiring=: core {k} is {spec.name}'s green-yellow earth, landed by pe=: leave it out",
+                              source=source)
+        if not (isinstance(value, (tuple, list)) and len(value) == 2):
+            raise WiringError(f"wiring=: core {k} is (pin at end a, pin at end b), like {k}: (\"S\", \"PUL+\"), got "
+                              f"{value_text(value)}", source=source)
+        names = (_pin_names(value[0], k, 0, source), _pin_names(value[1], k, 1, source))
+        if not names[0] and not names[1]:
+            raise WiringError(f"wiring=: core {k} lands at neither end: name it in spare=", source=source)
+        out[k] = names
+    if spare is None:
+        spare = ()
+    items = spare if isinstance(spare, (list, tuple, set, frozenset)) else (spare,)
+    spares = []
+    for key in items:
+        k = _core_key(key, spec, "spare=", source)
+        if k in out:
+            raise WiringError(f"core {k} is in wiring= and in spare=: a core lands or is a spare, not both",
+                              source=source)
+        if k == earth:
+            raise WiringError(f"spare=: core {k} is {spec.name}'s green-yellow earth, landed by pe=: leave it out",
+                              source=source)
+        if k in spares:
+            raise WiringError(f"spare= names core {k} twice: list it once", source=source)
+        spares.append(k)
+    rest = [k for k in range(1, spec.cores + 1) if k not in out and k not in spares and k != earth]
+    if rest:
+        listed = ", ".join(map(str, rest))
+        raise WiringError(f"wiring=: {spec.name}'s core{'s' if len(rest) > 1 else ''} {listed} "
+                          f"{'are' if len(rest) > 1 else 'is'} neither in wiring= nor in spare=: land "
+                          f"{'each' if len(rest) > 1 else 'it'}, or spare=({listed}{',' if len(rest) == 1 else ''})",
+                          source=source)
+    for end, port in enumerate(ends):
+        pins = {p.name: p for p in pins_of(port)}
+        if not pins:
+            continue
+        for k, names in out.items():
+            for name in names[end]:
+                pin = pins.get(name)
+                if pin is None:
+                    raise WiringError(f"wiring=: core {k}'s end {end} names pin {name!r}, but "
+                                      f"{_below_root(str(port))} has pins {', '.join(pins)}", source=source)
+                if pin.role == "unused":
+                    raise WiringError(f"wiring=: core {k}'s end {end} names pin {name!r} of "
+                                      f"{_below_root(str(port))}, an unused pin: nothing may land on it",
+                                      source=source)
+    for end in (0, 1):
+        on = {}
+        for k, names in out.items():
+            for name in names[end]:
+                on.setdefault(name, []).append(k)
+        for name, ks in on.items():
+            for i, k in enumerate(ks):
+                for j in ks[i + 1:]:
+                    if not set(out[k][1 - end]) & set(out[j][1 - end]):
+                        far = [" / ".join(out[x][1 - end]) or "None" for x in (k, j)]
+                        raise WiringError(
+                            f"wiring=: pin {name!r} at end {end} takes cores {k} and {j}, which land on different pins "
+                            f"at end {1 - end} ({far[0]} and {far[1]}): that joins them through the cable: bridge them "
+                            f"at one end ({k}: (..., (\"{far[0]}\", \"{far[1]}\"))), or land both cores on the "
+                            f"same pins at both ends (a doubled pair)", source=source)
+    return dict(sorted(out.items())), tuple(sorted(spares))
 
 
 def _over(over, source) -> tuple:

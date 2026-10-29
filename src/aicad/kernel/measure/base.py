@@ -39,6 +39,20 @@ def circuits_for(root):
     return found[1]
 
 
+def landings_for(root):
+    """`root`'s `Landings` (W5 spec §2, `aicad.parts.landing`): landed once per run as the circuits are walked
+    (`run_checks` keeps them), fresh outside one."""
+    from aicad.parts.landing import landings
+
+    store = memo("landings")  # by the root's id
+    if store is None:
+        return landings(root)
+    found = store.get(id(root))
+    if found is None or found[0] is not root:
+        found = store[id(root)] = (root, landings(root))
+    return found[1]
+
+
 class _KernelFailure(Exception):
     """An OCCT call failed or did not finish; caught and turned into a result."""
 

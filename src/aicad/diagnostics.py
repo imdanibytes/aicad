@@ -230,6 +230,10 @@ STOPPING = frozenset({
     # end, a signal with no net, a level its role does not take, pins that disagree with the port's Power or overrun
     # its socket's poles
     "bad-pin",
+    # a cable's cores on its pins that cannot be declared or landed (W5, aicad.parts.Cable(wiring=, spare=)): an unknown
+    # core or pin, a core named twice, a pin two cores land on that do not share their other end, a core neither named
+    # nor spare; a match left ambiguous or a needed pin left over, raised when a check reads the landing
+    "bad-wiring",
     # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
     # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
     "bad-clip",

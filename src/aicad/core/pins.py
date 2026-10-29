@@ -420,6 +420,9 @@ def needed(port, pin) -> bool:
       needed, the other contact optional; with no wiring said, a port with both contacts needs its `no` (normally
       open assumed, as `derived_pins` assumes) and one with a single contact needs it;
     - a `+` on a signal port (`Power.signal`: a header's 5V supply pin, a sensor's feed) is optional;
+    - a signal pin (`out`, `in`, `in+`, `in-`) on net `"enable"` is optional (W5 Task 2): a driver runs with its ENA
+      open (the DM556T is enabled when ENA is unconnected), and a board's enable output may stay unwired, so a 3-core
+      step cable lands step, dir and their common on four-pin E S D G and leaves ENA open (spec §7);
     - on an ac load port (`Power.into(..., ac=True)` with volts): its `N` is optional (W4 models a coil and a mains
       circuit one line a circuit: the neutral's return is a carry-over) and its `PE` is optional (earthing is held by
       `electrics_ok`'s earthed rule through its own `pe=` cores);
@@ -438,6 +441,8 @@ def needed(port, pin) -> bool:
             made = "no" if "no" in roles else "nc"
         return role == made
     if role == "+" and power.role in ("signal_in", "signal_out"):
+        return False
+    if role in SIGNALS and pin.net == "enable":
         return False
     if kind == "ac" and power.role == "into" and role in ("N", "PE"):
         return False

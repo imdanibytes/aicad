@@ -6,7 +6,7 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   `views` and `memo` (`kernel.units`: each checking node's flat view; paths and units by node and part), `graphs`
   (`kernel.connections`: one connection graph per assembly), `plans` (`kernel.cables`: each cable's plan), `facts`
   (`kernel.cable_common`: each cable solved and sampled), `circuits` (`kernel.measure.circuits_for`: each root's
-  circuit walk), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
+  circuit walk), `landings` (`kernel.measure.landings_for`: each root's cables' cores on their pins, W5), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
   each part's checks() yielded, by the part's id).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - What the run reports back to its caller: `skipped` (F1: the deferred checks declared and not run, as
@@ -30,6 +30,7 @@ class CheckRun:
     plans: dict = field(default_factory=dict)
     facts: dict = field(default_factory=dict)
     circuits: dict = field(default_factory=dict)
+    landings: dict = field(default_factory=dict)
     loops: dict = field(default_factory=dict)
     records: dict = field(default_factory=dict)
     mass: object = None

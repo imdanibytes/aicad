@@ -19,13 +19,15 @@ ROOT = Path(__file__).parents[2]
 
 
 def _router(monkeypatch):
+    from tests.helpers import example_lib
+
     root = ROOT / "examples" / "router"
-    monkeypatch.syspath_prepend(str(root))
-    spec = importlib.util.spec_from_file_location("w5_router_diagram", root / "parts" / "router.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    router = mod.Router()
-    router.record()
+    with example_lib(root):
+        spec = importlib.util.spec_from_file_location("w5_router_diagram", root / "parts" / "router.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        router = mod.Router()
+        router.record()
     return router
 
 

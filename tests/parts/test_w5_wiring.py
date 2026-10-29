@@ -324,15 +324,15 @@ def _example(monkeypatch, name, cls, file):
 
     import sys
 
+    from tests.helpers import example_lib
+
     root = Path(__file__).parents[2] / "examples" / name
-    for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:  # each example's own lib package
-        monkeypatch.delitem(sys.modules, k)
-    monkeypatch.syspath_prepend(str(root))
-    spec = importlib.util.spec_from_file_location(f"w5_wiring_{name}", root / "parts" / file)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    m = getattr(mod, cls)()
-    m.record()
+    with example_lib(root):  # each example's own lib package, dropped again after
+        spec = importlib.util.spec_from_file_location(f"w5_wiring_{name}", root / "parts" / file)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        m = getattr(mod, cls)()
+        m.record()
     return m
 
 

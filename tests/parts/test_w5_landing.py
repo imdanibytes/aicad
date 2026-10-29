@@ -687,13 +687,15 @@ def test_the_routers_31_cables_land_core_for_core(monkeypatch):
     import importlib.util
     from pathlib import Path
 
+    from tests.helpers import example_lib
+
     root = Path(__file__).parents[2] / "examples" / "router"
-    monkeypatch.syspath_prepend(str(root))
-    spec = importlib.util.spec_from_file_location("w5_router_landing", root / "parts" / "router.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    router = mod.Router()
-    router.record()
+    with example_lib(root):
+        spec = importlib.util.spec_from_file_location("w5_router_landing", root / "parts" / "router.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        router = mod.Router()
+        router.record()
     found = landings(router)
     assert found.refusals == []
 

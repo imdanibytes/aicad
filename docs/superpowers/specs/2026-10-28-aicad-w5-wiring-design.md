@@ -228,3 +228,27 @@ printing, crimp tooling, PLC-style ladder diagrams, two-motor axes.
 4. The wiring diagram uses destination addressing on block boxes, not a routed schematic: it lays out without a graph
    router and is how control panels are documented.
 5. OCCT block 500-509 (pure Python: none expected).
+
+## Outcome
+
+W5 was built in a cloud thread from master `559678f`, on branch `claude/project-thread-vlu8l5`: 12 commits to the close-out (72 files, +10,605/−155), then master merged in. Each task was built by a subagent and reviewed by a fresh one; Tasks 4 and 6 ran in worktrees beside 2 and 3 and 5 and 7, and were cherry-picked in.
+
+**How it ran.** Four fix batches, each folded into the next review:
+- **Fix batch 1** (Task 1's review): DC poles (a fuse or relay contact has one pin), 0V input windows, pins refused on a forwarded port (one terminal, one pin set), derived signal pins unnamed, `needed()` (a header's 5V, the unwired contact, an ac load's N and PE are optional).
+- **Fix batch 2** (Task 2's review, one Critical): a daisy chain through a pinned port was taken for a junction and landed its cores by number, polarity flipped silently; now only a pinless, powerless port is a junction. Junctions at either end, one-sided fan-outs `open` (not refused), the cords' blue core an unmodelled neutral (never "cut back"), `Pin(open_ok=)` from the DM556T's manual (ENA "left UNCONNECTED (ENABLED)"), a canonical core order.
+- **Fix batch 3** (Task 3's review, one Critical): the kit governor's spindle `-` sat on the board's ground through the part's common (M- is the switching MOSFET's drain); `port(common=False)`. The review found the first `wiring_ok` too lenient: step onto dir, a reversed opto, PWM onto 0-10V and 3.3V into the DM556T all passed. Now each fails, with the opto's 4-5V high window and typical 10mA.
+- **Fix batch 4** (the final review): the earth cores' far pins in the terminal tables, the one three-way test of criterion 3, the 23HS22 lead's colours (BK A+, GN A-, RD B+, BU B-: the STEPPERONLINE manual, via manuals.plus), link wires and Phoenix AI-TWIN twin ferrules bought, FluidNC's `stepping: engine: I2S_STATIC` and `dir_delay_us: 5`, the spindle's continuity check worded for its armature, the protective bonding test.
+
+**What shipped** (§1 to §7): as specified, with these changes. Rail pins of one role on a port are one node (the LRS strip's three V+). `wiring_ok` keeps its own `rated` list (derived pins, unread levels, unread twin-ferrule fits), since `electrics_ok` reads no landings. Bridges are bought as link-wire and twin-ferrule rows in a "Wiring" BOM group rather than a `Bridge` part. FluidNC's limit modifiers follow FluidNC's own `Pin.h` (NC to GND on a pull-up is active high, no `:low`; NO is `:low`; `:pu` only without a board pull-up), and `shared_stepper_disable_pin` sits under `axes:` (`Axes.cpp`).
+
+**The router:** every electrical part's ports carry sourced pins except the converter (this example's own part, derived, assumed). All 31 cables land by matching, no `wiring=`: the step cables S→PUL+, D→DIR+, G→PUL- with a link to DIR-, ENA open; limits COM→GND, NC→IO; feeds a DC pair; the stock leads by colour through the joins. 109 rules pass; `rated` lists 13 items. The fab pack gains `wiring.md`, `drawings/wiring.svg`, `-2`, `-3` and `.pdf` (three A3 sheets, 144 pin labels), the harness to the pin, FluidNC's pins (X I2SO.1/.2 gpio.36, Y I2SO.5/.6 gpio.35, Z I2SO.3/.4 gpio.34, the spindle's PWM on gpio.32) and a commissioning list. The plotter's servo pulse now lands (RB1 to the SG90's orange).
+
+**Criteria.** 1, 3, 4, 5 met. 2: the router and plotter build and pass; the existing W1-W4 test changes assert real pins where they asserted straight-through, none loosened. 6: not measured on theaiserver (Daniel moved heavy runs to the cloud env); W5's added cost on a router check run, measured on the recorded router, is about 0.3s (landings 7ms, nets 2ms, 109 rules about 20ms, outputs up to 0.2s), about 0.2% of the 117s cold build. OCCT 500-509 unused.
+
+**Carry-overs.**
+- The neutral (W4's single-line mains): the cords' blue cores and the inlet's N are "not modelled".
+- Designed boards: milestone B.
+- A motor lead is a stepper's four coil ends (no brushed or three-phase motors); no differential output role; socket poles checked per port, not summed over ports sharing one block.
+- igus CF9/CF10 core colours unpublished to the cloud env (cores numbered); the converter's pins and two levels unread; the LRS-50 strip's twin-ferrule fit unread.
+- The diagram: a box taller than a sheet would overflow; crossings not minimised.
+- FluidNC's DLC32 names come from a contributed config (typical), not cross-checked against the firmware's pin header.

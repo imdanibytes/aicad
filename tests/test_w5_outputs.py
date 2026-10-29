@@ -220,19 +220,15 @@ def recorded_router():
     import importlib.util
     import sys
 
-    mp = pytest.MonkeyPatch()
-    mp.syspath_prepend(str(ROUTER))
-    for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:
-        mp.delitem(sys.modules, k)
-    try:
+    from tests.helpers import example_lib
+
+    with example_lib(ROUTER):
         spec = importlib.util.spec_from_file_location("w5_router_outputs", ROUTER / "parts" / "router.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         r = mod.Router()
         r.record()
-        yield r
-    finally:
-        mp.undo()
+    yield r
 
 
 def test_the_recorded_routers_pins_and_commissioning(recorded_router):

@@ -38,9 +38,7 @@ def _x_step(wiring: str) -> list:
 def router(monkeypatch):
     """`router(patches)`: the router recorded from its source with `patches` `[(old, new)]` applied (each `old` must
     be in it), its example's `lib` package on the path."""
-    for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:
-        monkeypatch.delitem(sys.modules, k)
-    monkeypatch.syspath_prepend(str(ROOT))
+    from tests.helpers import example_lib
 
     def make(patches=()):
         text = SOURCE
@@ -49,9 +47,10 @@ def router(monkeypatch):
             text = text.replace(old, new)
         mod = types.ModuleType("w5_router_seeded")
         mod.__file__ = str(ROOT / "parts" / "router.py")
-        exec(compile(text, mod.__file__, "exec"), mod.__dict__)
-        r = mod.Router()
-        r.record()
+        with example_lib(ROOT):
+            exec(compile(text, mod.__file__, "exec"), mod.__dict__)
+            r = mod.Router()
+            r.record()
         return r
 
     return make

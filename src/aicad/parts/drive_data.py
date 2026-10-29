@@ -1004,9 +1004,11 @@ def _ebb_pins() -> dict:
         src = pin_source(EBB_PADS, f"JP{8 + i}'s pads, MOTOR{i}; the coil nets assumed (see its note)")
         out[f"motor{i}"] = tuple(Pin(f"M{i}_{pad}", "coil", net=net, source=src)
                                  for pad, net in (("OUT1B", "A-"), ("OUT1A", "A+"), ("OUT2A", "B+"), ("OUT2B", "B-")))
-    servo = pin_source(EBB_PADS, "JP1's GND and 5V_SVO: the servo's supply (pad 3, RB1, its pulse, is a signal this "
-                                 "power port does not carry: not a pin of it)")
-    out["servo"] = (Pin("GND", "-", source=servo), Pin("5V_SVO", "+", source=servo))
+    servo = pin_source(EBB_PADS, "JP1's GND and 5V_SVO: the servo's supply")
+    pulse = pin_source(EBB_PADS, "JP1's pad 3, RB1: the pen-lift servo's pulse ('SC,1,1 Enable only the RC servo "
+                                 "output (RB1)', EBB_CMD), a PWM output; its high level unpublished")
+    out["servo"] = (Pin("GND", "-", source=servo), Pin("5V_SVO", "+", source=servo),
+                    Pin("RB1", "out", net="pwm", firmware="RB1", source=pulse))
     return out
 
 

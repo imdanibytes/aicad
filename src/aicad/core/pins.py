@@ -17,15 +17,19 @@ part (`"PUL+"`, `"+V"`, `"13"`), `role` one of `ROLES`:
 - `"unused"`: a terminal nothing may land on.
 
 `level`: an `out`'s high volts (`5*V`), an `in`'s accepted window `(low, high)` (`(2.4*V, 5.5*V)`; its low may be 0, a
-0-10V analog input's `(0*V, 10*V)`), an `in+`'s `(volts, (i_min, i_max))` (the DM556T's `(5*V, (7*mA, 16*mA))`); no
-other role takes one. `firmware`: the controller's own name for the pin (`"gpio.32"`, `"i2so.1"`). `source`: where the
+0-10V analog input's `(0*V, 10*V)`), an `in+`'s `(volts, (i_min, i_max))` or `(volts, (i_min, i_max), i_typ)`, its
+`volts` its rated high or its high window `(low, high)` (the DM556T's `((4*V, 5*V), (7*mA, 16*mA), 10*mA)`: "4-5V when
+PUL-HIGH", "Logic signal current 7 10 16 mA"), normalised to an `OptoLevel` (a 2-tuple `(high volts, (i_min, i_max))`
+whose `low` and `typical` say the rest, None where not given); no other role takes one. `firmware`: the controller's own name for the pin (`"gpio.32"`, `"i2so.1"`). `source`: where the
 pin comes from (its maker's sheet). `open_ok=True`: the part works with this pin unconnected, as its `source` says (the
 DM556T's ENA+ and ENA-: "By default it is left UNCONNECTED (ENABLED)"), so a cable need not land it (`needed`); it
 takes a `source`, the sheet that says so.
 
 **Agreement** (`check_pins`, run by `Part.port`): names unique in a port; each `coil` net at most once, and two `in`,
 two `out` or two `in+` pins never on one net; a port's pins agree with its `Power` (`POWER_PINS`): a DC
-`Power.out`/`Power.into` with volts has a `+` and a `-`; a motor output (`Power.out(None, set_by="motor")`) its `coil`s;
+`Power.out`/`Power.into` with volts has a `+` and a `-` (and may carry one signal beside them, a powered header's: an
+`out` on a `Power.out`, an `in` on a `Power.into`, as the EiBotBoard's JP1 servo header GND, 5V_SVO and RB1 and the
+servo's lead brown, red and orange); a motor output (`Power.out(None, set_by="motor")`) its `coil`s;
 a motor lead (`Power.into(None)`, no feeds) its `coil`s or a `+`/`-` pair; a `Power.signal("in")` an `in` or an
 `in+`/`in-` pair per net; a `Power.signal("out")` contact (or 2-wire sensor) a `com` and a `no` or `nc`, any other form
 an `out`; `ac=True` an `L` and an `N`; a pole (any `passes=` output, any `Power.into` with volts None and feeds, an
@@ -37,7 +41,10 @@ Every refusal is a `bad-pin` `ModelError` at the user's line, naming the field a
 **Internal commons** (`commons(part)`): the nodes inside one part, pure, for the nets (W5 spec §3): its non-isolated
 ports' `-` pins one node (a board's ground plane), an `isolated=True` port's `-` pins a node of their own, every `PE`
 pin one node (its chassis); and, within one port, its `+` pins one node, its `L` pins one, its `N` pins one (an LRS
-strip's three V+).
+strip's three V+). A port declared `common=False` (`Part.port`: its `-` is not its part's 0V, a low-side switched
+output whose M- is the switching MOSFET's drain, as a speed controller's spindle terminals; its `-` pin's `source`
+says so, "low-side switched: M- is not GND") keeps its `-` pins out of the part's ground, a node of their own like an
+isolated port's: a load reversed on it is then reversed, never a short to the part's 0V.
 
 **Needed pins** (`needed(port, pin)`, `wired_pins(port)`): the pins a cable must land; the rest a part has but a
 cable may leave (said per rule at `needed`).
@@ -90,9 +97,51 @@ def _volts(value: object, field: str, example: str, role: str, *, zero: bool = F
 def _amps(value: object, example: str) -> Quantity:
     if not isinstance(value, Quantity) or value.dim != "current" or not math.isfinite(value.value) \
             or value.value <= 0:
-        raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)) like {example}, each current over 0, got "
-                   f"{value_text(value)}")
+        raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)[, i_typ]) like {example}, each current over "
+                   f"0, got {value_text(value)}")
     return value
+
+
+class OptoLevel(tuple):
+    """An opto input's level (`Pin.level` of an `in+` pin): a 2-tuple `(volts, (i_min, i_max))`, `volts` its rated
+    high (the top of its high window), with `low` the bottom of its high window (None: only its rated volts given)
+    and `typical` its typical current (None: unpublished). Equal, and hashed, on all four."""
+
+    def __new__(cls, volts, currents, typical=None, low=None):
+        made = super().__new__(cls, (volts, tuple(currents)))
+        made.typical = typical
+        made.low = low
+        return made
+
+    @property
+    def volts(self):
+        return self[0]
+
+    @property
+    def currents(self) -> tuple:
+        return self[1]
+
+    def _all(self) -> tuple:
+        return tuple(self), self.typical, self.low
+
+    def __eq__(self, other):
+        if isinstance(other, OptoLevel):
+            return self._all() == other._all()
+        return self.typical is None and self.low is None and tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __hash__(self):
+        return hash(self._all())
+
+    def __reduce__(self):
+        return OptoLevel, (self[0], self[1], self.typical, self.low)
+
+    def __repr__(self) -> str:
+        extra = "".join(f", {k}={value_text(v)}" for k, v in (("typical", self.typical), ("low", self.low))
+                        if v is not None)
+        return f"OptoLevel({value_text(self[0])}, {value_text(self[1])}{extra})"
 
 
 def _level(role: str, level: object) -> object:
@@ -112,17 +161,38 @@ def _level(role: str, level: object) -> object:
                        f"the high")
         return low, high
     if role == "in+":
-        example = "level=(5*V, (0.007*A, 0.016*A))"
-        if not (isinstance(level, (tuple, list)) and len(level) == 2 and isinstance(level[1], (tuple, list))
+        if isinstance(level, OptoLevel):
+            return level
+        example = "level=(5*V, (0.007*A, 0.016*A)) or, with its high window and typical current, level=((4*V, 5*V), " \
+                  "(0.007*A, 0.016*A), 0.010*A)"
+        if not (isinstance(level, (tuple, list)) and len(level) in (2, 3) and isinstance(level[1], (tuple, list))
                 and len(level[1]) == 2):
-            raise _bad(f"Pin level of an 'in+' pin is an opto input's (volts, (i_min, i_max)) like {example}, got "
-                       f"{value_text(level)}")
-        volts = _volts(level[0], "volts", f"(volts, (i_min, i_max)) like {example}", role)
+            raise _bad(f"Pin level of an 'in+' pin is an opto input's (volts, (i_min, i_max)) or (volts, (i_min, i_max), "
+                       f"i_typ) like {example}, got {value_text(level)}")
+        said = f"(volts, (i_min, i_max)[, i_typ]) like {example}"
+        low = None
+        if isinstance(level[0], (tuple, list)):
+            if len(level[0]) != 2:
+                raise _bad(f"Pin level of an 'in+' pin is {said}: its volts a voltage or its high window (low, high), "
+                           f"got {value_text(level[0])}")
+            low = _volts(level[0][0], "its high window's low", said, role)
+            volts = _volts(level[0][1], "its high window's high", said, role)
+            if low.value > volts.value:
+                raise _bad(f"Pin level of an 'in+' pin is {said}, got the high window {value_text(tuple(level[0]))}: "
+                           f"its low is over its high")
+        else:
+            volts = _volts(level[0], "volts", said, role)
         lo, hi = _amps(level[1][0], example), _amps(level[1][1], example)
         if lo.value > hi.value:
-            raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)) like {example}, got "
-                       f"{value_text((volts, tuple(level[1])))}: i_min is over i_max")
-        return volts, (lo, hi)
+            raise _bad(f"Pin level of an 'in+' pin is {said}, got {value_text((volts, tuple(level[1])))}: i_min is "
+                       f"over i_max")
+        typical = None
+        if len(level) == 3:
+            typical = _amps(level[2], example)
+            if not lo.value <= typical.value <= hi.value:
+                raise _bad(f"Pin level of an 'in+' pin is {said}, got i_typ {value_text(typical)}: outside its i_min "
+                           f"to i_max {value_text(tuple(level[1]))}")
+        return OptoLevel(volts, (lo, hi), typical, low)
     raise _bad(f"Pin level is for an 'out' (its high volts), 'in' (its window) or 'in+' pin (its opto's volts and "
                f"current), not a {value_text(role)} pin: leave level out, got level={value_text(level)}")
 
@@ -343,11 +413,13 @@ def check_pins(pins: object, power: object = None, hardware: object = None, *, p
     if power is not None:
         kind = _key(power)
         roles = {p.role for p in pins} - {"unused"}
-        wrong = sorted(roles - POWER_PINS[kind])
+        allowed = POWER_PINS[kind] | ({"out"} if kind == "dc" and power.role == "out" else set()) \
+            | ({"in"} if kind == "dc" and power.role == "into" else set())  # a powered header's signal beside its rails
+        wrong = sorted(roles - allowed)
         if wrong:
             stray = next(p for p in pins if p.role in wrong)
             raise _bad(f"pins= pin {stray.name} is a {value_text(stray.role)} pin on {_WHAT[kind]}, which takes "
-                       f"{', '.join(value_text(r) for r in sorted(POWER_PINS[kind]))} (and 'unused'): {_EXAMPLES[kind]}",
+                       f"{', '.join(value_text(r) for r in sorted(allowed))} (and 'unused'): {_EXAMPLES[kind]}",
                        path)
         lack = _missing(kind, roles, pins)
         if lack is not None:
@@ -479,7 +551,8 @@ def wired_pins(port) -> tuple:
 
 def commons(part) -> tuple:
     """The nodes inside `part` (W5 spec §1, Internal commons): groups of `(port, pin)`, each of two or more, disjoint:
-    its non-isolated ports' `-` pins; each `isolated=True` port's own `-` pins; every `PE` pin; within one port its
+    its non-isolated ports' `-` pins; each `isolated=True` (or `common=False`: a low-side switched output) port's own
+    `-` pins; every `PE` pin; within one port its
     `+` pins, its `L` pins, its `N` pins. Only the ports declared on `part` itself (a forwarded port's pins are its
     child's, in the child's commons; W5 Tasks 2 and 3 key the nets' nodes on `(port_origin(port), pin.name)`, so these
     groups meet them there). Pure: reads `part.ports` (or `_ports`), each port's `pins_of`."""
@@ -492,7 +565,7 @@ def commons(part) -> tuple:
     for port in ports:
         pins = pins_of(port)
         minus = [(port, p) for p in pins if p.role == "-"]
-        if getattr(port, "isolated", False):
+        if getattr(port, "isolated", False) or getattr(port, "common", True) is False:
             groups.append(minus)
         else:
             ground.extend(minus)

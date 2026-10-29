@@ -519,8 +519,14 @@ def _core_key(key, spec, what: str, source) -> int:
     if isinstance(key, int) and not isinstance(key, bool):
         if 1 <= key <= n:
             return key
+        bigger = ""
+        if key > n:  # a core the cable lacks: a cable with that many (W5 fix batch 3)
+            from aicad.parts.wiring import bigger_cable
+
+            other = bigger_cable(spec, key)
+            bigger = f": a cable with {key} cores or more" + (f" (the catalogue's {other})" if other else "")
         raise WiringError(f"{what}: {spec.name} has {n} core{'s' if n != 1 else ''}, 1 to {n}{named}; core {key} is not "
-                          f"one of them", source=source)
+                          f"one of them{bigger}", source=source)
     if isinstance(key, str):
         hit = next((i for i, c in enumerate(colors) if c.strip().upper() == key.strip().upper()), None)
         if hit is not None:

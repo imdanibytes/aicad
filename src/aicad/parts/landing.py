@@ -1,6 +1,6 @@
 """Cores on pins (W5 spec §2): which core of a cable lands on which pin at each of its ends, its `Landing`, found once
 per build for every cable below a root (`landings(root)`, kept by a check run as the circuit walk is:
-`aicad.kernel.measure.landings_for`) and read by the nets, `wiring_ok` and the outputs.
+`landings_for`) and read by the nets, `wiring_ok` and the outputs.
 
 - **Ends.** Each end's port is followed down to the port it forwards (`port_origin`); a pin is keyed on
   `(origin port, pin.name)` (a `Term`). Its pins are `pins_of(end port)` (declared, else derived from its Power), and
@@ -25,7 +25,8 @@ per build for every cable below a root (`landings(root)`, kept by a check run as
   (its `GNYE` colour, else its last core) for a `PE` pair or its `pe=` ports. Cores left over are spares. A DC pair
   (W3 Decision 7) falls out: a 4-core cable on two-pin DC ports lands one pair, two spare.
 - **Declared** (`Cable(wiring=, spare=)`, checked at the cable's line, `cables.WiringError`): each core on the pins
-  named, a tuple at one end a bridge, None that end not landed.
+  named, a tuple at one end a bridge, None that end not landed; what is optional is what matching would pair as
+  optional (the board's E with an open_ok ENA+), so a declared copy of a matched landing lands alike.
 - **Junctions and shared nodes** (`Landings`). A port two or more cables end at, at any of their ends, is a junction
   only when it is a pass-through: no pins of its own, no Power, no `Socket` (a `Terminal` housing: the router's
   `x_join`). Its pins are `"1"` to `"n"` (n its terminal's `pins`, else the first cable's cores). The cable whose
@@ -46,7 +47,9 @@ per build for every cable below a root (`landings(root)`, kept by a check run as
 
 What cannot be landed is text, never raised at record time: `Landing.refusal` (needed pins left over at both ends, a
 pin with two candidates, a declared name a junction does not carry, more cores than a junction's pins), naming the
-pins and a `wiring=` that would land them (leftovers paired only with a leftover of their role), raised by the checks
+pins and a `wiring=` that would land them (leftovers paired only with a leftover of their role; where an output and
+an input of another signal are left over, a PWM output on a 0-10V input, a converter between them instead: no
+`wiring=` lands them), raised by the checks
 that read it (`Landing.check()`, `bad-wiring` at the cable's line). Needed pins no core lands on are `Landing.open`,
 optional ones `Landing.optional_open`; needed pairs the cable had no core left for `Landing.short` (the `cores`
 rule's, W5 spec §4). `Landings.at(key)` is what lands on one pin over every cable.
@@ -608,7 +611,16 @@ def _matched(cable, ends, use, pe_terms, junction) -> Landing:
             problems.append("an opto's in- returns to its output's - on the same port (common cathode): give the "
                             "output's port its - pin (its G, GND), or land the in- by wiring=")
     refusal = None
-    if problems:
+    # an output left over at one end and an input of another signal at the other (a PWM output on a 0-10V input):
+    # no wiring= lands them as one signal: a converter between them (W5 fix batch 3)
+    crossed = [(ga, gb) for sa, ga in left if ga.role == "out" for sb, gb in left
+               if sb != sa and gb.role in ("in", "in+") and ga.net is not None and gb.net is not None
+               and ga.net != gb.net]
+    if crossed:
+        said = "; ".join(f"{ga.text()} and {gb.text()}" for ga, gb in crossed)
+        refusal = (f"{_cable_label(cable)}: its ends carry different signals ({said}): a converter between them (a "
+                   f"part of your own, its ports' power= and pins=, each end on its own cable to it), not a wiring=")
+    elif problems:
         entries = [(c.a, c.b) for c in made if c.how == "matched" and c.rule != "earth (pe=)"]
         entries += [(_cathode_terms(p, landed_ids, short_ids)) for p in short]
         for g, cands in ambiguous:
@@ -769,10 +781,14 @@ def _declared(cable, ends, use, pe_terms, junction) -> Landing:
     refusal = None
     if problems:
         refusal = f"{_cable_label(cable)}: its wiring= can't be landed: {'; '.join(problems)}"
+    # what is optional as matching would pair it (W5 fix batch 3): a needed pin a match pairs with an optional one (the
+    # board's E with the DM556T's open_ok ENA+) is optional here too, so a declared copy of a matched landing lands
+    optional = _optional_keys(_pairs(G[0], G[1], use)[0]) if G[0] and G[1] else set()
     _count(cores, use)
-    return Landing(cable, tuple(e.origin for e in ends), "declared", cores, refusal, _open(cores, ends, G), (),
-                   len(wiring) + (1 if pe_terms is not None else 0), junction,
-                   tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"), _optional_open(cores, ends, G))
+    return Landing(cable, tuple(e.origin for e in ends), "declared", cores, refusal, _open(cores, ends, G, optional),
+                   (), len(wiring) + (1 if pe_terms is not None else 0), junction,
+                   tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"),
+                   _optional_open(cores, ends, G, optional))
 
 
 # ---- every cable below a root -------------------------------------------------------------------------------------
@@ -792,7 +808,7 @@ class Landings:
     tray's run on to a driver: the driver's end takes the cores). The cables share a strip's pins in tree order.
 
     What a landing is depends on every cable below the root (a junction's first cable, a strip's pins shared out):
-    every consumer lands from the machine's root (`aicad.kernel.measure.landings_for(root)`, as `electrics_ok` walks
+    every consumer lands from the machine's root (`landings_for(root)`, as `electrics_ok` walks
     its circuits from it), never from a sub-assembly on its own."""
 
     def __init__(self, root):
@@ -901,6 +917,31 @@ def _junction_names(origin, first) -> tuple:
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         n = first.spec.cores
     return tuple(str(i) for i in range(1, n + 1))
+
+
+def landings_for(root) -> Landings:
+    """`root`'s `Landings`, landed once per check run as the circuits are walked (the run's `landings` memo,
+    `aicad.check_run`), fresh outside one, and again for a root re-recorded since (its cables are new). Pure: the
+    declaration (`wiring_ok`) and the measures (`aicad.kernel.measure.landings_for`) read one object a run.
+
+    Every consumer (the nets, `wiring_ok`, the outputs) lands from the machine's root, as `electrics_ok` walks its
+    circuits from it: a landing depends on every cable below the root (which cable lands first at a junction, how a
+    strip's pins are shared out), so a sub-assembly landed on its own may land differently."""
+    from aicad.check_run import memo
+
+    store = memo("landings")  # by the root's id
+    if store is None:
+        return landings(root)
+    found = store.get(id(root))
+    if found is None or found[0] is not root or not _same_cables(found[1].cables, cables_below(root)):
+        found = store[id(root)] = (root, landings(root))
+    return found[1]
+
+
+def _same_cables(kept: tuple, now: tuple) -> bool:
+    """Whether the cables a kept landing was made from are still `now`'s, one for one (a re-record makes new ones;
+    the kept ones are held by it, so their ids are not reused)."""
+    return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
 
 
 def landings(root) -> Landings:

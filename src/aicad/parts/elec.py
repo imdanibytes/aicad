@@ -637,7 +637,9 @@ class SpeedController(Part):
                       power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",
                                        source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
                                               f"current{placed}"))
-        self.port("spindle", self.spindle_frame, pins=pins.get("spindle"),
+        # W5 fix batch 3: its spindle output is low-side switched (common=False): its M- is the switching MOSFET's
+        # drain, not its 0V, so the nets never join it to its control's GND (controller_pins says so in M-'s source)
+        self.port("spindle", self.spindle_frame, pins=pins.get("spindle"), common=False,
                   power=Power.out(s.volts_out[1] * V, s.amps * A,
                                   source=f"{where}: {s.volts_out[0]:g} to {s.volts_out[1]:g}V, {s.amps:g}A{placed}"))
         if s.control_volts is not None:  # review M6: its external analog input, by its field, never its text

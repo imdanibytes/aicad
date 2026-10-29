@@ -112,7 +112,9 @@ def test_the_dm556t_p1_and_p2_are_its_manuals_with_its_opto_level():
     assert [p.name for p in control.pins] == ["PUL+", "PUL-", "DIR+", "DIR-", "ENA+", "ENA-"]
     assert [p.role for p in control.pins] == ["in+", "in-"] * 3
     assert [p.net for p in control.pins] == ["step", "step", "dir", "dir", "enable", "enable"]
-    assert control.pins[0].level == (5 * V, (0.007 * A, 0.016 * A))
+    level = control.pins[0].level  # its high window "4-5V when PUL-HIGH", its typical 10mA (W5 fix batch 3)
+    assert tuple(level) == (5 * V, (0.007 * A, 0.016 * A))
+    assert level.low == 4 * V and level.typical == 0.010 * A
     assert control.isolated is True
     assert "Logic signal current 7 10 16 mA" in control.pins[0].source and control.pins[0].source.startswith("maker:")
     assert [(p.name, p.role) for p in d.ports["dc_in"].pins] == [("+V", "+"), ("GND", "-")]
@@ -242,3 +244,43 @@ def test_a_stock_leads_colours_agree_with_a_motor_port_whose_pins_are_named_by_c
             continue
         by = dict(zip(spec.colors, spec.pins))
         assert all(by[p.name] == p.net for p in named), (spec.name, [(p.name, p.net) for p in named])
+
+
+# ---- fix batch 3 -----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", list(CONTROLLERS))
+def test_a_speed_controllers_spindle_output_is_low_side_switched_and_off_its_ground(name):
+    """Critical 1: the kit governor's and the PWM board's spindle `-` is the switching MOSFET's drain, not their 0V:
+    the port is `common=False`, its `-` pin's source says so, and `commons` keeps it out of the part's ground (the
+    governor's control GND, the PWM board's dc_in -)."""
+    gov = _record(lambda: SpeedController(name))
+    spindle = gov.ports["spindle"]
+    assert spindle.common is False and spindle.isolated is False
+    minus = next(p for p in spindle.pins if p.role == "-")
+    assert "low-side switched: M- is not GND" in minus.source and minus.source.startswith("typical:")
+    ground = next((g for g in commons(gov) if any(q.role == "-" and port is not spindle for port, q in g)), ())
+    assert all(port is not spindle for port, _ in ground)
+
+
+def test_the_eibotboards_servo_header_carries_rb1_and_the_servos_lead_its_orange_pulse():
+    """Important 5: JP1 is GND, 5V_SVO and RB1 (EBB_PADS), RB1 the pen-lift's PWM output; the SG90's lead brown -,
+    red + and orange its PWM input, so a 3-core servo cable lands all three."""
+    ebb = _record(lambda: Board("eibotboard"))
+    assert [(p.name, p.role, p.net) for p in ebb.ports["servo"].pins] == [("GND", "-", None), ("5V_SVO", "+", None),
+                                                                         ("RB1", "out", "pwm")]
+    assert "RB1" in ebb.ports["servo"].pins[2].source and ebb.ports["servo"].pins[2].level is None
+    servo = _record(lambda: Servo("SG90"))
+    assert [(p.name, p.role, p.net) for p in servo.ports["lead"].pins] == [("BN", "-", None), ("RD", "+", None),
+                                                                          ("OR", "in", "pwm")]
+
+
+def test_a_dc_port_carries_one_signal_of_its_direction_beside_its_rails():
+    from aicad.core.graph import ModelError
+    from aicad.core.pins import Pin
+    from aicad.core.power import Power
+
+    rails = (Pin("GND", "-"), Pin("5V", "+"))
+    assert check_pins((*rails, Pin("S", "out", net="pwm")), Power.out(5 * V, 0.5 * A))
+    assert check_pins((*rails, Pin("S", "in", net="pwm")), Power.into(5 * V, amps=0.2 * A))
+    with pytest.raises(ModelError, match="'out' pin on a DC port"):
+        check_pins((*rails, Pin("S", "out", net="pwm")), Power.into(5 * V, amps=0.2 * A))

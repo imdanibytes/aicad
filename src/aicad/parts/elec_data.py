@@ -1411,10 +1411,16 @@ GOVERNOR_TERMINALS = Source(VXB_GOVERNOR.title, "mains in L, N and its case's PE
                             "input and its GND", "typical", url=VXB_GOVERNOR.url,
                             note="typical: an unbranded kit's terminals are not published; its 0-10V input "
                                  "(MACH3) taken as a single-ended input on its own GND")
+LOW_SIDE = Source("a DC motor speed controller's output stage", "low-side switched: M- is not GND (its M+ the "
+                  "supply's +, its M- the switching MOSFET's drain)", "typical",
+                  note="typical: the PWM motor boards and the kit governor publish no schematic; a single-quadrant "
+                       "PWM motor controller switches the motor's low side (an N-MOSFET to its 0V, a freewheel diode "
+                       "across the motor), so its M- is never its 0V or its control's GND")
 SERVO_WIRES = Source("a TowerPro micro servo's lead", "brown ground, red +, orange signal", "typical",
                      url="https://www.towerpro.com.tw/product/sg90-7/",
                      note="typical: the hobby servo colours (the TowerPro page not reachable from the cloud box, "
-                          "2026-10-28); the signal wire is not a pin of the lead's power port")
+                          "2026-10-28); the orange signal a PWM input (its pulse), a pin of the lead's port beside its "
+                          "supply")
 NEMA_COILS = Source("a bipolar stepper's four lead ends", "A+, A-, B+, B-", "typical",
                     note="typical: the stock lead's row gives no colours (LEAD_23HS22: the StepperOnline 23HS22 "
                          "drawing read gives 'four UL 1007 AWG22 leads'), so the ends are named by their phase")
@@ -1454,21 +1460,23 @@ def supply_pins(spec: "SupplySpec", series: str) -> dict:
 
 def driver_pins(spec: "DriverSpec") -> dict:
     """W5: a catalogue driver's pins per port, P1 (`control`, opto inputs) and P2 (`dc_in`, `motor`): the DM556T's
-    from its manual with its opto level (5V, 7 to 16mA); the DM556's P2 names its manual's (LEADSHINE_BLOCK: +Vdc,
-    GND), its P1 the Leadshine layout (typical); the DM542T's the layout (typical). ENA+ and ENA- are `open_ok` (the
-    driver runs with them unconnected: the DM556T's manual; typical on the layout rows). {} for a driver of your own."""
+    from its manual with its opto level (its high window 4 to 5V, 7 to 16mA, typical 10mA); the DM556's P2 names its
+    manual's (LEADSHINE_BLOCK: +Vdc, GND), its P1 the Leadshine layout (typical); the DM542T's the layout (typical).
+    ENA+ and ENA- are `open_ok` (the driver runs with them unconnected: the DM556T's manual; typical on the layout
+    rows). {} for a driver of your own."""
     if DRIVERS.get(spec.name.strip().upper()) is not spec:
         return {}
     if spec.name == "DM556T":
         p1 = p2 = DM556T_PINS
-        level, vplus = (5 * V, (0.007 * A, 0.016 * A)), "+V"
+        # its high window '4-5V when PUL-HIGH' and its typical current, 'Logic signal current 7 10 16 mA'
+        level, vplus = ((4 * V, 5 * V), (0.007 * A, 0.016 * A), 0.010 * A), "+V"
     elif spec.name == "DM556":
         p1, p2, level, vplus = LEADSHINE_LAYOUT, LEADSHINE_BLOCK, None, "+Vdc"
     else:
         p1 = p2 = LEADSHINE_LAYOUT
         level, vplus = None, "+V"
-    said = ("level 5V, 7 to 16mA (its 'Logic signal current 7 10 16 mA'; 1k for +12V, 2k for +24V)" if level
-            else "level unpublished")
+    said = ("level 4 to 5V high ('4-5V when PUL-HIGH'), 7 to 16mA, typical 10mA (its 'Logic signal current 7 10 16 "
+            "mA'; 1k for +12V, 2k for +24V)" if level else "level unpublished")
     c = pin_source(p1, f"P1, opto inputs; {said}")
     # ENA+/ENA- may stay unconnected (open_ok): the DM556T manual's §3.1, "By default it is left UNCONNECTED
     # (ENABLED)"; on the Leadshine-layout rows taken from it (typical, as their P1 names are)
@@ -1513,11 +1521,14 @@ def switch_pins(spec: "SwitchSpec") -> tuple:
 def controller_pins(spec: "ControllerSpec") -> dict:
     """W5: a catalogue speed controller's pins per port ({} for one of your own): the kit governor's mains L/N, PE,
     spindle +/- and its 0-10V input (`speed`, its window (0, 10V)) on its GND; the PWM board's dc_in and spindle
-    +/- (typical: neither publishes its terminals)."""
+    +/- (typical: neither publishes its terminals). The spindle's `-` is low-side switched (LOW_SIDE: "M- is not
+    GND"), its port `common=False`."""
     if CONTROLLERS.get(spec.name.strip().upper()) is not spec:
         return {}
     t = pin_source(GOVERNOR_TERMINALS if spec.ac_in else DC_PAIR, spec.name)
-    out = {"spindle": (Pin("+", "+", source=t), Pin("-", "-", source=t))}
+    # its spindle output low-side switched (the port's common=False): its - the MOSFET's drain, not its 0V
+    sw = pin_source(LOW_SIDE, f"{spec.name}'s spindle -")
+    out = {"spindle": (Pin("+", "+", source=t), Pin("-", "-", source=sw))}
     if spec.ac_in:
         out |= {"ac_in": (Pin("L", "L", source=t), Pin("N", "N", source=t)), "pe": (Pin("PE", "PE", source=t),)}
     else:
@@ -1535,9 +1546,10 @@ def dc_pair_pins(what: str) -> tuple:
 
 
 def servo_pins(name: str) -> tuple:
-    """W5: a hobby servo's lead as its power port's pins: red +, brown - (typical, SERVO_WIRES)."""
+    """W5: a hobby servo's lead as its power port's pins: brown -, red +, orange its pulse (an `in`, net "pwm"; its
+    window unpublished) (typical, SERVO_WIRES)."""
     t = pin_source(SERVO_WIRES, name)
-    return Pin("RD", "+", source=t), Pin("BN", "-", source=t)
+    return Pin("BN", "-", source=t), Pin("RD", "+", source=t), Pin("OR", "in", net="pwm", source=t)
 
 
 def lead_pins(lead: str) -> tuple:

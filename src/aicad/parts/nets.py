@@ -1,6 +1,6 @@
 """Nets (W5 spec §3): which pins of a machine are one conductor, a union-find over the nodes `(origin port, pin
 name)` (a `landing.Term.key`) of every cable below a root, built once per check run from the root's landings
-(`nets(root)`, kept by `aicad.kernel.measure.nets_for` beside `landings_for`) and read by `wiring_ok` and the outputs.
+(`nets(root)`, kept once per run by `nets_for` beside `landing.landings_for`) and read by `wiring_ok` and the outputs.
 
 - **Nodes**: every pin a core lands on (a spare lands on none), and every pin of an internal common of a part that
   owns one (`aicad.core.pins.commons`).
@@ -170,7 +170,7 @@ def _real(key, memo: dict) -> bool:
 
 def nets(root, landings=None) -> Nets:
     """The nets of every cable below `root` (pure; linear in cores), from `landings` (default: `landing.landings(root)`;
-    a check run passes `kernel.measure.landings_for(root)`)."""
+    a check run passes `landing.landings_for(root)`)."""
     if landings is None:
         from aicad.parts.landing import landings as land
 
@@ -178,4 +178,21 @@ def nets(root, landings=None) -> Nets:
     return Nets(landings)
 
 
-__all__ = ["Net", "Nets", "nets", "node_label", "port_label"]
+def nets_for(root) -> Nets:
+    """`root`'s `Nets`, joined once per check run from `landing.landings_for(root)` (the run's `nets` memo, kept
+    beside the landings and joined again whenever they are new), fresh outside one. Pure: `wiring_ok` declares and
+    `aicad.kernel.wiring` measures from one object a run (W5 fix batch 3)."""
+    from aicad.check_run import memo
+    from aicad.parts.landing import landings_for
+
+    landed = landings_for(root)
+    store = memo("nets")  # by the root's id
+    if store is None:
+        return nets(root, landed)
+    found = store.get(id(root))
+    if found is None or found[0] is not root or found[1].landings is not landed:
+        found = store[id(root)] = (root, nets(root, landed))
+    return found[1]
+
+
+__all__ = ["Net", "Nets", "nets", "nets_for", "node_label", "port_label"]

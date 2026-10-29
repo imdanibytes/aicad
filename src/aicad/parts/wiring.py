@@ -1,28 +1,42 @@
 """`wiring_ok(self)` (W5 spec §4, Decision 3): a machine's wiring held pin by pin, one declaration per rule per subject
 (a cable, a net, or the machine), each measured from the root's landings (`aicad.parts.landing`) and nets
-(`aicad.parts.nets`), landed and joined once per check run (`aicad.kernel.measure.landings_for`, `nets_for`):
+(`aicad.parts.nets`), landed and joined once per check run (`landing.landings_for`, `nets.nets_for`, read by the
+declaration and the measures alike):
 
 - `landed`, per cable: every core lands at both ends, or is a spare (cut back) or a cord's unmodelled neutral; the
-  landing's refusal fails here (`bad-wiring`, naming the `wiring=` that lands it); every needed pin the cable leaves
-  open (`Landing.open`) has a core from some cable at its port (`Landings.at`: the inlet's N, open on `w_in`, would be
-  covered by another cable there), else it fails, but for an `N` on a mains port, W4's single line (`NEUTRAL_RULE`:
-  said, not failed); a pin holding more conductors than its socket's pole takes (`Socket.per_pole`; a bridge is a
-  link wire: its first pin holds the core and the link) fails, unless two fit one twin ferrule (the socket takes
-  ferrules and its `ferrule_max` and `wire` hold both sections: said), naming a twin ferrule or a bigger block. Each
-  pin's conductors are said on the first cable (in tree order) that lands there.
+  landing's refusal fails here (`bad-wiring`, naming the `wiring=` that lands it, or a converter where its ends carry
+  different signals); every needed pin the cable leaves open (`Landing.open`) has a core from some cable at its port
+  (`Landings.at`: the inlet's N, open on `w_in`, would be covered by another cable there), else it fails (offering
+  `open_ok=True` only on a signal pin: a rail is never left open by choice), but for an `N` on a mains port, W4's
+  single line (`NEUTRAL_RULE`: said, not failed; an ac load's optional N left open, a contactor coil's A2, is said
+  the same way); a pin holding more conductors than its socket's pole takes (`Socket.per_pole`; a bridge is a link
+  wire: its first pin holds the core and the link) fails, unless two fit one twin ferrule (the socket takes ferrules
+  and its `ferrule_max` and `wire` hold both sections: said; a socket giving neither has the fit not read, said and
+  listed on `rated`), naming a twin ferrule or a bigger block. Each pin's conductors are said on the first cable (in
+  tree order) that lands there.
 - `cores`, per cable: the cores its landing needs (`Landing.needs`) against the cores it has: short pairs fail "N
-  cores needed, the cable has M", naming a catalogue cable with more cores, or `open_ok=True` on a pin its sheet lets
-  stay unconnected.
-- `polarity`, per net of two or more pins: no `+` with a `-` (a short); mains roles only with their own (`L` with `L`
-  or a contact, `N` likewise, `PE` only with `PE`); no mains on a DC, signal or coil net; no two outputs; no output on
-  a rail; no coil on a rail; no port's two phase ends on one net; per stepper winding (a motor lead's `X+`, on the
-  net of its `X+`): both ends on one driver phase, else "the motor will not turn"; reversed (its X+ on the driver's
-  X-) passes with the warning `winding-reversed`.
-- `levels`, per signal net with an output and an input: the output's high volts inside an `in`'s window; at an opto
-  input (`in+`), equal to its rated volts (over it fails, naming the series resistor its source gives, "1k at 12V";
-  under it, its best-case current, `i_max * (V - 1.2V) / (V_rated - 1.2V)`, fails under `i_min`, else passes said
-  as estimated). Where either figure is unpublished (a derived pin, a level its maker gives none) the net passes
-  "not read" and goes on `rated`'s list, never silently.
+  cores needed, the cable has M", naming a catalogue cable with more cores, or (for signal pins) `open_ok=True` on a
+  pin its sheet lets stay unconnected.
+- `polarity`, per net of two or more pins (or an opto's `in+` alone): no `+` with a `-`: "a short" where one part's
+  own + and - meet, else "reversed" (a load's - on its supply's +; a motor's: "the motor turns backwards"); mains
+  roles only with their own (`L` with `L` or a contact, `N` likewise, `PE` only with `PE`); no mains on a DC, signal
+  or coil net; no two outputs; no output on a rail; an output of one named signal on an input of another fails ("step
+  onto dir: swap cores 1 and 2 of x_step"; a PWM output on an analog input is `levels`' converter); an opto's `in+` on
+  a `-`, or its `in-` driven by an output (but common anode: its `in+` on a `+`), fails "the opto is reversed: its LED
+  never conducts", and an `in+` no output drives is open unless `open_ok`; no coil on a rail; no port's two phase
+  ends on one net; per stepper winding (a motor lead's `X+`, on the net of its `X+`): both ends on one driver phase,
+  else "the motor will not turn"; and per motor, on its `A+`'s net, its direction by parity (winding A reversed, B
+  reversed, A and B swapped: each turns it the other way, two cancel): odd passes with the warning
+  `winding-reversed`, once a motor.
+- `levels`, per signal net with an output and an input: a PWM output on an analog input (or the reverse; each port's
+  `Power.form`, as `electrics_ok`'s wired rule reads it) fails naming a converter; the output's high volts inside an
+  `in`'s window; at an opto input (`in+`, its `OptoLevel`), its rated volts passes; over it fails, naming the series
+  resistor its source gives for those volts first ("1k at 12V"), else `(V - V_rated) / i_typ`; under its high window
+  (the DM556T's "4-5V when PUL-HIGH") fails; inside it, or under its rated volts with no window, its current is
+  estimated from its typical current (`i_typ * (V - 1.2V) / (V_rated - 1.2V)`; `i_max`, its best case, where no
+  typical is published): under `i_min` fails, else passes said as estimated (listed on `rated`). Where either figure
+  is unpublished (a derived pin, a level its maker gives none) the net passes "not read" and goes on `rated`'s list,
+  never silently.
 - `reference`, per net with a single-ended input (`in`) and an output: the input's part's `-` (its port's own, else its
   part's common) and the output's part's `-` on one net (a return core, or a common `-` through the supplies), else
   "no return: the signal floats". Opto inputs are exempt (their `in-` is the return).
@@ -110,8 +124,9 @@ def subjects(machine, nets) -> list:
     where a core lands on a board's pin, `rated` the machine."""
     landings = nets.landings
     cables = [ld.cable for ld in landings if _below(ld.cable, machine) and (ld.how != "unpinned" or ld.refusal)]
-    mine = [n for n in nets if len(n.real) >= 2 and any(_below(getattr(k[0], "owner", None), machine)
-                                                          for k in n.nodes)]
+    # a net of two or more pins, or an opto's in+ alone (landed, no output on it: open)
+    mine = [n for n in nets if (len(n.real) >= 2 or n.with_role("in+"))
+            and any(_below(getattr(k[0], "owner", None), machine) for k in n.nodes)]
     out = []
     for rule in RULES:
         if rule in CABLE_RULES:
@@ -136,7 +151,7 @@ def wiring_ok(machine, *, rated="list") -> tuple:
     pins and levels nobody published listed, passing) or "all" (failing while any remains). Yield them from the
     machine's own checks(): `yield from wiring_ok(self)`."""
     from aicad.parts.cables import model_cables
-    from aicad.parts.nets import nets as make_nets
+    from aicad.parts.nets import nets_for
 
     source = caller_source()
     if not isinstance(machine, Assembly):
@@ -146,7 +161,7 @@ def wiring_ok(machine, *, rated="list") -> tuple:
         raise ModelError(f"wiring_ok rated is \"list\" (the pins and levels nobody published listed, passing) or "
                          f"\"all\" (failing while any remains), got {value_text(rated)}", code="bad-check-args",
                          source=source)
-    found = make_nets(_root(machine))
+    found = nets_for(_root(machine))  # one object a run: the measures read it too
     if not any(_below(ld.cable, machine) and ld.cores for ld in found.landings):
         raise ModelError(f"wiring_ok: no cable below {machine.path} lands on a pin: give its parts' ports pins= (or "
                          f"power=, which derives them) and join them with Cables", code="bad-check-args",
@@ -205,7 +220,9 @@ def _pin_text(pin) -> str:
         parts.append(f"{pin.level[0].value:g} to {_volts(pin.level[1])}")
     elif pin.role == "in+" and pin.level is not None:
         v, (lo, hi) = pin.level
-        parts.append(f"{_volts(v)}, {_amps(lo)} to {_amps(hi)}")
+        low, typical = getattr(pin.level, "low", None), getattr(pin.level, "typical", None)
+        parts.append((f"{low.value:g} to {_volts(v)} high" if low is not None else _volts(v))
+                     + f", {_amps(lo)} to {_amps(hi)}" + (f" (typical {_amps(typical)})" if typical is not None else ""))
     if pin.firmware:
         parts.append(f"firmware {pin.firmware}")
     if pin.derived:
@@ -337,6 +354,13 @@ def _conductors(key, an) -> tuple:
                 and total > sock.ferrule_max + EPS]
         over += [f"its wire range to {sock.wire[1]:g}mm²" for _ in [0] if sock.wire is not None
                  and total > sock.wire[1] + EPS]
+        if not over and sock.ferrule_max is None and sock.wire is None:  # nothing to hold the twin against
+            an.twins_unread.append((f"{label}: 2 conductors in one twin ferrule, and {sock.name} gives no ferrule_max "
+                                    f"or wire range: the strip's twin-ferrule fit not read",
+                                    f"Socket(..., ferrule_max=, wire=) from {sock.name}'s maker"))
+            return None, (f"{label} holds 2 conductors ({takes}): a twin ferrule "
+                          f"({' + '.join(f'{s:g}' for s in secs)}mm²; its fit not read: {sock.name} gives no "
+                          f"ferrule_max or wire range)")
         if not over:
             return None, (f"{label} holds 2 conductors ({takes}): crimp them in one twin ferrule "
                           f"({' + '.join(f'{s:g}' for s in secs)}mm²)")
@@ -395,10 +419,11 @@ def _landed(decl, nets, an):
         if _is_mains_neutral(t.port, t.pin):
             notes.append(f"{_plabel(t.key)}: {NEUTRAL_RULE}")
             continue
+        may = (f", or, where its part's sheet says it may stay unconnected, Pin(\"{t.pin.name}\", ..., open_ok=True, "
+               f"source=...)") if t.pin.role in SIGNAL_ROLES else ""  # a rail is never left open by choice
         problems.append(f"{_plabel(t.key)} ({t.pin.role}{' ' + t.pin.net if t.pin.net else ''}) is needed and no "
                         f"core of any cable at {port_label(t.port)} lands on it: a core to it (a cable with one more "
-                        f"core, or wiring=), or, where its part's sheet says it may stay unconnected, "
-                        f"Pin(\"{t.pin.name}\", ..., open_ok=True, source=...)")
+                        f"core, or wiring=){may}")
     for c in ld.cores:
         if c.spare:
             continue
@@ -412,8 +437,11 @@ def _landed(decl, nets, an):
                 notes.append(note)
     landed = len(ld.landed)
     spares = len(ld.spares)
-    if ld.optional_open:
-        notes.append("left open, optional: " + ", ".join(_plabel(t.key) for _, t in ld.optional_open))
+    neutral = [t for _, t in ld.optional_open if _is_mains_neutral(t.port, t.pin)]  # an ac load's N (a coil's A2)
+    rest = [t for _, t in ld.optional_open if not _is_mains_neutral(t.port, t.pin)]
+    if rest:
+        notes.append("left open, optional: " + ", ".join(_plabel(t.key) for t in rest))
+    notes += [f"{_plabel(t.key)}: {NEUTRAL_RULE}" for t in neutral]
     said = f"; {'; '.join(notes)}" if notes else ""
     if problems:
         return FAIL, f"{name}: " + "; ".join(problems) + said, None, inputs
@@ -475,9 +503,11 @@ def _cores(decl, nets, an):
         other = bigger_cable(spec, ld.needs)
         use = f"a cable with {ld.needs} cores (the catalogue's {other})" if other else \
             f"a cable with {ld.needs} cores"
+        signal = any(t.pin.role in SIGNAL_ROLES for a, b, _ in ld.short for t in (*a, *b))
+        may = (", or, where a part's sheet says those pins may stay unconnected, Pin(..., open_ok=True, source=...) "
+               "on its signal pins") if signal else ""  # a rail is never left open by choice
         return FAIL, (f"{name}: {ld.needs} cores needed, the cable has {has} ({spec.name}): no core left for "
-                      f"{shorts}: {use}, or, where a part's sheet says those pins may stay unconnected, "
-                      f"Pin(..., open_ok=True, source=...) on them"), None, inputs
+                      f"{shorts}: {use}{may}"), None, inputs
     used = len(ld.landed) + len(ld.unmodelled)
     return PASS, (f"{name}: {ld.needs} core{'' if ld.needs == 1 else 's'} needed, {used} of its {spec.cores} "
                   f"used ({spec.name})"), None, inputs
@@ -498,6 +528,176 @@ def _coil_kind(port) -> str | None:
     return None if power is None else _kind(power)
 
 
+def _is_source(port) -> bool:
+    power = getattr(port, "power", None)
+    return power is not None and power.role == "out"
+
+
+def _is_motor(port) -> bool:
+    """Whether `port` is a DC motor's terminals (a spindle's lead, a motor lead's +/- pair): reversed, it turns
+    backwards."""
+    from aicad.parts.tools import Spindle
+
+    return isinstance(getattr(port, "owner", None), Spindle) or _coil_kind(port) == "lead"
+
+
+def _rails_crossed(net, plus, minus) -> str:
+    """A `+` and a `-` on one net: "a short" where one part's own + and - meet there, else "reversed": the pins whose
+    role is not the source's (a load's + on a supply's -), naming a motor's turning backwards."""
+    p = net.pins
+    owners = {id(getattr(k[0], "owner", None)) for k in plus} & {id(getattr(k[0], "owner", None)) for k in minus}
+    if owners:
+        return (f"a short: + ({_names(net, plus)}) and - ({_names(net, minus)}) on one net: land each + on a + and "
+                f"each - on a - (swap the cores at one end)")
+    sources = [k for k in plus + minus if _is_source(k[0])]
+    roles = {p[k].role for k in sources}
+    if len(roles) == 1:
+        role = next(iter(roles))
+        wrong = [k for k in plus + minus if p[k].role != role]
+        on = sources
+        said = ", ".join(f"{_plabel(k)} ({p[k].role})" for k in wrong)
+        head = f"reversed: {said} on {_plabel(on[0])} ({role})"
+    else:
+        wrong = plus
+        head = f"reversed: + ({_names(net, plus)}) on - ({_names(net, minus)})"
+    if any(_is_motor(k[0]) for k in wrong):
+        return f"{head}: the motor turns backwards: land its + on the + and its - on the - (swap its cores at one end)"
+    return f"{head}: land each + on a + and each - on a - (swap the cores at one end)"
+
+
+def _swap_cores(nets, net, o, partner) -> str | None:
+    """"swap cores N and M of <cable>" for an output `o` on `net` whose own signal's input is on `partner`'s net: the
+    first cable with a core on each, else None."""
+    other = nets.of(partner)
+    if other is None:
+        return None
+    for ld, c in net.cores:
+        mate = next((c2 for ld2, c2 in other.cores if ld2 is ld and c2 is not c), None)
+        if mate is not None:
+            return f"swap cores {c.number} and {mate.number} of {short_name(ld.cable)}"
+    return None
+
+
+def _signals_crossed(nets, net) -> list:
+    """Each output with a named signal on an input of another named signal (step onto dir), naming the swap (the
+    cores to swap where one cable carries both), or, where the input's port takes no input of the output's signal,
+    a converter between them (a PWM output on a 0-10V input: `levels` names the converter by the ports' forms)."""
+    p = net.pins
+    out = []
+    for o in net.with_role("out"):
+        for i in net.with_role("in", "in+"):
+            so, si = p[o].net, p[i].net
+            if so is None or si is None or so == si:
+                continue
+            # the input of `so` on i's port: where the output should land
+            mine = next((q for q in _pins(i[0]) if q.role in ("in", "in+") and q.net == so), None)
+            if mine is None and _crossed_forms(o, i) is not None:
+                continue  # a PWM output on an analog input: levels names the converter
+            swap = None if mine is None else _swap_cores(nets, net, o, (i[0], mine.name))
+            fix = swap or (f"land it on {port_label(i[0])}'s {mine.name}" if mine is not None else
+                           f"land it on an input of {so}, or a converter between them")
+            out.append(f"{so} onto {si}: {_plabel(o)} ({so}) lands on {_plabel(i)} ({si}): {fix}")
+    return out
+
+
+def _opto(nets, net) -> list:
+    """An opto input wired backwards (its `in+` on a `-`, its `in-` driven by an output, but common anode: its `in+`
+    on a `+`), or its `in+` landed where no output drives it (open, unless `open_ok`)."""
+    p = net.pins
+    out = []
+    minus, outs, plus = net.with_role("-"), net.with_role("out"), net.with_role("+")
+    switched = net.with_role("com", "no", "nc")
+    for k in net.with_role("in+"):
+        cathode = next((q for q in _pins(k[0]) if q.role == "in-" and q.net == p[k].net), None)
+        swap = f"swap {p[k].name} and {cathode.name}" if cathode is not None else "swap in+ and in-"
+        if minus:
+            more = ", ..." if len(minus) > 1 else ""
+            out.append(f"{_plabel(k)} (in+ {p[k].net}) on a - ({_names(net, minus[:1])}{more}): the opto is reversed: "
+                       f"its LED never conducts: {swap}")
+        elif not outs and not plus and not switched and not p[k].open_ok:
+            out.append(f"{_plabel(k)} (in+ {p[k].net}) has no output on its net: the opto is open, never lit: land it "
+                       f"on its signal's output, or, where its sheet lets it stay unconnected, Pin(\"{p[k].name}\", "
+                       f"..., open_ok=True, source=...)")
+    for k in net.with_role("in-"):
+        if not outs:
+            continue
+        anode = next((q for q in _pins(k[0]) if q.role == "in+" and q.net == p[k].net), None)
+        there = None if anode is None else nets.of((k[0], anode.name))
+        if there is not None and there.with_role("+"):
+            continue  # common anode: its in+ on a +, its in- sunk by the output
+        swap = f"swap {anode.name} and {p[k].name}" if anode is not None else "swap in+ and in-"
+        out.append(f"{_plabel(k)} (in- {p[k].net}) driven by {_names(net, outs)}: the opto is reversed: its LED never "
+                   f"conducts: {swap} (or, common anode, its in+ on the output's + rail)")
+    return out
+
+
+def _winding(nets, port, letter) -> tuple | None:
+    """A motor lead's winding `letter` (its `X+` and `X-` pins) on its driver: None where it lands on no driver's
+    motor output at both ends; ("short", plus, minus) both ends on one net; else ("ok", plus pin, minus pin, driver
+    key of X+, driver key of X-, driver end of X+, driver end of X-)."""
+    pins = _pins(port)
+    plus = next((q for q in pins if q.role == "coil" and q.net == f"{letter}+"), None)
+    minus = next((q for q in pins if q.role == "coil" and q.net == f"{letter}-"), None)
+    if plus is None or minus is None:
+        return None
+    n1, n2 = nets.of((port, plus.name)), nets.of((port, minus.name))
+    if n1 is None or n2 is None:
+        return None
+    d1 = [q for q in n1.with_role("coil") if _coil_kind(q[0]) == "motor"]
+    d2 = [q for q in n2.with_role("coil") if _coil_kind(q[0]) == "motor"]
+    if not d1 or not d2:
+        return None
+    if n1 is n2:
+        return "short", plus, minus
+    return "ok", plus, minus, d1[0], d2[0], n1.pins[d1[0]].net, n2.pins[d2[0]].net
+
+
+def _windings(nets, net) -> tuple:
+    """`(problems, notes, code)` of each stepper winding on `net` (a motor lead's `X+` here), and, on the net of the
+    lead's `A+`, which way the motor turns: by parity, winding A reversed, B reversed and A and B swapped each turn
+    it the other way (two of them cancel), warned once a motor (`winding-reversed`)."""
+    p = net.pins
+    problems, notes, code = [], [], None
+    for k in net.with_role("coil"):  # each motor winding, on the net of its + end
+        if _coil_kind(k[0]) != "lead" or p[k].net[1] != "+":
+            continue
+        letter = p[k].net[0]
+        w = _winding(nets, k[0], letter)
+        if w is None:
+            continue
+        winding = f"{port_label(k[0])}'s winding {letter} ({w[1].name} and {w[2].name})"
+        if w[0] == "short":
+            problems.append(f"{winding}: both ends on one net, the winding shorted: land them on its driver's "
+                            f"{letter}+ and {letter}-")
+            continue
+        _, _, _, d1, d2, e1, e2 = w
+        if e1[0] != e2[0]:
+            problems.append(f"{winding} lands on {_plabel(d1)} and {_plabel(d2)}, two different driver phases: the "
+                            f"motor will not turn: land the winding's two ends on one phase's + and - ({e1[0]}+ and "
+                            f"{e1[0]}-, or {e2[0]}+ and {e2[0]}-), the other winding on the other phase")
+            continue
+        notes.append(f"{winding} on {_plabel(d1)} and {_plabel(d2)}" + (" (reversed)" if e1[1] == "-" else ""))
+        if letter != "A":
+            continue
+        other = _winding(nets, k[0], "B")
+        if other is None or other[0] != "ok" or other[5][0] != other[6][0] or other[5][0] == e1[0]:
+            continue  # winding B not on one other phase: its own net says so
+        flips = []
+        if e1[1] == "-":
+            flips.append(f"winding A reversed ({w[1].name} on {_plabel(d1)})")
+        if other[5][1] == "-":
+            flips.append(f"winding B reversed ({other[1].name} on {_plabel(other[3])})")
+        if e1[0] != "A":
+            flips.append(f"windings A and B swapped (A on the driver's phase {e1[0]})")
+        if len(flips) % 2:
+            code = REVERSED
+            notes.append(f"{port_label(k[0])} turns the other way: swap {e1[0]}+ and {e1[0]}- or invert the axis in "
+                         f"firmware ($3) ({'; '.join(flips)})")
+        elif flips:
+            notes.append(f"{port_label(k[0])} turns its usual way: {' and '.join(flips)} cancel")
+    return problems, notes, code
+
+
 def _polarity(decl, nets, an):
     net = nets.named(decl.subject)
     if net is None:
@@ -508,8 +708,7 @@ def _polarity(decl, nets, an):
     problems, notes, code = [], [], None
     plus, minus = net.with_role("+"), net.with_role("-")
     if plus and minus:
-        problems.append(f"a short: + ({_names(net, plus)}) and - ({_names(net, minus)}) on one net: land each + on a + "
-                        f"and each - on a - (swap the cores at one end)")
+        problems.append(_rails_crossed(net, plus, minus))
     for role in MAINS:
         here = net.with_role(role)
         if not here:
@@ -528,6 +727,8 @@ def _polarity(decl, nets, an):
     if outs and (plus or minus):
         problems.append(f"an output ({_names(net, outs)}) on a rail ({_names(net, plus + minus)}): an output lands on an "
                         f"input of its signal")
+    problems += _signals_crossed(nets, net)
+    problems += _opto(nets, net)
     coils = net.with_role("coil")
     rails = [k for k in net.real if p[k].role in RAILS]
     if coils and rails:
@@ -540,34 +741,9 @@ def _polarity(decl, nets, an):
         if len({p[k].net for k in ks}) > 1:
             problems.append(f"{_names(net, ks)}: two of {port_label(ks[0][0])}'s phase ends on one net, shorting them: "
                             f"land each on its own phase end")
-    for k in coils:  # each motor winding, on the net of its + end
-        if _coil_kind(k[0]) != "lead" or p[k].net[1] != "+":
-            continue
-        letter = p[k].net[0]
-        other = next((q for q in _pins(k[0]) if q.role == "coil" and q.net == f"{letter}-"), None)
-        if other is None:
-            continue
-        net2 = nets.of((k[0], other.name))
-        d1 = [q for q in net.with_role("coil") if _coil_kind(q[0]) == "motor"]
-        d2 = [] if net2 is None else [q for q in net2.with_role("coil") if _coil_kind(q[0]) == "motor"]
-        if not d1 or not d2:
-            continue
-        winding = f"{port_label(k[0])}'s winding {letter} ({k[1]} and {other.name})"
-        if net2 is net:
-            problems.append(f"{winding}: both ends on one net, the winding shorted: land them on its driver's "
-                            f"{letter}+ and {letter}-")
-            continue
-        e1, e2 = p[d1[0]].net, net2.pins[d2[0]].net
-        if e1[0] != e2[0]:
-            problems.append(f"{winding} lands on {_plabel(d1[0])} and {_plabel(d2[0])}, two different driver phases: "
-                            f"the motor will not turn: land the winding's two ends on one phase's + and - ({e1[0]}+ "
-                            f"and {e1[0]}-, or {e2[0]}+ and {e2[0]}-), the other winding on the other phase")
-        elif e1[1] == "-" and e2[1] == "+":
-            code = REVERSED
-            notes.append(f"{winding} lands reversed ({k[1]} on {_plabel(d1[0])}): the motor turns the other way: swap "
-                         f"{e1[0]}+ and {e1[0]}- or invert the axis in firmware ($3)")
-        else:
-            notes.append(f"{winding} on {_plabel(d1[0])} and {_plabel(d2[0])}")
+    found, said, code = _windings(nets, net)
+    problems += found
+    notes += said
     said = f"; {'; '.join(notes)}" if notes else ""
     if problems:
         return FAIL, f"net {net.name}: " + "; ".join(problems) + said, None, inputs
@@ -578,12 +754,81 @@ def _polarity(decl, nets, an):
 # ---- levels -----------------------------------------------------------------------------------------------------
 
 _RESISTOR = re.compile(r"(\d+(?:\.\d+)?)\s*k\s*(?:Ω|ohm)?\s*(?:for|at)\s*\+?(\d+(?:\.\d+)?)\s*V", re.I)
+INCOMPATIBLE = frozenset({("pwm", "analog"), ("analog", "pwm")})  # an output's form on an input's: a converter between
 
 
-def _resistors(pin) -> str | None:
-    """The series resistors an opto's source gives ("1k at 12V, 2k at 24V"), or None."""
-    found = _RESISTOR.findall(pin.source or "")
-    return ", ".join(f"{r}k at {v}V" for r, v in found) if found else None
+def _resistors(pin, volts: float | None = None) -> list:
+    """The series resistors an opto's source gives (`["1k at 12V", "2k at 24V"]`), each once, the one for `volts`
+    first; [] where it gives none."""
+    found = list(dict.fromkeys((float(r), float(v)) for r, v in _RESISTOR.findall(pin.source or "")))
+    if volts is not None:
+        found.sort(key=lambda rv: abs(rv[1] - volts) > 1e-6)
+    return [f"{r:g}k at {v:g}V" for r, v in found]
+
+
+def _resistor_fix(pin, v, rated, typical, imin, imax) -> str:
+    """The series resistor for an opto rated `rated` driven at `v`: its source's for `v` (the others after it), else
+    (V - V_rated) / i_typ (or the middle of its range where no typical is published)."""
+    said = _resistors(pin, v.value)
+    match = [s for s in said if s.endswith(f" at {v.value:g}V")]
+    if match:
+        return f"add a series resistor: {', '.join(said)} (its source)"
+    i = typical.value if typical is not None else (imin.value + imax.value) / 2
+    basis = f"its typical {_amps(typical)}" if typical is not None else \
+        f"the middle of its {_amps(imin)} to {_amps(imax)}"
+    r = (v.value - rated.value) / i
+    also = f"; its source gives {', '.join(said)}" if said else ""
+    return (f"add a series resistor of about {r:.3g} ohm (({v.value:g} - {rated.value:g})V / {i * 1000:g}mA, "
+            f"{basis}){also}, or an output at {_volts(rated)}")
+
+
+def _form(port) -> str | None:
+    power = getattr(port, "power", None)
+    return None if power is None else getattr(power, "form", None)
+
+
+def _crossed_forms(o, i) -> str | None:
+    """A signal output on an input of a form it cannot drive (a PWM output on a 0-10V analog input: the wired rule's
+    case, read from each port's Power.form), as text naming a converter, else None."""
+    fo, fi = _form(o[0]), _form(i[0])
+    if (fo, fi) not in INCOMPATIBLE:
+        return None
+    def a(word):
+        return "an" if word[0] in "aeiou" else "a"
+
+    what = "a PWM to 0-10V module" if fo == "pwm" else "an analog to PWM module"
+    return (f"{_plabel(o)} to {_plabel(i)}: {a(fo)} {fo} output on {a(fi)} {fi} input: a converter between them "
+            f"({what}: a part of your own with its ports' power= and pins=, each side on its own cable)")
+
+
+def _opto_level(pair, v, pin, net, an) -> tuple:
+    """`(status, text)` of an output at `v` on an opto input `pin` (its `OptoLevel`): at its rated volts passes; over
+    it fails, naming the series resistor; inside its high window (`low` to rated) or under its rated volts with no
+    window, its current estimated from its typical current (`i_typ * (V - 1.2V) / (V_rated - 1.2V)`; its i_max, its
+    best case, where no typical is published) fails under i_min, else passes estimated (listed on rated); under its
+    high window fails."""
+    rated, (imin, imax) = pin.level
+    typical, low = getattr(pin.level, "typical", None), getattr(pin.level, "low", None)
+    window = f"its {low.value:g} to {_volts(rated)} high window" if low is not None else f"its rated {_volts(rated)}"
+    if abs(v.value - rated.value) <= 1e-6:
+        return PASS, f"{pair}: {_volts(v)}, its rated volts ({_amps(imin)} to {_amps(imax)})"
+    if v.value > rated.value:
+        return FAIL, (f"{pair}: {_volts(v)} on an opto input rated {_volts(rated)} with no series resistor: "
+                      f"{_resistor_fix(pin, v, rated, typical, imin, imax)}")
+    basis, i0 = (f"its typical {_amps(typical)}", typical.value) if typical is not None else \
+        (f"its {_amps(imax)}, its best case", imax.value)
+    est = i0 * max(0.0, v.value - LED_DROP) / max(EPS, rated.value - LED_DROP)
+    said = f"{est * 1000:.3g}mA ((V - {LED_DROP:g}V) scaled from {basis})"
+    if low is not None and v.value < low.value - EPS:
+        return FAIL, (f"{pair}: {_volts(v)} under {window} (its sheet's high level; about {said}): an output at "
+                      f"{_volts(rated)}, or a buffer (a 5V line driver)")
+    if est < imin.value - EPS:
+        return FAIL, (f"{pair}: {_volts(v)} on an opto input rated {_volts(rated)}: about {said}, under its "
+                      f"{_amps(imin)}: an output at {_volts(rated)}, or a buffer")
+    an.estimated.append((f"net {net.name}: {pair} at {_volts(v)} under its rated {_volts(rated)}, its current "
+                         f"estimated at {said}", "the opto's current at that volts from its maker"))
+    return PASS, (f"{pair}: {_volts(v)} inside {window}: about {said}, inside {_amps(imin)} to {_amps(imax)} "
+                  f"(estimated; listed on wiring_ok(rated))")
 
 
 def _levels(net, an) -> list:
@@ -595,6 +840,10 @@ def _levels(net, an) -> list:
         for i in net.with_role("in", "in+"):
             pin = p[i]
             pair = f"{_plabel(o)} to {_plabel(i)}"
+            crossed = _crossed_forms(o, i)
+            if crossed is not None:
+                out.append((FAIL, crossed))
+                continue
             if v is None or pin.level is None:
                 lack = " and ".join(x for x, q in ((_plabel(o) + "'s high volts", v), (_plabel(i) + "'s level",
                                                                                          pin.level)) if q is None)
@@ -611,29 +860,7 @@ def _levels(net, an) -> list:
                            hi.value else "an output whose high reaches its window, or a level shifter")
                     out.append((FAIL, f"{pair}: {_volts(v)} outside its {lo.value:g} to {_volts(hi)} window: {fix}"))
                 continue
-            rated, (imin, imax) = pin.level
-            if abs(v.value - rated.value) <= 1e-6:
-                out.append((PASS, f"{pair}: {_volts(v)}, its rated volts ({_amps(imin)} to {_amps(imax)})"))
-            elif v.value > rated.value:
-                said = _resistors(pin)
-                fix = (f"add a series resistor: {said} (its source)" if said else
-                       f"a series resistor sized for {_amps(imin)} to {_amps(imax)} at {_volts(v)}, or an output "
-                       f"at {_volts(rated)}")
-                out.append((FAIL, f"{pair}: {_volts(v)} on an opto input rated {_volts(rated)} with no series "
-                                  f"resistor: {fix}"))
-            else:
-                best = imax.value * max(0.0, v.value - LED_DROP) / max(EPS, rated.value - LED_DROP)
-                if best < imin.value - EPS:
-                    out.append((FAIL, f"{pair}: {_volts(v)} on an opto input rated {_volts(rated)}: at best "
-                                      f"{best * 1000:.3g}mA ((V - {LED_DROP:g}V) scaled from its {_amps(imax)}), under "
-                                      f"its {_amps(imin)}: an output at {_volts(rated)}, or a buffer"))
-                else:
-                    an.estimated.append((f"net {net.name}: {pair} at {_volts(v)} under its rated {_volts(rated)}, "
-                                         f"its current estimated at best {best * 1000:.3g}mA",
-                                         "the opto's current at that volts from its maker"))
-                    out.append((PASS, f"{pair}: {_volts(v)} under its rated {_volts(rated)}: at best "
-                                      f"{best * 1000:.3g}mA, inside {_amps(imin)} to {_amps(imax)} (estimated; listed "
-                                      f"on wiring_ok(rated))"))
+            out.append(_opto_level(pair, v, pin, net, an))
     return out
 
 
@@ -659,7 +886,8 @@ def _ground(port) -> list:
     owner = getattr(port, "owner", None)
     out = []
     for other in (getattr(owner, "_ports", None) or getattr(owner, "ports", {})).values():
-        if getattr(other, "via", None) is not None or getattr(other, "isolated", False):
+        if getattr(other, "via", None) is not None or getattr(other, "isolated", False) \
+                or getattr(other, "common", True) is False:
             continue
         o = port_origin(other)
         out += [(o, q.name) for q in _pins(o) if q.role == "-"]

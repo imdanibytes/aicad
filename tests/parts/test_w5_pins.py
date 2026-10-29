@@ -207,7 +207,7 @@ def test_pins_that_agree_with_their_power_are_accepted(power, pins):
 @pytest.mark.parametrize("power, pins, words", [
     (Power.out(48 * V, 7.3 * A), (Pin("+V", "+"),), "needs a - pin"),
     (Power.into(24 * V, amps=1 * A), (Pin("GND", "-"),), "needs a + pin"),
-    (Power.out(48 * V, 7.3 * A), (*DC, Pin("S", "out", net="step")), "'out' pin on a DC port"),
+    (Power.out(48 * V, 7.3 * A), (*DC, Pin("S", "in", net="step")), "'in' pin on a DC port"),  # an out may ride a DC header
     (Power.out(None, 5.6 * A, set_by="motor"), DC, "'+' pin on a driver's motor output"),
     (Power.out(None, 5.6 * A, set_by="motor"), (Pin("x", "unused"),), "needs its coil pins"),
     (Power.into(None, amps=2.8 * A), (*MOTOR, Pin("+", "+")), "not both"),
@@ -461,3 +461,88 @@ def test_open_ok_is_a_flag_with_its_source(kw, words):
     with pytest.raises(ModelError, match="unused"):
         Pin("NC1", "unused", open_ok=True, source="x")
     assert Pin("ENA+", "in+", net="enable", open_ok=True, source="its manual").open_ok
+
+
+# ---- fix batch 3 -----------------------------------------------------------------------------------------------------
+
+def _switched(common):
+    """A speed controller of the bed's: its control's GND and its spindle's - (`common=` on the spindle port)."""
+    def build(self):
+        self.body = Box(20 * mm, 10 * mm, 5 * mm)
+        self.port("control", self.body.top, power=Power.signal("in", form="analog"),
+                  pins=(Pin("0-10V", "in", net="speed"), Pin("GND", "-")))
+        self.port("dc_in", self.body.bottom, power=Power.into(24 * V, amps=1 * A), pins=DC)
+        self.port("spindle", self.body.front, power=Power.out(24 * V, 2 * A),
+                  pins=(Pin("M+", "+"), Pin("M-", "-", source="low-side switched: M- is not GND")), common=common)
+    return type("Governor", (Part,), {"build": build})
+
+
+def _made(common):
+    part = _switched(common)()
+    part.record()
+    return part
+
+
+def test_a_common_false_ports_minus_is_kept_off_its_parts_ground():
+    """Critical 1: `common=False` (a low-side switched output: its M- the MOSFET's drain) keeps its `-` out of the
+    part's 0V, so a reversed load on it reads as reversed, never as a short through the control's GND."""
+    joined = [_node(g) for g in commons(_made(None))]
+    assert {("control", "GND"), ("dc_in", "GND"), ("spindle", "M-")} in joined
+    part = _made(False)
+    assert part.ports["spindle"].common is False and part.ports["control"].common is True
+    kept = [_node(g) for g in commons(part)]
+    assert {("control", "GND"), ("dc_in", "GND")} in kept and not any(("spindle", "M-") in g for g in kept)
+
+
+def test_common_is_a_flag_forwarded_with_the_port_and_refused_on_a_forwarding_port():
+    with pytest.raises(ModelError) as err:
+        _made("no")
+    assert err.value.code == "bad-pin" and "common= is False for a port whose - is not its part's 0V" in str(err.value)
+    governor = _switched(False)
+
+    class Holds(Assembly):
+        def build(self):
+            self.gov = governor()
+            self.port("out", self.gov.spindle)
+
+    h = Holds()
+    h.record()
+    assert h.ports["out"].common is False
+
+    class Over(Assembly):
+        def build(self):
+            self.gov = governor()
+            self.port("out", self.gov.spindle, common=True)
+
+    with pytest.raises(ModelError) as err:
+        Over().record()
+    assert err.value.code == "bad-pin" and "common= on a forwarded port" in str(err.value)
+
+
+def test_an_opto_level_takes_its_high_window_and_typical_current():
+    """Important 3: the DM556T's '4-5V when PUL-HIGH' and 'Logic signal current 7 10 16 mA'."""
+    import pickle
+
+    from aicad.core.pins import OptoLevel
+
+    pin = Pin("PUL+", "in+", net="step", level=((4 * V, 5 * V), (0.007 * A, 0.016 * A), 0.010 * A))
+    level = pin.level
+    assert isinstance(level, OptoLevel) and tuple(level) == (5 * V, (0.007 * A, 0.016 * A))
+    volts, (_lo, _hi) = level  # a 2-tuple as before
+    assert (volts, level.low, level.typical) == (5 * V, 4 * V, 0.010 * A)
+    plain = Pin("PUL+", "in+", net="step", level=(5 * V, (0.007 * A, 0.016 * A))).level
+    assert plain.low is None and plain.typical is None and plain == (5 * V, (0.007 * A, 0.016 * A))
+    assert level != plain
+    assert pickle.loads(pickle.dumps(level)) == level
+
+
+@pytest.mark.parametrize("level, words", [
+    (((5 * V, 4 * V), (0.007 * A, 0.016 * A)), "its low is over its high"),
+    ((5 * V, (0.007 * A, 0.016 * A), 0.020 * A), "outside its i_min to i_max"),
+    (((4 * V,), (0.007 * A, 0.016 * A)), "its high window (low, high)"),
+    ((5 * V, (0.007 * A, 0.016 * A), 0.01 * V), "each current over 0"),
+])
+def test_a_bad_opto_level_is_refused_naming_the_field(level, words):
+    with pytest.raises(ModelError) as err:
+        Pin("PUL+", "in+", net="step", level=level)
+    assert err.value.code == "bad-pin" and words in str(err.value), str(err.value)

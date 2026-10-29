@@ -50,14 +50,18 @@ prints them (pin 1 first). `name` is what is printed on the part (`"PUL+"`, `"+V
 | `"unused"` | a terminal nothing may land on | |
 
 - `level`: an output's high volts, an input's accepted window `(low, high)`, an opto input's
-  `(volts, (i_min, i_max))` (the DM556T's 5V, 7 to 16mA: "logic signal current 7 10 16 mA", "add a resistor ... 2k
-  for +24V").
+  `(volts, (i_min, i_max))` or `(volts, (i_min, i_max), i_typ)`, its volts a rated high or a high window `(low,
+  high)` (the DM556T's 4 to 5V, 7 to 16mA, typical 10mA: "4-5V when PUL-HIGH", "logic signal current 7 10 16 mA",
+  "add a resistor ... 2k for +24V"; fix batch 3), kept as an `OptoLevel`, a 2-tuple `(high, (i_min, i_max))` with
+  its `low` and `typical`.
 - `firmware`: the controller's own name for the pin (`"gpio.32"`, `"i2so.1"`), read by the FluidNC writer.
 - A port's `pins` must agree with its `Power` (a `Power.into` DC port has a `+` and a `-`; a `Power.signal("in")`
   has an `in` or an `in+`/`in-` pair; a socket's `poles` at least the pins): `bad-pin` naming the field.
 - **Internal commons.** All `-` pins of one part are one node inside it (a board's ground plane), unless its port is
-  `isolated=True` (a Mean Well output isolated from its AC side, an opto input). `PE` pins of one part are one node
-  (its chassis).
+  `isolated=True` (a Mean Well output isolated from its AC side, an opto input) or `common=False` (fix batch 3: a
+  low-side switched output, whose M- is the switching MOSFET's drain, not its 0V: the speed controllers' spindle
+  terminals, their `-` pin's source "low-side switched: M- is not GND"). `PE` pins of one part are one node (its
+  chassis).
 - **Derived pins.** A port with `power=` and no `pins=` gets pins from its Power (DC: `+`, `-`; a contact: `com`,
   `no` or `nc` by the switch's `wiring`; a logic input: `in`, `-`), each named by its role and labelled assumed.
   A derived signal pin has no net: it matches any single signal pin of the other direction at the far end. A pole
@@ -120,13 +124,21 @@ A declaration of its own (`yield from wiring_ok(self)`), one subject per cable o
   naming a twin ferrule or a bigger block.
 - `cores`: a cable has the cores its landing needs (the router's 3-core step cables on four-pin E S D G: fine
   matched to PUL+, DIR+ and a bridged PUL-/DIR-, ENA left open; a declared ENA fails "4 cores needed").
-- `polarity`: no `+` on a `-` (a short), `L` only on `L`, `N` only on `N`, `PE` only on `PE`, no two outputs on one
-  net, no output on a `+` or `-`; each winding's two ends on one driver phase (A+ and B+ on one phase fails: "the
-  motor will not turn"); a winding reversed (A+ on A-) passes with an info line ("turns the other way: swap A+ and A-
-  or invert the axis in firmware, `$3`").
-- `levels`: each signal net, the output's level inside its input's window; an opto input's current at the output's
-  level (`(V - 1.2V LED drop) / its resistance`, or the maker's volts and window as given) inside the opto's range;
-  where either side's figure is unpublished, the net goes on `rated`'s list, never passes silently.
+- `polarity`: no `+` on a `-` (one part's own + and - on one net: a short; a load's on its source's other rail:
+  "reversed", a motor's "turns backwards"), `L` only on `L`, `N` only on `N`, `PE` only on `PE`, no two outputs on
+  one net, no output on a `+` or `-`, no output of one named signal on an input of another ("step onto dir: swap
+  cores 1 and 2"), no opto reversed (its `in+` on a `-`, its `in-` driven by an output unless its `in+` is on a `+`:
+  "its LED never conducts"), no `in+` with no output (open) unless `open_ok`; each winding's two ends on one driver
+  phase (A+ and B+ on one phase fails: "the motor will not turn"); a motor turned the other way (by parity: winding A
+  reversed, B reversed, A and B swapped; two cancel) passes with a warning once a motor ("turns the other way: swap
+  A+ and A- or invert the axis in firmware, `$3`").
+- `levels`: each signal net, its output's form one its input takes (a PWM output on a 0-10V analog input fails,
+  naming a converter, as `electrics_ok`'s wired rule reads the ports' `Power.form`), the output's level inside its
+  input's window; at an opto input, the output at its rated volts passes, over it fails naming the series resistor
+  its source gives for those volts (else `(V - V_rated) / i_typ`), under its high window fails (3.3V on the DM556T's
+  4 to 5V), inside it its current is estimated from its typical current (`i_typ * (V - 1.2V) / (V_rated - 1.2V)`; its
+  `i_max`, the best case, where no typical is published) and fails under `i_min`; where either side's figure is
+  unpublished, the net goes on `rated`'s list, never passes silently.
 - `reference`: a single-ended input shares a net with its output's `-` (a return core, or a common `-` through the
   supplies), else fails "no return: the signal floats". Opto inputs are exempt (their `in-` is the return).
 - `firmware`: every controller pin a core lands on has a `firmware` name, else listed (the FluidNC file can't name
@@ -138,8 +150,9 @@ cores so the outputs read it.
 Task 3 (as built, `aicad.parts.wiring`, measured by `aicad.kernel.wiring`): the derived pins and unpublished levels
 went on a `rated` rule of `wiring_ok`'s own (`wiring_ok(rated, <machine>)`, `rated="list"` or `"all"`), not on
 `electrics_ok`'s: they are read from the landings and nets, which `electrics_ok` never reads (Decision 3), and with
-them the opto currents only estimated (an output under the opto's rated volts: `i_max * (V - 1.2V) / (V_rated -
-1.2V)`, its best case, fails under `i_min`) and the pins whose conductors could not be held to a socket (two or more
+them the opto currents only estimated (an output under the opto's rated volts: `i_typ * (V - 1.2V) / (V_rated -
+1.2V)`, or `i_max`'s best case where no typical is published, fails under `i_min`; fix batch 3: under the opto's high
+window fails outright), the twin ferrules on a socket giving no `ferrule_max` or wire range (fix batch 3) and the pins whose conductors could not be held to a socket (two or more
 on a port with no `Socket`: the DM556T's P1, a bridged PUL-). Subjects: `landed` and `cores` per cable, `polarity`
 per net of two or more pins, `levels` per net with an output and an input, `reference` per net with an output and an
 `in`, `firmware` once where a core lands on a `Board`, `rated` once. `landed` reads each needed pin over every cable
@@ -149,7 +162,8 @@ against `Socket.per_pole`, two fitting one twin ferrule where the socket takes f
 `wire` hold both sections; a junction's pins are not counted (one core of each cable mates there). A winding is read
 on the net of a motor lead's `X+`: on two driver phases fails, reversed warns `winding-reversed` (allowable). A
 landing's refusal fails `landed` with `bad-wiring`; every other failure carries no code, as `electrics_ok`'s. Nets
-are built once per run by `kernel.measure.nets_for(root)` from `landings_for(root)` (`CheckRun.nets`).
+are built once per run by `nets.nets_for(root)` from `landing.landings_for(root)` (`CheckRun.nets`; fix batch 3:
+pure, so the declaration and the measures read one object; `kernel.measure` re-exports them).
 
 ## 5. Outputs
 

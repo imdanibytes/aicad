@@ -79,7 +79,8 @@ class Port:
     frame the port is on (for a forwarded port, the child's), or None. `power` (W3) is the port's electrical role,
     an `aicad.Power` (what it supplies, takes or signals), or None. `pins` (W5 §1) its terminals, a tuple of
     `aicad.Pin` in the part's order, `()` where it declares none (`aicad.core.pins.pins_of` derives them from
-    `power`); `isolated` a port whose `-` is not its part's common (an isolated output, an opto input)."""
+    `power`); `isolated` a port whose `-` is not its part's common (an isolated output, an opto input); `common`
+    False a port whose `-` is not its part's 0V at all (a low-side switched output: its M- is the MOSFET's drain)."""
 
     owner: "Part"
     name: str
@@ -93,6 +94,7 @@ class Port:
     power: Power | None = None  # W3: the port's electrical role (`aicad.Power`), forwarded like `hardware`
     pins: tuple = ()  # W5: its terminals (`aicad.Pin`), a forwarded port's always its child's
     isolated: bool = False  # W5: its `-` pins are not its part's internal common
+    common: bool = True  # W5 fix 3: False, its `-` is switched (a low-side output's M-), not its part's 0V
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -1410,7 +1412,8 @@ class Part(Node):
         return node
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
-             load: object = None, power: object = None, pins: object = None, isolated: object = None) -> Port:
+             load: object = None, power: object = None, pins: object = None, isolated: object = None,
+             common: object = None) -> Port:
         """Declare port `name` (spec §3.2): a frame the parent may use. A child part or part pattern is a part
         port, and a `mech` motion of this assembly's own children a motion port (A1: exports for the parent's
         checks, re-exported a level up as `self.port("pen", self.head.pen)`). `ref`
@@ -1440,8 +1443,12 @@ class Part(Node):
         `pins` (W5 spec §1) are its terminals in the part's order, `aicad.Pin`s (`pins=(Pin("+V", "+"), Pin("GND",
         "-"))`), held against its `power` and its hardware's `poles` (`bad-pin`); left out, `pins_of` derives them
         from its `power`, labelled assumed. `isolated=True`: its `-` pins are not its part's common (a supply's
-        isolated output, an opto input). A forwarded port keeps its child's pins and isolation and may give neither
-        (one terminal, one pin set: declare them on the child's own port); an export takes neither."""
+        isolated output, an opto input). `common=False`: its `-` is not its part's 0V at all (a low-side switched
+        output, whose M- is the switching MOSFET's drain: a speed controller's spindle terminals; say so in the `-`
+        pin's `source`, "low-side switched: M- is not GND"), so `commons` never joins it to the part's ground, and a
+        load reversed on it reads as reversed, never as a ground short. A forwarded port keeps its child's pins,
+        isolation and `common` and may give none of them (one terminal, one pin set: declare them on the child's own
+        port); an export takes none."""
         source = caller_source()
         if power is not None and not isinstance(power, Power):
             raise PowerError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
@@ -1450,6 +1457,10 @@ class Part(Node):
             raise PinError(f"isolated= is True for a port whose - is not its part's common (an isolated output, an "
                            f"opto input), or left out, got {value_text(isolated)}", path=f"{self.path}.{name}",
                            code="bad-pin", source=source)
+        if common is not None and not isinstance(common, bool):
+            raise PinError(f"common= is False for a port whose - is not its part's 0V (a low-side switched output: "
+                           f"its M- is the MOSFET's drain), or left out, got {value_text(common)}",
+                           path=f"{self.path}.{name}", code="bad-pin", source=source)
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
         if name in self._ports:
@@ -1481,12 +1492,13 @@ class Part(Node):
                 path=self.path, source=source,
             )
         if isinstance(ref, (Part, PartPattern)) or hasattr(type(ref), "motion_kind"):  # A1: an export
-            return self._export(name, ref, face, hardware, load, source, power, pins, isolated)
+            return self._export(name, ref, face, hardware, load, source, power, pins, isolated, common)
         if isinstance(ref, Port):
             if ref.kind in ("part", "motion") and (hardware is not None or load is not None or face is not None
-                                                   or power is not None or pins is not None or isolated is not None):
+                                                   or power is not None or pins is not None or isolated is not None
+                                                   or common is not None):
                 # refused: an export takes none
-                return self._export(name, ref, face, hardware, load, source, power, pins, isolated)
+                return self._export(name, ref, face, hardware, load, source, power, pins, isolated, common)
             if ref.owner._owner is not self:
                 raise EncapsulationError(
                     f"port {self.path}.{name} uses {ref}, which is internal to {ref.owner.path}; "
@@ -1498,7 +1510,7 @@ class Part(Node):
             forwarded = hardware if hardware is not None else ref.hardware
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
             made = Export if ref.kind in ("part", "motion") else Port  # B4: a re-exported part stands for it
-            for what, given in (("pins", pins), ("isolated", isolated)):  # one terminal, one pin set: the child's
+            for what, given in (("pins", pins), ("isolated", isolated), ("common", common)):  # one terminal: the child's
                 if given is not None:
                     raise PinError(f"{what}= on a forwarded port would give the child's terminal a second {what}: "
                                    f"declare them on the child's own port {ref.owner.path}.{ref.name}",
@@ -1509,7 +1521,7 @@ class Part(Node):
                 pinned = check_pins(pinned, powered, forwarded, path=f"{self.path}.{name}")
             self._ports[name] = made(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
                                      load=loaded, own_load=load is not None, power=powered, pins=pinned,
-                                     isolated=ref.isolated)
+                                     isolated=ref.isolated, common=ref.common)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
         loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)
@@ -1527,16 +1539,16 @@ class Part(Node):
             self._check_local(face, f"port {self.path}.{name} face= uses", source)
         pinned = () if pins is None else check_pins(pins, power, hardware, path=f"{self.path}.{name}")
         self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded, power=power,
-                                 pins=pinned, isolated=bool(isolated))
+                                 pins=pinned, isolated=bool(isolated), common=common is not False)
         return self._ports[name]
 
     def _export(self, name: str, ref: object, face, hardware, load, source: str | None, power=None, pins=None,
-                isolated=None) -> Port:
+                isolated=None, common=None) -> Port:
         """`self.port(name, part)` or `self.port(name, motion)` (A1 spec §2): a part port exports a child part or
         part pattern (or re-exports a direct child's export: `self.head.pen`) for the parent's checks; a motion
         port a `mech.Slide`, `Swing`, `Follower` or `Train` whose parts are this assembly's own children (or
         re-exports a direct child's motion port). Exports are for checks only: no face=, hardware=, load=, power=,
-        pins= or isolated=."""
+        pins=, isolated= or common=."""
         path = f"{self.path}.{name}"
         for what, given in (("face", face), ("hardware", hardware), ("load", load)):
             if given is not None:
@@ -1546,7 +1558,7 @@ class Part(Node):
             raise ModelError("power= is for a face, datum, frame or hole-pattern port; a part or motion port exports "
                              "it for the parent's checks only: give power= on the child's own port", path=path,
                              code="bad-port", source=source)
-        for what, given in (("pins", pins), ("isolated", isolated)):
+        for what, given in (("pins", pins), ("isolated", isolated), ("common", common)):
             if given is not None:
                 raise ModelError(f"{what}= is for a face, datum, frame or hole-pattern port; a part or motion port "
                                  f"exports it for the parent's checks only: give {what}= on the child's own port",

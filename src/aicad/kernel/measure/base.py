@@ -40,43 +40,18 @@ def circuits_for(root):
 
 
 def landings_for(root):
-    """`root`'s `Landings` (W5 spec §2, `aicad.parts.landing`): landed once per run as the circuits are walked
-    (`run_checks` keeps them), fresh outside one, and again for a root re-recorded since (its cables are new).
+    """`root`'s `Landings` (W5 spec §2): `aicad.parts.landing.landings_for`, landed once per run (pure: the
+    declaration reads the same object, W5 fix batch 3)."""
+    from aicad.parts.landing import landings_for as land
 
-    Every consumer (the nets, `wiring_ok`, the outputs) lands from the machine's root, as `electrics_ok` walks its
-    circuits from it: a landing depends on every cable below the root (which cable lands first at a junction, how a
-    strip's pins are shared out), so a sub-assembly landed on its own may land differently."""
-    from aicad.parts.circuits import cables_below
-    from aicad.parts.landing import landings
-
-    store = memo("landings")  # by the root's id
-    if store is None:
-        return landings(root)
-    found = store.get(id(root))
-    if found is None or found[0] is not root or not _same_cables(found[1].cables, cables_below(root)):
-        found = store[id(root)] = (root, landings(root))
-    return found[1]
+    return land(root)
 
 
 def nets_for(root):
-    """`root`'s `Nets` (W5 spec §3, `aicad.parts.nets`): joined once per run from `landings_for(root)` (kept beside
-    it, and again whenever the landings are new), fresh outside one."""
-    from aicad.parts.nets import nets
+    """`root`'s `Nets` (W5 spec §3): `aicad.parts.nets.nets_for`, joined once per run beside its landings."""
+    from aicad.parts.nets import nets_for as join
 
-    landed = landings_for(root)
-    store = memo("nets")  # by the root's id
-    if store is None:
-        return nets(root, landed)
-    found = store.get(id(root))
-    if found is None or found[0] is not root or found[1].landings is not landed:
-        found = store[id(root)] = (root, nets(root, landed))
-    return found[1]
-
-
-def _same_cables(kept: tuple, now: tuple) -> bool:
-    """Whether the cables a kept landing was made from are still `now`'s, one for one (a re-record makes new ones;
-    the kept ones are held by it, so their ids are not reused)."""
-    return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
+    return join(root)
 
 
 class _KernelFailure(Exception):

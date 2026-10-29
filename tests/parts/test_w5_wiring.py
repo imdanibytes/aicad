@@ -143,11 +143,13 @@ def test_a_reversed_winding_passes_with_winding_reversed():
     assert not failures(bed.drive(motor_wiring=REVERSED))
 
 
-def test_a_reversed_feed_is_a_short():
+def test_a_reversed_feed_fails_reversed_naming_the_load_on_the_supplys_rail():
     got = failures(bed.drive(feed_wiring={1: ("+V", "GND"), 2: ("GND", "+V")}))
     assert set(got) == {"wiring_ok(polarity, psu.dc_out.+V)", "wiring_ok(polarity, psu.dc_out.GND)"}, got
-    assert "a short: + (psu.dc_out.+V) and - (drv.dc_in.GND) on one net" in got["wiring_ok(polarity, psu.dc_out.+V)"]
+    # fix batch 3, minor 1: a load's - on a supply's + is reversed, not a short (no one part's + meets its own -)
+    assert "reversed: drv.dc_in.GND (-) on psu.dc_out.+V (+)" in got["wiring_ok(polarity, psu.dc_out.+V)"]
     assert "land each + on a + and each - on a -" in got["wiring_ok(polarity, psu.dc_out.+V)"]
+    assert "a short" not in got["wiring_ok(polarity, psu.dc_out.+V)"]
 
 
 def test_a_three_core_cable_on_a_four_pin_landing_fails_cores_naming_a_bigger_cable():
@@ -184,10 +186,10 @@ def test_an_opto_over_its_rated_volts_fails_naming_its_sources_resistor():
 def test_an_opto_under_its_volts_fails_when_it_cannot_reach_its_current_and_is_estimated_when_it_can():
     low = failures(bed.step(volts=2 * V))  # (2 - 1.2) / (5 - 1.2) x 16mA = 3.4mA, under 7mA
     assert "under its 7mA" in low["wiring_ok(levels, board.x_step.S)"], low
-    got = results(bed.step(volts=3.3 * V))  # 8.8mA at best: inside, estimated, listed
+    got = results(bed.step(volts=3.3 * V))  # 8.8mA at best (no typical published): inside, estimated, listed
     status, message, _, _ = got["wiring_ok(levels, board.x_step.S)"]
-    assert status == PASS and "estimated" in message, message
-    assert "its current estimated at best" in got["wiring_ok(rated, bed)"][1]
+    assert status == PASS and "estimated" in message and "its 16mA, its best case" in message, message
+    assert "its current estimated at 8.84mA" in got["wiring_ok(rated, bed)"][1]
 
 
 def test_an_unpublished_level_is_listed_never_passed_silently():
@@ -345,12 +347,15 @@ def test_the_router_passes_wiring_ok_as_landed(monkeypatch):
     got = results(router)
     assert time.perf_counter() - start < 1.0
     assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
-    assert len(got) == 108 and not any(v[2] for v in got.values())
+    assert len(got) == 109 and not any(v[2] for v in got.values())  # fix batch 3: the governor's M- its own net
     assert "mains.inlet.line.N: N: not modelled" in got["wiring_ok(landed, w_in)"][1]
     fw = got["wiring_ok(firmware, router)"][1]
     assert "board.x_step.S I2SO.1" in fw and "board.x_limit.IO36 gpio.36" in fw and "gaps" not in fw
     rated = got["wiring_ok(rated, router)"][1]
-    assert rated.startswith("11 pins or levels not read") and "converter.pwm.in is derived" in rated
+    assert rated.startswith("13 pins or levels not read") and "converter.pwm.in is derived" in rated
+    # fix batch 3: the LRS-50's barrier strip gives no ferrule_max or wire range, so its twin ferrules are listed
+    assert "psu24.dc_out.+V: 2 conductors in one twin ferrule, and MW_BARRIER_5 gives no ferrule_max or wire range: " \
+        "the strip's twin-ferrule fit not read" in rated
     assert "drv_x.control.PUL-: 2 conductors on one pin, its port's hardware no Socket" in rated
     assert "5V, its rated volts (7mA to 16mA)" in got["wiring_ok(levels, board.x_step.S)"][1]
 
@@ -361,3 +366,122 @@ def test_the_plotter_passes_wiring_ok(monkeypatch):
     assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
     assert "winding A (BK and GN) on board.motor1.M1_OUT1A and board.motor1.M1_OUT1B" in \
         got["wiring_ok(polarity, board.motor1.M1_OUT1A)"][1]
+
+
+# ---- fix batch 3 -----------------------------------------------------------------------------------------------------
+
+SWAPPED_AB = {1: ("A+", "B+"), 2: ("A-", "B-"), 3: ("B+", "A+"), 4: ("B-", "A-")}  # the windings swapped
+BOTH_REVERSED = {1: ("A+", "A-"), 2: ("A-", "A+"), 3: ("B+", "B-"), 4: ("B-", "B+")}
+SWAPPED_AND_REVERSED = {1: ("A+", "B-"), 2: ("A-", "B+"), 3: ("B+", "A+"), 4: ("B-", "A-")}
+
+
+def test_a_motors_direction_is_read_by_parity_and_warned_once():
+    """Minor 2: winding A reversed, B reversed and A and B swapped each turn the motor the other way, two cancel; the
+    warning once a motor, on its A+'s net."""
+    got = results(bed.drive(motor_wiring=SWAPPED_AB))
+    warned = {k: v for k, v in got.items() if v[2]}
+    assert set(warned) == {"wiring_ok(polarity, drv.motor.B+)"} and not failures(bed.drive(motor_wiring=SWAPPED_AB))
+    assert "mot.lead turns the other way: swap B+ and B- or invert the axis in firmware ($3) (windings A and B " \
+        "swapped" in warned["wiring_ok(polarity, drv.motor.B+)"][1]
+    for wiring in (BOTH_REVERSED, SWAPPED_AND_REVERSED):
+        got = results(bed.drive(motor_wiring=wiring))
+        assert not any(v[2] for v in got.values()) and not failures(bed.drive(motor_wiring=wiring))
+        assert any("turns its usual way" in v[1] and "cancel" in v[1] for v in got.values())
+
+
+def test_a_common_anode_opto_passes_and_one_with_no_output_is_open():
+    def build(self, port, wiring):
+        self.psu = bed.supply(0)
+        self.drv = bed.driver(200)
+        self.src = bed.device("Sink", [("p", bed.Power.signal("out", volts=5 * V, form="logic"),
+                                        (Pin("5V", "+", source=bed.FIX),
+                                         Pin("S", "out", net="step", level=5 * V, source=bed.FIX)), False),
+                                       ("q", bed.Power.signal("in", form="logic"),
+                                        (Pin("IN", "in", net="step", source=bed.FIX), Pin("G", "-", source=bed.FIX)),
+                                        False)], 100)
+        self.c = Cable("CF9_3X014", ends=(getattr(self.src, port), self.drv.control), wiring=wiring,
+                       spare=tuple(k for k in (1, 2, 3) if k not in wiring))
+
+    anode = bed._machine(lambda self: build(self, "p", {1: ("5V", "PUL+"), 2: ("S", "PUL-")}))
+    got = {k: v for k, v in failures(anode).items() if "polarity" in k}
+    assert got == {}, got  # common anode: its in+ on the + rail, its in- sunk by the output
+    open_ = bed._machine(lambda self: build(self, "q", {1: ("IN", "PUL+")}))
+    got = failures(open_)
+    assert any("drv.control.PUL+ (in+ step) has no output on its net: the opto is open, never lit" in v
+               for k, v in got.items() if "polarity" in k), got
+
+
+def test_an_opto_over_its_volts_names_its_sources_resistor_for_those_volts_first_else_computes_one():
+    """Minor 3: the source's resistors once each, the one for the output's volts first; for volts it gives none,
+    (V - V_rated) / i (its typical, else the middle of its range)."""
+    at24 = failures(bed.step(volts=24 * V))["wiring_ok(levels, board.x_step.S)"]
+    assert "add a series resistor: 2k at 24V, 1k at 12V (its source)" in at24, at24
+    at9 = failures(bed.step(volts=9 * V))["wiring_ok(levels, board.x_step.S)"]
+    assert "a series resistor of about 348 ohm ((9 - 5)V / 11.5mA, the middle of its 7mA to 16mA); its source " \
+        "gives 1k at 12V, 2k at 24V" in at9, at9
+
+
+def test_a_twin_ferrule_on_a_strip_that_gives_no_ferrule_max_or_wire_range_is_listed(monkeypatch):
+    """Important 4: the twin ferrule's fit is not read where the socket gives neither figure: said and rated."""
+    strip = bed.Socket("W5_BED_STRIP", rating=16.0, volts=300.0, takes=("ferrule",), pitch=5.08,
+                       what="a bed's strip with no ferrule_max or wire range", source=bed.FIX)
+    monkeypatch.setattr(bed, "BLOCK", strip)
+    got = results(bed.step())
+    status, message, _, _ = got["wiring_ok(landed, x_step)"]
+    assert status == PASS and "a twin ferrule (0.14 + 0.14mm²; its fit not read: W5_BED_STRIP gives no " \
+        "ferrule_max or wire range)" in message, message
+    assert "drv.control.PUL-: 2 conductors in one twin ferrule, and W5_BED_STRIP gives no ferrule_max or wire " \
+        "range: the strip's twin-ferrule fit not read" in got["wiring_ok(rated, bed)"][1]
+
+
+def test_an_ac_loads_open_neutral_is_said_as_w4s_single_line():
+    """Minor 5: the supply's N (an ac load's, optional) left open is said with NEUTRAL_RULE, not as an optional
+    pin."""
+    message = results(bed.mains())["wiring_ok(landed, w_out)"][1]
+    assert "psu.ac_in.N: N: not modelled (W4's single-line mains" in message, message
+    assert "optional: psu.ac_in.N" not in message
+
+
+def test_a_declared_core_the_cable_lacks_names_a_bigger_cable():
+    from aicad.parts.cables import WiringError
+
+    def build(self):
+        self.psu = bed.supply(0)
+        self.board = bed.board(100)
+        self.drv = bed.driver(200)
+        self.x_step = Cable("CF9_3X014", ends=(self.board.x_step, self.drv.control),
+                            wiring={1: ("S", "PUL+"), 2: ("D", "DIR+"), 3: ("G", ("PUL-", "DIR-")), 4: ("E", "ENA+")})
+
+    with pytest.raises(WiringError) as err:
+        bed._machine(build)
+    assert "core 4 is not one of them: a cable with 4 cores or more (the catalogue's CF10_4X025C)" in str(err.value)
+
+
+def test_wiring_ok_declares_from_the_runs_own_nets():
+    """Minor 7: inside a run the declaration and the measures read one `Nets` object."""
+    asm = bed.step()
+    with running(CheckRun()) as run:
+        wiring_ok(asm)
+        kept = run.nets[id(asm)][1]
+        assert nets_for(asm) is kept and kept.landings is landings_for(asm)
+
+
+def test_the_plotters_servo_cable_lands_its_pulse():
+    """Important 5: the EiBotBoard's RB1 on the SG90's orange: all three cores of the servo's lead and cable."""
+    import sys
+
+    from tests.parts.test_w5_wiring import _example
+
+    mp = pytest.MonkeyPatch()
+    try:
+        plotter = _example(mp, "plotter", "Plotter", "plotter.py")
+    finally:
+        mp.undo()
+        for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:
+            sys.modules.pop(k, None)
+    got = results(plotter)
+    assert "servo_lead: 3 cores landed at both ends (matched), 0 spares" in got["wiring_ok(landed, servo_lead)"][1]
+    assert "servo_cable: 3 cores landed at both ends (matched), 0 spares" in got["wiring_ok(landed, servo_cable)"][1]
+    assert "x.servo.lead.OR returns to board.servo.RB1's - through net board.servo.GND" in \
+        got["wiring_ok(reference, board.servo.RB1)"][1]
+    assert "board.servo.RB1 RB1" in got["wiring_ok(firmware, plotter)"][1]

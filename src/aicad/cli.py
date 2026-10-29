@@ -16,10 +16,11 @@
                                               (<part>-explode-<view>.png) from the build orders
     aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
     aicad drawing TARGET [--part P] [--sheet A3] [--scale 1:2] [--views front,top,iso] [--section A:x=80[:front]]
-                  [--detail B:30,40:8:5[:top]] [--format svg,pdf,png,dxf] [--assembly [PATH]]
+                  [--detail B:30,40:8:5[:top]] [--format svg,pdf,png,dxf] [--assembly [PATH]] [--wiring]
                                               ISO drawings of the made parts (M9), written to
                                               <out>/drawings/<id>-<part>.svg, .pdf and .png (.dxf);
-                                              --assembly the assembly sheet, balloons and BOM table
+                                              --assembly the assembly sheet, balloons and BOM table;
+                                              --wiring the wiring diagram (wiring.pdf, .svg, .png)
     aicad sim     TARGET --sweep KEY=START..STOP [--steps N] [--probe PREFIX,...] [--measure EXPR] [--checks]
                                               simulation mode: the model built at each step of a
                                               param (a pose, a load, a size), its probes read; a
@@ -577,7 +578,7 @@ def cmd_drawing(args) -> int:
     extra = {"part": args.part, "sheet": args.sheet, "scale": args.scale, "views": args.views,
              "sections": args.section or None, "details": args.detail or None, "formats": args.format,
              "out_dir": str(Path(args.out).resolve()) if args.out else None, "width": args.width,
-             "checks": args.checks, "assembly": args.assembly}
+             "checks": args.checks, "assembly": args.assembly, "wiring": args.wiring or None}
     built = _build(args, "drawing", **{k: v for k, v in extra.items() if v is not None})
     if isinstance(built, int):
         return built
@@ -1127,6 +1128,11 @@ def parser() -> argparse.ArgumentParser:
                      "the root's, or the assembly at PATH's, in iso with a balloon on each BOM row in view and the "
                      "BOM table, written as <out>/drawings/assembly.pdf (a page a sheet), .svg and .png "
                      "(assembly-2.svg for sheet 2); takes no --part, --views, --section or --detail")
+    cmd.add_argument("--wiring", action="store_true", help="the wiring diagram instead (W5): each part with a "
+                     "landed port a box of its pins, each pin labelled with where its cores land, each cable a line, "
+                     "in columns by circuit stage, on A3 sheets, written as <out>/drawings/wiring.pdf (a page a "
+                     "sheet), .svg and .png (wiring-2.svg for sheet 2); takes no --part, --views, --section, "
+                     "--detail, --scale or --assembly")
     cmd.add_argument("--width", type=int, metavar="PX", help="the PNG's width in pixels (default: 1600 for A3, "
                      "scaled for the others)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)

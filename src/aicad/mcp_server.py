@@ -821,6 +821,12 @@ class AicadTools:
                             "BOM row in view and the BOM table (continued on more sheets), written as "
                             "drawings/assembly.pdf, .svg and .png (assembly-2.svg for sheet 2); or an assembly's "
                             "path for that one's. Takes no part, views, sections or details")] = None,
+            wiring: Annotated[bool | None, Field(
+                description="true for the wiring diagram instead (W5): each part with a landed port a box of its "
+                            "pins, each pin labelled with where its cores land (destination addressing), each cable "
+                            "a line, in columns by circuit stage, on A3 sheets: drawings/wiring.pdf, .svg and .png "
+                            "(wiring-2.svg for sheet 2). Takes no part, views, sections, details, scale or "
+                            "assembly")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Draw a made part as an ISO drawing (M9): exact hidden-line views in its shop frame (the frame its fab-pack
@@ -834,7 +840,7 @@ class AicadTools:
         `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes",
         "diagnostics"}]}`, `removed` the stale files of formats not written now, `diagnostics` each feature the drawing
         neither locates nor sizes (info `undimensioned-feature`) and each declared dimension measuring outside its own
-        limits (warning `drawing-tolerance`). With `assembly`, one row, `"id": "ASM"`, with `"sheets"`. Refused
+        limits (warning `drawing-tolerance`). With `assembly`, one row, `"id": "ASM"`, with `"sheets"`; with `wiring`, one row, `"id": "WIR"`. Refused
         (bad-drawing-args): a part that is not made, a section plane that misses the body or that the view sees
         face on, a detail that holds nothing or does not enlarge, a reused label, a scale not in ISO 5455."""
         from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM, parse_detail, parse_section
@@ -854,7 +860,7 @@ class AicadTools:
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, part=part, sheet=sheet, scale=scale, views=views,
                               sections=cuts or None, details=circles or None, formats=formats, out_dir=out_dir,
-                              width=width, assembly=assembly, checks=checks)
+                              width=width, assembly=assembly, wiring=wiring, checks=checks)
 
         def images(output, tree, project):
             pngs = [d.pop("png") for d in output["drawings"] if "png" in d]

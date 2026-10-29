@@ -572,6 +572,9 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             assembly = write_assembly(result, profile, tmp / DRAWINGS_DIR, bom=bom, default=DRAWING_FORMATS)
         except AicadError as err:
             assembly_gap = f"{err.code}: {err.message}"
+        from aicad.kernel.drawing_wiring import write_wiring  # W5: drawings/wiring.svg and .pdf, where cores land
+
+        write_wiring(result, tmp / DRAWINGS_DIR, formats=("svg", "pdf"), keep_going=True)
         _write(tmp / DRAWINGS_DIR / DRAWINGS_INDEX, index_md(root_path, drawings, assembly, assembly_gap).encode())
 
         def short(d):

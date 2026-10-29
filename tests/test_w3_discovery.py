@@ -189,7 +189,9 @@ def test_the_page_and_the_guide_say_each_rule_by_its_name():
 
 
 def _blocks() -> list:
-    return [b for b in code_blocks(GUIDE.read_text(encoding="utf-8"), path=GUIDE) if b.lang == "python"]
+    """W3's three examples: sections 1 to 5's blocks (W5's section 7 has its own, tests/test_w5_discovery.py)."""
+    text = GUIDE.read_text(encoding="utf-8").split("\n## 7. Wiring to the pin")[0]
+    return [b for b in code_blocks(text, path=GUIDE) if b.lang == "python"]
 
 
 def _machine(source: str):

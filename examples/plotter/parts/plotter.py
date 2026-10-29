@@ -49,6 +49,14 @@ the lead's peak beside the regulator's verdict and does not count it, and the bo
 line in the fab pack's GAPS.md (the pen lift does not stall: the pen's follower leaves the horn at pen-down). The
 board's V+ takes 0.67 of each motor output and the whole of the servo regulator's (linear). electrics_ok(self) at
 40°C and 20%: the supply gives 1.93A of 4.2A (46%: 0.67 x 2 x 1.25A + 0.25A); 270 checks in all (260 before the sheaths' apart rule and the crossings' crossing rule, five each: one on each of its five cables).
+The wiring (W5, wiring to the pin): wiring_ok(self) passes, 26 rules, every core landed by matching (no wiring=): each
+motor's stock lead BK GN RD BU on the EiBotBoard's M1_OUT1A/1B/2A/2B (M2_ for Y), each winding on one output pair (the
+board's file); the feed's DC pair on the board's VIN0 and GND, two cores spare; the SG90's lead BN RD OR on the
+carriage's junction pins 1 to 3 and the chain cable on from them to JP1's GND, 5V_SVO and RB1, so the servo's pulse
+lands RB1 on its orange (before W5 fix batch 3 the servo cables landed GND and 5V only). The pulse's net returns
+through the board's GND; its level is not read (the EBB's RB1 high volts and the SG90's input window are unpublished:
+the one item rated lists). The EBB runs its own firmware, so firmware reads RB1, the PIC's own pin name, and there is
+no FluidNC file; the motor outputs are the board's own drivers, not controller pins.
 
 Options. (1) Kinematics: a fixed gantry on X over a moving bed on Y (chosen) or a moving gantry (X riding on two Y
 rails). The moving bed keeps both motors and belts still, one belt in the bed's middle pulls it square on two rods

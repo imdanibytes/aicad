@@ -343,6 +343,47 @@ the work, so the tool moves -), Z homes +; $5 = 1 (the three switches NC); $25 t
 are rated for; $130 to $132 each stroke plus its switch's earliest trip past the travel's end. Not derived: the
 motors' directions ($3) and the drivers' switch table (GAPS.md, the README's commissioning steps).
 
+The wiring (W5, wiring to the pin): every electrical part's ports carry their pins, each set sourced (the DM556T's P1
+PUL+ PUL- DIR+ DIR- ENA+ ENA- and P2 +V GND A+ A- B+ B- from its manual, the DLC32's E S D G, limit headers and J18
+from its pin sheet and schematic, the LRS strips' L N FG -V +V, the D2HW's C NO NC, the contactor's and buttons' IEC
+60947 numbers); the converter's (this example's own part) are derived from its ports' Power, assumed. All 31 cables
+land by matching, no wiring= anywhere. wiring_ok(self) holds landed and cores on each cable, polarity, levels and
+reference on each net, the board's firmware names and what it could not read (rated), 109 rules, all passing.
+How they land: each step cable (CF9_3X014, 3 cores) S->PUL+, D->DIR+ and G->PUL- and DIR-, bridged at the driver (the
+common cathode: one core, a link wire from PUL- to DIR-, a WireViz loop), the board's E and the driver's ENA+/ENA-
+left open (the DM556T's manual: "By default it is left UNCONNECTED (ENABLED)", open_ok); the step and dir nets at the
+board's 5V, the DM556T's rated volts (7 to 16mA); each limit cable COM->GND and NC->IO (gpio.34 to .36), the header's
+5V and the switch's NO left open, one core spare; each feed (CF9_4X05) one DC pair, two cores spare, the three driver
+feeds spread over the LRS-350's -V(1..3)/+V(1..3); the motors' stock leads A+ A- B+ B- by colour on the joins' pins 1
+to 4 (x_join, y_join, z_join: Terminal housings, junctions), their chain cables on from pins 1 to 4 to the drivers' A+
+A- B+ B-, each winding on one driver phase, none reversed; the spindle's 4G cable + and - on the governor's low-side
+switched output (common=False: its M- is not its GND), two spare; pwm GND and IO32 on the converter, speed its out and
+- on the governor's 0-10V and GND. The mains box's wires land one core each (the inlet's L on the contactor's 1/L1 and
+on to the stop's 11 and pole 2's 3/L2, the stop's 12 to the start's 13 and the hold-in pole's 5/L3, the start's 14 and
+the hold-in's 6/T3 to the coil's A1), the cords' L on the supplies' L from 2/T1 and 4/T2 and their green-yellow from
+the stud (pe=); each cord's blue is its unmodelled neutral (W4's single line: a carry-over), never a spare to cut
+back. psu24's strip has one +V and one -V and two loads (board_feed, conv_feed): each holds two conductors, landed in
+a twin ferrule (0.5 + 0.5mm²), its fit not read (Mean Well gives no wire range for the LRS-50's strip). Decision
+(recorded): kept. The converter fed from the DLC32's J18 12/24V instead would move a supply load behind the board's
+own input and change the circuits electrics_ok reads, and a WAGO splice adds a part and a cable; two conductors in a
+twin ferrule on one screw terminal is how a panel builder lands them.
+The 13 items rated lists (rated="list"; "all" fails on them): the converter's six derived pins, its PWM input's and
+0-10V output's unpublished levels (so those two nets are not read), psu24's twin ferrules on +V and -V, and the
+bridged PUL- on each driver's P1 (two conductors on a pin whose port names no Socket). The reviews seeded faults into
+this file (tests/parts/test_w5_router_seeded.py): a swapped phase fails "the motor will not turn", a reversed feed
+"reversed ... land each + on a +", ENA made needed "4 cores needed, the cable has 3" naming CF10_4X025C, a speed cable
+with no return "the signal floats", step and dir swapped "swap cores 1 and 2", a reversed opto "its LED never
+conducts", PWM straight onto the governor's 0-10V "a converter between them", the DLC32's step at 3.3V "under its 4 to
+5V high window"; a reversed spindle read as a short to psu24's 0V until fix batch 3 made the governor's spindle output
+common=False (now "the motor turns backwards"); fix batch 3 also added the rules that fail step onto dir, a reversed
+opto and an opto under its window.
+Outputs: the fab pack's wiring.md (per cable each core and its pins, its bridges and spares; per part a terminal
+table, each pin with what lands there and where from), drawings/wiring.svg and .pdf (aicad drawing parts/router.py
+--wiring), controller/fluidnc-axes.yaml with the landed pins (X I2SO.1/I2SO.2 and gpio.36, Y I2SO.5/I2SO.6 and
+gpio.35, Z I2SO.3/I2SO.4 and gpio.34, the i2so bus, the spindle's PWM on gpio.32; NO_PIN only on the unlanded shared
+disable and the spindle's enable and direction) and its README's commissioning (continuity per net, polarity per
+supply output, the drivers' switches, first power with the motors unplugged); aicad export --format cables writes
+router.wiring.md beside router.harness.yml, whose connectors carry the real pins (the bridge a loop).
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *

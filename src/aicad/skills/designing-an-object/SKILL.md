@@ -56,16 +56,10 @@ names one; otherwise read it by name).
    part count, which checks and lints pass, and what differs (parts, params,
    joints). Cite its numbers in the why. Mockups from image generation or
    a web search stay outside aicad.
-3. **Pieces.** One `Part` per physical piece, as a maker's cutting or parts
-   list would have it; bought-in parts (a board, a bearing) too, with
-   `process = "none"` and their material. An `Assembly` makes them and
-   attaches each to what holds it, one step at a time, in the order they go
-   together: `attach(self.rail.foot, to=self.base.left_holes)` (two hole
-   patterns), `attach(self.leg.facing("+z"), to=self.top.facing("-z"),
-   at=xyz(x=..., y=...))` (a child's outer face, a point in that child's
-   axes); `.at()` only for the first part, or one placed on nothing. A
-   repeat is a list (`self.legs = [Leg() for ...]`), never `setattr`. It
-   never has a body of its own.
+3. **Pieces.** One `Part` per physical piece, as a maker's parts list has it;
+   bought-in parts too (`process = "none"`). An `Assembly` makes them and
+   `attach()`es each to what holds it, in order (`examples/monitor_stand.py`);
+   a repeat is a list, `.at()` only for the first part; no body of its own.
 4. **Model.** For each piece, follow the skills that cover it: joints from the
    wood kit (`making-joints`), holes from a hole spec (`hole.clearance()`,
    `hole.insert()`: `aicad help holes`), `fit()` or a `Plug`

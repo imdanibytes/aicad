@@ -2446,10 +2446,6 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
         port = owner._ports.get(value._name)
         if port is not None and port.ref is value:  # a feature exported under its own name: its port
             return port
-        ports = ", ".join(owner.ports) or "none"
-        raise EncapsulationError(f"{how} uses {value.path}, which is internal to {owner.path}; use one of its ports "
-                                 f"({ports}), or declare one: self.port(\"{value._name}\", self.{value._name})",
-                                 path=part.path, source=source)
     raise ModelError(f"{how} takes ports or datums, got {_what(value)}{_param_note(part, value)}", path=part.path,
                      code="bad-joint", source=source)
 

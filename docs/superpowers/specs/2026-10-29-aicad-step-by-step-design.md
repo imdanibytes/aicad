@@ -101,3 +101,18 @@ is a change to a rule the main spec calls non-negotiable, so it is Daniel's call
   (about 60 new ports in the router, table and shed).
 - **A sentence layer on top:** a separate imperative builder (`steps.create(...).attach(...).use(...)`) that
   writes ordinary nodes underneath; two ways to write everything.
+
+## Outcome
+
+Phase 1 landed: A (`facing()`, outer faces as ports, read on the body as the assembly cuts it), B (`attach()`), C (lists
+of children and of kit calls, overrides per item at any level of nested lists), E for the table, the shed and the new
+monitor stand (each rewrite's geometry checked part by part against master: identical), F (the skill, the README and
+the assembly guide). OCCT 510-519 unused.
+
+- D, the build order's ties taken from `build()`'s steps, is left out: it reordered the router's order and the X1
+  legends' with no gain in what the order verifies. Carry-over: revisit with the router's rewrite.
+- Finding: an `attach()` is a joint, and a part held by a joint alone goes on with its host. The table's pegs had to
+  attach to the tongue they pin, not the breadboard, or the breadboard could never slide on past them.
+- Carry-overs: matched holes (a drill through a mating part's hole-pattern port, so the router's Base stops repeating
+  every bought part's placement), then the router's top level as steps; sizing a part from a sibling; `facing()` on
+  an exported list item of a sub-assembly; `placed_by` records an `attach()` as a joint.

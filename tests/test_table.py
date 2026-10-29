@@ -32,7 +32,7 @@ def test_it_builds_clean(result):
     names = [c.name for c in result.checks]
     assert len(names) == 11 and sum(n.startswith("wood mt_") for n in names) == 8
     stock = {d.path.rsplit(".", 1)[-1]: d.message for d in result.diagnostics if d.code == "wood-stock"}
-    assert "12/4" in stock["leg_0"] and "5/4" in stock["apron_s"]
+    assert "12/4" in stock["legs[0]"] and "5/4" in stock["apron_s"]
 
 
 def test_the_top_moves_freely(result):

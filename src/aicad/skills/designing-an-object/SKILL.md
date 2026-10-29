@@ -58,8 +58,14 @@ names one; otherwise read it by name).
    a web search stay outside aicad.
 3. **Pieces.** One `Part` per physical piece, as a maker's cutting or parts
    list would have it; bought-in parts (a board, a bearing) too, with
-   `process = "none"` and their material. An `Assembly` places them with
-   `.at()`, `.on()` or `joint()`; it never has a body of its own.
+   `process = "none"` and their material. An `Assembly` makes them and
+   attaches each to what holds it, one step at a time, in the order they go
+   together: `attach(self.rail.foot, to=self.base.left_holes)` (two hole
+   patterns), `attach(self.leg.facing("+z"), to=self.top.facing("-z"),
+   at=xyz(x=..., y=...))` (a child's outer face, a point in that child's
+   axes); `.at()` only for the first part, or one placed on nothing. A
+   repeat is a list (`self.legs = [Leg() for ...]`), never `setattr`. It
+   never has a body of its own.
 4. **Model.** For each piece, follow the skills that cover it: joints from the
    wood kit (`making-joints`), holes from a hole spec (`hole.clearance()`,
    `hole.insert()`: `aicad help holes`), `fit()` or a `Plug`

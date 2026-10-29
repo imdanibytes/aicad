@@ -507,12 +507,14 @@ class Overrides:
     def _full(self, key: str) -> str:
         return key if "." in key else f"{self.root_path}.{key}"
 
-    def _matches(self, part_path: str, cls: type[Part]) -> list[tuple[str, str, object]]:
+    def _matches(self, part_path: str, cls: type[Part], listed: bool = False) -> list[tuple[str, str, object]]:
         """`(param, key, value)` for each override of the part at `part_path`.
         An instance of a part pattern (`bookshelf.posts[2]`, or a part inside
         one) takes the keys of the pattern (`bookshelf.posts.height`): its
         instances share one set of params (spec §3.5). A key naming one
-        instance (`bookshelf.posts[0].height`) is `bad-override`."""
+        instance (`bookshelf.posts[0].height`) is `bad-override`, but one
+        naming an item of a list of parts (`shed.studs[2].height`, `listed`:
+        step-by-step spec §2 C) applies to that item alone, after the list's."""
         shared = _unindexed(part_path)
         out = []
         for key, text in self.raw.items():
@@ -520,9 +522,11 @@ class Overrides:
             owner, _, param = full.rpartition(".")
             if param not in cls._param_specs:
                 continue
-            if owner == shared:
+            if owner == shared or (listed and owner == part_path):
                 out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
                 self.used.add(key)
+            elif listed and _unindexed(owner) == shared and owner != shared:
+                continue  # another list item's own key
             elif _unindexed(owner) == shared:
                 self.used.add(key)
                 raise OverrideError(
@@ -548,7 +552,8 @@ class Overrides:
         its `build()` keeps the override (`keep()`). A child already recorded
         (used before it was assigned to its parent) cannot take an override:
         that is a `frozen-part` error."""
-        matches = self._matches(child.path, type(child))
+        matches = self._matches(child.path, type(child), listed=child.__dict__.get("_listed", False))
+        matches.sort(key=lambda m: self._full(m[1]).rpartition(".")[0] == child.path)  # a list item's own key last
         if not matches:
             return
         if child._recorded:

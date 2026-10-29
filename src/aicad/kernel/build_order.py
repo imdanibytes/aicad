@@ -18,7 +18,8 @@ children go on, planned by greedy disassembly read backwards and verified.
   one unit). Cables and belts are fitted last, so off first, and left out of every sweep (Decision 23).
 - **Ties** (`_tie`): the agent's `order=` first (the latest-listed part still on comes off next, as the order is a
   build order read backwards), then a part others stand on comes off last (support-first, Decision 22: one
-  that holds them up, `_holds_up`, not one that only hangs from them), then the smallest by volume, then by name.
+  that holds them up, `_holds_up`, not one that only hangs from them), then the one `build()` recorded last (its
+  steps are the build order: step-by-step spec §2 D), then the smallest by volume, then by name.
 - **Verified**: the order found is verified once more by `states.verify(without=order)`, and only then does the
   check pass. Each printed step is tagged `verified` (Principle 4).
 - **The record** (`Plan`, `Step`): the check's message is the order in words, one line per step; its `measured`
@@ -839,11 +840,13 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     for s, t in stands:
         under.setdefault(t, []).append(s)
 
+    written = {k: -i for i, k in enumerate(node.children)}  # build()'s steps: the last written comes off first
+
     def tie(k, remaining):
         if k.startswith(GLUE_UP):  # a glue-up only after every part alone
-            return (True, math.inf, vols[k])
+            return (True, math.inf, math.inf, vols[k])
         support = any(s in remaining and s != k and (s not in riders or s in freed) for s in under.get(k, ()))
-        return (support, vols[k], 0.0)
+        return (support, written.get(k, 0), vols[k], 0.0)
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
     riders = _riders(node, ctx.g, keys, start)

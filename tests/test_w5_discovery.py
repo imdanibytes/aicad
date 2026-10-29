@@ -164,6 +164,25 @@ def test_the_example_builds_with_every_check_passing(bay):
     assert rated.startswith("1 pin or level not read") and "driver.control.PUL-" in rated
 
 
+def test_the_guides_bay_gets_its_wiring_md_and_bom_wiring_rows_from_the_fab_pack(tmp_path):
+    """Fix batch 4 (I6, I5): the guide points the bay at the fab pack, which writes wiring.md wherever a cable lands a
+    pin, its terminals said not read with no cables_ok, and buys the step cable's bridge's link wire in the BOM."""
+    from aicad.fab.wiring import NO_TERMINALS
+    from aicad.kernel.export import export
+
+    result = build(_machine(wh.EXAMPLE)(), deferred=True)
+    got = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in got, got
+    text = (tmp_path / "fab" / "wiring.md").read_text(encoding="utf-8")
+    assert f"; terminals {NO_TERMINALS}" in text and "| 3 | - | board.x_step G | driver.control PUL-, DIR- (bridged) " \
+        "|   |   | matched |" in text
+    bom = (tmp_path / "fab" / "bom.md").read_text(encoding="utf-8")
+    assert "## Wiring: link wires and twin ferrules (wiring.md)" in bom
+    assert "| link wire 0.14mm², 30mm | 1 | each | driver.control PUL- to DIR- |" in bom
+    guide = _flat(_section())
+    assert "--format fab" in guide and "aicad drawing parts/bay.py --wiring" in guide and "not read" in guide
+
+
 def _failures(machine) -> dict:
     found = nets(machine)
     from aicad.parts import wiring_ok

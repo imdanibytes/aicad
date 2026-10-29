@@ -354,8 +354,8 @@ common cathode: one core, a link wire from PUL- to DIR-, a WireViz loop), the bo
 left open (the DM556T's manual: "By default it is left UNCONNECTED (ENABLED)", open_ok); the step and dir nets at the
 board's 5V, the DM556T's rated volts (7 to 16mA); each limit cable COM->GND and NC->IO (gpio.34 to .36), the header's
 5V and the switch's NO left open, one core spare; each feed (CF9_4X05) one DC pair, two cores spare, the three driver
-feeds spread over the LRS-350's -V(1..3)/+V(1..3); the motors' stock leads A+ A- B+ B- by colour on the joins' pins 1
-to 4 (x_join, y_join, z_join: Terminal housings, junctions), their chain cables on from pins 1 to 4 to the drivers' A+
+feeds spread over the LRS-350's -V(1..3)/+V(1..3); the motors' stock leads BK GN RD BU (A+ A- B+ B-, the 23HS22's
+instruction manual's colours: LEAD_23HS22's row) on the joins' pins 1 to 4 (x_join, y_join, z_join: Terminal housings, junctions), their chain cables on from pins 1 to 4 to the drivers' A+
 A- B+ B-, each winding on one driver phase, none reversed; the spindle's 4G cable + and - on the governor's low-side
 switched output (common=False: its M- is not its GND), two spare; pwm GND and IO32 on the converter, speed its out and
 - on the governor's 0-10V and GND. The mains box's wires land one core each (the inlet's L on the contactor's 1/L1 and
@@ -363,7 +363,8 @@ on to the stop's 11 and pole 2's 3/L2, the stop's 12 to the start's 13 and the h
 the hold-in's 6/T3 to the coil's A1), the cords' L on the supplies' L from 2/T1 and 4/T2 and their green-yellow from
 the stud (pe=); each cord's blue is its unmodelled neutral (W4's single line: a carry-over), never a spare to cut
 back. psu24's strip has one +V and one -V and two loads (board_feed, conv_feed): each holds two conductors, landed in
-a twin ferrule (0.5 + 0.5mm²), its fit not read (Mean Well gives no wire range for the LRS-50's strip). Decision
+a twin ferrule (0.5 + 0.5mm², an AI-TWIN 2X 0,5 - 8 WH), its fit not read (Mean Well gives no wire range for the
+LRS-50's strip). Decision
 (recorded): kept. The converter fed from the DLC32's J18 12/24V instead would move a supply load behind the board's
 own input and change the circuits electrics_ok reads, and a WAGO splice adds a part and a cable; two conductors in a
 twin ferrule on one screw terminal is how a panel builder lands them.
@@ -378,12 +379,16 @@ conducts", PWM straight onto the governor's 0-10V "a converter between them", th
 common=False (now "the motor turns backwards"); fix batch 3 also added the rules that fail step onto dir, a reversed
 opto and an opto under its window.
 Outputs: the fab pack's wiring.md (per cable each core and its pins, its bridges and spares; per part a terminal
-table, each pin with what lands there and where from), drawings/wiring.svg and .pdf (aicad drawing parts/router.py
---wiring), controller/fluidnc-axes.yaml with the landed pins (X I2SO.1/I2SO.2 and gpio.36, Y I2SO.5/I2SO.6 and
-gpio.35, Z I2SO.3/I2SO.4 and gpio.34, the i2so bus, the spindle's PWM on gpio.32; NO_PIN only on the unlanded shared
-disable and the spindle's enable and direction) and its README's commissioning (continuity per net, polarity per
-supply output, the drivers' switches, first power with the motors unplugged); aicad export --format cables writes
-router.wiring.md beside router.harness.yml, whose connectors carry the real pins (the bridge a loop).
+table, each pin with what lands there and where from, the cords' earth cores on psu.fg, psu24.fg and governor.pe
+included), drawings/wiring.svg and .pdf (aicad drawing parts/router.py --wiring), the BOM's wiring rows (three 30mm
+0.14mm² link wires, PUL- to DIR- at each driver; two AI-TWIN 2X 0,5 - 8 WH twin ferrules, psu24's +V and -V),
+controller/fluidnc-axes.yaml with the landed pins (X I2SO.1/I2SO.2 and gpio.36, Y I2SO.5/I2SO.6 and gpio.35, Z
+I2SO.3/I2SO.4 and gpio.34, the i2so bus and FluidNC's stepping engine I2S_STATIC, dir_delay_us 5 from the DM556T's
+5μs direction setup, the spindle's PWM on gpio.32; NO_PIN only on the unlanded shared disable and the spindle's
+enable and direction) and its README's commissioning (continuity per net, the earth by the protective bonding test,
+polarity per supply output with the spindle unplugged for the governor's + to - check, the drivers' switches, first
+power with the motors unplugged); aicad export --format cables writes router.wiring.md beside router.harness.yml,
+whose connectors carry the real pins (the bridge a loop).
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *

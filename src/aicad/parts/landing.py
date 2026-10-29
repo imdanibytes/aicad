@@ -919,6 +919,78 @@ def _junction_names(origin, first) -> tuple:
     return tuple(str(i) for i in range(1, n + 1))
 
 
+# ---- why a pin is open --------------------------------------------------------------------------------------------
+
+def sheet_words(source: str | None) -> str:
+    """The quoted words of an `open_ok` pin's `source` that say it may stay unconnected (the DM556T's "'By default it
+    is left UNCONNECTED (ENABLED)'"), as "its sheet: '...'", else its first clause."""
+    import re
+
+    source = source or ""
+    hit = re.search(r"'[^']*(?:UNCONNECTED|unconnected)[^']*'", source)
+    return f"its sheet: {hit.group(0)}" if hit else source.split(";")[0]
+
+
+def partner(ld, end, t):
+    """The `open_ok` `Term` at `ld`'s other end that leaves `t` optional (the DM556T's ENA+ for the board's E), else
+    None."""
+    for e, o in ld.optional_open:
+        if e != end and o.pin.open_ok and t.pin.net is not None and o.pin.net == t.pin.net:
+            return o
+    return None
+
+
+OPEN_KINDS = ("unused", "node", "neutral", "open_ok", "contact", "offered", "optional", "far_open", "earth",
+              "needed")
+
+
+def open_reason(term, landings, on=None) -> tuple:
+    """`(kind, text)`: why no core lands on `term`'s pin (`OPEN_KINDS`), read by `wiring.md`'s notes and terminal
+    tables (`aicad.fab.wiring`) and the wiring diagram's `open:` marks (`aicad.drawing.wiring`), each wording it its
+    own way. `on` `(landing, end)` names the cable whose pairing to read (else the first that leaves the pin optional):
+
+    - "unused" (its role); "node": a rail pin whose strip's other pins of its role are landed ("one node with -V(2)
+      inside the part"); "neutral": an `N` (`NEUTRAL_RULE`, W4's single line);
+    - "open_ok": its sheet lets it stay unconnected (the sheet's words); "contact": a switch contact its wiring leaves
+      ("the switch is wired NC"); "offered": a rail its part offers, not needed; "optional": not needed;
+    - "far_open": optional on a cable whose other end may stay unconnected (text: its pair, as "its pair, drv_x.control
+      ENA+, may stay unconnected", or "what it pairs with at the other end may stay unconnected");
+    - "earth": a `PE` (earthing is `electrics_ok`'s, by `pe=` cores); "needed": a needed pin no core lands on (its fix
+      `wiring_ok`'s landed rule's)."""
+    port, pin = term.port, term.pin
+    if pin.role == "unused":
+        return "unused", "unused"
+    if pin.role in RAILS:
+        same = [p.name for p in pins_of(port) if p.role == pin.role and p.name != pin.name
+                and landings.at((port, p.name))]
+        if same:
+            return "node", f"one node with {', '.join(same)} inside the part"
+    if pin.role == "N":
+        return "neutral", NEUTRAL_RULE
+    if pin.open_ok:
+        return "open_ok", f"the part works with it unconnected ({sheet_words(pin.source)})"
+    want = needed(port, pin)
+    if on is None:
+        on = next(((ld, e) for ld in landings for e, t in ld.optional_open if t.key == term.key), None)
+    if pin.role in ("no", "nc") and (not want or on is not None):  # the contact the switch's wiring leaves
+        return "contact", f"the switch is wired {'NC' if pin.role == 'no' else 'NO'}"
+    if not want and offered(port, pin):
+        return "offered", "a rail its part offers"
+    if on is not None:
+        ld, end = on
+        here = next((t for e, t in ld.optional_open if e == end and t.key == term.key), term)
+        o = partner(ld, end, here)
+        if o is not None:
+            return "far_open", f"its pair, {o}, may stay unconnected"
+        if want:
+            return "far_open", "what it pairs with at the other end may stay unconnected"
+    if not want:
+        return "optional", "optional"
+    if pin.role == "PE":
+        return "earth", "earthing is electrics_ok's (pe= cores)"
+    return "needed", "wiring_ok's landed rule names the fix"
+
+
 def landings_for(root) -> Landings:
     """`root`'s `Landings`, landed once per check run as the circuits are walked (the run's `landings` memo,
     `aicad.check_run`), fresh outside one, and again for a root re-recorded since (its cables are new). Pure: the

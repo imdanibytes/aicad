@@ -549,7 +549,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
-        wiring = wiring_text(result) if cable_text.strip() else ""  # W5: each core on its pins, each part's terminals
+        wiring = wiring_text(result)  # W5: each core on its pins, each part's terminals (with no cables_ok: unread)
         if wiring:
             _write(tmp / WIRING_FILE, wiring.encode())
         if settings is not None:

@@ -1,7 +1,8 @@
 """W5 Task 6: the wiring diagram (`aicad.drawing.wiring`, `aicad drawing --wiring`, the fab pack's
-`drawings/wiring.svg` and `.pdf`). Its destination labels agree core for core with the landings (criterion 3; Task 5's
-`wiring.md` test cross-links to `Diagram.dests`), its bytes are the same for the same model, and the router's
-sheets have no box over another, no line through a box and no two lines on one another."""
+`drawings/wiring.svg` and `.pdf`). Its destination labels agree core for core with the landings, and on the recorded
+router (no OCCT) with `wiring.md`'s terminal tables and the WireViz harness (criterion 3: one test reads all three),
+its bytes are the same for the same model, and the router's sheets have no box over another, no line through a box
+and no two lines on one another."""
 import importlib.util
 import itertools
 from pathlib import Path
@@ -78,9 +79,47 @@ def test_destination_labels_agree_core_for_core_with_the_landings(router):
     by = {(x.box, x.port, x.pin): x for x in d.dests}
     assert by[("drv_x", "control", "PUL+")].text == f"{ARROW} board.x_step S (x_step 1)"
     assert by[("drv_x", "control", "PUL-")].text == f"{ARROW} board.x_step G (x_step 3, bridged to DIR-)"
+    assert by[("drv_x", "control", "DIR-")].text == f"{ARROW} board.x_step G (x_step 3, link from PUL-)"
     assert by[("board", "x_step", "G")].text == f"{ARROW} drv_x.control PUL-/DIR- (x_step 3)"
     assert "x_step 1" in svg and OPEN_TEXT["open_ok"] in svg and OPEN_TEXT["contact"] in svg
     assert OPEN_TEXT["neutral"] in svg  # the inlet's N, W4's single line
+
+
+def test_the_diagram_wiring_md_and_the_harness_agree_on_the_router(router):
+    """Criterion 3 on the recorded router: every destination the diagram draws (box, port, pin, cable, core) is a
+    row of `wiring.md`'s terminal tables and every landed terminal row a destination; `wiring.md` and the harness
+    (`harness` from the landings' records) agree core for core. The cords' earth cores land on the far pins their
+    `pe=` names (psu.fg, psu24.fg, governor.pe), each a terminal row (fix batch 4, I1)."""
+    from aicad.fab.wiring import Index, harness_wires, parse_tables, wiring_md
+    from aicad.kernel.cable_export import harness
+    from aicad.parts.nets import nets
+    from tests.test_w5_outputs import _records, agree
+
+    found = nets(router)
+    text = wiring_md(router.path, found, {})
+    tables = parse_tables(text)
+    rows = set()
+    for part, got in tables["terminals"].items():
+        for r in got:
+            if r["lands"] == "-":
+                continue
+            cable, _, rest = r["lands"].partition(" core ")
+            rows.add((part, r["port"], r["pin"], cable, int(rest.split()[0])))
+    d = diagram(router, found.landings)
+    dests = {(x.box, x.port, x.pin, x.cable, x.core) for x in d.dests}
+    assert dests - rows == set(), dests - rows
+    assert rows - dests == set(), rows - dests
+    for part, port, pin, cable in (("psu", "fg", "FG", "c_psu"), ("psu24", "fg", "FG", "c_psu24"),
+                                   ("governor", "pe", "PE", "c_gov")):
+        assert (part, port, pin, cable, 3) in rows, (part, port, pin)
+    # the cords' neutral said unmodelled, not "declared None" (fix batch 4)
+    gov = {(r["port"], r["pin"]): r for r in tables["terminals"]["governor"]}
+    assert gov[("ac_in", "N")]["from"] == "- (not landed at mains.k.t2: unmodelled (W4's single-line mains))"
+    assert "declared None" not in text
+    index = Index(found)
+    landed = {ld.cable.path: w for ld in found.landings if (w := harness_wires(ld, index)) is not None}
+    h = harness(router.path, _records(found.landings), None, landed)
+    assert agree(text, h, router.path) >= 60
 
 
 def test_the_same_model_writes_the_same_bytes(router, monkeypatch):

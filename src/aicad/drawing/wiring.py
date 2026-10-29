@@ -8,9 +8,10 @@ destination addressing (as a control panel is documented), laid out with no grap
   each port's pins in the order it prints them (`pins_of`; a junction's pins `1` to `n` as landed; `unused` pins left
   out). Each pin is labelled with each core's destination: `→ drv_x.control PUL+ (x_step 1 BK)`, the far end's port
   and pin (two or more: a bridge there, `PUL-/DIR-`) and the cable, core number and colour; a core landing on two pins
-  at this end says `bridged to` the other. A pin no core lands on is marked `open:` with why (`OPEN_TEXT`: an
-  `open_ok` pin works unconnected, a rail the part offers is not needed, a contact the switch's wiring leaves, W4's
-  single-line neutral). Spare cores are not drawn.
+  at this end says `bridged to` the others on the pin it sits on, and `link from` that pin on the others. A pin no
+  core lands on is marked `open:` with why (`landing.open_reason`'s kind, `OPEN_TEXT`: an `open_ok` pin works
+  unconnected, a rail the part offers is not needed, a contact the switch's wiring leaves, W4's single-line neutral).
+  Spare cores are not drawn.
 - **Columns by circuit stage** (`stages`), from the circuit walk's ends rather than any class: `mains` (every pin
   landed on it a mains `L`, `N` or `PE`: the inlet and the mains box's parts), `supplies` (a mains `L` or `N` and a
   pin that is not: an AC-in supply or speed controller; with no mains, a part with a DC `Power.out` that nothing
@@ -50,7 +51,10 @@ from aicad.drawing.model import (
     box_of,
     canonical,
 )
-from aicad.parts.landing import Term
+from aicad.core.pins import needed, offered
+from aicad.fab.wiring import cable_label
+from aicad.parts.landing import Term, open_reason
+from aicad.parts.nets import port_label
 
 SIZE = "A3"
 TEXT = 2.5  # a pin row's text, mm (ISO 3098's 2.5)
@@ -82,6 +86,8 @@ OPEN_TEXT = {
     "needed": "OPEN: a core must land here",
     "far_open": "open: the far end works unconnected",
     "optional": "open: optional",
+    "node": "open: one node with its landed pin",
+    "earth": "open: earthed by pe= cores",
     "free": "open",
 }
 NOTES = (
@@ -181,11 +187,11 @@ def _below(path: str) -> str:
 
 
 def _port_label(port) -> str:
-    return _below(str(port))
+    return port_label(port)
 
 
 def _cable_label(cable) -> str:
-    return _below(getattr(cable, "path", None) or "cable")
+    return cable_label(cable)
 
 
 def _tree_order(root):
@@ -242,8 +248,10 @@ def _dest(box_label, port, pin_name, ld, core, end) -> Dest:
     cable = _cable_label(ld.cable)
     bridged = tuple(t.pin.name for t in here if t.pin.name != pin_name)
     ref = f"{cable} {core.number}" + (f" {core.color}" if core.color else "")
-    if bridged:
+    if bridged and here[0].pin.name == pin_name:  # the core sits on the first pin, a link wire from it to the rest
         ref += f", bridged to {'/'.join(bridged)}"
+    elif bridged:
+        ref += f", link from {here[0].pin.name}"
     if far:
         where = _far_text(far)
     elif core.how == "unmodelled":
@@ -255,23 +263,10 @@ def _dest(box_label, port, pin_name, ld, core, end) -> Dest:
                 tuple(f"{_port_label(t.port)} {t.pin.name}" for t in far), core.how, bridged, text)
 
 
-def _open_reason(term, needed_open: bool, optional_open: bool) -> str:
-    pin = term.pin
-    if needed_open:
-        return OPEN_TEXT["neutral"] if pin.role == "N" else OPEN_TEXT["needed"]
-    if optional_open:
-        if getattr(pin, "open_ok", False):
-            return OPEN_TEXT["open_ok"]
-        if term.offers:
-            return OPEN_TEXT["offered"]
-        if pin.role in ("no", "nc", "com"):
-            return OPEN_TEXT["contact"]
-        if pin.role == "N":
-            return OPEN_TEXT["neutral"]
-        if pin.role in ("out", "in", "in+", "in-"):
-            return OPEN_TEXT["far_open"]
-        return OPEN_TEXT["optional"]
-    return OPEN_TEXT["free"]
+def _open_reason(term, landings) -> str:
+    """A pin's `open:` mark by `landing.open_reason`'s kind (`OPEN_TEXT`)."""
+    kind, _ = open_reason(term, landings)
+    return OPEN_TEXT.get(kind, OPEN_TEXT["free"])
 
 
 def _natural(name: str):
@@ -284,7 +279,7 @@ def _boxes(root, landings) -> tuple[list, list, dict]:
     order = _tree_order(root)
     owners: dict = {}  # id(owner) -> {id(port): port}
     landed_names: dict = {}  # id(port) -> {pin name: Term}
-    opens: dict = {}  # node key -> (needed_open, optional_open)
+    opens: dict = {}  # node key -> the first Term a landing leaves open there
     for ld in landings:
         for core in ld.cores:
             if core.how not in ("matched", "declared", "unmodelled"):
@@ -293,12 +288,8 @@ def _boxes(root, landings) -> tuple[list, list, dict]:
                 for t in core.at(end):
                     owners.setdefault(id(t.port.owner), (t.port.owner, {}))[1].setdefault(id(t.port), t.port)
                     landed_names.setdefault(id(t.port), {}).setdefault(t.pin.name, t)
-        for end, t in ld.open:
-            n, o, _ = opens.get(t.key, (False, False, t))
-            opens[t.key] = (True, o, t)
-        for end, t in ld.optional_open:
-            n, o, _ = opens.get(t.key, (False, False, t))
-            opens[t.key] = (n, True, t)
+        for end, t in (*ld.open, *ld.optional_open):
+            opens.setdefault(t.key, t)
     boxes = []
     rows_of: dict = {}  # node key -> [(box, row)] its dest rows, in order
     for owner, ports in owners.values():
@@ -318,10 +309,11 @@ def _boxes(root, landings) -> tuple[list, list, dict]:
                 key = (port, name)
                 got = landings.at(key)
                 if not got:
-                    needed_open, optional_open, term = opens.get(key, (False, False, None))
+                    term = opens.get(key) or terms.get(name)
                     if term is None:
-                        term = terms.get(name) or Term(port, next(p for p in pins if p.name == name), False)
-                    box.rows.append(_Row("pin", name, _open_reason(term, needed_open, optional_open), key))
+                        pin = next(p for p in pins if p.name == name)
+                        term = Term(port, pin, needed(port, pin), offered(port, pin))
+                    box.rows.append(_Row("pin", name, _open_reason(term, landings), key))
                     continue
                 for i, (ld, core, end) in enumerate(got):
                     d = _dest(label, port, name, ld, core, end)

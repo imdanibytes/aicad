@@ -3,6 +3,8 @@ typed in: each passing `controller_ok` record's inputs (the axes' steps/mm, rate
 switch's `trips` record (where it trips past the travel's end, and its tolerance: the max travel), as
 `fab.controller.Settings`; `controller_gaps` the lines no writer fills (the FluidNC pins, each driver's switch table,
 the motor directions). A model with no `controller_ok` has no `controller/`. Kernel."""
+import math
+
 from aicad.fab.controller import AxisSettings, Settings
 from aicad.fab.gaps import Gap
 from aicad.kernel.fab_electrics import _switch_trips
@@ -168,9 +170,9 @@ def fluidnc_pins(result, settings: Settings | None):
     on (`limit_modifiers`), the shared disable where every driver's ENA+ lands on one board pin, the board's `i2so:`
     bus where an `I2SO.n` pin is written, the probe and the spindle's PWM output where wired. None with no settings."""
     from aicad.fab.controller import AxisPins, FluidPins, limit_modifiers
-    from aicad.fab.wiring import sheet_words
     from aicad.kernel.measure import nets_for
     from aicad.parts.boards import Board
+    from aicad.parts.landing import sheet_words
     from aicad.parts.nets import node_label
 
     if settings is None:
@@ -229,7 +231,7 @@ def fluidnc_pins(result, settings: Settings | None):
                 for _, t in ld.optional_open:
                     if t.pin.role == "in+" and t.pin.net == "enable" and t.pin.open_ok:
                         src = t.pin.source
-        disable_why = ("NO_PIN: nothing lands on the drivers' ENA (" + ", ".join(open_enable) + "), so the board's E "
+        disable_why = ("nothing lands on the drivers' ENA (" + ", ".join(open_enable) + "), so the board's E "
                        "is not wired" + (f": the driver is enabled when ENA is unconnected ({sheet_words(src)})"
                                           if src else ""))
     board = boards[0] if boards else next((ld.ends[s].owner for ld in nets.landings for s in (0, 1)
@@ -242,6 +244,16 @@ def fluidnc_pins(result, settings: Settings | None):
         kind = getattr(fw.source, "kind", "")
         i2so_why = (f"the board's I2S output shift register (its step and dir pins are I2SO.n): "
                     f"{getattr(fw.source, 'title', fw.source)}" + (f" ({kind})" if kind else ""))
+    stepping = []
+    if i2so:
+        stepping.append(("engine", "I2S_STATIC", "the step and dir pins are I2SO.n: FluidNC steps them over the I2S "
+                                                 "bus only with an I2S engine (Stepping.cpp)"))
+    timing = _step_timing(nets, settings)
+    if timing is not None:
+        us, drivers, src = timing
+        stepping.append(("dir_delay_us", f"{math.ceil(us - 1e-9)}",
+                         f"{drivers}: its direction set up at least {us:g}μs before a step ({src.title}: {src.where}); "
+                         f"FluidNC's default is 0"))
     probe, probe_why, spindle, spindle_why = None, "", None, ""
     for ld in nets.landings:
         for c in ld.cores:
@@ -263,7 +275,28 @@ def fluidnc_pins(result, settings: Settings | None):
         probe_why = "no probe is cabled to the board's probe input"
     if spindle is None:
         spindle_why = "no spindle PWM output is cabled"
-    return FluidPins(axes, shared, disable_why, i2so, i2so_why, probe, probe_why, spindle, spindle_why)
+    return FluidPins(axes, shared, disable_why, i2so, i2so_why, probe, probe_why, spindle, spindle_why,
+                     tuple(stepping))
+
+
+def _step_timing(nets, settings):
+    """`(direction setup μs, the drivers' names, its Source)`: the longest direction setup the axes' drivers' makers
+    give (`elec_data.STEP_TIMING`), None where none gives one."""
+    from aicad.parts.elec_data import STEP_TIMING
+
+    found, names, src = None, [], None
+    for a in settings.axes:
+        for ld, s in _ends(nets, a.driver):
+            name = getattr(getattr(ld.ends[s].owner, "spec", None), "name", None)
+            got = STEP_TIMING.get(name) if isinstance(name, str) else None
+            if got is None:
+                continue
+            if name not in names:
+                names.append(name)
+            if found is None or got[1] > found:
+                found, src = got[1], got[2]
+            break
+    return None if found is None else (found, " and ".join(f"the {n}" for n in names), src)
 
 
 def commissioning(result, settings: Settings | None):
@@ -280,14 +313,16 @@ def commissioning(result, settings: Settings | None):
         return None
     nets = nets_for(result.built.part)
     lands = nets.landings
-    continuity = []
+    continuity, bonding = [], []
     for net in nets:
         cored = [k for k in net.real if lands.at(k)]
         if len(cored) < 2:
             continue
         src = next((k for k in net.real if node_label(k) == net.name and k in cored), cored[0])
         continuity += [(net.name, node_label(src), node_label(k)) for k in cored if k != src]
-    polarity, seen = [], set()
+        if all(net.pins[k].role == "PE" for k in cored):  # the protective earth: its bonding test, not a beep
+            bonding.append(net.name)
+    polarity, seen, motor_loads = [], set(), []
     for ld in lands:
         for s, origin in enumerate(ld.ends):
             power = getattr(origin, "power", None)
@@ -302,6 +337,14 @@ def commissioning(result, settings: Settings | None):
             if not rows:
                 continue
             label = port_label(origin)
+            far = ld.ends[1 - s]
+            if _motor_lead(far):  # a DC motor's armature across + and - reads about an ohm: unplug it first
+                found = (port_label(far), cable_label(ld.cable))
+                got = next((m for m in motor_loads if m[0] == label), None)
+                if got is None:
+                    motor_loads.append((label, [found]))
+                elif found not in got[1]:
+                    got[1].append(found)
             volts = getattr(power.volts, "value", None)
             if label not in seen:
                 seen.add(label)
@@ -328,4 +371,13 @@ def commissioning(result, settings: Settings | None):
             full = getattr(getattr(ld.ends[s].owner, "spec", None), "full_steps", None) or full
         drivers.append((a.driver.split(".", 1)[-1], driver_what, a.microsteps, full * a.microsteps, current))
         motors.append((a.letter, a.motor.split(".", 1)[-1], a.driver.split(".", 1)[-1], cable or "its motor cable"))
-    return Commissioning(tuple(continuity), polarity, tuple(drivers), tuple(motors))
+    return Commissioning(tuple(continuity), polarity, tuple(drivers), tuple(motors), tuple(bonding),
+                         tuple((a, tuple(b)) for a, b in motor_loads))
+
+
+def _motor_lead(port) -> bool:
+    """Whether `port` is a motor's own lead (a stepper's, `motor`; a spindle's, a `tool-holder` with a lead): a
+    winding across its pins, so a supply output feeding it reads continuity from + to - until it is unplugged."""
+    from aicad.traits import has
+
+    return port.name == "lead" and has(getattr(port, "owner", None), "motor", "tool-holder")

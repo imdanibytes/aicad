@@ -37,6 +37,11 @@ FLUIDNC_PINS = Source(
     url="https://github.com/bdring/FluidNC/tree/main/FluidNC/src",
     note="retrieved 2026-10-29 (GitHub raw, main); the wiki's pin_config page (wiki.fluidnc.com/en/config/"
          "pin_config) refused the fetch (robots), so its sources were read instead")
+FLUIDNC_STEPPING = Source(
+    "bdring/FluidNC: src/Stepping.cpp", "stepping: engine (I2S_STATIC and I2S_STREAM 'drive motors over the I2S-output "
+    "(\"I2SO\") shift register bus ... and require a valid i2so: section'), pulse_us (default 4), dir_delay_us ('Delay, "
+    "in microseconds, required between a direction change and the next step pulse', default 0, 0 to 10)", "maker",
+    url="https://github.com/bdring/FluidNC/blob/main/FluidNC/src/Stepping.cpp", note="retrieved 2026-10-29 (GitHub raw, main)")
 ESP32_INPUT_ONLY = Source("Espressif ESP32 datasheet, the IO_MUX table", "GPIO34 to GPIO39 are input only, with no "
                           "internal pull-up or pull-down", "typical",
                           note="not fetched for this note; FluidNC refuses :pu on them (GPIOPinDetail.cpp)")
@@ -137,7 +142,9 @@ class FluidPins:
     """The machine's FluidNC pins (W5, `kernel.fab_controller.fluidnc_pins`): `axes` `{letter: AxisPins}`,
     `shared_disable` (one ENA every driver's lands on, else None) and `disable_why`, `i2so` (`((key, gpio), ...)`, the
     board's bus, where an `I2SO.n` pin is used) and `i2so_why`, `probe` and `spindle` (its PWM `output_pin`) with
-    theirs."""
+    theirs; `stepping` (`((key, value, why), ...)`, FluidNC's `stepping:` block: its `engine` I2S_STATIC where a step
+    or dir pin is an `I2SO.n`, its `dir_delay_us` from the drivers' direction setup where their makers give it), empty:
+    no block written."""
 
     axes: dict
     shared_disable: str | None = None
@@ -148,6 +155,7 @@ class FluidPins:
     probe_why: str = ""
     spindle: str | None = None
     spindle_why: str = ""
+    stepping: tuple = ()
 
     def landed(self) -> list:
         """Every pin written, `[(what, pin)]` (the file's own names, the modifiers dropped)."""
@@ -185,12 +193,17 @@ class Commissioning:
     `((net, from node, to node), ...)` a check per landed node of each net from its source; `polarity` `((supply port,
     volts text, ((pin, load node, cable), ...)), ...)` each supply output's + and - to each load's; `drivers` `((driver,
     what, microsteps, pulses a turn, current text), ...)`; `motors` `((letter, motor, driver, cable), ...)`, the cable
-    to unplug at the driver for the first power."""
+    to unplug at the driver for the first power; `bonding` the nets of protective earth (their check the protective
+    bonding test, not a continuity beep); `motor_loads` `((supply port, ((motor lead, cable), ...)), ...)` the supply
+    outputs feeding a motor's own lead (a spindle's armature reads about an ohm across + and -: unplugged for the
+    short check)."""
 
     continuity: tuple = ()
     polarity: tuple = ()
     drivers: tuple = ()
     motors: tuple = ()
+    bonding: tuple = ()
+    motor_loads: tuple = ()
 
 
 def _f(v: float) -> str:
@@ -214,11 +227,15 @@ def fluidnc_text(settings: Settings, pins: FluidPins | None = None) -> str:
     else:
         lines = [f"# FluidNC config for {settings.root}, written by aicad from the checked model "
                  f"(controller/README.md).",
-                 "# The pins are the board's, from the pin each cable lands on (wiring.md); NO_PIN only where nothing "
-                 "is landed.",
+                 "# Merge into your board's config. The pins are the board's, from the pin each cable lands on "
+                 "(wiring.md); NO_PIN only where nothing is landed.",
                  f"# Modifiers: {FLUIDNC_PINS.title}: ':low' active low, else active high; ':pu' the ESP32's pull-up."]
         if pins.i2so:
             lines += ["", f"# {pins.i2so_why}", "i2so:"] + [f"  {k}: {v}" for k, v in pins.i2so]
+        if pins.stepping:
+            lines += ["", f"# the step engine and timing ({FLUIDNC_STEPPING.title})", "stepping:"]
+            for k, v, why in pins.stepping:
+                lines += [f"  # {why}", f"  {k}: {v}"]
         lines.append("")
     lines.append("axes:")
     if pins is not None:
@@ -335,6 +352,8 @@ def _pins_md(settings: Settings, pins: FluidPins) -> list:
     lines += ["", f"- `shared_stepper_disable_pin`: `{pins.shared_disable or NO_PIN}`: {_cell(pins.disable_why)}"]
     if pins.i2so:
         lines.append(f"- `i2so:` {', '.join(f'{k} `{v}`' for k, v in pins.i2so)}: {_cell(pins.i2so_why)}")
+    for k, v, why in pins.stepping:
+        lines.append(f"- `stepping: {k}: {v}`: {_cell(why)}")
     lines.append(f"- `probe:` " + (f"`{pins.probe}`: {_cell(pins.probe_why)}" if pins.probe else
                                     f"not written: {_cell(pins.probe_why or 'no probe is wired')}"))
     lines.append(f"- `PWM` spindle: " + (f"`output_pin: {pins.spindle}`: {_cell(pins.spindle_why)}; its `pwm_hz` "
@@ -343,6 +362,12 @@ def _pins_md(settings: Settings, pins: FluidPins) -> list:
                                          if pins.spindle else
                                          f"not written: {_cell(pins.spindle_why or 'no spindle output is wired')}"))
     return lines
+
+
+BONDING = ("The protective earth: check it with the protective bonding test (IEC 60204-1 18.2.2, as its secondary "
+           "sources give it: the standard was not read), not a continuity beep: a low-resistance ohmmeter or bonding "
+           "tester driving at least 0.2A from the inlet's PE to each point below, each reading a fraction of an ohm "
+           "(its conductor's length and section); a beep passes tens of ohms.")
 
 
 def _commissioning_md(settings: Settings, c: Commissioning) -> list:
@@ -357,6 +382,8 @@ def _commissioning_md(settings: Settings, c: Commissioning) -> list:
     for name, a, b in c.continuity:
         if name != net:
             lines += ([""] if net is not None else []) + [f"Net `{name}`:", ""]
+            if name in c.bonding:
+                lines += [BONDING, ""]
             net = name
         lines.append(f"- [ ] `{a}` to `{b}`")
     lines += ["", "### 2. Before power: polarity, per supply output", "",
@@ -366,7 +393,13 @@ def _commissioning_md(settings: Settings, c: Commissioning) -> list:
     for port, volts, rows in c.polarity:
         lines.append(f"- `{port}` ({volts}):")
         lines += [f"  - [ ] `{pin}` to `{load}` ({cable})" for pin, load, cable in rows]
-        lines.append(f"  - [ ] no continuity from its + to its -")
+        motors = dict(c.motor_loads).get(port, ())
+        if motors:
+            off = " and ".join(f"`{cable}` off `{lead}`" for lead, cable in motors)
+            lines.append(f"  - [ ] with {off} (a motor's winding across + and - reads about an ohm, not a short): "
+                         f"no continuity from its + to its -; plug it back on after")
+        else:
+            lines.append(f"  - [ ] no continuity from its + to its -")
     lines += ["", "### 3. The drivers' switches", ""]
     lines += [f"- [ ] `{d}` ({what}): microsteps {m} ({pulses} pulses a turn); current: {cur}"
               for d, what, m, pulses, cur in c.drivers]

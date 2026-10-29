@@ -626,13 +626,14 @@ def wiring_of(result) -> tuple:
 
 
 def wiring_text(result) -> str:
-    """`wiring.md` of `result`'s machine (`aicad.fab.wiring.wiring_md`), empty where no cable has pins to land on."""
+    """`wiring.md` of `result`'s machine (`aicad.fab.wiring.wiring_md`), empty where no cable has pins to land on;
+    its terminals not read (`NO_TERMINALS`) where the build ran no `cables_ok`."""
     from aicad.fab.wiring import wiring_md
 
     found, landed, terminals = wiring_of(result)
     if not any(ld.how != "unpinned" for ld in found.landings):
         return ""
-    return wiring_md(result.built.part.path, found, terminals)
+    return wiring_md(result.built.part.path, found, terminals or None)  # no cable's record: no cables_ok ran
 
 
 def _power(result, root: str) -> str:

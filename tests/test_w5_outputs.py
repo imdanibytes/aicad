@@ -174,14 +174,14 @@ def _settings():
 def test_fluidnc_text_writes_the_landed_pins():
     pins = fc.FluidPins({"x": fc.AxisPins("x", "I2SO.1", "I2SO.2", None, "gpio.36",
                                           {"step": "board.x_step.S to drv.control.PUL+"})},
-                        None, "NO_PIN: nothing lands on the drivers' ENA", (("bck_pin", "gpio.16"),
+                        None, "nothing lands on the drivers' ENA", (("bck_pin", "gpio.16"),
                                                                              ("data_pin", "gpio.21"),
                                                                              ("ws_pin", "gpio.17")), "the bus",
                         "gpio.22:low", "the probe", "gpio.32", "the spindle")
     y = fc.fluidnc_text(_settings(), pins)
     assert "step_pin: I2SO.1" in y and "direction_pin: I2SO.2" in y and "limit_neg_pin: gpio.36" in y
     assert "i2so:\n  bck_pin: gpio.16\n  data_pin: gpio.21\n  ws_pin: gpio.17" in y
-    assert "shared_stepper_disable_pin: NO_PIN" in y and "# NO_PIN: nothing lands on the drivers' ENA" in y
+    assert "shared_stepper_disable_pin: NO_PIN" in y and "  # nothing lands on the drivers' ENA" in y
     assert "probe:\n  pin: gpio.22:low" in y and "PWM:\n  pwm_hz: 5000\n  output_pin: gpio.32" in y
     no_pin = [line.strip() for line in y.splitlines() if line.strip().endswith("NO_PIN") and line[0] != "#"]
     assert no_pin == ["shared_stepper_disable_pin: NO_PIN", "enable_pin: NO_PIN", "direction_pin: NO_PIN"]
@@ -191,6 +191,125 @@ def test_fluidnc_text_writes_the_landed_pins():
     assert "- [ ] `b.x.S` to `d.c.PUL+`" in readme and "`psu.dc_out.+V` to `drv.dc_in.+V` (feed)" in readme
     assert "microsteps 8 (1600 pulses a turn)" in readme and "`x_cable` off `drv`" in readme
     assert readme.index("## Commissioning") < readme.index("## Settings and homing")
+
+
+def test_fluidnc_text_writes_the_stepping_block_and_the_readme_its_bonding_and_motor_checks():
+    """Fix batch 4: I2SO step pins write FluidNC's `stepping: engine: I2S_STATIC` (Stepping.cpp) and the drivers'
+    direction setup its `dir_delay_us`; the README's PE net is the protective bonding test, and a supply output feeding
+    a motor's own lead checks + to - with that lead unplugged (its armature reads about an ohm)."""
+    pins = fc.FluidPins({"x": fc.AxisPins("x", "I2SO.1", "I2SO.2", None, "gpio.36", {})}, None, "ENA open",
+                        (("bck_pin", "gpio.16"),), "the bus",
+                        stepping=(("engine", "I2S_STATIC", "the I2SO pins"), ("dir_delay_us", "5", "the DM556T")))
+    y = fc.fluidnc_text(_settings(), pins)
+    assert "stepping:\n  # the I2SO pins\n  engine: I2S_STATIC\n  # the DM556T\n  dir_delay_us: 5" in y
+    assert "Stepping.cpp" in y and "Merge into your board's config" in y
+    assert y.index("i2so:") < y.index("stepping:") < y.index("axes:")
+    readme = fc.readme_text(_settings(), "FluidNC", pins, fc.Commissioning(
+        (("pe.PE", "pe.PE", "psu.fg.FG"),), (("gov.spindle", "100V", (("gov.spindle.+", "sp.lead.+", "sp_cable"),)),
+                                              ("psu.dc_out", "48V", (("psu.dc_out.+V", "drv.dc_in.+V", "feed"),))),
+        (), (), ("pe.PE",), (("gov.spindle", (("sp.lead", "sp_cable"),)),)))
+    assert "protective bonding test (IEC 60204-1 18.2.2" in readme and "not a continuity beep" in readme
+    assert "- [ ] with `sp_cable` off `sp.lead` (a motor's winding across + and - reads about an ohm" in readme
+    assert readme.count("  - [ ] no continuity from its + to its -") == 1  # the 48V output's, unchanged
+    assert "- `stepping: engine: I2S_STATIC`" in readme
+
+
+@pytest.fixture(scope="module")
+def recorded_router():
+    """The router recorded from its source (no OCCT build)."""
+    import importlib.util
+    import sys
+
+    mp = pytest.MonkeyPatch()
+    mp.syspath_prepend(str(ROUTER))
+    for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:
+        mp.delitem(sys.modules, k)
+    try:
+        spec = importlib.util.spec_from_file_location("w5_router_outputs", ROUTER / "parts" / "router.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        r = mod.Router()
+        r.record()
+        yield r
+    finally:
+        mp.undo()
+
+
+def test_the_recorded_routers_pins_and_commissioning(recorded_router):
+    """Fix batch 4 on the recorded router (its nets; the settings typed as `controller_ok` reads them): the stepping
+    block (I2S_STATIC, the DM556T's 5μs direction setup), the shared disable said without a NO_PIN prefix, the
+    governor's spindle output checked + to - with the spindle unplugged, the PE net by the bonding test."""
+    from aicad.kernel import fab_controller as fk
+
+    axes = tuple(fc.AxisSettings(L, 400.0, 6000.0, 1000.0, 300.0, 1.0, 0.0, True, 1.0, motor=f"router.{m}",
+                                 driver=f"router.drv_{L}", microsteps=8, switch=f"router.{sw}")
+                 for L, m, sw in (("x", "x.motor", "x_switch"), ("y", "y.motor", "y_switch"),
+                                  ("z", "x.z.motor", "x.z.switch")))
+    settings = fc.Settings("router", "grbl_esp32", axes, 1, 500.0, 1.0, (("z",), ("x", "y")))
+    result = SimpleNamespace(built=SimpleNamespace(part=recorded_router))
+    pins = fk.fluidnc_pins(result, settings)
+    assert [k for k, _, _ in pins.stepping] == ["engine", "dir_delay_us"]
+    assert dict((k, v) for k, v, _ in pins.stepping) == {"engine": "I2S_STATIC", "dir_delay_us": "5"}
+    assert "Minimal direction setup 5.0" in pins.stepping[1][2]
+    assert not pins.disable_why.startswith("NO_PIN") and "UNCONNECTED" in pins.disable_why
+    c = fk.commissioning(result, settings)
+    assert c.bonding == ("mains.inlet.pe.PE",)
+    assert dict(c.motor_loads) == {"governor.spindle": (("x.z.spindle.lead", "sp_cable"),)}
+    readme = fc.readme_text(settings, "x", pins, c)
+    assert "`shared_stepper_disable_pin`: `NO_PIN`: nothing lands" in readme
+    assert "- [ ] with `sp_cable` off `x.z.spindle.lead`" in readme
+
+
+def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
+    """Fix batch 4 (I5): the BOM's wiring rows from the landings, each naming its pins: a 30mm link wire of the step
+    cables' 0.14mm² per bridge, an AI-TWIN 2x0.5 per pin the landed rule says holds two (psu24's +V and -V, sourced);
+    wiring.md's cable table names that twin ferrule at psu24.dc_out, not the record's single FERRULE_05; with no
+    cables_ok the terminals are said not read; the BOM writes them as their own section, the json a group."""
+    from aicad.fab.bom import Row, WIRING_GROUP, bom_json, bom_md
+    from aicad.fab.wiring import NO_TERMINALS, sundries
+
+    found = nets(recorded_router)
+    rows = sundries(found)
+    assert [(k, d, n, u) for k, d, n, u, _, _ in rows] == [
+        ("stock", "link wire 0.14mm², 30mm", 3,
+         "drv_y.control PUL- to DIR-, drv_z.control PUL- to DIR-, drv_x.control PUL- to DIR-"),
+        ("bought", "AI-TWIN 2X 0,5 - 8 WH twin ferrule (Phoenix Contact 3200933)", 2,
+         "psu24.dc_out +V, psu24.dc_out -V")]
+    assert rows[1][4].startswith("https://www.phoenixcontact.com/") and "3200933" in rows[1][4]
+    terminals = {p: ("FERRULE_05 (ferrule)", "") for p in (ld.cable.path for ld in found.landings)}
+    text = wiring_md("router", found, terminals)
+    board_feed = parse_tables(text)["cables"]["board_feed"]
+    assert board_feed[0]["terminal from"] == "AI-TWIN 2X 0,5 - 8 WH (twin ferrule: two conductors on +V)"
+    assert board_feed[0]["terminal to"] == "none"  # (the test's records name none at end b)
+    unread = wiring_md("router", found, None)
+    assert f"; terminals {NO_TERMINALS}" in unread and "FERRULE_05" not in unread
+    made = [Row(f"X0{i}", k, d, n, "each", "none", "", "", "", u, s, note, group=WIRING_GROUP)
+            for i, (k, d, n, u, s, note) in enumerate(rows)]
+    plain = Row("B01", "bought", "a part", 1, "each", "none", "", "", "", "x", "model")
+    md = bom_md([plain, *made], {})
+    assert md.index("## Bought parts") < md.index("## Wiring: link wires and twin ferrules (wiring.md)")
+    assert md.split("## Bought parts")[1].split("##")[0].count("|") > 0 and "AI-TWIN" not in md.split("## Wiring")[0]
+    data = json.loads(bom_json([plain, *made], {}))["rows"]
+    assert "group" not in data[0] and data[1]["group"] == WIRING_GROUP
+
+
+def test_open_reason_says_why_a_pin_is_open():
+    """Fix batch 4: one `open_reason` (parts.landing) for wiring.md and the diagram: the board's E optional by its
+    pair, the DM556T's ENA open_ok by its sheet, the limit header's 5V offered, the switch's NO by its wiring."""
+    from aicad.parts.landing import open_reason
+
+    for asm, want in ((bed.step(), {("board", "x_step", "E"): "far_open", ("drv", "control", "ENA+"): "open_ok"}),
+                      (bed.limit(), {("board", "limit", "5V"): "offered", ("sw", "contacts", "NO"): "contact"})):
+        found = nets(asm).landings
+        got = {}
+        for ld in found:
+            for end, t in ld.optional_open:
+                got[(t.port.owner.name, t.port.name, t.pin.name)] = open_reason(t, found)
+        for key, kind in want.items():
+            assert got[key][0] == kind, (key, got[key])
+    step = nets(bed.step()).landings
+    e = next(t for ld in step for _, t in ld.optional_open if t.pin.name == "E")
+    assert open_reason(e, step) == ("far_open", "its pair, drv.control ENA+, may stay unconnected")
 
 
 # ---- the router ---------------------------------------------------------------------------------------------------

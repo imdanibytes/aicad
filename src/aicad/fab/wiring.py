@@ -4,7 +4,8 @@
 (`aicad.kernel.cable_export.wiring_of`) reads the cables' terminals off `cables_ok`'s records.
 
 - **Per cable** a table: each core, its colour, the pin it lands on at each end (`part.port pin`), the terminal at each
-  end (the record's ferrule, crimp housing or ring), how it was landed (matched, declared, spare, unmodelled) and the
+  end (the record's ferrule, crimp housing or ring; the twin ferrule a pin holding two conductors takes; "not read"
+  where the build ran no `cables_ok`, `NO_TERMINALS`), how it was landed (matched, declared, spare, unmodelled) and the
   rule that landed it; under it the cable's bridges (one core on two pins at a terminal: a link wire, and where its
   socket takes ferrules, the core and the link crimped in one twin ferrule), its spares (cut back and insulated at
   both ends), the optional pins it leaves open (with the sheet that says the part works so: the DM556T's ENA+), the
@@ -12,18 +13,27 @@
 - **Per part** a terminal table: each cabled port's pins in the part's order, what lands on each (cable, core, colour)
   and where that core comes from (destination addressing, as a control panel is wired: `drv_x.control PUL+` from
   `x_step core 1 BK`, `board.x_step S`), its net, and `-` where nothing lands, with why (unused, optional, the same
-  node as a landed pin of its strip). A pin holding two conductors says how (`wiring_ok`'s landed rule: a twin
-  ferrule, or what its block takes).
+  node as a landed pin of its strip: `parts.landing.open_reason`). A pin holding two conductors says how
+  (`wiring_ok`'s landed rule: a twin ferrule, or what its block takes).
+- **The BOM's wiring rows** (`sundries`): each bridge's link wire, each twin ferrule, naming their pins (the fab
+  pack's `bom.md` section "Wiring", `aicad.kernel.fab_bom`).
 - **The harness's wires** (`harness_wires`): for `kernel.cable_export.harness`, each landed cable's connectors' pins
   (the port's pins in order, a junction's numbered), its cores to the real pins by number, its bridges as WireViz
   `loops` (two pins each, 0.4.1's `syntax.md`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.pins import needed, offered, pins_of
-from aicad.parts.landing import NEUTRAL_RULE, RAILS
+from aicad.parts.landing import (  # noqa: F401 (re-exported)
+    NEUTRAL_RULE,
+    RAILS,
+    Term,
+    open_reason,
+    sheet_words,
+)
 from aicad.parts.nets import port_label
 
 FILE = "wiring.md"
+NO_TERMINALS = "not read: no cables_ok (its records name each end's terminal)"
 HOWS = ("matched", "declared", "spare", "unmodelled")
 CABLE_COLUMNS = ("core", "colour", "from", "to", "terminal from", "terminal to", "how", "rule")
 TERMINAL_COLUMNS = ("port", "pin", "role", "lands", "from", "net", "note")
@@ -39,7 +49,8 @@ def connector_name(port) -> str:
 
 
 def cable_label(cable) -> str:
-    return cable.path.split(".", 1)[-1]
+    """A cable as `wiring.md` and the diagram name it: its path below the root (`x_step`)."""
+    return (getattr(cable, "path", None) or "cable").split(".", 1)[-1]
 
 
 def term_text(t) -> str:
@@ -63,23 +74,23 @@ def _end_cell(terms) -> str:
 
 
 class Index:
-    """What the writers read of `nets` (a `Nets`, its `landings`), indexed once: the cabled ports in tree order,
-    each port's pins (a junction's numbered, as landed), and which ports are junctions."""
+    """What the writers read of `nets` (a `Nets`, its `landings`), indexed once: the cabled ports in tree order (each
+    cable's ends, then the ports its cores land on: a cord's earth core's `pe=` ports), each port's pins (a junction's numbered, as landed), and which ports are junctions."""
 
     def __init__(self, nets):
         self.nets = nets
         self.landings = nets.landings
-        self.ports: list = []  # origins, in the order met
+        self.ports: list = []  # origins, in the order met: each cable's ends, then the ports its cores land on
         seen, landed = set(), {}
-        for ld in self.landings:
-            for s, origin in enumerate(ld.ends):
-                if id(origin) not in seen:
-                    seen.add(id(origin))
-                    self.ports.append(origin)
+        for ld in self.landings:  # (a cord's earth core lands on the ports its pe= names: psu.fg, governor.pe)
             for c in ld.cores:
                 for s in (0, 1):
                     for t in c.at(s):
                         landed.setdefault(id(t.port), set()).add(t.pin.name)
+            for origin in (*ld.ends, *(t.port for c in ld.cores for s in (0, 1) for t in c.at(s))):
+                if id(origin) not in seen:
+                    seen.add(id(origin))
+                    self.ports.append(origin)
         self.optional: dict = {}  # key -> the first landing that leaves it open, optional (`Landing.optional_open`)
         for ld in self.landings:
             for _, t in ld.optional_open:
@@ -130,6 +141,77 @@ def _twin(nets, key) -> str | None:
     return note or problem
 
 
+def twin_ferrule(nets, key) -> str | None:
+    """The twin ferrule pin `key` takes, where `wiring_ok`'s landed rule says it holds two conductors in one: its
+    catalogue designation (`cable_data.TWIN_FERRULES`, by the conductors' section), else "a twin ferrule for 2 x
+    S mm²" (S "its section unpublished" where a core's is); None where the rule names none (one conductor, or a fail)."""
+    from aicad.parts.cable_data import TWIN_FERRULES
+    from aicad.parts.wiring import analysis
+
+    note = _twin(nets, key)
+    if not note or "twin ferrule" not in note or "conductors, and" in note:  # (the fail names its fix, not a twin)
+        return None
+    secs = analysis(nets).sections.get(key, [])
+    if secs and all(x is not None for x in secs) and len(set(secs)) == 1:
+        found = next((name for mm, (name, _, _) in TWIN_FERRULES.items() if abs(mm - secs[0]) < 1e-9), None)
+        return found or f"a twin ferrule for 2 x {secs[0]:g}mm²"
+    return "a twin ferrule for its two conductors (a section unpublished)"
+
+
+LINK = 30  # mm: a bridge's link wire, cut to join adjacent terminals (typical)
+
+
+def sundries(nets) -> list:
+    """The BOM's wiring rows (W5 fix batch 4), read from the landings: per bridge a link wire of its cable's core
+    section (`LINK` mm cut), per pin `wiring_ok`'s landed rule says holds two conductors in a twin ferrule one twin
+    ferrule; `[(kind, designation, qty, used on, source, note)]`, kind "stock" (a link wire) or "bought" (a twin
+    ferrule), each used-on naming its pins, in the landings' order."""
+    from aicad.parts.cable_data import TWIN_FERRULES
+
+    links: dict = {}  # section text -> [qty, [where], [cable specs]]
+    for ld in nets.landings:
+        mm = ld.cable.spec.mm2
+        sec = f"{mm.value:g}mm²" if mm is not None else "its core's section (unpublished)"
+        for c, end in ld.bridges:
+            terms = c.at(end)
+            got = links.setdefault(sec, [0, [], []])
+            got[0] += len(terms) - 1
+            got[1].append(f"{port_label(terms[0].port)} {terms[0].pin.name} to "
+                          f"{', '.join(t.pin.name for t in terms[1:])}")
+            if ld.cable.spec.name not in got[2]:
+                got[2].append(ld.cable.spec.name)
+    out = []
+    for sec, (n, where, specs) in links.items():
+        out.append(("stock", f"link wire {sec}, {LINK}mm", n, ", ".join(where),
+                    f"derived: the landings' bridges (wiring.md); the core section of {', '.join(specs)}",
+                    f"{LINK}mm cut to join adjacent terminals (typical), stripped both ends; where its first pin's "
+                    f"terminal takes ferrules, crimped with the core in one twin ferrule"))
+    twins: dict = {}  # designation -> [qty, [where]]
+    seen = set()
+    for ld in nets.landings:
+        for c in ld.cores:
+            for end in (0, 1):
+                for t in c.at(end):
+                    if (id(t.port), t.pin.name) in seen:
+                        continue
+                    seen.add((id(t.port), t.pin.name))
+                    name = twin_ferrule(nets, t.key)
+                    if name is None:
+                        continue
+                    got = twins.setdefault(name, [0, []])
+                    got[0] += 1
+                    got[1].append(term_text(t))
+    rows = {name: (maker, src) for name, maker, src in TWIN_FERRULES.values()}
+    for name, (n, where) in twins.items():
+        maker, src = rows.get(name, (None, None))
+        out.append(("bought", f"{name} twin ferrule ({maker})" if maker else name, n, ", ".join(where),
+                    (f"{src.url} ({src})" if src.url else str(src)) if src is not None else
+                    "not in aicad's catalogue: pick one by its maker's table for the two conductors",
+                    "a pin holding two conductors (wiring_ok's landed rule): both crimped in one, in place of the "
+                    "two single ferrules the cut list counts there"))
+    return out
+
+
 # ---- the harness ---------------------------------------------------------------------------------------------------
 
 def harness_wires(ld, index: Index) -> dict | None:
@@ -171,38 +253,20 @@ def harness_wires(ld, index: Index) -> dict | None:
 
 # ---- wiring.md ----------------------------------------------------------------------------------------------------
 
-def sheet_words(source: str | None) -> str:
-    """The quoted words of an `open_ok` pin's `source` that say it may stay unconnected (the DM556T's "'By default it
-    is left UNCONNECTED (ENABLED)'"), as "its sheet: '...'", else its first clause."""
-    import re
-
-    source = source or ""
-    hit = re.search(r"'[^']*(?:UNCONNECTED|unconnected)[^']*'", source)
-    return f"its sheet: {hit.group(0)}" if hit else source.split(";")[0]
-
-
-def _partner(ld, end, t) -> str | None:
-    """The `open_ok` pin at the cable's other end that leaves `t` optional (the DM556T's ENA+ for the board's E)."""
-    for e, o in ld.optional_open:
-        if e != end and o.pin.open_ok and t.pin.net is not None and o.pin.net == t.pin.net:
-            return term_text(o)
-    return None
-
-
 def _open_text(ld, end, t, index) -> str:
-    pin = t.pin
-    if pin.role == "N":
+    """Why an optional pin `t` this cable leaves open is open (`open_reason`), as `wiring.md`'s "Open:" note says it."""
+    kind, text = open_reason(t, index.landings, on=(ld, end))
+    if kind == "neutral":
         return NEUTRAL_NOTE
-    if pin.open_ok:
-        return f"the part works with it unconnected ({sheet_words(pin.source)})"
-    if pin.role in ("no", "nc"):
-        return f"the switch is wired {'NC' if pin.role == 'no' else 'NO'}, so its {pin.role.upper()} contact is not used"
-    if offered(t.port, pin):
+    if kind == "contact":
+        return f"{text}, so its {t.pin.role.upper()} contact is not used"
+    if kind == "offered":
         return "a rail its part offers, not needed by what lands here"
-    partner = _partner(ld, end, t)
-    if partner is not None:
-        return f"its pair, {partner}, may stay unconnected, so it is not wired"
-    return "optional on this cable (what it pairs with at the other end may stay unconnected)"
+    if kind == "far_open" and text.startswith("its pair"):
+        return f"{text}, so it is not wired"
+    if kind in ("far_open", "optional"):
+        return "optional on this cable (what it pairs with at the other end may stay unconnected)"
+    return text
 
 
 def _bridge_text(ld, c, end, index) -> str:
@@ -219,14 +283,28 @@ def _bridge_text(ld, c, end, index) -> str:
     return said + f"; {twin}"
 
 
+def _terminal_cell(index, terms, named: str, unread: bool) -> str:
+    """A core's terminal at one end: "-" where it lands nothing there, the twin ferrule its pin takes where the pin
+    holds two conductors (`twin_ferrule`: one for both, not the record's single one), else the record's (blank: not
+    read)."""
+    if not terms:
+        return "-"
+    twin = twin_ferrule(index.nets, terms[0].key)
+    if twin is not None:
+        return f"{twin} (twin ferrule: two conductors on {terms[0].pin.name})"
+    return " " if unread else (named or "none")
+
+
 def _cable_section(ld, index, terminals: dict) -> list:
     cable = ld.cable
     spec = cable.spec
-    ta, tb = terminals.get(cable.path, ("", ""))
+    unread = terminals is None  # the build ran no cables_ok: its records name no terminal
+    ta, tb = ("", "") if unread else terminals.get(cable.path, ("", ""))
     a, b = (port_label(o) for o in ld.ends)
+    said = (f"; terminals {NO_TERMINALS}" if unread else f"; terminals: {a} {ta or 'none'}, {b} {tb or 'none'}")
     lines = [f"### `{cable_label(cable)}`: {a} to {b}", "",
              f"{spec.name}, {spec.cores} core{'s' if spec.cores != 1 else ''}, {ld.how}"
-             + (f"; terminals: {a} {ta or 'none'}, {b} {tb or 'none'}" if ld.how != "unpinned" else
+             + (said if ld.how != "unpinned" else
                 ": neither end has pins (no pins=, no power=), so nothing is landed: wire it as its ends' parts "
                 "say"), ""]
     if ld.how == "unpinned":
@@ -236,8 +314,8 @@ def _cable_section(ld, index, terminals: dict) -> list:
         if c.spare:
             row = (c.number, c.color or "-", "-", "-", "-", "-", "spare", "cut back and insulate at both ends")
         else:
-            row = (c.number, c.color or "-", _end_cell(c.a), _end_cell(c.b), (ta or "none") if c.a else "-",
-                   (tb or "none") if c.b else "-", c.how, c.rule)
+            row = (c.number, c.color or "-", _end_cell(c.a), _end_cell(c.b),
+                   _terminal_cell(index, c.a, ta, unread), _terminal_cell(index, c.b, tb, unread), c.how, c.rule)
         lines.append("| " + " | ".join(_cell(x) for x in row) + " |")
     notes = []
     if ld.refusal:
@@ -282,36 +360,25 @@ def _role(pin) -> str:
 
 
 def _nothing(origin, name, index, junction: bool) -> str:
+    """A terminal-table note for a pin nothing lands on (`open_reason`), a junction's "spare terminal"."""
     if junction:
         return "spare terminal"
     pin = index.pin(origin, name)
     if pin is None:
         return " "
-    if pin.role == "unused":
-        return "unused"
-    if pin.role in RAILS:
-        same = [p.name for p in pins_of(origin) if p.role == pin.role and p.name != name
-                and index.landings.at((origin, p.name))]
-        if same:
-            return f"one node with {', '.join(same)} inside the part"
-    if pin.role == "N":
-        return f"open: {NEUTRAL_RULE}"
-    if pin.open_ok:
-        return f"open, optional: the part works with it unconnected ({sheet_words(pin.source)})"
-    if pin.role in ("no", "nc") and not needed(origin, pin):
-        return f"not used: the switch is wired {'NC' if pin.role == 'no' else 'NO'}"
-    if not needed(origin, pin):
-        return "open, optional" + (": a rail its part offers" if offered(origin, pin) else "")
-    if (origin, name) in index.optional:
-        ld = index.optional[(origin, name)]
-        end = next(e for e, t in ld.optional_open if t.key == (origin, name))
-        partner = _partner(ld, end, next(t for e, t in ld.optional_open if t.key == (origin, name)))
-        return (f"open, optional on {cable_label(ld.cable)}: "
-                + (f"its pair, {partner}, may stay unconnected" if partner else
-                   "what it pairs with there may stay unconnected"))
-    if pin.role == "PE":
-        return "open: earthing is electrics_ok's (pe= cores)"
-    return "open, needed: wiring_ok's landed rule names the fix"
+    kind, text = open_reason(Term(origin, pin, needed(origin, pin), offered(origin, pin)), index.landings)
+    if kind in ("unused", "node"):
+        return text
+    if kind == "contact":
+        return f"not used: {text}"
+    if kind in ("open_ok", "offered"):
+        return f"open, optional: {text}"
+    if kind == "optional":
+        return "open, optional"
+    if kind == "far_open":
+        ld = index.optional.get((origin, name))
+        return f"open, optional on {cable_label(ld.cable)}: {text}" if ld is not None else f"open, optional: {text}"
+    return f"open{', needed' if kind == 'needed' else ''}: {text}"
 
 
 def _part_label(origin) -> str:
@@ -355,8 +422,9 @@ def _terminal_sections(index) -> list:
                         note.append(NEUTRAL_RULE)
                     if twin and i == 0:
                         note.append(twin)
-                    src = _end_cell(far) if far else (f"- (not landed at {port_label(ld.ends[1 - end])}: "
-                                                      f"{'no pins there' if 1 - end in ld.unpinned else 'declared None'})")
+                    why = ("no pins there" if 1 - end in ld.unpinned else
+                           "unmodelled (W4's single-line mains)" if c.how == "unmodelled" else "declared None")
+                    src = _end_cell(far) if far else f"- (not landed at {port_label(ld.ends[1 - end])}: {why})"
                     lines.append("| " + " | ".join(_cell(x) for x in (
                         origin.name, name, role, _core_name(ld, c), src, net.name if net is not None else "-",
                         "; ".join(note) or " ")) + " |")
@@ -366,8 +434,8 @@ def _terminal_sections(index) -> list:
 
 def wiring_md(root: str, nets, terminals: dict | None = None) -> str:
     """`wiring.md` of the machine `root` (its path) from its `nets` (`Nets`, carrying the `Landings`), `terminals`
-    `{cable path: (terminal at end a, at end b)}` as the cables' records name them (empty: none)."""
-    terminals = terminals or {}
+    `{cable path: (terminal at end a, at end b)}` as the cables' records name them (a cable not in it: none); None
+    where the build ran no `cables_ok` (the terminal cells blank, each cable saying so: `NO_TERMINALS`)."""
     index = Index(nets)
     lines = [f"# Wiring of {root}", "",
              "Every cable's cores on its ends' pins, read from the checked model's landings (`wiring_ok`): matched by "
@@ -412,4 +480,4 @@ def parse_tables(text: str) -> dict:
     return out
 
 
-__all__ = ["FILE", "Index", "harness_wires", "parse_tables", "wiring_md"]
+__all__ = ["FILE", "Index", "harness_wires", "parse_tables", "sundries", "twin_ferrule", "wiring_md"]

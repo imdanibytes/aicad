@@ -195,13 +195,18 @@ def wiring_text() -> str:
             "Socket: listed and passing; wiring_ok(self, rated=\"all\") fails while any remains.", "    ", "      "),
         "",
         HEADINGS[3],
-        *_p("aicad export parts/machine.py --format cables writes <root>.wiring.md beside the cut list: per cable a "
-            "table of core, colour, from (part, port, pin), to, its terminal, matched or declared and the rule, its "
-            "bridges (a link wire, or the core and the link in one twin ferrule), spares and the optional pins left "
-            "open with their sheet's words; then per part a terminal table, each pin with what lands there and where "
-            "it comes from (drv_x.control PUL+ <- core 1 of x_step, board.x_step S), as a control panel is wired. "
-            "The WireViz harness (<root>.harness.yml) draws each connector with its pin labels and each core to its "
-            "real pin, bridges as loops. --format fab adds wiring.md to the pack."),
+        *_p("The fab pack (aicad export parts/machine.py --format fab) writes wiring.md wherever a cable lands a "
+            "pin: per cable a table of core, colour, from (part, port, pin), to, its terminal (cables_ok's; \"not "
+            "read: no cables_ok\" where the build checks no runs; a twin ferrule where a pin holds two "
+            "conductors), matched or declared and the rule, its bridges (a link wire, or the core and the link in one "
+            "twin ferrule), spares and the optional pins left open with their sheet's words; then per part a "
+            "terminal table, each pin with what lands there and where it comes from (drv_x.control PUL+ <- core 1 "
+            "of x_step, board.x_step S), as a control panel is wired, a cord's earth core on the pins its pe= "
+            "names included. The BOM's wiring rows buy each bridge's link wire (30mm of its cable's core section) "
+            "and a twin ferrule for each pin the landed rule says holds two, each row naming its pins. aicad export "
+            "--format cables (with cables_ok) writes the same <root>.wiring.md beside the cut list and the WireViz "
+            "harness (<root>.harness.yml), each connector with its pin labels and each core to its real pin, "
+            "bridges as loops."),
         *_p("aicad drawing parts/machine.py --wiring (MCP drawing wiring=true; the fab pack's drawings/wiring.svg "
             "and .pdf): a block diagram, each part with a landed port a box of its ports and pins, in columns by "
             "stage from the sources, each cable a line labelled with its name, each pin labelled with its "
@@ -209,23 +214,25 @@ def wiring_text() -> str:
         *_p("The controller (aicad help controller): the fab pack's controller/fluidnc-axes.yaml writes each axis's "
             "step and direction pins from the board pin its driver's PUL+ and DIR+ land on, its limit pin with :low "
             "and :pu by NC or NO and the board's own pull-ups, the shared disable where ENA is landed, the i2so bus, "
-            "a probe and a PWM spindle where wired; NO_PIN only where nothing lands, its comment saying why. Its "
-            "README's commissioning, read off the nets: before power a continuity check per net and a polarity check "
-            "per supply output, the drivers' switches, the first power with the motors unplugged, then each motor."),
+            "a probe and a PWM spindle where wired, and with I2SO step pins its stepping: engine: I2S_STATIC (and "
+            "dir_delay_us from the drivers' direction setup where their makers give it); NO_PIN only where nothing "
+            "lands, its comment saying why. Its README's commissioning, read off the nets: before power a "
+            "continuity check per net (the protective earth by the bonding test, a low-ohm reading, not a beep) and "
+            "a polarity check per supply output (a motor's lead unplugged for the + to - check: its winding reads "
+            "about an ohm), the drivers' switches, the first power with the motors unplugged, then each motor."),
         "",
         HEADINGS[4],
         *_p("The guide's driver bay with its step cable (docs/guide/electrics.md): every core lands by matching. "
             "wiring_ok passes: the step cable S on PUL+, D on DIR+ and G on PUL- and DIR- bridged, ENA open; the "
-            "limit COM on GND and NC on IO36, its 5V open, one core spare; each feed a DC pair; the lead A+ A- B+ B- "
-            "on the driver's phases; firmware I2SO.1, I2SO.2 and gpio.36; rated lists the bridged PUL- (the "
+            "limit COM on GND and NC on IO36, its 5V open, one core spare; each feed a DC pair; the motor's BK GN "
+            "RD BU (A+ A- B+ B-) on the driver's phases; firmware I2SO.1, I2SO.2 and gpio.36; rated lists the bridged PUL- (the "
             "DM556T's P1 names no Socket)."),
         *(("    " + line).rstrip() for line in EXAMPLE.rstrip("\n").splitlines()),
         "",
         HEADINGS[5],
         *_p("Designed boards and their traces, signal integrity (shielding, noise, ground loops), wire-number "
             "sleeves, crimp tooling, ladder diagrams and any simulation. The mains neutral is W4's single line (a "
-            "cord's blue is \"unmodelled\"), a contactor coil's A2 the same. A twin ferrule or link wire is named in "
-            "wiring.md, not bought in the BOM. No differential output role (out+/out- on an opto), no brushed or "
+            "cord's blue is \"unmodelled\"), a contactor coil's A2 the same. No differential output role (out+/out- on an opto), no brushed or "
             "three-phase motor leads: a stepper's four coils only."),
     ]
     return "\n".join(out)

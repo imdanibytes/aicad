@@ -646,14 +646,14 @@ def test_landings_for_recomputes_for_a_re_recorded_root():
 
 
 ROUTER_LANDINGS = {
-    'z_lead': (['x.z.motor.lead.A+ > x.riser.z_join.1', 'x.z.motor.lead.A- > x.riser.z_join.2', 'x.z.motor.lead.B+ > x.riser.z_join.3', 'x.z.motor.lead.B- > x.riser.z_join.4'], [], []),
+    'z_lead': (['x.z.motor.lead.BK > x.riser.z_join.1', 'x.z.motor.lead.GN > x.riser.z_join.2', 'x.z.motor.lead.RD > x.riser.z_join.3', 'x.z.motor.lead.BU > x.riser.z_join.4'], [], []),
     'board_feed': (['psu24.dc_out.+V > board.dc_in.+', 'psu24.dc_out.-V > board.dc_in.GND', 'spare', 'spare'], [], []),
     'conv_feed': (['psu24.dc_out.+V > converter.dc_in.+', 'psu24.dc_out.-V > converter.dc_in.-', 'spare', 'spare'], [], []),
     'z_cable': (['x.riser.z_join.1 > drv_z.motor.A+', 'x.riser.z_join.2 > drv_z.motor.A-', 'x.riser.z_join.3 > drv_z.motor.B+', 'x.riser.z_join.4 > drv_z.motor.B-'], [], []),
     'sp_cable': (['x.z.spindle.lead.+ > governor.spindle.+', 'x.z.spindle.lead.- > governor.spindle.-', 'spare', 'spare'], [], []),
-    'x_lead': (['x.motor.lead.A+ > x.mplate.x_join.1', 'x.motor.lead.A- > x.mplate.x_join.2', 'x.motor.lead.B+ > x.mplate.x_join.3', 'x.motor.lead.B- > x.mplate.x_join.4'], [], []),
+    'x_lead': (['x.motor.lead.BK > x.mplate.x_join.1', 'x.motor.lead.GN > x.mplate.x_join.2', 'x.motor.lead.RD > x.mplate.x_join.3', 'x.motor.lead.BU > x.mplate.x_join.4'], [], []),
     'x_cable': (['x.mplate.x_join.1 > drv_x.motor.A+', 'x.mplate.x_join.2 > drv_x.motor.A-', 'x.mplate.x_join.3 > drv_x.motor.B+', 'x.mplate.x_join.4 > drv_x.motor.B-'], [], []),
-    'y_lead': (['y.motor.lead.A+ > base.y_join.1', 'y.motor.lead.A- > base.y_join.2', 'y.motor.lead.B+ > base.y_join.3', 'y.motor.lead.B- > base.y_join.4'], [], []),
+    'y_lead': (['y.motor.lead.BK > base.y_join.1', 'y.motor.lead.GN > base.y_join.2', 'y.motor.lead.RD > base.y_join.3', 'y.motor.lead.BU > base.y_join.4'], [], []),
     'y_cable': (['base.y_join.1 > drv_y.motor.A+', 'base.y_join.2 > drv_y.motor.A-', 'base.y_join.3 > drv_y.motor.B+', 'base.y_join.4 > drv_y.motor.B-'], [], []),
     'y_feed': (['psu.dc_out.-V(1) > drv_y.dc_in.GND', 'psu.dc_out.+V(1) > drv_y.dc_in.+V', 'spare', 'spare'], [], []),
     'y_step': (['board.y_step.S > drv_y.control.PUL+', 'board.y_step.D > drv_y.control.DIR+', 'board.y_step.G > drv_y.control.PUL-/drv_y.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),

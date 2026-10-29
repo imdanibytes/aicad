@@ -1381,6 +1381,11 @@ DM556T_PINS = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§3
                      url="https://forum.linuxcnc.org/media/kunena/attachments/25467/DM556T.pdf",
                      note=f"{_W5}; the same text at https://www.stepperonline.co.uk/download/DM556T.pdf. Its opto "
                           f"inputs are isolated (§4, Figures 2 and 3: common-anode and common-cathode connections)")
+DM556T_TIMING = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§2.1: 'Minimal pulse width 2.5 - - "
+                       "μS'; 'Minimal direction setup 5.0 - - μS'", "maker", url=DM556T_PINS.url,
+                       note=f"{_W5}; the same text at https://www.stepperonline.co.uk/download/DM556T.pdf")
+# W5 fix batch 4: a driver's step timing, its makers' (μs): the least pulse width and direction setup before a step
+STEP_TIMING = {"DM556T": (2.5, 5.0, DM556T_TIMING)}
 LEADSHINE_LAYOUT = Source("the Leadshine DM-series P1/P2 layout", "P1: PUL+, PUL-, DIR+, DIR-, ENA+, ENA-; P2: +V, "
                           "GND, A+, A-, B+, B-", "typical", url=DM556T_PINS.url,
                           note="typical: the DM556T manual's (DM556T_PINS), taken for a driver of the same Leadshine "
@@ -1422,8 +1427,7 @@ SERVO_WIRES = Source("a TowerPro micro servo's lead", "brown ground, red +, oran
                           "2026-10-28); the orange signal a PWM input (its pulse), a pin of the lead's port beside its "
                           "supply")
 NEMA_COILS = Source("a bipolar stepper's four lead ends", "A+, A-, B+, B-", "typical",
-                    note="typical: the stock lead's row gives no colours (LEAD_23HS22: the StepperOnline 23HS22 "
-                         "drawing read gives 'four UL 1007 AWG22 leads'), so the ends are named by their phase")
+                    note="typical: no stock lead, or its row gives no colours, so the ends are named by their phase")
 
 
 def _strip(name: str, n: int) -> tuple:
@@ -1554,7 +1558,7 @@ def servo_pins(name: str) -> tuple:
 
 def lead_pins(lead: str) -> tuple:
     """W5: a stepper's lead: its four coil ends, named by the stock lead's colours where its row gives them
-    (LEAD_17HS19: BK A+, GN A-, RD B+, BU B-, STEPPERONLINE_LEAD), else by their phase (NEMA_COILS, typical)."""
+    (LEAD_17HS19 and LEAD_23HS22: BK A+, GN A-, RD B+, BU B-, their makers' sheets), else by their phase (NEMA_COILS, typical)."""
     spec = cd.CABLES.get(lead) if lead else None
     if spec is not None and spec.colors and spec.pins:
         t = pin_source(getattr(spec.stock, "source", None) or NEMA_COILS,

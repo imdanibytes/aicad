@@ -89,10 +89,17 @@ OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperO
                       "live site; the figure is archived (the research read it earlier). Superseded 2026-10-27 by "
                       "the maker's drawing, STEPPERONLINE_23HS22_LEAD: 500mm")
 STEPPERONLINE_23HS22_LEAD = Source("StepperOnline 23HS22-2804S drawing (oyostepper.com's copy, its sister store's)",
-                                   "four UL 1007 AWG22 leads, 500 ± 10mm", "maker",
+                                   "four UL 1007 AWG22 leads, 500 ± 10mm; pins A+ black, A- green, B+ red, B- blue",
+                                   "maker",
                                    url="https://www.oyostepper.com/images/upload/File/23HS22-2804S.pdf",
                                    note="read 2026-10-27 (fetched on theaiserver: omc-stepperonline.com refused it). "
-                                        "Was 300mm, OZ_LEAD's reseller figure")
+                                        "Was 300mm, OZ_LEAD's reseller figure. The colours: the STEPPERONLINE "
+                                        "23HS22-2804S Instruction Manual, §4.1 Connection Diagram ('Black: A+', "
+                                        "'Green: A-', 'Red: B+', 'Blue: B-'; manuals.plus's copy, "
+                                        "https://manuals.plus/asin/B00PNEPF5I, read 2026-10-29: omc-stepperonline.com "
+                                        "refused the cloud box), oyostepper's 23HE22-2804S page's Connection table "
+                                        "agreeing (BLK A+, GRN A-, RED B+, BLU B-); StepperOnline's 4-wire NEMA 23s "
+                                        "share the colours, so the 23HS30-2804S's lead takes them too")
 LEAD_AWG = Source("a stepper motor's stock lead's rating (its gauge, then VDE 0298-4 group 2)", "23HS22-2804S: "
                   "AWG 22 (0.327mm²), group 2 at 0.25mm² 4.5A; 17HS19-2004S1: assumed AWG 24 (0.205mm²), "
                   "group 2 at 0.14mm² 2A, both at 30°C", "typical",
@@ -651,7 +658,8 @@ CABLES = {c.name: c for c in (
            amps=2.0, amps_src=LEAD_AWG),
     _cable("LEAD_23HS22", 4.0, 4, awg_mm2(22), None, 10.0, STEPPERONLINE_23HS22_LEAD, od_src=LEAD_OD,
            k_src=KABELSCHLEPP_10D, k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=500, tolerance=10,
-           stock_src=STEPPERONLINE_23HS22_LEAD, amps=4.5, amps_src=LEAD_AWG),
+           stock_src=STEPPERONLINE_23HS22_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-"),
+           amps=4.5, amps_src=LEAD_AWG),
 )}
 
 
@@ -717,6 +725,14 @@ TERMINALS = {t.name: t for t in (
               per_core=True, wire=(1.5, 1.5), wire_src=PHOENIX_AI),
 )}
 PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
+
+# W5 fix batch 4: twin ferrules, two conductors of one section in one ferrule (a pin wiring_ok's landed rule says holds
+# two), by that section (mm²): the BOM's wiring rows buy one a pin
+PHOENIX_AI_TWIN_05 = Source("Phoenix Contact AI-TWIN 2X 0,5 - 8 WH (3200933)", "a twin ferrule for two 0.5mm² "
+                            "conductors; contact 8mm, sleeve 15mm; white (RAL 9010)", "maker",
+                            url="https://www.phoenixcontact.com/en-ch/products/ferrule-ai-twin-2x-05-8-wh-3200933",
+                            note="read 2026-10-29 (the product page; its PDF refused the cloud box)")
+TWIN_FERRULES = {0.5: ("AI-TWIN 2X 0,5 - 8 WH", "Phoenix Contact 3200933", PHOENIX_AI_TWIN_05)}
 
 
 def cable(name: str = "CF10_4X05C") -> CableSpec:

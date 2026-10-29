@@ -186,8 +186,14 @@ def test_motor_leads_and_loads():
     assert [(p.name, p.net) for p in m.ports["lead"].pins] == [("BK", "A+"), ("GN", "A-"), ("RD", "B+"), ("BU", "B-")]
     assert m.ports["lead"].pins[0].source.startswith("maker: StepperOnline 17HS19")
     m23 = _record(lambda: Nema(23, model="23HS22-2804S"))
-    assert [p.name for p in m23.ports["lead"].pins] == ["A+", "A-", "B+", "B-"]
-    assert m23.ports["lead"].pins[0].source.startswith("typical:")
+    # W5 fix batch 4: the 23HS22's lead colours from its instruction manual (BK A+, GN A-, RD B+, BU B-)
+    assert [(p.name, p.net) for p in m23.ports["lead"].pins] == [("BK", "A+"), ("GN", "A-"), ("RD", "B+"),
+                                                                 ("BU", "B-")]
+    assert m23.ports["lead"].pins[0].source.startswith("maker: StepperOnline 23HS22-2804S")
+    assert "'Black: A+'" in m23.ports["lead"].pins[0].source
+    bare = _record(lambda: Nema(23, model="PKP268D28AA"))  # no stock lead: named by phase, typical
+    assert [p.name for p in bare.ports["lead"].pins] == ["A+", "A-", "B+", "B-"]
+    assert bare.ports["lead"].pins[0].source.startswith("typical:")
     gov = _record(lambda: SpeedController("KIT_GOVERNOR_500W"))
     assert [(p.name, p.role) for p in gov.ports["ac_in"].pins] == [("L", "L"), ("N", "N")]
     control = gov.ports["control"].pins

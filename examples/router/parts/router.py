@@ -399,10 +399,10 @@ from aicad.parts import (C3D_201, JST_VH, ONSRUD_63_620, Board, Cable, ClinchNut
                          clinch, controller_ok, cutting_force, electrics_ok, estop_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
-                              PANEL_FIX, PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, STRAP_FEET, CableMast,
+                              PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, CableMast,
                               ChainRiser, ClampCap, ControllerTray, FootBracket, GovernorStrap, PsuPanel, PwmConverter,
                               Spoilboard, Table, Upright, XDog, XPlate, XSwitchBlock, XSwitchPlate, YDog,
-                              YSW_SCREWS, YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
+                              YSwitchPost, ZPlate, ZSwitchPlate, cradle_x)
 from lib.bay_cover import COVER_FOOT, COVER_TOP, COVER_T, FAN, NOTCHES, POSTS, BayCover, BayFan, BayPost
 from lib.mains_box import CASE_SCREWS, GLANDS_AT, MainsBox
 from lib.stage import AXIS_Z, BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
@@ -428,7 +428,6 @@ BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's cl
 # 10.4kg at both poses
 FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (30 * mm, 250 * mm),
         (266 * mm, 253 * mm), (266 * mm, 40 * mm)]
-Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
 TRAY_AT = (-235 * mm, -112 * mm)
 # W3 Task 11: the bay. The drivers on the base's right, their terminals (+x) on the channel to the LRS-350 standing on
 # its panel at the right edge; the governor, the LRS-50 and the converter on the left with the tray
@@ -512,7 +511,7 @@ class YStage(Stage):
     def make_bed(self, lay):
         return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
                    bk_x=lay["x_bk"], bf_x=lay["x_bf"], bolt_ya=40 * mm, bolt_yb=100 * mm, bolt_za=-46 * mm,
-                   bolt_zb=-46 * mm, mount_x=Y_MOUNTS[0], mount_x2=Y_MOUNTS[1], mount_y=60 * mm)
+                   bolt_zb=-46 * mm, mount_x=120 * mm, mount_x2=215 * mm, mount_y=60 * mm)  # its floor's eight M5
 
     def make_plate(self):
         return Table(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm)
@@ -841,8 +840,9 @@ class ZMotorBracket(Part):
 
 
 class Base(Part):
-    """The base plate, 585 x 544 x 12 6061 (the biggest piece sent out): the Y bed's eight M5 taps, the foot brackets'
-    eight, the controller tray's four M4, and an M6 tap under each foot's stud."""
+    """The base plate, 585 x 544 x 12 6061 (the biggest piece sent out): the plate, its front tab and the mains cords'
+    ways. Its holes for the Y bed's eight M5, the foot brackets' eight, the bay's and an M6 tap under each foot's stud
+    are drilled by `Router.build()` under the parts that screw into them (matched holes), wherever those stand."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -854,49 +854,8 @@ class Base(Part):
         # edge and Y's bed (y -250) on X's run
         self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        # R2 fix F: tapped through the 12mm plate (its whole thickness), so Y's bed's M5x16 engage 9.5mm
-        self.y_taps = Holes(hole.tapped(M5),
-                            at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
-                            ).through(self.top)
-        # (R2 fix F2: the screws into the base are short-engagement allowed in Router, which drives them)
-        for tag, x in (("r", UP_R + 26 * mm), ("l", UP_L - 26 * mm)):
-            for i, y in enumerate(BRACKET_Y):
-                setattr(self, f"bracket_taps_{tag}{i}", Holes(*tap(M5, 10 * mm),
-                                                             at=[xyz(x=x, y=y - 12 * mm), xyz(x=x, y=y + 12 * mm)]
-                                                             ).through(self.top))
-        tx, ty = TRAY_AT
-        # R2 fix F: tapped through, so the tray's M4x10 engage 8.2mm, 2·d
-        self.tray_taps = Holes(hole.tapped(M4),
-                               at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
-                               ).through(self.top)
-        self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
-        # W3 Task 11: the bay's holes. Each driver's four M3 (its holes 112 apart along y, 22.5 across), tapped 8mm
-        for name, cy in DRIVERS:
-            cx = DRIVER_X - DRIVER_W / 2
-            setattr(self, f"drv_taps_{name}", Holes(*tap(M3, 8 * mm), at=[xyz(x=cx + dx, y=cy + dy)
-                                                                           for dx in (12.45 * mm, -10.05 * mm)
-                                                                           for dy in (-56 * mm, 56 * mm)]
-                                                    ).through(self.top))
-        # the LRS-350's panel: two M5 up into its bottom edge, counterbored from under the base
-        self.panel_holes = Holes(hole.clearance(M5, seat="counterbore"),
-                                 at=[xyz(x=PANEL_X, y=PSU_Y + y) for y in PANEL_FIX]).through(self.under)
-        # the LRS-50-24: its two M3 base threads (Mean Well's, 3mm deep) from under the base, through it, counterbored
-        # 4.5mm so an M3x10 engages 2.5mm of the 3mm (W3 fix batch 14: its tip its length tolerance under the maker's
-        # depth; an M3x12 in the 3mm counterbore ran to it)
-        px, py = PSU24_AT
-        self.psu24_holes = Holes(hole.clearance(M3, cbore=(6.5 * mm, 4.5 * mm)),  # an M3x10 engages 2.5 of its 3mm
-                                 at=[xyz(x=px + 29 * mm, y=py + 0.5 * mm),
-                                     xyz(x=px - 26 * mm, y=py + 0.5 * mm)]).through(self.under)
-        # the governor's two straps, an M4 each side, tapped through
-        self.ysw_taps = Holes(hole.tapped(M4), at=[xyz(x=Y_SW[0] + 16 * mm, y=Y_SW[1] + dy) for dy in YSW_SCREWS]
-                              ).through(self.top)
-        for i, y in enumerate(STRAPS_Y):
-            setattr(self, f"strap_taps_{i}", Holes(hole.tapped(M4), at=[xyz(x=GOV_AT[0] + sx * STRAP_FEET, y=y)
-                                                                         for sx in (-1, 1)]).through(self.top))
-        self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
-        # sheet metal round two: the bay cover's four posts, an M4 up from under the base into each, counterbored
-        self.cover_holes = Holes(hole.clearance(M4, seat="counterbore"), at=[xyz(x=x, y=y) for x, y in POSTS]
-                                 ).through(self.under)
+        # matched holes: the holes the parts on it screw into (the Y bed's, the foot brackets', the bay's, the feet's)
+        # are drilled by Router.build() under each part where it stands (`drill`), not repeated here from their places
         for name, (x, y, slot, along) in CORD_HOLES.items():  # W4: the mains cords' ways up from under the base
             if slot.value > 0:
                 setattr(self, f"{name}_cord", Extrude(Sketch.slot(slot + CORD_HOLE_D, CORD_HOLE_D, along=along).on(
@@ -940,37 +899,63 @@ class Router(Assembly):
                    "6.5mm of floor, and each foot bracket's two M5x12 engage 9.2mm (1.84·d) under its 8mm foot, in the "
                    "12mm base, the most a stock length gives: an M5x20 or an M5x16 would come 1.5mm or 1.2mm out of "
                    f"its underside, {BURR}")
+        # each step a part placed, then the holes it screws into drilled in the base under it (matched holes)
+        # the feet under the base, an M6 tapped 10mm up into it over each one's stud
         self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
+        drill(self.base, "foot_taps", *tap(M6, 10 * mm), under=[f.base for f in self.feet])
+        # the Y stage, its bed's eight M5 into the base, tapped through so its M5x16 engage 9.5mm (R2 fix F)
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
+        drill(self.base, "y_taps", hole.tapped(M5), under=self.y.bed.mount_taps)
+        # the gantry: X on its two uprights (the right one X's motor plate), each on two foot brackets, two M5 each
+        # down into the base, tapped 10mm
         self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill, insert=self.insert).at(0 * mm, X_Y, X_Z, axis="-y")
         self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
+        for tag, brackets in (("r", self.brackets_r), ("l", self.brackets_l)):
+            for i, bracket in enumerate(brackets):
+                drill(self.base, f"bracket_taps_{tag}{i}", *tap(M5, 10 * mm), under=bracket.down)
+        # the controller's tray, its four M4 tapped through so its M4x10 engage 8.2mm, 2·d (R2 fix F); its board
         self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
+        drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)
         self.board = Board(spec=CONTROLLER)
         joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
-        # W3 Task 11: the bay. Three DM556T on the base's right, each on its four M3 into the base's taps, their
+        # W3 Task 11: the bay. Three DM556T on the base's right, each on its four M3 into the base, tapped 8mm, their
         # terminals (+x) on the channel; the LRS-350-48 on its end against its panel at the right edge, its strip up
         for name, cy in DRIVERS:
             setattr(self, f"drv_{name}", StepperDriver(DRIVER_SPEC, microsteps=MICROSTEPS).at(
                 DRIVER_X - DRIVER_W / 2, cy, 0 * mm, turn=90 * deg))
+            drill(self.base, f"drv_taps_{name}", *tap(M3, 8 * mm), under=getattr(self, f"drv_{name}").mount)
+        # the LRS-350's panel: two M5 up into its bottom edge, counterbored from under the base
         self.panel = PsuPanel(at_y=PSU_Y).at(PANEL_X, PSU_Y, 0 * mm)
+        drill(self.base, "panel_holes", hole.clearance(M5, seat="counterbore"), under=self.panel.base_taps, side="far")
         self.psu = PowerSupply("LRS-350-48").at(PANEL_X - PSU_PANEL[0] / 2, PSU_Y, PSU_LIFT + 107.5 * mm,
                                                 turn=-90 * deg, axis="-x")
+        # the governor, held down by two straps, an M4 each side tapped through
         self.governor = SpeedController("KIT_GOVERNOR_500W", places=GOV_PLACES).at(*GOV_AT, 0 * mm, turn=-90 * deg)
         self.strap_a = GovernorStrap().at(GOV_AT[0], STRAPS_Y[0], 0 * mm)
         self.strap_b = GovernorStrap().at(GOV_AT[0], STRAPS_Y[1], 0 * mm)
+        for i, strap in enumerate((self.strap_a, self.strap_b)):
+            drill(self.base, f"strap_taps_{i}", hole.tapped(M4), under=strap.screws)
         # the limit switches and their blocks
         self.x_switch = LimitSwitch("D2HW_ROLLER", adjusted=True).at(*X_SW, axis="-y")
         self.x_sw_block = XSwitchBlock(sw_x=X_SW[0], sw_y=X_SW[1])
         self.x_sw_plate = XSwitchPlate().at(*X_SW)  # W3 fix batch 14: set along x on its slots
         self.y_switch = LimitSwitch("D2HW_ROLLER", adjusted=True).at(*Y_SW, turn=90 * deg)
         self.y_sw_post = YSwitchPost(sw_z=Y_SW[2]).at(Y_SW[0], Y_SW[1], 0 * mm)
+        drill(self.base, "ysw_taps", hole.tapped(M4), under=self.y_sw_post.screws)
+        # the LRS-50-24 on its two M3 base threads (Mean Well's, 3mm deep), up from under the base, counterbored 4.5mm
+        # so an M3x10 engages 2.5mm of the 3mm (W3 fix batch 14: its tip its length tolerance under the maker's depth;
+        # an M3x12 in the 3mm counterbore ran to it)
         self.psu24 = PowerSupply("LRS-50-24").at(*PSU24_AT, 0 * mm, turn=180 * deg)
+        drill(self.base, "psu24_holes", hole.clearance(M3, cbore=(6.5 * mm, 4.5 * mm)), under=self.psu24.mount,
+              side="far")
         self.converter = PwmConverter().at(*CONV_AT, 0 * mm, turn=90 * deg)
         # sheet metal round two: the bay's cover over the controller, the LRS-50-24 and the governor, on its four
         # posts, its fan under its top over the controller
         self.cover_posts = BayPost().at_each([Pose(x, y, 0 * mm) for x, y in POSTS])
+        drill(self.base, "cover_holes", hole.clearance(M4, seat="counterbore"),
+              under=[p.foot_tap for p in self.cover_posts], side="far")  # an M4 up from under the base into each
         self.cover = BayCover()
         self.fan = BayFan().at(*FAN, COVER_TOP - COVER_T)
         # the cables (W3 Task 11: first, each straight between its ends)

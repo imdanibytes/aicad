@@ -509,8 +509,8 @@ class KernelMeasure:
         `Holes.through(<a datum>)`, no face) the frame it was drilled on, placed."""
         feature, indices = self._pattern(role)
         for index in indices:
-            face = feature.faces[0 if index is None else index]
-            if isinstance(face, (Datum, DatumRef)):
+            face = feature.faces[0 if index is None else index] if feature.faces else None
+            if face is None or isinstance(face, (Datum, DatumRef)):  # None: a drill() on a face no tag names alone
                 owner = self.built.owner_of(feature.wall)
                 face = drilled_frames(owner, feature)[0 if index is None else index]
                 face = face if owner.placement is None else face.transformed(owner.placement)

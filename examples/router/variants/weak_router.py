@@ -39,7 +39,7 @@ from aicad.parts import (MGN12, BallNut, BallScrew, Board, Bracket, Carriage, Co
                          Foot, Nema, Rail, TNut, screw_data)
 
 from lib.router_parts import BRACKET_Y, CHAIN_SPEC, CONTROLLER, ControllerTray, FootBracket
-from lib.stage import COUPLER_TURN, DEPTH, TOP, TRENCH_DEPTH, MotorPlate
+from lib.stage import COUPLER_TURN, DEPTH, TOP, TRENCH_DEPTH, MotorPlate, tap
 from parts.router import (BURR, CUT, FEET, TRAY_AT, UP_L, UP_R, X_Y, X_Z, Y_Z, Base, Router, XStage, YStage, ZStage,
                           tip_cut)
 
@@ -281,15 +281,21 @@ class WeakRouter(Router):
     z_rails = 1
 
     def build(self):
-        self.base = Base()
+        self.base = Base()  # its holes drilled under the parts on it, as the router's (matched holes)
         self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
+        drill(self.base, "foot_taps", *tap(M6, 10 * mm), under=[f.base for f in self.feet])
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
+        drill(self.base, "y_taps", hole.tapped(M5), under=self.y.bed.mount_taps)
         x = WeakXTwoZ if self.z_rails == 2 else WeakX
         self.x = x(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill).at(0 * mm, X_Y, X_Z, axis="-y")
         self.left = WeakUpright(x=UP_L, height=X_Z + BEAM_Y + 20 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
+        for tag, brackets in (("r", self.brackets_r), ("l", self.brackets_l)):
+            for i, bracket in enumerate(brackets):
+                drill(self.base, f"bracket_taps_{tag}{i}", *tap(M5, 10 * mm), under=bracket.down)
         self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
+        drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)
         self.board = Board(spec=CONTROLLER)
         joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
 

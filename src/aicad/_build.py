@@ -611,6 +611,7 @@ def _guided(result: BuildResult, part: Part) -> BuildResult:
         result.diagnostics += _gear_hints(result.tree)
         result.diagnostics += _thread_hints(result.tree)
         result.diagnostics += _hole_hints(part, result.profile)
+    result.diagnostics += _drill_hints(part)
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
     found, skill_problems = _skills.pointers(result.tree, codes)
@@ -999,6 +1000,89 @@ def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
     except Exception:  # builtin-ok: the hint is advice, never a fault of the build
         return []
     return out
+
+
+def _drill_hints(part: Part) -> list[Diagnostic]:
+    """The `drilled-in-assembly` info (matched holes spec §6): a part of the recorded tree that an assembly of its
+    file (or of its class's module) drills (`drill(self.<name>, ...)` in that assembly's build(), `self.<name>` made
+    from the part's class: read from the source, AST), built here without that assembly, so none of those holes are
+    in it. One line per part, naming the assembly and its drill() lines. Never breaks a build."""
+    import importlib
+    import sys
+
+    from aicad.core.part import Assembly
+
+    try:
+        nodes = list(_recorded_parts(part))
+        built_classes = {type(n) for n in nodes}
+        modules = {type(n).__module__ for n in nodes}
+        found: dict[int, tuple] = {}  # id(node) -> (node, [(assembly class, line, name)])
+        for module_name in sorted(modules):
+            module = sys.modules.get(module_name) or importlib.import_module(module_name)
+            file = getattr(module, "__file__", None)
+            if not file or _kind(file) != "user":
+                continue
+            text = Path(file).read_text(encoding="utf-8")
+            if "drill(" not in text:
+                continue
+            for cls_node in ast.parse(text).body:
+                cls = getattr(module, getattr(cls_node, "name", ""), None) if isinstance(cls_node, ast.ClassDef) \
+                    else None
+                if not isinstance(cls, type) or not issubclass(cls, Assembly) \
+                        or any(issubclass(b, cls) for b in built_classes):  # it (or a variant of it) is built here
+                    continue
+                for drilled, line, name in _drills_in(cls_node, module):
+                    for n in nodes:
+                        if type(n) is drilled and not any(f.__dict__.get("_matched") is not None
+                                                          for f in n.__dict__.get("_features", ())):
+                            found.setdefault(id(n), (n, []))[1].append((cls, line, name))
+        out = []
+        for node, drills in found.values():
+            cls, line, _ = drills[0]
+            file = Path(sys.modules[cls.__module__].__file__).name
+            names = [name for _, _, name in drills]
+            listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            out.append(Diagnostic(
+                INFO, "drilled-in-assembly", node.path,
+                f"{node.path} ({type(node).__name__}) is drilled by {cls.__name__}'s build() ({listed}, {file}:{line}): "
+                f"built without it, it has none of those holes; build {cls.__name__} to see them",
+                source=getattr(node, "_source", None)))
+        return out
+    except Exception:  # builtin-ok: the hint is advice, never a fault of the build
+        return []
+
+
+def _drills_in(cls_node: ast.ClassDef, module) -> list[tuple[type, int, str]]:
+    """`(the target's class, line, the holes' name)` of each `drill(self.<x>, ...)` in `cls_node`'s build(), the
+    class read from the `self.<x> = <Class>(...)` assignment there (a name the module defines or imports); a name
+    built by an f-string reads as written (`bracket_taps_{tag}{i}`)."""
+    build = next((f for f in cls_node.body if isinstance(f, ast.FunctionDef) and f.name == "build"), None)
+    if build is None:
+        return []
+
+    def self_attr(node) -> str | None:
+        ok = isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self"
+        return node.attr if ok else None
+
+    made: dict[str, type] = {}
+    for node in ast.walk(build):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            while isinstance(func, ast.Attribute):  # Base().at(...): the call it is made by
+                func = func.value.func if isinstance(func.value, ast.Call) else func.value
+            made_cls = getattr(module, func.id, None) if isinstance(func, ast.Name) else None
+            if isinstance(made_cls, type):
+                for target in node.targets:
+                    if self_attr(target) is not None:
+                        made[self_attr(target)] = made_cls
+    out = []
+    for node in ast.walk(build):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "drill" \
+                and len(node.args) >= 2 and self_attr(node.args[0]) in made:
+            name = node.args[1]
+            text = name.value if isinstance(name, ast.Constant) else ast.unparse(name).strip("f'\"")
+            out.append((made[self_attr(node.args[0])], node.lineno, str(text)))
+    return sorted(out, key=lambda d: d[1])
 
 
 def _recorded_parts(part: Part):

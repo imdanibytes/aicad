@@ -667,6 +667,7 @@ class Part(Node):
         object.__setattr__(self, "_actions", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
+        object.__setattr__(self, "_drills", [])  # `drill()` steps this assembly recorded, in order (matched holes §2)
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
         # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
@@ -1168,6 +1169,7 @@ class Part(Node):
         object.__setattr__(self, "_actions", [])
         object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_rides", [])  # `Assembly.ride`: (rider, host, source), in order
+        object.__setattr__(self, "_drills", [])  # `drill()` steps this assembly recorded, in order (matched holes §2)
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
@@ -2640,6 +2642,144 @@ def attach(moving: object, *, to: object, at: object = None, gap: Quantity = 0 *
         facing = dataclasses.replace(to.ref, at=at)  # `to=self.base.facing("+z")`: its outermost face under `at`
         to = Port(to.owner, str(facing), facing, kind="face")
     _joint(to, moving, (0 * mm, 0 * mm, gap), turn, flush, "attach()", source, point=at)
+
+
+@dataclass(eq=False)
+class Drill:
+    """One `drill()` step (matched holes spec §2, §3): `holes`, the matched `Holes` recorded on `target` as
+    `target.<name>`, cut where `under`'s hole axes meet it (each a `Holes`, a `Holes` instance or a hole-pattern,
+    frame or datum port, in order), from the face the mate stands on (`side="near"`) or the far one. `order` is
+    how many features `assembly` had recorded before it: cuts and drills on one target apply in recording order.
+    Evaluated by `kernel.drill.drill_step`, after the placements of target and mates (`_placement_order`)."""
+
+    assembly: "Part"
+    target: "Part"
+    holes: Feature
+    under: tuple
+    side: str
+    order: int
+    _source: str | None = None
+
+    @property
+    def path(self) -> str:
+        return self.holes.path
+
+    def mates_text(self) -> str:
+        """The mates as a message names them, relative to the assembly: `tray.screws, drv_x.mount`."""
+        return ", ".join(relative_name(self.assembly, getattr(m, "path", m)) for m in self.under)
+
+    def __str__(self) -> str:
+        return f"{self.holes.path} drilled under {self.mates_text()}"
+
+
+DRILL_SIDES = ("near", "far")
+
+
+def drill(target: object, name: str, spec: object, depth: Quantity | None = None, *, under: object,
+          side: str = "near") -> Feature:
+    """One step of an assembly's `build()` (matched holes spec §2): drill `target` under `under`'s holes, the holes
+    recorded on it as `target.<name>`, a `Holes` of `spec` at each of the mate's hole axes, written after the mate is
+    placed:
+
+        self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
+        drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)
+        drill(self.base, "foot_taps", *tap(M6, 10 * mm), under=[f.screw for f in self.feet], side="far")
+
+    `target` a child part (or one exported up to one); `spec` a `HoleSpec` (a diameter is refused: the point is the
+    metadata), `depth` as `Holes`' (None: the spec's); `under` a child's `Holes` (`self.tray.screws`, read as
+    `facing()` reads its faces), a hole-pattern port (`self.drv_x.mount`), a frame port (one hole on its axis) or a
+    list of them (holes in list order). `side="near"` drills from the target's face the mate stands on, `"far"` from
+    the opposite face along the same axis (a counterbore from under). The face and the holes' (u, v) are found at
+    evaluation, after the placements of target and mates (`kernel.drill`); the target's own build and cache entry
+    are unchanged. Refused (`bad-drill`): outside an assembly's build(), a pattern or its instance, a Tool, an
+    assembly, a mate that is no hole of a placed part, a plain diameter; a name the target uses is `duplicate-name`.
+    Returns the `Holes`."""
+    from aicad.core.features import Holes  # features imports this module
+    from aicad.hole.spec import HoleSpec
+
+    source = caller_source()
+    assembly = _recording.get()
+
+    def bad(message: str) -> ModelError:
+        return ModelError(f"drill(): {message}", path=None if assembly is None else assembly.path, code="bad-drill",
+                          source=source)
+
+    if not isinstance(assembly, Assembly):
+        raise bad("drill() is a step of an Assembly's build(), after the mate is placed: drill(self.base, "
+                  "\"tray_taps\", hole.tapped(M4), under=self.tray.screws); in a part's own build(), use Holes")
+    part = export_target(target)
+    if isinstance(part, PartPattern) or (isinstance(part, Part) and part.__dict__.get("_pattern") is not None):
+        what = "a part pattern" if isinstance(part, PartPattern) else "an instance of a part pattern"
+        raise bad(f"{part.path} is {what}: its instances share one body, so a hole drilled in one would be in every "
+                  f"one; make the parts a list (self.posts = [Post().at(...) for ...]) and drill each, or drill the "
+                  f"holes in the part's own build()")
+    if not isinstance(part, Part) or not _below_of(assembly, part):
+        raise bad(f"the target is a part of {assembly.path} (a direct child, or one exported up to one: "
+                  f"self.ystage.bed), got {value_text(target)}")
+    if part.kind == "tool":
+        raise bad(f"{part.path} is a Tool: it only cuts, it has no holes to drill")
+    if part.kind == "assembly":
+        raise bad(f"{part.path} is an Assembly, which has no body to drill; drill one of its parts "
+                  f"(exported: self.port(\"plate\", self.plate), then self.{part.name}.plate)")
+    if isinstance(spec, tuple) and len(spec) == 2 and depth is None:  # `tap(M5, 10*mm)`'s pair, unpacked or not
+        spec, depth = spec
+    if not isinstance(spec, HoleSpec):
+        raise bad(f"the holes are a hole spec, hole.tapped(M4) or hole.clearance(M5, seat=\"counterbore\"), got "
+                  f"{value_text(spec)}: a plain diameter says nothing of what the hole is for, which every reader of "
+                  f"a matched hole needs (its screw, its engagement, its callout)")
+    if side not in DRILL_SIDES:
+        raise bad(f"side= is \"near\" (from the face the mate stands on) or \"far\" (from the opposite face), got "
+                  f"{value_text(side)}")
+    part.record()
+    if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+        raise bad(f"the name is the holes' name on {part.path}, a public Python identifier, got {value_text(name)}")
+    if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
+        raise reserved_name_error(part.path, name, source)
+    if name in part.__dict__ or name in part._ports or name in part._children or name in part._param_specs:
+        raise DuplicateNameError(f"'{name}' is already defined in {part.path}: name the drilled holes another way",
+                                 path=part.path, source=source)
+    mates = _drill_mates(assembly, part, under, bad)
+    holes = Holes(spec, depth)
+    object.__setattr__(holes, "_source", source)
+    object.__setattr__(holes, "_name", name)
+    object.__setattr__(holes, "_owner", part)
+    step = Drill(assembly, part, holes, tuple(mates), side, len(assembly._features), source)
+    object.__setattr__(holes, "_matched", step)
+    object.__setattr__(holes, "_frozen", True)
+    part._features.append(holes)
+    object.__setattr__(part, name, holes)
+    assembly._drills.append(step)
+    return holes
+
+
+def _drill_mates(assembly: "Part", target: "Part", under: object, bad) -> list:
+    """`under` as a list of hole sources, each refused unless it is a hole of a part below `assembly` other than
+    `target`: a `Holes` (or one instance of a pattern of them), or a hole-pattern, frame or datum port."""
+    from aicad.core.features import Holes  # features imports this module
+
+    items = list(under) if isinstance(under, (list, tuple)) else [under]
+    if not items:
+        raise bad("under= is empty; give the mate's holes: self.tray.screws, a hole-pattern port, a frame port")
+    out = []
+    for item in items:
+        holes = item.feature if isinstance(item, FeatureInstance) else item
+        if isinstance(holes, Holes):
+            owner = holes._owner
+        elif isinstance(item, Port) and item.kind in ("pattern", "frame", "datum"):
+            owner = port_origin(item).owner
+        else:
+            kind = f"a {item.kind} port" if isinstance(item, Port) else value_text(item)
+            raise bad(f"under= takes the mate's holes (a child's Holes: self.tray.screws), a hole-pattern port "
+                      f"(self.drv_x.mount), a frame port (one hole on its axis) or a list of them, got {kind}")
+        if owner is None or not _below_of(assembly, owner):
+            raise bad(f"under= {getattr(item, 'path', item)} is not on a part of {assembly.path}")
+        if owner is target or _below_of(target, owner):
+            raise bad(f"under= {getattr(item, 'path', item)} is {target.path}'s own: a drill matches another "
+                      f"part's holes")
+        if any(m is item for m in out):
+            raise bad(f"under= names {getattr(item, 'path', item)} twice")
+        out.append(item)
+    return out
 
 
 def mate(anchor: Port, moving: Port) -> None:

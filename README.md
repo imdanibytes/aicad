@@ -123,6 +123,8 @@ class MonitorStand(Assembly):
 
 `attach(moving, to=..., at=xyz(...))` places a child against another by ports or by a child's outer face, `facing("-y")`, at a point in that child's own axes, so no step works out a coordinate in the assembly's. A list names its parts (`self.legs = [Leg() for ...]` is `legs[0]` ...) and its kit joints (`self.tenons = [wood.mortise_tenon(leg, apron) for ...]`). [The table](examples/table/parts/table.py) is written this way: the top, a leg under each corner, the aprons against its underside, the tenons, the breadboard ends against its shoulders, the pegs, the buttons.
 
+`drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)` is the step after placing a part: the base gets tapped holes on the tray's screw axes, wherever the tray stands, and the checks, drawings and hole tables read them as `base.tray_taps`. [The router](examples/router/parts/router.py) drills its base this way under every part on it.
+
 ## The examples
 
 Each is an aicad project built clean in CI; [The examples](docs/guide/examples.md) describes each in full, with its renders.

@@ -19,6 +19,7 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
+from aicad.core.pins import Pin
 from aicad.core.power import Power
 from aicad.core.units import A, N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
@@ -773,6 +774,14 @@ def foot(name: str = "SJ5003") -> FootSpec:
 # --- boards -----------------------------------------------------------------------------------------------------------
 
 
+def pin_source(source: Source, said: str = "") -> str:
+    """W5: a pin set's `Pin.source` text from its `Source`: its kind first ("maker: ...", "typical: ..."), so a pin
+    set no maker prints reads as typical wherever its source is shown; `said` adds what this pin set takes from it."""
+    url = f" <{source.url}>" if source.url else ""
+    note = f"; {source.note}" if source.note else ""
+    return f"{source.kind}: {source.title}, {source.where}{url}{note}" + (f"; {said}" if said else "")
+
+
 _FACINGS = ("+z", "+x", "-x", "+y", "-y")
 
 
@@ -791,9 +800,15 @@ class BoardPort:
     socket: str | None
     power: Power | None
     source: Source
+    pins: tuple = ()  # W5: its terminals (aicad.Pin), pin 1 first, each with its source; () derives them
 
     def __post_init__(self):
         src = caller_source()
+        if not (isinstance(self.pins, tuple) and all(isinstance(p, Pin) for p in self.pins)):
+            raise PartError(f"BoardPort {self.name}: pins is its terminals, a tuple of aicad Pins in the board's "
+                            f"order (pins=(Pin(\"5V\", \"+\"), Pin(\"GND\", \"-\"), Pin(\"IO36\", \"in\", "
+                            f"net=\"limit\"))), or () to derive them from its power; got {value_text(self.pins)}",
+                            source=src)
         if not (isinstance(self.name, str) and self.name.isidentifier() and not self.name.startswith("_")):
             raise PartError(f"BoardPort name is the port's name, a Python identifier (name=\"x_limit\"), got "
                             f"{value_text(self.name)}", source=src)
@@ -958,12 +973,36 @@ EBB_JACK = Source(EBB_BRD.title, "J7, a power jack, at (40.64, 3.81), mouth towa
                   note="its place read (EBB_BRD); the 9 to 30V window is EBB_SCH's")
 
 
+EBB_PADS = Source(EBB_BRD.title, "the connectors' pads and their signals: J7 VIN0 (N$6, to the input) and GND (with "
+                  "P$4); JP9 pads 1 to 4 M1_OUT1B, M1_OUT1A, M1_OUT2A, M1_OUT2B (JP10 the same, M2_*); JP1 pads 1 GND, "
+                  "2 5V_SVO, 3 RB1", "maker", url=EBB_BRD.url,
+                  note="retrieved 2026-10-28 (GitHub raw, W5), each element's contactrefs read from the file's "
+                       "signals; the coil nets assumed: OUTxA the phase's + end, OUTxB its - end, bridge 1 phase A and "
+                       "bridge 2 phase B (the A4983's two H-bridges; a winding's ends swapped only turns it the other "
+                       "way). So the 17HS19's 2.54 plug, its pin 1 A+, lands A+ on pad 1, M1_OUT1B: winding A reversed")
+
+
+def _ebb_pins() -> dict:
+    """W5: the EiBotBoard's pins per port, pad 1 first (EBB_PADS; the jack's polarity EBB_SCH's 'center positive')."""
+    jack = pin_source(EBB_PADS, "J7's VIN0 the centre pin ('V+ Motor Power input - center positive', EBB_SCH)")
+    out = {"dc_in": (Pin("VIN0", "+", source=jack), Pin("GND", "-", source=jack))}
+    for i in (1, 2):
+        src = pin_source(EBB_PADS, f"JP{8 + i}'s pads, MOTOR{i}; the coil nets assumed (see its note)")
+        out[f"motor{i}"] = tuple(Pin(f"M{i}_{pad}", "coil", net=net, source=src)
+                                 for pad, net in (("OUT1B", "A-"), ("OUT1A", "A+"), ("OUT2A", "B+"), ("OUT2B", "B-")))
+    servo = pin_source(EBB_PADS, "JP1's GND and 5V_SVO: the servo's supply (pad 3, RB1, its pulse, is a signal this "
+                                 "power port does not carry: not a pin of it)")
+    out["servo"] = (Pin("GND", "-", source=servo), Pin("5V_SVO", "+", source=servo))
+    return out
+
+
 def _ebb_ports() -> tuple:
     """The EiBotBoard's ports where its v2.3 board file puts them (EBB_BRD): each place the file's + 0.508 (its outline
     starts at -0.508), from the board's lower-left corner."""
     motor = ("an A4983 chopper driver's motor output: the trimpot sets the phase current from 46mA to 1.25A (the "
              "schematic's note), so a motor wound for more runs at most at 1.25A (EiBotBoard v2.3 schematic)")
-    return (
+    pins = _ebb_pins()
+    return tuple(dataclasses.replace(p, pins=pins.get(p.name, ())) for p in (
         BoardPort("dc_in", (41.148 * mm, 4.318 * mm), "-y", None,
                   Power.into((9 * V, 30 * V), feeds=("motor1", "motor2", "servo"),
                              share={"motor1": 0.67, "motor2": 0.67, "servo": 1.0}, basis="assumed",
@@ -981,7 +1020,7 @@ def _ebb_ports() -> tuple:
                   Power.out(5 * V, 0.5 * A, source="IC5, an LM317M (500mA), the board's 5V RC servo regulator "
                             "(EiBotBoard v2.3 board file and schematic); the schematic's note: 'only good for 1 or 2 "
                             "servos worth of power'"), EBB_SERVO),
-    )
+    ))
 
 
 EIBOTBOARD = BoardSpec("eibotboard", *_s((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
@@ -1027,12 +1066,65 @@ MKS_J7 = Source(MKS_SCH.title, "J7 EG301-5.0-2P: a 5.0mm 2-pole PCB screw block"
 MKS_JACK = Source(MKS_SCH.title, "J1 DC-007B barrel jack, its mouth at the board's lower edge (-y)", "maker",
                   url=MKS_SCH.url, note="no catalogue socket: a DC-007B takes a 5.5mm barrel plug")
 _LIMIT_IN = dict(volts=3.3 * V, supply=5 * V, form="logic")
+MKS_LABELS = Source(MKS_PIN.title, "the silkscreen's labels: X-, Y-, Z-, Probe each '5V GND IO36' (IO35, IO34, IO22); "
+                    "SPINDLE 'IO32' over '12/24V'; TTL (S-TTL-V, J18) 'IO32 GND 12/24V'; 'E S D G' under each "
+                    "driver socket; POWER DC12V/24V (J1)", "maker", url=MKS_PIN.url,
+                    note="read 2026-10-28 (W5) off the sheet rendered at 200dpi. J18's pin numbers are the "
+                         "schematic's (MKS_SCH: pin 3 LC-0, IO32's 5V PWM), so its pin 1 is 12/24V and pin 2 GND, "
+                         "the sheet printing them right to left")
+FLUIDNC_DLC32 = Source("FluidNC wiki, MKS DLC32 (a contributed K40 laser config, 2022-12-27, for hardware V2.1)",
+                       "i2so: bck gpio.16, data gpio.21, ws gpio.17; shared_stepper_disable_pin I2SO.0; X step I2SO.1 "
+                       "dir I2SO.2 limit gpio.36; Y step I2SO.5 dir I2SO.6 limit gpio.35; Z step I2SO.3 dir I2SO.4 "
+                       "limit gpio.34; probe gpio.22; spindle PWM output_pin gpio.32", "typical",
+                       url="http://wiki.fluidnc.com/en/hardware/3rd-party/MKS_DLC32",
+                       note="retrieved 2026-10-28 (W5): a third-party contributed config whose page warns of incorrect "
+                            "third-party edits, so typical, not the maker's; the limit and probe pins agree with the "
+                            "maker's silkscreen (MKS_LABELS: IO36, IO35, IO34, IO22) and gpio.32 with its schematic's "
+                            "IO32; the I2SO numbers are the config's alone (FluidNC's GitHub sources were not "
+                            "reached to cross-check)")
+MKS_DRIVE = {"x": ("I2SO.1", "I2SO.2"), "y": ("I2SO.5", "I2SO.6"), "z": ("I2SO.3", "I2SO.4")}  # FLUIDNC_DLC32
+MKS_LIMIT_IO = {"x_limit": ("IO36", "gpio.36"), "y_limit": ("IO35", "gpio.35"), "z_limit": ("IO34", "gpio.34"),
+                "probe": ("IO22", "gpio.22")}
+
+
+def _mks_pins() -> dict:
+    """W5: the MKS DLC32's pins per port, pin 1 first: names and levels its pin sheet's and schematic's (MKS_LABELS,
+    MKS_SCH), firmware names FluidNC's contributed config's (FLUIDNC_DLC32, typical). A limit input's level is its
+    window (0, 3.3V): the node is pulled up to +3V3 through a series resistor (MKS_SCH, ENDSTOP), so an input that
+    reads 0 to 3.3V; the ESP32's own thresholds not read. The step header's 5V: U3 at +5V (MKS_SCH)."""
+    fw = f"; its firmware name typical ({FLUIDNC_DLC32.title})"
+    out = {}
+    for port, (io, gpio) in MKS_LIMIT_IO.items():
+        src = pin_source(MKS_LABELS, "5V, GND and the input; its window 0 to 3.3V, the pull-up to +3V3 (MKS_SCH, "
+                                     "ENDSTOP)")
+        out[port] = (Pin("5V", "+", source=src), Pin("GND", "-", source=src),
+                     Pin(io, "in", net="probe" if port == "probe" else "limit", level=(0 * V, 3.3 * V),
+                         firmware=gpio, source=src + fw))
+    for axis, (step, direction) in MKS_DRIVE.items():
+        src = pin_source(MKS_LABELS, "E S D G: enable, step, dir and ground; 5V logic, U3 at +5V (MKS_SCH)")
+        out[f"{axis}_step"] = (Pin("E", "out", net="enable", level=5 * V, firmware="I2SO.0", source=src + fw +
+                                   ": the shared stepper disable"),
+                               Pin("S", "out", net="step", level=5 * V, firmware=step, source=src + fw),
+                               Pin("D", "out", net="dir", level=5 * V, firmware=direction, source=src + fw),
+                               Pin("G", "-", source=src))
+    j7 = pin_source(MKS_SCH, "J7 pin 1 IO32 (the silkscreen's 'IO32': the spindle's return, switched to GND by Q1 from "
+                             "IO32, an open-drain PWM output with no level of its own), pin 2 12/24V (the +12V rail)")
+    out["spindle"] = (Pin("IO32", "out", net="pwm", firmware="gpio.32", source=j7 + fw),
+                      Pin("12/24V", "+", source=j7))
+    j18 = pin_source(MKS_LABELS, "J18 pin 1 12/24V, pin 2 GND, pin 3 IO32 (LC-0, IO32's PWM shifted to 5V, MKS_SCH)")
+    out["spindle_ttl"] = (Pin("12/24V", "+", source=j18), Pin("GND", "-", source=j18),
+                          Pin("IO32", "out", net="pwm", level=5 * V, firmware="gpio.32", source=j18 + fw))
+    jack = pin_source(MKS_JACK, "J1's centre pin + (assumed: centre positive, the DC-007B's usual wiring; the "
+                                "schematic's pin to F1 not read against the jack's drawing), its sleeve GND")
+    out["dc_in"] = (Pin("+", "+", source=jack), Pin("GND", "-", source=jack))
+    return out
 
 
 def _mks_ports() -> tuple:
     lim = "a limit input: 5V on the header, the signal pulled up to 3.3V (MKS DLC32 schematic, ENDSTOP)"
     step = "an external driver's enable, step and dir at 5V logic (MKS DLC32 schematic, U3 at +5V)"
-    return (
+    pins = _mks_pins()
+    return tuple(dataclasses.replace(p, pins=pins.get(p.name, ())) for p in (
         BoardPort("dc_in", (20.16 * mm, 4.4 * mm), "-y", None,
                   Power.into((12 * V, 24 * V), source="MKS DLC32 README: DC 12V or 24V; its draw is not published"),
                   MKS_JACK),
@@ -1059,7 +1151,7 @@ def _mks_ports() -> tuple:
                   Power.signal("out", form="logic", volts=5 * V, source=step), MKS_PIN),
         BoardPort("z_step", (48.33 * mm, 39.51 * mm), "+z", None,
                   Power.signal("out", form="logic", volts=5 * V, source=step), MKS_PIN),
-    )
+    ))
 
 
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),

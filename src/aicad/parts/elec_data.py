@@ -22,11 +22,13 @@ from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
 from aicad.cards._core import Source
-from aicad.core.units import value_text
+from aicad.core.pins import Pin
+from aicad.core.units import A, V, value_text
 from aicad.errors import caller_source
 from aicad.parts import cable_data as cd
 from aicad.parts.cable_data import awg_mm2
 from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.drive_data import pin_source  # W5 (drive_data never imports this module)
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -1365,6 +1367,181 @@ def controller(name: str = "KIT_GOVERNOR_500W") -> ControllerSpec:
                 'ControllerSpec(name="MY_GOVERNOR", volts_in=(10, 50), volts_out=(0, 50), amps=40, source="its '
                 'listing") (volts as a window, amps its output rating)')
     return CONTROLLERS[key]
+
+
+# --- W5: the catalogue parts' pins (W5 spec §1, §6) --------------------------------------------------------------
+# Each pin set names its Source in each Pin's `source` text, its kind first (`drive_data.pin_source`): "maker: ..."
+# where the maker prints the terminals, "typical: ..." where the names or roles are common practice or assumed.
+_W5 = "retrieved 2026-10-28 (W5 research, research_notes/Electrical parts/w5-pins.md)"
+DM556T_PINS = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§3.1 P1: PUL+, PUL-, DIR+, DIR-, ENA+, "
+                     "ENA-; §2.1 'Logic signal current 7 10 16 mA' (min, typ, max); PUL+ '4-5V when PUL-HIGH, 0-0.5V "
+                     "when PUL-LOW ... Add a resistor for current-limiting at +12V or +24V input logic voltage (1K for "
+                     "+12V, 2k for +24V). The same as DIR and ENA signals'; ENA 'By default it is left UNCONNECTED "
+                     "(ENABLED)'; §3.2 P2: +V, GND, A+, A-, B+, B-", "maker",
+                     url="https://forum.linuxcnc.org/media/kunena/attachments/25467/DM556T.pdf",
+                     note=f"{_W5}; the same text at https://www.stepperonline.co.uk/download/DM556T.pdf. Its opto "
+                          f"inputs are isolated (§4, Figures 2 and 3: common-anode and common-cathode connections)")
+LEADSHINE_LAYOUT = Source("the Leadshine DM-series P1/P2 layout", "P1: PUL+, PUL-, DIR+, DIR-, ENA+, ENA-; P2: +V, "
+                          "GND, A+, A-, B+, B-", "typical", url=DM556T_PINS.url,
+                          note="typical: the DM556T manual's (DM556T_PINS), taken for a driver of the same Leadshine "
+                               "connectors whose own manual's pin text was not read here; its opto level is left "
+                               "unpublished (None)")
+MW_LRS600_STRIP = Source(MW_LRS600.title, "terminal strip: nine positions as the LRS-350 (L, N, FG, three -V, three "
+                         "+V)", "maker", url=MW_LRS600.url, note="datasheets.md's read of the sheet (W3)")
+MW_SPLIT_AC = Source(MW_SPLIT_BLOCKS.title, "the AC input block's three positions: L, N, FG", "typical",
+                     url=MW_SPLIT_BLOCKS.url,
+                     note="typical: the sheets read give its three positions, not their markings; the Mean Well "
+                          "family's L, N, FG order (the LRS strips') taken")
+OMRON_CONTACTS = Source("Omron basic switches' contact form", "SPDT: COM, NC and NO terminals", "typical",
+                        note="typical: the sheets read (switches.md) give the contact form (SPDT, SPST-NC, SPST-NO) "
+                             "and terminal types, not each terminal's marking; COM, NC and NO are Omron's printed "
+                             "names for an SPDT basic switch's terminals")
+SENSOR_WIRES = Source("a DC proximity sensor's lead colours (IEC 60947-5-2's, as commonly published)", "3-wire: "
+                      "brown +, blue -, black output; 2-wire: brown and blue", "typical",
+                      note="typical: the rows' sheets (OMRON_E2E, PHIPPS_LJ12) were not read for their wiring "
+                           "diagrams; a 2-wire sensor's brown taken as the side to the input (no), its blue to 0V "
+                           "(com)")
+SLOT_TERMINALS = Source("a slot sensor's terminals", "EE-SX670: +, OUT, - (its L terminal, light-ON/dark-ON, not "
+                        "modelled); TCST2103: A and K (its LED), C and E (its phototransistor)", "typical",
+                        note="typical: the rows' sheets not read for their terminals; the TCST2103's collector taken "
+                             "as its output, pulled up by the input, its LED's series resistor yours (assumed)")
+DC_PAIR = Source("a DC device's two terminals", "+ and -", "typical",
+                 note="typical: its maker prints no terminal names that were read; a DC load's or source's pair")
+GOVERNOR_TERMINALS = Source(VXB_GOVERNOR.title, "mains in L, N and its case's PE; spindle out + and -; the 0-10V "
+                            "input and its GND", "typical", url=VXB_GOVERNOR.url,
+                            note="typical: an unbranded kit's terminals are not published; its 0-10V input "
+                                 "(MACH3) taken as a single-ended input on its own GND")
+SERVO_WIRES = Source("a TowerPro micro servo's lead", "brown ground, red +, orange signal", "typical",
+                     url="https://www.towerpro.com.tw/product/sg90-7/",
+                     note="typical: the hobby servo colours (the TowerPro page not reachable from the cloud box, "
+                          "2026-10-28); the signal wire is not a pin of the lead's power port")
+NEMA_COILS = Source("a bipolar stepper's four lead ends", "A+, A-, B+, B-", "typical",
+                    note="typical: the stock lead's row gives no colours (LEAD_23HS22: the StepperOnline 23HS22 "
+                         "drawing read gives 'four UL 1007 AWG22 leads'), so the ends are named by their phase")
+
+
+def _strip(name: str, n: int) -> tuple:
+    return tuple(f"{name}({i})" for i in range(1, n + 1)) if n > 1 else (name,)
+
+
+def _supply_set(src: Source, dc: tuple, ac_src: Source | None = None) -> dict:
+    """A Mean Well supply's pins per port: `dc` the output block's (name, role) in position order."""
+    ac = pin_source(ac_src or src, "its L and N")
+    fg = pin_source(ac_src or src, "its FG")
+    out = pin_source(src, "its output's terminals")
+    return {"ac_in": (Pin("L", "L", source=ac), Pin("N", "N", source=ac)), "fg": (Pin("FG", "PE", source=fg),),
+            "dc_out": tuple(Pin(n, r, source=out) for n, r in dc)}
+
+
+_NINE = tuple((n, "-") for n in _strip("-V", 3)) + tuple((n, "+") for n in _strip("+V", 3))
+SUPPLY_PINS = {  # by series (`elec._series`): the LRS strips' and the split blocks' (datasheets.md)
+    "LRS-350": (MW_LRS_BLOCK, _NINE, None),
+    "LRS-600": (MW_LRS600_STRIP, _NINE, None),
+    "LRS-50": (MW_LRS50_BLOCK, (("-V", "-"), ("+V", "+")), None),
+    "RSP-500": (MW_SPLIT_BLOCKS, _NINE, MW_SPLIT_AC),
+    "SE-600": (MW_SPLIT_BLOCKS, tuple((n, "+") for n in _strip("+V", 3)) + tuple((n, "-") for n in _strip("-V", 3)),
+               MW_SPLIT_AC),
+}
+
+
+def supply_pins(spec: "SupplySpec", series: str) -> dict:
+    """W5: a catalogue supply's pins per port ({} for a supply of your own: derived from its Powers)."""
+    if SUPPLIES.get(spec.name.strip().upper()) is not spec or series not in SUPPLY_PINS:
+        return {}
+    src, dc, ac_src = SUPPLY_PINS[series]
+    return _supply_set(src, dc, ac_src)
+
+
+def driver_pins(spec: "DriverSpec") -> dict:
+    """W5: a catalogue driver's pins per port, P1 (`control`, opto inputs) and P2 (`dc_in`, `motor`): the DM556T's
+    from its manual with its opto level (5V, 7 to 16mA); the DM556's P2 names its manual's (LEADSHINE_BLOCK: +Vdc,
+    GND), its P1 the Leadshine layout (typical); the DM542T's the layout (typical). {} for a driver of your own."""
+    if DRIVERS.get(spec.name.strip().upper()) is not spec:
+        return {}
+    if spec.name == "DM556T":
+        p1 = p2 = DM556T_PINS
+        level, vplus = (5 * V, (0.007 * A, 0.016 * A)), "+V"
+    elif spec.name == "DM556":
+        p1, p2, level, vplus = LEADSHINE_LAYOUT, LEADSHINE_BLOCK, None, "+Vdc"
+    else:
+        p1 = p2 = LEADSHINE_LAYOUT
+        level, vplus = None, "+V"
+    said = ("level 5V, 7 to 16mA (its 'Logic signal current 7 10 16 mA'; 1k for +12V, 2k for +24V)" if level
+            else "level unpublished")
+    c = pin_source(p1, f"P1, opto inputs; {said}")
+    control = []
+    for sig, net in (("PUL", "step"), ("DIR", "dir"), ("ENA", "enable")):
+        control += [Pin(f"{sig}+", "in+", net=net, level=level, source=c), Pin(f"{sig}-", "in-", net=net, source=c)]
+    d = pin_source(p2, "P2, its supply")
+    m = pin_source(p2, "P2, the motor's phases")
+    return {"control": tuple(control),
+            "dc_in": (Pin(vplus, "+", source=d), Pin("GND", "-", source=d)),
+            "motor": tuple(Pin(n, "coil", net=n, source=m) for n in ("A+", "A-", "B+", "B-"))}
+
+
+def switch_pins(spec: "SwitchSpec") -> tuple:
+    """W5: a catalogue switch's or sensor's `contacts` pins (() for one of your own: derived from its Power and its
+    `wiring`): a basic switch's COM, NO, NC by its contact form (Omron's names, typical); a 2-wire sensor's brown and
+    blue; a 3-wire sensor's brown +, blue -, black out; a slot sensor's terminals (SLOT_TERMINALS)."""
+    if SWITCHES.get(spec.name.strip().upper()) is not spec:
+        return ()
+    if spec.form == "contact":
+        t = pin_source(OMRON_CONTACTS, f"{spec.name}'s {spec.contact or 'SPDT'} contacts ({spec.origin.title})")
+        made = {"NO": ("no",), "NC": ("nc",)}.get(spec.contact, ("no", "nc"))
+        return (Pin("COM", "com", net="limit", source=t), *(Pin(r.upper(), r, net="limit", source=t) for r in made))
+    if spec.form == "two_wire":
+        t = pin_source(SENSOR_WIRES, f"{spec.name}, 2-wire {spec.contact or 'NO'}")
+        return (Pin("BN", "no", net="limit", source=t), Pin("BU", "com", net="limit", source=t))
+    if spec.family == "inductive":
+        t = pin_source(SENSOR_WIRES, f"{spec.name}, 3-wire {spec.form.upper()}")
+        return (Pin("BN", "+", source=t), Pin("BU", "-", source=t), Pin("BK", "out", net="limit", source=t))
+    t = pin_source(SLOT_TERMINALS, spec.name)
+    if spec.name == "TCST2103":
+        return (Pin("A", "+", source=t), Pin("K", "-", source=t), Pin("C", "out", net="limit", source=t),
+                Pin("E", "-", source=t))
+    return (Pin("+", "+", source=t), Pin("OUT", "out", net="limit", source=t), Pin("-", "-", source=t))
+
+
+def controller_pins(spec: "ControllerSpec") -> dict:
+    """W5: a catalogue speed controller's pins per port ({} for one of your own): the kit governor's mains L/N, PE,
+    spindle +/- and its 0-10V input (`speed`, its window (0, 10V)) on its GND; the PWM board's dc_in and spindle
+    +/- (typical: neither publishes its terminals)."""
+    if CONTROLLERS.get(spec.name.strip().upper()) is not spec:
+        return {}
+    t = pin_source(GOVERNOR_TERMINALS if spec.ac_in else DC_PAIR, spec.name)
+    out = {"spindle": (Pin("+", "+", source=t), Pin("-", "-", source=t))}
+    if spec.ac_in:
+        out |= {"ac_in": (Pin("L", "L", source=t), Pin("N", "N", source=t)), "pe": (Pin("PE", "PE", source=t),)}
+    else:
+        out["dc_in"] = (Pin("+", "+", source=t), Pin("-", "-", source=t))
+    if spec.control_volts is not None:
+        out["control"] = (Pin("0-10V", "in", net="speed", level=(0 * V, spec.control_volts * V), source=t),
+                          Pin("GND", "-", source=t))
+    return out
+
+
+def dc_pair_pins(what: str) -> tuple:
+    """W5: a DC load's + and - where its maker names none (a spindle's motor terminals), typical."""
+    t = pin_source(DC_PAIR, what)
+    return Pin("+", "+", source=t), Pin("-", "-", source=t)
+
+
+def servo_pins(name: str) -> tuple:
+    """W5: a hobby servo's lead as its power port's pins: red +, brown - (typical, SERVO_WIRES)."""
+    t = pin_source(SERVO_WIRES, name)
+    return Pin("RD", "+", source=t), Pin("BN", "-", source=t)
+
+
+def lead_pins(lead: str) -> tuple:
+    """W5: a stepper's lead: its four coil ends, named by the stock lead's colours where its row gives them
+    (LEAD_17HS19: BK A+, GN A-, RD B+, BU B-, STEPPERONLINE_LEAD), else by their phase (NEMA_COILS, typical)."""
+    spec = cd.CABLES.get(lead) if lead else None
+    if spec is not None and spec.colors and spec.pins:
+        t = pin_source(getattr(spec.stock, "source", None) or NEMA_COILS,
+                       f"its stock lead {spec.name}'s colours and pins")
+        return tuple(Pin(c, "coil", net=n, source=t) for c, n in zip(spec.colors, spec.pins))
+    t = pin_source(NEMA_COILS, f"its lead {lead}" if lead else "its lead")
+    return tuple(Pin(n, "coil", net=n, source=t) for n in ("A+", "A-", "B+", "B-"))
 
 
 ITEMS = [*SOCKETS.values(), *SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]

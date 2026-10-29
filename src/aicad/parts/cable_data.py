@@ -56,6 +56,13 @@ IGUS_CF10_AMPS = Source("igus CF10 datasheet (2014-11-12, chipdip mirror, DOC028
                         "0.25mm² 5A, 0.34mm² 7A, 0.5mm² 10A, 0.75mm² 14A, 1.0mm² 17A, 1.5mm² 21A, 2.5mm² 30A",
                         "maker", url="https://static.chipdip.ru/lib/531/DOC028531709.pdf",
                         note="fetched by W3 Task 2 (2026-10-23)")
+# W5 Task 4: the CF9 and CF10 rows keep numbered cores (no `colors`): their core colours were not reached
+IGUS_CORE_COLOURS = Source("igus chainflex CF9 and CF10 product pages (igus.eu/product/CF9, /CF10)", "core "
+                           "identification: not shown", "maker", url="https://www.igus.eu/product/CF9",
+                           note="tried 2026-10-28 (W5): the pages' text gives the core-count selector only, their "
+                                "technical data and downloads collapsed; the chipdip datasheet mirrors and igus' "
+                                "hosts were refused by the cloud box's proxy. So the igus rows' cores stay numbered "
+                                "1 to n (assumed): a CF9/CF10 cable's cores are matched in core order")
 
 LAPP_FD796 = Source("LAPP e-shop, ÖLFLEX SERVO FD 796 CP 4G1.5 (0027950)", "9.1mm; continuous flexing 7.5 x d, fixed "
                     "4 x d; up to 10 million bending cycles", "maker",

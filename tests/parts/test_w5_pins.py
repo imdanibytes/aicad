@@ -276,8 +276,12 @@ def test_derived_pins_follow_the_power_and_are_labelled_assumed(power, roles):
 
 
 def test_a_contacts_derived_pins_follow_its_parts_wiring():
+    """A switch of your own (W5 Task 4: the catalogue's rows declare their pins) derives its contacts."""
+    import dataclasses
+
     from aicad.parts import LimitSwitch
-    nc = LimitSwitch("D2HW_ROLLER")
+    from aicad.parts.elec_data import switch
+    nc = LimitSwitch(spec=dataclasses.replace(switch("D2HW_ROLLER"), name="MY_SWITCH"))
     nc.record()
     assert [p.role for p in pins_of(nc.ports["contacts"])] == ["com", "nc"]
     assert "its wiring 'nc'" in pins_of(nc.ports["contacts"])[1].source
@@ -286,12 +290,19 @@ def test_a_contacts_derived_pins_follow_its_parts_wiring():
 
 
 def test_a_catalogue_part_with_no_pins_still_records_and_derives():
-    """No behaviour change: every existing port keeps working with no pins given."""
+    """No behaviour change: every port of a part of your own keeps working with no pins given (W5 Task 4: the
+    catalogue's rows declare theirs, so these are rows of your own)."""
+    import dataclasses
+
     from aicad.parts import PowerSupply, StepperDriver
-    psu, drv = PowerSupply("LRS-350-48"), StepperDriver("DM556T")
+    from aicad.parts.elec_data import driver, supply
+    psu = PowerSupply(spec=dataclasses.replace(supply("LRS-350-48"), name="MY_PSU"))
+    drv = StepperDriver(spec=dataclasses.replace(driver("DM556T"), name="MY_DRIVER"))
     psu.record()
     drv.record()
-    assert all(p.pins == () and p.isolated is False for p in (*psu.ports.values(), *drv.ports.values()))
+    assert all(p.pins == () for p in (*psu.ports.values(), *drv.ports.values()))
+    assert [n for n, p in drv.ports.items() if p.isolated] == ["control"]  # its opto inputs
+    assert [n for n, p in psu.ports.items() if p.isolated] == ["dc_out"]  # isolated from its AC side
     assert [p.role for p in pins_of(drv.ports["motor"])] == ["coil"] * 4
     assert [p.role for p in pins_of(drv.ports["control"])] == ["in", "-"]
     assert [p.role for p in pins_of(psu.ports["fg"])] == ["PE"]

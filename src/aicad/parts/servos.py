@@ -77,7 +77,11 @@ class Servo(Part):
             power = Power.into((s.volts[0] * V, s.volts[1] * V), amps=s.run_amps * A, peak=stall,
                                basis=basis_of(s.power_source),
                                source=f"{s.power_source or s.name}: its running current {s.run_amps:g}A{said}")
-        self.port("lead", self.lead_frame, power=power)
+        # W5: its lead's red + and brown - (typical), where it takes the supply; its orange signal is not a pin of
+        # this power port
+        from aicad.parts.elec_data import servo_pins
+
+        self.port("lead", self.lead_frame, power=power, pins=None if power is None else servo_pins(s.name))
 
 
 class ServoHorn(Part):

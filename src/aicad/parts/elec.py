@@ -44,10 +44,14 @@ from aicad.parts.elec_data import (
     case_post,
     case_top,
     controller,
+    controller_pins,
     driver,
+    driver_pins,
     socket,
     supply,
+    supply_pins,
     switch,
+    switch_pins,
 )
 
 _SCREWS = {"M2": M2, "M3": M3, "M4": M4}
@@ -234,7 +238,7 @@ class SwitchCase(Part):
                 self.post_frame = Datum.frame(at=(x * mm, 0 * mm, 0 * mm), normal="-y")
                 self.port("post", self.post_frame)
         self.contacts_frame = Datum.frame(at=tuple(v * mm for v in g.contacts), normal="-z")
-        self.port("contacts", self.contacts_frame, power=_contact_power(s))
+        self.port("contacts", self.contacts_frame, power=_contact_power(s), pins=switch_pins(s) or None)
 
 
 class SwitchActuator(Part):
@@ -448,7 +452,8 @@ class PowerSupply(Part):
         where = s.origin.title if s.origin is not None else (s.source or "your SupplySpec")
         window, _, high = SUPPLY_AC.get(_series(s.name), ((90, 264), None, "assumed: the Mean Well family's"))
         placed = f"; its terminals' place on the face assumed ({BOX_TERMINALS.title})"
-        self.port("dc_out", self.dc_frame, hardware=socket(dc_block),
+        pins = supply_pins(s, _series(s.name))  # W5: its strip's terminals (a supply of your own: derived)
+        self.port("dc_out", self.dc_frame, hardware=socket(dc_block), pins=pins.get("dc_out"), isolated=True,
                   power=Power.out(s.volts * V, s.amps * A, peak=peak,
                                   source=f"{where}: rated at its output port{placed}"))
         # W4: its input current at rated load (the row's at 115 and 230V), scaled by its output's load where the
@@ -458,13 +463,13 @@ class PowerSupply(Part):
             rated=s.watts * WATT, basis=basis_of(s.source_of("ac_amps")))
         current = "" if s.ac_amps is None else (f"; {s.ac_amps[0]:g}A at 115V, {s.ac_amps[1]:g}A at 230V at rated "
                                                 f"load ({s.source_of('ac_amps').title})")
-        self.port("ac_in", self.ac_frame, hardware=socket(ac_block),
+        self.port("ac_in", self.ac_frame, hardware=socket(ac_block), pins=pins.get("ac_in"),
                   power=Power.into((window[0] * V, window[1] * V), ac=True, **drawn,
                                    source=f"{where}: its AC input window, the low end its low-line curve's first "
                                           f"point, the 264V top {high}{current}{placed}"))
         # W4: its FG terminal, the strip's position after its AC pair (the Mean Well strips' L, N, FG), its bond
         self.fg_frame = Datum.frame(at=(-L / 2, (ac_y + STRIP_PITCH) * mm, H / 2), normal="-x")
-        self.port("fg", self.fg_frame, hardware=socket(ac_block),
+        self.port("fg", self.fg_frame, hardware=socket(ac_block), pins=pins.get("fg"),
                   power=Power.earth(source=f"{where}: its FG terminal (class I){placed}"))
 
 
@@ -537,16 +542,17 @@ class StepperDriver(Part):
         where = s.origin.title if s.origin is not None else (s.source or "your DriverSpec")
         placed = f"; its terminals' place on the face assumed ({BOX_TERMINALS.title})"
         block = socket(s.socket)
-        self.port("dc_in", self.dc_frame, hardware=block,
+        pins = driver_pins(s)  # W5: P1 and P2's terminals (a driver of your own: derived)
+        self.port("dc_in", self.dc_frame, hardware=block, pins=pins.get("dc_in"),
                   power=Power.into((s.volts[0] * V, s.volts[1] * V), feeds=("motor",), share=s.share,
                                    basis=basis_of(s.source_of("share")),  # W3 fix batch 16: its share's own kind
                                    source=f"{where}; share {s.share:g}: Gecko's ceiling of the motor's current"
                                           f"{placed}"))
-        self.port("motor", self.motor_frame, hardware=block,
+        self.port("motor", self.motor_frame, hardware=block, pins=pins.get("motor"),
                   power=Power.out(None, s.amps[1] * A, set_by="motor", basis=basis_of(s.source_of("amps")),
                                   source=f"{where}: {s.amps[0]:g} to {s.amps[1]:g}A peak, set by its switches"
                                          f"{placed}"))
-        self.port("control", self.control_frame,
+        self.port("control", self.control_frame, pins=pins.get("control"), isolated=True,  # opto inputs
                   power=Power.signal("in", form="logic", source=f"{where}: P1, PUL/DIR/ENA (opto inputs){placed}"))
 
 
@@ -604,6 +610,7 @@ class SpeedController(Part):
         where = s.origin.title if s.origin is not None else (s.source or "your ControllerSpec")
         placed = f"; its terminals' place on the face assumed ({BOX_TERMINALS.title})"
         window = (s.volts_in[0] * V, s.volts_in[1] * V)
+        pins = controller_pins(s)  # W5: its terminals, typical (a controller of your own: derived)
         self.in_frame, own = self._frame("ac_in" if s.ac_in else "dc_in", (-L / 2, -W / 4, H / 2), "-x")
         self.spindle_frame = Datum.frame(at=(-L / 2, 0 * mm, H / 2), normal="-x")
         if s.ac_in:
@@ -615,26 +622,27 @@ class SpeedController(Part):
             current = "" if s.ac_amps is None else (f"; {s.ac_amps[0]:g}A at 115V, {s.ac_amps[1]:g}A at 230V at its "
                                                     f"rated output ({s.source_of('ac_amps').title})")
             at = "; its place given (places=)" if own else placed
-            self.port("ac_in", self.in_frame, power=Power.into(window, ac=True, **drawn,
+            self.port("ac_in", self.in_frame, pins=pins.get("ac_in"), power=Power.into(window, ac=True, **drawn,
                                                                source=f"{where}: mains in{current}{at}"))
             if own:  # beside a given input, 10mm toward +x of its own frame (assumed)
                 (x, y, z), n = self.places["ac_in"]
                 self.pe_frame, _ = self._frame("pe", ((x + 10) * mm, y * mm, z * mm), n)
             else:
                 self.pe_frame, _ = self._frame("pe", (-L / 2, -3 * W / 8, H / 2), "-x")
-            self.port("pe", self.pe_frame, power=Power.earth(source=f"{where}: its case's earth (class I assumed: a "
-                                                                     f"metal case on mains){placed}"))
+            self.port("pe", self.pe_frame, pins=pins.get("pe"),
+                      power=Power.earth(source=f"{where}: its case's earth (class I assumed: a metal case on "
+                                               f"mains){placed}"))
         else:
-            self.port("dc_in", self.in_frame,
+            self.port("dc_in", self.in_frame, pins=pins.get("dc_in"),
                       power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",
                                        source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
                                               f"current{placed}"))
-        self.port("spindle", self.spindle_frame,
+        self.port("spindle", self.spindle_frame, pins=pins.get("spindle"),
                   power=Power.out(s.volts_out[1] * V, s.amps * A,
                                   source=f"{where}: {s.volts_out[0]:g} to {s.volts_out[1]:g}V, {s.amps:g}A{placed}"))
         if s.control_volts is not None:  # review M6: its external analog input, by its field, never its text
             self.control_frame = Datum.frame(at=(-L / 2, W / 4, H / 2), normal="-x")
-            self.port("control", self.control_frame,
+            self.port("control", self.control_frame, pins=pins.get("control"),
                       power=Power.signal("in", form="analog", volts=s.control_volts * V,
                                          source=f"{where}: {s.control or 'its analog input'}, 0 to "
                                                 f"{s.control_volts:g}V{placed}"))

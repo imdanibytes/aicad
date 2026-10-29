@@ -14,24 +14,31 @@ from aicad.catalog import M3, M5, PanelPart
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
-from aicad.core.sketch import Sketch
+from aicad.core.pins import Pin
 from aicad.core.power import Power
+from aicad.core.sketch import Sketch
 from aicad.core.units import A, Length, Quantity, V, mm
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import clearance
 from aicad.parts.data import PartError
+from aicad.parts.drive_data import pin_source
 from aicad.parts.mains_data import (
     COIL_LIMITS,
     EN_60715,
+    IEC_MARKING,
+    KD_TERMINALS,
     MAINS_SOCKETS,
+    STUD_PE,
     ButtonSpec,
     ContactorSpec,
     InletSpec,
     button,
+    button_pins,
     contactor,
     fuse,
     inlet,
+    pole_pins,
 )
 
 MAINS = 230 * V  # the default line volts (a 230V machine); `mains=` gives another
@@ -102,11 +109,12 @@ class IecInlet(Part):
         where = s.origin.title if s.origin is not None else (s.source or "your InletSpec")
         self.line_frame = Datum.frame(at=(-cw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.pe_frame = Datum.frame(at=(cw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
-        self.port("line", self.line_frame, hardware=tab,
+        kd = pin_source(KD_TERMINALS, s.name)  # W5: its tabs, typical
+        self.port("line", self.line_frame, hardware=tab, pins=(Pin("L", "L", source=kd), Pin("N", "N", source=kd)),
                   power=Power.out(volts, f.amps * A, ac=True, margin=0.25,
                                   source=f"{where}, behind its fuse {f.name} ({f.origin.title if f.origin else ''}): "
                                          f"kept to 75% of it (Littelfuse Fuseology){_place()}"))
-        self.port("pe", self.pe_frame, hardware=tab,
+        self.port("pe", self.pe_frame, hardware=tab, pins=(Pin("PE", "PE", source=kd),),
                   power=Power.earth("source", source=f"{where}: its earth tab, class I{_place()}"))
 
 
@@ -157,10 +165,12 @@ class MainsButton(Part):
         block = MAINS_SOCKETS["XB5_TERMINAL"]
         self.line_frame = Datum.frame(at=(-bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.load_frame = Datum.frame(at=(bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
-        self.port("line", self.line_frame, hardware=block,
+        a, b = button_pins(s)  # W5: its first contact's terminals, IEC 60947-5-1's numbering (typical)
+        what = f"{s.name}'s first {s.contacts[0]} contact"
+        self.port("line", self.line_frame, hardware=block, pins=pole_pins(a, what),
                   power=Power.into(None, feeds=("load",), share=1.0, ac=True,
                                    source=f"{where}: its {s.contacts[0]} pole, carrying what it feeds{_place()}"))
-        self.port("load", self.load_frame, hardware=block,
+        self.port("load", self.load_frame, hardware=block, pins=pole_pins(b, what),
                   power=Power.out(None, amps * A, ac=True, passes="line",
                                   source=f"{where}: AC-15 {amps:g}A at {volts.value:g}V{_place()}"))
 
@@ -222,24 +232,29 @@ class Contactor(Part):
             x = (i - (s.poles + 1) / 2) * w / (s.poles + 1) * mm
             setattr(self, f"l{i}_frame", Datum.frame(at=(x, h / 2 * mm, z), normal="+y"))
             setattr(self, f"t{i}_frame", Datum.frame(at=(x, -h / 2 * mm, z), normal="-y"))
-            self.port(f"l{i}", getattr(self, f"l{i}_frame"), hardware=screw,
+            self.port(f"l{i}", getattr(self, f"l{i}_frame"), hardware=screw,  # W5: 1/L1, 3/L2, 5/L3
+                      pins=pole_pins(f"{2 * i - 1}/L{i}", f"{s.name}'s pole {i}, its line side"),
                       power=Power.into(None, feeds=(f"t{i}",), share=1.0, ac=True,
                                        source=f"{where}: pole {i}'s line side{_place()}"))
-            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=screw,
+            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=screw,  # W5: 2/T1, 4/T2, 6/T3
+                      pins=pole_pins(f"{2 * i}/T{i}", f"{s.name}'s pole {i}, its load side"),
                       power=Power.out(None, s.amps * A, ac=True, passes=f"l{i}", coil="a1",
                                       source=f"{where}: pole {i}, {s.amps:g}A at {s.volts:g}V, closed while its coil "
                                              f"is fed{_place()}"))
         if "NO" in s.aux:
             self.n13_frame = Datum.frame(at=(w / 2 * mm, h / 4 * mm, z), normal="+x")
             self.n14_frame = Datum.frame(at=(w / 2 * mm, -h / 4 * mm, z), normal="+x")
-            self.port("n13", self.n13_frame, hardware=screw,
+            self.port("n13", self.n13_frame, hardware=screw, pins=pole_pins("13", f"{s.name}'s NO auxiliary"),
                       power=Power.into(None, feeds=("n14",), share=1.0, ac=True, source=f"{where}: its NO auxiliary"))
-            self.port("n14", self.n14_frame, hardware=screw,
+            self.port("n14", self.n14_frame, hardware=screw, pins=pole_pins("14", f"{s.name}'s NO auxiliary"),
                       power=Power.out(None, s.aux_amps * A, ac=True, passes="n13", coil="a1",
                                       source=f"{where}: its NO auxiliary, {s.aux_amps:g}A{_place()}"))
         self.a1_frame = Datum.frame(at=(-w / 2 * mm + 4 * mm, -h / 2 * mm, z + d / 4 * mm), normal="-y")
         lo, hi = 0.85 * s.coil, 1.1 * s.coil
+        coil = pin_source(IEC_MARKING, f"{s.name}'s coil: A1 its line, A2 its return (a cable may leave A2: W4 "
+                                       f"models one line a circuit)")
         self.port("a1", self.a1_frame, hardware=screw,
+                  pins=(Pin("A1", "L", source=coil), Pin("A2", "N", source=coil)),
                   power=Power.into((lo * V, hi * V), amps=s.coil_va / s.coil * A, ac=True, basis="typical",
                                    source=f"{where}: its coil, {s.coil:g}V {s.coil_va:g}VA sealed; its window "
                                           f"{lo:g} to {hi:g}V ({COIL_LIMITS.title}, assumed){_place()}"))
@@ -283,6 +298,7 @@ class EarthStud(Part):
         self.port("mount", self.body.bottom, hardware=M5)
         self.pe_frame = Datum.frame(at=(0 * mm, 0 * mm, STUD_LENGTH * mm), normal="+z")
         self.port("pe", self.pe_frame, hardware=MAINS_SOCKETS["EARTH_STUD_M5"],
+                  pins=(Pin("PE", "PE", source=pin_source(STUD_PE)),),
                   power=Power.earth(source="an M5 earth stud in the frame: the frame's bond"))
 
 

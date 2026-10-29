@@ -27,6 +27,8 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
              "draft-reduces",
+             # a G2 fillet's corner patch, tangent only, its curvature jump measured (freeform round two, `kernel.blends`)
+             "blend-corner",
              # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
              "cut-second-wall",
              # the port and assembly lints (M2d Task 3, `aicad.lints`)
@@ -152,6 +154,8 @@ STOPPING = frozenset({
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     # a part's `process` or `material` names none aicad or the project knows (`aicad.process`)
     "unknown-process", "unknown-material",
+    # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)
+    "off-face",
     # a part's `colour` that is none of `aicad.colour`'s forms (the small gaps, 2026-10-27)
     "bad-colour",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
@@ -315,8 +319,10 @@ STOPPING = frozenset({
 # Through cuts stop at their wall (2026-10-27, `kernel.walls`): `hole-stops-at-wall` covers a diameter hole too, and
 # `cut-stops-at-wall` is a through cut Extrude's (give until="all" to go through everything); the warning
 # `cut-second-wall` is a blind hole's or cut's depth running out of its wall and into more material.
+# Freeform round two (2026-10-28, `kernel.evaluate._apply_wrap`): `wrap-stretch`, a Wrap on a face that is not
+# developable, its lengths stretched away from the anchor by the amount it says.
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
-                        "batch-fallback", "cut-stops-at-wall"})
+                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch"})
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the

@@ -35,11 +35,11 @@ How it is made (each half; `SIDE` mirrors it):
 - The trigger's opening is a 16 x 18mm pocket 8mm into each half from the parting plane; four drafted slots vent the
   motor at the barrel's rear.
 - "AICAD" stands 0.4mm proud of the right half, raised `until` the end face and the G2 round it crosses
-  (`Sketch.text`); "12V" is sunk 0.4mm into the left half's battery base.
+  (`Sketch.text`); "12V" is sunk 0.4mm into the left half's battery base. Both are drafted 1.5deg, narrowing away
+  from the face (aicad insets each glyph's outline itself: OCCT's draft fails on font outlines, OCCT-200).
 
-What it reports: the halves do not interfere; the moulding lints find the letters' sides undrafted (OCCT cannot draft
-a font's outline: OCCT-200, so lettering is refused a taper) and the counterbores' floors and the letters' feet sharp
-inside corners; the bosses solid below their pilots, 10mm across on a 2mm wall, sinking the face opposite
+What it reports: the halves do not interfere; the moulding lints find the counterbores' floors and the letters' feet
+sharp inside corners; the bosses solid below their pilots, 10mm across on a 2mm wall, sinking the face opposite
 (`mould-sink`: Fabcon's 0.6 x the wall), and their 3.3mm walls round the pilots over 60% of that wall
 (`mould-boss-sink`, an info: the screw's own rule); the pilots' core pins 12mm deep, 5 x their 2.4mm and straight,
 and the clearance holes' pins straight (`mould-core-pin`: Envalior's 2 x for a blind pin under 5mm, and drafted pins;
@@ -144,7 +144,7 @@ class Right(Half):
         super().build()
         self.inside = Datum.frame(at=(0 * mm, (WIDTH - 1) * mm, 0 * mm), normal=(0, 1, 0))  # within the end wall
         self.logo = Extrude(Sketch.text("AICAD", 9 * mm).on(self.inside, offset=(-LOGO[0] * mm, LOGO[1] * mm)),
-                            until=[self.body.end, self.round.faces], offset=0.4 * mm)
+                            until=[self.body.end, self.round.faces], offset=0.4 * mm, taper=DRAFT * deg)
         self.pilots = Holes(PILOT, depth=12 * mm).through(self.boss.start)
 
 
@@ -161,7 +161,7 @@ class Left(Half):
             taper=DRAFT * deg)
         self.clear = Holes(CLEAR, depth=FLOOR * mm).through(self.counterbores.end)  # each floor to the parting plane
         self.rating = Extrude(Sketch.text("12V", 10 * mm).on(self.outside, offset=(RATING[0] * mm, RATING[1] * mm)),
-                              cut=True, until=self.body.end, offset=-0.4 * mm)
+                              cut=True, until=self.body.end, offset=-0.4 * mm, taper=DRAFT * deg)
 
 
 class Drill(Assembly):

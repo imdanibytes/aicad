@@ -403,9 +403,6 @@ class Extrude(Feature):
         if turned and angle:
             raise ModelError("Extrude twist and taper together are not supported: give one of them",
                              code="bad-feature-args", source=src)
-        if sketch.kind == "text" and angle:
-            raise ModelError("lettering cannot be tapered: OCCT's draft fails on font outlines (OCCT-200); raise or "
-                             "sink it square to the face", code="bad-feature-args", source=src)
         mode = until if isinstance(until, str) else None
         if mode is not None:
             _through_mode("Extrude", until, depth, src)
@@ -1237,17 +1234,54 @@ class Fillet(_EdgeFeature):
     keeps the rolling ball's spring lines but makes each section a curve
     whose curvature matches both faces where it meets them
     (curvature-continuous, `aicad.kernel.blends`): fuller in the middle,
-    no jump. A G2 fillet goes round closed loops of edges (a cap's rim);
-    a run of edges that ends on a third face is refused."""
+    no jump. A G2 fillet goes round closed loops of edges (a cap's rim),
+    ends on a flat third face (the face is rebuilt round its new end
+    section), and meets other G2 rounds at a corner (the corner patch is
+    tangent to each, not G2: OCCT-470; the `blend-corner` note gives its
+    curvature jump, `aicad.kernel.blends`).
 
-    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None,
-                 continuity: str = "G1"):
+    A variable radius: `r=(r0, r1)` runs from `r0` at the start of each
+    chain of edges to `r1` at its end, linearly; `r=[(0, r0), (0.5, r1),
+    (1, r2)]` sets it at fractions along the chain (a smooth law through
+    them). Which end of a chain is its start is OCCT's (`aicad inspect`
+    shows the rounded faces): name one edge chain per Fillet when it
+    matters. `r` reads as the smallest radius (callouts, retries)."""
+
+    def __init__(self, r: "Quantity | tuple | list", edges_of: Ref | None = None,
+                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1"):
         super().__init__(edges_of, edges_between)
-        self.r = positive(r, "Fillet r", self._source)
+        law = _radius_law(r, self._source)  # ((t, r_mm), ...) from t 0 to 1, else None
+        self.r = min(x for _, x in law) if law else positive(r, "Fillet r", self._source)
+        self.radii = law if law and len({x for _, x in law}) > 1 else None  # None: one radius all along
         if continuity not in ("G1", "G2"):
             raise ModelError(f"Fillet continuity must be \"G1\" (a rolling ball) or \"G2\" (curvature-continuous), "
                              f"got {value_text(continuity)}", code="bad-feature-args", source=self._source)
         self.continuity = continuity
+
+
+def _radius_law(r: object, source: str | None) -> tuple | None:
+    """A `Fillet`'s variable radius as ((t, r_mm), ...), t from 0 to 1 along the chain: `(r0, r1)` is
+    ((0, r0), (1, r1)); `[(t, r), ...]` as given (t rising from 0 to 1, at least two). None for one radius."""
+    if isinstance(r, Quantity) or not isinstance(r, (tuple, list)):
+        return None
+    if len(r) == 2 and all(isinstance(x, Quantity) for x in r):
+        points = [(0.0, r[0]), (1.0, r[1])]
+    elif len(r) >= 2 and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r):
+        points = list(r)
+    else:
+        raise ModelError(f"Fillet r is a radius, (r0, r1) (from the chain's start to its end), or [(t, r), ...] (t "
+                         f"from 0 to 1 along the chain), got {value_text(r)}", code="bad-feature-args", source=source)
+    law = []
+    for t, x in points:
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1:
+            raise ModelError(f"Fillet r: each t is a plain number from 0 to 1 along the chain, got {value_text(t)}",
+                             code="bad-feature-args", source=source)
+        law.append((float(t), positive(x, "Fillet r", source)))
+    ts = [t for t, _ in law]
+    if ts[0] != 0 or ts[-1] != 1 or any(b <= a for a, b in zip(ts, ts[1:])):
+        raise ModelError(f"Fillet r: the t of [(t, r), ...] rise from 0 to 1, got {[f'{t:g}' for t in ts]}",
+                         code="bad-feature-args", source=source)
+    return tuple(law)
 
 
 class Chamfer(_EdgeFeature):
@@ -1376,8 +1410,12 @@ class Draft(Feature):
     tapered a smaller angle moves it outward (it builds, with the warning
     `draft-reduces`), and its own angle is `no-effect`. Strictly between
     -90deg and 90deg; a pocket's walls need a negative angle for mould
-    release. A face the neutral plane crosses, one parallel to it, and a
-    curved face cannot be drafted.
+    release. A face the neutral plane crosses and one parallel to it cannot
+    be drafted. A curved face ruled along the pull (a spline outline's or
+    an arc's extruded side) that OCCT cannot tilt is drafted as a ruled face
+    between its rims' offsets (`aicad.kernel.ruled_draft`): the faces drafted
+    together must run round a smooth loop, and a face it meets at a rim off
+    the neutral plane must be a plane square to the pull.
 
     Faces: `faces`, every drafted face (each keeps its own tags too)."""
 
@@ -1398,3 +1436,47 @@ class Draft(Feature):
         """The faces' refs (with the refs they are derived from) and the
         neutral plane's: the timeline and encapsulation checks apply to them."""
         return _plane_inputs(self, self.face_refs, self.neutral, "Draft neutral")
+
+
+class Wrap(Feature):
+    """Lay a flat sketch on a curved face and raise it `depth` off the face, or sink it (`cut=True`): text on a
+    tire's sidewall, sipes across a tread block, a grip's pattern on a handle (freeform round two, 2026-10-28;
+    `aicad.kernel.wrap`). The sketch's (x, y) are lengths along the face from the anchor `at` (lengths along it from
+    the face's middle, (0, 0) by default): x along the face's u, y along its v, each by arc length. On a cylinder or a
+    cone's band that is the face unrolled; on a doubly curved face lengths away from the anchor stretch, and the build
+    says by how much (the `wrap-stretch` note). The sketch is drawn unplaced (on its own XY); a `Sketch.text` is laid
+    glyph by glyph. `taper` leans the sides in by that angle from the face's normal (a mould's draft): the far
+    outline is the sketch's inset by depth·tan(taper), as a drafted letter's is (`lettering.inset_wire`). `turn` turns
+    the sketch about its origin first (counterclockwise seen from outside the face): text whose up should run against
+    the face's v reads the right way up turned 180deg.
+
+    Faces: `top` (a raised pattern's top, a sunk one's floor) and `side`. Refused: `onto` naming other than one face,
+    a sketch or anchor off the face (`off-face`), a placed sketch."""
+
+    ROLES = ("top", "side")
+
+    def __init__(self, sketch: Sketch, onto: Ref, depth: Quantity, *, cut: bool = False,
+                 at: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), taper: Quantity = 0 * deg, turn: Quantity = 0 * deg):
+        super().__init__()
+        src = self._source
+        if not isinstance(sketch, Sketch):
+            raise ModelError(f"Wrap needs a Sketch, got {value_text(sketch)}", code="bad-feature-args", source=src)
+        if sketch.placement is not None:
+            raise ModelError("Wrap lays its sketch by lengths along the face from `at`: draw it unplaced (no .at() or "
+                             ".on())", code="bad-feature-args", source=src)
+        self.sketch = sketch
+        self.onto = onto
+        self.depth = positive(depth, "Wrap depth", src)
+        self.cut = bool(cut)
+        if not isinstance(at, tuple) or len(at) != 2:
+            raise ModelError(f"Wrap at must be (x, y) lengths, got {value_text(at)}", code="bad-feature-args",
+                             source=src)
+        self.at = tuple(to_mm(a, "Wrap at", src) for a in at)
+        self.taper = float(require(taper, "angle", "Wrap taper", src).value)
+        self.turn = float(require(turn, "angle", "Wrap turn", src).value)
+        if not 0 <= self.taper < 45:
+            raise ModelError(f"Wrap taper must be from 0deg up to 45deg, got {self.taper:g}deg",
+                             code="bad-feature-args", source=src)
+
+    def inputs(self) -> list[Ref]:
+        return _face_refs(self, self.onto)

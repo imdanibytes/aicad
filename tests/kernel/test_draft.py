@@ -363,14 +363,17 @@ def test_a_0deg_draft_is_no_effect():
 
 
 def test_a_curved_face_is_not_planar():
+    """A cylinder's side drafts about a neutral plane square to its axis (freeform round two); pulled across its
+    axis it is curved across the pull, with no line to tilt about."""
     class Round(Part):
         def build(self):
             self.body = Cylinder(10 * mm, 20 * mm)
-            self.draft = Draft(self.body.side, 2 * deg, neutral=self.origin)
+            self.across = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal=(1, 0, 0))
+            self.draft = Draft(self.body.side, 2 * deg, neutral=self.across)
 
     err = error_of(Round())
     assert err.code == "not-planar"
-    assert "round.body.side" in err.message
+    assert "round.body.side" in err.message and "curved across the pull" in err.message
 
 
 def test_a_ref_with_no_faces_is_reference_cardinality():

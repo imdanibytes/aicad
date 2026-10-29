@@ -160,7 +160,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [Frame strength](docs/guide/frame-strength.md): `holds()`, a printed frame's loads as a frame of beams; `fdm.split`.
 - [Ball screws and a router](docs/guide/router.md): ball-screw axes, spindles, the cut force, the working area, feet.
 - [Cable runs](docs/guide/cables.md): a machine's cables through its drag chains and catalogue clips, checked, cut to length and drawn as a harness.
-- [Electrics](docs/guide/electrics.md): power supplies, stepper drivers and spindle controllers, limit switches, `power=` on ports, the current through every cable link, `electrics_ok` and `mech.trips`.
+- [Electrics](docs/guide/electrics.md): power supplies, stepper drivers and spindle controllers, limit switches, `power=` on ports, the current through every cable link, `electrics_ok` and `mech.trips`, and the wiring to the pin (`pins=`, `Cable(wiring=)`, `wiring_ok`, `wiring.md`, the wiring diagram).
 - [The fab pack](docs/guide/fab.md): `aicad export --format fab`: the BOM with every screw's length, a file per made part, hole tables, the cut list and a verified build order.
 - [Skills](docs/guide/skills.md): the skills, the Check items a build lists, and reading them from the CLI and over MCP.
 - [The CLI](docs/guide/cli.md): every command and the options they share; the spec cards.

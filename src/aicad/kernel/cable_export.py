@@ -11,8 +11,13 @@ provenance, the poses, the clamp marks) and each chain's `stack` line (its layou
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
   (a junction is one connector with two cables on the same pins; on a `Socket` each cable takes its own pins); a
-  cable per `Cable`, wire i to its pin i. When a `wireviz` command is on
+  cable per `Cable`, wire i to its pin i. W5: a landed cable (`aicad.parts.landing`) is drawn to its ports' real
+  pins instead (`pinlabels` the port's pins in its part's order), core by core, its bridges WireViz `loops`; only a
+  cable with no pinned end keeps the straight-through drawing. When a `wireviz` command is on
   PATH it is run on the file (its `.svg`, `.html` and `.bom.tsv` land beside it); aicad never imports it (GPL-3.0).
+- `<root>.wiring.md` (W5 spec §5): where any cable has pins to land on, each cable's cores on their pins and each
+  part's terminal table (`aicad.fab.wiring.wiring_md`, read from the root's landings and nets: `wiring_of`); the fab
+  pack writes the same text as its `wiring.md`.
 
 Refused (`bad-export-args`): a model with no `Cable` ("no Cable to cut"), or a cable no `cables_ok` checks (the worst
 pose needs the motions `by=` names). A failing `cables_ok` line blocks it (`export-blocked`, the lines listed): a cut
@@ -30,6 +35,7 @@ from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
 from aicad.parts.clip_rules import KINDS
 
 DIR = "cables"
+TEMPLATE_SEPARATOR = "~"  # WireViz's template separator, "." by default: a character no aicad path holds
 NO_CHECKS = ("--format cables reads cables_ok's records (each cable's worst pose and cut length), so it runs the "
              "checks: drop --no-checks")
 # the cut list's columns: (heading, the record's input, how it is shown)
@@ -358,7 +364,7 @@ def _span(pins: list) -> str:
     return f"pin {pins[0]}" if len(pins) == 1 else f"pins {pins[0]}-{pins[-1]}"
 
 
-def harness(root: str, records: dict, poles: dict | None = None) -> dict:
+def harness(root: str, records: dict, poles: dict | None = None, landed: dict | None = None) -> dict:
     """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through. A
     connector's pincount is its terminal's pins where it gives them (W1 fix batch 5, cable-probe b: every connector
     was written 4 pins, a 3-pin JST XH too), else one per core landed there, said in its notes; a cable lands the
@@ -369,23 +375,34 @@ def harness(root: str, records: dict, poles: dict | None = None) -> dict:
     pins, in path order, its pincount is its poles (else the cores landed), and its notes say the poles, the cores
     landed (their sum) and each cable's pins. Where the cores outnumber the poles (two to a pole) which share a pole
     is the builder's choice, so that end is not drawn, and the notes say so. A supply and its loads are connectors
-    named by their ports."""
+    named by their ports.
+
+    W5 (spec §5): `landed` (`wiring_of`'s `harness_wires`, by cable path) gives each landed cable's connectors their
+    pins (`pinlabels`, the port's pins in its part's order, a junction's numbered), its cores to the real pins, core by
+    core, and its bridges as `loops`; a cable it does not hold (W1's unpinned runs) is drawn straight through as
+    above."""
     poles = poles or {}
+    landed = landed or {}
     connectors, cables, connections, used, slots = {}, {}, [], {}, {}
     landed_of, why_of = {}, {}
+    owned = _landed_connectors(landed, records, connectors, poles)
     for path in sorted(records):  # what each cable lands: the cores, its ends' pins, a socket's DC pair
+        if path in landed:
+            continue
         got = records[path]
         ports = [got[f"port {end}"].value for end in "ab"]
         pins = [_pins(got, end) for end in "ab"]
         pairs = [poles[p][2].get(path) if p in poles and len(poles[p]) > 2 else None for p in ports]
-        landed = min([int(got["cores"].value), *(n for n in (*pins, *pairs) if n is not None)])
-        short = [p for p, n in zip(ports, pins) if n == landed]
-        paired = [p for p, n in zip(ports, pairs) if n == landed and n < int(got["cores"].value)]
-        why = [f"{' and '.join(short)} take{'s' if len(short) == 1 else ''} {landed} pins"] if short else []
+        count = min([int(got["cores"].value), *(n for n in (*pins, *pairs) if n is not None)])
+        short = [p for p, n in zip(ports, pins) if n == count]
+        paired = [p for p, n in zip(ports, pairs) if n == count and n < int(got["cores"].value)]
+        why = [f"{' and '.join(short)} take{'s' if len(short) == 1 else ''} {count} pins"] if short else []
         if paired and not short:
             why.append(f"{' and '.join(paired)} land{'s' if len(paired) == 1 else ''} a DC pair (Decision 7)")
-        landed_of[path], why_of[path] = landed, why
+        landed_of[path], why_of[path] = count, why
     for path in sorted(records):  # each socket's pins, cable by cable
+        if path in landed:
+            continue
         got = records[path]
         for end in "ab":
             port = got[f"port {end}"].value
@@ -395,13 +412,20 @@ def harness(root: str, records: dict, poles: dict | None = None) -> dict:
                 used[port] = start + landed_of[path]
     for path in sorted(records):
         got = records[path]
-        cores, landed = int(got["cores"].value), landed_of[path]
+        if path in landed:
+            cables[path], sets = _landed_cable(path, got, landed[path])
+            connections.extend(sets)
+            continue
+        cores, landed_n = int(got["cores"].value), landed_of[path]
         labels = got["pins"].value.split() if got["pins"].value else []
-        wires = list(range(1, landed + 1))
+        wires = list(range(1, landed_n + 1))
         ends = []
         for end in "ab":
             port, term, pins = got[f"port {end}"].value, got[f"terminal {end}"].value, _pins(got, end)
             entry = connectors.setdefault(port, {})
+            if port in owned:  # a landed cable's connector: its pins are its port's (W5); this one straight through
+                ends.append({port: [w for w in wires if w <= entry["pincount"]]})
+                continue
             sock = poles.get(port)
             if term:
                 entry["type"] = term
@@ -423,7 +447,7 @@ def harness(root: str, records: dict, poles: dict | None = None) -> dict:
                                   else f"{used[port]} pins, one per core landed: {each}")
                 ends.append({port: slots[(path, port)]})
                 continue
-            used[port] = max(used.get(port, 0), landed)  # a junction: both cables on the same pins
+            used[port] = max(used.get(port, 0), landed_n)  # a junction: both cables on the same pins
             entry["pincount"] = pins if pins is not None else used[port]
             if labels:
                 entry["pinlabels"] = labels[:entry["pincount"]]
@@ -440,9 +464,9 @@ def harness(root: str, records: dict, poles: dict | None = None) -> dict:
         if got["colors"].value:
             cable["colors"] = got["colors"].value.split()
         notes = []
-        if landed < cores:
-            notes.append(f"core{'s' if cores - landed > 1 else ''} "
-                         f"{', '.join(str(k) for k in range(landed + 1, cores + 1))} cut back at both ends: "
+        if landed_n < cores:
+            notes.append(f"core{'s' if cores - landed_n > 1 else ''} "
+                         f"{', '.join(str(k) for k in range(landed_n + 1, cores + 1))} cut back at both ends: "
                          f"{' and '.join(why_of[path])}")
         notes += [f"its end at {got[f'port {end}'].value} is not drawn: which of that socket's poles it shares is "
                   f"yours" for end, at in zip("ab", ends) if at is None]
@@ -450,8 +474,97 @@ def harness(root: str, records: dict, poles: dict | None = None) -> dict:
             cable["notes"] = "; ".join(notes)
         cables[path] = cable
         connections.append([*([ends[0]] if ends[0] else []), {path: wires}, *([ends[1]] if ends[1] else [])])
+    # WireViz reads a "." in a designator as its template separator (0.4.1, `options.template_separator`), and every
+    # designator here is a dotted path: "~" is in none of them
     return {"metadata": {"title": root, "notes": "lengths computed by aicad: each cable's cut length"},
+            "options": {"template_separator": TEMPLATE_SEPARATOR},
             "connectors": connectors, "cables": cables, "connections": connections}
+
+
+def _landed_connectors(landed: dict, records: dict, connectors: dict, poles: dict | None = None) -> set:
+    """W5: the connectors of the landed cables (`harness_wires`), each with its port's pins (`pinlabels`, in its
+    part's order; a junction's numbered), its terminal, its bridges as WireViz `loops` and a note of which cable's
+    cores land where (on a `Socket`, `poles`' name and pole count first). An end with no pins (an unpinned run's) is
+    drawn straight through, a pin per core (its terminal's pins where it gives them). The names of the connectors
+    given pins."""
+    poles = poles or {}
+    owned, said = set(), {}
+    for path in sorted(landed):
+        w, got = landed[path], records[path]
+        for s, end in enumerate("ab"):
+            name = w["ends"][s]
+            if name not in w["pins"] and name not in owned:  # an unpinned end: as W1 drew it, a pin per core
+                entry = connectors.setdefault(name, {})
+                if got[f"terminal {end}"].value:
+                    entry.setdefault("type", got[f"terminal {end}"].value)
+                took = _pins(got, end)
+                entry["pincount"] = max(entry.get("pincount", 0), took or int(got["cores"].value))
+                entry["notes"] = ("no pins in the model: each core on its own pin, straight through"
+                                  + (f" (its terminal's {took} pins)" if took else ""))
+        for name, pins in w["pins"].items():
+            entry = connectors.setdefault(name, {})
+            for s, end in enumerate("ab"):
+                if w["ends"][s] == name and got[f"terminal {end}"].value:
+                    entry.setdefault("type", got[f"terminal {end}"].value)
+            entry["pincount"] = len(pins)
+            entry["pinlabels"] = list(pins)
+            for loop in w["loops"].get(name, ()):
+                if loop not in entry.setdefault("loops", []):
+                    entry["loops"].append(loop)
+            on = [(k, at[1]) for k, *ends in w["wires"] for at in ends if at is not None and at[0] == name]
+            if on:
+                said.setdefault(name, []).append(f"{path} " + ", ".join(f"core {k} on {pins[p - 1]}" for k, p in on))
+            owned.add(name)
+    for name in owned:
+        entry = connectors[name]
+        loops = entry.pop("loops", None)
+        labels = entry["pinlabels"]
+        sock = poles.get(name)
+        on = f"{sock[0]}: {sock[1]} poles, this port's " if sock is not None and sock[1] else ""
+        entry["notes"] = (f"{on}{len(labels)} pins, as its part lists them: "
+                          + ("; ".join(said.get(name, ())) or "nothing landed")
+                          + ("; bridged (a link wire): " + "; ".join(f"{labels[p - 1]} to {labels[q - 1]}"
+                                                                    for p, q in loops) if loops else ""))
+        if loops:
+            entry["loops"] = loops
+    return owned
+
+
+def _landed_cable(path: str, got: dict, w: dict) -> tuple:
+    """W5: a landed cable's WireViz cable and its connection sets: its cores on their real pins, the cores between
+    the same two connectors in one set of parallel wires, a core landed at one end alone in a set of its own; spares
+    unconnected, said in its notes. An end with no pins is drawn straight through (core k on pin k, while its
+    terminal has pins)."""
+    cores = int(got["cores"].value)
+    length = got["given"].value if got["given"].value != "" else got["cut"].value
+    cable = {"wirecount": cores, "length": round(length.value / 1000, 3), "type": got["spec"].value,
+             "shield": bool(got["shielded"].value)}
+    if got["mm2"].value != "":
+        cable["gauge"] = f"{got['mm2'].value:g} mm2"
+    if got["colors"].value:
+        cable["colors"] = got["colors"].value.split()
+    took = [_pins(got, end) for end in "ab"]
+    groups, cut = {}, []
+    for k, *ends in w["wires"]:
+        for s in (0, 1):
+            name = w["ends"][s]
+            if ends[s] is None and name not in w["pins"]:  # an unpinned end: core k on pin k (W1)
+                if took[s] is None or k <= took[s]:
+                    ends[s] = (name, k)
+                else:
+                    cut.append(f"core {k}'s end at {name} is not drawn: its terminal takes {took[s]} pins (cut it "
+                               f"back there)")
+        key = (ends[0][0] if ends[0] else None, ends[1][0] if ends[1] else None)
+        groups.setdefault(key, []).append((k, ends[0][1] if ends[0] else None, ends[1][1] if ends[1] else None))
+    sets = []
+    for (a, b), rows in groups.items():
+        sets.append([*([{a: [r[1] for r in rows]}] if a else []), {path: [r[0] for r in rows]},
+                     *([{b: [r[2] for r in rows]}] if b else [])])
+    notes = list(w["notes"]) + cut
+    notes += [f"its end at {e} has no pins: drawn straight through" for e in w["ends"] if e not in w["pins"]]
+    if notes:
+        cable["notes"] = "; ".join(notes)
+    return cable, sets
 
 
 def yaml_text(value, depth: int = 0) -> str:
@@ -482,6 +595,47 @@ def _wireviz(path: Path) -> dict:
     return {"ran": True, "message": f"wireviz drew {path.with_suffix('.svg').name} and its .html and .bom.tsv"}
 
 
+def wiring_of(result) -> tuple:
+    """W5: `(nets, landed, terminals)` of `result`'s machine: its `Nets` (from the root's landings, `nets_for`),
+    `landed` `{cable path: harness_wires}` for the cables with pins, `terminals` `{cable path: (end a, end b)}` the
+    terminals `cables_ok`'s records name (a ferrule, a housing, a ring: its form said)."""
+    from aicad.fab.wiring import Index, harness_wires
+    from aicad.kernel.measure import nets_for
+    from aicad.parts.cable_data import TERMINALS
+
+    found = nets_for(result.built.part)
+    index = Index(found)
+    records, _ = _records(result)
+    landed, terminals = {}, {}
+    for ld in found.landings:
+        path = ld.cable.path
+        got = records.get(path)
+        if got is None:
+            continue
+        w = harness_wires(ld, index)
+        if w is not None:
+            landed[path] = w
+        names = []
+        for end in "ab":
+            name = got[f"terminal {end}"].value
+            t = TERMINALS.get(name)
+            form = None if t is None else t.form or ("ferrule" if t.per_core else "housing")
+            names.append(f"{name} ({form})" if name and form else name or "")
+        terminals[path] = tuple(names)
+    return found, landed, terminals
+
+
+def wiring_text(result) -> str:
+    """`wiring.md` of `result`'s machine (`aicad.fab.wiring.wiring_md`), empty where no cable has pins to land on;
+    its terminals not read (`NO_TERMINALS`) where the build ran no `cables_ok`."""
+    from aicad.fab.wiring import wiring_md
+
+    found, landed, terminals = wiring_of(result)
+    if not any(ld.how != "unpinned" for ld in found.landings):
+        return ""
+    return wiring_md(result.built.part.path, found, terminals or None)  # no cable's record: no cables_ok ran
+
+
 def _power(result, root: str) -> str:
     """The power table of `result`'s build (`power_table`), empty where it has no supply."""
     from aicad.kernel.measure import circuits_for
@@ -505,10 +659,15 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     folder = out / DIR
     files = []
     power = _power(result, root)
+    found, landed, terminals = wiring_of(result)
     texts = [(f"{root}.cuts.tsv", cut_list(root, records, chains, warnings, _clips(result))),
-             (f"{root}.harness.yml", yaml_text(harness(root, records, socket_poles(result))) + "\n")]
+             (f"{root}.harness.yml", yaml_text(harness(root, records, socket_poles(result), landed)) + "\n")]
     if power:  # W3: the supplies and their loads, where the model has a supply
         texts.append((f"{root}.power.tsv", power))
+    if any(ld.how != "unpinned" for ld in found.landings):  # W5: each core on its pins, each part's terminals
+        from aicad.fab.wiring import wiring_md
+
+        texts.append((f"{root}.wiring.md", wiring_md(root, found, terminals)))
     for name, text in texts:
         data = text.encode()
         _write(folder / name, data)

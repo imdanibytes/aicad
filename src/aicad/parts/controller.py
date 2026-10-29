@@ -227,8 +227,10 @@ def controller_text() -> str:
         rows,
         "",
         "The fab pack writes controller/: grbl-settings.txt ($ lines, sendable as they are), fluidnc-axes.yaml (the",
-        "axes: block, pins NO_PIN) and README.md (each setting's source and the commissioning steps: the drivers'",
-        "switches, the limit inputs, the motors' directions ($3), the first homing). aicad help fab.",
+        "axes: block, each pin the board pin its cable lands on: NO_PIN only where nothing lands) and README.md (each",
+        "setting's source and the commissioning steps: continuity per net and polarity per supply before power, the",
+        "drivers' switches, the first power with the motors unplugged, the limit inputs, the motors' directions",
+        "($3), the first homing). aicad help fab.",
     ])
 
 

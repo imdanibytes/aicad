@@ -44,6 +44,7 @@ _LAZY = {
     **dict.fromkeys(("Assembly", "Part", "attach", "drill", "joint", "mate"), "aicad.core.part"),
     **dict.fromkeys(("A", "Angle", "Force", "Hz", "Length", "MPa", "N", "Pressure", "Torque", "bar", "cm", "deg", "g", "hypot", "inch", "kN", "kPa", "kg", "m", "mm", "mm2", "mm3", "psi", "rpm", "s", "sqrt", "um", "V", "W"), "aicad.core.units"),
     **dict.fromkeys(("Power",), "aicad.core.power"),  # W3
+    **dict.fromkeys(("Pin",), "aicad.core.pins"),  # W5: a port's terminals
     **dict.fromkeys(("probe",), "aicad.sim"),  # simulation mode: a part's probes()
     **dict.fromkeys(("Diagnostic", "format_result"), "aicad.diagnostics"),
     **dict.fromkeys(("Built", "evaluate"), "aicad.kernel.evaluate"),
@@ -51,6 +52,7 @@ _LAZY = {
     **dict.fromkeys(("Load", "Support", "feet_ok", "holds"), "aicad.structure"),
     **dict.fromkeys(("cables_ok",), "aicad.parts.cable_checks"),  # W1
     **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.parts.electrics"),  # W3, W4
+    **dict.fromkeys(("wiring_ok",), "aicad.parts.wiring"),  # W5: wiring to the pin
     **dict.fromkeys(("controller_ok",), "aicad.parts.controller"),  # the controller's settings
     **dict.fromkeys(("grip", "grips"), "aicad.parts.fasteners"),  # hardware spec §2: a fastener's grip
     **dict.fromkeys(("buy", "build_order", "step_note"), "aicad.fab.declare"),  # F1: the fab pack
@@ -61,8 +63,8 @@ __all__ = [
     "A", "Angle", "Assembly", "Auto", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Connector", "Contact", "Cut", "Cylinder",
     "D_SHAFT_6", "Datum", "Detail", "Diagnostic", "Dim", "Draft", "Extrude", "Fillet", "Flange", "Force", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Layup", "Load", "Loft", "Louvres", "Corner", "Hem", "Jog", "Embosses", "ExtrudedHoles", "Perforation", "MPa", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "M8", "M10", "M12", "Mould", "Moved", "N", "Note", "PANEL_M8", "PANEL_M12", "Part",
-    "PanelPart", "Parting", "Pose", "Power", "Pressure", "Revolve", "Rib", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Skin", "Spine", "Split", "Stack", "Support", "Sweep", "Thread", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
-    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "cables_ok", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "cards", "cm", "deg", "drill", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "grip", "grips", "hex_key", "holds", "hole", "hypot", "inch",
+    "PanelPart", "Parting", "Pin", "Pose", "Power", "Pressure", "Revolve", "Rib", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Skin", "Spine", "Split", "Stack", "Support", "Sweep", "Thread", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
+    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "cables_ok", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "wiring_ok", "cards", "cm", "deg", "drill", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "grip", "grips", "hex_key", "holds", "hole", "hypot", "inch",
     "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "read_project_file", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "sim", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
     "WrenchFlats", "spanner", "spanner_fits",  # wrench flats (hardware §4)
 ]

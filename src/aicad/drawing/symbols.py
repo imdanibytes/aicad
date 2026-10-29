@@ -10,6 +10,7 @@ filled, the depth arrow's head) and `centre` (chain lines); `scaled(h, x, y)` ma
 - ⌴ counterbore, ⌵ countersink (90°) and ↧ depth: ISO 129-1's indication of holes, ASME Y14.5's shapes; the depth
   symbol is ASME's arrow down onto a bar (the Unicode glyph draws its bar on top).
 - □ square (ISO 129-1 §6.2).
+- → arrow: the wiring diagram's destination (W5), in no base-14 font's WinAnsi either.
 - `dot`: a leader's end on a part (ISO 128-22, the assembly drawing's balloons, spec §12), a filled disc.
 - The first- and third-angle projection symbols (ISO 5456-2 §5): a truncated cone's front view (a trapezoid, its
   large end H = 2h, its small end h, its length 2h) and its end view (circles of H and h), h apart, on one centre
@@ -84,13 +85,16 @@ SYMBOLS = {
     "square": Symbol("square", 1.0, 1.0, lines=(((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9), (0.1, 0.1)),)),
     "first-angle": _projection(True),
     "third-angle": _projection(False),
+    # W5's wiring diagram: a destination's arrow (→), its shaft at the text's middle and its head filled
+    "arrow": Symbol("arrow", 1.2, 1.0, lines=(((0.05, 0.5), (0.85, 0.5)),),
+                    fills=(((1.15, 0.5), (0.75, 0.72), (0.75, 0.28), (1.15, 0.5)),)),
     # a leader's end on a part (ISO 6433, ISO 128-22's dot): a filled disc one h across (a 16-gon in its circle)
     "dot": Symbol("dot", 1.0, 1.0, circles=((0.5, 0.5, 0.5),), fills=(tuple((round(0.5 + 0.5 * math.cos(math.pi * k / 8), 9),
                                                   round(0.5 + 0.5 * math.sin(math.pi * k / 8), 9))
                                                  for k in range(17)),)),
 }
 # The characters a text may carry for a symbol; writers split texts on them and draw the paths
-SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "↧": "depth", "□": "square"}
+SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "↧": "depth", "□": "square", "→": "arrow"}
 GAP = 0.15  # h of space a writer leaves after a symbol in a text, so `⌀8` does not touch
 
 

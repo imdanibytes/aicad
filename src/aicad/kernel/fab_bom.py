@@ -326,6 +326,17 @@ def _buys(root, profile) -> list:
     return list(merged.values())
 
 
+def _wiring_rows(root) -> list:
+    """W5 fix batch 4: the landings' link wires and twin ferrules (`fab.wiring.sundries`), group "wiring", last in
+    their kinds (the other rows' ids unchanged)."""
+    from aicad.fab.bom import WIRING_GROUP
+    from aicad.fab.wiring import sundries
+    from aicad.kernel.measure import nets_for
+
+    return [Row("", kind, name, qty, "each", "none", "", "cut to length" if kind == "stock" else "", "", where, src,
+                note, group=WIRING_GROUP) for kind, name, qty, where, src, note in sundries(nets_for(root.part))]
+
+
 def _fastener_rows(root, profile):
     """`(rows, the part path each comes with, gaps, screws, clips, diagnostics)`: `fab_screws`' fasteners as BOM rows,
     with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
@@ -420,7 +431,7 @@ def bom_build(result, profile) -> Bom:
     drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
     fast, comes, fgaps, screws, clips, diags = _fastener_rows(root, profile)
     buys = _buys(root, profile)
-    rows = [*made, *drawn, *buys, *fast, *stock]
+    rows = [*made, *drawn, *buys, *fast, *stock, *_wiring_rows(root)]
     first_fastener = len(made) + len(drawn) + len(buys)
     # ids by kind in this order, then each made part's file and what each row comes with, which name an id
     done = ids(rows)

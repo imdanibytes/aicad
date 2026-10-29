@@ -634,13 +634,13 @@ def fit_text(s: str, height: float, room: float) -> str:
     return s.rstrip() + "…"
 
 
-def title_block(fields: dict, right: float, bottom: float) -> list:
-    """The title block's primitives, its lower right at `(right, bottom)`: the cells (`TITLE_ROWS`), each its caption
-    (2.5mm) and value (3.5mm, cut to fit), and the projection cell's symbol (`fields["projection"]`: `first` or
-    `third`)."""
+def title_block(fields: dict, right: float, bottom: float, rows=TITLE_ROWS) -> list:
+    """The title block's primitives, its lower right at `(right, bottom)`: the cells (`rows`, default `TITLE_ROWS`;
+    another set, the wiring diagram's, has as many rows `TITLE_W` wide), each its caption (2.5mm) and value (3.5mm,
+    cut to fit), and the projection cell's symbol (`fields["projection"]`: `first` or `third`)."""
     x0, top = right - TITLE_W, bottom + TITLE_H
     out = [Poly(((x0, bottom), (right, bottom), (right, top), (x0, top), (x0, bottom)), "visible")]
-    for i, row in enumerate(TITLE_ROWS):
+    for i, row in enumerate(rows):
         y1 = top - i * ROW
         y0 = y1 - ROW
         if i:

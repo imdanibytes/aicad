@@ -1,6 +1,6 @@
 # Electrics: the machine's power and its switches
 
-A machine's supplies, its drivers and controllers, the current through every cable and terminal, and a limit switch tripping at its axis's end: declared as ports with `power=`, checked by `cables_ok`, `electrics_ok` and `mech.trips`, and bought through the fab pack's BOM. The full reference is `uv run aicad help electrics`. [Back to the README](../../README.md#documentation)
+A machine's supplies, its drivers and controllers, the current through every cable and terminal, and a limit switch tripping at its axis's end: declared as ports with `power=`, checked by `cables_ok`, `electrics_ok` and `mech.trips`, and bought through the fab pack's BOM; and which core lands on which terminal, a port's `pins=` held by `wiring_ok` (section 7). The full reference is `uv run aicad help electrics`. [Back to the README](../../README.md#documentation)
 
 The parts are catalogue rows with their makers' figures, each sourced: `aicad catalog "limit switch"` (Omron's SS, D2F, V and D2HW, and two inductive sensors and two slot sensors), `psu` (Mean Well's LRS, RSP and SE), `driver` (Leadshine's DM556, StepperOnline's DM556T and DM542T), `"speed controller"` (the 500W spindle kit's governor, a generic PWM board) and `"terminal block"` (the sockets a cable's terminals go into). `PowerSupply("LRS-350-48")`, `StepperDriver("DM556T")`, `SpeedController("KIT_GOVERNOR_500W")` and `LimitSwitch("D2HW_ROLLER")` place them, each with its ports and their `power=`. Nothing else in aicad knows a part's class: a part of your own has the same checks if its ports say the same.
 
@@ -244,5 +244,73 @@ Every head-on lever fails at rapid. So a head-on lever is a homing switch at see
 - **Fuses** are advice (a short-circuit current is not checked): Littelfuse asks that a fuse run at no more than 75% of its rating, so 1.33 times the continuous current; a DC branch needs a DC-rated fuse (its 218 series lists no DC rating), and a supply's output fuse protects the wire, not the supply.
 - **A powered sensor on a board's 5V header.** The LJ12A3 (6 to 36V) cannot run from the DLC32's 5V pin; it needs a 12 or 24V feed of its own, its NPN output pulling the board's 3.3V node to ground. The DLC32's manual says 5V inputs; its schematic pulls them up to 3.3V.
 - **Mains wiring and electrical safety** (the inlet, the fuse, the switch, earth bonding, creepage and clearance, an enclosure's IP rating), VFD and AC spindles, shielding, noise and debounce, the enclosure's heat (`ambient=` is given, never computed) and short-circuit current are not checked.
+
+
+## 7. Wiring to the pin
+
+A cable joins two ports, but a port is several terminals: the DM556T's control block is PUL+, PUL-, DIR+, DIR-, ENA+ and ENA-, the DLC32's step header E, S, D and G. W5 says which core of each cable lands on which terminal, and `wiring_ok` holds it pin by pin. The full reference is `uv run aicad help wiring`.
+
+- **Pins.** A port's terminals are its `pins=`, in the order the part prints them, each a `Pin(name, role, *, net=None, level=None, firmware=None, source=None, open_ok=False)`: `role` one of `+`, `-` (a rail and its 0V), `L`, `N`, `PE`, `coil` (a winding's end, `net` its `A+`, `A-`, `B+` or `B-`), `out` and `in` (a single-ended signal, `net` the signal: `step`, `dir`, `enable`, `pwm`, `limit`, `speed`), `in+` and `in-` (an opto input), `com`, `no`, `nc` and `unused`. `level` is an output's high volts, an input's window, or an opto's volts and current window (the DM556T's 4 to 5V, 7 to 16mA, typical 10mA); `firmware` the controller's own name (`"I2SO.1"`, `"gpio.36"`); `open_ok=True` a pin its maker lets stay unconnected (the DM556T's ENA: "By default it is left UNCONNECTED (ENABLED)"). The catalogue's supplies, drivers, boards, switches, motors' leads, spindles, speed controllers and mains parts carry theirs, sourced. A port with `power=` and no `pins=` gets pins derived from its `Power`, labelled assumed; pins that disagree with the `Power` are refused (`bad-pin`). Inside a part every `-` is one node (its ground plane) unless the port is `isolated=True` (an opto input, a Mean Well output) or `common=False` (a low-side switched output).
+- **Landing by role.** With no `wiring=`, each pin at one end pairs with the pin of its role and net at the other: `+` to `+`, a coil to its phase, a step output to the step input (`S` to `PUL+`), an opto's `in-` to the output part's `-` (one core, bridged across every such `in-`: `G` to `PUL-` and `DIR-`), a switch's `com` to the input's `-` and its `nc` to the `in`. Optional pins pair while cores remain; cores left over are spares, cut back at both ends. A match that is ambiguous is refused at the cable's line (`bad-wiring`), naming a `wiring=` that lands it.
+- **Declared.** `Cable(..., wiring={core: (pin at end a, pin at end b)}, spare=(...))`, by core number or colour; a tuple at one end is a bridge, `None` leaves that end unlanded. A junction (a `Terminal` housing with no pins or `Power` of its own, the router's `x_join`) carries pins 1 to n through which a net runs.
+
+The bay of section 3, with its step cable and `wiring_ok`:
+
+```python
+"""A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
+from aicad import Assembly, deg, mm
+from aicad.parts import (
+    Board,
+    Cable,
+    LimitSwitch,
+    Nema,
+    PowerSupply,
+    StepperDriver,
+    electrics_ok,
+    wiring_ok,
+)
+from aicad.parts.drive_data import MKS_DLC32
+
+
+class WiredBay(Assembly):
+    ambient = 40  # the bay's air in °C
+
+    def build(self):
+        self.psu = PowerSupply("LRS-350-48").at(670 * mm, 75 * mm, 0 * mm, -90 * deg)
+        self.driver = StepperDriver("DM556T").at(500 * mm, 300 * mm, 0 * mm)
+        self.motor = Nema(23, model="23HS22-2804S").at(540 * mm, 127.3 * mm, 55.5 * mm, 180 * deg)
+        self.board = Board(spec=MKS_DLC32).at(250 * mm, -22 * mm, 0 * mm)
+        self.psu24 = PowerSupply("LRS-50-24").at(354 * mm, -180 * mm, 0 * mm)
+        self.switch = LimitSwitch("D2HW_ROLLER").at(180 * mm, 60 * mm, 0 * mm)
+        self.feed = Cable("CF9_4X05", ends=(self.psu.dc_out, self.driver.dc_in))
+        self.lead = Cable("CF9_4X05", ends=(self.motor.lead, self.driver.motor))
+        self.feed24 = Cable("CF9_4X05", ends=(self.psu24.dc_out, self.board.dc_in))
+        self.limit = Cable("CF9_3X014", ends=(self.switch.contacts, self.board.x_limit))
+        self.step = Cable("CF9_3X014", ends=(self.board.x_step, self.driver.control))
+
+    def checks(self):
+        yield from electrics_ok(self, ambient=self.ambient)
+        yield from wiring_ok(self)
+
+__main_part__ = WiredBay
+```
+
+Every core lands by matching. `wiring_ok` passes: the step cable lands `S` on `PUL+`, `D` on `DIR+` and `G` on `PUL-` and `DIR-` bridged, the board's `E` and the driver's ENA left open; the limit cable `COM` on `GND` and `NC` on `IO36`, the header's 5V open and one core spare; each feed a DC pair, two cores spare; the motor's `BK GN RD BU` (`A+ A- B+ B-`, its stock lead's colours) on the driver's phases. Its `rated` lists the bridged `PUL-` (the DM556T's P1 names no `Socket`, so what it takes is not read). The same cable declared lands the same nets; swap its first two cores and `polarity` fails "step onto dir: ... swap cores 1 and 2 of step":
+
+```python fragment
+self.step = Cable("CF9_3X014", ends=(self.board.x_step, self.driver.control),
+                  wiring={1: ("S", "PUL+"), 2: ("D", "DIR+"), 3: ("G", ("PUL-", "DIR-"))})
+```
+
+`yield from wiring_ok(self, rated="list")` yields one record per rule per subject:
+
+- **`landed`**, per cable: every core lands at both ends or is a spare; every pin a circuit needs has a core (a load's `+` and `-`, an opto's `in+` and `in-`, all four coils, a switch's `com` and its wired contact); a pin with more conductors than its socket takes fails, naming a twin ferrule or a bigger block.
+- **`cores`**: the cores the landing needs against the cable's: a declared ENA on a 3-core step cable fails "4 cores needed, the cable has 3", naming a 4-core cable.
+- **`polarity`**, per net: no `+` on a `-` ("a short" within one part, else "reversed"), `L`, `N` and `PE` only on their own, no two outputs, no output on a rail, no step onto dir, no opto reversed ("its LED never conducts"), each winding on one driver phase ("the motor will not turn"); a winding the other way round passes with the warning `winding-reversed`.
+- **`levels`**: the forms fit (PWM on a 0-10V input fails naming a converter), the output's high inside the input's window; at an opto its rated volts passes, over it fails naming the series resistor its maker gives, under its high window fails (3.3V on the DM556T), and where a figure is unpublished the net goes on `rated`'s list.
+- **`reference`**: a single-ended input shares a net with its output's `-`, else "no return: the signal floats".
+- **`firmware`** and **`rated`**, once: the board pins landed with their firmware names; the derived pins, levels not read and fits not read, listed and passing (`rated="all"` fails while any remains).
+
+The outputs read the landing: `aicad drawing parts/bay.py --wiring` draws the wiring diagram (`drawings/wiring.svg`, `.pdf`, `.png`), each part a box of its pins labelled with their destinations; the fab pack (`aicad export parts/bay.py --format fab`) writes `wiring.md`, per cable each core's colour, its pin at each end and its terminal, per part a terminal table of what lands on each pin and where it comes from, its `drawings/wiring.svg` and `.pdf`, and in the BOM each bridge's link wire and each twin ferrule. The bay checks no cable runs, so its `wiring.md` says its terminals are not read (no `cables_ok`); a machine whose runs `cables_ok` checks gets each end's terminal, and `--format cables` writes the same `<root>.wiring.md` beside its cut list and a WireViz harness drawn to the real pins (bridges as loops). With `controller_ok`, the pack adds a FluidNC file with the pins the cables land on (no `NO_PIN` on a landed pin) and the controller README's commissioning list (continuity per net, the earth by the protective bonding test, polarity per supply). `examples/router` lands 31 cables this way, none declared (its docstring's "The wiring").
 
 [Cable runs](cables.md) are the cables themselves: routing, chains, clips, the cut list and the harness.

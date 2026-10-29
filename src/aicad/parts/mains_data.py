@@ -11,9 +11,11 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source
+from aicad.core.pins import Pin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _refuse
+from aicad.parts.drive_data import pin_source
 from aicad.parts.elec_data import Socket, _ElecSpec
 
 _DAY = "retrieved 2026-10-26 (W4 research)"
@@ -269,6 +271,29 @@ MAINS_SOCKETS = {s.name: s for s in (
     Socket("EARTH_STUD_M5", None, None, (1.5, 2.5), ("ring",), None, None, None, 4, None, None, None,
            "an M5 earth stud: a ring lug for each conductor, each on its own nut"),
 )}
+
+
+# --- W5: the mains parts' pins (W5 spec §6) ---------------------------------------------------------------------
+IEC_MARKING = Source("IEC 60947-1 Annex L, IEC 60947-4-1 and IEC 60947-5-1: terminal marking", "a contactor's main "
+                     "poles 1/L1-2/T1, 3/L2-4/T2, 5/L3-6/T3 and its coil A1, A2; a contact's two digits, its place "
+                     "first and its function second (1-2 NC, 3-4 NO): a block's first NC 11-12, its first NO 13-14",
+                     "typical",
+                     note="assumed: the standards' clauses were not read (W5), their marking as widely published; the "
+                          "rows' sheets (FINDER_2234, LC1K, XB5AS8444, XB5AA31) were not read for their markings")
+KD_TERMINALS = Source(SCHURTER_KD.title, "its three quick-connect tabs: L and N behind its 2-pole fuse and switch, and "
+                      "the earth", "typical", url=SCHURTER_KD.url,
+                      note="typical: the C14 inlet's L, N and PE; the tabs' printed markings not read (W5)")
+STUD_PE = Source("an M5 earth stud", "the frame's bond: PE", "typical", note="its one terminal")
+
+
+def pole_pins(name: str, what: str) -> tuple:
+    """W5: one pole's terminal of a mains switch, fuse or contactor (`L`, one conductor), marked `name`."""
+    return (Pin(name, "L", source=pin_source(IEC_MARKING, what)),)
+
+
+def button_pins(spec: "ButtonSpec") -> tuple:
+    """W5: a pushbutton's first contact's two terminals, by IEC 60947-5-1's numbering: NC 11 and 12, NO 13 and 14."""
+    return ("11", "12") if spec.contacts[0] == "NC" else ("13", "14")
 
 
 def _get(table: dict, kind: str, name, example: str):

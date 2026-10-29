@@ -74,6 +74,7 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `cutting` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
 `aicad://reference/clips` that of `aicad help clips` (`aicad.parts.help`, W2),
 `aicad://reference/electrics` that of `aicad help electrics` (`aicad.parts.elec_help`, W3),
+`aicad://reference/wiring` that of `aicad help wiring` (`aicad.parts.wiring_help`, W5),
 `aicad://reference/fab` that of `aicad help fab` (`aicad.fab.help`, F1),
 `aicad://reference/controller` that of `aicad help controller` (`aicad.parts.controller`),
 `aicad://reference/render` that of `aicad help render` (`aicad.render_help`, X1),
@@ -158,6 +159,7 @@ from aicad.structure import structure_text
 from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.controller import controller_text
 from aicad.parts.elec_help import electrics_text
+from aicad.parts.wiring_help import wiring_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.fab.help import fab_text
 from aicad.drawing.help import drawing_text as drawing_help_text
@@ -206,7 +208,9 @@ junctions before the chain, yield from cables_ok(self, by=[...]), aicad export -
 aicad://reference/clips: Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"), a catalogue clip that cuts
 its own mount; span's proposals to paste; cables that run together sharing a clip.
 For a supply, stepper drivers, a spindle controller, limit switches and the current through every cable,
-aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips.
+aicad://reference/electrics: power= on ports, electrics_ok, cables_ok's current, mech.trips. Which core lands on which
+terminal (pins, a pinout, terminal tables, a wiring diagram, FluidNC's pins), aicad://reference/wiring: pins= on
+ports, Cable(wiring=), yield from wiring_ok(self).
 For the motion controller's settings (steps/mm, rates, homing, soft limits; grbl and FluidNC files),
 aicad://reference/controller: controller_ok.
 For a part that moves by bending (a printed flexure, a compliant gripper or guide), aicad://reference/flex:
@@ -821,6 +825,12 @@ class AicadTools:
                             "BOM row in view and the BOM table (continued on more sheets), written as "
                             "drawings/assembly.pdf, .svg and .png (assembly-2.svg for sheet 2); or an assembly's "
                             "path for that one's. Takes no part, views, sections or details")] = None,
+            wiring: Annotated[bool | None, Field(
+                description="true for the wiring diagram instead (W5): each part with a landed port a box of its "
+                            "pins, each pin labelled with where its cores land (destination addressing), each cable "
+                            "a line, in columns by circuit stage, on A3 sheets: drawings/wiring.pdf, .svg and .png "
+                            "(wiring-2.svg for sheet 2). Takes no part, views, sections, details, scale or "
+                            "assembly")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Draw a made part as an ISO drawing (M9): exact hidden-line views in its shop frame (the frame its fab-pack
@@ -834,7 +844,7 @@ class AicadTools:
         `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes",
         "diagnostics"}]}`, `removed` the stale files of formats not written now, `diagnostics` each feature the drawing
         neither locates nor sizes (info `undimensioned-feature`) and each declared dimension measuring outside its own
-        limits (warning `drawing-tolerance`). With `assembly`, one row, `"id": "ASM"`, with `"sheets"`. Refused
+        limits (warning `drawing-tolerance`). With `assembly`, one row, `"id": "ASM"`, with `"sheets"`; with `wiring`, one row, `"id": "WIR"`. Refused
         (bad-drawing-args): a part that is not made, a section plane that misses the body or that the view sees
         face on, a detail that holds nothing or does not enlarge, a reused label, a scale not in ISO 5455."""
         from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM, parse_detail, parse_section
@@ -854,7 +864,7 @@ class AicadTools:
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, part=part, sheet=sheet, scale=scale, views=views,
                               sections=cuts or None, details=circles or None, formats=formats, out_dir=out_dir,
-                              width=width, assembly=assembly, checks=checks)
+                              width=width, assembly=assembly, wiring=wiring, checks=checks)
 
         def images(output, tree, project):
             pngs = [d.pop("png") for d in output["drawings"] if "png" in d]
@@ -1045,6 +1055,7 @@ CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
 CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 ELECTRICS_URI = "aicad://reference/electrics"  # aicad help electrics (W3)
+WIRING_URI = "aicad://reference/wiring"  # aicad help wiring (W5)
 FAB_URI = "aicad://reference/fab"  # aicad help fab (F1)
 CONTROLLER_URI = "aicad://reference/controller"  # aicad help controller
 RENDER_URI = "aicad://reference/render"  # aicad help render (X1)
@@ -1219,6 +1230,10 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(ELECTRICS_URI, name="electrics", mime_type="text/plain",
                     description="electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit "
                                 "switches and mech.trips (the text of aicad help electrics)")(electrics_text)
+    server.resource(WIRING_URI, name="wiring", mime_type="text/plain",
+                    description="wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and "
+                                "junctions, wiring_ok's rules, wiring.md, the wiring diagram and FluidNC's pins (the "
+                                "text of aicad help wiring)")(wiring_text)
     server.resource(CONTROLLER_URI, name="controller", mime_type="text/plain",
                     description="the controller's settings: controller_ok, steps/mm, rates, homing, soft limits, "
                                 "grbl and FluidNC files (the text of aicad help controller)")(controller_text)

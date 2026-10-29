@@ -39,6 +39,21 @@ def circuits_for(root):
     return found[1]
 
 
+def landings_for(root):
+    """`root`'s `Landings` (W5 spec §2): `aicad.parts.landing.landings_for`, landed once per run (pure: the
+    declaration reads the same object, W5 fix batch 3)."""
+    from aicad.parts.landing import landings_for as land
+
+    return land(root)
+
+
+def nets_for(root):
+    """`root`'s `Nets` (W5 spec §3): `aicad.parts.nets.nets_for`, joined once per run beside its landings."""
+    from aicad.parts.nets import nets_for as join
+
+    return join(root)
+
+
 class _KernelFailure(Exception):
     """An OCCT call failed or did not finish; caught and turned into a result."""
 

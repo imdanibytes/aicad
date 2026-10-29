@@ -255,7 +255,13 @@ CHROMOLY = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "elastic m
                   "tensile strength 670MPa, density 7.8g/cm³", "public",
                   url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel",
                   note="the parent tube's; a weld's heat-affected zone is softer, and no figure for it is read here")
+# S355 structural steel (the truss bridge's hollow sections): EN 1993-1-1's design values
+S355 = Source("EN 1993-1-1:2005 3.2.6 and Table 3.1; EN 10210-1 S355J2H", "E 210000MPa, G 81000MPa; S355 hot finished "
+              "hollow sections, t <= 40mm: f_y 355MPa, f_u 490MPa (EN 1993-1-1 Table 3.1; EN 10210-1 gives f_y 355MPa "
+              "to 16mm, 345MPa to 40mm, and f_u 470 to 630MPa)", "standard",
+              note="from memory, unread: the design values Eurocode 3 takes; walls over 16mm yield at 345MPa")
 METAL = {
+    "steel_s355": Metal("steel_s355", sourced(210000 * MPA, S355), sourced(355 * MPA, S355), sourced(81000 * MPA, S355)),
     "steel_4130": Metal("steel_4130", sourced(190000 * MPA, CHROMOLY), sourced(440 * MPA, CHROMOLY)),
     "grey_iron": Metal("grey_iron", sourced(103000 * MPA, GJL_250), sourced(165 * MPA, GJL_250)),
     "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),

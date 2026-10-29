@@ -112,7 +112,7 @@ GAMMA_M2 = 1.25  # EN 1993-1-8 Table 2.1: bolts in shear and bearing
 GAMMA_M0 = 1.0  # EN 1993-1-1 6.1: resistance of cross-sections
 EDGE_D = 1.2  # EN 1993-1-8 Table 3.3: a hole's least end and edge distance e1, e2, x its diameter d0
 # MPa: a plate's or tube's ultimate strength, for Table 3.4's bearing, by `stands`' material (F_U_SOURCE)
-F_U = {"steel": 360.0, "steel_4130": 670.0, "stainless_316": 520.0}
+F_U = {"steel": 360.0, "steel_4130": 670.0, "steel_s355": 490.0, "stainless_316": 520.0}
 SECTIONS = 120  # points a member's line is read at, at least
 REWEIGH = 3  # passes sharing the grip between the feet by their pushes
 GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901), g of a kilogram's weight

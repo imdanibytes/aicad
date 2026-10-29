@@ -44,6 +44,7 @@ from aicad.kernel.faces import (
     edges_of,
     faces_of,
     solids_of,
+    vertices_of,
     volume,
     volume_props,
 )
@@ -252,6 +253,17 @@ def _distance(a, b) -> float:
     return d.Value() if d.IsDone() else math.inf
 
 
+def _gap(a, b) -> float:
+    """How far shape `a` lies from shape `b` (mm), read first at `a`'s vertices: a coped branch's cope edges end on
+    the run's outside, so one of them shows the joint touches without the whole bodies' extrema (a few seconds on a
+    bridge's long chords); the bodies' distance only when no vertex is within `TOUCH`."""
+    for v in vertices_of(a):
+        gap = _distance(v, b)
+        if gap <= TOUCH:
+            return gap
+    return _distance(a, b)
+
+
 def _edge_length(edge) -> float:
     return GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(edge))
 
@@ -384,7 +396,7 @@ def joint_facts(node, kind: str, branch, onto: list, call: str, bname: str, name
     `leg` (the fillet's leg: the thinner wall). `branch` and `onto` are built nodes, `names` the onto parts' names."""
     problems, welds = [], []
     for o, oname in zip(onto, names):
-        gap = _distance(branch.body.shape, o.body.shape)
+        gap = _gap(branch.body.shape, o.body.shape)
         if gap > TOUCH:
             problems.append(f"{bname} is {gap:.3g}mm from {oname}: a weld joins parts that touch; move {bname}'s end "
                             f"onto it")

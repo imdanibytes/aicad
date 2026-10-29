@@ -55,6 +55,19 @@ AICAD_TUBE_ALLOWANCE = Source("aicad's tube cut allowance", "the stock cut 3mm o
                               note="a design choice: a notcher or a template and a grinder takes the end back to the "
                                    "line; no source gives one figure")
 
+STRUCTURAL_CHS = Source("EN 10210-2:2019 hot finished structural hollow sections, circular (a steel stockholder's "
+                        "S355J2H range)", "ODs 21.3 to 508mm; walls 2.6 to 25mm by OD", "standard",
+                        note="from memory, unread: the common sizes UK and European stockholders list (Tata Celsius "
+                             "355, Barrett, Kloeckner), not the standard's whole table; a stockholder's list replaces "
+                             "these")
+# EN 10210-2's common circular sizes, `STRUCTURAL_CHS`: OD (mm) -> its stocked walls (mm)
+CHS = {21.3: (3.2,), 26.9: (3.2,), 33.7: (3.2, 4.0), 42.4: (3.2, 4.0), 48.3: (3.2, 4.0, 5.0), 60.3: (3.2, 4.0, 5.0),
+       76.1: (3.2, 4.0, 5.0, 6.3), 88.9: (3.2, 4.0, 5.0, 6.3), 114.3: (3.6, 5.0, 6.3), 139.7: (5.0, 6.3, 8.0, 10.0),
+       168.3: (5.0, 6.3, 8.0, 10.0, 12.5), 193.7: (5.0, 6.3, 8.0, 10.0, 12.5, 16.0),
+       219.1: (6.3, 8.0, 10.0, 12.5, 16.0), 244.5: (8.0, 10.0, 12.5, 16.0), 273.0: (6.3, 8.0, 10.0, 12.5, 16.0),
+       323.9: (6.3, 8.0, 10.0, 12.5, 16.0), 355.6: (8.0, 10.0, 12.5, 16.0), 406.4: (8.0, 10.0, 12.5, 16.0),
+       457.0: (10.0, 12.5, 16.0), 508.0: (10.0, 12.5, 16.0)}
+
 ODS = tuple(round(i * INCH / 8, 3) for i in range(3, 17))  # mm, 3/8 to 2in in eighths, `CHROMOLY_TUBE`
 WALLS = tuple(round(w * INCH, 3) for w in (0.028, 0.035, 0.049, 0.058, 0.065, 0.083, 0.095, 0.120))  # mm
 OD_TOL = 0.1  # mm: an OD this near a listed one is that size
@@ -120,6 +133,14 @@ def stock_for(od: float, wall: float) -> tuple[float, float] | None:
     o = next((s for s in ODS if abs(s - od) <= OD_TOL), None)
     w = next((s for s in WALLS if abs(s - wall) <= WALL_TOL), None)
     return (o, w) if o is not None and w is not None else None
+
+
+def structural_for(od: float, wall: float) -> tuple[float, float] | None:
+    """`(od, wall)` of the EN 10210-2 circular hollow section (`CHS`) `od` x `wall` (mm) is, within `OD_TOL` and
+    `WALL_TOL`, or None."""
+    o = next((s for s in CHS if abs(s - od) <= OD_TOL), None)
+    w = None if o is None else next((s for s in CHS[o] if abs(s - wall) <= WALL_TOL), None)
+    return (o, w) if w is not None else None
 
 
 def inch_text(mm_value: float) -> str:

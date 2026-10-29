@@ -257,6 +257,9 @@ MATERIALS = {
     "steel": 7.85,
     # typical: SAE 4130 chromoly, normalized, 7.8 (MakeItFrom, Normalized 4130 Cr-Mo Steel); frame tube
     "steel_4130": 7.85,
+    # typical: S355J2H structural hollow section (EN 10210-1), a bridge's or a building's steel; 7.85 (EN 1991-1-1
+    # Table A.4's 77 to 78.5kN/m³)
+    "steel_s355": 7.85,
     "stainless_316": 8.00,
     "copper": 8.96,  # hardware spec §5: a DIN 7603 sealing ring's (pure copper, 8.94 to 8.96)
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5

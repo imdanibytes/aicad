@@ -2,8 +2,8 @@
 round tube stock along its own +z and coped, slotted or socketed in its assembly.
 
 - `tube-stock` (info): the stock it is cut from: its OD and wall against the 4130 sizes a stockist lists
-  (`aicad.tube_rules.stock_for`), its cut length (its longest generator, the body's extent along +z, plus
-  `CUT_ALLOWANCE`; a bent tube's along its centreline, less what its copes take at each end), its bends and
+  (`aicad.tube_rules.stock_for`) or EN 10210-2's structural sizes (`structural_for`), its cut length (its longest
+  generator, the body's extent along +z, plus `CUT_ALLOWANCE`; a bent tube's along its centreline, less what its copes take at each end), its bends and
   ovalised ends, each end square or coped (an end whose face is not the whole annulus square to its leg), and its
   mass. A tube part that is not a `Tube` is named as such: no OD or wall is read from it."""
 import math
@@ -99,6 +99,8 @@ def describe(part, shape, density: float | None = None) -> dict:
         stock = ("butted", butt) if rules.butted_for(od, (t0, tm, t1)) else None
     else:
         stock = rules.stock_for(od, wall)
+        if stock is None and rules.structural_for(od, wall) is not None:
+            stock = ("CHS", *rules.structural_for(od, wall))
     return {"od": od, "wall": wall, "stock": stock, "butt": butt, "generator": generator,
             "cut": round(generator + rules.CUT_ALLOWANCE, 1), "ends": ends(shape, part), "bent": bent,
             "ovals": tuple(("start", "end")[o[0]] for o in getattr(part, "ovals", ())),
@@ -117,6 +119,8 @@ def stock_text(d: dict) -> str:
     size = f"Ø{d['od']:.4g} x {d['wall']:.3g}mm"
     if d["stock"] is None:
         return f"{size} (not a listed size: {rules.CHROMOLY_TUBE.title.split(' (')[0]})"
+    if d["stock"][0] == "CHS":
+        return f"{size} (CHS {d['stock'][1]:g} x {d['stock'][2]:g}, {rules.STRUCTURAL_CHS.title.split(' (')[0]})"
     return f"{size} ({rules.inch_text(d['stock'][0])} x {rules.inch_text(d['stock'][1])})"
 
 

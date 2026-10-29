@@ -849,6 +849,19 @@ def _board_names() -> frozenset:
                                                                             "bought_source", "not_checked"}
 
 
+@dataclass(frozen=True)
+class BoardFirmware:
+    """W5 (spec §5): what a FluidNC config needs of a board beyond its pins' `firmware` names: `i2so`, its I2S output
+    shift register's bus, `(("bck_pin", "gpio.16"), ("data_pin", "gpio.21"), ("ws_pin", "gpio.17"))` (FluidNC's
+    `i2so:` block, written where any pin it names is `I2SO.n`), with its `source`; `pulled_up`, the ports whose
+    input the board pulls up itself (so FluidNC's `:pu` is not wanted), with `pull_source`."""
+
+    i2so: tuple = ()
+    source: object = None
+    pulled_up: tuple = ()
+    pull_source: object = None
+
+
 @dataclass(frozen=True, repr=False)
 class BoardSpec(_BoughtIn):
     """A controller board: `length` (x) x `width` (y) x `thickness`, `holes` (x, y) from its lower-left corner, each
@@ -869,6 +882,7 @@ class BoardSpec(_BoughtIn):
     screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
     ports: tuple = field(default=(), compare=False)  # W3: its BoardPorts
+    fluidnc: BoardFirmware | None = field(default=None, compare=False)  # W5: its i2so bus and own pull-ups
 
     def __post_init__(self):
         if not (isinstance(self.ports, tuple) and all(isinstance(p, BoardPort) for p in self.ports)):
@@ -1156,7 +1170,11 @@ def _mks_ports() -> tuple:
 
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
                       sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
-                      own_words=("mks", "dlc32", "grbl"), screw=M3, ports=_mks_ports())
+                      own_words=("mks", "dlc32", "grbl"), screw=M3, ports=_mks_ports(),
+                      fluidnc=BoardFirmware(
+                          i2so=(("bck_pin", "gpio.16"), ("data_pin", "gpio.21"), ("ws_pin", "gpio.17")),
+                          source=FLUIDNC_DLC32, pulled_up=("x_limit", "y_limit", "z_limit", "probe"),
+                          pull_source=MKS_SCH))
 BOARDS = {b.name: b for b in (ARDUINO_UNO, EIBOTBOARD, SKR_MINI_E3_V3, MKS_DLC32)}
 
 

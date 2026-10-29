@@ -348,6 +348,12 @@ def _conductors(key, an) -> tuple:
             f"block with more poles bridged (a distribution block), so each conductor has its own clamp"), None
 
 
+def pin_conductors(key, an) -> tuple:
+    """`(problem or None, note or None)`: what the landed rule says of the conductors on pin `key` (a `(port, pin
+    name)` node) against its port's socket, read by `wiring.md` (`aicad.fab.wiring`)."""
+    return _conductors(key, an)
+
+
 def _is_mains_neutral(port, pin) -> bool:
     power = getattr(port, "power", None)
     return pin.role == "N" and power is not None and getattr(power, "ac", False)

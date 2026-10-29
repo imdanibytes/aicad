@@ -114,27 +114,32 @@ def _table_text(text):
 
 
 def test_the_harness_names_ports_and_counts_socket_poles(bay):
+    """W5: a landed port's connector has its own pins (the LRS-350's dc_out: its six of the barrier's nine), its
+    socket and poles said."""
     out, _ = bay
     connectors = json.loads((out / "cables" / "bay.harness.yml").read_text())["connectors"]
-    assert connectors["bay.psu.dc_out"]["pincount"] == 9  # the LRS-350's nine-position barrier
-    assert connectors["bay.psu24.dc_out"]["pincount"] == 5  # the LRS-50's five
-    assert connectors["bay.drv0.dc_in"]["pincount"] == socket("BLOCK_508_DEVICE").poles
-    assert "9 poles, 4 used" in connectors["bay.psu.dc_out"]["notes"]
+    assert connectors["bay.psu.dc_out"]["pincount"] == 6  # the LRS-350's V- x3, V+ x3 on its nine-position barrier
+    assert connectors["bay.psu.dc_out"]["pinlabels"] == ["-V(1)", "-V(2)", "-V(3)", "+V(1)", "+V(2)", "+V(3)"]
+    assert connectors["bay.psu24.dc_out"]["pinlabels"] == ["-V", "+V"]
+    assert connectors["bay.drv0.dc_in"]["pinlabels"] == ["+V", "GND"]
+    assert connectors["bay.psu.dc_out"]["notes"].startswith("MW_BARRIER: 9 poles, this port's 6 pins")
     assert {"bay.drv0.motor", "bay.drv1.dc_in"} <= set(connectors)  # a driver's ports, a supply's and its loads
 
 
 def test_cables_sharing_a_socket_take_their_own_pins(bay):
     """Task 9 review I1, I2: two 4-core feeds off the LRS-350's barrier each land a DC pair (Decision 7, the rule
-    `cables_ok`'s conductors link counts), 4 cores in all, on pins 1-2 and 3-4, never both on 1-4."""
+    `cables_ok`'s conductors link counts), 4 cores in all, never both on one pin. W5: on the strip's own pins, each
+    feed on the V- and V+ with the fewest cores so far, its other two cores spare."""
     out, _ = bay
     harness = json.loads((out / "cables" / "bay.harness.yml").read_text())
     assert harness["connectors"]["bay.psu.dc_out"]["notes"] == (
-        "MW_BARRIER: 9 poles, 4 used by the cores landed: bay.feed0 on pins 1-2; bay.feed1 on pins 3-4")
+        "MW_BARRIER: 9 poles, this port's 6 pins, as its part lists them: bay.feed0 core 1 on -V(1), core 2 on "
+        "+V(1); bay.feed1 core 1 on -V(2), core 2 on +V(2)")
     at = {next(iter(c[1])): c for c in harness["connections"]}
-    assert at["bay.feed0"] == [{"bay.psu.dc_out": [1, 2]}, {"bay.feed0": [1, 2]}, {"bay.drv0.dc_in": [1, 2]}]
-    assert at["bay.feed1"] == [{"bay.psu.dc_out": [3, 4]}, {"bay.feed1": [1, 2]}, {"bay.drv1.dc_in": [1, 2]}]
+    assert at["bay.feed0"] == [{"bay.psu.dc_out": [1, 4]}, {"bay.feed0": [1, 2]}, {"bay.drv0.dc_in": [2, 1]}]
+    assert at["bay.feed1"] == [{"bay.psu.dc_out": [2, 5]}, {"bay.feed1": [1, 2]}, {"bay.drv1.dc_in": [2, 1]}]
     assert harness["cables"]["bay.feed0"]["notes"] == (
-        "cores 3, 4 cut back at both ends: bay.psu.dc_out and bay.drv0.dc_in land a DC pair (Decision 7)")
+        "core 3 spare: cut back and insulated at both ends; core 4 spare: cut back and insulated at both ends")
 
 
 def test_the_harness_without_poles_counts_the_cores():

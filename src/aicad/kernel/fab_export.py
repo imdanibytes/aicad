@@ -1,6 +1,7 @@
 """`aicad export --format fab` (F1 spec §6, plan Task 10): the fab pack, written under `<out>/fab/` from a checked build
 and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
-(`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the verified
+(`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the wiring
+to the pin (`wiring.md`, W5: `cable_export.wiring_text`, where any cable has pins), the verified
 build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
 the pack read), a drawing of each made part (`drawings/`, M9: `kernel.drawing_export`, from the pack's own BOM; a part whose
 drawing is refused is drawn without what failed and is a gap, its notes in the reply's `drawing_notes` and the
@@ -35,9 +36,10 @@ from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import Gap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
-from aicad.kernel.cable_export import _power
+from aicad.kernel.cable_export import _power, wiring_text
+from aicad.fab.wiring import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
-from aicad.kernel.fab_controller import controller_gaps, settings_of
+from aicad.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
 from aicad.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 
 FAB_DIR = "fab"
@@ -390,7 +392,7 @@ def process_fab_modules() -> list:
 def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
             power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
             drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
-            process_rows=(), has_controller: bool = False) -> str:
+            process_rows=(), has_controller: bool = False, has_wiring: bool = False) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -415,10 +417,15 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                               "with their volts, amps and sources" if power_checked else
                  "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
                if has_power else []),
+             *([(WIRING_FILE, "the wiring to the pin: per cable each core's colour, its pin at each end, its terminals, "
+                              "how it was landed (matched or declared) and the rule; its bridges, spares and the pins "
+                              "left open; then per part each pin with what lands there and where it comes from")]
+               if has_wiring else []),
              *process_rows,  # each process's own folder (`Process.fab_module`'s `README`), where it wrote one
              *([("controller/", "the controller's settings from controller_ok: grbl's `$` settings "
-                                "(`grbl-settings.txt`), FluidNC's `axes:` block (`fluidnc-axes.yaml`) and the "
-                                "commissioning steps (`README.md`)")] if has_controller else []),
+                                "(`grbl-settings.txt`), FluidNC's `axes:` block with the board's pins as the "
+                                "cables land on them (`fluidnc-axes.yaml`) and the commissioning steps: continuity "
+                                "and polarity before power, the drivers' switches, the first power (`README.md`)")] if has_controller else []),
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -536,19 +543,25 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                 process_rows += module.README
             process_gaps += got
         settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
+        pins = None
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, settings), root).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())
+        wiring = wiring_text(result) if cable_text.strip() else ""  # W5: each core on its pins, each part's terminals
+        if wiring:
+            _write(tmp / WIRING_FILE, wiring.encode())
         if settings is not None:
             from aicad.fab import controller as fc
             from aicad.parts.controller import FIRMWARES
 
             _write(tmp / fc.DIR / fc.GRBL_FILE, fc.grbl_text(settings).encode())
-            _write(tmp / fc.DIR / fc.FLUIDNC_FILE, fc.fluidnc_text(settings).encode())
+            pins = fluidnc_pins(result, settings)  # W5: the board's pins as the cables land on them
+            _write(tmp / fc.DIR / fc.FLUIDNC_FILE, fc.fluidnc_text(settings, pins).encode())
             _write(tmp / fc.DIR / fc.README_FILE,
-                   fc.readme_text(settings, FIRMWARES[settings.firmware].what).encode())
+                   fc.readme_text(settings, FIRMWARES[settings.firmware].what, pins,
+                                  commissioning(result, settings)).encode())
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
@@ -582,7 +595,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         # a seek_only switch's settings are a gap until the pack writes them (controller/)
         gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
                 *(g for g in seek_only_gaps(result) if settings is None or g.where not in
-                  {a.switch for a in settings.axes}), *controller_gaps(settings), *drawing_gaps,
+                  {a.switch for a in settings.axes}), *controller_gaps(settings, pins), *drawing_gaps,
                 *process_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
@@ -598,7 +611,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
                                           "\nsupply\t" in power, _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files, process_rows, settings is not None).encode())
+                                          assembly_files, process_rows, settings is not None,
+                                          bool(wiring)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

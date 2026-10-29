@@ -151,7 +151,7 @@ class Bare(Part):
         self.body = Box(10 * mm, 10 * mm, 10 * mm)
 '''
 # WireViz 0.4.1's syntax.md (2024-07-13): the keys aicad writes, each documented there
-WIREVIZ_KEYS = {"top": {"metadata", "connectors", "cables", "connections"},
+WIREVIZ_KEYS = {"top": {"metadata", "options", "connectors", "cables", "connections"},
                 "metadata": {"title", "notes"},
                 "connector": {"type", "pincount", "pinlabels", "notes"},
                 "cable": {"wirecount", "gauge", "length", "shield", "type", "colors", "notes"}}
@@ -181,7 +181,9 @@ def _records(result) -> dict:
 
 def test_it_writes_the_cut_list_and_the_harness(written):
     result, out, folder = written
-    assert [f["path"] for f in out["files"]] == [str(folder / "rig.cuts.tsv"), str(folder / "rig.harness.yml")]
+    # W5: the motor's lead has pins, so the export writes its wiring.md too
+    assert [f["path"] for f in out["files"]] == [str(folder / "rig.cuts.tsv"), str(folder / "rig.harness.yml"),
+                                                 str(folder / "rig.wiring.md")]
     assert out["format"] == "cables" and out["failed_checks"] == [] and "wireviz" in out
 
 
@@ -235,14 +237,18 @@ def test_the_harness_is_wirevizs_keys_straight_through(written):
     assert set(harness["connectors"]) == {"rig.motor.lead", "rig.carriage.j", "rig.base.t"}
     assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
     assert all(set(c) <= WIREVIZ_KEYS["cable"] for c in harness["cables"].values())
+    # W5: the lead lands on the junction's pins by its own (LEAD_17HS19's BK is A+), core by core; the junction's
+    # pins are numbered, as its terminal's are
     assert harness["connectors"]["rig.carriage.j"] == {
-        "pincount": 4, "type": "JST_VH", "pinlabels": ["A+", "A-", "B+", "B-"],
-        "notes": "4 pins, one per core used: aicad's catalogue gives JST_VH no pin count (a 3-pin one: hardware="
-                 "replace(JST_VH, pins=3))"}
+        "pincount": 4, "type": "JST_VH", "pinlabels": ["1", "2", "3", "4"],
+        "notes": "4 pins, as its part lists them: rig.lead core 1 on 1, core 2 on 2, core 3 on 3, core 4 on 4; rig.z "
+                 "core 1 on 1, core 2 on 2, core 3 on 3, core 4 on 4"}
+    assert harness["connectors"]["rig.motor.lead"]["pinlabels"] == ["BK", "GN", "RD", "BU"]
     lead, z = harness["cables"]["rig.lead"], harness["cables"]["rig.z"]
     assert lead["colors"] == ["BK", "GN", "RD", "BU"] and "gauge" not in lead and lead["length"] == 1.0
     assert z == {"wirecount": 4, "length": _records(result)["rig.z"]["cut"].value / 1000, "type": "CF10_4X05C",
-                 "shield": True, "gauge": "0.5 mm2"}
+                 "shield": True, "gauge": "0.5 mm2", "notes": "its end at rig.base.t has no pins: drawn straight "
+                                                              "through"}
     assert harness["connections"][1] == [{"rig.carriage.j": [1, 2, 3, 4]}, {"rig.z": [1, 2, 3, 4]},
                                          {"rig.base.t": [1, 2, 3, 4]}]
     assert '"connections": [\n    [\n      {\n        "rig.motor.lead": [1, 2, 3, 4]' in \
@@ -256,10 +262,16 @@ def test_the_harness_reads_a_housings_pins_and_cuts_back_a_core_it_has_none_for(
     out = export(build_file("parts/rig.py:Housed", root=project), "cables", out_dir=tmp_path)
     assert "error" not in out, out
     harness = json.loads((tmp_path / "cables" / "housed.harness.yml").read_text())
-    assert harness["connectors"]["housed.base.t"] == {"pincount": 3, "type": "JST_VH"}
+    # W5: the cable lands on the junction's four pins (the lead's four cores there), so its 4th core reaches the
+    # junction and is cut back at the 3-pin housing only
+    assert harness["connectors"]["housed.base.t"] == {
+        "pincount": 3, "type": "JST_VH",
+        "notes": "no pins in the model: each core on its own pin, straight through (its terminal's 3 pins)"}
     assert harness["connections"][1] == [{"housed.carriage.j": [1, 2, 3]}, {"housed.z": [1, 2, 3]},
                                          {"housed.base.t": [1, 2, 3]}]
-    assert harness["cables"]["housed.z"]["notes"] == "core 4 cut back at both ends: housed.base.t takes 3 pins"
+    assert harness["connections"][2] == [{"housed.carriage.j": [4]}, {"housed.z": [4]}]
+    assert harness["cables"]["housed.z"]["notes"].startswith(
+        "core 4's end at housed.base.t is not drawn: its terminal takes 3 pins (cut it back there)")
     assert harness["connectors"]["housed.carriage.j"]["pincount"] == 4  # the lead's four cores land there
     assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
 
@@ -308,7 +320,7 @@ def test_a_wireviz_that_cannot_run_leaves_the_files_written(project, tmp_path, m
     monkeypatch.setattr(cable_export.shutil, "which", lambda name: "/usr/local/bin/wireviz")
     monkeypatch.setattr(cable_export.subprocess, "run", hang)
     out = export(build_file("parts/rig.py:Rig", root=project), "cables", out_dir=tmp_path)
-    assert "error" not in out and len(out["files"]) == 2 and out["wireviz"]["ran"] is False, out
+    assert "error" not in out and len(out["files"]) == 3 and out["wireviz"]["ran"] is False, out
     assert "wireviz could not run on" in out["wireviz"]["message"] and "TimeoutExpired" in out["wireviz"]["message"]
 
 

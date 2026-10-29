@@ -1087,7 +1087,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab", "flat"),
                      help="step: an assembly's is structured, a product per part class and an instance per "
                      "placement (a part's is flat). cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "
-                     "<root>.power.tsv where the model has a supply, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
+                     "<root>.power.tsv where the model has a supply, <root>.wiring.md where its cables land on pins, from cables_ok's and electrics_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
                      "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "
                      "verified build order, with README.md and GAPS.md (aicad help fab). flat: <out>/flat/, each sheet-metal part's "
                      "flat pattern as DXF (1:1 mm: the cut, bend lines and notes, louvres) and SVG, and flat.md, its "

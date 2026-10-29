@@ -157,3 +157,17 @@ never cuts a shared shape).
 
 Holes matched across a gap (a spacer between), drilling through two targets in one step (a stack: drill each),
 matched slots, and the plotter and htmcnc rewrites (the same pattern, later).
+
+## Outcome
+
+Landed: `drill(target, name, spec, depth=None, *, under, side=)` records a real `Holes` on the target and cuts it after
+the target, its mates, every cut on the target and every part standing on it are placed (review 2: drills come after
+all of the target's cuts, whatever order they are written in, so a face read off the part never misses a later
+pocket). The router's Base keeps only its plate, tab, datums, cord ways and join port; its ten hole groups (42 holes)
+are drilled in `Router.build()` right after the part they hold, under that part's own holes. All 194 parts match
+master in the plain and the probe pose; the fab pack holds the same 504 holes (numbering now follows the mates' hole
+order and the drills' order); no mate's holes disagreed with the old constants. Readers: `inspect` says where a hole
+was drilled from, a part built alone gets `drilled-in-assembly`, ports on drilled holes work. OCCT 510-519 unused.
+
+Carry-overs: a whole part pattern as a target (refused); the router's parts still placed by `.at()` on constants, not
+`attach()` to the base's faces; drilled bodies are not shared between identical drills; `attach()` to drilled holes.

@@ -15,32 +15,48 @@ per build for every cable below a root (`landings(root)`, kept by a check run as
      DM556T's PUL- and DIR-);
   3. a contact to an input: the switch's wired contact (`no` or `nc`, `needed`) to the `in`, its `com` to the
      input end's `-`.
-  The pairs that take a needed pin come first, in end a's pin order, then the optional ones (a header's 5V, an ENA:
-  `needed` takes a signal on net "enable" as optional, since a driver runs with its ENA open),
-  each only while cores remain (an optional pair whose `in-` needs a common core of its own takes two). A stock lead's
+  A pair is optional when either pin is (`needed`: a board's E on the DM556T's `open_ok` ENA+), except that a pin
+  needing a rail the other end offers takes it (`pins.offered`: a fed sensor's + on a header's 5V is needed). The
+  needed pairs take cores first, then the optional ones (a header's 5V, an ENA), each only while cores remain (an
+  optional pair whose `in-` needs a common core of its own takes two), each in a canonical order, the same whichever
+  way the cable runs (`_Pair.key`: a signal by its output end's pin order, a common cathode after its last parent,
+  any other pair by its two pins' places), so with too few cores the same pair goes short. A stock lead's
   `pins` (LEAD_17HS19's A+ A- B+ B-) fix which core is which; a cable with an earth core (`earth=True`, a `4G`) keeps it
   (its `GNYE` colour, else its last core) for a `PE` pair or its `pe=` ports. Cores left over are spares. A DC pair
   (W3 Decision 7) falls out: a 4-core cable on two-pin DC ports lands one pair, two spare.
 - **Declared** (`Cable(wiring=, spare=)`, checked at the cable's line, `cables.WiringError`): each core on the pins
   named, a tuple at one end a bridge, None that end not landed.
-- **Junctions.** A `Terminal` port where one cable ends (its `ends[1]`) and the next starts (`ends[0]`) carries pins
-  named by its own `pins=` where it declares them, else `"1"` to `"n"` (n its terminal's `pins`, else the first
-  cable's cores). The first cable lands core i on pin i (each pin takes the role and net of what lands on it at the
-  cable's other end); the next cable is matched against those pins as landed, so a net runs through.
-- **An unpinned end** (a port with no pins, no Power, not a junction: W1's tray) is left unlanded; the other end's
-  needed pins take the cores. Neither end pinned: an empty landing (`how` "unpinned").
+- **Junctions and shared nodes** (`Landings`). A port two or more cables end at, at any of their ends, is a junction
+  only when it is a pass-through: no pins of its own, no Power, no `Socket` (a `Terminal` housing: the router's
+  `x_join`). Its pins are `"1"` to `"n"` (n its terminal's `pins`, else the first cable's cores). The cable whose
+  far end is pinned lands first, core i on pin i (each pin takes the role and net of what lands on it at the cable's
+  other end, its optional pins too while cores remain); every other cable there is matched against those pins as
+  landed, so a net runs through. Any other port shared by cables (a device port with pins and no socket, a strip) is
+  a shared node: each cable is matched against its real pins.
+- **An unpinned end** (a port with no pins, no Power, not a junction: W1's tray; a junction whose first cable lands
+  nothing there) is left unlanded; the other end's needed pins take the cores. Neither end pinned: an empty landing
+  (`how` "unpinned").
+- **A fan-out.** A needed pin with no candidate at the far end, where the far end has nothing needed left over (the
+  router's inlet L and N on a contactor's one pole), is `open`, not refused: another cable at that port may land it
+  (W5 Task 3's `landed` rule holds each node over every cable at a port). Needed pins left over at both ends, an
+  opto's `in-` left over (its return runs on its in+'s cable) and a pin with two candidates are refused.
+- **A mains cord's neutral.** A cord that lands a line (`L`) and has a core left over (its blue, else the first that
+  is not its earth) keeps that core as `how` "unmodelled" (`NEUTRAL_RULE`: W4 models one line a circuit), landed on
+  an `N` left open at an end that has one, never a spare to cut back.
 
-What cannot be landed is text, never raised at record time: `Landing.refusal` (a needed pin left over, a pin with two
-candidates, a declared name a junction does not carry, more cores than a junction's pins), naming the pins and a
-`wiring=` that would land them, raised by the checks that read it (`Landing.check()`, `bad-wiring` at the cable's
-line). Needed pins no core lands on are `Landing.open`; needed pairs the cable had no core left for `Landing.short`
-(the `cores` rule's, W5 spec §4).
+What cannot be landed is text, never raised at record time: `Landing.refusal` (needed pins left over at both ends, a
+pin with two candidates, a declared name a junction does not carry, more cores than a junction's pins), naming the
+pins and a `wiring=` that would land them (leftovers paired only with a leftover of their role), raised by the checks
+that read it (`Landing.check()`, `bad-wiring` at the cable's line). Needed pins no core lands on are `Landing.open`,
+optional ones `Landing.optional_open`; needed pairs the cable had no core left for `Landing.short` (the `cores`
+rule's, W5 spec §4). `Landings.at(key)` is what lands on one pin over every cable.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, replace
 
 from aicad.core.part import port_origin
-from aicad.core.pins import Pin, needed, pins_of
+from aicad.core.pins import Pin, needed, offered, pins_of
+from aicad.parts.circuits import cables_below
 
 RAILS = ("+", "-", "L", "N", "PE")
 EARTH_COLORS = ("GNYE", "GN/YE", "GN-YE", "GNYL", "YEGN", "GY/GN", "GREEN/YELLOW", "GREEN-YELLOW")
@@ -54,6 +70,7 @@ class Term:
     port: object
     pin: Pin
     needed: bool = True
+    offers: bool = False  # a rail its part offers (`pins.offered`: a header's 5V): optional, but a pin needing it takes it
 
     @property
     def key(self) -> tuple:
@@ -69,8 +86,10 @@ class Term:
 class Core:
     """One core of a landing: `number` (1 to the cable's cores), `color` its spec's colour (None: unnumbered), `a` and
     `b` the `Term`s it lands on at each end (two or more: a bridge at that terminal; none: not landed), `how`
-    "matched", "declared" or "spare", `rule` the rule that landed it ("1 same role", "1 same net", "2 signal", "2
-    common cathode", "3 contact", "3 contact common", "junction", "earth (pe=)", "declared"; "spare")."""
+    "matched", "declared", "spare" (cut back and insulated at both ends) or "unmodelled" (a mains cord's neutral: not
+    a spare, never cut back; landed on an `N` pin left open where an end has one; `NEUTRAL_RULE`), `rule` the rule that
+    landed it ("1 same role", "1 same net", "2 signal", "2 common cathode", "3 contact", "3 contact common",
+    "junction", "unpinned end", "earth (pe=)", "declared"; "spare"; `NEUTRAL_RULE`)."""
 
     number: int
     color: str | None
@@ -98,7 +117,9 @@ class Landing:
     core order (empty when unpinned); `refusal` the text of what cannot be landed (None: all landed), raised by
     `check()`; `open` `((end, Term), ...)` the needed pins (one per rail group) no core lands on; `short` the needed
     pairs no core was left for, `((a Terms), (b Terms), rule)`; `needs` the cores its needed pairs take; `junction`
-    per end whether it is a junction; `unpinned` the ends left unlanded for want of pins."""
+    per end whether it is a junction; `unpinned` the ends left unlanded for want of pins; `optional_open` `((end,
+    Term), ...)` the optional pins (one per rail group) no core lands on at a pinned end (the DM556T's open_ok ENA+
+    and ENA-, a header's 5V, an ac load's N where no neutral core lands on it)."""
 
     cable: object
     ends: tuple
@@ -110,10 +131,17 @@ class Landing:
     needs: int = 0
     junction: tuple = (False, False)
     unpinned: tuple = ()
+    optional_open: tuple = ()
 
     @property
     def landed(self) -> tuple:
-        return tuple(c for c in self.cores if not c.spare)
+        """The cores landed by the match or the declaration (not a spare, not an unmodelled neutral)."""
+        return tuple(c for c in self.cores if c.how in ("matched", "declared"))
+
+    @property
+    def unmodelled(self) -> tuple:
+        """A mains cord's neutral core, neither landed by the model nor a spare (`NEUTRAL_RULE`)."""
+        return tuple(c for c in self.cores if c.how == "unmodelled")
 
     @property
     def spares(self) -> tuple:
@@ -169,6 +197,10 @@ class _Group:
     def needed(self) -> bool:
         return any(t.needed for t in self.terms)
 
+    @property
+    def offers(self) -> bool:
+        return any(t.offers for t in self.terms)
+
     def text(self) -> str:
         names = "/".join(t.pin.name for t in self.terms)
         pin = self.terms[0].pin
@@ -203,7 +235,7 @@ def _image(template: Term, port, name: str) -> Term:
     """Junction pin `name` of `port` carrying what `template` (the pin at the cable's other end) is."""
     pin = replace(template.pin, name=name, firmware=None,
                   source=f"a junction pin: as landed from {_label(template.port)} {template.pin.name}")
-    return Term(port, pin, template.needed)
+    return Term(port, pin, template.needed, template.offers)
 
 
 # ---- the matched pairs -------------------------------------------------------------------------------------------
@@ -214,8 +246,34 @@ class _Pair:
     b: list
     rule: str
     needed: bool
-    index: int  # its place: end a's pin order
+    ia: int  # its pin's place in end a's order (its group's first pin)
+    ib: int  # in end b's
     parents: list = None  # [(side, Term, parent _Pair)]: the in- pins it bridges (a common cathode)
+    out: int | None = None  # a signal's (or a contact's) output side, 0 or 1
+
+    def key(self, lead: int = 0) -> tuple:
+        """Its place in the canonical order the cores are given in, the same whichever way the cable runs (M1): a
+        signal (or a contact to an input) by its output end's pin order, a common cathode after its last parent, any
+        other pair by its two pins' places (the lower first), then its pins' names; a tie left (two pairs that are
+        mirror images, a's S to b's Si and b's S to a's Si) goes to the pair led from end `lead` (`_lead`: the end
+        whose pins sort first, so the same end whichever way the cable runs; end a where both ends are alike)."""
+        names = tuple(sorted(t.pin.name for t in (*self.a, *self.b)))
+        if self.rule == "2 common cathode" and self.parents:
+            last = max(parent.key(lead) for _, _, parent in self.parents)
+            return (last[0], last[1], 1, names, last[4])
+        if self.out is not None:
+            first, second = (self.ia, self.ib) if self.out == 0 else (self.ib, self.ia)
+            return (first, second, 0, names, 0 if self.out == lead else 1)
+        led = (self.ia <= self.ib) if lead == 0 else (self.ib <= self.ia)
+        return (min(self.ia, self.ib), max(self.ia, self.ib), 0, names, 0 if led else 1)
+
+
+def _lead(A: list, B: list) -> int:
+    """The end whose pins sort first by (role, net, name) in order (0 where both ends are alike): `_Pair.key`'s tie."""
+    def sig(groups):
+        return tuple((t.pin.role, t.pin.net or "", t.pin.name) for g in groups for t in g.terms)
+
+    return 1 if sig(B) < sig(A) else 0
 
 
 def _compat(x, y) -> bool:
@@ -239,8 +297,12 @@ def _pairs(A: list, B: list, use: dict):
         used[sa].add(id(ga))
         used[1 - sa].add(id(gb))
         a, b = ([ta], [tb]) if sa == 0 else ([tb], [ta])
-        ia = ga.index if sa == 0 else gb.index
-        p = _Pair(a, b, rule, ga.needed or gb.needed, ia)
+        ia, ib = (ga.index, gb.index) if sa == 0 else (gb.index, ga.index)
+        out = sa if rule in ("2 signal", "3 contact") else None
+        # optional when either pin is (a board's E on the DM556T's open_ok ENA+), but a pin that needs a rail the other
+        # offers takes it (a fed sensor's + on a header's 5V: needed)
+        need = (ga.needed and (gb.needed or gb.offers)) or (gb.needed and ga.offers)
+        p = _Pair(a, b, rule, need, ia, ib, out=out)
         pairs.append(p)
         return p
 
@@ -294,8 +356,9 @@ def _pairs(A: list, B: list, use: dict):
         t = _pick(ground[0], use)
         used[s].add(id(ground[0]))
         a, b = ([t], []) if s == 0 else ([], [t])
-        p = _Pair(a, b, "2 common cathode", any(parent.needed for _, parent in joined),
-                  ground[0].index if s == 0 else min(parent.index for _, parent in joined),
+        far = min(g.index for g, _ in cathodes[s])
+        ia, ib = (ground[0].index, far) if s == 0 else (far, ground[0].index)
+        p = _Pair(a, b, "2 common cathode", any(parent.needed for _, parent in joined), ia, ib,
                   [(1 - s, t2, parent) for t2, parent in joined])
         pairs.append(p)
 
@@ -350,8 +413,9 @@ def _lead_core(spec, terms) -> int | None:
     return None
 
 
-def _number(pairs: list, spec, reserved: set):
-    """Give the pairs cores: needed pairs first, in end a's order, then the optional ones while cores remain (an
+def _number(pairs: list, spec, reserved: set, lead: int = 0):
+    """Give the pairs cores: needed pairs first, in the canonical order (`_Pair.key`: the same whichever way the cable
+    runs, so with too few cores the same pair goes short), then the optional ones while cores remain (an
     optional pair whose `in-` needs a common-cathode core not yet landed takes two, or none). `(landed [(number,
     pair)], short [pair])`; a stock lead's `pins` fix cores; an earth core goes only to a PE pair, and a PE pair takes it
     first."""
@@ -382,14 +446,14 @@ def _number(pairs: list, spec, reserved: set):
                     None)
 
     landed, short, done = [], [], set()
-    for p in sorted((p for p in pairs if p.needed), key=lambda p: p.index):
+    for p in sorted((p for p in pairs if p.needed), key=lambda p: p.key(lead)):
         k = take(p)
         if k is None:
             short.append(p)
         else:
             landed.append((k, p))
         done.add(id(p))
-    for p in sorted((p for p in pairs if not p.needed), key=lambda p: p.index):
+    for p in sorted((p for p in pairs if not p.needed), key=lambda p: p.key(lead)):
         if id(p) in done or p.rule == "2 common cathode":
             continue  # an optional common cathode lands with the first optional pair that needs it
         c = cathode_of(p)
@@ -444,6 +508,7 @@ class _End:
     # "unpinned"
     terms: tuple = ()
     names: tuple = ()  # a raw junction's pin names
+    junction: bool = False  # at a junction (an unpinned one too: its first cable landed nothing there)
 
 
 def _land_one(cable, a: _End, b: _End, use: dict) -> Landing:
@@ -454,7 +519,7 @@ def _land_one(cable, a: _End, b: _End, use: dict) -> Landing:
     pe_terms = None
     if pe is not None and earth is not None:
         pe_terms = tuple(_pe_term(p) for p in pe)
-    junction = tuple(e.kind in ("virtual", "raw") for e in ends)
+    junction = tuple(e.kind in ("virtual", "raw") or e.junction for e in ends)
     if a.kind not in ("pinned", "virtual") and b.kind not in ("pinned", "virtual"):
         if pe_terms is None:
             return Landing(cable, (a.origin, b.origin), "unpinned", junction=junction, unpinned=(0, 1))
@@ -483,16 +548,18 @@ def _matched(cable, ends, use, pe_terms, junction) -> Landing:
     problems = []
     if all(landable):
         pairs, ambiguous, left = _pairs(G[0], G[1], use)
-    else:  # one end only: each of its needed groups takes a core, landed at a junction's pin i or not at all
+    else:  # one end only: each of its needed groups takes a core, landed at a junction's pin i or not at all; at a
+        # junction its optional groups too, while cores remain (as a matched pair's), so the next cable can take them
         s = 0 if landable[0] else 1
+        raw = ends[1 - s].kind == "raw"
         pairs, ambiguous, left = [], [], []
         for g in G[s]:
-            if not g.needed:
+            if not g.needed and not raw:
                 continue
             t = _pick(g, use)
-            rule = "junction" if ends[1 - s].kind == "raw" else "unpinned end"
-            pairs.append(_Pair([t] if s == 0 else [], [t] if s == 1 else [], rule, True, g.index))
-    landed, short = _number(pairs, spec, reserved)
+            rule = "junction" if raw else "unpinned end"
+            pairs.append(_Pair([t] if s == 0 else [], [t] if s == 1 else [], rule, g.needed, g.index, g.index))
+    landed, short = _number(pairs, spec, reserved, _lead(G[0], G[1]))
     landed_ids = {id(p) for _, p in landed}
     short_ids = {id(p) for p in short}
     cores = {}
@@ -521,51 +588,130 @@ def _matched(cable, ends, use, pe_terms, junction) -> Landing:
             made.append(Core(k, _color(spec, k), tuple(ta), tuple(tb), "matched", rule))
         else:
             made.append(Core(k, _color(spec, k)))
+    made = _neutral(made, ends, G, earth)
     # what is open: needed groups (one per rail group) no core lands on
-    open_ = _open(made, ends, G)
+    optional = _optional_keys(pairs)
+    open_ = _open(made, ends, G, optional)
     for g, cands in ambiguous:
         problems.append(f"{g.text()} has {len(cands)} candidates at the other end: "
                         f"{', '.join(c.text() for c in cands)}")
-    if left:
+    # A needed group with no candidate at the far end: a fan-out, open (the node is another cable's to land: the
+    # `landed` rule holds each node over every cable at its port), unless both ends have such groups (a mismatch, not
+    # a fan-out) or it is an opto's in- (its return runs on this cable, with its in+)
+    minus = [(s, g) for s, g in left if g.role == "in-"]
+    rest = [(s, g) for s, g in left if g.role != "in-"]
+    refused = minus + (rest if len({s for s, _ in rest}) == 2 else [])
+    if refused:
         problems.append("left over with no pin to land on at the other end: " +
-                        ", ".join(g.text() for _, g in left))
-        if any(g.role == "in-" for _, g in left):
+                        ", ".join(g.text() for _, g in refused))
+        if minus:
             problems.append("an opto's in- returns to its output's - on the same port (common cathode): give the "
                             "output's port its - pin (its G, GND), or land the in- by wiring=")
     refusal = None
     if problems:
-        entries = [(c.a, c.b) for c in made if not c.spare and c.rule != "earth (pe=)"]
+        entries = [(c.a, c.b) for c in made if c.how == "matched" and c.rule != "earth (pe=)"]
         entries += [(_cathode_terms(p, landed_ids, short_ids)) for p in short]
         for g, cands in ambiguous:
             pick = (tuple(g.terms[:1]), tuple(cands[0].terms[:1]))
             side = next((s for s in (0, 1) if any(x is g for x in G[s])), 0)
             if not any(t in (*x, *y) for x, y in entries for t in (*pick[0], *pick[1])):
                 entries.append(pick if side == 0 else (pick[1], pick[0]))
-        la = [g for s, g in left if s == 0]
-        lb = [g for s, g in left if s == 1]
-        for i in range(max(len(la), len(lb))):
-            ga = tuple(la[i].terms[:1]) if i < len(la) else ()
-            gb = tuple(lb[i].terms[:1]) if i < len(lb) else ()
-            entries.append((ga, gb))
+        entries += _leftover_entries(left)
         refusal = (f"{_cable_label(cable)}: its cores can't be matched to its ends' pins ({'; '.join(problems)}): "
                    f"declare them, Cable(..., {wiring_text(entries, spec.cores, earth if pe_terms is not None else None)})"
                    f" (each core's pin at end a, at end b; a tuple at one end a bridge; check each against the parts' "
                    f"sheets)")
     _count(made, use)
     return Landing(cable, tuple(e.origin for e in ends), "matched", tuple(made), refusal, open_,
-                   tuple((tuple(p.a), tuple(p.b), p.rule) for p in short),
+                   tuple((*_cathode_terms(p, landed_ids, short_ids), p.rule) for p in short),
                    sum(1 for _, p in landed if p.needed) + len(short) + (1 if pe_terms is not None else 0),
-                   junction, tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"))
+                   junction, tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"),
+                   _optional_open(made, ends, G, optional))
 
 
-def _open(made, ends, G) -> tuple:
+def _leftover_entries(left) -> list:
+    """The suggested `wiring=` entries for groups left over (M3): a group at end a with a same-role (and compatible
+    net) group at end b in one entry, in turn; any other alone, `(x, None)` or `(None, y)`."""
+    la = [g for s, g in left if s == 0]
+    lb = [g for s, g in left if s == 1]
+    out, taken = [], set()
+    for ga in la:
+        gb = next((g for g in lb if id(g) not in taken and g.role == ga.role and _compat(g, ga)), None)
+        if gb is not None:
+            taken.add(id(gb))
+        out.append((tuple(ga.terms[:1]), tuple(gb.terms[:1]) if gb is not None else ()))
+    out += [((), tuple(g.terms[:1])) for g in lb if id(g) not in taken]
+    return out
+
+
+NEUTRAL_RULE = "N: not modelled (W4's single-line mains: the neutral is a carry-over)"
+NEUTRAL_COLORS = ("BU", "BL", "BLUE")
+
+
+def _neutral(made: list, ends, G, earth: int | None) -> list:
+    """A mains cord's neutral core (I3): where a cable lands a line (`L`) and has a core left over that is a cord's
+    neutral (its blue, `BU`, else the first core left that is not its earth, in a cord with an earth core), that core
+    is not a spare to cut back: it is `how` "unmodelled" (`NEUTRAL_RULE`), landed on the `N` pin left open at
+    whichever end has one (an ac load's optional N), else at neither. W4 models one line a circuit; the neutral's
+    return is a carry-over."""
+    if not any(c.how == "matched" and any(t.pin.role == "L" for t in (*c.a, *c.b)) for c in made):
+        return made
+    spare = [c for c in made if c.spare and c.number != earth]
+    blue = [c for c in spare if (c.color or "").strip().upper() in NEUTRAL_COLORS]
+    core = (blue or (spare if earth is not None else []) or [None])[0]
+    if core is None:
+        return made
+    landed = {(s, t.key) for c in made for s in (0, 1) for t in c.at(s)}
+    at = [(), ()]
+    for s, groups in enumerate(G):
+        if ends[s].kind != "pinned":
+            continue
+        g = next((g for g in groups if g.role == "N" and not any((s, t.key) in landed for t in g.terms)), None)
+        if g is not None:
+            at[s] = tuple(g.terms[:1])
+    return [replace(c, a=at[0], b=at[1], how="unmodelled", rule=NEUTRAL_RULE) if c is core else c for c in made]
+
+
+def _optional_keys(pairs) -> set:
+    """`(side, key)` of every pin in an optional pair (a needed pin paired with an optional one is optional on this
+    cable: the board's E with the DM556T's open_ok ENA+), and of the in- pins an optional pair bridges."""
+    out = set()
+    for p in pairs:
+        if not p.needed:
+            out |= {(0, t.key) for t in p.a} | {(1, t.key) for t in p.b}
+        for side, t, parent in p.parents or ():
+            if not parent.needed:
+                out.add((side, t.key))
+    return out
+
+
+def _open(made, ends, G, optional: set = frozenset()) -> tuple:
+    """The needed groups no core lands on, `((end, Term), ...)`, one per group; a group in an optional pair
+    (`_optional_keys`) is optional here."""
     keys = {(s, t.key) for c in made for s in (0, 1) for t in c.at(s)}
     out = []
     for s, groups in enumerate(G):
         if ends[s].kind not in ("pinned", "virtual"):
             continue
         for g in groups:
-            if g.needed and not any((s, t.key) in keys for t in g.terms):
+            if g.needed and not any((s, t.key) in optional for t in g.terms) \
+                    and not any((s, t.key) in keys for t in g.terms):
+                out.append((s, g.terms[0]))
+    return tuple(out)
+
+
+def _optional_open(made, ends, G, optional: set = frozenset()) -> tuple:
+    """The optional groups (`needed` False: an `open_ok` ENA+, a header's 5V, an ac load's N; or in an optional
+    pair: the board's E on an open_ok ENA+) no core lands on, at the pinned ends: `((end, Term), ...)`, one per
+    group."""
+    keys = {(s, t.key) for c in made for s in (0, 1) for t in c.at(s)}
+    out = []
+    for s, groups in enumerate(G):
+        if ends[s].kind != "pinned":
+            continue
+        for g in groups:
+            if (not g.needed or any((s, t.key) in optional for t in g.terms)) \
+                    and not any((s, t.key) in keys for t in g.terms):
                 out.append((s, g.terms[0]))
     return tuple(out)
 
@@ -626,35 +772,75 @@ def _declared(cable, ends, use, pe_terms, junction) -> Landing:
     _count(cores, use)
     return Landing(cable, tuple(e.origin for e in ends), "declared", cores, refusal, _open(cores, ends, G), (),
                    len(wiring) + (1 if pe_terms is not None else 0), junction,
-                   tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"))
+                   tuple(s for s, e in enumerate(ends) if e.kind == "unpinned"), _optional_open(cores, ends, G))
 
 
 # ---- every cable below a root -------------------------------------------------------------------------------------
 
 class Landings:
     """The landings of every cable below `root` (`landings(root)`): `of(cable)` its `Landing` (None: not below the
-    root), `refusals` each refusal's text, iterable over the landings in tree order. A junction's first cable is landed
-    before the next one; the cables share a strip's pins in tree order."""
+    root), `at(key)` what lands on a pin, `refusals` each refusal's text, iterable over the landings in tree order.
+
+    Ends are indexed once by their origin port (`port_origin`). A port two or more cables end at is a **junction**
+    only when it is a pass-through: no pins of its own (none declared, no `Power` to derive them from) and no
+    `Socket` (a `Terminal` housing: the router's `x_join`); any other shared port (a device port with pins and no
+    socket, the router's `board.dc_in` were it daisy-chained) is a **shared node**: each cable is matched against its
+    real pins. At a junction the cable whose far end is pinned lands first (else one whose far end is another
+    junction, else the first in tree order), its cores on the junction's pins 1 to n (each an image of what its far
+    end lands, at whichever of its ends touches the junction); every other cable there is matched against those pins
+    as landed, so a net runs through. A junction whose first cable lands nothing there is unpinned for the rest (a
+    tray's run on to a driver: the driver's end takes the cores). The cables share a strip's pins in tree order.
+
+    What a landing is depends on every cable below the root (a junction's first cable, a strip's pins shared out):
+    every consumer lands from the machine's root (`aicad.kernel.measure.landings_for(root)`, as `electrics_ok` walks
+    its circuits from it), never from a sub-assembly on its own."""
 
     def __init__(self, root):
-        from aicad.parts.cables import joins
-        from aicad.parts.circuits import cables_below
+        from aicad.parts.cables import is_socket
 
         self.cables = cables_below(root)
+        self._order = {id(c): n for n, c in enumerate(self.cables)}
         self._of: dict = {}
         self._use: dict = {}
-        self._joins = joins
         self._busy: set = set()
+        self._is_socket = is_socket
+        self._ends: dict = {}  # id(origin) -> [(cable, end index)], in tree order: O(cables)
+        for c in self.cables:
+            for i, port in enumerate(c.ends):
+                self._ends.setdefault(id(port_origin(port)), []).append((c, i))
+        self._junctions: dict = {}  # id(origin) -> its first (cable, end), or None: not a junction
         for c in self.cables:
             self._land(c)
         self.refusals = [ld.refusal for ld in self if ld.refusal is not None]
+        self._at: dict = {}
+        for ld in self:
+            for c in ld.cores:
+                for e in (0, 1):
+                    for t in c.at(e):
+                        self._at.setdefault(t.key, []).append((ld, c, e))
 
-    def _first_at(self, cable):
-        """The cable that ends (its `ends[1]`) at the junction `cable` starts at, else None."""
-        return next((d for d in self.cables if d is not cable and self._joins(cable.ends[0], d.ends[1])), None)
+    def _junction(self, cable, i):
+        """The first `(cable, end)` at the junction `cable.ends[i]` is at, else None (not a junction)."""
+        origin = port_origin(cable.ends[i])
+        key = id(origin)
+        if key in self._junctions:
+            return self._junctions[key]
+        there = self._ends.get(key, ())
+        first = None
+        if len(there) >= 2 and not _has_pins(origin) and not any(self._is_socket(c.ends[e]) for c, e in there) \
+                and not self._is_socket(origin):
+            first = min(there, key=lambda ce: (self._rank(*ce), self._order[id(ce[0])], ce[1]))
+        self._junctions[key] = first
+        return first
 
-    def _next_at(self, cable):
-        return next((d for d in self.cables if d is not cable and self._joins(cable.ends[1], d.ends[0])), None)
+    def _rank(self, cable, i) -> int:
+        """How good a first cable at a junction `cable` (ending there at `i`) is: 0 its far end pinned, 1 another
+        junction, 2 neither (a tray)."""
+        far = port_origin(cable.ends[1 - i])
+        if _has_pins(far):
+            return 0
+        there = self._ends.get(id(far), ())
+        return 1 if len(there) >= 2 and not any(self._is_socket(c.ends[e]) for c, e in there) else 2
 
     def _land(self, cable) -> Landing:
         found = self._of.get(id(cable))
@@ -666,21 +852,25 @@ class Landings:
         ends = []
         for i, port in enumerate(cable.ends):
             origin = port_origin(port)
-            first = self._first_at(cable) if i == 0 else None
+            first = self._junction(cable, i)
+            if first is not None and first[0] is cable and first[1] == i:
+                ends.append(_End(port, origin, "raw", names=_junction_names(origin, cable)))
+                continue
             if first is not None:
-                before = self._land(first)
-                terms = () if before is None else tuple(t for c in before.cores for t in c.b)
-                names = _junction_names(origin, first)
-                carried = {t.pin.name: t for t in terms}
+                fc, fe = first
+                before = self._land(fc)
+                carried = {} if before is None else {t.pin.name: t for c in before.cores for t in c.at(fe)}
+                if not carried:  # its first cable lands nothing there (a tray's run): this end is unpinned
+                    ends.append(_End(port, origin, "unpinned", junction=True))
+                    continue
+                names = _junction_names(origin, fc)
                 terms = tuple(carried.get(n) or Term(origin, Pin(n, "unused"), False) for n in names)
                 ends.append(_End(port, origin, "virtual", terms))
                 continue
-            if i == 1 and self._next_at(cable) is not None:
-                ends.append(_End(port, origin, "raw", names=_junction_names(origin, cable)))
-                continue
             pins = pins_of(port)
             if pins:
-                ends.append(_End(port, origin, "pinned", tuple(Term(origin, p, needed(port, p)) for p in pins)))
+                ends.append(_End(port, origin, "pinned", tuple(Term(origin, p, needed(port, p), offered(port, p))
+                                                               for p in pins)))
             else:
                 ends.append(_End(port, origin, "unpinned"))
         landing = _land_one(cable, ends[0], ends[1], self._use)
@@ -691,16 +881,22 @@ class Landings:
     def of(self, cable) -> Landing | None:
         return self._of.get(id(cable))
 
+    def at(self, key: tuple) -> list:
+        """What lands on the pin keyed `key` (`(origin port, pin name)`, a `Term.key`), over every cable: `[(landing,
+        core, end), ...]` in tree order."""
+        return list(self._at.get(key, ()))
+
     def __iter__(self):
         return iter(self._of[id(c)] for c in self.cables if id(c) in self._of)
 
 
+def _has_pins(origin) -> bool:
+    """Whether a port has pins of its own: declared, or derived from its `Power`."""
+    return bool(getattr(origin, "pins", ())) or getattr(origin, "power", None) is not None
+
+
 def _junction_names(origin, first) -> tuple:
-    """A junction's pin names: its own declared pins', else "1" to "n" (n its terminal's `pins`, else the first
-    cable's cores)."""
-    declared = getattr(origin, "pins", ())
-    if declared:
-        return tuple(p.name for p in declared)
+    """A junction's pin names: "1" to "n" (n its terminal's `pins`, else the first cable's cores)."""
     n = getattr(getattr(origin, "hardware", None), "pins", None)
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         n = first.spec.cores
@@ -708,5 +904,6 @@ def _junction_names(origin, first) -> tuple:
 
 
 def landings(root) -> Landings:
-    """The landings of every cable below `root`'s recorded tree (pure; linear in cores)."""
+    """The landings of every cable below `root`'s recorded tree (pure; linear in cores). `root` is the machine's root
+    (see `Landings`)."""
     return Landings(root)

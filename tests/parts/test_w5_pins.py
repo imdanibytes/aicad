@@ -371,7 +371,17 @@ def test_needed_pins_leave_out_what_a_cable_need_not_land():
     # a header's 5V supply pin is optional, its signal and ground needed
     assert _wired(Power.signal("in", volts=3.3 * V, supply=5 * V, form="logic"),
                   (Pin("5V", "+"), Pin("GND", "-"), Pin("IO", "in", net="limit"))) == (["GND", "IO"], ["5V"])
-    assert _wired(Power.signal("out", form="npn", supply=(6 * V, 36 * V))) == (["out", "-"], ["+"])
+    # a fed sensor's + is its own feed: needed (I2); a board's output header's rail (no supply) is one it offers
+    assert _wired(Power.signal("out", form="npn", supply=(6 * V, 36 * V))) == (["+", "out", "-"], [])
+    assert _wired(Power.signal("out", form="pwm", volts=5 * V),
+                  (Pin("12/24V", "+"), Pin("GND", "-"), Pin("IO32", "out", net="pwm"))) == (["GND", "IO32"], ["12/24V"])
+    # open_ok: the part works with the pin unconnected, as its source says (the DM556T's ENA)
+    ena = "the DM556T manual, §3.1: 'By default it is left UNCONNECTED (ENABLED)'"
+    opto = (*OPTO[:4], Pin("ENA+", "in+", net="enable", open_ok=True, source=ena),
+            Pin("ENA-", "in-", net="enable", open_ok=True, source=ena))
+    assert _wired(Power.signal("in", form="logic"), opto) == (["PUL+", "PUL-", "DIR+", "DIR-"], ["ENA+", "ENA-"])
+    # without open_ok an enable input is needed like any other (no net is optional by its name)
+    assert _wired(Power.signal("in", form="logic"), OPTO)[1] == []
     # an ac load's N and PE are optional: W4 holds its earth by `pe=` cores, its neutral a carry-over
     assert _wired(Power.into((90 * V, 264 * V), ac=True), (Pin("L", "L"), Pin("N", "N"), Pin("FG", "PE"))) == \
         (["L"], ["N", "FG"])
@@ -436,3 +446,18 @@ def test_a_wiring_other_than_nc_or_no_is_passed_over():
     h.record()
     assert _wiring(h.ports["contacts"]) == "nc"
     assert [p.role for p in pins_of(h.ports["contacts"])] == ["com", "nc"]
+
+
+@pytest.mark.parametrize("kw, words", [
+    (dict(open_ok=1, source="x"), ("open_ok is True where the part works",)),
+    (dict(open_ok=True), ("give the source that says so",)),
+])
+def test_open_ok_is_a_flag_with_its_source(kw, words):
+    with pytest.raises(ModelError) as err:
+        Pin("ENA+", "in+", net="enable", **kw)
+    assert err.value.code == "bad-pin"
+    for w in words:
+        assert w in str(err.value)
+    with pytest.raises(ModelError, match="unused"):
+        Pin("NC1", "unused", open_ok=True, source="x")
+    assert Pin("ENA+", "in+", net="enable", open_ok=True, source="its manual").open_ok

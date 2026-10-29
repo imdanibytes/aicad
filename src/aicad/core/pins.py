@@ -3,8 +3,8 @@ first), and the rules that hold a port's pins against its `Power`. Facts sit on 
 them once, on the catalogue part, each with its `source`; a port with `power=` and no `pins=` gets pins derived from
 its `Power` (`pins_of`), each `derived=True` and its source "assumed: ...", so `electrics_ok`'s `rated` lists it.
 
-`Pin(name, role, *, net=None, level=None, firmware=None, source=None)`: `name` what is printed on the part (`"PUL+"`,
-`"+V"`, `"13"`), `role` one of `ROLES`:
+`Pin(name, role, *, net=None, level=None, firmware=None, source=None, open_ok=False)`: `name` what is printed on the
+part (`"PUL+"`, `"+V"`, `"13"`), `role` one of `ROLES`:
 
 - `"+"`, `"-"`: a DC rail's positive and its return (0V, GND);
 - `"L"`, `"N"`, `"PE"`: mains line, neutral, protective earth;
@@ -19,7 +19,9 @@ its `Power` (`pins_of`), each `derived=True` and its source "assumed: ...", so `
 `level`: an `out`'s high volts (`5*V`), an `in`'s accepted window `(low, high)` (`(2.4*V, 5.5*V)`; its low may be 0, a
 0-10V analog input's `(0*V, 10*V)`), an `in+`'s `(volts, (i_min, i_max))` (the DM556T's `(5*V, (7*mA, 16*mA))`); no
 other role takes one. `firmware`: the controller's own name for the pin (`"gpio.32"`, `"i2so.1"`). `source`: where the
-pin comes from (its maker's sheet).
+pin comes from (its maker's sheet). `open_ok=True`: the part works with this pin unconnected, as its `source` says (the
+DM556T's ENA+ and ENA-: "By default it is left UNCONNECTED (ENABLED)"), so a cable need not land it (`needed`); it
+takes a `source`, the sheet that says so.
 
 **Agreement** (`check_pins`, run by `Part.port`): names unique in a port; each `coil` net at most once, and two `in`,
 two `out` or two `in+` pins never on one net; a port's pins agree with its `Power` (`POWER_PINS`): a DC
@@ -136,6 +138,7 @@ class Pin:
     level: object = None
     firmware: str | None = None
     source: str | None = None
+    open_ok: bool = False
     derived: bool = False
 
     def __post_init__(self):
@@ -169,6 +172,15 @@ class Pin:
         if self.source is not None:
             _text(self.source, "source", "source=\"the DM556T manual, §3.1\" (where the pin comes from)",
                   who=f"Pin {self.name}")
+        if not isinstance(self.open_ok, bool):
+            raise _bad(f"Pin {self.name} open_ok is True where the part works with the pin unconnected (its sheet "
+                       f"says so), else left out, got open_ok={value_text(self.open_ok)}")
+        if self.open_ok and self.role == "unused":
+            raise _bad(f"Pin {self.name} is unused: nothing lands on it, so open_ok says nothing: leave it out")
+        if self.open_ok and self.source is None:
+            raise _bad(f"Pin {self.name} open_ok=True says the part works with it unconnected: give the source that "
+                       f"says so, like Pin(\"ENA+\", \"in+\", net=\"enable\", open_ok=True, source=\"the DM556T manual, "
+                       f"§3.1: 'By default it is left UNCONNECTED (ENABLED)'\")")
         if not isinstance(self.derived, bool):
             raise _bad(f"Pin {self.name} derived is True only for a pin aicad derived from a port's Power: leave it "
                        f"out, got derived={value_text(self.derived)}")
@@ -419,16 +431,19 @@ def needed(port, pin) -> bool:
       `wiring` selects (`"nc"` or `"no"`, read from its part along the forwarding to `port_origin(port).owner`) are
       needed, the other contact optional; with no wiring said, a port with both contacts needs its `no` (normally
       open assumed, as `derived_pins` assumes) and one with a single contact needs it;
-    - a `+` on a signal port (`Power.signal`: a header's 5V supply pin, a sensor's feed) is optional;
-    - a signal pin (`out`, `in`, `in+`, `in-`) on net `"enable"` is optional (W5 Task 2): a driver runs with its ENA
-      open (the DM556T is enabled when ENA is unconnected), and a board's enable output may stay unwired, so a 3-core
-      step cable lands step, dir and their common on four-pin E S D G and leaves ENA open (spec §7);
+    - a pin declared `open_ok=True` is optional: its part works with it unconnected, as its `source` says (the
+      DM556T's ENA+ and ENA-, "By default it is left UNCONNECTED (ENABLED)"), so a 3-core step cable lands step, dir
+      and their common on four-pin E S D G and leaves ENA open (spec §7); the board's E pairs with it as optional
+      (`aicad.parts.landing`: a pair is optional when either pin is);
+    - a `+` on a signal port is a rail the part offers, optional (a limit header's 5V, `Power.signal("in")`, which
+      the switch on it need not take; a board's output header's 12/24V, `Power.signal("out")` with no `supply`),
+      except on a signal output with a `supply` (a fed sensor's brown): that is the sensor's own feed, needed;
     - on an ac load port (`Power.into(..., ac=True)` with volts): its `N` is optional (W4 models a coil and a mains
       circuit one line a circuit: the neutral's return is a carry-over) and its `PE` is optional (earthing is held by
       `electrics_ok`'s earthed rule through its own `pe=` cores);
     - every other pin is needed."""
     role = pin.role
-    if role == "unused":
+    if role == "unused" or pin.open_ok:
         return False
     power = getattr(port, "power", None)
     if power is None:
@@ -440,13 +455,21 @@ def needed(port, pin) -> bool:
             roles = {p.role for p in pins_of(port)}
             made = "no" if "no" in roles else "nc"
         return role == made
-    if role == "+" and power.role in ("signal_in", "signal_out"):
-        return False
-    if role in SIGNALS and pin.net == "enable":
+    if offered(port, pin):
         return False
     if kind == "ac" and power.role == "into" and role in ("N", "PE"):
         return False
     return True
+
+
+def offered(port, pin) -> bool:
+    """Whether `pin` is a rail its part offers (`needed` False for it): a `+` on a signal port, but for a signal
+    output with a `supply` (a fed sensor's own feed). A cable from a pin that needs a feed (a sensor's brown) to one
+    that offers it (a header's 5V) must land it (`aicad.parts.landing`: such a pair is needed); a pin left open by
+    choice (`open_ok`, a contact's other contact) makes its pair optional."""
+    power = getattr(port, "power", None)
+    return pin.role == "+" and power is not None and (
+        power.role == "signal_in" or (power.role == "signal_out" and power.supply is None))
 
 
 def wired_pins(port) -> tuple:

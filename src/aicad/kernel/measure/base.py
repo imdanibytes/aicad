@@ -41,16 +41,27 @@ def circuits_for(root):
 
 def landings_for(root):
     """`root`'s `Landings` (W5 spec §2, `aicad.parts.landing`): landed once per run as the circuits are walked
-    (`run_checks` keeps them), fresh outside one."""
+    (`run_checks` keeps them), fresh outside one, and again for a root re-recorded since (its cables are new).
+
+    Every consumer (the nets, `wiring_ok`, the outputs) lands from the machine's root, as `electrics_ok` walks its
+    circuits from it: a landing depends on every cable below the root (which cable lands first at a junction, how a
+    strip's pins are shared out), so a sub-assembly landed on its own may land differently."""
+    from aicad.parts.circuits import cables_below
     from aicad.parts.landing import landings
 
     store = memo("landings")  # by the root's id
     if store is None:
         return landings(root)
     found = store.get(id(root))
-    if found is None or found[0] is not root:
+    if found is None or found[0] is not root or not _same_cables(found[1].cables, cables_below(root)):
         found = store[id(root)] = (root, landings(root))
     return found[1]
+
+
+def _same_cables(kept: tuple, now: tuple) -> bool:
+    """Whether the cables a kept landing was made from are still `now`'s, one for one (a re-record makes new ones;
+    the kept ones are held by it, so their ids are not reused)."""
+    return len(kept) == len(now) and all(a is b for a, b in zip(kept, now))
 
 
 class _KernelFailure(Exception):

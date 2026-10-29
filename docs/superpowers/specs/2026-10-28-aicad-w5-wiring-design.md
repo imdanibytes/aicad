@@ -36,7 +36,7 @@ own after this one lands).
 
 ## 1. Pins (`aicad.core.pins`)
 
-`Pin(name, role, *, net=None, level=None, firmware=None, source=None)`, a port's terminal in the order the part
+`Pin(name, role, *, net=None, level=None, firmware=None, source=None, open_ok=False)`, a port's terminal in the order the part
 prints them (pin 1 first). `name` is what is printed on the part (`"PUL+"`, `"+V"`, `"13"`), `role` one of:
 
 | role | what it is | examples |
@@ -62,9 +62,12 @@ prints them (pin 1 first). `name` is what is printed on the part (`"PUL+"`, `"+V
   `no` or `nc` by the switch's `wiring`; a logic input: `in`, `-`), each named by its role and labelled assumed.
   A derived signal pin has no net: it matches any single signal pin of the other direction at the far end. A pole
   (`passes=`, or `Power.into(None, feeds=)`) is one conductor: `L` or `N` when mains, one `+` or `-` when DC.
-- **Needed pins** (`needed`, `wired_pins`): what a cable must land. Never an `unused` pin; a contact's `com` and the
-  contact its `wiring` selects (the other optional); not a signal port's `+` (a header's 5V); not an ac load's `N`
-  (a carry-over: W4 models one line a circuit) or `PE` (held by `electrics_ok`'s `pe=` cores); everything else.
+- **Needed pins** (`needed`, `wired_pins`): what a cable must land. Never an `unused` pin; never an `open_ok=True` pin
+  (the part works with it unconnected, as its `source` says: the DM556T's ENA+/ENA-, "By default it is left
+  UNCONNECTED (ENABLED)"; fix batch 2: data, not a rule on the net's name); a contact's `com` and the contact its
+  `wiring` selects (the other optional); not a rail a signal port offers (`offered`: a header's 5V, a board output
+  header's 12/24V), though a fed sensor's `+` (a signal output with `supply=`) is needed; not an ac load's `N` (a
+  carry-over: W4 models one line a circuit) or `PE` (held by `electrics_ok`'s `pe=` cores); everything else.
 - **Forwarding.** A forwarded port keeps its child's pins and may not give its own (`bad-pin`); nets key nodes on
   `(port_origin(port), pin.name)`.
 
@@ -77,8 +80,15 @@ prints them (pin 1 first). `name` is what is printed on the part (`"PUL+"`, `"+V
    (an opto driven from a logic output, common cathode: the DM556T's PUL- on the DLC32's G);
 3. a contact to an input: the switch's `com` to the input's `-` and its `nc` (or `no`, by `wiring`) to `in`.
 
-Pins left over at either end, or a pin with two candidates, make the match ambiguous: refused at the cable's line,
-naming the pins and a `wiring=` that would land them. The pairs take the cores in core order (a spec's `colors`
+A pair is optional when either pin is (the board's E on an `open_ok` ENA+), but a pin that needs a rail the other end
+offers takes it (a sensor's + on a header's 5V). Needed pins left over at both ends, an opto's `in-` left over, or a
+pin with two candidates make the match ambiguous: refused at the cable's line, naming the pins and a `wiring=` that
+would land them (leftovers paired only by role). Needed pins left over at one end only are a fan-out (the router's
+inlet L/N on a contactor's one pole): `open`, the node another cable's to land (Task 3's `landed` rule holds each node
+over every cable at a port). The pairs take cores in a canonical order, the same whichever way the cable runs (a
+signal by its output end's pin order, a common cathode after its last parent). A mains cord's core left over that is
+its neutral (blue, beside an `L` landed) is "unmodelled" ("N: not modelled (W4's single-line mains: the neutral is a
+carry-over)"), never a spare to cut back. The pairs take the cores in core order (a spec's `colors`
 order where it has one; a stock lead's own `pins` fix its cores: LEAD_23HS22's BK is A+). Cores left over are
 spares, cut back and insulated at both ends (said in `wiring.md`). W3's DC pair (Decision 7) stays: a 4-core cable
 on a two-pin DC port lands one pair, the other two spare, unless `wiring=` doubles them.
@@ -88,9 +98,11 @@ colour (`"BK"`), each value `(pin at end a, pin at end b)` by name; a tuple land
 bridge: a short link at that terminal, bought as a `Bridge` row: a twin ferrule or a link wire, whichever the socket
 takes), `None` leaves that end unlanded (a spare's other end is never landed). Every core named, or `spare=` the rest.
 
-**Junctions.** A `Terminal` port where one cable ends and the next begins (the router's `x_join`) carries its
-terminal's pins (`pins=4` numbered 1 to 4 when the catalogue names none): the first cable's cores land on them and
-the next cable's cores take them, so a net runs through.
+**Junctions.** A port two cables meet at, at any of their ends, that has no pins of its own, no Power and no
+`Socket` (a `Terminal` housing: the router's `x_join`) carries its terminal's pins (`pins=4` numbered 1 to 4): the
+cable whose far end is pinned lands first, its cores on them, and the other cables take them, so a net runs through.
+Any other port two cables share (a device port with pins and no socket) is a shared node: each cable is matched
+against its real pins.
 
 ## 3. Nets (`aicad.parts.nets`)
 

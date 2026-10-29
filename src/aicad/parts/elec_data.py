@@ -1455,7 +1455,8 @@ def supply_pins(spec: "SupplySpec", series: str) -> dict:
 def driver_pins(spec: "DriverSpec") -> dict:
     """W5: a catalogue driver's pins per port, P1 (`control`, opto inputs) and P2 (`dc_in`, `motor`): the DM556T's
     from its manual with its opto level (5V, 7 to 16mA); the DM556's P2 names its manual's (LEADSHINE_BLOCK: +Vdc,
-    GND), its P1 the Leadshine layout (typical); the DM542T's the layout (typical). {} for a driver of your own."""
+    GND), its P1 the Leadshine layout (typical); the DM542T's the layout (typical). ENA+ and ENA- are `open_ok` (the
+    driver runs with them unconnected: the DM556T's manual; typical on the layout rows). {} for a driver of your own."""
     if DRIVERS.get(spec.name.strip().upper()) is not spec:
         return {}
     if spec.name == "DM556T":
@@ -1469,9 +1470,16 @@ def driver_pins(spec: "DriverSpec") -> dict:
     said = ("level 5V, 7 to 16mA (its 'Logic signal current 7 10 16 mA'; 1k for +12V, 2k for +24V)" if level
             else "level unpublished")
     c = pin_source(p1, f"P1, opto inputs; {said}")
+    # ENA+/ENA- may stay unconnected (open_ok): the DM556T manual's §3.1, "By default it is left UNCONNECTED
+    # (ENABLED)"; on the Leadshine-layout rows taken from it (typical, as their P1 names are)
+    ena = pin_source(p1, f"P1, opto inputs; {said}; ENA may be left unconnected (enabled): 'By default it is left "
+                         f"UNCONNECTED (ENABLED)' (the DM556T manual's §3.1"
+                         f"{'' if p1 is DM556T_PINS else ', taken for this driver: typical'})")
     control = []
     for sig, net in (("PUL", "step"), ("DIR", "dir"), ("ENA", "enable")):
-        control += [Pin(f"{sig}+", "in+", net=net, level=level, source=c), Pin(f"{sig}-", "in-", net=net, source=c)]
+        src, ok = (ena, True) if sig == "ENA" else (c, False)
+        control += [Pin(f"{sig}+", "in+", net=net, level=level, source=src, open_ok=ok),
+                    Pin(f"{sig}-", "in-", net=net, source=src, open_ok=ok)]
     d = pin_source(p2, "P2, its supply")
     m = pin_source(p2, "P2, the motor's phases")
     return {"control": tuple(control),

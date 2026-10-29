@@ -218,3 +218,27 @@ def test_a_board_port_refuses_pins_that_are_not_pins():
     with pytest.raises(PartError, match="pins is its terminals"):
         BoardPort("x", (1 * mm, 1 * mm), "+z", None, Power.signal("in"), BOARDS["mks_dlc32"].ports[0].source,
                   pins=("5V",))
+
+
+@pytest.mark.parametrize("kind", [k for k in MAKERS if k.startswith("nema")])
+def test_a_stock_leads_colours_agree_with_a_motor_port_whose_pins_are_named_by_colour(kind):
+    """Where a motor's lead pins are named by colour, each colour's phase end is the one its stock lead's own row
+    gives (`CableSpec.colors` with `pins`), so a lead landed by its own pins and one landed by the motor's agree."""
+    from aicad.parts import cable_data as cd
+
+    motor = _record(MAKERS[kind])
+    pins = motor.ports["lead"].pins
+    leads = [s for s in cd.CABLES.values() if s.colors and s.pins]
+    assert leads, "no stock lead with colours"
+    colours = {c for s in leads for c in s.colors}
+    named = [p for p in pins if p.name in colours]
+    if not named:
+        assert [p.name for p in pins] == [p.net for p in pins]  # named by phase: nothing to agree
+        return
+    name = motor.spec.lead
+    lead = cd.CABLES[name] if name in cd.CABLES else None
+    for spec in ([lead] if lead is not None else leads):
+        if not set(spec.colors) >= {p.name for p in named}:
+            continue
+        by = dict(zip(spec.colors, spec.pins))
+        assert all(by[p.name] == p.net for p in named), (spec.name, [(p.name, p.net) for p in named])

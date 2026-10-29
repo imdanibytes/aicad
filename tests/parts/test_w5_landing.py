@@ -11,16 +11,18 @@ import pytest
 from aicad import A, Assembly, Box, Datum, Part, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
 from aicad.parts import Cable, WiringError
-from aicad.parts.cable_data import HARWIN_254, JST_XH
-from aicad.parts.landing import Landing, earth_core, landings
+from aicad.parts.cable_data import HARWIN_254, JST_XH, CableSpec
+from aicad.parts.landing import NEUTRAL_RULE, Landing, earth_core, landings
 from tests.w3_fixtures import BLOCK, Junction, Load, Src, w1_motor_to_tray
 
 FIX = "aicad's W5 test bed"
 DC = (Pin("+V", "+"), Pin("GND", "-"))
 STRIP = (Pin("L", "L"), Pin("N", "N"), Pin("FG", "PE"), Pin("V-(1)", "-"), Pin("V-(2)", "-"), Pin("V-(3)", "-"),
          Pin("V+(1)", "+"), Pin("V+(2)", "+"), Pin("V+(3)", "+"))
+ENA_OPEN = "the DM556T manual, §3.1: ENA 'By default it is left UNCONNECTED (ENABLED)'"
 OPTO = (Pin("PUL+", "in+", net="step"), Pin("PUL-", "in-", net="step"), Pin("DIR+", "in+", net="dir"),
-        Pin("DIR-", "in-", net="dir"), Pin("ENA+", "in+", net="enable"), Pin("ENA-", "in-", net="enable"))
+        Pin("DIR-", "in-", net="dir"), Pin("ENA+", "in+", net="enable", open_ok=True, source=ENA_OPEN),
+        Pin("ENA-", "in-", net="enable", open_ok=True, source=ENA_OPEN))
 ESDG = (Pin("E", "out", net="enable"), Pin("S", "out", net="step"), Pin("D", "out", net="dir"), Pin("G", "-"))
 HEADER = (Pin("5V", "+"), Pin("GND", "-"), Pin("IO", "in", net="limit"))
 CONTACT = (Pin("C", "com"), Pin("NO", "no"), Pin("NC", "nc"))
@@ -320,7 +322,7 @@ DCS = dict(a=dict(power="dc_out", pins=DC), b=dict(power="dc_in", pins=DC))
     (dict(wiring={"PK": ("+V", "+V")}), ("no core 'PK'",)),
     (dict(wiring={1.5: ("+V", "+V")}), ("a core is its number",)),
     (dict(wiring={1: ("+V", "V+")}, spare=(2, 3, 4)), ("pin 'V+'", "has pins +V, GND")),
-    (dict(wiring={1: ("+V", "+V"), 2: ("+V", "GND")}, spare=(3, 4)), ("takes cores 1 and 2", "bridge them")),
+    (dict(wiring={1: ("+V", "+V"), 2: ("+V", "GND")}, spare=(3, 4)), ("takes cores 1 and 2", "a short")),
     (dict(wiring={1: ("+V", "+V")}), ("2, 3, 4 are neither in wiring= nor in spare=", "spare=(2, 3, 4)")),
     (dict(wiring={1: ("+V", "+V")}, spare=(1, 2, 3, 4)), ("core 1 is in wiring= and in spare=",)),
     (dict(wiring={1: ("+V", "+V")}, spare=(2, 2, 3, 4)), ("spare= names core 2 twice",)),
@@ -421,9 +423,291 @@ def test_landings_are_kept_once_per_check_run():
         assert landings_for(asm) is landings_for(asm)
 
 
-def test_an_enable_signal_is_optional_a_driver_runs_with_its_ena_open():
+def test_an_open_ok_ena_is_optional_and_the_boards_e_pairs_with_it_as_optional():
     from aicad.core.pins import needed, wired_pins
 
     asm = bed(dict(power="logic_out", pins=ESDG), dict(power="logic_in", pins=OPTO), "CF9_3X014")
     assert [p.name for p in wired_pins(asm.b.p)] == ["PUL+", "PUL-", "DIR+", "DIR-"]
-    assert not needed(asm.a.p, ESDG[0]) and needed(asm.a.p, ESDG[1])
+    assert needed(asm.a.p, ESDG[0]) and needed(asm.a.p, ESDG[1])  # E is needed on its own: no net is optional by name
+    ld = land(asm)
+    assert ld.open == () and ld.refusal is None
+    # E pairs with the open_ok ENA+ as optional (a pair is optional when either pin is): left open, said optional
+    assert sorted((e, t.pin.name) for e, t in ld.optional_open) == [(0, "E"), (1, "ENA+"), (1, "ENA-")]
+    # an ENA without open_ok is needed: the 3-core cable is a core short (E S D by the board's order, then their
+    # common: the `cores` rule's "4 cores needed")
+    strict = (*OPTO[:4], Pin("ENA+", "in+", net="enable"), Pin("ENA-", "in-", net="enable"))
+    short = land(bed(dict(power="logic_out", pins=ESDG), dict(power="logic_in", pins=strict), "CF9_3X014"))
+    assert show(short) == ["E > ENA+", "S > PUL+", "D > DIR+"] and short.needs == 4
+    assert [(tuple(t.pin.name for t in a), tuple(t.pin.name for t in b)) for a, b, _ in short.short] == [
+        (("G",), ("PUL-", "DIR-", "ENA-"))]
+
+
+# ---- fix batch 2: shared nodes, junctions either way, fan-outs, the neutral, doubled strips, the canonical order -----
+
+def show(ld) -> list:
+    """Each core as `"a pins > b pins"` (its how first when not matched or declared), `"spare"` for a spare."""
+    def end(ts):
+        return "/".join(t.pin.name for t in ts) or "-"
+
+    return [f"{end(c.a)} > {end(c.b)}" if c.how in ("matched", "declared") else
+            (c.how if c.spare else f"{c.how}: {end(c.a)} > {end(c.b)}") for c in ld.cores]
+
+
+class Daisy(Assembly):
+    """A supply's strip to a load's pinned port with no socket (`hardware=None`: a device's own terminals), on to a
+    second load: the shared port is a node, not a junction."""
+
+    def build(self):
+        self.psu = brick("dc_out", STRIP[3:], 0)
+        self.d1 = brick("dc_in", DC, 200, hardware=None)
+        self.d2 = brick("dc_in", DC, 300)
+        self.f1 = Cable("CF9_4X05", ends=(self.psu.p, self.d1.p))
+        self.f2 = Cable("CF9_4X05", ends=(self.d1.p, self.d2.p))
+
+
+def test_a_daisy_chain_at_a_pinned_port_matches_each_cable_against_its_real_pins_keeping_polarity():
+    d = Daisy()
+    d.record()
+    found = landings(d)
+    f1, f2 = found.of(d.f1), found.of(d.f2)
+    assert f1.junction == (False, False) and f2.junction == (False, False)
+    assert show(f1) == ["V-(1) > GND", "V+(1) > +V", "spare", "spare"]
+    assert show(f2) == ["+V > +V", "GND > GND", "spare", "spare"]
+    for ld in (f1, f2):
+        assert all(t.pin.role == u.pin.role for c in ld.landed for t in c.a for u in c.b)  # + on +, - on -
+    # `at`: what lands on a pin over every cable at its port
+    plus = found.at((d.d1.p, "+V"))
+    assert [(ld.cable, c.number, e) for ld, c, e in plus] == [(d.f1, 2, 1), (d.f2, 1, 0)]
+    assert found.at((d.d1.p, "nothing")) == []
+
+
+class Reversed(MotorRun):
+    """The motor's stock lead drawn from the junction to the motor (both cables start at the junction)."""
+
+    def build(self):
+        self.motor = brick("lead", self.lead_pins, 0, hardware=None, name="Motor")
+        self.join = Junction(self.term).at(100 * mm, 0 * mm, 0 * mm)
+        self.drv = brick("motor", COILS, 300, name="Driver")
+        self.lead = Cable(self.lead_spec, ends=(self.join.j, self.motor.p))
+        self.chain = Cable("CF9_4X05", ends=(self.join.j, self.drv.p))
+
+
+def test_a_junction_is_found_at_any_end_and_its_images_run_through_whichever_way_the_cables_run():
+    r = Reversed()
+    r.record()
+    found = landings(r)
+    lead, chain = found.of(r.lead), found.of(r.chain)
+    assert lead.junction == (True, False) and chain.junction == (True, False)
+    assert show(lead) == ["1 > BK", "2 > GN", "3 > RD", "4 > BU"]
+    assert show(chain) == ["1 > A+", "2 > A-", "3 > B+", "4 > B-"]
+    assert found.refusals == []
+
+
+def test_at_a_junction_the_cable_whose_far_end_is_pinned_lands_first_and_a_tray_run_lands_on_it():
+    class TrayRun(Assembly):
+        def build(self):
+            self.tray = brick(None, None, 0, name="Tray")
+            self.join = Junction(JST_XH).at(100 * mm, 0 * mm, 0 * mm)
+            self.drv = brick("motor", COILS, 300, name="Driver")
+            self.a = Cable("CF9_4X05", ends=(self.tray.p, self.join.j))
+            self.b = Cable("CF9_4X05", ends=(self.join.j, self.drv.p))
+
+    u = TrayRun()
+    u.record()
+    found = landings(u)
+    assert found.refusals == []
+    assert show(found.of(u.b)) == ["1 > A+", "2 > A-", "3 > B+", "4 > B-"]  # the driver's run, first at the junction
+    assert show(found.of(u.a)) == ["- > 1", "- > 2", "- > 3", "- > 4"]  # the tray's run takes its pins
+    assert found.of(u.a).unpinned == (0,)
+
+
+def test_a_junction_whose_first_cable_lands_nothing_there_is_unpinned_for_the_next():
+    class Trays(Assembly):
+        def build(self):
+            self.t1 = brick(None, None, 0, name="Tray")
+            self.join = Junction(JST_XH).at(100 * mm, 0 * mm, 0 * mm)
+            self.t2 = brick(None, None, 300, name="Tray")
+            self.a = Cable("CF9_4X05", ends=(self.t1.p, self.join.j))
+            self.b = Cable("CF9_4X05", ends=(self.join.j, self.t2.p))
+
+    t = Trays()
+    t.record()
+    found = landings(t)
+    assert all(ld.how == "unpinned" and ld.refusal is None for ld in found)
+    assert found.of(t.b).junction == (True, False)
+
+
+def test_a_one_sided_fan_out_is_open_not_refused_and_a_mismatch_at_both_ends_is_refused():
+    line = (Pin("L", "L"), Pin("N", "N"))
+    pole = (Pin("1/L1", "L"),)
+    one = CableSpec(name="ONE", od=3 * mm, cores=1, k_moving=7.5, k_fixed=4, source=FIX)
+    ld = land(bed(dict(pins=line), dict(pins=pole), one))  # the router's w_in: inlet L/N on a contactor pole
+    assert ld.refusal is None and show(ld) == ["L > 1/L1"] and [(e, t.pin.name) for e, t in ld.open] == [(0, "N")]
+    both = land(bed(dict(pins=(Pin("+V", "+"), Pin("S", "out", net="step"))),
+                    dict(pins=(Pin("+V", "+"), Pin("L", "L")))))
+    assert both.refusal is not None and "left over" in both.refusal
+    assert "S" in both.refusal and "L (L)" in both.refusal
+
+
+def test_a_suggested_wiring_pairs_only_leftovers_of_one_role():
+    ld = land(bed(dict(pins=(Pin("S", "out", net="step"), Pin("X", "-"))),
+                  dict(pins=(Pin("L", "L"), Pin("Y", "-"), Pin("Q", "out", net="dir")))))
+    assert ld.refusal is not None
+    # the - pair lands; S and L/Q are left over at both ends: none of one role, so each alone
+    assert '("S", None)' in ld.refusal and '(None, "L")' in ld.refusal and '(None, "Q")' in ld.refusal
+
+
+def test_a_mains_cords_neutral_core_is_unmodelled_never_a_spare_to_cut_back():
+    class Load(Assembly):
+        def build(self):
+            self.k = brick(None, (Pin("2/T1", "L"),), 0, name="Pole")
+            self.ea = brick(None, (Pin("PE", "PE"),), 0, name="Stud")
+            self.eb = brick(None, (Pin("FG", "PE"),), 200, name="Fg")
+            self.ac = AcLoad().at(200 * mm, 0 * mm, 0 * mm)
+            self.c = Cable("H05VV_F_3G1", ends=(self.k.p, self.ac.ac_in), pe=(self.ea.p, self.eb.p))
+
+    c = Load()
+    c.record()
+    ld = landings(c).of(c.c)
+    assert show(ld) == ["2/T1 > L", "unmodelled: - > N", "PE > FG"]
+    neutral = ld.core(2)
+    assert neutral.how == "unmodelled" and not neutral.spare and neutral.rule == NEUTRAL_RULE
+    assert ld.unmodelled == (neutral,) and neutral not in ld.landed and ld.spares == ()
+    assert ld.refusal is None and ld.open == ()
+
+
+class AcLoad(Part):
+    """A mains load (an LRS's AC strip): L and N on an ac `Power.into`, its N optional (W4's single line)."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 10 * mm, 5 * mm)
+        self.frame = Datum.frame(at=(-10 * mm, 0 * mm, 2.5 * mm), normal="-x")
+        self.port("ac_in", self.frame, power=Power.into(230 * V, amps=1 * A, ac=True, source=FIX),
+                  pins=(Pin("L", "L"), Pin("N", "N")), hardware=BLOCK)
+
+
+def test_a_doubled_pair_over_a_strips_terminals_is_one_node_and_lands():
+    ld = land(bed(dict(power="dc_out", pins=STRIP[3:]), dict(power="dc_in", pins=DC),
+                  wiring={1: ("V+(1)", "+V"), 2: ("V-(1)", "GND"), 3: ("V+(2)", "+V"), 4: ("V-(2)", "GND")}))
+    assert ld.refusal is None and show(ld) == ["V+(1) > +V", "V-(1) > GND", "V+(2) > +V", "V-(2) > GND"]
+    back = land(bed(dict(power="dc_in", pins=DC), dict(power="dc_out", pins=STRIP[3:]),
+                    wiring={1: ("+V", "V+(1)"), 2: ("GND", "V-(1)"), 3: ("+V", "V+(2)"), 4: ("GND", "V-(2)")}))
+    assert back.refusal is None
+
+
+def test_two_cores_on_one_pin_to_different_pins_suggest_the_bridge_at_the_right_end():
+    sig = (Pin("S", "out", net="step"), Pin("D", "out", net="dir"), Pin("G", "-"))
+    with pytest.raises(WiringError) as err:
+        bed(dict(power="logic_out", pins=sig), dict(power="logic_in", pins=OPTO), "CF9_4X05",
+            wiring={1: ("S", "PUL+"), 2: ("D", "DIR+"), 3: ("G", "PUL-"), 4: ("G", "DIR-")})
+    assert '3: ("G", ("PUL-", "DIR-"))' in str(err.value) and "different nodes at end 1" in str(err.value)
+    with pytest.raises(WiringError) as err:
+        bed(dict(power="logic_in", pins=OPTO), dict(power="logic_out", pins=sig), "CF9_4X05",
+            wiring={1: ("PUL+", "S"), 2: ("DIR+", "D"), 3: ("PUL-", "G"), 4: ("DIR-", "G")})
+    assert '3: (("PUL-", "DIR-"), "G")' in str(err.value)
+
+
+def test_with_too_few_cores_the_same_pair_goes_short_whichever_way_the_cable_runs():
+    two = CableSpec(name="TWO", od=5 * mm, cores=2, k_moving=7.5, k_fixed=4, source=FIX)
+    forth = land(bed(dict(power="logic_out", pins=ESDG), dict(power="logic_in", pins=OPTO), two))
+    back = land(bed(dict(power="logic_in", pins=OPTO), dict(power="logic_out", pins=ESDG), two))
+    assert show(forth) == ["S > PUL+", "D > DIR+"]  # the step and dir signals by the board's order, their common short
+    assert show(back) == ["PUL+ > S", "DIR+ > D"]
+    assert [r for _, _, r in forth.short] == [r for _, _, r in back.short] == ["2 common cathode"]
+
+
+def test_a_fed_sensor_needs_its_feed_and_a_header_offers_its_5v():
+    POWERS["sensor"] = lambda: Power.signal("out", form="npn", supply=(6 * V, 36 * V))
+    sensor = (Pin("BN", "+"), Pin("BU", "-"), Pin("BK", "out", net="limit"))
+    two = CableSpec(name="TWO", od=5 * mm, cores=2, k_moving=7.5, k_fixed=4, source=FIX)
+    ld = land(bed(dict(power="sensor", pins=sensor), dict(power="limit_in", pins=HEADER), two))
+    # its + needs the feed the header's 5V offers: a needed pair; three needed on two cores, one short (the `cores`
+    # rule's), in the pins' order
+    assert show(ld) == ["BN > 5V", "BU > GND"] and ld.needs == 3
+    assert [(tuple(t.pin.name for t in a), tuple(t.pin.name for t in b)) for a, b, _ in ld.short] == [(("BK",), ("IO",))]
+    assert sorted((e, t.pin.name) for e, t in ld.open) == [(0, "BK"), (1, "IO")]
+    del POWERS["sensor"]
+
+
+def test_landings_for_recomputes_for_a_re_recorded_root():
+    from aicad.kernel.measure import landings_for
+
+    asm = bed(DCS["a"], DCS["b"])
+    with running(CheckRun()):
+        first = landings_for(asm)
+        assert landings_for(asm) is first
+        asm._reset()  # as a profile change re-records it
+        asm.record()
+        again = landings_for(asm)
+        assert again is not first and again.of(asm.c) is not None and first.of(asm.c) is None
+
+
+ROUTER_LANDINGS = {
+    'z_lead': (['x.z.motor.lead.A+ > x.riser.z_join.1', 'x.z.motor.lead.A- > x.riser.z_join.2', 'x.z.motor.lead.B+ > x.riser.z_join.3', 'x.z.motor.lead.B- > x.riser.z_join.4'], [], []),
+    'board_feed': (['psu24.dc_out.+V > board.dc_in.+', 'psu24.dc_out.-V > board.dc_in.GND', 'spare', 'spare'], [], []),
+    'conv_feed': (['psu24.dc_out.+V > converter.dc_in.+', 'psu24.dc_out.-V > converter.dc_in.-', 'spare', 'spare'], [], []),
+    'z_cable': (['x.riser.z_join.1 > drv_z.motor.A+', 'x.riser.z_join.2 > drv_z.motor.A-', 'x.riser.z_join.3 > drv_z.motor.B+', 'x.riser.z_join.4 > drv_z.motor.B-'], [], []),
+    'sp_cable': (['x.z.spindle.lead.+ > governor.spindle.+', 'x.z.spindle.lead.- > governor.spindle.-', 'spare', 'spare'], [], []),
+    'x_lead': (['x.motor.lead.A+ > x.mplate.x_join.1', 'x.motor.lead.A- > x.mplate.x_join.2', 'x.motor.lead.B+ > x.mplate.x_join.3', 'x.motor.lead.B- > x.mplate.x_join.4'], [], []),
+    'x_cable': (['x.mplate.x_join.1 > drv_x.motor.A+', 'x.mplate.x_join.2 > drv_x.motor.A-', 'x.mplate.x_join.3 > drv_x.motor.B+', 'x.mplate.x_join.4 > drv_x.motor.B-'], [], []),
+    'y_lead': (['y.motor.lead.A+ > base.y_join.1', 'y.motor.lead.A- > base.y_join.2', 'y.motor.lead.B+ > base.y_join.3', 'y.motor.lead.B- > base.y_join.4'], [], []),
+    'y_cable': (['base.y_join.1 > drv_y.motor.A+', 'base.y_join.2 > drv_y.motor.A-', 'base.y_join.3 > drv_y.motor.B+', 'base.y_join.4 > drv_y.motor.B-'], [], []),
+    'y_feed': (['psu.dc_out.-V(1) > drv_y.dc_in.GND', 'psu.dc_out.+V(1) > drv_y.dc_in.+V', 'spare', 'spare'], [], []),
+    'y_step': (['board.y_step.S > drv_y.control.PUL+', 'board.y_step.D > drv_y.control.DIR+', 'board.y_step.G > drv_y.control.PUL-/drv_y.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),
+    'z_feed': (['psu.dc_out.-V(2) > drv_z.dc_in.GND', 'psu.dc_out.+V(2) > drv_z.dc_in.+V', 'spare', 'spare'], [], []),
+    'z_step': (['board.z_step.S > drv_z.control.PUL+', 'board.z_step.D > drv_z.control.DIR+', 'board.z_step.G > drv_z.control.PUL-/drv_z.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),
+    'x_feed': (['psu.dc_out.-V(3) > drv_x.dc_in.GND', 'psu.dc_out.+V(3) > drv_x.dc_in.+V', 'spare', 'spare'], [], []),
+    'x_step': (['board.x_step.S > drv_x.control.PUL+', 'board.x_step.D > drv_x.control.DIR+', 'board.x_step.G > drv_x.control.PUL-/drv_x.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),
+    'pwm': (['board.spindle_ttl.GND > converter.pwm.-', 'board.spindle_ttl.IO32 > converter.pwm.in', 'spare'], [], ['0:12/24V']),
+    'speed': (['converter.out.out > governor.control.0-10V', 'converter.out.- > governor.control.GND', 'spare'], [], []),
+    'z_limit': (['x.z.switch.case.contacts.COM > board.z_limit.GND', 'x.z.switch.case.contacts.NC > board.z_limit.IO34', 'spare'], [], ['0:NO', '1:5V']),
+    'x_limit': (['x_switch.case.contacts.COM > board.x_limit.GND', 'x_switch.case.contacts.NC > board.x_limit.IO36', 'spare'], [], ['0:NO', '1:5V']),
+    'y_limit': (['y_switch.case.contacts.COM > board.y_limit.GND', 'y_switch.case.contacts.NC > board.y_limit.IO35', 'spare'], [], ['0:NO', '1:5V']),
+    'mains.w_in': (['mains.inlet.line.L > mains.k.l1.1/L1'], ['0:N'], []),
+    'mains.w_stop': (['mains.k.l1.1/L1 > mains.stop.line.11'], [], []),
+    'mains.w_l2': (['mains.stop.line.11 > mains.k.l2.3/L2'], [], []),
+    'mains.w_start': (['mains.stop.load.12 > mains.start.line.13'], [], []),
+    'mains.w_hold': (['mains.stop.load.12 > mains.k.l3.5/L3'], [], []),
+    'mains.w_coil': (['mains.start.load.14 > mains.k.a1.A1'], [], ['1:A2']),
+    'mains.w_coil2': (['mains.k.t3.6/T3 > mains.k.a1.A1'], [], ['1:A2']),
+    'mains.e_in': (['mains.inlet.pe.PE > mains.stud.pe.PE'], [], []),
+    'c_psu': (['mains.k.t1.2/T1 > psu.ac_in.L', 'unmodelled: - > psu.ac_in.N', 'mains.stud.pe.PE > psu.fg.FG'], [], []),
+    'c_psu24': (['mains.k.t1.2/T1 > psu24.ac_in.L', 'unmodelled: - > psu24.ac_in.N', 'mains.stud.pe.PE > psu24.fg.FG'], [], []),
+    'c_gov': (['mains.k.t2.4/T2 > governor.ac_in.L', 'unmodelled: - > governor.ac_in.N', 'mains.stud.pe.PE > governor.pe.PE'], [], []),
+}
+
+
+def test_the_routers_31_cables_land_core_for_core(monkeypatch):
+    """Every cable of the recorded router: its cores, what is open (the inlet's N: W4's single line), what is
+    optional and open (each driver's ENA and the board's E, the limit headers' 5V and the switches' NO, the
+    spindle header's 12/24V, the contactor coil's A2), the mains cords' neutral unmodelled; nothing refused."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).parents[2] / "examples" / "router"
+    monkeypatch.syspath_prepend(str(root))
+    spec = importlib.util.spec_from_file_location("w5_router_landing", root / "parts" / "router.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    router = mod.Router()
+    router.record()
+    found = landings(router)
+    assert found.refusals == []
+
+    def end(ts):
+        return "/".join(f"{str(t.port).split('.', 1)[-1]}.{t.pin.name}" for t in ts) or "-"
+
+    got = {}
+    for ld in found:
+        cores = [f"{end(c.a)} > {end(c.b)}" if c.how in ("matched", "declared") else
+                 (c.how if c.spare else f"{c.how}: {end(c.a)} > {end(c.b)}") for c in ld.cores]
+        got[ld.cable.path.split(".", 1)[-1]] = (cores, sorted(f"{e}:{t.pin.name}" for e, t in ld.open),
+                                                sorted(f"{e}:{t.pin.name}" for e, t in ld.optional_open))
+    assert len(got) == 31
+    assert got == ROUTER_LANDINGS
+    for name in ("c_psu", "c_psu24", "c_gov"):
+        [ld] = [ld for ld in found if ld.cable.path.endswith(f".{name}")]
+        assert [c.rule for c in ld.unmodelled] == [NEUTRAL_RULE]

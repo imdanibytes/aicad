@@ -551,7 +551,7 @@ def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
     from collections.abc import Mapping
 
     from aicad.core.pins import pins_of
-    from aicad.parts.landing import earth_core
+    from aicad.parts.landing import RAILS, earth_core
 
     if wiring is None:
         if spare is not None:
@@ -615,21 +615,40 @@ def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
                     raise WiringError(f"wiring=: core {k}'s end {end} names pin {name!r} of "
                                       f"{_below_root(str(port))}, an unused pin: nothing may land on it",
                                       source=source)
+    nodes = []  # per end: a pin name -> its node (a port's pins of one rail role are one node: its commons)
+    for port in ends:
+        pins = pins_of(port)
+        nodes.append({p.name: ("rail", p.role) if p.role in RAILS else ("pin", p.name) for p in pins})
     for end in (0, 1):
         on = {}
         for k, names in out.items():
             for name in names[end]:
                 on.setdefault(name, []).append(k)
+        far_end = 1 - end
+        node = nodes[far_end]
         for name, ks in on.items():
             for i, k in enumerate(ks):
                 for j in ks[i + 1:]:
-                    if not set(out[k][1 - end]) & set(out[j][1 - end]):
-                        far = [" / ".join(out[x][1 - end]) or "None" for x in (k, j)]
+                    there = [{node.get(n, ("pin", n)) for n in out[x][far_end]} for x in (k, j)]
+                    if there[0] & there[1]:
+                        continue  # a doubled pair: both cores on one node at the far end too (a strip's V+(1), V+(2))
+                    far = [" / ".join(out[x][far_end]) or "None" for x in (k, j)]
+                    rails = {n[1] for t in there for n in t if n[0] == "rail"}
+                    if len(rails) > 1:  # + and -, L and N: one pin joining them is a short
                         raise WiringError(
-                            f"wiring=: pin {name!r} at end {end} takes cores {k} and {j}, which land on different pins "
-                            f"at end {1 - end} ({far[0]} and {far[1]}): that joins them through the cable: bridge them "
-                            f"at one end ({k}: (..., (\"{far[0]}\", \"{far[1]}\"))), or land both cores on the "
-                            f"same pins at both ends (a doubled pair)", source=source)
+                            f"wiring=: pin {name!r} at end {end} takes cores {k} and {j}, which land on "
+                            f"{far[0]} and {far[1]} at end {far_end}, different rails "
+                            f"({', '.join(sorted(rails))}): that joins them through the cable, a short: land each "
+                            f"core on its own pin at end {end}", source=source)
+                    both = tuple(dict.fromkeys((*out[k][far_end], *out[j][far_end])))
+                    bridge = "(" + ", ".join(f"\"{n}\"" for n in both) + ")"
+                    entry = f"(\"{name}\", {bridge})" if end == 0 else f"({bridge}, \"{name}\")"
+                    raise WiringError(
+                        f"wiring=: pin {name!r} at end {end} takes cores {k} and {j}, which land on different nodes "
+                        f"at end {far_end} ({far[0]} and {far[1]}): that joins them through the cable: bridge them "
+                        f"at end {far_end} with one core ({k}: {entry}, and {j} a spare), or land both cores on one "
+                        f"node at both ends (a doubled pair: the same pin, or pins of one rail on one port)",
+                        source=source)
     return dict(sorted(out.items())), tuple(sorted(spares))
 
 

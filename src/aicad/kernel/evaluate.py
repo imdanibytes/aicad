@@ -24,12 +24,12 @@ from OCP.gp import gp_Pnt, gp_Trsf
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
-    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature,
+    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
+from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
@@ -591,7 +591,7 @@ _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "sh
                 Revolve: "revolve_cut", Loft: "loft_cut", Sweep: "sweep_cut", Split: "split", Draft: "draft", Cut: "cut_body",
                 HelicalSweep: "helical", Thread: "thread", Louvres: "louvres", Skin: "skin_cut",
                 Corner: "corner", Embosses: "embosses", ExtrudedHoles: "extruded_holes", Perforation: "perforation",
-                WrenchFlats: "flats"}
+                WrenchFlats: "flats", Wrap: "wrap"}
 
 
 def _derived_op(feature) -> str | None:
@@ -1177,14 +1177,52 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
             "a cut Loft needs an existing body to cut into", path=feature.path, code="needs-body",
             source=feature._source,
         )
-    sections = [_sketch_face(feature, placement_frame(body, datums, s.placement, feature, roles), s)
-                for s in feature.sections]
+    shared = _shared_params([s.kind for s in feature.sections], [s.dims for s in feature.sections])
+    sections = [_sketch_face_of(s.kind, dims, placement_frame(body, datums, s.placement, feature, roles), feature)
+                for s, dims in zip(feature.sections, shared)]
     if feature.cut:
         return loft_cut(body, sections, feature.ruled, feature, keyed=feature.keyed)
     new = sweeps.loft(feature, sections, feature.ruled, keyed=feature.keyed)
     _note_tool(feature, None, new.shape)
     record_roles(roles, new, feature)
     return new if body is None else fuse(body, new, feature)
+
+
+def _shared_params(kinds: list, dims: list) -> list:
+    """Each loft section's dims, its splines given parameters every section shares (OCCT-350, as `skins.params`):
+    a closed `spline` section's, when every section is one with as many points, the chord-length fractions averaged
+    over them (`dims["params"]`); a `path`'s spline segment's, where every section is a path whose segment there is
+    a spline of as many points, the same, each scaled to the segment's own chord length (its end tangents are unit
+    in chord-length parameters: `kernel.sketch._spline_edge`), as the segment's sixth item. ThruSections makes its
+    sections compatible by taking all their knots: through splines of their own chord lengths a loft's surface had
+    every section's knots, and booleans on it ran 10 to 100 times longer."""
+    from aicad.kernel.skins import params  # noqa: PLC0415
+
+    out = [dict(d) for d in dims]
+    if all(k == "spline" for k in kinds) and len({len(d["points"]) for d in dims}) == 1:
+        shared = params(tuple(tuple(d["points"]) for d in dims))
+        for d in out:
+            d["params"] = shared
+        return out
+    if not all(k == "path" for k in kinds) or len({len(d["segments"]) for d in dims}) != 1:
+        return out
+    segments = [list(d["segments"]) for d in dims]
+    for i in range(len(segments[0])):
+        entries = [seg[i] for seg in segments]
+        if not all(e[1] == "spline" for e in entries) or len({len(e[2]) for e in entries}) != 1:
+            continue
+        lengths, fractions = [], []
+        for e in entries:
+            steps = [math.dist(a, b) for a, b in zip(e[2], e[2][1:])]
+            total = sum(steps) or 1.0
+            lengths.append(total)
+            fractions.append([sum(steps[:k]) / total for k in range(len(e[2]))])
+        mean = [sum(f[k] for f in fractions) / len(fractions) for k in range(len(fractions[0]))]
+        for seg, e, total in zip(segments, entries, lengths):
+            seg[i] = (*e[:5], [m * total for m in mean])
+    for d, seg in zip(out, segments):
+        d["segments"] = seg
+    return out
 
 
 GUIDE_STATIONS = 24  # sections a guided sweep places along its spine, evenly by length, ends included
@@ -1273,7 +1311,7 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     if feature.cut and body is None:
         raise ModelError("a cut Skin needs an existing body to cut into", path=feature.path, code="needs-body",
                          source=feature._source)
-    new = skins.skin(feature, feature.rings, feature.inner, feature.open)
+    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape, curved=True)
@@ -1442,6 +1480,49 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
     return out
 
 
+def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: list | None = None) -> TaggedShape:
+    """A `Wrap` (`aicad.kernel.wrap`): its sketch, drawn on the owner's XY, laid by lengths along the one face
+    `onto` names and raised off it (fused) or sunk into it (cut). A wrap that stretches lengths by more than
+    `WRAP_STRETCH` adds a `wrap-stretch` note saying by how much."""
+    from aicad.kernel import lettering, wrap
+    from aicad.kernel.faces import faces_of
+    from aicad.kernel.frames import WORLD
+
+    if body is None:
+        raise ModelError(f"needs an existing body to wrap onto {feature.onto}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    key = _nonempty(_face(body, feature.onto, feature, roles)).one()
+    face = next((f for f in faces_of(body.shape) if f.IsSame(key.face)), key.face)  # its orientation in the solid
+    sketch = feature.sketch
+    what = "wrap cut" if feature.cut else "wrap"
+    head = f"{what} onto {feature.onto} failed"
+    with _kernel_errors(feature, head):
+        if sketch.kind == "text":
+            dims = sketch.dims
+            flats = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], WORLD)
+        else:
+            flats = [_sketch_face_of(sketch.kind, sketch.dims, WORLD, feature).face]
+        if feature.turn:
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+            from OCP.gp import gp_Ax1, gp_Dir
+            from OCP.TopoDS import TopoDS
+
+            spin = gp_Trsf()
+            spin.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(feature.turn))
+            flats = [TopoDS.Face(BRepBuilderAPI_Transform(f, spin, True).Shape()) for f in flats]
+        tool, stretch = wrap.wrap_tool(feature, face, flats, feature.depth, feature.cut, feature.at, head,
+                                       lean=math.tan(math.radians(feature.taper)))
+    if notes is not None and stretch > WRAP_STRETCH:
+        notes.append((feature, "wrap-stretch", f"lengths along {feature.onto} stretch up to {100 * stretch:.1f}% "
+                                               "away from the anchor (the face is not developable there)"))
+    _note_tool(feature, None, tool.shape, curved=True)
+    with _kernel_errors(feature, head):
+        return wrap.joined(body, tool, feature.cut, feature, head)
+
+
+WRAP_STRETCH = 0.005  # a wrap stretching lengths by more than this (0.5%) says so
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -1509,7 +1590,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                              "until one is drafted, or tangent), so the edge between them is no corner to round")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
-        return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2")
+        return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2", radii=feature.radii,
+                      notes=notes)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
     if isinstance(feature, Split):
@@ -1523,6 +1605,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         if drilled is not None:  # its axis, which the drawing's AF callout reads
             drilled[(feature, None)] = frame
         return flats(body, frame, feature)
+    if isinstance(feature, Wrap):
+        return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Flange, Louvres)):  # the PC case: sheet metal (`kernel.sheet`)
         from aicad.kernel import sheet
 
@@ -1609,7 +1693,10 @@ def _placement_order(part: Part) -> list[Step]:
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
-        return [placing[id(child)]] if child is not None and id(child) in placing else []
+        first = [placing[id(child)]] if child is not None and id(child) in placing else []
+        if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it
+            first += cuts_of.get(id(port.ref.part), [])
+        return first
 
     def after_frame(ref) -> list[Step]:
         if ref is None:
@@ -1649,7 +1736,7 @@ def _placement_order(part: Part) -> list[Step]:
         if kind == "cut":
             parts = [what.target, *what.parts]
             return ([placing[id(p)] for p in parts if id(p) in placing]
-                    + [meeting_step[id(r.meeting)] for r in what.regions if id(r.meeting) in meeting_step]
+                    + [meeting_step[id(m)] for r in what.regions for m in r.meetings if id(m) in meeting_step]
                     + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
                     + earlier_cuts(step))
         return after_frame(what.anchor)
@@ -1798,6 +1885,10 @@ def port_frame(built: Built, port: Port) -> PortFrame:
     face is reported on the port itself: its path (`enc.case.rim: ...`) and
     the line that declared it."""
     try:
+        if isinstance(port.ref, Facing):  # an outer face by its normal (step-by-step spec §2 A)
+            from aicad.kernel.facing import facing_frame
+
+            return PortFrame(facing_frame(built, port.ref))
         if port.kind == "pattern":
             return _pattern_frame(built, port)
         if not isinstance(port.ref, Ref):
@@ -2325,9 +2416,21 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             else:
                 anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places
                 moving = port_frame(moving_built, what.moving)
-            trsf = joint_transform(anchor, moving.frame, what.offset, turn, what.flip)
+            offset = what.offset
+            point = getattr(what, "_point", None)
+            if point is not None:  # attach(at=): a point in the axes of the part the anchor belongs to
+                host = moved_child(part, what.anchor) if isinstance(what.anchor, Port) else None
+                local = anchor
+                if host is not None and built.children[host.name].placement is not None:
+                    local = anchor.transformed(built.children[host.name].placement.Inverted())
+                u, v = uv_of(point, local, str(what.anchor), moving_child.path)
+                offset = (offset[0] + u, offset[1] + v, offset[2])
+            trsf = joint_transform(anchor, moving.frame, offset, turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
+            if point is not None:
+                built.placed_by[moving_child.name] = {**built.placed_by[moving_child.name], "point": str(point),
+                                                      "offset": [_q(c) for c in offset]}
     _belt_steps(part, built)
     return built
 

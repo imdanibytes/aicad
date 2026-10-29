@@ -25,6 +25,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
 | `Draft(faces, angle, neutral)` | `faces` |  |
+| `Wrap(sketch, onto, depth, *, cut=False, at=(0*mm, 0*mm), taper=0*deg, turn=0*deg)` | `top`, `side` |  |
 | `Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
 | `Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
 | `Corner(a, b, *, kind="overlap", gap=0.2*mm, relief=None)` | `faces`, `relief` |  |

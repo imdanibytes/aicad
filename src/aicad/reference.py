@@ -22,6 +22,7 @@ from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import (
     Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Rib, Shell, Split, Sweep,
+    Wrap,
 )
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
@@ -36,7 +37,7 @@ from aicad.thread.feature import Thread
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Rib, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Flange, Louvres, Corner,
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, Flange, Louvres, Corner,
                                         Hem, Jog, Embosses, ExtrudedHoles, Perforation,
                                         WrenchFlats)
 
@@ -105,7 +106,10 @@ METHODS = {
     Fillet: ("continuity=\"G2\" (curvature continuous, a moulding's or a casting's smooth rim) in place of the "
              "rolling ball's G1, whose curvature jumps 1/r at each edge: each round face between two kept faces is "
              "rebuilt as one B-spline blend; it must close its loop (a rim all round, edges_between=(body.end, "
-             "body.side)); a corner where three rounds meet is refused; smooth(a, b, \"G2\") checks it"),
+             "body.side)), or ends on a flat third face (rebuilt round its end section); where three G2 rounds meet "
+             "the corner patch is G1 to each (OCCT-470: the note blend-corner gives its curvature jump); smooth(a, b, "
+             "\"G2\") checks it. A variable radius: r=(r0, r1) from each chain's start to its end, or [(t, r), ...] at "
+             "fractions along it (a smooth law); r reads as the smallest"),
     Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "
             "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle from +u; "
             "polar(n, r, start=180*deg/n) turns it half a pitch, so the holes straddle the centre lines, as a "
@@ -126,7 +130,9 @@ METHODS = {
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
            "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
            "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
-           "bin above them) comes after that feature"),
+           "bin above them) comes after that feature; spline sections are interpolated through their points at "
+           "parameters shared by all (OCCT-350), so a section can sit a little off the sketch's own spline (0.02mm "
+           "on a 20mm ring spaced unevenly)"),
     Sweep: ("along: a Spine in the owner's axes: Spine.lines([p0, p1, ...], bend=r) (straight legs, each corner a "
             "tangent arc of centreline radius r: a bent tube) or Spine.spline([p0, ...], start_tangent=, "
             "end_tangent=, closed=False) (closed=True: a periodic ring, no start or end); the profile lies square to "
@@ -146,7 +152,10 @@ METHODS = {
            "smooth=k, axis=\"z\") (a smooth implicit union, sliced into star-shaped rings); around=, along= set "
            "the points per ring and rings; side, and start/end where capped; wall=t builds it hollow (no Shell: "
            "inner, the cavity's faces) and open=\"start\" or \"end\" leaves that cap off (rim, the flat ring "
-           "between); cut=True removes it; never a pattern"),
+           "between); cut=True removes it; never a pattern. Skin.network(rings, guides) skins a curve network: rings "
+           "across (any point counts, a tip at either end) and >= 3 guides along, each crossing every ring, listed in "
+           "the order they cross (the Gordon surface: it runs through every ring and guide; wall=, open=, cut= as "
+           "Skin)"),
     HelicalSweep: ("profile: a Sketch in the axial half-plane (u the radius > 0, v along the axis; .at(u, v) moves it "
                    "there); placed .on(face) or .at(x, y, z, turn=): the axis is the frame's n through its origin, the "
                    "profile's half-plane at its +u; pitch per turn, right or left hand, starts copies; length along +n "
@@ -163,7 +172,13 @@ METHODS = {
             "side, and a curved or non-convex face can give several"),
     Draft: ("neutral: a datum, an origin or one planar face; each planar face tilts about the line where it meets "
             "the neutral plane, set to angle from its normal (the pull direction); a positive angle narrows the part "
-            "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
+            "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first; a curved "
+            "side ruled along the pull (a spline outline's) is drafted as a ruled face between its rims' offsets, "
+            "round a smooth loop, its caps planes square to the pull"),
+    Wrap: ("onto: one face; the sketch, drawn unplaced, is laid by lengths along the face (x along its u, y along "
+           "its v) from at=(x, y) (from the face's middle) and raised depth (cut=True: sunk); a Sketch.text glyph by "
+           "glyph; taper leans the sides in (0 to 45deg); turn rotates the sketch first; a doubly curved face "
+           "stretches it (info wrap-stretch says how far); top and side; off-face when it runs off the face"),
 }
 
 # Booleans between parts (spec M2d §1): recorded in an Assembly, between its direct children.

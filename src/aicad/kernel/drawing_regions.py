@@ -243,7 +243,8 @@ def read_region(solid, size) -> dict:
             ends.sort(key=lambda q: tuple(np.round(q, 6)))
             rec.update(shape="slot", slot=(ends[0], ends[1], 2 * float(cylinders[0][2])))
             return rec
-        if cylinders:
+        if cylinders:  # rounds along j with flats (a routed tenon's rounded edges): a box, its round edges noted
+            rec["rounded"] = (j, min(float(c[2]) for c in cylinders))
             return _other(rec, faces)
         rec.update(shape="prism", verts=_distinct([v for v in _vertices(solid)], j))
         return rec
@@ -253,12 +254,15 @@ def read_region(solid, size) -> dict:
 def _other(rec: dict, faces) -> dict:
     """A region of no shape read here (an oblique drill, a socket's bore): given by its box, seen along its thinnest
     axis; its smallest cylinder's diameter as `bore` when under half the next (a vent drilled at a slant through a
-    tube's wall)."""
+    tube's wall). A region whose rounds all lie along one shop axis among flats (a rounded edge) carries
+    `rounded`, (that axis, the least radius), and no `bore`."""
     lo, hi = rec["lo"], rec["hi"]
     k = int(np.argmin(hi - lo))
     radii = sorted({round(float(d[2]), 6) for kind, d in faces if kind == "cylinder"})
     # a drill through a tube's wall: its cylinder, well under the tube's own (the blank's round faces)
     bore = 2 * radii[0] if radii and (len(radii) == 1 or radii[0] < radii[1] / 2) else None
+    if rec.get("rounded"):  # its rounds lie along a shop axis: no slant bore
+        bore = None
     rec.update(shape="other", k=k, normal=np.eye(3)[k], depth=None, floor_pt=None, bore=bore)
     return rec
 

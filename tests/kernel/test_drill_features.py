@@ -124,14 +124,14 @@ def test_a_g2_round_shells():
     assert is_valid(built.body.shape)
 
 
-def test_a_g2_round_must_close_its_loop():
+def test_a_g2_round_may_end_on_a_flat_face():
+    """Once refused (a G2 round had to close its loop): freeform round two rebuilds the end face round its section."""
     class Open(Part):
         def build(self):
             self.body = Extrude(Sketch.rect(40 * mm, 30 * mm), 20 * mm)
             self.round = Fillet(4 * mm, edges_between=(self.body.end, self.body.side["+u"]), continuity="G2")
 
-    [err] = _errors(_built(Open()))
-    assert "G2 failed" in err.message and "cannot be made G2" in err.message
+    assert not _errors(_built(Open()))
 
 
 def test_fillet_continuity_is_g1_or_g2():
@@ -209,14 +209,37 @@ def test_lettering_raised_on_flat_and_curved_faces_and_sunk():
         assert len(built.faces(ref)) >= count  # one face or more a glyph
 
 
-def test_lettering_cannot_be_tapered():
+def test_lettering_is_drafted_by_its_own_inset():
+    """Once refused (OCCT-200): freeform round two insets each glyph's outline itself (`lettering.inset_wire`)."""
+    import numpy as np
+
+    from aicad.kernel import surfaces
+
     class Drafted(Part):
         def build(self):
             self.body = Extrude(Sketch.circle(25 * mm), 20 * mm)
-            self.text = Extrude(Sketch.text("C", 5 * mm).at(0 * mm, 0 * mm, 20 * mm), 0.6 * mm, taper=2 * deg)
+            self.text = Extrude(Sketch.text("CSD", 5 * mm).at(0 * mm, 0 * mm, 20 * mm), 0.6 * mm, taper=2 * deg)
 
-    with pytest.raises(AicadError, match="OCCT-200"):
-        evaluate(Drafted())
+    part = Drafted()
+    built = evaluate(part)
+    assert is_valid(built.body.shape)
+    worst = 0.0
+    for key in built.faces(part.text.side):
+        for u, v in surfaces.samples_uv(key.face, 5):
+            _, n = surfaces.normal(key.face, u, v)
+            lean = math.degrees(math.asin(min(1.0, abs(float(np.dot(n, (0, 0, 1)))))))
+            worst = max(worst, abs(lean - 2.0))
+    assert worst < 0.05  # the moulding lint's own reading tolerance
+
+
+def test_lettering_too_thin_for_its_draft_is_refused():
+    class Thin(Part):
+        def build(self):
+            self.body = Extrude(Sketch.circle(25 * mm), 20 * mm)
+            self.text = Extrude(Sketch.text("I", 3 * mm).at(0 * mm, 0 * mm, 20 * mm), 5 * mm, taper=10 * deg)
+
+    with pytest.raises(AicadError, match="too thin"):
+        evaluate(Thin())
 
 
 def test_a_text_sketch_is_extruded_only():

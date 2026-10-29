@@ -34,8 +34,17 @@ NAIL_SIZES = Source("bright round plain-head wire nails a UK merchant sells (EN 
                     note="the common sizes of merchants' listings; a nail gun's collated nails (2.8 or 3.1 x 63 to "
                          "90mm, ring shank) are another family")
 SKEW = Source("skew nailing", "a skew (toe) nail started about a third of its length from the joint, driven at "
-              "about 30deg to the face: about two thirds of it in the second member", "typical",
-              note="carpentry practice; aicad reads its pointside penetration as two thirds of its length")
+              "about 30deg to the member (to the square of the joint's face), the nails on alternate faces", "typical",
+              note="carpentry practice (the AWC's NDS 12.1.6.3 gives the same third and 30deg for toe-nails, from "
+                   "memory); aicad places each nail as a line from where it starts on the member's side face and "
+                   "reads its length in each member from the bodies as built (`aicad.kernel.framing.skew_lines`). "
+                   "Was two thirds of its length counted in the second member, wherever it went")
+SKEW_START = Source("where a skew nail starts", "about a third of the nail's length from the joint's face, on the "
+                    "side face of the member nailed through", "typical", note="carpentry practice (`SKEW`)")
+SKEW_ANGLE = Source("a skew nail's angle", "about 30deg to the member: to the square of the joint's face (along a "
+                    "stud standing on its plate), leaning in toward the member's middle", "typical",
+                    note="carpentry practice (`SKEW`); 30deg brings a nail started a third of its length up out of a "
+                         "47mm member's side to the joint at 17mm in, short of its middle")
 BIRDSMOUTH = Source("a rafter's birdsmouth", "its seat cut at most a third of the rafter's depth, so the rafter keeps "
                     "two thirds of its depth over the wall plate", "typical",
                     note="the common carpentry rule (TRADA's and the US span tables' notes give the same third)")
@@ -64,7 +73,8 @@ MIN_T = 7.0  # d: the member nailed through is at least this thick without pre-d
 # an unloaded end 7d (a loaded one (7 + 5 cos a)d, 12d), from an unloaded edge 3d
 ALONG_PRE, ACROSS_PRE, END_PRE, EDGE_PRE = 5.0, 3.0, 7.0, 3.0
 END_LOADED_PRE = 12.0
-SKEW_IN = 2.0 / 3.0  # of its length: a skew nail's pointside penetration (`SKEW`)
+SKEW_FROM = 1.0 / 3.0  # of its length: where a skew nail starts, from the joint's face (`SKEW_START`)
+SKEW_DEG = 30.0  # deg: a skew nail to the square of the joint's face (`SKEW_ANGLE`)
 # characteristic densities (kg/m3) by strength class (the timber card's C16, Polarlog; C24 350), for MIN_T's second
 # figure; a member of no listed class reads 350
 RHO_K = {"C16": 310.0, "C24": 350.0}
@@ -234,6 +244,117 @@ def row_counts(poly: list, along: float, across: float) -> list:
             count.append(int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1)
         j += 1
     return count
+
+
+def _turn(o, a, b) -> float:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def simplified(poly: list, tol: float = 1e-6) -> list:
+    """`poly` (2D, closed) counter-clockwise, its repeated and collinear points dropped."""
+    pts = []
+    for p in poly:
+        if not pts or math.hypot(p[0] - pts[-1][0], p[1] - pts[-1][1]) > tol:
+            pts.append(tuple(p))
+    if len(pts) > 1 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) <= tol:
+        pts.pop()
+    changed = True
+    while changed and len(pts) >= 3:
+        changed = False
+        for i in range(len(pts)):
+            o, a, b = pts[i - 1], pts[i], pts[(i + 1) % len(pts)]
+            span = math.hypot(b[0] - o[0], b[1] - o[1])
+            if abs(_turn(o, a, b)) <= tol * max(span, 1.0):
+                pts.pop(i)
+                changed = True
+                break
+    twice = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(pts, pts[1:] + pts[:1]))
+    return pts if twice >= 0 else list(reversed(pts))
+
+
+def convex(poly: list, tol: float = 1e-9) -> bool:
+    """Whether counter-clockwise `poly` turns left (or runs straight) at every corner."""
+    return all(_turn(poly[i - 1], poly[i], poly[(i + 1) % len(poly)]) >= -tol for i in range(len(poly)))
+
+
+def convex_parts(poly: list) -> list:
+    """A simple polygon (2D, either way round, no holes) as convex counter-clockwise pieces that tile it: its
+    triangles by ear clipping, merged across a shared edge while the merge stays convex (Hertel and Mehlhorn's
+    greedy merge, at most four times the fewest pieces). A convex `poly` is one piece."""
+    pts = simplified(poly)
+    if len(pts) < 3:
+        return []
+    if convex(pts):
+        return [pts]
+    tris, left = [], list(pts)
+    while len(left) > 3:
+        for i in range(len(left)):
+            o, a, b = left[i - 1], left[i], left[(i + 1) % len(left)]
+            if _turn(o, a, b) <= 1e-12:
+                continue  # a reflex (or flat) corner is no ear
+            if any(_inside_tri(p, o, a, b) for p in left if p not in (o, a, b)):
+                continue
+            tris.append([o, a, b])
+            left.pop(i)
+            break
+        else:  # no ear (a degenerate outline): what is left is one piece
+            break
+    pieces = tris + [left]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(pieces)):
+            for j in range(i + 1, len(pieces)):
+                got = _merge(pieces[i], pieces[j])
+                if got is not None:
+                    pieces[i] = got
+                    pieces.pop(j)
+                    merged = True
+                    break
+            if merged:
+                break
+    return [simplified(p) for p in pieces if len(p) >= 3]
+
+
+def _inside_tri(p, o, a, b) -> bool:
+    return _turn(o, a, p) >= -1e-12 and _turn(a, b, p) >= -1e-12 and _turn(b, o, p) >= -1e-12
+
+
+def _merge(p: list, q: list) -> list | None:
+    """Two counter-clockwise pieces sharing an edge (`p`'s s -> t, `q`'s t -> s) as one, if it is convex."""
+    for i in range(len(p)):
+        s, t = p[i], p[(i + 1) % len(p)]
+        for j in range(len(q)):
+            if q[j] == t and q[(j + 1) % len(q)] == s:
+                a = p[i + 1:] + p[:i + 1]  # t ... s
+                b = q[j + 1:] + q[:j + 1]  # s ... t
+                out = a + b[1:-1]
+                return out if convex(simplified(out)) else None
+    return None
+
+
+def skew_room(contact: float, d: float, along_grain: bool) -> int:
+    """How many skew nails of `d` mm one side face of a member holds in a row over a contact `contact` mm long (the
+    joint's face, along the row): 10d apart (12d from 5mm) where the row runs along the member's grain, 5d across
+    it, each 5d from the contact's ends (`EC5_NAILS`, unloaded)."""
+    gap = (along(d) if along_grain else ACROSS) * d
+    if contact < 2 * EDGE * d - 1e-9:
+        return 0
+    return int(math.floor((contact - 2 * EDGE * d) / gap + 1e-9)) + 1
+
+
+def skew_places(nails: int, middle: float, d: float, along_grain: bool) -> list:
+    """`[(side, at)]` of `nails` skew nails: on alternate side faces (+1 first), each face's row centred on
+    `middle` (mm along the row) at `skew_room`'s spacing."""
+    gap = (along(d) if along_grain else ACROSS) * d
+    counts = {1: (nails + 1) // 2, -1: nails // 2}
+    out, seen = [], {1: 0, -1: 0}
+    for i in range(nails):
+        side = 1 if i % 2 == 0 else -1
+        k = counts[side]
+        out.append((side, middle + (seen[side] - (k - 1) / 2) * gap))
+        seen[side] += 1
+    return out
 
 
 # --- framing anchors: hurricane ties and stud-plate ties ----------------------------------------------------------

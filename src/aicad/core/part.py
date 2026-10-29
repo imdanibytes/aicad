@@ -322,6 +322,24 @@ class Joint:
         object.__setattr__(self, "_how", "joint()")
 
 
+@dataclass(frozen=True)
+class Facing:
+    """`part.facing("+z", at=None)` (step-by-step spec §2 A): `part`'s outer planar face whose outward normal is
+    `direction` in its own axes, the outermost along it (under the point `at`, an `xyz`, when given); resolved on
+    the evaluated body (`kernel.facing`)."""
+
+    part: "Part"
+    direction: tuple[float, float, float]
+    at: object = None
+    source: str | None = dataclasses.field(default=None, compare=False)
+
+    def __str__(self) -> str:
+        from aicad.core.directions import direction_name
+
+        at = "" if self.at is None else f", at={self.at}"
+        return f'facing("{direction_name(self.direction)}"{at})'
+
+
 # The 1d name of a joint (a `mate()` is a joint with no offset, turn or flip).
 Mate = Joint
 
@@ -1196,6 +1214,9 @@ class Part(Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
+        if not name.startswith("_") and isinstance(value, (list, tuple)) and _listed_nodes(value):
+            self._assign_list(name, value)
+            return
         if not name.startswith("_") and isinstance(value, _CONTAINERS):
             held = _held_node(value)
             if held is not None:
@@ -1277,6 +1298,24 @@ class Part(Node):
             self._external[name] = value
         object.__setattr__(self, name, value)
 
+    def _assign_list(self, name: str, items) -> None:
+        """`self.studs = [Stud(...).at(...) for x in xs]` (step-by-step spec §2 C): each new part registered as
+        `studs[0]`, `studs[1]` ..., each with its own class and params (a pattern's instances share one), and each
+        kit call as `jb[0]` ..., its nodes `jb[0]_<role>`; `self.studs` is then the list of them. Only an Assembly
+        holds parts and kit calls, as one at a time."""
+        source = caller_source()
+        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
+            raise reserved_name_error(self.path, name, source)
+        if name in self.__dict__ or name in self._param_specs or name in self._ports:
+            raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
+        for i, item in enumerate(items):
+            if _is_kit_joint(item):
+                self._assign_kit(f"{name}[{i}]", item)  # its nodes `<name>[i]_<role>`, as `<name>_<role>` alone
+            else:
+                object.__setattr__(item, "_listed", True)
+                setattr(self, f"{name}[{i}]", item)
+        object.__setattr__(self, name, NodeList(items))
+
     def _assign_kit(self, name: str, joint) -> None:
         """`self.fl = wood.finger_joint(...)` (spec M2d §2): register each
         node the kit call made as `self.<name>_<role>` (`fl_meeting`,
@@ -1310,7 +1349,7 @@ class Part(Node):
         self._kit_calls.append(call)
         object.__setattr__(self, name, joint)
         for rider, host in getattr(joint, "rides", ()):  # a kit's parts that ride on each other (a tie's two legs)
-            self._rides.append((getattr(self, f"{name}_{rider}"), getattr(self, f"{name}_{host}"), joint.source))
+            self._rides.append((self.__dict__[f"{name}_{rider}"], self.__dict__[f"{name}_{host}"], joint.source))
 
     def _add_instances(self, pattern: "PartPattern") -> None:
         """Register one child per instance of `pattern` (just assigned):
@@ -1396,20 +1435,47 @@ class Part(Node):
             for i, size in enumerate(self.SIZES):
                 self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(x, 0*mm), depth, cut=True))
 
+        A list of new parts and kit calls is named as `self.<name> = [...]`
+        would name it (`<name>[0]` ...: step-by-step spec §2 C) and returned
+        as the list left at `self.<name>`; an empty one records nothing.
         The name is checked as an assignment is: a Python identifier, not
         private (`_`), not reserved, not already taken."""
         source = caller_source()
         if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
             raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
                              f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
-        if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node):
-            raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern or kit "
-                             f"call, got {type(node).__name__}", path=self.path, code="bad-feature-args",
-                             source=source)
+        if isinstance(node, (list, tuple)) and not node and name not in self.__dict__ and name not in self._ports:
+            object.__setattr__(self, name, NodeList())  # a list that came out empty: nothing to register
+            return self.__dict__[name]
+        if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node) \
+                and not (isinstance(node, (list, tuple)) and _listed_nodes(node)):
+            raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern, kit "
+                             f"call or a list of new parts and kit calls, got {type(node).__name__}", path=self.path,
+                             code="bad-feature-args", source=source)
         if name in self.__dict__ or name in self._ports:
             raise DuplicateNameError(f"'{name}' is already defined in {self.path}", path=self.path, source=source)
         setattr(self, name, node)
-        return node
+        return self.__dict__[name]
+
+    def facing(self, direction: "str | tuple", *, at: object = None) -> Port:
+        """This part's outer face by its outward normal, as a port its assembly attaches to with no port declared
+        (step-by-step spec §2 A): of its planar faces facing `direction` (`"+z"`, in its own axes), the outermost
+        along it; with `at=xyz(...)`, the outermost under that point. Its frame is the face's nominal frame (a
+        Box's top: its centre), else its centroid frame. Only its assembly uses it: `attach(self.rail.facing("-z"),
+        to=self.base.facing("+z"), at=xyz(x=-120*mm))`; in its own build() a part names its faces by feature."""
+        from aicad.core.directions import direction as unit
+
+        source = caller_source()
+        if _recording.get() is self:
+            raise ModelError(f"{self.path}.facing() is how an assembly names a child's outer face; in its own build() "
+                             f"name the face by its feature (self.plate.top, self.plate.face(\"+z\"))",
+                             path=self.path, code="bad-feature-args", source=source)
+        if at is not None and not isinstance(at, PartPoint):
+            raise ModelError(f"{self.path}.facing() at= is a point in its own axes, xyz(x=..., y=...), got "
+                             f"{value_text(at)}", path=self.path, code="bad-feature-args", source=source)
+        n = unit(direction, f"{self.path}.facing() direction", source)
+        facing = Facing(self, n, at, source)
+        return Port(self, str(facing), facing, kind="face")
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
              load: object = None, power: object = None, pins: object = None, isolated: object = None,
@@ -1448,8 +1514,14 @@ class Part(Node):
         pin's `source`, "low-side switched: M- is not GND"), so `commons` never joins it to the part's ground, and a
         load reversed on it reads as reversed, never as a ground short. A forwarded port keeps its child's pins,
         isolation and `common` and may give none of them (one terminal, one pin set: declare them on the child's own
-        port); an export takes none."""
+        port); an export takes none.
+
+        A list of children (`self.port("joists", self.joists)`, step-by-step spec §2 C) exports each as
+        `joists[i]` and returns their ports, in order."""
         source = caller_source()
+        if isinstance(ref, NodeList) and all(isinstance(item, Part) for item in ref):
+            return [self._export(f"{name}[{i}]", item, face, hardware, load, source, power, pins, isolated, common)
+                    for i, item in enumerate(ref)]
         if power is not None and not isinstance(power, Power):
             raise PowerError(f"power= is an aicad Power like Power.out(48*V, 7.3*A), got {value_text(power)}",
                              path=f"{self.path}.{name}", code="bad-power", source=source)
@@ -2415,12 +2487,18 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
             f"{how} takes ports or datums, got the face {value}; declare a port on it (self.port(name, {value}))",
             path=part.path, code="bad-joint", source=source,
         )
+    owner = getattr(value, "_owner", None) if isinstance(value, Feature) else None
+    if owner is not None and owner._owner is part:
+        port = owner._ports.get(value._name)
+        if port is not None and port.ref is value:  # a feature exported under its own name: its port
+            return port
     raise ModelError(f"{how} takes ports or datums, got {_what(value)}{_param_note(part, value)}", path=part.path,
                      code="bad-joint", source=source)
 
 
-def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None) -> None:
-    """Record a joint made by `how` (`"joint()"` or `"mate()"`) at `source`."""
+def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None, point=None) -> None:
+    """Record a joint made by `how` (`"joint()"`, `"attach()"` or `"mate()"`) at `source`; `point` (attach's `at=`)
+    the anchor's point in its part's own axes."""
     verb = how.removesuffix("()")
     part = _recording.get()
     if part is None:
@@ -2499,6 +2577,9 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
         )
     if moving.kind == "pattern" and (offset[0] != 0 or offset[1] != 0):
         raise ModelError(PATTERN_OFFSET, path=part.path, code="bad-joint", source=source)
+    if point is not None and moving.kind == "pattern":
+        raise ModelError(f"{how} of two hole patterns puts the holes on the holes, so it takes no at=; drop it",
+                         path=part.path, code="bad-joint", source=source)
     got = Joint(anchor, moving, offset, 0.0 if turn is None else require(turn, "angle", f"{verb} turn", source).value,
                 flip)
     object.__setattr__(got, "_source", source)
@@ -2506,6 +2587,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     # A pattern joint without `turn=` takes its one candidate turn, or is
     # `ambiguous-joint` (spec §3.6): evaluation needs to know it was not given.
     object.__setattr__(got, "_turn_given", turn is not None)
+    object.__setattr__(got, "_point", point)
     part._joints.append(got)
 
 
@@ -2531,6 +2613,33 @@ def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * m
     turn takes it, and one that fits at several is `ambiguous-joint`
     (`turn` omitted means 0deg for any other joint)."""
     _joint(anchor, moving, offset, turn, flip, "joint()", caller_source())
+
+
+def attach(moving: object, *, to: object, at: object = None, gap: Quantity = 0 * mm, turn: Quantity | None = None,
+           flush: bool = False) -> None:
+    """One step of an assembly's `build()` (step-by-step spec §2 B): put the child that owns `moving` against `to`,
+    face to face as `joint()`'s frames (`flush=True`: the two faces coincide instead, the part on the inside, a
+    peg flush with the board it is in), its port's origin at `at`, a point in the axes of the part `to` belongs to
+    (`xyz(x=-120*mm)`, the coordinate along the face's normal left out; a datum of this assembly: in its own axes),
+    else at `to`'s own origin; `gap` off it along its normal; turned `turn` about its normal (counterclockwise as
+    you look at `to`'s face: seen from below, for an underside).
+
+        attach(self.rail.foot, to=self.base.top, at=xyz(x=-120*mm, y=0*mm))   # the rail on the base's top
+        attach(self.rail.holes, to=self.base.left_holes)                     # through the left holes
+        attach(self.rail.facing("-z"), to=self.base.facing("+z"), at=xyz(x=-120*mm, y=0*mm))  # no ports declared
+
+    `to=` a child's `facing()` with no `at=` of its own takes the face under this `at`. It is a joint, recorded and
+    checked as one; two hole-pattern ports take no `at=` (the holes line up)."""
+    source = caller_source()
+    if at is not None and not isinstance(at, PartPoint):
+        raise ModelError(f"attach() at= is a point in the axes of the part it attaches to, xyz(x=..., y=...), got "
+                         f"{value_text(at)}", code="bad-joint", source=source)
+    if not isinstance(flush, bool):
+        raise ModelError(f"attach() flush= is True or False, got {value_text(flush)}", code="bad-joint", source=source)
+    if at is not None and isinstance(to, Port) and isinstance(to.ref, Facing) and to.ref.at is None:
+        facing = dataclasses.replace(to.ref, at=at)  # `to=self.base.facing("+z")`: its outermost face under `at`
+        to = Port(to.owner, str(facing), facing, kind="face")
+    _joint(to, moving, (0 * mm, 0 * mm, gap), turn, flush, "attach()", source, point=at)
 
 
 def mate(anchor: Port, moving: Port) -> None:
@@ -2610,6 +2719,24 @@ class Assembly(Part):
         from aicad.core.boolean import Meeting  # boolean imports this module
 
         return [f for f in self.record()._features if isinstance(f, Meeting)]
+
+
+class NodeList(list):
+    """The list `self.studs = [...]` left at `self.studs` (step-by-step spec §2 C): the parts and kit calls it
+    registered, as `studs[0]` ..., in order."""
+
+
+def _listed_nodes(items) -> bool:
+    """Whether `items` (a list or tuple) is all new parts and kit calls, the list form of naming them: no pattern
+    (its instances are already `name[i]`), no feature (a part's features stay one attribute each, or `add()`), none
+    assigned already. Anything else is a container as before."""
+    chain, part = set(), _recording.get()
+    while part is not None:  # the part recording and its ancestors are references (`self.c.others = (self,)`)
+        chain.add(id(part))
+        part = part._owner
+    return bool(items) and all(
+        (isinstance(item, Part) and item._owner is None and id(item) not in chain)
+        or (_is_kit_joint(item) and item.kit is None) for item in items)
 
 
 def _is_kit_joint(value: object) -> bool:

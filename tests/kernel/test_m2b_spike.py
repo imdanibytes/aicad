@@ -991,9 +991,11 @@ def test_a_face_parallel_to_the_neutral_plane_cannot_be_drafted():
 
 
 def test_a_curved_face_is_not_planar():
+    """A cylinder's side drafts along its axis (freeform round two); pulled across it, it is curved across the pull,
+    with no line to tilt about."""
     c = extrude("c", sketch_face("circle", {"r": 10}, WORLD), 20)
-    with pytest.raises(KernelOpError, match=r"c\.side is curved") as err:
-        faceops.draft(c, refs(c, Tag("c", "side")), 2, Frame((0.0, 0.0, 0.0), X, Y, Z), "draft")
+    with pytest.raises(KernelOpError, match=r"c\.side is curved across the pull") as err:
+        faceops.draft(c, refs(c, Tag("c", "side")), 2, Frame((0.0, 0.0, 0.0), Y, Z, X), "draft")
     assert err.value.code == "not-planar"
 
 

@@ -1,8 +1,8 @@
 """Fuzz the wood rules (the table): the equilibrium moisture content rises with humidity; a board's movement is
 linear in its size and its moisture change, and a year's shrink and swell add to its swing; the stock a thickness is
 dressed from is the thinnest that dresses to it; a random mortise and tenon in a leg either builds, its mortise cut to
-the tenon, or is refused for the one rule the sizes break. `ci` profile in the suite; `--hypothesis-profile=fuzz` for
-more."""
+the tenon and 2mm deeper, or is refused for the one rule the sizes break. `ci` profile in the suite;
+`--hypothesis-profile=fuzz` for more."""
 import math
 
 from hypothesis import given, settings
@@ -76,7 +76,7 @@ def test_a_mortise_and_tenon_builds_or_names_its_rule(t, w, length):
     errors = [d for d in result.diagnostics if d.level == "error"]
     lo, hi = rules.TENON_THICKNESS
     thick_ok = lo * 22 - 1e-6 <= t <= hi * 22 + 1e-6
-    deep_ok = length <= 68 - 6 + 1e-6
+    deep_ok = length + rules.MORTISE_EXTRA <= 68 - 6 + 1e-6  # the mortise runs 2mm past the tenon
     if thick_ok and deep_ok:
         assert not errors, [str(e) for e in errors]
         from OCP.BRepGProp import BRepGProp
@@ -84,8 +84,11 @@ def test_a_mortise_and_tenon_builds_or_names_its_rule(t, w, length):
 
         props = GProp_GProps()
         BRepGProp.VolumeProperties_s(result.built.children["leg"].local_body.shape, props)
-        assert math.isclose(props.Mass(), 68 * 68 * 300 - length * t * w, rel_tol=1e-6)
+        assert math.isclose(props.Mass(), 68 * 68 * 300 - (length + rules.MORTISE_EXTRA) * t * w, rel_tol=1e-6)
     else:
         assert len(errors) == 1 and errors[0].code == "bad-joinery", [str(e) for e in errors]
         msg = errors[0].message
-        assert ("a quarter to a half" in msg) if not thick_ok else ("through" in msg or "6mm" in msg), msg
+        if length > 68 + 1e-6:  # a tenon longer than the leg is deep: the rail does not end in it, read first
+            assert "runs on past" in msg, msg
+        else:
+            assert ("a quarter to a half" in msg) if not thick_ok else ("through" in msg or "6mm" in msg), msg

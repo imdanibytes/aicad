@@ -89,7 +89,8 @@ def test_the_examples_are_exactly_these():
     tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "examples"], cwd=REPO,
                              capture_output=True, text=True, check=True)  # what a commit would hold
     tops = {Path(p).parts[1] for p in tracked.stdout.split()}
-    assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob", "gearbox",  # G1 Task 7: the gearbox
+    assert tops == {"wall_bracket.py", "monitor_stand.py",  # step-by-step spec §2 E: written as steps
+                    "enclosure", "bookshelf", "knob", "gearbox",  # G1 Task 7: the gearbox
                     "slide",  # G2a Task 10: the slide
                     "stage",  # D1 Task 9: the stage
                     "plotter_axis",  # G2b Task 11: the plotter axis

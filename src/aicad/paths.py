@@ -154,6 +154,12 @@ def _parse(text: str, i: int = 0) -> tuple[list[Segment], int]:
         elif i < len(text) and text[i] == "[":
             j = _closing(text, i)
             bracket, i = text[i + 1:j], j + 1
+            suffix = _NAME.match(text, i) if i < len(text) and text[i] == "_" else None
+            if suffix is not None:  # a node a listed kit call made, `tenons[0]_meeting` (step-by-step spec §2 C)
+                name, bracket, i = f"{name}[{bracket}]{suffix.group()}", None, suffix.end()
+                if i < len(text) and text[i] == "[":  # and an index after it: `ties[0]_nails[1]`
+                    j = _closing(text, i)
+                    bracket, i = text[i + 1:j], j + 1
         segments.append((name, bracket, call))
         if i < len(text) and text[i] == ".":
             i += 1

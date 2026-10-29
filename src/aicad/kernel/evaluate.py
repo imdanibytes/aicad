@@ -29,7 +29,7 @@ from aicad.core.features import (
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
+from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
@@ -1693,7 +1693,10 @@ def _placement_order(part: Part) -> list[Step]:
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
-        return [placing[id(child)]] if child is not None and id(child) in placing else []
+        first = [placing[id(child)]] if child is not None and id(child) in placing else []
+        if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it
+            first += cuts_of.get(id(port.ref.part), [])
+        return first
 
     def after_frame(ref) -> list[Step]:
         if ref is None:
@@ -1882,6 +1885,10 @@ def port_frame(built: Built, port: Port) -> PortFrame:
     face is reported on the port itself: its path (`enc.case.rim: ...`) and
     the line that declared it."""
     try:
+        if isinstance(port.ref, Facing):  # an outer face by its normal (step-by-step spec §2 A)
+            from aicad.kernel.facing import facing_frame
+
+            return PortFrame(facing_frame(built, port.ref))
         if port.kind == "pattern":
             return _pattern_frame(built, port)
         if not isinstance(port.ref, Ref):
@@ -2409,9 +2416,21 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             else:
                 anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places
                 moving = port_frame(moving_built, what.moving)
-            trsf = joint_transform(anchor, moving.frame, what.offset, turn, what.flip)
+            offset = what.offset
+            point = getattr(what, "_point", None)
+            if point is not None:  # attach(at=): a point in the axes of the part the anchor belongs to
+                host = moved_child(part, what.anchor) if isinstance(what.anchor, Port) else None
+                local = anchor
+                if host is not None and built.children[host.name].placement is not None:
+                    local = anchor.transformed(built.children[host.name].placement.Inverted())
+                u, v = uv_of(point, local, str(what.anchor), moving_child.path)
+                offset = (offset[0] + u, offset[1] + v, offset[2])
+            trsf = joint_transform(anchor, moving.frame, offset, turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
+            if point is not None:
+                built.placed_by[moving_child.name] = {**built.placed_by[moving_child.name], "point": str(point),
+                                                      "offset": [_q(c) for c in offset]}
     _belt_steps(part, built)
     return built
 

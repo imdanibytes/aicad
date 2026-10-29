@@ -30,9 +30,9 @@ def test_it_builds_clean(result):
     loud = [d for d in result.diagnostics if d.level in ("error", "warning")]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
     names = [c.name for c in result.checks]
-    assert len(names) == 11 and sum(n.startswith("wood mt_") for n in names) == 8
+    assert len(names) == 11 and sum(n.startswith("wood tenons[") for n in names) == 8
     stock = {d.path.rsplit(".", 1)[-1]: d.message for d in result.diagnostics if d.code == "wood-stock"}
-    assert "12/4" in stock["leg_0"] and "5/4" in stock["apron_s"]
+    assert "12/4" in stock["legs[0]"] and "5/4" in stock["apron_s"]
 
 
 def test_the_top_moves_freely(result):
@@ -41,7 +41,8 @@ def test_the_top_moves_freely(result):
     # round two: in its thickness from its underside on the aprons, the aprons and breadboards moving too
     assert "25mm thick along z, it moves 0.54mm in its thickness, from the face it rests on (apron_n" in move.message
     assert "about its glued joints (apron_n, apron_s, apron_e, apron_w); its pins (end_e, end_w)" in move.message
-    tenons = [c for c in result.checks if c.name.startswith("wood mt_")]
+    tenons = [c for c in result.checks if c.name.startswith("wood tenons[")]
+    assert len(tenons) == 8
     assert all("its tenon moves 0.84mm across its 75mm glued width" in c.message for c in tenons)
     stock = {d.path.rsplit(".", 1)[-1]: d.message for d in result.diagnostics if d.code == "wood-stock"}
     assert "its 25mm thickness 0.54mm; no cup (quartersawn)" in stock["top"], stock["top"]

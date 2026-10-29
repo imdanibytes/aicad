@@ -98,10 +98,36 @@ __main_part__ = Kit
 
 A milled, a printed and an oak panel, side by side: each part is linted for its own process, so the same 0.6mm sheet is too thin where it is printed and where it is milled, not as oak veneer ([Processes and materials](docs/guide/materials.md) has the build). [An assembly](docs/guide/assemblies.md) places children with joints and checks the gaps between them, and builds machines of sub-assemblies.
 
+## Step by step
+
+An assembly's `build()` reads as the steps a person would say: make a part, attach it to what holds it. "Make a base, attach a rail through its left holes, make a VESA 100 head with a boss extruded up to the pad's back face, attach it to the rail's front" is [examples/monitor_stand.py](examples/monitor_stand.py):
+
+```python fragment
+class Head(Part):
+    def build(self):
+        self.pad = Extrude(VESA.pad_outline(), VESA.plate)                       # VESA = vesa.MIS_D(100)
+        self.holes = Holes(VESA.hole, at=VESA.pattern()).through(self.pad.start)
+        self.behind = Datum.frame(at=(0 * mm, 0 * mm, VESA.plate + 30 * mm), normal="-z")
+        self.boss = Extrude(Sketch.rect(40 * mm, 60 * mm).on(self.behind), until=self.pad.end)
+        self.port("back", self.boss.start)
+
+
+class MonitorStand(Assembly):
+    def build(self):
+        self.base = Base()
+        self.rail = Rail()
+        attach(self.rail.foot, to=self.base.left_holes, turn=0 * deg)   # hole patterns: the holes land on the holes
+        self.head = Head()
+        attach(self.head.back, to=self.rail.facing("-y"), at=xyz(x=0 * mm, z=self.rail.height - 60 * mm))
+```
+
+`attach(moving, to=..., at=xyz(...))` places a child against another by ports or by a child's outer face, `facing("-y")`, at a point in that child's own axes, so no step works out a coordinate in the assembly's. A list names its parts (`self.legs = [Leg() for ...]` is `legs[0]` ...) and its kit joints (`self.tenons = [wood.mortise_tenon(leg, apron) for ...]`). [The table](examples/table/parts/table.py) is written this way: the top, a leg under each corner, the aprons against its underside, the tenons, the breadboard ends against its shoulders, the pegs, the buttons.
+
 ## The examples
 
 Each is an aicad project built clean in CI; [The examples](docs/guide/examples.md) describes each in full, with its renders.
 
+- [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as steps, each part attached to what holds it.
 - [examples/wall_bracket.py](examples/wall_bracket.py): a printed shelf bracket, one keyed `Sketch.path` profile modelled on its side as it prints. [iso](docs/images/m2d/examples/wall-bracket-iso.png)
 - [examples/enclosure/](examples/enclosure/): a printed case for a bought-in PCB: inserts, countersunk lid screws and a USB-C opening cut by its plug. [iso](docs/images/m2d/examples/enclosure-iso.png)
 - [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts. [iso](docs/images/m2d/examples/bookshelf-iso.png)

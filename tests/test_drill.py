@@ -1,8 +1,8 @@
 """The drill housing example (`examples/drill`): it builds, its two halves not interfering; the rims are G2 (their
 curvature continuous: `continuity` reads no jump); the bosses meet the wall's inside; the letters stand and sink
-0.4mm; the moulding lints report what is true of the model (undrafted letters, OCCT-200; sharp feet; solid bosses'
-sink, and their walls' sink risk, a note; long, straight core pins) and nothing else; the fab pack finds the five PT
-K30 screws (hardware spec §5); its size is the docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
+0.4mm, drafted; the moulding lints report what is true of the model (sharp feet; solid bosses' sink, and their
+walls' sink risk, a note; long, straight core pins) and nothing else; the fab pack finds the five PT K30 screws
+(hardware spec §5); its size is the docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
 import shutil
 from pathlib import Path
 
@@ -32,19 +32,15 @@ def test_it_builds_its_halves_apart(result):
     assert any("pilot wall" in c.name for c in result.checks)  # the right half's bosses round their PT K30 pilots
 
 
-def test_the_lints_report_the_letters_the_sharp_feet_the_bosses_and_the_pins_only(result):
+def test_the_lints_report_the_sharp_feet_the_bosses_and_the_pins_only(result):
     warned = [d for d in result.diagnostics if d.level == "warning"]
-    assert {d.code for d in warned} == {"mould-draft", "mould-inside-corner", "mould-sink", "mould-core-pin"}
+    assert {d.code for d in warned} == {"mould-inside-corner", "mould-sink", "mould-core-pin"}  # the letters drafted
     sinks = [d for d in warned if d.code == "mould-sink"]
     assert len(sinks) == 1 and ".boss[" in sinks[0].message and "10mm thick" in sinks[0].message  # solid below the pilots
     pins = {d.path: d.message for d in warned if d.code == "mould-core-pin"}
     assert set(pins) == {"drill.right", "drill.left"}
     assert ".pilots[" in pins["drill.right"] and "12mm deep, 5 x" in pins["drill.right"]
     assert ".clear[" in pins["drill.left"] and "straight" in pins["drill.left"]
-    drafts = [d for d in warned if d.code == "mould-draft"]
-    assert len(drafts) == 2  # the letters' sides, one finding a half (OCCT-200)
-    for d in drafts:
-        assert (".logo.side" in d.message or ".rating.side" in d.message) and "Plastic Injection Molding" in d.message
     # the bosses' 3.3mm walls round their pilots are over 60% of the 2mm wall: a note, not a warning
     [sink] = [d for d in result.diagnostics if d.code == "mould-boss-sink"]
     assert sink.level == "info" and "5 of its 5 bosses" in sink.message and "3.33mm" in sink.message

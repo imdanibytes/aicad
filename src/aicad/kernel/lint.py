@@ -71,7 +71,8 @@ from aicad.errors import AicadError
 from aicad.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
+from aicad.kernel.faces import (FaceKey, Rays, area, centroid, faces_of, is_planar, plane_normal, ray_inside, solids_of,
+                               volume_props)
 from aicad.kernel.ops import _done, _kernel_errors, _noise
 from aicad.process import PROCESSES, print_direction_of, process_of
 from aicad.profile import Profile
@@ -1356,13 +1357,21 @@ IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
 
 
 class _Classifier:
-    """Points against one solid, with a reused classifier: IN or not."""
+    """Points against one solid: IN or not, by counting a ray's crossings (`faces.ray_inside`), else by OCCT's solid
+    classifier, made when first needed."""
 
     def __init__(self, shape):
         self.shape = shape
-        self.c = BRepClass3d_SolidClassifier(shape)
+        self.rays = Rays()
+        self.rays.Load(shape, 1e-7)
+        self.c = None
 
     def inside(self, p: Vec) -> bool:
+        found = ray_inside(self.rays, p)
+        if found is not None:
+            return found
+        if self.c is None:
+            self.c = BRepClass3d_SolidClassifier(self.shape)
         self.c.Perform(gp_Pnt(*p), _EPS)
         return self.c.State() == TopAbs_IN
 

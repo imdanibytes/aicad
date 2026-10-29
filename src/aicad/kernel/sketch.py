@@ -24,7 +24,7 @@ from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
 from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.TopAbs import TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
-from OCP.collections import Array1_gp_Vec, HArray1_bool, HArray1_gp_Pnt
+from OCP.collections import Array1_gp_Vec, HArray1_bool, HArray1_double, HArray1_gp_Pnt
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pln, gp_Pnt, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
@@ -189,9 +189,9 @@ def _spline_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     and not rescaled (`Scale=False`): the parameters are chord lengths, so
     unit is already their size, and `Scale=True` lengthens one end's
     unevenly, bulging the curve off its points' path (OCCT-040)."""
-    key, _, points, t0, t1 = entry
+    key, _, points, t0, t1, *shared = entry
     try:
-        curve = _interpolate(frame, points, t0, t1)
+        curve = _interpolate(frame, points, t0, t1, shared[0] if shared else None)
     except Exception as err:  # Standard_Failure from the constructor (points within _INTERPOLATE_TOL) or Perform
         raise AicadError(f"{owner}.side[{key}]: the kernel could not interpolate this spline ({type(err).__name__}): "
                          f"two of its points may be closer than {_INTERPOLATE_TOL:g}mm", code="feature-failed") from err
@@ -200,13 +200,21 @@ def _spline_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(curve).Edge()
 
 
-def _interpolate(frame: Frame, points, t0, t1):
+def _interpolate(frame: Frame, points, t0, t1, at=None):
     """`GeomAPI_Interpolate`'s curve through `points` with the end tangents
-    given (`_spline_edge`), or None when it is not done."""
+    given (`_spline_edge`), at the parameters `at` (a loft's shared ones:
+    `evaluate._shared_params`) or its own chord lengths, or None when it is
+    not done."""
     pts = HArray1_gp_Pnt(1, len(points))
     for i, p in enumerate(points):
         pts.SetValue(i + 1, _pnt(frame, p))
-    interp = GeomAPI_Interpolate(pts, False, _INTERPOLATE_TOL)
+    if at is None:
+        interp = GeomAPI_Interpolate(pts, False, _INTERPOLATE_TOL)
+    else:
+        par = HArray1_double(1, len(at))
+        for i, t in enumerate(at):
+            par.SetValue(i + 1, float(t))
+        interp = GeomAPI_Interpolate(pts, par, False, _INTERPOLATE_TOL)
     if t0 is not None and t1 is not None:
         interp.Load(_vec(frame, t0), _vec(frame, t1), False)
     elif t0 is not None or t1 is not None:
@@ -294,7 +302,13 @@ def _edges(
         pts = HArray1_gp_Pnt(1, len(dims["points"]))
         for i, p in enumerate(dims["points"]):
             pts.SetValue(i + 1, _pnt(frame, p))
-        interp = GeomAPI_Interpolate(pts, True, _INTERPOLATE_TOL)
+        if "params" in dims:  # a loft's shared parameters (`evaluate._shared_params`)
+            par = HArray1_double(1, len(dims["params"]))
+            for i, t in enumerate(dims["params"]):
+                par.SetValue(i + 1, float(t))
+            interp = GeomAPI_Interpolate(pts, par, True, _INTERPOLATE_TOL)
+        else:
+            interp = GeomAPI_Interpolate(pts, True, _INTERPOLATE_TOL)
         interp.Perform()
         if not interp.IsDone():
             raise AicadError(f"{owner}: the kernel could not interpolate its closed spline", code="feature-failed")

@@ -15,7 +15,8 @@ Intake:
   steel belts (150 and 140mm wide) and a nylon cap ply over them, a halobutyl inner liner, a hard apex over each bead,
   and the tread and sidewalls one rubber (`tread_compound`).
 - Plain, not fancy: a symmetric touring tread (assumed): four straight grooves, a plain centre rib, slanted slots across
-  the middle ribs and wide slots out through the shoulders; no sipes and no sidewall lettering (aicad has no text).
+  the middle ribs and wide slots out through the shoulders; no sipes. The sidewalls carry the line's name and the size
+  code, raised (`Wrap`: a flat sketch laid on the curved sidewall by lengths along it).
 
 Options considered:
 1. The rubber moulded as one part, the layers set into it as parts of their own (`Cut` in the assembly: the green tire
@@ -51,7 +52,7 @@ modelled (the belts' ±22deg, the ply's 90deg).
 """
 import math
 
-from aicad import (Assembly, Cut, Datum, Extrude, Layup, Length, Mould, Part, Pose, Revolve, Sketch, check, deg,
+from aicad import (Assembly, Cut, Datum, Extrude, Layup, Length, Mould, Part, Pose, Revolve, Sketch, Wrap, check, deg,
                    mass, mm, pitched)
 from aicad.parts.tires import CordPly, PlyPart, cord_mass, tire_size
 
@@ -182,6 +183,15 @@ class Casing(Part):
             self.allow("mould-inside-corner", on=getattr(self, f"wear_{i}"),
                        reason="a wear bar's root, where it meets its groove's walls and floor, is left square here; "
                               "the mould's bar pocket is cut with a small radius, not modelled (a gap in the findings)")
+        # the sidewall lettering: the line's name on the +z side, the size code on the -z, each raised 1mm at the
+        # sidewall's crown (r 262.5mm, where it faces the side plate square), 14mm high, its sides drafted 6deg (the
+        # sidewall turns 4.3deg across a letter's height); turned 180deg so the letters' tops face the tread
+        for name, text, face in (("brand", "ASSURANCE", "side"), ("size_code", "205/55R16 91H", "mirror[side]")):
+            setattr(self, name, Wrap(Sketch.text(text, 14 * mm), onto=self.body.side[face], depth=1 * mm,
+                                     taper=6 * deg, turn=180 * deg))
+            self.allow("mould-inside-corner", on=getattr(self, name),
+                       reason="raised lettering's roots and the font's inside corners are left square here; the side "
+                              "plate's engraving is cut with a small ball cutter, which rounds them, not modelled")
 
     def checks(self):
         yield check("the tread is 11/32in deep, as listed", abs(DEPTH - LISTED_TREAD) < 1e-9)

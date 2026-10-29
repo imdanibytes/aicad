@@ -21,8 +21,18 @@ How (`g2_blend`), for each face of the rolling-ball fillet:
 Two neighbouring fillet faces share the section at their junction (computed once). The faces kept and the new ones
 are sewn into the solid.
 
-What it refuses: an edge chain that ends on a third face (the rolling ball's end faces would need rebuilding: G2
-blends here run round closed loops of edges, a rim), a fillet face that does not meet exactly two faces it blends."""
+Where a round ends (freeform round two, 2026-10-28):
+- round a closed loop of edges (a rim), it has no ends;
+- on a flat third face (a box's end): its end section lies in that face (`_Blend.end_station`: leaving each face
+  along the line where its tangent plane meets the end plane, with the curvature of that face's own edge there), and
+  the end face is rebuilt with the section in place of the rolling ball's arc (`_replace_edge`);
+- on a corner patch, where three rounds meet (OCCT's rolling ball leaves a sphere or a setback face): each round's end
+  section bounds a new patch, OCCT's plate filling tangent to each round (`_corner_patch`). Not G2: no OCCT filling
+  keeps a curvature constraint (OCCT-470), so the patch's largest curvature jump is measured and reported
+  (`blend-corner`, a warning).
+Refused: a round that ends on a curved face, two rounds meeting at a mitre (a sharp edge runs into the corner), a
+rolling-ball face OCCT split so that it no longer runs between its edge's two faces.
+"""
 import math
 from collections.abc import Hashable
 
@@ -30,11 +40,15 @@ import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling
+from OCP.BRepTools import BRepTools_ReShape
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import (
     Array1_double,
     Array1_int,
@@ -47,12 +61,14 @@ from OCP.Geom import Geom_BSplineSurface, Geom_Plane
 from OCP.GeomAPI import GeomAPI_IntCS, GeomAPI_Interpolate, GeomAPI_ProjectPointOnCurve
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from OCP.ShapeFix import ShapeFix_Solid
-from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL
-from OCP.TopExp import TopExp_Explorer
+from OCP.GeomAbs import GeomAbs_G1, GeomAbs_Plane
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_SHELL
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import surfaces
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_valid, volume
+from aicad.kernel.history import shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
 
@@ -235,6 +251,44 @@ class _Blend:
         db *= 1.0 if np.dot(db, chord) > 0 else -1.0  # on into B, away from A
         return section_poles(p0, p1, da, db, na, ka or 0.0, nb, kb or 0.0)
 
+    def end_station(self, s: float, plane) -> list[np.ndarray]:
+        """The section's poles at an open end `s` (0 or the length) where the round ends on a flat third face in
+        `plane` (`gp_Pln`): from A's spring end to B's, in that plane, leaving each face along the line where its
+        tangent plane meets the end plane, with the curvature of the face's own edge on that plane there (its normal
+        curvature that way over the cosine of the angle between the face's normal and the plane), so the end section
+        lies on the end face and meets both faces G2."""
+        t = self._at_length(s)
+        p0 = _v(self.ca.Value(t))
+        lo, hi = self.cb.FirstParameter(), self.cb.LastParameter()
+        w = min((lo, hi), key=lambda x: float(np.linalg.norm(_v(self.cb.Value(x)) - p0)))
+        p1 = _v(self.cb.Value(w))
+        nk = np.array((plane.Axis().Direction().X(), plane.Axis().Direction().Y(), plane.Axis().Direction().Z()))
+        origin = _v(plane.Location())
+        size = max(1.0, float(np.linalg.norm(p1 - p0)))
+        if max(abs(float(np.dot(q - origin, nk))) for q in (p0, p1)) > 1e-4 * size:
+            raise _Unblendable("the round's end does not lie on the face it ends on")
+        chord = p1 - p0
+        out = []
+        for face, uv, toward in ((self.a, self.c2a.Value(t), chord), (self.b, self.c2b.Value(w), -chord)):
+            _, n = surfaces.normal(face, uv.X(), uv.Y())
+            if n is None:
+                raise _Unblendable("a face it blends has no normal at the round's end")
+            d = np.cross(n, nk)
+            if float(np.linalg.norm(d)) < 1e-6:
+                raise _Unblendable("a face it blends lies in the plane of the face the round ends on")
+            d /= np.linalg.norm(d)
+            d *= 1.0 if np.dot(d, toward) > 0 else -1.0
+            m = n - float(np.dot(n, nk)) * nk
+            cos = float(np.linalg.norm(m))
+            if cos < 0.3:
+                raise _Unblendable("the face the round ends on meets a blended face at a grazing angle")
+            pr = surfaces.principal(face, uv.X(), uv.Y())
+            k = (pr.along(d) if pr is not None else 0.0) / cos
+            out.append((d, m / cos, k))
+        (da, ma, ka), (db, mb, kb) = out
+        poles = section_poles(p0, p1, da, -db, ma, ka, mb, kb)
+        return [q - float(np.dot(q - origin, nk)) * nk for q in poles]
+
     def deviation(self, surface, n: int) -> float:
         """How far the surface's two boundaries stray from the springs, read between the n stations."""
         worst = 0.0
@@ -248,57 +302,190 @@ class _Blend:
         return worst
 
 
-def _blends(shape, fillet_faces: list, feature: Hashable, head: str) -> list[_Blend]:
+def _edge_owners(shape) -> dict:
+    """Each edge of `shape` (by `IsSame`, through OCCT's hasher) with the faces it bounds."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    return ancestors
+
+
+def _owners(ancestors, edge, face) -> list:
+    """The faces other than `face` that `edge` bounds."""
+    if not ancestors.Contains(edge):
+        return []
+    return [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge)) if not f.IsSame(face)]
+
+
+def _blends(shape, fillet_faces: list, pairs: dict, feature: Hashable, head: str) -> tuple[list[_Blend], list]:
+    """The edge blends among `fillet_faces` (each rolling-ball face an edge generated, with its springs on the two
+    faces `pairs` names and the faces at its ends) and the corner patches (a face a vertex generated: where three
+    rounds meet)."""
+    ancestors = _edge_owners(shape)
     fset = {FaceKey(f) for f in fillet_faces}
-    kept = [f for f in faces_of(shape) if FaceKey(f) not in fset]
-    out = []
+    out, corners = [], []
     for face in fillet_faces:
-        springs, ends = [], []
+        pair = pairs.get(FaceKey(face))
+        if pair is None:
+            corners.append(face)
+            continue
+        springs: dict[int, tuple] = {}
+        ends, kept = [], []
         for edge in edges_of(face):
-            if BRep_Tool.Degenerated_s(edge):
-                continue
-            owners = [g for g in kept if any(edge.IsSame(e) for e in edges_of(g))]
-            if owners:
-                springs.append((owners[0], edge))
-            elif BRep_Tool.IsClosed_s(edge, face):
+            if BRep_Tool.Degenerated_s(edge) or BRep_Tool.IsClosed_s(edge, face):
                 continue  # a periodic face's seam
-            elif not any(edge.IsSame(e) for f in fillet_faces if not f.IsSame(face) for e in edges_of(f)):
-                ends.append(edge)
+            owners = _owners(ancestors, edge, face)
+            owner = owners[0] if owners else None
+            if owner is not None and FaceKey(owner) not in fset:
+                kept.append((owner, edge))
+            side = next((k for k in (0, 1) if owner is not None and FaceKey(owner) in pair[k]), None)
+            if side is not None and side not in springs:
+                springs[side] = (owner, edge)
+            else:
+                ends.append((edge, owner))
+        if len(springs) != 2 and len(kept) == 2:  # OCCT's history lost a face's image: its two kept faces are its own
+            springs = {0: kept[0], 1: kept[1]}
+            ends = [(e, o) for e, o in ends if not any(e.IsSame(k[1]) for k in kept)]
         if len(springs) != 2:
-            raise KernelOpError(feature, f"{head}: a rolling-ball face meets {len(springs)} faces, where a G2 blend "
-                                         "replaces a face between two (a corner where three rounds meet cannot be "
-                                         "made G2)")
-        (a, ea), (b, eb) = springs
-        if any(a.IsSame(g) and ea.IsSame(e) for g, e in springs[1:]):
-            raise KernelOpError(feature, f"{head}: a rolling-ball face meets one face on both sides")
-        out.append(_Blend(face, a, ea, b, eb))
-    return out
+            raise KernelOpError(feature, f"{head}: a rolling-ball face does not run between the two faces of its "
+                                         "edge (OCCT split it), so it cannot be rebuilt G2")
+        order = [e for e in edges_of(face)]  # A is the spring met first round the face's outline
+        (a, ea), (b, eb) = sorted(springs.values(), key=lambda s: next(i for i, e in enumerate(order) if e.IsSame(s[1])))
+        blend = _Blend(face, a, ea, b, eb)
+        blend.ends = ends
+        out.append(blend)
+    return out, corners
 
 
-def _check_closed_chains(shape, fillet_faces: list, blends: list[_Blend], feature, head: str) -> None:
-    """Refuse a chain of blends that ends on a third face: its end face would need its outline rebuilt."""
-    fset = {FaceKey(f) for f in fillet_faces}
-    for blend in blends:
-        for edge in edges_of(blend.face):
-            if edge.IsSame(blend.ea) or edge.IsSame(blend.eb) or BRep_Tool.Degenerated_s(edge):
-                continue
-            if BRep_Tool.IsClosed_s(edge, blend.face):
-                continue
-            others = [f for f in faces_of(shape) if not f.IsSame(blend.face) and any(edge.IsSame(e) for e in
-                                                                                      edges_of(f))]
-            if others and FaceKey(others[0]) not in fset:
-                raise KernelOpError(feature, f"{head}: the edges run into a third face, so the round ends there; a G2 "
-                                             "fillet goes round closed loops of edges (a rim, a cap's outline): round "
-                                             "the whole loop, or use continuity=\"G1\"")
+def _end_kind(blend: _Blend, ends_at: float, fset: set, corner_set: set):
+    """What the blend meets at its spring's end `ends_at` (an arc length, 0 or its length): `("chain", None, edge)`
+    another round of the same fillet, `("corner", face, edge)` a corner patch, `("face", face, edge)` a third face
+    the round ends on, or `("none", None, None)` (a closed spring)."""
+    if blend.closed:
+        return "none", None, None
+    p = _v(blend.ca.Value(blend._at_length(ends_at)))
+    best = None
+    for edge, owner in blend.ends:
+        c = BRepAdaptor_Curve(edge)
+        d = min(float(np.linalg.norm(_v(c.Value(x)) - p)) for x in (c.FirstParameter(), c.LastParameter()))
+        if best is None or d < best[0]:
+            best = (d, edge, owner)
+    if best is None or best[2] is None:
+        raise KernelOpError(blend.feature, f"{blend.head}: a round's end meets no face")
+    _, edge, owner = best
+    key = FaceKey(owner)
+    if key in corner_set:
+        return "corner", owner, edge
+    if key in fset:
+        c = BRepAdaptor_Curve(edge)
+        ends = [_v(c.Value(x)) for x in (c.FirstParameter(), c.LastParameter())]
+        chord = ends[1] - ends[0]
+        tangent = _v(blend.ca.DN(blend._at_length(ends_at), 1))
+        if float(np.linalg.norm(chord)) > 1e-9 and abs(float(np.dot(chord, tangent))) > \
+                0.2 * float(np.linalg.norm(chord) * np.linalg.norm(tangent)):
+            raise KernelOpError(blend.feature, f"{blend.head}: two rounds meet at a mitre, where a sharp edge runs "
+                                               "into the corner; round that edge first (the rim then runs tangent "
+                                               "all round), or round all three edges in this Fillet (edges_of=...)")
+        return "chain", None, edge
+    return "face", owner, edge
 
 
-def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: float) -> TaggedShape:
+def _iso(surface, u: float):
+    """The section of a blend surface at its spring parameter `u`: a curve across, from A's spring to B's."""
+    return surface.UIso(u)
+
+
+def _end_edge(face, curve):
+    """The edge of a blend `face` that lies on `curve` (one of its two end sections)."""
+    mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+    best = None
+    for edge in edges_of(face):
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        c = BRepAdaptor_Curve(edge)
+        q = c.Value((c.FirstParameter() + c.LastParameter()) / 2)
+        d = q.Distance(mid)
+        if best is None or d < best[0]:
+            best = (d, edge)
+    return best[1]
+
+
+def _replace_edge(face, old, curve):
+    """`face` with its edge `old` replaced by an edge on `curve` between the same two vertices (`BRepTools_ReShape`):
+    a third face the round ends on, round its G2 end section."""
+    old = TopoDS.Edge(old.Oriented(TopAbs_FORWARD))
+    v1, v2 = TopExp.FirstVertex_s(old), TopExp.LastVertex_s(old)
+    p1 = BRep_Tool.Pnt_s(v1)
+    first = curve.Value(curve.FirstParameter())
+    if first.Distance(p1) > curve.Value(curve.LastParameter()).Distance(p1):
+        curve = curve.Reversed()
+    made = BRepBuilderAPI_MakeEdge(curve, v1, v2)
+    if not made.IsDone():
+        raise _Unblendable("the end section does not meet the end face's corners")
+    edge = made.Edge()
+    reshape = BRepTools_ReShape()
+    reshape.Replace(old, edge)
+    return TopoDS.Face(reshape.Apply(face))
+
+
+def _corner_patch(corner, blend_ends: dict, kept_ancestors, fset: set):
+    """The corner patch rebuilt in place of the rolling ball's `corner` face: OCCT's plate filling
+    (`BRepOffsetAPI_MakeFilling`) bounded by the corner's edges, each now the end section of the blend it meets
+    (`blend_ends`: the old edge's G2 end edge and blend face) or a kept face's edge, tangent (G1) to that face.
+    Not G2: `BRepFill_Filling` takes only G0 and G1 edge constraints, and the G2 constraints of `GeomPlate` (curves
+    or points) do not survive its approximation to a B-spline (OCCT-470); `g2_blend` measures the jump left."""
+    filling = BRepOffsetAPI_MakeFilling(3, 15, 2, False, 1e-5, 1e-4, 1e-2, 0.1, 8, 9)
+    count = 0
+    for edge in edges_of(corner):
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        found = next((v for k, v in blend_ends.items() if k.IsSame(edge)), None)
+        if found is not None:
+            new_edge, support = found
+        else:
+            owners = _owners(kept_ancestors, edge, corner)
+            if not owners or FaceKey(owners[0]) in fset:
+                raise _Unblendable("a corner patch meets another corner patch, or nothing: only a corner where each "
+                                   "round meets the patch along one edge can be rebuilt")
+            new_edge, support = edge, owners[0]
+        filling.Add(new_edge, support, GeomAbs_G1, True)
+        count += 1
+    if count < 2:
+        raise _Unblendable("a corner patch has fewer than two edges")
+    filling.Build()
+    if not filling.IsDone():
+        raise _Unblendable("OCCT's plate filling could not fill the corner")
+    faces = faces_of(filling.Shape())
+    if len(faces) != 1:
+        raise _Unblendable("the corner patch is not one face")
+    return faces[0]
+
+
+def _rows(blend: _Blend, n: int, junction, end_plane: dict) -> list:
+    rows = []
+    for i in range(n + 1):
+        s = blend.length * i / n
+        if i in (0, n) and not blend.closed:
+            plane = end_plane.get(0 if i == 0 else 1)
+            rows.append(blend.end_station(s, plane) if plane is not None else junction(blend, s))
+        else:
+            rows.append(blend.station(s))
+    if blend.closed:
+        rows[-1] = rows[0]
+    return rows
+
+
+def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: float,
+             pairs: dict | None = None, notes: list | None = None) -> TaggedShape:
     """`filleted` (a rolling-ball fillet's result) with each of its `fillet_faces` replaced by a G2 blend between the
     same spring lines (the module's docstring), every face's tags carried: a kept face's to its sewn image, a fillet
-    face's to its blend."""
+    face's to its blend. `pairs` (`ops._rolled_pairs`): each rolling-ball face's two blended faces' images. A round
+    that ends on a third, flat face rebuilds that face round its end section; a corner patch where rounds meet is
+    rebuilt tangent to them (`_corner_patch`): its largest curvature jump is a `blend-corner` note in `notes`."""
     head = f"fillet r={r:g}mm G2 failed"
-    blends = _blends(filleted.shape, fillet_faces, feature, head)
-    _check_closed_chains(filleted.shape, fillet_faces, blends, feature, head)
+    pairs = pairs or {}
+    blends, corners = _blends(filleted.shape, fillet_faces, pairs, feature, head)
+    fset = {FaceKey(f) for f in fillet_faces}
+    corner_set = {FaceKey(f) for f in corners}
     shared: dict[tuple, list] = {}  # a junction's section, by its rounded spring points: computed once
 
     def key_of(poles) -> tuple:
@@ -313,26 +500,42 @@ def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: fl
         shared[key_of(poles)] = poles
         return poles
 
-    new_faces = {}
+    new_faces, rebuilt = {}, {}  # blend face -> its G2 face; a third face -> itself rebuilt round its end sections
+    blend_ends: dict = {}  # a rolling ball's end edge on a corner patch -> (the G2 end edge, the G2 face)
     try:
         for blend in blends:
+            blend.feature, blend.head = feature, head
+            kinds = {k: _end_kind(blend, at, fset, corner_set) for k, at in ((0, 0.0), (1, blend.length))}
+            end_plane = {}
+            for k, (kind, owner, _) in kinds.items():
+                if kind == "face":
+                    end_plane[k] = _plane_of(owner)
             n = max(8, int(math.ceil(blend.length / 1.5)))
             while True:
-                rows = []
-                for i in range(n + 1):
-                    s = blend.length * i / n
-                    rows.append(junction(blend, s) if i in (0, n) and not blend.closed else blend.station(s))
-                if blend.closed:
-                    rows[-1] = rows[0]
+                rows = _rows(blend, n, junction, end_plane)
                 surface = _surface(rows, blend.closed)
                 if blend.deviation(surface, n) <= TOL or n >= MAX_STATIONS:
                     break
                 n *= 2
-            new_faces[FaceKey(blend.face)] = BRepBuilderAPI_MakeFace(surface, 1e-7).Face()
+            face = BRepBuilderAPI_MakeFace(surface, 1e-7).Face()
+            new_faces[FaceKey(blend.face)] = face
+            u0, u1 = surface.Bounds()[0], surface.Bounds()[1]
+            for k, (kind, owner, edge) in kinds.items():
+                curve = _iso(surface, u0 if k == 0 else u1)
+                if kind == "face":
+                    key = FaceKey(owner)
+                    rebuilt[key] = _replace_edge(rebuilt.get(key, owner), edge, curve)
+                elif kind == "corner":
+                    blend_ends[edge] = (_end_edge(face, curve), face)
+        patches = {}
+        kept_ancestors = _edge_owners(filleted.shape)
+        for corner in corners:
+            patches[FaceKey(corner)] = _corner_patch(corner, blend_ends, kept_ancestors, fset)
     except _Unblendable as err:
         raise KernelOpError(feature, f"{head}: {err}") from None
+    new_faces.update(patches)
     sewing = BRepBuilderAPI_Sewing(SEW)
-    kept = [f for f in faces_of(filleted.shape) if FaceKey(f) not in new_faces]
+    kept = [rebuilt.get(FaceKey(f), f) for f in faces_of(filleted.shape) if FaceKey(f) not in new_faces]
     for f in kept + list(new_faces.values()):
         sewing.Add(f)
     sewing.Perform()
@@ -354,13 +557,48 @@ def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: fl
 
     faces = {FaceKey(f): set() for f in faces_of(solid)}
     for key, tags in filleted.table.faces.items():
-        src = new_faces.get(key, key.face)
+        src = new_faces.get(key, rebuilt.get(key, key.face))
         img = FaceKey(image(src))
         if img not in faces:
             raise KernelOpError(feature, f"{head}: a face was lost sewing the blends")
         faces[img] |= set(tags)
     table = filleted.table.advance({k: frozenset(v) for k, v in faces.items()}, feature)
+    if patches and notes is not None:
+        worst = _corner_jump(solid, [image(f) for f in patches.values()])
+        if worst is not None:
+            jump, at = worst
+            notes.append((feature, "blend-corner", f"fillet r={r:g}mm G2: the edge rounds are G2, but the {len(patches)} "
+                                                f"corner patch{'es' if len(patches) > 1 else ''} where they meet "
+                                                f"{'are' if len(patches) > 1 else 'is'} tangent only: the curvature "
+                                                f"jumps up to {jump:.3g}/mm across {'their' if len(patches) > 1 else 'its'}"
+                                                f" edges, near ({', '.join(f'{c:.4g}' for c in at)})mm (the rolling "
+                                                f"ball's jump is {1 / r:.3g}/mm; OCCT's plate filling takes no curvature "
+                                                f"constraint, OCCT-470)"))
     return TaggedShape(solid, table, filleted.frames)
+
+
+def _corner_jump(solid, patches: list) -> tuple | None:
+    """The largest curvature jump across the edges of the corner `patches` in `solid`, and where."""
+    ancestors = _edge_owners(solid)
+    worst = None
+    for patch in patches:
+        for edge in edges_of(patch):
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            for other in _owners(ancestors, edge, patch):
+                c = surfaces.continuity(patch, other, [edge])
+                if c is not None and c.jump is not None and (worst is None or c.jump[0] > worst[0]):
+                    worst = c.jump
+    return worst
+
+
+def _plane_of(face):
+    """A third face's plane (`gp_Pln`): a round ends G2 only on a flat face."""
+    surface = BRepAdaptor_Surface(face)
+    if surface.GetType() != GeomAbs_Plane:
+        raise _Unblendable("the round ends on a curved face; a G2 round ends only on a flat face (or goes round a "
+                           "closed loop of edges)")
+    return surface.Plane()
 
 
 def fillet_faces_of(result: TaggedShape, feature: Hashable) -> list:

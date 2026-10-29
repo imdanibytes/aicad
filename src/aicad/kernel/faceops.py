@@ -42,6 +42,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.ops import _kernel_errors, _shape_or_raise
+from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag
@@ -306,6 +307,8 @@ def _require_siblings_follow(target: TaggedShape, labelled: list[tuple[str, Face
     names = {key: label for label, key in labelled}
     ancestors = _edge_faces(target.shape)
     for label, key in labelled:
+        if not is_planar(key.face):
+            continue
         for edge, other in _neighbours(ancestors, key.face):
             okey = FaceKey(other)
             if not is_planar(other) or not _one_plane(key.face, other):
@@ -386,6 +389,9 @@ def _require_angles(images: dict[FaceKey, FaceKey], labelled, sides: dict, angle
     a = math.radians(angle)
     for label, key in labelled:
         image = images[key].face
+        if not is_planar(key.face):  # a cylinder OCCT made a cone: its normal read at points
+            _require_drafted({key: images[key]}, {key: label}, angle, n, feature, head)
+            continue
         if not is_planar(image):
             raise KernelOpError(feature, f"{head}: {label} is no longer planar after drafting")
         n0 = plane_normal(key.face)
@@ -398,6 +404,14 @@ def _require_angles(images: dict[FaceKey, FaceKey], labelled, sides: dict, angle
             actual = math.degrees(math.asin(max(-1.0, min(1.0, abs(_dot(got, n))))))
             raise KernelOpError(feature, f"{head}: {label} came out {actual:.6g}deg from the pull direction, not "
                                          f"{abs(angle):g}deg about its line on the neutral plane")
+
+
+def _occt_drafts(face) -> bool:
+    """Whether OCCT's `DraftAngle` tilts `face` (a plane or a cylinder; a spline prism's side it cannot, OCCT-161)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface  # noqa: PLC0415
+    from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane  # noqa: PLC0415
+
+    return BRepAdaptor_Surface(face).GetType() in (GeomAbs_Plane, GeomAbs_Cylinder)
 
 
 def _unit(v):
@@ -458,9 +472,31 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
     n = neutral.n
     with _kernel_errors(feature, head):
         sides: dict[FaceKey, float] = {}
-        for label, key in labelled:
-            if not is_planar(key.face):
-                raise KernelOpError(feature, f"draft needs planar faces, {label} is curved", code="not-planar")
+        curved = [(label, key) for label, key in labelled if not is_planar(key.face)]
+        for label, key in curved:
+            if not ruled_along(key.face, n):
+                raise KernelOpError(feature, f"{label} is curved across the pull (not ruled along it), so it has no "
+                                             "line to tilt about: a doubly curved face's draft is set by the "
+                                             "sections or outline it is made from (a Loft through leaning sections, "
+                                             "a tapered Extrude), and the draft lint reads it", code="not-planar")
+        if any(not _occt_drafts(key.face) for _, key in curved):  # OCCT tilts planes and cylinders only (OCCT-161)
+            for label, key in labelled:
+                if not ruled_along(key.face, n):
+                    raise KernelOpError(feature, f"{label} leans off the pull, and the faces drafted with a curved "
+                                                 "face must stand along it: draft it on its own")
+            out, _ = ruled_draft(target, labelled, angle, neutral, feature, _edge_faces(target.shape), head)
+        else:
+            out = None
+        for label, key in labelled if out is None else ():
+            if not is_planar(key.face):  # a cylinder along the pull: no lean, never parallel to the neutral plane
+                lo, hi = extent_along(key.face, neutral.origin, n)
+                if lo < -DRAFT_TOL and hi > DRAFT_TOL:
+                    raise KernelOpError(
+                        feature, f"{neutral_label} crosses {label}; a draft narrows away from the neutral plane on "
+                                 f"both sides, which one face cannot do: Split it at {neutral_label} first and draft "
+                                 "the pieces")
+                sides[key] = 1.0 if hi > DRAFT_TOL else -1.0
+                continue
             normal = plane_normal(key.face)
             tilt = _angle(normal, n)
             if tilt <= PARALLEL or tilt >= math.pi - PARALLEL:
@@ -482,6 +518,12 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
                 moves = "outward (adds material)" if outward else "inward (removes material)"
                 notes.append((label, f"{label}: already leans {old}deg from the pull direction; drafting to "
                                      f"{angle:g}deg moves it {moves}. To lean {total}deg in total, use {total}deg."))
+        if out is not None:
+            def done(t: Tag) -> bool:
+                return (t.feature == feature and t.role == "faces") or (drafted_before is not None
+                                                                         and drafted_before(t))
+
+            return drop_tilted_frames(out, done)
         _require_siblings_follow(target, labelled, neutral, neutral_label, feature)
         op = BRepOffsetAPI_DraftAngle(target.shape)
         for label, key in labelled:

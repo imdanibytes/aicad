@@ -24,8 +24,8 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.collections import Array1_gp_Pnt2d, List_TopoDS_Shape
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -89,6 +89,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
     "flats": frozenset({"flat", "shoulder"}),  # wrench flats: every flat, and where they stop in material
     "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
+    "wrap": frozenset({"top", "side"}),  # a Wrap's pattern on a curved face (freeform round two): no nominal frame
 }
 
 
@@ -1599,8 +1600,61 @@ def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set
     return extra
 
 
+def _radius_at(radii: tuple, t: float) -> float:
+    """A variable fillet's radius at fraction `t` of its chain: through its `(t, r)` points, linear between two,
+    else the monotone cubic (PCHIP) through them, so the radius never overshoots the points it is given."""
+    ts, rs = [p[0] for p in radii], [p[1] for p in radii]
+    if len(radii) == 2:
+        return rs[0] + (rs[1] - rs[0]) * t
+    from scipy.interpolate import PchipInterpolator  # noqa: PLC0415
+
+    return float(PchipInterpolator(ts, rs)(min(1.0, max(0.0, t))))
+
+
+def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
+    """Add `edges` to a fillet builder `op` with the radius law `radii` along each contour (chain of tangent edges)
+    it makes: each edge of a contour gets its stretch of the law, the stretches shared out by the edges' arc lengths
+    in the contour's order (OCCT's law on a whole contour, `SetRadius(..., IinC=0)`, builds a wrong solid), sampled
+    at its ends, the law's points inside it and 4 between; within an edge OCCT lays its stretch along the edge's own
+    parameter (arc length on a line or an arc, near it on a spline). A closed contour (a rim all round) has no start
+    or end: OCCT pulls its radius back to the start's at the seam, so a law whose ends differ is refused there
+    (`_require_open_law`)."""
+    from OCP.GCPnts import GCPnts_AbscissaPoint  # noqa: PLC0415
+
+    for edge in edges:
+        if op.Contour(edge) == 0:
+            op.Add(edge)
+    for ic in range(1, op.NbContours() + 1):
+        lengths = [GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(op.Edge(ic, j))) for j in range(1, op.NbEdges(ic) + 1)]
+        total, at = sum(lengths), 0.0
+        for j, length in enumerate(lengths, start=1):
+            a, b = at / total, (at + length) / total
+            at += length
+            ts = sorted({a, b, *(a + (b - a) * k / 5 for k in range(1, 5)), *(t for t, _ in radii if a < t < b)})
+            arr = Array1_gp_Pnt2d(1, len(ts))
+            for i, t in enumerate(ts, start=1):
+                arr.SetValue(i, gp_Pnt2d((t - a) / (b - a), _radius_at(radii, t)))
+            op.SetRadius(arr, ic, j)
+
+
+def _require_open_law(target: TaggedShape, edges: list[TopoDS_Edge], radii: tuple, feature: Hashable,
+                      head: str) -> None:
+    """A radius law whose ends differ needs every chain of edges open: a closed one has no start or end."""
+    if abs(_radius_at(radii, 0.0) - _radius_at(radii, 1.0)) <= 1e-9:
+        return
+    op = BRepFilletAPI_MakeFillet(target.shape)
+    for edge in edges:
+        if op.Contour(edge) == 0:
+            op.Add(edge)
+    if any(op.Closed(ic) for ic in range(1, op.NbContours() + 1)):
+        raise KernelOpError(feature, f"{head}: the edges run round a closed loop, which has no start or end for the "
+                                     "radius to run between: give the law the same radius at t=0 and t=1",
+                            code="feature-failed")
+
+
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
-           trial: bool = False, g2: bool = False) -> TaggedShape | None:
+           trial: bool = False, g2: bool = False, radii: tuple | None = None,
+           notes: list | None = None) -> TaggedShape | None:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`). A failure
@@ -1608,27 +1662,70 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     `_retried`); `trial` is one such retry's build: it checks the
     result and returns None, skipping the tagging, the slow part. `g2`:
     each rolling-ball face is then replaced by a curvature-continuous blend
-    between its spring lines (`blends.g2_blend`), with its tags."""
+    between its spring lines (`blends.g2_blend`), with its tags. `radii`:
+    a variable radius, ((t, r), ...) along each chain (`Fillet`), whose
+    smallest is `r`; a retry at a smaller `r` scales the whole law."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
-    head = f"fillet r={r:g}mm failed"
-    with (_retried(head, fillet, target, edges, r, feature, trial),
+    size = f"{r:g}mm" if radii is None else "..".join(f"{x:g}" for _, x in radii) + "mm"
+    head = f"fillet r={size} failed"
+
+    if radii is not None:
+        _require_open_law(target, edges, radii, feature, head)
+
+    def again(target, edges, s, feature, trial=False):  # a retry at the smallest radius s, the law scaled
+        law = None if radii is None else tuple((t, x * s / r) for t, x in radii)
+        return fillet(target, edges, s, feature, trial=trial, g2=g2, radii=law, notes=notes)
+
+    with (_retried(head, again, target, edges, r, feature, trial),
           nullcontext() if trial else _explained(head, ("feature-failed",), _explain_fillet, target, edges, r),
           _kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeFillet(target.shape)
-        for edge in edges:
-            op.Add(r, edge)
+        if radii is None:
+            for edge in edges:
+                op.Add(r, edge)
+        else:
+            _add_radius_law(op, edges, radii)
         shape = _shape_or_raise(op, feature, head)
         if trial:
             return None
         extra = _edge_faces(op, target, feature)
         rolled = TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+        pairs = _rolled_pairs(op, target) if g2 else None
     if not g2:
         return rolled
     from aicad.kernel.blends import fillet_faces_of, g2_blend  # blends builds on this module's neighbours
 
-    with _kernel_errors(feature, f"fillet r={r:g}mm G2 failed"):
-        return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r)
+    with _kernel_errors(feature, f"fillet r={size} G2 failed"):
+        return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r, pairs, notes)
+
+
+def _rolled_pairs(op, target: TaggedShape) -> dict:
+    """For each face a fillet builder `op` generated from an edge of `target`: the images, in its result, of the two
+    faces that met at that edge (sets of `FaceKey`): the faces whose edges are its springs (`blends.g2_blend`). A
+    face it generated from a vertex (a corner patch) has none."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    images: dict = {}
+
+    def image(face) -> frozenset:
+        key = FaceKey(face)
+        if key not in images:
+            found = {FaceKey(f) for f in shapes_of(op.Modified(face)) if f.ShapeType() == TopAbs_FACE}
+            images[key] = frozenset(found or ({key} if not op.IsDeleted(face) else set()))
+        return images[key]
+
+    pairs: dict = {}
+    for edge in edges_of(target.shape):
+        made = [f for f in shapes_of(op.Generated(edge)) if f.ShapeType() == TopAbs_FACE]
+        if not made:
+            continue
+        sides = [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge))]
+        if len(sides) != 2:
+            continue
+        for f in made:
+            pairs[FaceKey(TopoDS.Face(f))] = (image(sides[0]), image(sides[1]))
+    return pairs
 
 
 def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable, *,
@@ -1659,8 +1756,8 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     """Hollow inward by `thickness`, removing `openings`: OCCT's join offset (`_join_shell`), else, on a freeform
     body whose kept faces all meet tangent, the smooth (simple) offset (`_smooth_shell`, OCCT-160: the join offset
     leaves a lofted B-spline body unhollowed or throws), which adds a `shell-smooth-offset` info note to `notes`.
-    A join failure on a body with no freeform face, or one the fallback refuses, is the join's error (the
-    fallback's reason added when the join's has none)."""
+    A join failure on a body with no freeform face is the join's error; on one the fallback refuses, the join's
+    error with the fallback's reason added."""
     if not openings:
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
@@ -1680,7 +1777,10 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     if result is None:
         if joined.cause is None:
             joined.explained(head, f"OCCT's join offset fails on this freeform body (OCCT-160), and {why}")
-            joined.code = "feature-failed"
+        else:  # the join's own reason, and why the smooth offset cannot stand in for it (the fix is often there)
+            joined.explained(head, f"{joined.cause}; the smooth offset that stands in for OCCT's join offset on a "
+                                   f"freeform body (OCCT-160) cannot either: {why}")
+        joined.code = "feature-failed"
         raise joined
     if notes is not None:
         notes.append((feature, "shell-smooth-offset",

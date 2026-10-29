@@ -1693,7 +1693,10 @@ def _placement_order(part: Part) -> list[Step]:
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
-        return [placing[id(child)]] if child is not None and id(child) in placing else []
+        first = [placing[id(child)]] if child is not None and id(child) in placing else []
+        if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it
+            first += cuts_of.get(id(port.ref.part), [])
+        return first
 
     def after_frame(ref) -> list[Step]:
         if ref is None:

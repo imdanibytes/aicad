@@ -67,6 +67,53 @@ def test_a_list_items_own_override_applies_after_the_lists():
     assert [p.height.value for p in rack.posts] == [10, 10, 30]
 
 
+class Wall(Assembly):
+    def build(self):
+        self.studs = [Post().at(x, 0 * mm) for x in (0 * mm, 50 * mm, 100 * mm)]
+
+
+@pytest.mark.parametrize("key, want", [
+    ("shed.walls[1].studs[2].height", [[100, 100, 100], [100, 100, 30]]),
+    ("shed.walls[1].studs.height", [[100, 100, 100], [30, 30, 30]]),
+    ("shed.walls.studs[2].height", [[100, 100, 30], [100, 100, 30]]),
+    ("shed.walls.studs.height", [[30, 30, 30], [30, 30, 30]]),
+])
+def test_nested_lists_take_a_key_indexed_at_any_level(key, want):
+    class Shed(Assembly):
+        def build(self):
+            self.walls = [Wall().at(0 * mm, y) for y in (0 * mm, 500 * mm)]
+
+    plan = Overrides({key: "30mm"}, "shed")
+    shed = plan.construct(Shed)
+    result = build(shed, overrides=plan, checks=False)
+    assert result.ok, result
+    assert [[s.height.value for s in w.studs] for w in shed.walls] == want
+
+
+def test_a_pattern_of_assemblies_with_lists_takes_the_patterns_key_not_an_instances():
+    class Rack(Assembly):
+        def build(self):
+            self.walls = Wall().at_each([(0 * mm, 0 * mm), (0 * mm, 500 * mm)])
+
+    plan = Overrides({"rack.walls.studs[2].height": "30mm"}, "rack")
+    rack = plan.construct(Rack)
+    assert build(rack, overrides=plan, checks=False).ok
+    assert [[s.height.value for s in w.studs] for w in rack.walls.instances] == [[100, 100, 30], [100, 100, 30]]
+    plan = Overrides({"rack.walls[1].studs[2].height": "30mm"}, "rack")
+    result = build(plan.construct(Rack), overrides=plan, checks=False)
+    assert [d.code for d in result.diagnostics if d.level == "error"] == ["bad-override"]
+
+
+def test_a_kit_node_of_a_list_of_kit_calls_is_overridden_by_its_own_path():
+    """`top_ties[0]_anchor`'s index is part of its name: no pattern's, so not stripped (and not refused)."""
+    from aicad.project import _segments_match, _unindexed
+
+    assert _unindexed("shed.l_wall.top_ties[0]_anchor") == "shed.l_wall.top_ties[0]_anchor"
+    path = "shed.l_wall.top_ties[0]_anchor".split(".")
+    assert _segments_match(path, path, (False,) * 3) == "ok"
+    assert _segments_match("shed.l_wall.top_ties_anchor".split("."), path, (False,) * 3) is None
+
+
 def test_a_list_holding_a_part_already_assigned_is_a_container_as_before():
     class Rack(Assembly):
         def build(self):
@@ -184,6 +231,27 @@ def test_facing_a_direction_with_no_face_says_so():
 
     err = _error(Stand())
     assert err.code == "reference-cardinality" and "no flat face facing" in str(err)
+
+
+def test_facing_reads_the_body_as_cut_by_the_assembly():
+    """A post attached to a plate's top, at the middle of a 2mm pocket the assembly cut there, stands on its floor."""
+    from aicad.core.boolean import Cut, Tool
+
+    class Pocket(Tool):
+        approach = "-z"
+
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 4 * mm)
+
+    class Stand(Assembly):
+        def build(self):
+            self.base = Plate()
+            self.pocket = Pocket().at(0 * mm, 0 * mm, 8 * mm)
+            self.pocketed = Cut(self.base, by=self.pocket)
+            self.post = Post()
+            attach(self.post.foot, to=self.base.facing("+z", at=xyz(x=0 * mm, y=0 * mm)))
+
+    assert bounds(evaluate(Stand()).children["post"].body.shape)[2] == pytest.approx(8, abs=1e-4)
 
 
 @given(x=st.integers(-140, 140), y=st.integers(-90, 90), turn=st.sampled_from([0, 90, 180, 270]))

@@ -121,7 +121,7 @@ class MonitorStand(Assembly):
         attach(self.head.back, to=self.rail.facing("-y"), at=xyz(x=0 * mm, z=self.rail.height - 60 * mm))
 ```
 
-`attach(moving, to=..., at=xyz(...))` places a child against another by ports or by a child's outer face, `facing("-y")`, at a point in that child's own axes, so no step works out a coordinate in the assembly's. A list names its parts (`self.legs = [Leg() for ...]` is `legs[0]` ...) and its kit joints (`self.tenons = [wood.mortise_tenon(leg, apron) for ...]`), and the build order follows the steps. [The table](examples/table/parts/table.py) is written this way: the top, a leg under each corner, the aprons against its underside, the tenons, the breadboard ends against its shoulders, the pegs, the buttons.
+`attach(moving, to=..., at=xyz(...))` places a child against another by ports or by a child's outer face, `facing("-y")`, at a point in that child's own axes, so no step works out a coordinate in the assembly's. A list names its parts (`self.legs = [Leg() for ...]` is `legs[0]` ...) and its kit joints (`self.tenons = [wood.mortise_tenon(leg, apron) for ...]`). [The table](examples/table/parts/table.py) is written this way: the top, a leg under each corner, the aprons against its underside, the tenons, the breadboard ends against its shoulders, the pegs, the buttons.
 
 ## The examples
 

@@ -108,6 +108,8 @@ class Top(Part):
                 setattr(self, f"slot_{i}{j}", Extrude(Sketch.slot(slot, PEG_D, along="v").on(
                     face, offset=(0 * mm, y + inward)), TONGUE_T, cut=True))
         self.port("shoulder_e", self.field.right)  # where the breadboard ends go
+        self.port("pegs_w", self.face_0)  # the pegs' line through each tongue, on its top face
+        self.port("pegs_e", self.face_1)
         self.port("shoulder_w", self.field.left)
         if self.button_y > 0 * mm:  # the buttons' screws' pilots, blind up into the underside, past the screw's reach
             at = [*(xyz(x=x, y=s * self.button_y) for s in (-1, 1) for x in BUTTON_XS),
@@ -205,14 +207,17 @@ class Table(Assembly):
         attach(self.end_e.facing("-x"), to=self.top.shoulder_e, gap=gap)
         self.end_w = Breadboard(width=self.breadboard, length=self.width, groove=tongue_w + 2 * room)
         attach(self.end_w.facing("-x"), to=self.top.shoulder_w, gap=gap)
-        # 6. three pegs through each breadboard and the tongue, flush with its underside, `peg_x` from the shoulder
-        #    (in the breadboard's own axes: its inner face is at -width/2), and the breadboard drilled for them
-        px = self.top.peg_x - gap - self.breadboard / 2
+        # 6. three pegs driven through each breadboard and the tongue's holes, `peg_x` from the shoulder, flush with
+        #    the breadboard's top (above the tongue's by its shoulder), and the breadboard drilled for them. Each
+        #    is placed on the tongue, not the breadboard: attached to the breadboard, a peg would go on with it, and
+        #    the breadboard could never slide onto the tongue past its own pegs
+        px = self.top.length / 2 + self.top.peg_x
         self.pegs_e = [Peg() for _ in range(3)]
         self.pegs_w = [Peg() for _ in range(3)]
-        for end, pegs in ((self.end_e, self.pegs_e), (self.end_w, self.pegs_w)):
+        for side, pegs in ((1, self.pegs_e), (-1, self.pegs_w)):
             for peg, y in zip(pegs, (-self.top.peg_y, 0 * mm, self.top.peg_y)):
-                attach(peg.facing("-z"), to=end.facing("-z"), at=xyz(x=px, y=y), flush=True)
+                attach(peg.facing("+z"), to=self.top.pegs_e if side > 0 else self.top.pegs_w,
+                       at=xyz(x=side * px, y=y), gap=(TOP_T - TONGUE_T) / 2, flush=True)
         self.pegged_e = Cut(self.end_e, by=self.pegs_e)
         self.pegged_w = Cut(self.end_w, by=self.pegs_w)
         # 7. the buttons, screwed up into the top's pilots, their tongues in the aprons' grooves

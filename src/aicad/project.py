@@ -507,33 +507,37 @@ class Overrides:
     def _full(self, key: str) -> str:
         return key if "." in key else f"{self.root_path}.{key}"
 
-    def _matches(self, part_path: str, cls: type[Part], listed: bool = False) -> list[tuple[str, str, object]]:
+    def _matches(self, part_path: str, cls: type[Part], listed: tuple[bool, ...] = ()) -> list[tuple[str, str, object]]:
         """`(param, key, value)` for each override of the part at `part_path`.
         An instance of a part pattern (`bookshelf.posts[2]`, or a part inside
         one) takes the keys of the pattern (`bookshelf.posts.height`): its
         instances share one set of params (spec §3.5). A key naming one
-        instance (`bookshelf.posts[0].height`) is `bad-override`, but one
-        naming an item of a list of parts (`shed.studs[2].height`, `listed`:
-        step-by-step spec §2 C) applies to that item alone, after the list's."""
-        shared = _unindexed(part_path)
+        instance (`bookshelf.posts[0].height`) is `bad-override`. An item of a
+        list of parts (`listed`: per segment of `part_path`, whether that node
+        is a list's item; step-by-step spec §2 C) takes both the list's key
+        (`shed.studs.height`) and its own (`shed.studs[2].height`), at any
+        level of nested lists (`shed.walls[1].studs.height`); the more indexes
+        a key names, the later it applies."""
+        mine = part_path.split(".")
+        flags = listed if len(listed) == len(mine) else (False,) * len(mine)
         out = []
         for key, text in self.raw.items():
             full = self._full(key)
             owner, _, param = full.rpartition(".")
             if param not in cls._param_specs:
                 continue
-            if owner == shared or (listed and owner == part_path):
-                out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
-                self.used.add(key)
-            elif listed and _unindexed(owner) == shared and owner != shared:
-                continue  # another list item's own key
-            elif _unindexed(owner) == shared:
+            got = _segments_match(owner.split("."), mine, flags)
+            if got is None:
+                continue
+            if got == "instance":
                 self.used.add(key)
                 raise OverrideError(
-                    f"a pattern's instances share their params; override {shared}.{param}, or give this part its "
-                    "own attribute",
+                    f"a pattern's instances share their params; override {_unindexed(part_path)}.{param}, or give "
+                    "this part its own attribute",
                     path=full,
                 )
+            out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
+            self.used.add(key)
         return out
 
     def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
@@ -552,8 +556,12 @@ class Overrides:
         its `build()` keeps the override (`keep()`). A child already recorded
         (used before it was assigned to its parent) cannot take an override:
         that is a `frozen-part` error."""
-        matches = self._matches(child.path, type(child), listed=child.__dict__.get("_listed", False))
-        matches.sort(key=lambda m: self._full(m[1]).rpartition(".")[0] == child.path)  # a list item's own key last
+        chain, node = [], child
+        while node is not None:
+            chain.append(bool(node.__dict__.get("_listed", False)))
+            node = node._owner
+        matches = self._matches(child.path, type(child), listed=tuple(reversed(chain)))
+        matches.sort(key=lambda m: _INSTANCE.findall(self._full(m[1]).rpartition(".")[0]).__len__())  # own keys last
         if not matches:
             return
         if child._recorded:
@@ -621,8 +629,24 @@ def _used_before_assigned(child: Part, key: str) -> ModelError:
     )
 
 
-# A part pattern's instance index in a part path (`posts[2]`).
-_INSTANCE = re.compile(r"\[\d+\]")
+# A part pattern's (or a list's) index ending a segment of a part path (`posts[2]`); one inside a name, a kit node of
+# a list of kit calls (`tenons[0]_meeting`), is part of that name.
+_INSTANCE = re.compile(r"\[\d+\](?=\.|$)")
+
+
+def _segments_match(key: list[str], part: list[str], listed: tuple[bool, ...]) -> str | None:
+    """Whether an override key's owner path (`key`, by segment) names the part at `part`: "ok", "instance" (it names
+    one instance of a part pattern by its index: refused) or None (another part). Each segment is the part's own, or
+    the part's without its index (the pattern's, or the list's)."""
+    if len(key) != len(part):
+        return None
+    instance = False
+    for k, p, item in zip(key, part, listed):
+        if k == p:
+            instance |= bool(_INSTANCE.search(p)) and not item
+        elif _INSTANCE.sub("", p) != k:
+            return None
+    return "instance" if instance else "ok"
 
 
 def _unindexed(path: str) -> str:

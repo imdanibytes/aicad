@@ -327,6 +327,8 @@ STOPPING = frozenset({
 # developable, its lengths stretched away from the anchor by the amount it says.
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
                         "batch-fallback", "cut-stops-at-wall", "wrap-stretch"})
+# Matched holes (2026-10-29, `aicad._build`): the info `drilled-in-assembly`, a part an assembly of its file drills
+# (`drill()`), built without that assembly, so without those holes.
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
 # nor sizes (or one of them); reported with the drawing and in the fab pack's GAPS.md, never by a build. M9c
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the
@@ -335,7 +337,7 @@ INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-f
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
                       "bad-skill", "card-available", "gears-available", "holes-available",
                       "threads-available", "undimensioned-feature", "undimensioned-body",
-                      "drawing-tolerance"}) | INFO_NOTES
+                      "drawing-tolerance", "drilled-in-assembly"}) | INFO_NOTES
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

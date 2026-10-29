@@ -1699,11 +1699,19 @@ def _placement_order(part: Part) -> list[Step]:
             p = p.owner
         return p
 
+    def drilled_by(port: Port) -> list[Step]:
+        # a hole-pattern port on holes a drill() of this assembly's made: after that drill (matched holes spec §3)
+        holes = _drill_holes(port)
+        return [drill_step[id(holes)]] if id(holes) in drill_step else []
+
     def reads(step: Step, target: Part) -> bool:
         # a placement or joint that anchors on `target` (a port or face of it, or below it): it runs before a drill
-        # of `target`, so a hole never moves what stands on it (matched holes spec §3)
+        # of `target`, so a hole never moves what stands on it (matched holes spec §3); one anchored on matched
+        # holes of `target` reads the drilled body, so it runs after its drill instead
         kind, what = step
         ref = what._placement.ref if kind == "place" else what.anchor if kind == "joint" else None
+        if isinstance(ref, Port) and getattr(_drill_holes(ref), "_matched", None) is not None:
+            return False
         if isinstance(ref, Port):
             owner = port_origin(ref).owner
             return owner is target or _below(target, owner)
@@ -1716,7 +1724,7 @@ def _placement_order(part: Part) -> list[Step]:
         first = [placing[id(child)]] if child is not None and id(child) in placing else []
         if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it, and
             first += cuts_of.get(id(port.ref.part), [])  # before its drills (matched holes §3), which come last
-        return first
+        return first + drilled_by(port)
 
     def after_frame(ref) -> list[Step]:
         if ref is None:
@@ -1819,9 +1827,13 @@ def _below(ancestor: Part, part: Part) -> bool:
 
 
 def _drill_holes(mate) -> object:
-    """The `Holes` a drill's mate is (or one instance of), else the mate itself (a port)."""
+    """The `Holes` a drill's mate is (or one instance of), or a hole-pattern port stands on (forwarded or not), else
+    the mate itself (a frame or datum port)."""
     from aicad.core.graph import FeatureInstance
 
+    if isinstance(mate, Port):
+        origin = port_origin(mate)
+        return origin.ref if origin.kind == "pattern" and isinstance(origin.ref, Holes) else mate
     return mate.feature if isinstance(mate, FeatureInstance) else mate
 
 
@@ -2034,8 +2046,11 @@ def drilled_frames(owner: Built, holes: Holes) -> list[Frame]:
 def _drilled(owner: Built, holes: Holes) -> list[tuple[Ref, Frame]]:
     """`(ref, frame)` of each face `holes` is drilled through: the ref as `owner` selects it, the frame as the cut
     drilled it (`drilled_frames`); a datum's ref is None (D1: it has no face)."""
+    frames = drilled_frames(owner, holes)
+    if not holes.faces and holes.__dict__.get("_matched") is not None:  # a drill() on a face no one tag names alone
+        return [(None, frame) for frame in frames]
     return list(zip((None if isinstance(face, (Datum, DatumRef)) else owner.selected(face) for face in holes.faces),
-                    drilled_frames(owner, holes)))
+                    frames))
 
 
 def _layout_frame(owner: Built, ref: Ref | None, frame: Frame) -> Frame:

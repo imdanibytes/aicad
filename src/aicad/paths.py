@@ -346,6 +346,10 @@ def _walk(root: Part, segments: list[Segment]):
                 feature = next((f for f in features if f.name == name), None)
                 if feature is None:
                     return None
+                drill = feature.__dict__.get("_matched")
+                if drill is not None and not feature.at_given:  # matched holes spec §3: placed by the drill
+                    raise _NotThere(f"{feature.path} is drilled by {drill.assembly.path}'s drill(), which has not "
+                                    f"run: its holes are found when the build gets that far (fix its errors first)")
                 if feature.pattern_count is None and isinstance(feature, Holes) and len(feature.at) > 1:
                     current = Hole(feature, _index(feature.path, bracket, len(feature.at), "holes"))
                     continue

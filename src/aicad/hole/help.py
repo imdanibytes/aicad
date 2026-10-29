@@ -81,6 +81,9 @@ _LINES = (
     "also stays put across a horizontal FDM axis, where an unaimed D turns its flat up the print",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
     "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain())",
+    "  holes matched to a part: drill(self.base, \"tray_taps\", hole.tapped(M4), under=self.tray.screws) in an "
+    "Assembly's build(), after the tray is placed, puts a spec hole in the base on each of the tray's hole axes "
+    "(side=\"far\": from the base's other face), named base.tray_taps for every check (docs/guide/assemblies.md)",
     "  your own hardware: Bolt(..., head=\"flat\", head_angle=90*deg, pitch=0.5*mm), Insert(..., min_wall=1.6*mm), "
     "Shaft(name, d, source, flat=None), PanelPart(name, thread, hole_d, panel_min, panel_max, source, flat=None); "
     "the catalog's: aicad catalog shaft, aicad catalog \"m3 flat\"",

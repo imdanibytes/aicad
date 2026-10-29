@@ -239,13 +239,15 @@ def _inspect(result, params) -> dict:
                 out.append({"path": one, "error": {"code": err.code, "message": err.message}})
         return {"results": out}
     if path is None:
-        return _paged({"path": root_path, "kind": "part", "node": tree}, params, result)
+        return _paged({"path": root_path, "kind": "part", "node": _drill_notes(tree, result)}, params, result)
     index = _tree_index(tree)
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
             if result.built is not None and kind not in ("cut", "meeting", "kit"):  # their records hold it all
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
+            if kind == "part":
+                node = _drill_notes(node, result)
             return _paged({"path": candidate, "kind": kind, "node": node}, params, result)
     if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
         part = result.built.part
@@ -263,6 +265,14 @@ def _inspect(result, params) -> dict:
     close = difflib.get_close_matches(path, list(index), n=3, cutoff=0.6)
     hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root_path}'"
     raise UnknownPathError(f"no part, feature, face or port under {root_path} at this path{hint}", path=path)
+
+
+def _drill_notes(node: dict, result) -> dict:
+    """`node` with `drill_notes`: the build's `drilled-in-assembly` infos on it (a part an assembly of its file
+    drills, inspected without that assembly: matched holes spec §6), or `node` as it is when there are none."""
+    notes = [d.message for d in getattr(result, "diagnostics", ()) if d.code == "drilled-in-assembly"
+             and d.path == node.get("path")]
+    return {**node, "drill_notes": notes} if notes else node
 
 
 def _paged(out: dict, params: dict, result) -> dict:
@@ -610,9 +620,15 @@ def _drawing(result, params) -> dict:
         rows = write_drawings(result, profile, folder, part=params["part"], formats=params["formats"],
                               views=params["views"], sections=params["sections"], details=params["details"],
                               sheet=params["sheet"], scale=params["scale"], width=params["width"])
+    undrilled = {}  # matched holes spec §6: a part an assembly of its file drills, drawn without that assembly
+    for d in result.diagnostics:
+        if d.code == "drilled-in-assembly":
+            undrilled.setdefault(d.path, []).append(d.message)
     out = []
     for i, row in enumerate(rows):
         png = row.pop("png")
+        if row.get("part") in undrilled:
+            row = {**row, "notes": [*row.get("notes", ()), *undrilled[row["part"]]]}
         out.append({**row, **({"png": _b64(png)} if i == 0 and png is not None else {})})
     return {"drawings": out}
 

@@ -406,7 +406,9 @@ def _port_line(port: dict, root) -> str:
 
 def _feature_line(feature: dict, root, word: str = "feature") -> str:
     kind = feature["type"] + (f" x{feature['count']}" if "count" in feature else "")
-    return f"{word} {feature['path']} ({kind})  {display_source(feature['source'], root)}"
+    drilled = feature.get("drilled")  # matched holes: `drilled under bay.tray.screws by bay` (the drill's line)
+    by = f"  drilled under {', '.join(drilled['under'])} by {drilled['by']}" if drilled else ""
+    return f"{word} {feature['path']} ({kind}){by}  {display_source(feature['source'], root)}"
 
 
 def _paired(names: list[str]) -> list[str]:
@@ -561,6 +563,7 @@ def _own_lines(node: dict, root, level: int, kinds=KINDS, n: int | None = None, 
     cls = node["class"] + (f" x{n}" if n else "")
     head = f"{pad}part {node['path']} ({cls})  {display_source(node['source'], root)}"
     lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
+    lines += [f"{pad}  note: {note}" for note in node.get("drill_notes", ())]  # built alone, not drilled
     if "param" in kinds:
         kind = (f"kind {node['kind']}  {n} instances of {node['pattern']} (inspect one for its placement)" if n
                 else _kind_line(node) if own_kind else None)
@@ -692,6 +695,9 @@ def inspect_text(out: dict, root) -> list[str]:
                                               for d in node.get("frames", [])]
     if kind == "feature":
         cuts = [f"  cuts {node['cuts']}"] if node.get("cuts") else []
+        drilled = node.get("drilled")
+        cuts += [f"  drilled  {node.get('hole', 'holes')} from the {drilled['side']} side, by {drilled['by']}'s "
+                 f"build() (drill())"] if drilled else []
         return [_feature_line(node, root), f"  roles  {_roles_text(node)}",
                 *[f"  point {_point_text(p)}" for p in node.get("points", [])], *_args_lines(node), *cuts,
                 *_face_lines(node)]

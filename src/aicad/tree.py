@@ -99,8 +99,8 @@ def _port(port: Port, load_angles: dict | None = None) -> dict:
         # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall;
         # on a hardware hole pattern, a load of its part runs across its holes: the part hangs from its fixings
         out["load_across"] = 45.0 < load_angles[str(port)] < 135.0
-    if port.kind == "pattern":
-        holes = port.ref
+    if port.kind == "pattern" and (port.ref.__dict__.get("_matched") is None or port.ref.at_given):
+        holes = port.ref  # a drill()'s holes have their count once drilled (matched holes spec §3)
         out["count"] = len(holes.at) * max(len(holes.faces), 1)
     return out
 
@@ -121,6 +121,10 @@ def _feature(feature: Feature) -> dict:
     if feature.pattern_count is not None:
         out["count"] = feature.pattern_count
     out.update(feature_args(feature))
+    drill = feature.__dict__.get("_matched")
+    if drill is not None:  # matched holes spec §3: an assembly's drill() made it, not the part's own build()
+        out["drilled"] = {"by": drill.assembly.path, "under": [str(getattr(m, "path", m)) for m in drill.under],
+                          "side": drill.side}
     return out
 
 

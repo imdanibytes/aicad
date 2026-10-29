@@ -109,7 +109,7 @@ def test_its_cut_list_exports(result, tmp_path):
     # batch 5 (its re-review's minor 5: this read neither the harness's sections nor its wires): the router's helper
     from tests.test_router import _harness_matches_cuts
 
-    cuts = _harness_matches_cuts(out, folder, "plotter", power=True,
+    cuts = _harness_matches_cuts(out, folder, "plotter", power=True, wiring=True,
                                     cables={"plotter.x_lead", "plotter.y_lead", "plotter.servo_lead",
                                             "plotter.servo_cable", "plotter.feed"})  # W3 Task 12: + the supply's
     rows = (folder / "plotter.cuts.tsv").read_text().split("\n\n")[0].splitlines()

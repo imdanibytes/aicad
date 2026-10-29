@@ -383,7 +383,7 @@ CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead",
           "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "e_in")}  # W4: the cords, the box's 8
 
 
-def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = False) -> dict:
+def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = False, wiring: bool = False) -> dict:
     """W1 fix batch 4 (the final review's I3 (d): the tests read the cut list alone): the export writes the harness
     beside the cut list, a WireViz connector per end and a cable per `Cable`, each its cut (or the length it comes
     in) in metres, wired straight through its ends (every core both ends have a pin for: W1 fix batch 5), the
@@ -391,17 +391,22 @@ def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = Fal
     import json
 
     # W3 Task 12: a model with a supply also writes its power table (power=True)
-    want = {f"{root}.cuts.tsv", f"{root}.harness.yml"} | ({f"{root}.power.tsv"} if power else set())
+    # W5 (spec §5): a model with pins to land on also writes its wiring.md (wiring=True)
+    want = ({f"{root}.cuts.tsv", f"{root}.harness.yml"} | ({f"{root}.power.tsv"} if power else set())
+            | ({f"{root}.wiring.md"} if wiring else set()))
     assert {Path(f["path"]).name for f in out["files"]} == want
     rows = (folder / f"{root}.cuts.tsv").read_text().split("\n\n")[0].splitlines()
     head = rows[2].split("\t")
     cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}
     harness = json.loads((folder / f"{root}.harness.yml").read_text())  # YAML 1.2 written as JSON (Decision 27)
-    assert set(harness) == {"metadata", "connectors", "cables", "connections"}
+    # W5: a harness to the pin names its separator (`options.template_separator`)
+    assert set(harness) == {"metadata", "connectors", "cables", "connections"} | ({"options"} if wiring else set())
     assert harness["metadata"]["title"] == root
     assert set(cuts) == set(harness["cables"]) == cables
     for path, cable in harness["cables"].items():
         assert cable["length"] == pytest.approx(cuts[path] / 1000), path
+    if wiring:  # W5: each core on its pin, not straight through; read core for core against wiring.md in
+        return cuts  # tests/test_w5_outputs.py (the router's, and a bed machine's)
     assert len(harness["connections"]) == len(cables)
     on: dict = {}  # each connector's pin runs, cable by cable
     for a, wire, b in harness["connections"]:
@@ -446,7 +451,8 @@ def test_its_cut_list_exports(router, tmp_path):
     rows = (tmp_path / "cables" / "router.cuts.tsv").read_text().splitlines()
     assert {r.split("\t")[0] for r in rows[3:3 + len(CABLES)]} == CABLES
     assert "chain-separator at router (allowed:" in rows[1]
-    cuts = _harness_matches_cuts(out, tmp_path / "cables", "router", CABLES, power=True)  # W3: it has supplies
+    cuts = _harness_matches_cuts(out, tmp_path / "cables", "router", CABLES, power=True,
+                                 wiring=True)  # W3: it has supplies; W5: its pins
     # W1 fix batch 4 (final review m7): the docstring's cut list, metres to buy and leads are the export's and
     # reaches' ("used": what reaches needs, its path and its ends' allowances)
     text = (tmp_path / "cables" / "router.cuts.tsv").read_text()

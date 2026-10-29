@@ -87,6 +87,9 @@ def test_any_bom_row_has_its_file_a_unique_id_and_its_parts_in_the_tree(data):
         for joint in labels:
             for part in joint.rsplit(" x ", 1)[0].split("–"):
                 assert f"{rp}.{part}" in nodes, (row, part)
+    elif row.get("group") == "wiring":  # W5 fix batch 4: link wires and twin ferrules name their pins, `port PIN`
+        ports = [x.split(" ", 1)[0] for x in labels if " " in x]  # "a.port P to Q, R": R continues the bridge
+        assert ports and all(f"{rp}.{p.rsplit('.', 1)[0]}" in nodes for p in ports), row
     elif row["source"] == "declared":  # a buy(...): the assembly that declares it
         assert all(f"{rp}.{x}" in nodes and nodes[f"{rp}.{x}"].children for x in labels) or labels == [], row
     else:

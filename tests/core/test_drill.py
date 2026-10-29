@@ -199,7 +199,7 @@ def test_a_list_of_mates_is_one_feature_with_holes_in_list_order_and_a_frame_por
     assert all(p[2] == pytest.approx(0, abs=TOL) and d == pytest.approx((0, 0, 1), abs=TOL) for p, d in feet)
 
 
-def test_a_drill_written_before_its_mate_is_placed_runs_after_it_and_a_later_cut_after_the_drill():
+def test_a_drill_written_before_its_mate_is_placed_runs_after_it_and_after_a_later_cut():
     class Pocket(Tool):
         def build(self):
             self.block = Box(30 * mm, 30 * mm, 20 * mm)
@@ -404,3 +404,26 @@ def test_fuzz_the_drilled_holes_axes_are_the_mates(x, y, turn, picks, far):
         assert (p[0], p[1]) == pytest.approx((q[0], q[1]), abs=TOL)
         assert p[2] == pytest.approx(0 if far else SLAB[2], abs=TOL)
         assert d == pytest.approx((0, 0, 1) if far else (0, 0, -1), abs=TOL)
+
+
+def test_a_drill_goes_in_after_every_cut_so_a_face_read_off_the_part_sees_a_later_pocket():
+    """Review 2: a post on the base's outer face waits for every cut on it, and the drills come after the cuts and
+    the parts standing on the base, whatever order they are written in. So a pocket cut after a drill, under a post on
+    the base's top, puts the post on the pocket's floor (it once stood 2mm up, on the top as it was)."""
+    class Pit(Tool):
+        approach = "-z"
+
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 4 * mm)
+
+    class Stand(Assembly):
+        def build(self):
+            self.base = Plate()
+            self.tray = Tray().at(80 * mm, 50 * mm, SLAB[2] * mm)
+            drill(self.base, "taps", hole.tapped(M4), under=self.tray.screws)
+            self.pocket = Pit().at(0 * mm, 0 * mm, 8 * mm)
+            self.pocketed = Cut(self.base, by=self.pocket)
+            self.post = Foot()
+            attach(self.post.facing("-z"), to=self.base.facing("+z", at=xyz(x=0 * mm, y=0 * mm)))
+
+    assert bounds(evaluate(Stand()).children["post"].body.shape)[2] == pytest.approx(8, abs=1e-4)

@@ -1693,7 +1693,6 @@ def _placement_order(part: Part) -> list[Step]:
             cuts_of.setdefault(id(step[1].target), []).append(step)
     drills = [step for step in steps if step[0] == "drill"]
     drill_step = {id(step[1].holes): step for step in drills}
-    recorded = {id(f): i for i, f in enumerate(part.__dict__.get("_features", ()))}
 
     def holder(p: Part) -> Part:  # the direct child `p` is, or lies below
         while p is not None and p.owner is not part:
@@ -1712,22 +1711,11 @@ def _placement_order(part: Part) -> list[Step]:
         owner = getattr(node, "_owner", None)
         return owner is not None and (owner is target or _below(target, owner))
 
-    def drills_before(target: Part, index: int) -> list[Step]:
-        # the drills on `target` recorded before the node at `index` of the assembly's features: cuts and drills on
-        # one target apply in recording order
-        return [s for s in drills if s[1].target is target and s[1].order <= index]
-
-    def cuts_before(target: Part, order: int) -> list[Step]:
-        return [s for s in cuts_of.get(id(target), []) if recorded.get(id(s[1]), -1) < order]
-
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
         first = [placing[id(child)]] if child is not None and id(child) in placing else []
-        if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it
-            target = port.ref.part  # but before its drills (matched holes §3), so before the cuts recorded after one
-            first_drill = min((s[1].order for s in drills if s[1].target is target), default=None)
-            first += [s for s in cuts_of.get(id(target), [])
-                      if first_drill is None or recorded.get(id(s[1]), -1) < first_drill]
+        if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it, and
+            first += cuts_of.get(id(port.ref.part), [])  # before its drills (matched holes §3), which come last
         return first
 
     def after_frame(ref) -> list[Step]:
@@ -1770,7 +1758,7 @@ def _placement_order(part: Part) -> list[Step]:
             return ([placing[id(p)] for p in parts if id(p) in placing]
                     + [meeting_step[id(m)] for r in what.regions for m in r.meetings if id(m) in meeting_step]
                     + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
-                    + earlier_cuts(step) + drills_before(what.target, recorded.get(id(what), -1)))
+                    + earlier_cuts(step))
         if kind == "drill":  # after the placements of target and mates and what stands on the target (spec §3)
             target = what.target
             mates = [_drill_mate(m) for m in what.under]
@@ -1780,7 +1768,9 @@ def _placement_order(part: Part) -> list[Step]:
                       and reads(s, target)]
             first += [drill_step[id(f)] for m in what.under if id(f := _drill_holes(m)) in drill_step]
             first += [s for mate in mates for s in cuts_of.get(id(holder(mate)), [])]
-            return (first + cuts_before(target, what.order)
+            # after every cut on the target, recorded before or after it: a drill goes into the part as the assembly
+            # cuts it, so a face read off the cut body before the drills never misses a later pocket (review 2)
+            return (first + cuts_of.get(id(target), [])
                     + [s for s in drills if s[1].target is target and s[1].order < what.order and s is not step])
         return after_frame(what.anchor)
 

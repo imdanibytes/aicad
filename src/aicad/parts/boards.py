@@ -130,7 +130,8 @@ class Board(Part):
         for p in s.ports:  # W3: its electrical ports, each with its socket as hardware and its power
             self.add(f"{p.name}_at", Datum.frame(at=_port_at(s, p), normal=p.facing))
             hardware = _port_hardware(p.socket)
-            self.port(p.name, getattr(self, f"{p.name}_at"), hardware=hardware, power=p.power)
+            self.port(p.name, getattr(self, f"{p.name}_at"), hardware=hardware, power=p.power,
+                      pins=p.pins or None)  # W5: its terminals where its spec gives them, else derived
 
 
 def _port_hardware(name):

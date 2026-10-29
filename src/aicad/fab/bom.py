@@ -17,7 +17,8 @@ class Row:
     file under the pack; `used_on` the instances or joints; `source` where the row comes from ("model", the spec's
     source, "declared", "derived: ...", "screw_fits"); `comes_with` the row a part or screw comes with ("B07 SFU1204");
     `frame` a made part's shop frame, `{"rotation": 3x3, "shift": 3}`; `colour` the part's `colour` as given
-    (`aicad.colour`), empty where it has none: alike parts of two colours are two rows."""
+    (`aicad.colour`), empty where it has none: alike parts of two colours are two rows; `group` "wiring" for the rows
+    read from the landings (a bridge's link wire, a twin ferrule: `fab.wiring.sundries`), a section of their own."""
 
     id: str
     kind: str
@@ -34,6 +35,10 @@ class Row:
     comes_with: str | None = None
     frame: dict | None = None
     colour: str = ""
+    group: str = ""  # W5 fix batch 4: "wiring", the landings' link wires and twin ferrules (`WIRING_GROUP`)
+
+
+WIRING_GROUP = "wiring"
 
 
 def key(r: Row) -> tuple:
@@ -74,7 +79,13 @@ def bom_csv(rows) -> str:
 
 def bom_json(rows, head: dict) -> str:
     """`{"head": head, "rows": [...]}`, keys sorted, two-space indent."""
-    return json.dumps({"head": head, "rows": [asdict(r) for r in rows]}, sort_keys=True, indent=2,
+    def row(r):  # (`group` only where a row has one: a pack with no wiring rows is as before)
+        got = asdict(r)
+        if not got["group"]:
+            del got["group"]
+        return got
+
+    return json.dumps({"head": head, "rows": [row(r) for r in rows]}, sort_keys=True, indent=2,
                       ensure_ascii=False) + "\n"
 
 
@@ -103,7 +114,8 @@ def bom_md(rows, head: dict) -> str:
     comes = [*ident, col("qty", _qty), col("comes with", lambda r: r.comes_with or ""), col("note", lambda r: r.note),
              col("source", lambda r: r.source)]
     stock = [*ident, col("qty", _qty), col("unit", lambda r: r.unit), col("stock", lambda r: r.stock), *tail]
-    free = [r for r in rows if not r.comes_with]
+    wired = [r for r in rows if r.group == WIRING_GROUP]
+    free = [r for r in rows if not r.comes_with and r.group != WIRING_GROUP]
     sections = [
         ("Made parts", [r for r in free if r.kind == "made"], made),
         ("Bought parts", [r for r in free if r.kind == "bought" and r.source != "declared"], plain),
@@ -112,6 +124,8 @@ def bom_md(rows, head: dict) -> str:
         ("Stock by length", [r for r in free if r.kind == "stock"], stock),
         ("Bought, not drawn (buy)", [r for r in free if r.kind == "bought" and r.source == "declared"], plain),
     ]
+    if wired:  # W5 fix batch 4: wiring.md's bridges and twin ferrules, each naming its pins
+        sections.append(("Wiring: link wires and twin ferrules (wiring.md)", wired, plain))
     say = [f"build {head.get('sha', 'unknown')}" if head.get("sha") else "",
            f"aicad {head['version']}" if head.get("version") else ""]
     lines = [f"# Bill of materials{' of ' + str(head['root']) if head.get('root') else ''}", "",

@@ -26,7 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
-| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
+| `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `wiring?` (true: the wiring diagram instead, W5: `drawings/wiring.pdf`, `.svg`, `.png`, `wiring-2.svg` for sheet 2), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`, the wiring diagram's `"id": "WIR"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
@@ -598,7 +598,16 @@ def _drawing(result, params) -> dict:
     profile = result.profile or Profile()
     folder = out_root(result, params["out_dir"]) / DIR
     assembly = params["assembly"]
-    if assembly not in (None, False):  # M9c: the assembly drawing (spec §12) instead of the part drawings
+    if params.get("wiring"):  # W5: the wiring diagram (spec §5) instead of the part drawings
+        given = [k for k in ("part", "views", "sections", "details", "scale") if params[k]] + \
+            (["assembly"] if assembly not in (None, False) else [])
+        if given:
+            raise refused(f"the wiring diagram takes no {', '.join(given)}: it is the machine's block diagram on A3, "
+                          f"every landed port's pins and where their cores go")
+        from aicad.kernel.drawing_wiring import write_wiring
+
+        rows = [write_wiring(result, folder, formats=params["formats"], width=params["width"])]
+    elif assembly not in (None, False):  # M9c: the assembly drawing (spec §12) instead of the part drawings
         given = [k for k in ("part", "views", "sections", "details") if params[k]]
         if given:
             raise refused(f"an assembly drawing takes no {', '.join(given)}: it is the iso of the assembly with its "
@@ -1092,6 +1101,7 @@ ACTIONS: dict[str, Action] = {
         "width": Param(_optional(lambda v: _int(v) and 200 <= v <= 8000), "must be whole pixels, 200 to 8000, or null"),
         "assembly": Param(_optional(lambda v: isinstance(v, bool) or _string(v)),
                           "must be true (the root's assembly drawing), a node's path, false or null"),
+        "wiring": Param(_optional(lambda v: isinstance(v, bool)), "must be true (the wiring diagram), false or null"),
         "checks": CHECKS,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),

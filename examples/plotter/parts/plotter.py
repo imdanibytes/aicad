@@ -146,7 +146,8 @@ board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into 
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
                    hole, holds, joint, min_wall, mm, reach, screw_fits, xyz)
 from aicad.kits import fdm, mech
-from aicad.parts import EIBOTBOARD, Board, Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok
+from aicad.parts import (EIBOTBOARD, Board, Cable, CableSpec, Foot, PowerSupply, cables_ok, electrics_ok,
+                         wiring_ok)
 
 from lib.axis import PAPER_Z, X_GEO, Y_GEO, BedAxis, PenAxis
 
@@ -366,6 +367,7 @@ class Plotter(Assembly):
         yield from mech.belt_ok(y.belt, slide=y.travel)
         yield from cables_ok(self, by=[x.travel, y.travel])
         yield from electrics_ok(self)  # W3 Task 12: ambient 40, margin 0.2
+        yield from wiring_ok(self)  # W5 Task 3: every core on its pins, the nets' polarity, levels and returns
         out = y.travel.to(74 * mm)  # the bed run out to its +y end, clear of the gantry and the bed axis' left end
         back = y.travel.to(-74 * mm)  # and to its -y end, clear of the bed axis' right end
         for name, ax, geo in (("x", x, X_GEO), ("y", y, Y_GEO)):

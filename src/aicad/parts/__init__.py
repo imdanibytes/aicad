@@ -49,6 +49,7 @@ from aicad.parts.clips import Clip, ClipError, MountCut
 from aicad.parts.sheaths import Sheath
 from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule, cables_ok
 from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
+from aicad.parts.wiring import WiringRule, wiring_ok
 from aicad.parts.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                MainsButton)
 from aicad.parts.controller import ControllerOk, controller_ok
@@ -65,7 +66,7 @@ __all__ = [
     "Cable", "CableError", "WiringError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
     "elec_data", *elec_data.__all__,
     "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
-    "ElectricsRule", "electrics_ok", "estop_ok",
+    "ElectricsRule", "electrics_ok", "estop_ok", "WiringRule", "wiring_ok",
     "mains_data", *mains_data.__all__, "ButtonHead", "CableGland", "GlandNut", "GLAND_M16", "Contactor", "DinRail",
     "EarthStud", "IecInlet", "MainsButton",
     "ControllerOk", "controller_ok",

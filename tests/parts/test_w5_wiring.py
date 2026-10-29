@@ -1,0 +1,363 @@
+"""W5 Task 3 (spec §3, §4; criterion 1): the nets (`aicad.parts.nets`) and `wiring_ok`'s rules on the bed's small
+machines (`tests/parts/w5_bed.py`): each passes as wired, and each seeded fault fails naming its fix: a swapped phase
+(A+ and B+ on one winding), a reversed feed (+ on GND), a 3-core cable on a four-pin landing, a floating single-ended
+input, two outputs on a net, an over-voltage opto; a reversed winding passes with `winding-reversed`; an unpublished
+level is listed on `rated`. Then the router and the plotter, the declaration's refusals, the run's memo, a build."""
+from types import SimpleNamespace
+
+import pytest
+
+from aicad import Pin, V, mm
+from aicad.check_run import CheckRun, running
+from aicad.checks import FAIL, PASS
+from aicad.core.graph import ModelError
+from aicad.kernel.measure import landings_for, nets_for
+from aicad.kernel.wiring import measure_wiring
+from aicad.parts import Cable, wiring_ok
+from aicad.parts.nets import nets, node_label
+from aicad.parts.wiring import RULES, WiringRule, measure
+from tests.parts import w5_bed as bed
+
+SWAPPED = {1: ("A+", "A+"), 2: ("A-", "B+"), 3: ("B+", "A-"), 4: ("B-", "B-")}
+REVERSED = {1: ("A+", "A-"), 2: ("A-", "A+"), 3: ("B+", "B+"), 4: ("B-", "B-")}
+
+
+def results(asm, **kw) -> dict:
+    """`{label: (status, message, code, inputs by name)}` of every wiring_ok rule on `asm`."""
+    found = nets(asm)
+    out = {}
+    for d in wiring_ok(asm, **kw):
+        status, message, code, inputs = measure(d, found)
+        out[d.label] = (status, message, code, {i.name: i for i in inputs})
+    return out
+
+
+def failures(asm, **kw) -> dict:
+    return {k: v[1] for k, v in results(asm, **kw).items() if v[0] != PASS}
+
+
+# ---- nets -----------------------------------------------------------------------------------------------------
+
+def test_the_nets_join_cores_commons_and_name_each_by_its_source():
+    asm = bed.step()
+    found = nets(asm)
+    by = {n.name: sorted(node_label(k) for k in n.nodes) for n in found}
+    # the supply's - joins the board's G through its ground plane (its commons) and the driver's PUL-/DIR- bridged
+    assert by["psu.dc_out.GND"] == sorted(["psu.dc_out.GND", "board.dc_in.GND", "board.x_step.G", "board.limit.GND",
+                                           "drv.dc_in.GND", "drv.control.PUL-", "drv.control.DIR-"])
+    assert by["board.x_step.S"] == ["board.x_step.S", "drv.control.PUL+"]  # a signal's net is its output's
+    assert by["psu.dc_out.+V"] == ["board.dc_in.+V", "drv.dc_in.+V", "psu.dc_out.+V"]  # a Power.out's pin
+    key = (asm.drv.control, "PUL-")
+    assert found.of(key) is found.named("psu.dc_out.GND") and found.of((asm.drv.control, "ENA+")) is None
+
+
+def test_an_isolated_ports_minus_is_not_its_parts_common():
+    asm = bed.step()
+    found = nets(asm)
+    # the driver's opto P1 is isolated: its PUL- is on the board's ground only through the cable's G core, so the
+    # driver's own GND joins it here through the supply, never through the driver
+    assert asm.drv.control.isolated
+    drv_gnd = found.of((asm.drv.dc_in, "GND"))
+    assert drv_gnd is found.of((asm.drv.control, "PUL-"))
+    alone = bed.drive()
+    assert nets(alone).of((alone.drv.control, "PUL-")) is None  # no core lands there, and no common takes it
+
+
+def test_nets_are_kept_once_per_run_and_rebuilt_with_new_landings():
+    asm = bed.drive()
+    assert nets_for(asm) is not nets_for(asm)
+    with running(CheckRun()):
+        first = nets_for(asm)
+        assert nets_for(asm) is first and first.landings is landings_for(asm)
+
+
+# ---- each machine passes as wired ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("make", [bed.drive, bed.step, bed.limit, bed.mains, bed.analog])
+def test_each_bed_machine_passes_as_wired(make):
+    asm = make()
+    got = results(asm)
+    assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
+    assert all(v[2] is None for v in got.values()), {k: v[2] for k, v in got.items() if v[2]}
+    assert {k.split("(", 1)[1].split(",")[0] for k in got} >= {"landed", "cores", "polarity", "rated"}
+
+
+def test_the_rules_and_their_subjects():
+    assert RULES == ("landed", "cores", "polarity", "levels", "reference", "firmware", "rated")
+    labels = set(results(bed.step()))
+    assert {"wiring_ok(landed, x_step)", "wiring_ok(cores, x_step)", "wiring_ok(polarity, board.x_step.S)",
+            "wiring_ok(levels, board.x_step.S)", "wiring_ok(rated, bed)"} <= labels
+    assert "wiring_ok(reference, board.pwm.IO32)" in set(results(bed.analog()))
+
+
+def test_the_step_cable_lands_three_cores_bridges_the_common_and_says_the_twin_ferrule():
+    status, message, _, inputs = results(bed.step())["wiring_ok(landed, x_step)"]
+    assert status == PASS and "3 cores landed" in message
+    assert "drv.control.PUL- holds 2 conductors" in message and "twin ferrule (0.14 + 0.14mm²)" in message, message
+    assert "left open, optional: board.x_step.E, drv.control.ENA+, drv.control.ENA-" in message
+    # the record: each core's pins and its nets, for wiring.md
+    assert inputs["core 3"].value.startswith("board.x_step.G > drv.control.PUL-/drv.control.DIR-"), inputs["core 3"]
+    assert any(i.value.startswith("psu.dc_out.GND: ") for n, i in inputs.items() if n.startswith("net "))
+
+
+def test_a_limit_switch_lands_nc_on_io_and_its_net_is_named_by_the_contact():
+    got = results(bed.limit())
+    status, message, _, inputs = got["wiring_ok(polarity, sw.contacts.NC)"]
+    assert status == PASS and "(in, nc)" in message
+    assert inputs["node 2"].value == "board.limit.IO36: in limit 0 to 3.3V firmware gpio.36"
+
+
+def test_the_inlets_neutral_is_w4s_single_line_said_not_failed():
+    status, message, _, _ = results(bed.mains())["wiring_ok(landed, w_in)"]
+    assert status == PASS and "inlet.line.N: N: not modelled (W4's single-line mains" in message, message
+
+
+def test_firmware_lists_each_landed_controller_pin_and_its_gaps(monkeypatch):
+    import aicad.parts.wiring as w
+
+    assert "wiring_ok(firmware, bed)" not in results(bed.step())  # a plain part: no Board, no firmware rule
+    monkeypatch.setattr(w, "_is_board", lambda port: type(getattr(port, "owner", None)).__name__ == "Controller")
+    status, message, _, inputs = results(bed.step())["wiring_ok(firmware, bed)"]
+    assert status == PASS and message == "board.x_step.S I2SO.1; board.x_step.D I2SO.2", message
+    assert inputs["board.x_step.S"].value == "I2SO.1"
+    status, message, _, _ = results(bed.step(firmware=False))["wiring_ok(firmware, bed)"]
+    assert status == PASS and "gaps (no firmware name: the controller file can't name them): board.x_step.S, " \
+        "board.x_step.D" in message, message
+
+
+# ---- criterion 1: the seeded faults --------------------------------------------------------------------------------
+
+def test_a_swapped_phase_fails_the_motor_will_not_turn():
+    got = failures(bed.drive(motor_wiring=SWAPPED))
+    assert set(got) == {"wiring_ok(polarity, drv.motor.A+)", "wiring_ok(polarity, drv.motor.A-)"}, got
+    message = got["wiring_ok(polarity, drv.motor.A+)"]
+    assert "winding A (A+ and A-) lands on drv.motor.A+ and drv.motor.B+" in message
+    assert "the motor will not turn" in message and "one phase's + and -" in message, message
+
+
+def test_a_reversed_winding_passes_with_winding_reversed():
+    got = results(bed.drive(motor_wiring=REVERSED))
+    status, message, code, _ = got["wiring_ok(polarity, drv.motor.A-)"]
+    assert status == PASS and code == "winding-reversed", (status, message)
+    assert "turns the other way: swap A+ and A- or invert the axis in firmware ($3)" in message
+    assert not failures(bed.drive(motor_wiring=REVERSED))
+
+
+def test_a_reversed_feed_is_a_short():
+    got = failures(bed.drive(feed_wiring={1: ("+V", "GND"), 2: ("GND", "+V")}))
+    assert set(got) == {"wiring_ok(polarity, psu.dc_out.+V)", "wiring_ok(polarity, psu.dc_out.GND)"}, got
+    assert "a short: + (psu.dc_out.+V) and - (drv.dc_in.GND) on one net" in got["wiring_ok(polarity, psu.dc_out.+V)"]
+    assert "land each + on a + and each - on a -" in got["wiring_ok(polarity, psu.dc_out.+V)"]
+
+
+def test_a_three_core_cable_on_a_four_pin_landing_fails_cores_naming_a_bigger_cable():
+    got = failures(bed.step(strict=True))
+    assert set(got) == {"wiring_ok(cores, x_step)"}, got  # once: landed leaves the short pins to the cores rule
+    message = got["wiring_ok(cores, x_step)"]
+    assert "4 cores needed, the cable has 3 (CF9_3X014)" in message, message
+    assert "board.x_step.G > drv.control.PUL-/drv.control.DIR-/drv.control.ENA-" in message
+    assert "a cable with 4 cores (the catalogue's CF10_4X025C)" in message and "open_ok=True" in message
+
+
+def test_a_floating_single_ended_input_fails_no_return():
+    assert not failures(bed.analog())
+    got = failures(bed.analog(floating=True))
+    assert set(got) == {"wiring_ok(reference, board.pwm.IO32)"}, got
+    message = got["wiring_ok(reference, board.pwm.IO32)"]
+    assert "no return: the signal floats" in message and "a return core from board.dc_in.GND to conv.dc_in.GND" in \
+        message, message
+
+
+def test_two_outputs_on_one_net_fail():
+    got = failures(bed.two_outputs())
+    assert "two outputs on one net (a.x_step.S, b.x_step.S)" in got["wiring_ok(polarity, a.x_step.S)"]
+
+
+def test_an_opto_over_its_rated_volts_fails_naming_its_sources_resistor():
+    got = failures(bed.step(volts=12 * V))
+    assert set(got) == {"wiring_ok(levels, board.x_step.S)", "wiring_ok(levels, board.x_step.D)"}, got
+    message = got["wiring_ok(levels, board.x_step.S)"]
+    assert "12V on an opto input rated 5V with no series resistor: add a series resistor: 1k at 12V, 2k at 24V" in \
+        message, message
+
+
+def test_an_opto_under_its_volts_fails_when_it_cannot_reach_its_current_and_is_estimated_when_it_can():
+    low = failures(bed.step(volts=2 * V))  # (2 - 1.2) / (5 - 1.2) x 16mA = 3.4mA, under 7mA
+    assert "under its 7mA" in low["wiring_ok(levels, board.x_step.S)"], low
+    got = results(bed.step(volts=3.3 * V))  # 8.8mA at best: inside, estimated, listed
+    status, message, _, _ = got["wiring_ok(levels, board.x_step.S)"]
+    assert status == PASS and "estimated" in message, message
+    assert "its current estimated at best" in got["wiring_ok(rated, bed)"][1]
+
+
+def test_an_unpublished_level_is_listed_never_passed_silently():
+    got = results(bed.step(opto_level=None))
+    status, message, _, _ = got["wiring_ok(levels, board.x_step.S)"]
+    assert status == PASS and "not read (drv.control.PUL+'s level unpublished; listed on wiring_ok(rated))" in message
+    rated = got["wiring_ok(rated, bed)"][1]
+    assert "drv.control.PUL+'s level unpublished" in rated and "Pin(..., level=)" in rated, rated
+    strict = failures(bed.step(opto_level=None), rated="all")
+    assert set(strict) == {"wiring_ok(rated, bed)"} and strict["wiring_ok(rated, bed)"].startswith('rated="all"')
+
+
+def test_a_window_holds_an_outputs_level():
+    def window(level):
+        from tests.parts.w5_bed import FIX, Power, device, supply
+
+        def build(self):
+            self.psu = supply(0)
+            self.board = bed.board(100)
+            self.conv = device("Converter", [("dc_in", Power.into(24 * V, amps=0.1 * bed.A, source=FIX), bed.DC,
+                                              False),
+                                             ("pwm", Power.signal("in", form="logic"),
+                                              (Pin("IN", "in", net="pwm", level=level, source=FIX),), False)], 300)
+            self.f1 = Cable("CF9_4X05", ends=(self.psu.dc_out, self.board.dc_in))
+            self.f2 = Cable("CF9_4X05", ends=(self.psu.dc_out, self.conv.dc_in))
+            self.pwm = Cable(bed.ONE, ends=(self.board.pwm, self.conv.pwm))
+
+        return bed._machine(build)
+
+    assert not failures(window((0 * V, 5.5 * V)))
+    got = failures(window((0 * V, 3.3 * V)))
+    assert "5V outside its 0 to 3.3V window: a level shifter or a divider" in got["wiring_ok(levels, board.pwm.IO32)"]
+
+
+def test_a_pin_holding_more_conductors_than_its_socket_fails_naming_a_bigger_block():
+    def build(self):
+        self.psu = bed.supply(0)
+        for i in range(3):
+            d = bed.driver(200 + 50 * i)
+            setattr(self, f"d{i}", d)
+            setattr(self, f"f{i}", Cable("CF9_4X05", ends=(self.psu.dc_out, d.dc_in)))
+
+    asm = bed._machine(build)
+    got = failures(asm)
+    assert set(got) == {"wiring_ok(landed, f0)"}, got  # said on the first cable to land there
+    assert "psu.dc_out.+V holds 3 conductors, and W5_BED_BLOCK takes 1 conductor a pole (a twin ferrule holds two)" \
+        in got["wiring_ok(landed, f0)"] and "distribution block" in got["wiring_ok(landed, f0)"]
+
+
+def test_a_landing_refusal_fails_landed_as_bad_wiring():
+    def build(self):
+        self.psu = bed.supply(0)
+        self.sig = bed.device("Odd", [("p", None, (Pin("S", "out", net="step", source=bed.FIX),
+                                                   Pin("X", "-", source=bed.FIX)), False)], 200)
+        self.c = Cable("CF9_4X05", ends=(self.psu.dc_out, self.sig.p))
+
+    got = results(bed._machine(build))
+    status, message, code, _ = got["wiring_ok(landed, c)"]
+    assert status == FAIL and code == "bad-wiring" and "declare them, Cable(..., wiring=" in message, message
+
+
+def test_a_needed_pin_no_cable_lands_fails_and_one_another_cable_lands_passes():
+    def build(self, both):
+        self.psu = bed.supply(0)
+        self.drv = bed.driver(200)
+        one = bed.CableSpec(name="W5_BED_ONE_RED", od=3 * mm, cores=1, k_moving=7.5, k_fixed=4, source=bed.FIX)
+        self.plus = Cable(one, ends=(self.psu.dc_out, self.drv.dc_in), wiring={1: ("+V", "+V")})
+        if both:
+            self.minus = Cable(one, ends=(self.psu.dc_out, self.drv.dc_in), wiring={1: ("GND", "GND")})
+
+    open_ = failures(bed._machine(lambda self: build(self, False)))
+    assert "drv.dc_in.GND (-) is needed and no core of any cable at drv.dc_in lands on it" in \
+        open_["wiring_ok(landed, plus)"], open_
+    assert not {k for k in failures(bed._machine(lambda self: build(self, True))) if "landed" in k}
+
+
+# ---- the declaration -----------------------------------------------------------------------------------------------
+
+def test_wiring_ok_refuses_a_part_a_bad_rated_and_a_machine_with_no_landed_pin():
+    from aicad import Assembly
+
+    with pytest.raises(ModelError, match="wiring_ok takes the machine"):
+        wiring_ok(bed.supply())
+    with pytest.raises(ModelError, match="rated is"):
+        wiring_ok(bed.drive(), rated="some")
+
+    class Empty(Assembly):
+        def build(self):
+            self.psu = bed.supply(0)
+
+    e = Empty()
+    e.record()
+    with pytest.raises(ModelError, match="no cable below"):
+        wiring_ok(e)
+
+
+def test_the_kernel_measures_a_rule_as_a_check_result():
+    asm = bed.drive(motor_wiring=REVERSED)
+    decl = next(d for d in wiring_ok(asm) if d.label == "wiring_ok(polarity, drv.motor.A-)")
+    assert isinstance(decl, WiringRule) and decl.function == "wiring_ok"
+    node = SimpleNamespace(part=asm, to_local=lambda p: p)
+    result = measure_wiring(node, decl)
+    assert result.passed and result.warns == "winding-reversed" and result.code is None
+    assert any(i.name == "node 1" for i in result.inputs)
+
+
+def test_a_build_runs_wiring_ok_and_warns_a_reversed_winding():
+    from aicad import Assembly, build
+
+    class Reversed(Assembly):
+        def build(self):
+            self.psu = bed.supply(0)
+            self.drv = bed.driver(200)
+            self.mot = bed.motor(400)
+            self.feed = Cable("CF9_4X05", ends=(self.psu.dc_out, self.drv.dc_in))
+            self.motor_cable = Cable("CF9_4X05", ends=(self.drv.motor, self.mot.lead), wiring=REVERSED)
+
+        def checks(self):
+            yield from wiring_ok(self)
+
+    result = build(Reversed())
+    mine = [c for c in result.checks if c.name.startswith("wiring_ok(")]
+    assert mine and all(c.passed for c in mine), [c.message for c in mine if not c.passed]
+    assert [d.code for d in result.diagnostics if d.code == "winding-reversed"] == ["winding-reversed"]
+
+
+# ---- the router and the plotter ------------------------------------------------------------------------------------
+
+def _example(monkeypatch, name, cls, file):
+    import importlib.util
+    from pathlib import Path
+
+    import sys
+
+    root = Path(__file__).parents[2] / "examples" / name
+    for k in [k for k in sys.modules if k == "lib" or k.startswith("lib.")]:  # each example's own lib package
+        monkeypatch.delitem(sys.modules, k)
+    monkeypatch.syspath_prepend(str(root))
+    spec = importlib.util.spec_from_file_location(f"w5_wiring_{name}", root / "parts" / file)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    m = getattr(mod, cls)()
+    m.record()
+    return m
+
+
+def test_the_router_passes_wiring_ok_as_landed(monkeypatch):
+    """Criterion 1's pass: every core of the router's 31 cables landed, its 37 nets' polarity, the step signals' 5V on
+    the DM556T's 5V optos, the converter's and governor's returns; rated lists the converter's derived pins and
+    levels and the drivers' bridged PUL- on a P1 with no Socket."""
+    import time
+
+    router = _example(monkeypatch, "router", "Router", "router.py")
+    start = time.perf_counter()
+    got = results(router)
+    assert time.perf_counter() - start < 1.0
+    assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
+    assert len(got) == 108 and not any(v[2] for v in got.values())
+    assert "mains.inlet.line.N: N: not modelled" in got["wiring_ok(landed, w_in)"][1]
+    fw = got["wiring_ok(firmware, router)"][1]
+    assert "board.x_step.S I2SO.1" in fw and "board.x_limit.IO36 gpio.36" in fw and "gaps" not in fw
+    rated = got["wiring_ok(rated, router)"][1]
+    assert rated.startswith("11 pins or levels not read") and "converter.pwm.in is derived" in rated
+    assert "drv_x.control.PUL-: 2 conductors on one pin, its port's hardware no Socket" in rated
+    assert "5V, its rated volts (7mA to 16mA)" in got["wiring_ok(levels, board.x_step.S)"][1]
+
+
+def test_the_plotter_passes_wiring_ok(monkeypatch):
+    plotter = _example(monkeypatch, "plotter", "Plotter", "plotter.py")
+    got = results(plotter)
+    assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
+    assert "winding A (BK and GN) on board.motor1.M1_OUT1A and board.motor1.M1_OUT1B" in \
+        got["wiring_ok(polarity, board.motor1.M1_OUT1A)"][1]

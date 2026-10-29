@@ -135,6 +135,22 @@ A declaration of its own (`yield from wiring_ok(self)`), one subject per cable o
 `electrics_ok`'s `rated` gains the derived pins and the unpublished levels. Each rule's record carries its pins and
 cores so the outputs read it.
 
+Task 3 (as built, `aicad.parts.wiring`, measured by `aicad.kernel.wiring`): the derived pins and unpublished levels
+went on a `rated` rule of `wiring_ok`'s own (`wiring_ok(rated, <machine>)`, `rated="list"` or `"all"`), not on
+`electrics_ok`'s: they are read from the landings and nets, which `electrics_ok` never reads (Decision 3), and with
+them the opto currents only estimated (an output under the opto's rated volts: `i_max * (V - 1.2V) / (V_rated -
+1.2V)`, its best case, fails under `i_min`) and the pins whose conductors could not be held to a socket (two or more
+on a port with no `Socket`: the DM556T's P1, a bridged PUL-). Subjects: `landed` and `cores` per cable, `polarity`
+per net of two or more pins, `levels` per net with an output and an input, `reference` per net with an output and an
+`in`, `firmware` once where a core lands on a `Board`, `rated` once. `landed` reads each needed pin over every cable
+at its port (`Landings.at`), says an uncovered mains `N` as W4's single line rather than failing it, leaves a short
+pair's pins to `cores`, and holds each pin's conductors (a bridge's first pin holds the core and its link wire)
+against `Socket.per_pole`, two fitting one twin ferrule where the socket takes ferrules and its `ferrule_max` and
+`wire` hold both sections; a junction's pins are not counted (one core of each cable mates there). A winding is read
+on the net of a motor lead's `X+`: on two driver phases fails, reversed warns `winding-reversed` (allowable). A
+landing's refusal fails `landed` with `bad-wiring`; every other failure carries no code, as `electrics_ok`'s. Nets
+are built once per run by `kernel.measure.nets_for(root)` from `landings_for(root)` (`CheckRun.nets`).
+
 ## 5. Outputs
 
 - **`wiring.md`** (fab pack and `--format cables`): per cable a table of core, colour, from (part, port, pin), to,

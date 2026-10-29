@@ -58,6 +58,21 @@ def landings_for(root):
     return found[1]
 
 
+def nets_for(root):
+    """`root`'s `Nets` (W5 spec §3, `aicad.parts.nets`): joined once per run from `landings_for(root)` (kept beside
+    it, and again whenever the landings are new), fresh outside one."""
+    from aicad.parts.nets import nets
+
+    landed = landings_for(root)
+    store = memo("nets")  # by the root's id
+    if store is None:
+        return nets(root, landed)
+    found = store.get(id(root))
+    if found is None or found[0] is not root or found[1].landings is not landed:
+        found = store[id(root)] = (root, nets(root, landed))
+    return found[1]
+
+
 def _same_cables(kept: tuple, now: tuple) -> bool:
     """Whether the cables a kept landing was made from are still `now`'s, one for one (a re-record makes new ones;
     the kept ones are held by it, so their ids are not reused)."""

@@ -494,6 +494,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "chain-separator", "chain-fill", "chain-narrow",
                                            # W3: electrics_ok's warnings, not lints (Task 7)
                                            "limit-no", "driver-current",
+                                           # W5: wiring_ok's warning, not a lint (Task 3)
+                                           "winding-reversed",
                                            # the bicycle example: weld.checks' warnings, not lints
                                            "weld-acute", "weld-vent",
                                            # the garden shed: a passing framing.checks nail or notch

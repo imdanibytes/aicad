@@ -1064,6 +1064,9 @@ class Router(Assembly):
         # gauge, the drivers' and the DLC32's and the governor's own terminals, the governor's derating, the board's
         # and the converter's draws); every one is listed in the check's text and the docstring's "The electrics"
         yield from electrics_ok(self, rated="list", margin=0.1)
+        # W5 Task 3: the wiring to the pin: every core landed, each net's polarity, the step signals' 5V on the
+        # DM556T's 5V optos, each single-ended input's return; rated="list" (the converter's pins are derived)
+        yield from wiring_ok(self)
         # the controller's settings (the fab pack's controller/): steps/mm, rates and homing from the drives and trips
         yield controller_ok(self)
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)

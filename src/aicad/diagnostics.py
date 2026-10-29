@@ -207,6 +207,9 @@ STOPPING = frozenset({
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
     # cuts between an assembly's parts that cut each other in a loop (M2d Task 1)
     "cut-cycle",
+    # a drill() that cannot be recorded or evaluated (matched holes spec §2): a target that is no part of the
+    # assembly's (a pattern, a Tool, an assembly), a mate with no hole axis, an axis meeting no face square to it
+    "bad-drill",
     # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
     "bad-joinery",
     # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none, a size a spec

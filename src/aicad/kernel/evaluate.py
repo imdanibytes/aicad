@@ -29,7 +29,7 @@ from aicad.core.features import (
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, relative_name
+from aicad.core.part import Assembly, Facing, Joint, Part, Port, moved_child, port_origin, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
@@ -1682,6 +1682,7 @@ def _placement_order(part: Part) -> list[Step]:
     if isinstance(part, Assembly):
         steps += [("meeting", m) for m in part.meetings]
         steps += [("cut", c) for c in part.cuts]
+        steps += [("drill", d) for d in part.__dict__.get("_drills", ())]  # matched holes spec §3
     placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
     cut_step = {id(step[1]): step for step in steps if step[0] == "cut"}
@@ -1690,12 +1691,43 @@ def _placement_order(part: Part) -> list[Step]:
     for step in steps:
         if step[0] == "cut":
             cuts_of.setdefault(id(step[1].target), []).append(step)
+    drills = [step for step in steps if step[0] == "drill"]
+    drill_step = {id(step[1].holes): step for step in drills}
+    recorded = {id(f): i for i, f in enumerate(part.__dict__.get("_features", ()))}
+
+    def holder(p: Part) -> Part:  # the direct child `p` is, or lies below
+        while p is not None and p.owner is not part:
+            p = p.owner
+        return p
+
+    def reads(step: Step, target: Part) -> bool:
+        # a placement or joint that anchors on `target` (a port or face of it, or below it): it runs before a drill
+        # of `target`, so a hole never moves what stands on it (matched holes spec §3)
+        kind, what = step
+        ref = what._placement.ref if kind == "place" else what.anchor if kind == "joint" else None
+        if isinstance(ref, Port):
+            owner = port_origin(ref).owner
+            return owner is target or _below(target, owner)
+        node = getattr(ref, "node", None)
+        owner = getattr(node, "_owner", None)
+        return owner is not None and (owner is target or _below(target, owner))
+
+    def drills_before(target: Part, index: int) -> list[Step]:
+        # the drills on `target` recorded before the node at `index` of the assembly's features: cuts and drills on
+        # one target apply in recording order
+        return [s for s in drills if s[1].target is target and s[1].order <= index]
+
+    def cuts_before(target: Part, order: int) -> list[Step]:
+        return [s for s in cuts_of.get(id(target), []) if recorded.get(id(s[1]), -1) < order]
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
         first = [placing[id(child)]] if child is not None and id(child) in placing else []
         if isinstance(port.ref, Facing):  # an outer face is found on the body as cut: after every cut on it
-            first += cuts_of.get(id(port.ref.part), [])
+            target = port.ref.part  # but before its drills (matched holes §3), so before the cuts recorded after one
+            first_drill = min((s[1].order for s in drills if s[1].target is target), default=None)
+            first += [s for s in cuts_of.get(id(target), [])
+                      if first_drill is None or recorded.get(id(s[1]), -1) < first_drill]
         return first
 
     def after_frame(ref) -> list[Step]:
@@ -1738,7 +1770,18 @@ def _placement_order(part: Part) -> list[Step]:
             return ([placing[id(p)] for p in parts if id(p) in placing]
                     + [meeting_step[id(m)] for r in what.regions for m in r.meetings if id(m) in meeting_step]
                     + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
-                    + earlier_cuts(step))
+                    + earlier_cuts(step) + drills_before(what.target, recorded.get(id(what), -1)))
+        if kind == "drill":  # after the placements of target and mates and what stands on the target (spec §3)
+            target = what.target
+            mates = [_drill_mate(m) for m in what.under]
+            first = [placing[id(c)] for c in {id(c): c for c in map(holder, [target, *mates])}.values()
+                     if id(c) in placing]
+            first += [s for s in steps if s[0] in ("place", "joint") and _placed_child(part, s) is not holder(target)
+                      and reads(s, target)]
+            first += [drill_step[id(f)] for m in what.under if id(f := _drill_holes(m)) in drill_step]
+            first += [s for mate in mates for s in cuts_of.get(id(holder(mate)), [])]
+            return (first + cuts_before(target, what.order)
+                    + [s for s in drills if s[1].target is target and s[1].order < what.order and s is not step])
         return after_frame(what.anchor)
 
     order: list[Step] = []
@@ -1776,6 +1819,28 @@ def _placement_order(part: Part) -> list[Step]:
     return order
 
 
+def _below(ancestor: Part, part: Part) -> bool:
+    p = part.owner
+    while p is not None:
+        if p is ancestor:
+            return True
+        p = p.owner
+    return False
+
+
+def _drill_holes(mate) -> object:
+    """The `Holes` a drill's mate is (or one instance of), else the mate itself (a port)."""
+    from aicad.core.graph import FeatureInstance
+
+    return mate.feature if isinstance(mate, FeatureInstance) else mate
+
+
+def _drill_mate(mate) -> Part:
+    """The part a drill's mate holes are on."""
+    holes = _drill_holes(mate)
+    return port_origin(holes).owner if isinstance(holes, Port) else holes.owner
+
+
 def _placed_child(part: Part, step: Step) -> Part | None:
     """The child `step` moves, or None (an assembly datum or a cut)."""
     kind, what = step
@@ -1792,8 +1857,8 @@ def _step_name(part: Part, step: Step) -> str:
     if step[0] == "cut":
         cut = step[1]
         return f"{cut.target.path} cut by {', '.join(t.path for t in cut.tools)}"
-    if step[0] == "meeting":
-        return step[1].path
+    if step[0] in ("meeting", "drill"):
+        return str(step[1]) if step[0] == "drill" else step[1].path
     child = _placed_child(part, step)
     return child.path if child is not None else step[1].path
 
@@ -2235,6 +2300,8 @@ def _own_body(part: Part) -> LocalBody:
         for feature in part.features:
             if isinstance(part, Assembly):
                 continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
+            if feature.__dict__.get("_matched") is not None:
+                continue  # a drill() of its assembly's, cut there after the placements (matched holes spec §3)
             if hook is not None:
                 hook(feature)
             try:
@@ -2385,6 +2452,11 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         elif kind == "cut":
             with span("feature.Cut(assembly)"):
                 _cut_step(built, what, cache, stats, shared_bodies(_memo))
+        elif kind == "drill":  # matched holes spec §3
+            from aicad.kernel.drill import drill_step
+
+            with span("feature.Holes(drill)"):
+                drill_step(built, what, cache, stats)
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)

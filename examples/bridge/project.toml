@@ -1,0 +1,5 @@
+# A welded steel truss footbridge: every member an S355 hot finished circular hollow section (EN 10210), coped and
+# welded (aicad.kits.weld); its timber deck sawn C16 (aicad.kits.framing).
+[project]
+process = "tube"
+material = "steel_s355"

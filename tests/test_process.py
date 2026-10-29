@@ -170,6 +170,8 @@ def test_the_builtin_materials():
                               "skim_compound", "polyester", "pa66",
                               # the bicycle example: normalized 4130 chromoly tube
                               "steel_4130",
+                              # the truss footbridge: S355 structural hollow section
+                              "steel_s355",
                               # the garden shed: C16 and C24 (their mean densities) and SPF
                               "c16", "c24", "spf",
                               # the table example: solid woods

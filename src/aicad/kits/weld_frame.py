@@ -31,6 +31,14 @@ pedalling load as two cases, the left and the right pedal.
   tube-to-tube toe is higher (no joint's concentration factor is read), and 4130's heat-affected zone is softer.
 - `weld.Stiffness(case, at=, along=(0, 1, 0), per=None, floor=None, on=None)`: the load per mm the point moves along `along`
   (`per` the force, default the case's first load's): information, or against `floor`.
+- `weld.Weight(factor=1.0)` in a case: the tubes' own weight (section x length x density), times a partial factor.
+- `buckling=weld.Buckling(curve="a", gamma_m1=1.0, k=1.0)`, `frame <case>: tubes don't buckle`: each tube's
+  compression against EN 1993-1-1 6.3.1's chi A f_y / gamma_M1 over the length between the points it is held at
+  (its welds and holds, those within one OD one point; a free end twice its length); no beam-column interaction.
+- `weld.Deflection(case, at=, along=(0, 0, -1), limit=None)`: how far a point moves, against `limit` (a length).
+- `weld.Frequency(case, floor=None)`: the first vertical frequency by Rayleigh's quotient on the case's static
+  shape, its downward loads its weights; against `floor` (Hz).
+(The truss bridge's: `examples/bridge`.)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -42,6 +50,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
+from aicad.structure.data import S355
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -70,9 +79,12 @@ SHIGLEY_SN = Source("Shigley's Mechanical Engineering Design, chapter 6", "S_e' 
 CHROMOLY_RM = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "tensile strength 670MPa", "public",
                      url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel")
 POISSON = Source("steel's Poisson's ratio", "0.29", "typical", note="assumed: a handbook value; G = E / (2 (1 + nu))")
-TENSILE = {"steel_4130": sourced(Quantity(670.0, "stress"), CHROMOLY_RM)}
+TENSILE = {"steel_4130": sourced(Quantity(670.0, "stress"), CHROMOLY_RM),
+           "steel_s355": sourced(Quantity(490.0, "stress"), S355)}
 FAT = sourced(Quantity(71.0, "stress"), EN_1993_1_9)
 NU = 0.29
+GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901)
+NOISE_N = 1e-3  # N: an axial force this small is the solve's rounding, not compression
 
 
 @dataclasses.dataclass(frozen=True)
@@ -118,6 +130,51 @@ class Stiffness:
     per: object = None
     floor: object = None
     on: object = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Weight:
+    """The tubes' own weight in a case, `factor` times it (a partial factor: 1.35 for a bridge's permanent load),
+    straight down (the assembly's -z): each tube stretch's mass (its section, length and material's density) halved
+    onto its two nodes. The beads, the copes' cut ends and any part that is not a tube are left out (give those as
+    `Load`s)."""
+
+    factor: float = 1.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Buckling:
+    """Each tube in compression against EN 1993-1-1 6.3.1's flexural buckling resistance chi A f_y / `gamma_m1`,
+    on buckling `curve` (Table 6.2: "a" a hot finished hollow section, "c" a cold formed or welded one), over the
+    length between the points other tubes or holds hold it at times `k` (1: pinned at both, the safe reading of a
+    lattice's welded nodes; EN 1993-1-1 BB.1.3 allows 0.9 for a hollow chord and 0.75 for its braces)."""
+
+    curve: str = "a"
+    gamma_m1: float = 1.0
+    k: float = 1.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Deflection:
+    """How far point `at` moves along `along` under `case`: information, or against `limit` (a length: a span over
+    360)."""
+
+    case: str
+    at: tuple
+    along: tuple = (0.0, 0.0, -1.0)
+    limit: object = None
+    on: object = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Frequency:
+    """The frame's first vertical frequency by Rayleigh's quotient on its static shape under `case`, whose loads (all
+    downward: weights, its `Weight` and the masses it carries as `Load`s) are its masses: f = sqrt(g sum(W u) /
+    sum(W u^2)) / 2 pi. Information, or against `floor` (Hz: EN 1990 A2.4.3.2 asks a footbridge under 5Hz for a
+    comfort check)."""
+
+    case: str
+    floor: object = None
 
 
 def _err(msg: str, source) -> ModelError:
@@ -238,6 +295,7 @@ class TubeFrame:
     member_parts: list
     toes: list
     attach: dict
+    welded: dict = dataclasses.field(default_factory=dict)  # a tube's key -> [(point, toe)]: where it is welded
 
 
 def _material(part, source):
@@ -355,7 +413,7 @@ def tube_frame(assembly: Assembly, points=(), source=None) -> TubeFrame:
         if find(i) != find(j):
             parent[find(i)] = find(j)
             sf.arm(j, i, tag="weld")
-    return TubeFrame(sf, runs, nodes, bodies, member_parts, toes, attach)
+    return TubeFrame(sf, runs, nodes, bodies, member_parts, toes, attach, weld_points)
 
 
 def _attach(runs, rigid, p, on, source):
@@ -460,11 +518,14 @@ def _n(x: float) -> str:
     return f"{x:.3g}"
 
 
-def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffness=()) -> tuple:
+def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffness=(), buckling=None, deflection=(),
+                 frequency=()) -> tuple:
     """The frame's checks (in `checks()`: `yield from weld.frame_checks(self, holds=[...], cases={...})`): the
-    tubes against yield under each case, each `Cycles` against the allowable stress range, each `Stiffness`.
-    `holds` a list of `weld.Hold`, `cases` name -> a list of `weld.Load`. Refused (`bad-check-args`): no weld
-    joints, a load or hold no tube reaches, a frame the holds leave free to move, a tube with no metal's data."""
+    tubes against yield under each case, each `Cycles` against the allowable stress range, each `Stiffness`; with
+    `buckling=weld.Buckling(...)` each case's tubes in compression against their buckling resistance; each
+    `Deflection` and each `Frequency`. `holds` a list of `weld.Hold`, `cases` name -> a list of `weld.Load` (and
+    at most one `weld.Weight`, the tubes' own). Refused (`bad-check-args`): no weld joints, a load or hold no tube
+    reaches, a frame the holds leave free to move, a tube with no metal's data."""
     from aicad.kits.mech.spec import check_of
     from aicad.structure.frame import Unsolved
 
@@ -477,9 +538,23 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         raise _err("weld.frame_checks holds= is a list of weld.Hold(at=(x, y, z), fix=\"xyz\") (where the frame is "
                    "held: a dropout's axle, the head tube)", source)
     if not isinstance(cases, dict) or not cases or not all(
-            isinstance(v, (list, tuple)) and v and all(isinstance(x, Load) for x in v) for v in cases.values()):
-        raise _err("weld.frame_checks cases= is a dict of names to lists of weld.Load (weld.pedalling(...) makes "
-                   "two)", source)
+            isinstance(v, (list, tuple)) and v and all(isinstance(x, (Load, Weight)) for x in v)
+            and sum(isinstance(x, Weight) for x in v) <= 1 for v in cases.values()):
+        raise _err("weld.frame_checks cases= is a dict of names to lists of weld.Load, and at most one weld.Weight "
+                   "(weld.pedalling(...) makes two)", source)
+    if buckling is not None and not (isinstance(buckling, Buckling) and buckling.curve in _curves()
+                                     and buckling.gamma_m1 > 0 and buckling.k > 0):
+        raise _err(f"weld.frame_checks buckling= is a weld.Buckling(curve=, gamma_m1=, k=), its curve one of "
+                   f"{', '.join(_curves())}, got {value_text(buckling)}", source)
+    deflection, frequency = list(deflection), list(frequency)
+    for d in deflection:
+        if not (isinstance(d, Deflection) and d.case in cases):
+            raise _err(f"weld.frame_checks deflection= takes weld.Deflection(case, at=, along=, limit=) of the cases "
+                       f"given ({', '.join(cases)}), got {value_text(d)}", source)
+    for fr in frequency:
+        if not (isinstance(fr, Frequency) and fr.case in cases):
+            raise _err(f"weld.frame_checks frequency= takes weld.Frequency(case, floor=) of the cases given "
+                       f"({', '.join(cases)}), got {value_text(fr)}", source)
     for c in fatigue:
         if not (isinstance(c, Cycles) and isinstance(c.cases, tuple) and 1 <= len(c.cases) <= 2
                 and all(k in cases for k in c.cases) and isinstance(c.count, int) and c.count >= 1):
@@ -490,9 +565,10 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             raise _err(f"weld.frame_checks stiffness= takes weld.Stiffness(case, at=, along=) of the cases given "
                        f"({', '.join(cases)}), got {value_text(s)}", source)
     points = [(_pt(h.at, "weld.Hold at", source), h.on) for h in holds]
-    loads = [(name, ld) for name, v in cases.items() for ld in v]
+    loads = [(name, ld) for name, v in cases.items() for ld in v if isinstance(ld, Load)]
     points += [(_pt(ld.at, "weld.Load at", source), ld.on) for _, ld in loads]
     points += [(_pt(s.at, "weld.Stiffness at", source), s.on) for s in stiffness]
+    points += [(_pt(d.at, "weld.Deflection at", source), d.on) for d in deflection]
     tf = tube_frame(assembly, points, source)
     sf = tf.model
     extra = {}
@@ -523,11 +599,15 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
     # every point's node before any solve: an off-axis point adds a node and an arm
     load_nodes = [node_for(len(holds) + j) for j in range(len(loads))]
     stiff_nodes = [node_for(len(holds) + len(loads) + j) for j in range(len(stiffness))]
+    sag_nodes = [node_for(len(holds) + len(loads) + len(stiffness) + j) for j in range(len(deflection))]
     solved, per_case = {}, {}
     k = 0
     for name, v in cases.items():
         f = {}
-        for ld in v:
+        for w in (x for x in v if isinstance(x, Weight)):
+            for n, fz in _own_weight(tf, w.factor, source).items():
+                f[n] = tuple(a + b for a, b in zip(f.get(n, (0.0,) * 6), (0.0, 0.0, -fz, 0.0, 0.0, 0.0)))
+        for ld in (x for x in v if isinstance(x, Load)):
             n = load_nodes[k]
             k += 1
             force = _vec(ld.force, "force", "weld.Load force", ld.source or source)
@@ -539,7 +619,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         except Unsolved:
             raise _err(f"weld.frame_checks: the holds leave the frame free to move under {name!r}: hold more dofs "
                        f"(a dropout's axle in x, y and z, the head tube in y and z)", source) from None
-        per_case[name] = v
+        per_case[name] = [x for x in v if isinstance(x, Load)]
     out = []
     members = range(len(sf.members))
     for name, sol in solved.items():
@@ -589,6 +669,12 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
             f"allowable at {cyc.count:,} cycles ({worst[5]}): a weld {_n(wld)}MPa (FAT {FAT.value:g}, {EN_1993_1_9}), the tube "
             + (f"{_n(parent)}MPa ({SHIGLEY_SN})" if parent is not None else "unread")
             + f"; each tube's worst range of its allowable, MPa: {listed}"))
+    if buckling is not None:
+        out += _buckling_checks(tf, solved, holds, buckling, source)
+    for d, n in zip(deflection, sag_nodes):
+        out.append(_deflection_check(d, solved[d.case], n, source))
+    for fr in frequency:
+        out.append(_frequency_check(fr, solved[fr.case], source))
     for st, n in zip(stiffness, stiff_nodes):
         sol = solved[st.case]
         p = _pt(st.at, "weld.Stiffness at", source)
@@ -622,3 +708,155 @@ def stress_range_of(a, b, m, end, offset):
     from aicad.structure.space_frame import stress_range
 
     return stress_range(a, b, m, end, offset)
+
+
+def _curves() -> tuple:
+    from aicad.kits.mech.stands import CURVES
+
+    return tuple(CURVES)
+
+
+def _own_weight(tf: TubeFrame, factor: float, source) -> dict:
+    """node -> its share (N, down) of the tubes' own weight times `factor`: each stretch's mass halved onto its two
+    nodes."""
+    from aicad.process import MATERIALS, material_of
+    from aicad.profile import active_profile
+
+    out: dict = {}
+    sf = tf.model
+    for m, part in enumerate(tf.member_parts):
+        name = material_of(part, active_profile(), strict=False).value
+        rho = MATERIALS.get(name) if isinstance(name, str) else None
+        if rho is None:
+            raise _err(f"weld.Weight: {part.name}'s material {value_text(name)} has no density", source)
+        mem = sf.members[m]
+        length = math.dist(sf.frame.nodes[mem.i], sf.frame.nodes[mem.j])
+        weight = mem.section.area * length * rho * 1e-6 * GRAVITY * factor  # g/cm^3 = 1e-6 kg/mm^3
+        for n in (mem.i, mem.j):
+            out[n] = out.get(n, 0.0) + weight / 2
+    return out
+
+
+def _buckling_checks(tf: TubeFrame, solved: dict, holds, spec: Buckling, source) -> list:
+    """Per case, each tube's compression against its buckling resistance (`Buckling`): a tube is held where it is
+    welded (each joint's point on it, those within one OD of each other one hold: a gap K-joint's two braces) and
+    where a hold is; between two holds it buckles over their distance times `k`, past its last hold (a free end)
+    twice that."""
+    from aicad.kits.mech.spec import check_of
+    from aicad.kits.mech.stands import EN_1993_1_1
+    from aicad.kits.mech.stands import buckling as resistance
+
+    sf = tf.model
+    stretches = []  # (part, [member indices], length between holds, its section's member)
+    by_part: dict = {}
+    for m, part in enumerate(tf.member_parts):
+        by_part.setdefault(id(part), []).append(m)
+    held_at = [tf.attach[i] for i in range(len(holds))]
+    for key, run in tf.runs.items():
+        ms = by_part.get(key, [])
+        if not ms:
+            continue
+        marks = sorted(run.nearest(p)[0] for p, _ in tf.welded.get(key, []))
+        marks += sorted(run.nearest(where[2])[0] for where in held_at if where[0] == "run" and where[1] == key)
+        marks.sort()
+        od = run.part.od.value
+        clusters = []
+        for s0 in marks:
+            if clusters and s0 - clusters[-1][-1] <= od:
+                clusters[-1].append(s0)
+            else:
+                clusters.append([s0])
+        cuts = [(c[0], c[-1]) for c in clusters]
+        total = run.nearest(run.points[-1])[0]
+        spans = []  # (from, to, buckling length)
+        edge = [0.0] + [x for c in cuts for x in c] + [total]
+        for i in range(0, len(edge), 2):
+            a, b = edge[i], edge[i + 1]
+            if b - a <= 1e-6:
+                continue
+            free = (i == 0 and cuts and a < cuts[0][0]) or (i == len(edge) - 2 and cuts and b > cuts[-1][1])
+            spans.append((a, b, (b - a) * spec.k * (2.0 if free or not cuts else 1.0)))
+        for m in ms:
+            mem = sf.members[m]
+            s_i = run.nearest(sf.frame.nodes[mem.i])[0]
+            s_j = run.nearest(sf.frame.nodes[mem.j])[0]
+            mid = (s_i + s_j) / 2
+            span = next((sp for sp in spans if sp[0] - 1e-6 <= mid <= sp[1] + 1e-6), None)
+            if span is not None:
+                stretches.append((run.part, m, span[2]))
+    out = []
+    for name, sol in solved.items():
+        worst, rows = None, {}
+        for part, m, length in stretches:
+            n = float(min(sol.forces(m, 0)[0], sol.forces(m, 1)[0]))  # tension +
+            if n >= -NOISE_N:
+                continue
+            mem = sf.members[m]
+            metal = mem.tag[1]
+            nb, _, lam, chi = resistance(mem.section.area, mem.section.inertia, length, metal.yield_.value,
+                                            mem.e, spec.curve, spec.gamma_m1)
+            ratio = -n / nb
+            if ratio > rows.get(part.name, (0.0,))[0]:
+                rows[part.name] = (ratio, -n, nb, length, lam, chi)
+            if worst is None or ratio > worst[0]:
+                worst = (ratio, -n, nb, length, lam, chi, part.name)
+        if worst is None:
+            out.append(check_of(f"frame {name}: tubes don't buckle", True, Quantity(0.0, "force"), "information",
+                                None, "no tube is in compression"))
+            continue
+        listed = ", ".join(f"{t} {_n(r[1] / 1000)} of {_n(r[2] / 1000)}kN" for t, r in
+                           sorted(rows.items(), key=lambda kv: -kv[1][0]))
+        how = (f"curve {spec.curve}, gamma_M1 {spec.gamma_m1:g}, buckling length {spec.k:g} x between holds "
+               f"({EN_1993_1_1.title.split(',')[0]} 6.3.1, from memory)")
+        out.append(check_of(
+            f"frame {name}: tubes don't buckle", worst[0] <= 1.0, Quantity(worst[1], "force"),
+            f"<= {_n(worst[2] / 1000)}kN (N_b,Rd)",
+            f"{worst[6]} buckles: {_n(worst[1] / 1000)}kN in compression over {worst[3]:.0f}mm against its "
+            f"{_n(worst[2] / 1000)}kN: a larger tube, or hold it between",
+            f"the most loaded strut {worst[6]}, {_n(worst[1] / 1000)}kN of {_n(worst[2] / 1000)}kN ({worst[0]:.0%}) "
+            f"over {worst[3]:.0f}mm, slenderness {worst[4]:.2f}, chi {worst[5]:.2f}; {how}; each tube in "
+            f"compression, kN: {listed}"))
+    return out
+
+
+def _deflection_check(d: Deflection, sol, n: int, source):
+    from aicad.kits.mech.spec import check_of
+
+    along = tuple(float(c) for c in d.along)
+    size = math.sqrt(_dot(along, along))
+    if not size > 0:
+        raise _err("weld.Deflection along= is a direction (x, y, z)", source)
+    along = tuple(c / size for c in along)
+    moved = _dot(tuple(float(c) for c in sol.u[n][:3]), along)
+    p = _pt(d.at, "weld.Deflection at", source)
+    where = ", ".join(f"{c:g}" for c in p)
+    note = f"({where})mm moves {moved:.3g}mm along ({', '.join(f'{c:g}' for c in along)}) (rigid welds)"
+    if d.limit is None:
+        return check_of(f"frame {d.case}: deflection at ({where})", True, Quantity(moved, "length"), "information",
+                        None, note)
+    lim = require(d.limit, "length", "weld.Deflection limit", source).value
+    return check_of(f"frame {d.case}: deflection at ({where})", abs(moved) <= lim, Quantity(abs(moved), "length"),
+                    f"<= {lim:.3g}mm", f"{abs(moved):.3g}mm is over {lim:.3g}mm: a deeper or stiffer frame", note)
+
+
+def _frequency_check(fr: Frequency, sol, source):
+    from aicad.kits.mech.spec import check_of
+
+    num = den = 0.0
+    for n, f in sol.loads.items():
+        w = -float(f[2])  # its weight: the load's downward part
+        uz = -float(sol.u[n][2])
+        num += w * uz
+        den += w * uz * uz
+    if not (num > 0 and den > 0):
+        raise _err(f"weld.Frequency: {fr.case!r} moves its loads no way down: its loads are the weights", source)
+    hz = math.sqrt(GRAVITY * 1000 * num / den) / (2 * math.pi)  # g in mm/s^2
+    note = (f"Rayleigh's quotient on the static shape under {fr.case!r} ({len(sol.loads)} loaded nodes): an "
+            f"estimate of the first vertical mode, a little high (rigid welds, no deck stiffness)")
+    if fr.floor is None:
+        return check_of(f"frame {fr.case}: first vertical frequency", True, Quantity(hz, "frequency"), "information",
+                        None, note)
+    floor = require(fr.floor, "frequency", "weld.Frequency floor", source).value
+    return check_of(f"frame {fr.case}: first vertical frequency", hz >= floor, Quantity(hz, "frequency"),
+                    f">= {floor:g}Hz", f"{hz:.3g}Hz is under {floor:g}Hz: a deeper or stiffer frame, or a comfort "
+                    f"check (EN 1990 A2.4.3.2)", note)

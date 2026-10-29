@@ -70,7 +70,9 @@ fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams w
 and loads it (`weld.Load(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
 pedalling test, from memory): each case's tubes against yield, each `weld.Cycles((a, b), count)`'s stress ranges
 against a weld's FAT 71 and the tube's S-N line, each `weld.Stiffness(case, at=, along=)` the load per mm a point
-moves.
+moves; a case's `weld.Weight(factor)` adds the tubes' own weight, and `buckling=weld.Buckling(...)`,
+`deflection=[weld.Deflection(...)]` and `frequency=[weld.Frequency(...)]` read EN 1993-1-1 buckling, a sag and the
+first vertical frequency (the truss bridge's).
 
         yield from weld.frame_checks(self, holds=[weld.Hold(axle_l, on=self.drop_l), ...],
                                      cases={**weld.pedalling(bb, axle), "saddle": [weld.Load(top, (0*N, 0*N, -1200*N))]},
@@ -107,9 +109,12 @@ from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
 
 __all__ = [
+    "Buckling",
     "Butt",
     "Cycles",
+    "Deflection",
     "End",
+    "Frequency",
     "Hold",
     "Load",
     "Oval",
@@ -118,6 +123,7 @@ __all__ = [
     "Tube",
     "TubeEnvelope",
     "Vent",
+    "Weight",
     "WeldJoint",
     "WeldVents",
     "bend_stations",
@@ -1172,10 +1178,14 @@ def checks(assembly: Assembly) -> tuple:
 
 
 from aicad.kits.weld_frame import (  # the frame checks, which read this module (imported last)
+    Buckling,
     Cycles,
+    Deflection,
+    Frequency,
     Hold,
     Load,
     Stiffness,
+    Weight,
     frame_checks,
     pedalling,
     tube_frame,

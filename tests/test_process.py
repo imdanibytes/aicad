@@ -246,7 +246,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
     # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
     # the tire example: its compounds (apex_compound ...) too
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nbr, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_2219, aluminium_6061, aluminium_6063, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, liner_compound, maple, mdf, nbr, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

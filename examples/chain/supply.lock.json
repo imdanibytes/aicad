@@ -1,0 +1,29 @@
+{
+  "capabilities": [
+    {
+      "envelope": [
+        300.0,
+        300.0,
+        9.52
+      ],
+      "evidence": [
+        "covers",
+        "tip_ok wood",
+        "tip_ok aluminium"
+      ],
+      "inside_radius": 3.97,
+      "machine": "router",
+      "materials": {
+        "aluminium": "marginal: tip_ok aluminium straddles its 0.025mm (allowed, with its reason)",
+        "plastic": "ok",
+        "wood": "ok"
+      },
+      "notes": [
+        "cutter ONSRUD_63_620: 6.35mm, 9.52mm of flute"
+      ],
+      "process": "cnc",
+      "thick_marginal": 19.05,
+      "version": "c2921579b8bc"
+    }
+  ]
+}

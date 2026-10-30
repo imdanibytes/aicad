@@ -774,3 +774,27 @@ def build_file(
             check_pool.RECIPE.reset(token)
         result.root = root
         return result
+
+
+@contextmanager
+def recorded(target: str, *, overrides: dict[str, str] | None = None, root: str | os.PathLike | None = None):
+    """`target`'s part recorded (its `build()` run, no geometry: well under a second for the router) with `overrides`,
+    under its project's profile and imports, as `build_file` would load and construct it: for reading a design's
+    params and recorded tree without building it (a machine's capability, `aicad.supply`). Children record lazily, so
+    read them inside the `with`, where their overrides still apply. Raises an `AicadError` where `build_file` reports
+    one."""
+    from aicad.core.part import _overrides
+
+    file, name, path, root = _resolve(target, root)
+    with _project_imports(root):
+        profile = find_profile(root)
+        with using(profile):
+            cls = _load(file, name, path, root)
+            plan = Overrides(overrides, _snake(cls.__name__))
+            part = plan.construct(cls)
+            token = _overrides.set(plan)
+            try:
+                part.record()
+                yield part
+            finally:
+                _overrides.reset(token)

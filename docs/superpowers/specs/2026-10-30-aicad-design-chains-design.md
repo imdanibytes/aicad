@@ -122,6 +122,36 @@ uv.lock                     every design pinned, one file
   accepted with `--write-lock`, and the commit shows what moved. Across repos (a customer's capsule using a published
   router), the consumer pins a version and the cascade is a reviewable bump of the pin and the lock.
 
+## 5a. The mechanics, tested (2026-10-30, after Daniel's follow-up)
+
+Can a part in one project reference a part in another today? A throwaway test: a design `aicad_widget` (a `Block`,
+40mm square, 20mm high) importable as a package, and a consumer project whose `Jig` holds a `Block`, a `Pad` sized
+from the widget's constant `W`, and `attach(self.pad.facing("-z"), to=self.block.facing("+z"))`.
+
+| What | Result |
+|---|---|
+| The consumer imports the other design's part, holds it as a child, attaches to its face, reads its constant | **works**: the jig builds, the pad sits on the block |
+| A part *from* the other design (`Block`) after its source changes | **rebuilds**: its key covers its own module file, wherever it lives |
+| A consumer part that *reads* the other design (`Pad`, sized from `W`) after it changes, same cache | **stale**: a cache hit, 50mm when it should be 70mm. The key's `sources` take only files under the consumer's root |
+| The same edit in one long-lived process (the MCP server, a session) | **stale**: the other design's module is never reloaded; only project modules are purged |
+| The other design laid out as today's examples are (`lib/block.py`), the consumer with its own `lib/` | **fails**: `No module named 'lib.block'`: both are top-level `lib` |
+
+So a cross-design reference is possible now in code, with no new API: it is a Python import. Three things stop it
+being safe:
+
+1. **Names.** A design others import must be a namespaced package (`aicad_router`), not top-level `lib`/`parts`.
+2. **The build cache's sources.** `aicad.cache` scans a part's module's imports and keys only files under the root
+   (or beside the importing file). It should key every imported module that is not aicad, the standard library or a
+   third-party library: an editable or workspace design by its files' digests, an installed one by its distribution's
+   name, version and RECORD hash.
+3. **The loader's purge.** `aicad.project` should serve a design package fresh like a project module (an editable
+   install lies outside site-packages, so it can be told apart from a library).
+
+Distribution is then uv's job and needs nothing from aicad: a workspace member inside the repo (live at HEAD), or a git
+dependency pinned by tag across repos (`aicad-router @ git+https://...@v0.4.0`, `uv lock --upgrade-package` to pull
+an update). A git submodule would only add a path with a pinned commit: no version ranges, no resolution of two
+designs wanting different routers, and the same three fixes still needed.
+
 ## 6. What the cascade needs from aicad itself
 
 These are the concrete blockers found while building the probe.

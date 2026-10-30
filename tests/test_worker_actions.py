@@ -676,6 +676,13 @@ def test_export_to_an_unwritable_out_dir_is_an_export_failed_action_error(worker
     locked.mkdir()
     locked.chmod(0o500)
     try:
+        (locked / "probe").touch()
+    except OSError:
+        pass
+    else:
+        locked.chmod(0o700)
+        pytest.skip("cannot make a directory unwritable here (running as root?)")
+    try:
         out = _act(worker, enclosure, "export", format="3mf", out_dir=str(locked))["action"]
     finally:
         locked.chmod(0o700)

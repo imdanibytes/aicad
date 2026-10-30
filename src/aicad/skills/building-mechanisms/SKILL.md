@@ -125,6 +125,6 @@ More in `resources/sounds-like.md`.
   proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
   x 80mm of travel, Z counterbalanced, switched on and on the mains (supplies, drivers, limit switches, an e-stop),
-  55.3kg on six rated feet, 31 cables cut to length and held by twenty-seven catalogue clips, 1004 checks.
+  55.3kg on six rated feet, 31 cables cut to length and held by twenty-seven catalogue clips, 1113 checks.
 - `examples/htmcnc` (in aicad's repository): a measured aluminium router reconstructed, its assumptions fixed before
   its first tip_ok (ASSUMPTIONS.md), held against its author's dial: tip_ok's validation, misses and all.

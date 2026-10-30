@@ -31,11 +31,17 @@ def of(result, code):
     return [d for d in result.diagnostics if d.code == code]
 
 
-def test_the_bracket_fixtures_are_the_practice_files_byte_for_byte():
+def _show_f6ab7e0(path):
+    """The practice file as M2d's criterion commit held it; a shallow clone (a cloud session's) lacks that commit."""
     import subprocess
 
-    shown = subprocess.run(["git", "show", "f6ab7e0:docs/superpowers/practice/m2/shelf_bracket/parts/shelf_bracket.py"],
-                           cwd=ROOT, capture_output=True, check=True).stdout
+    if subprocess.run(["git", "cat-file", "-e", "f6ab7e0^{commit}"], cwd=ROOT, capture_output=True).returncode:
+        pytest.skip("f6ab7e0 is not in this clone's history (shallow?): `git fetch --unshallow` to run this")
+    return subprocess.run(["git", "show", f"f6ab7e0:{path}"], cwd=ROOT, capture_output=True, check=True).stdout
+
+
+def test_the_bracket_fixtures_are_the_practice_files_byte_for_byte():
+    shown = _show_f6ab7e0("docs/superpowers/practice/m2/shelf_bracket/parts/shelf_bracket.py")
     assert (FIXTURES / "bracket_f6ab7e0" / "parts" / "shelf_bracket.py").read_bytes() == shown
     seed = ROOT / "docs" / "superpowers" / "practice" / "m2" / "seeds" / "shelf_bracket-2"
     for name in ("project.toml", "parts/shelf_bracket.py"):
@@ -43,10 +49,7 @@ def test_the_bracket_fixtures_are_the_practice_files_byte_for_byte():
 
 
 def test_the_enclosure_fixture_adds_only_the_marked_annotation():
-    import subprocess
-
-    shown = subprocess.run(["git", "show", "f6ab7e0:docs/superpowers/practice/m2/enclosure/parts/enclosure.py"],
-                           cwd=ROOT, capture_output=True, check=True).stdout.decode()
+    shown = _show_f6ab7e0("docs/superpowers/practice/m2/enclosure/parts/enclosure.py").decode()
     text = (FIXTURES / "enclosure_f6ab7e0" / "parts" / "enclosure.py").read_text()
     head, mark, _ = text.partition(MARK)
     assert mark and head.rstrip("\n") == shown.rstrip("\n")

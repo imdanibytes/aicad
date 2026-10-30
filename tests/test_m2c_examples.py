@@ -115,7 +115,8 @@ def test_the_examples_are_exactly_these():
                     "junction_box",  # the junction box: mould tooling, its mould cut (tests/test_junction_box.py)
                     "organic",  # the vase, propeller and controller: skins, formulas, blobs (tests/test_organic.py)
                     "bridge",  # the truss footbridge: scale, hundreds of welded tubes and nailed boards (tests/test_bridge.py)
-                    "capsule"}  # the crew capsule: shells, seals, COPVs, flight sums from the model (tests/test_capsule.py)
+                    "capsule",  # the crew capsule: shells, seals, COPVs, flight sums from the model (tests/test_capsule.py)
+                    "chain"}  # the design chain probe: a script over other examples, not a project (tests/test_supply.py)
     for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
                  "reducer", "gripper", "shed", "table", "chair", "valve", "copv",
                  "organic", "junction_box", "bridge", "capsule"]:
@@ -125,6 +126,7 @@ def test_the_examples_are_exactly_these():
     # R3: HTMCNC's assumptions (frozen before its first result) and its sensitivity record are its own Markdown
     assert all(p.suffix in {".py", ".toml"} or p.name == ".gitignore"
                or p.parts[:2] == ("examples", "htmcnc") and p.name in {"ASSUMPTIONS.md", "SENSITIVITY.md"}
+               or p.parts[:2] == ("examples", "chain") and p.name == "supply.lock.json"  # the chain's recorded offers
                for p in files), files
 
 

@@ -16,6 +16,12 @@ WOUND = Source("filament-wound vessels' realised fibre strength", "a wound vesse
                note="from memory: 75 to 90% in the COPV literature; 80% assumed")
 AL6061 = Source("6061-T6 (ASM, MMPDS)", "E 68.9GPa, nu 0.33, Rp0.2 276MPa, Rm 310MPa, density 2.70g/cm³", "typical",
                 note="the handbook's minimum for drawn tube; a liner maker's own heat treatment may be higher")
+TI6AL4V = Source("Ti-6Al-4V, annealed (ASM, MMPDS)", "E 113.8GPa, nu 0.342, Rp0.2 880MPa, Rm 950MPa, density "
+                 "4.43g/cm³", "typical", note="from memory: the handbook's annealed figures; a spacecraft COPV's liner")
+TI6AL4V_SN = Source("Ti-6Al-4V fatigue (Basquin)", "sigma_a = 2030MPa (2N)^-0.104 at R = -1, mean stress by "
+                    "Smith-Watson-Topper", "typical",
+                    note="from memory: the strain-life tables' annealed Ti-6Al-4V constants (Boller and Seeger); "
+                         "smooth metal")
 AL6061_SN = Source("6061-T6 fatigue (Basquin)", "sigma_a = 383MPa (2N)^-0.053 at R = -1 (the stress-life part of its "
                    "strain-life curve), mean stress by Smith-Watson-Topper", "typical",
                    note="from memory: Boller and Seeger's 6061-T651 constants; smooth metal, so a liner's neck, "
@@ -89,3 +95,6 @@ class LinerMetal:
 T700_EPOXY = Lamina("T700S/epoxy", 135000.0, 8500.0, 4500.0, 0.3, 2550.0, 1.56, "carbon_epoxy", TORAY)
 EGLASS_EPOXY = Lamina("E-glass/epoxy", 40000.0, 9000.0, 4000.0, 0.25, 1000.0, 1.95, "glass_epoxy", EGLASS)
 AL6061_T6 = LinerMetal("6061-T6", 68900.0, 0.33, 276.0, 310.0, 383.0, -0.053, "aluminium_6061", AL6061)
+# the capsule (2026-10-30): a spacecraft COPV's thin titanium liner
+TI6AL4V = LinerMetal("Ti-6Al-4V", 113800.0, 0.342, 880.0, 950.0, 2030.0, -0.104, "titanium_6al4v", Source(
+    TI6AL4V.title, TI6AL4V.where + "; " + TI6AL4V_SN.where, "typical", note=TI6AL4V.note + "; " + TI6AL4V_SN.note))

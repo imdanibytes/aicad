@@ -1,0 +1,27 @@
+# A crew capsule and its service module: spun-formed 2219 aluminium pressure shell, an ablative heat shield on a
+# carbon honeycomb carrier, titanium propellant tanks and titanium-lined carbon COPVs; the cabin's fit-out lumped.
+[project]
+process = "none"
+material = "aluminium_2219"
+
+# effective densities (assumed, typical): what the model draws as one envelope, each named for what it stands for
+[materials.ablator]
+density = "0.51g/cm3"  # an Avcoat-class ablator: epoxy novolac filled into a phenolic honeycomb
+[materials.cfrp_honeycomb]
+density = "0.30g/cm3"  # a carbon/epoxy sandwich on aluminium honeycomb, smeared over its depth
+[materials.backshell]
+density = "0.40g/cm3"  # the backshell: a carbon sandwich with its thermal blankets and tiles, smeared
+[materials.packed_parachute]
+density = "0.60g/cm3"  # a nylon canopy, its lines and risers, pressure packed in its bag
+[materials.crew_seat]
+density = "0.30g/cm3"  # a crew member in a suit (95kg) on a seat with its attenuators (45kg) over the seat's envelope
+[materials.avionics]
+density = "0.60g/cm3"  # racks of avionics, batteries and their harness
+[materials.eclss]
+density = "0.45g/cm3"  # life support: oxygen and nitrogen bottles, fans, scrubbers, water, food
+[materials.rcs_pod]
+density = "0.22g/cm3"  # a thruster pod's fairing, valves, lines and heaters, smeared over its box
+[materials.niobium_c103]
+density = "8.85g/cm3"  # C103 niobium alloy, a radiation-cooled thruster's nozzle
+[materials.fused_silica]
+density = "2.20g/cm3"  # a window's panes

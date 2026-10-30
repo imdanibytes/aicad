@@ -474,7 +474,7 @@ def test_an_unknown_project_material_is_bad_profile(tmp_path):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, '[project]\nmaterial = "unobtainium"\n')
     assert (exc.value.code, exc.value.path) == ("bad-profile", "project.material")
-    assert "unknown material 'unobtainium' (materials: abs, aluminium_6061," in exc.value.message
+    assert "unknown material 'unobtainium' (materials: abs, aluminium_2219, aluminium_6061," in exc.value.message
 
 
 @pytest.mark.parametrize("body, key, message", [

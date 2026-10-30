@@ -114,10 +114,11 @@ def test_the_examples_are_exactly_these():
                     "copv",  # the breathing-air cylinder: the composite kit, wound plies (tests/test_copv.py)
                     "junction_box",  # the junction box: mould tooling, its mould cut (tests/test_junction_box.py)
                     "organic",  # the vase, propeller and controller: skins, formulas, blobs (tests/test_organic.py)
-                    "bridge"}  # the truss footbridge: scale, hundreds of welded tubes and nailed boards (tests/test_bridge.py)
+                    "bridge",  # the truss footbridge: scale, hundreds of welded tubes and nailed boards (tests/test_bridge.py)
+                    "capsule"}  # the crew capsule: shells, seals, COPVs, flight sums from the model (tests/test_capsule.py)
     for name in [*PROJECTS, "htmcnc", "machine_scale", "vise", "tire", "mouse", "bike", "drill", "pc_case", "lego",
                  "reducer", "gripper", "shed", "table", "chair", "valve", "copv",
-                 "organic", "junction_box", "bridge"]:
+                 "organic", "junction_box", "bridge", "capsule"]:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
     files = [Path(p) for p in tracked.stdout.split()]

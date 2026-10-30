@@ -1485,3 +1485,29 @@ def mass(part, *more) -> Quantity:
         except ModelError as err:
             raise ModelError(err.message, code="bad-check-args", source=source) from None
     return Quantity(total, "mass")
+
+
+def centre_of_mass(part, *more) -> tuple:
+    """The centre of mass of `part` and `more` (child parts, part patterns, any part of the build), each counted
+    once, as world (x, y, z) mm Quantities, inside `checks()` (the capsule, 2026-10-30: a capsule's trim and a
+    stack's balance read it): the same bodies and densities as `mass()`. Outside a build's checks: `bad-check-args`."""
+    from aicad.check_run import current
+
+    run = current()
+    reader = None if run is None else run.mass
+    source = caller_source()
+    if reader is None:
+        raise ModelError("centre_of_mass(...) reads the evaluated model: call it inside checks() while a build runs; "
+                         "outside one, aicad measure FILE \"mass(<path>)\" gives the centre as its location",
+                         code="bad-check-args", source=source)
+    for p in (part, *more):
+        if not isinstance(p, (Part, PartPattern)):
+            raise ModelError(f"centre_of_mass takes parts or part patterns (self.gantry), got {value_text(p)}",
+                             code="bad-check-args", source=source)
+    try:
+        _, c = reader.centre((part, *more))
+    except ModelError as err:
+        raise ModelError(err.message, code="bad-check-args", source=source) from None
+    if c is None:
+        raise ModelError("centre_of_mass: the parts have no body", code="bad-check-args", source=source)
+    return tuple(Quantity(v, "length") for v in c)

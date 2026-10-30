@@ -25,7 +25,7 @@ from aicad.core.units import Quantity
 from aicad.kits.composite.analysis import Cylinder, State, bridging, netting
 from aicad.kits.composite.dome import Dome
 from aicad.kits.composite.joints import wound
-from aicad.kits.composite.materials import (AL6061_T6, EGLASS_EPOXY, T700_EPOXY, CompositeError, Lamina,
+from aicad.kits.composite.materials import (AL6061_T6, EGLASS_EPOXY, T700_EPOXY, TI6AL4V, CompositeError, Lamina,
                                             LinerMetal)
 from aicad.kits.composite.vessel import Liner, Plies, Vessel
 
@@ -35,6 +35,7 @@ __all__ = [
            "AL6061_T6",
            "EGLASS_EPOXY",
            "T700_EPOXY",
+           "TI6AL4V",
            "CompositeError",
            "Cylinder",
            "Dome",

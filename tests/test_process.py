@@ -172,6 +172,8 @@ def test_the_builtin_materials():
                               "steel_4130",
                               # the truss footbridge: S355 structural hollow section
                               "steel_s355",
+                              # the crew capsule: Ti-6Al-4V tanks and liners, 2219 pressure shell
+                              "titanium_6al4v", "aluminium_2219",
                               # the garden shed: C16 and C24 (their mean densities) and SPF
                               "c16", "c24", "spf",
                               # the table example: solid woods

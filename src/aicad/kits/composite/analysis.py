@@ -25,7 +25,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
-from aicad.kits.composite.materials import AL6061_SN, CompositeError, Lamina
+from aicad.kits.composite.materials import CompositeError, Lamina
 from aicad.kits.composite.vessel import GAP, Vessel
 from aicad.kits.mech.spec import check_of
 
@@ -371,8 +371,8 @@ def vessel_checks(vessel: Vessel, *, working: float, test: float, autofrettage: 
                    expected=f">= {cycles:,}", fix="a higher autofrettage pressure (more residual compression) or a "
                    "thicker liner",
                    note=f"{_count(n_work)} cycles to {_bar(working)}; the hoop stress's swing from zero on "
-                        f"{AL6061_SN.title} ({AL6061_SN.kind}), smooth metal: the neck's thread and the dome are not "
-                        f"modelled ({CYCLES.where})")
+                        f"{metal.name} fatigue (Basquin, {metal.source.kind}), smooth metal: the neck's thread and the "
+                        f"dome are not modelled ({CYCLES.where})")
     # the domes
     yield check_of(f"{name}: dome shape", abs(net["imbalance"]) <= 0.05,
                    measured=f"{net['imbalance']:+.1%} of p r", expected="within ±5% (the netting dome's 0)",

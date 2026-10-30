@@ -17,7 +17,8 @@ _LINES = (
     "  composite.Plies(composite.T700_EPOXY, 3, 0.6 * mm)   three layers of 0.6mm (a helical layer is its +a and -a "
     "pass together)",
     "  composite.Liner(composite.AL6061_T6, 2.7 * mm, polar_wall=, neck=25 * mm, boss=12 * mm)   a load-sharing "
-    "metal liner: its wall on the cylinder, rising to polar_wall (twice it) at the openings",
+    "metal liner: its wall on the cylinder, rising to polar_wall (twice it) at the openings; composite.TI6AL4V a "
+    "spacecraft COPV's titanium liner (typical)",
     "",
     "The vessel: on its axis +z, the cylinder from z 0 to its length, the fore dome and neck above, the aft dome and "
     "boss below; every section (r, z) for Revolve(...on(Datum.axial(\"+z\")))",

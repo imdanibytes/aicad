@@ -252,6 +252,10 @@ MATERIALS = {
     "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
     "pa12": 1.01,  # the same as nylon
     "aluminium_6061": 2.70,
+    # the capsule (2026-10-30), typical: Ti-6Al-4V 4.43 (ASM; a spacecraft's propellant tanks and COPV liners);
+    # 2219-T87 2.84 (ASM; the welded or spun-formed aluminium of crewed pressure shells and launch vehicle tanks)
+    "titanium_6al4v": 4.43,
+    "aluminium_2219": 2.84,
     # typical: grey cast iron EN-GJL-250 (EN 1561), 7.20g/cm³ (KIPP's EN-GJL-250 sheet, https://kipp.es/en/en-gjl-250)
     "grey_iron": 7.20,
     "steel": 7.85,

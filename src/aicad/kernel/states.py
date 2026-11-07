@@ -703,6 +703,23 @@ def _empty(s, decl) -> bool:
     return s.through.path in paths or s.into.path in paths
 
 
+def never_screwed(empty, declared) -> tuple:
+    """The Holes of `empty` (a `reach(empty=)`'s) that no `screw_fits` among `declared` names, through= or into=: a
+    clamp grid, no screw ever in it. A hole a `screw_fits` names takes its screws in the finished machine, though a
+    reach left it empty at its own step (the router's mains box, its four M5 not yet in while the panel's screws
+    are reached): the BOM counts them (the fab pack's `fab_screws.declarations`)."""
+    from aicad.checks import ScrewFits
+    from aicad.kernel.hole_checks import _group
+
+    named = set()
+    for d in declared:
+        d = d[1] if isinstance(d, tuple) else d
+        if isinstance(d, ScrewFits):
+            named.add(getattr(d.through, "path", None))
+            named.update(getattr(h, "path", None) for h in _group(d.into))
+    return tuple(h for h in empty if h.path not in named)
+
+
 def _short(node, path: str) -> str:
     """A feature's path from the checking node (`bracket.screw`)."""
     root = node.part.path

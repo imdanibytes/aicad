@@ -322,7 +322,7 @@ def test_a_clip_screws_length_to_suit_is_a_gaps_line_with_its_fix(tmp_path):
     assert "error" not in out, out
     gaps = (tmp_path / "fab" / "GAPS.md").read_text()
     assert "length to suit" in gaps and "ClipSpec(base=" in gaps, gaps
-    assert "reach and build_order do not see clip screws yet" in gaps, gaps
+    assert "reach and build_order do not see clip screws yet" not in gaps, gaps  # fab gaps 2026-11-07: reached
 
 
 def test_a_clip_screws_gap_names_the_clips_spec(tmp_path):
@@ -620,13 +620,37 @@ def test_a_short_screw_is_an_info_the_pack_reports_and_not_a_gap(tmp_path):
 
 
 
-def test_a_clip_screw_with_a_stock_length_is_still_a_gaps_line_for_reach(tmp_path):
-    """Spec §5: reach and build_order do not see a clip's screws, whatever their length: GAPS says so per clip."""
+def test_a_clip_screw_with_a_stock_length_is_reached_not_a_gaps_line(tmp_path):
+    """Fab gaps 2026-11-07 (was spec §5's "reach and build_order do not see a clip's screws"): its key is cut against
+    the finished machine (`kernel.clip_reach`); reached, it is no gap, and its host's step says so."""
     from tests.test_f1_screws import _one_clip
 
     result = build(_one_clip()(), deferred=True)
     assert result.ok, [c.message for c in result.checks if not c.passed]
     reply = export(result, "fab", out_dir=tmp_path)
     assert "error" not in reply, reply
-    found = [g for g in reply["gaps"] if "reach and build_order do not see clip screws yet" in g["what"]]
-    assert len(found) == 1 and found[0]["where"] == "a" and "length to suit" not in found[0]["what"], reply["gaps"]
+    assert not [g for g in reply["gaps"] if "screw of a" in g["what"]], reply["gaps"]
+
+
+def test_the_cables_fitted_last_are_numbered_steps_with_their_ends_and_route():
+    """Fab gaps 2026-11-07: the cables were one "then fitted last" line; each is now a step after the parts', from its
+    first end to its second through the clips it rides, its green-yellow core's ends where it has one."""
+    from types import SimpleNamespace as NS
+
+    from aicad.kernel import fab_export
+    from aicad.kernel.build_order import Plan
+
+    def port(owner, name):
+        return NS(owner=NS(path=f"kit.{owner}"), name=name)
+
+    cable = NS(path="kit.feed", _ends=(port("psu", "dc_out"), port("board", "dc_in")), _via=(NS(path="kit.clip_a"),),
+               _pe=None)
+    cord = NS(path="kit.cord", _ends=(port("box", "t1"), port("psu", "ac_in")), _via=(),
+              _pe=(port("stud", "pe"), port("psu", "fg")))
+    root = NS(part=NS(path="kit"), children={"feed": NS(part=cable, children={}),
+                                             "cord": NS(part=cord, children={})})
+    plan = Plan("kit", (), True, False, 1.0, 1, last=("feed", "cord"))
+    lines = fab_export.cable_steps([plan], NS(row_of={"kit.feed": NS(id="C09")}), "kit", root, 5)
+    text = "\n".join(lines)
+    assert "5. C09 feed (from psu.dc_out to board.dc_in; through clip_a)" in text, text
+    assert "6. cord (from box.t1 to psu.ac_in; its green-yellow core from stud.pe to psu.fg)" in text, text

@@ -338,7 +338,7 @@ def _wiring_rows(root) -> list:
 
 
 def _fastener_rows(root, profile):
-    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics)`: `fab_screws`' fasteners as BOM rows,
+    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics, clip reach)`: `fab_screws`' fasteners as BOM rows,
     with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
     `diagnostics` the screws' `fab-screw-length` findings (a screw no stock length fits is one, not a gap: the pack
     lists it through the model's allows)."""
@@ -346,18 +346,28 @@ def _fastener_rows(root, profile):
     screws, gaps = screw_rows(root, profile, diags)
     clips = clip_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
+    from aicad.kernel.clip_reach import clip_screw_reach
+
+    # fab gaps 2026-11-07: each clip screw's key cut against the finished machine (`kernel.clip_reach`); a gap only
+    # where a part stays in its way after three are taken out
+    reached = {r.clip: r for r in clip_screw_reach(root)}
     for c in clips:
         spec = specs.get(c.path_a, "its clip")
-        if c.length is not None:  # spec §5: a clip's screws are reached by hand, whatever their length
-            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
-                                                   f"reach and build_order do not see clip screws yet, so it is "
-                                                   f"reached by hand",
+        where = _short(root, c.path_a)
+        r = reached.get(c.path_a)
+        if r is not None and r.blocked is not None:
+            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): its key is blocked by {r.blocked} "
+                                   f"in the finished machine"
+                                   + (f", past {', '.join(r.before)}" if r.before else ""),
+                            f"move the clip clear of {r.blocked}, or screw it down before {r.blocked} goes on and "
+                            f"check by hand that a {c.screw.name} key reaches it there"))
+        elif r is None:
+            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): its head's place is not read, so "
+                                   f"no key was tried on it",
                             f"check by hand that a {c.screw.name} driver reaches it with the parts around it fitted"))
-        else:
-            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
-                                                   f"length to suit, {spec}'s base thickness at its hole is "
-                                                   f"unpublished; reach and build_order do not see clip screws yet, "
-                                                   f"so it is reached by hand",
+        if c.length is None:
+            gaps.append(Gap(where, f"{c.screw.name} screw of {where} ({spec}): length to suit, {spec}'s base "
+                                   f"thickness at its hole is unpublished",
                             f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
@@ -384,7 +394,7 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f"round wire nail {size.replace('x', ' x ')}mm (EN 10230-1)", count, "each",
                         "", "", "", "", ", ".join(where), "model", f"bright or galvanised; {NAIL_SIZES.title}"))
         comes.append(None)
-    return rows, comes, gaps, screws, clips, diags
+    return rows, comes, gaps, screws, clips, diags, reached
 
 
 def _placed_hardware(root) -> set:
@@ -409,8 +419,8 @@ class Bom:
     made, bought and stock; one map for every writer, so a file name, a hole table, a cut row and a build step all use
     the same id), `members` (a made row's id to the paths of the instances it covers, the first the one its file is
     written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from), `fastener_ids` (a fastener
-    designation to its F id) and `diagnostics` (the screws' `fab-screw-length` findings, which the pack passes through
-    the model's allows)."""
+    designation to its F id), `diagnostics` (the screws' `fab-screw-length` findings, which the pack passes through
+    the model's allows) and `clip_reach` (each screwed clip's screw reached in the finished machine)."""
 
     rows: list
     gaps: list
@@ -420,6 +430,7 @@ class Bom:
     clips: list = field(default_factory=list)
     fastener_ids: dict = field(default_factory=dict)
     diagnostics: list = field(default_factory=list)
+    clip_reach: dict = field(default_factory=dict)  # a clip's path to its `kernel.clip_reach.ClipReach`
 
 
 def bom_build(result, profile) -> Bom:
@@ -429,7 +440,7 @@ def bom_build(result, profile) -> Bom:
     leaves = list(_leaves(root))
     made, exts, member_paths = _made(root, leaves, profile)
     drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
-    fast, comes, fgaps, screws, clips, diags = _fastener_rows(root, profile)
+    fast, comes, fgaps, screws, clips, diags, reached = _fastener_rows(root, profile)
     buys = _buys(root, profile)
     rows = [*made, *drawn, *buys, *fast, *stock, *_wiring_rows(root)]
     first_fastener = len(made) + len(drawn) + len(buys)
@@ -471,7 +482,7 @@ def bom_build(result, profile) -> Bom:
     for path, key in at.items():
         row_of[path] = keyed[key]
     fastener_ids = {r.designation: r.id for r in final if r.kind == "fastener"}
-    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags)
+    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags, reached)
 
 
 def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:

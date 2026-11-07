@@ -260,13 +260,23 @@ class Contactor(Part):
                                           f"{lo:g} to {hi:g}V ({COIL_LIMITS.title}, assumed){_place()}"))
 
 
+DIN_RAIL_STOCK = Source("TH35-7.5 rail as sold", "in 2m bars (Phoenix Contact NS 35/7,5 ... 2000MM), cut to "
+                        "length with a hacksaw or rail cutter", "typical",
+                        note="assumed: as remembered, the maker's page was not read (it refused this session's "
+                             "fetch); 1m bars are sold too")
+
+
 class DinRail(Part):
     """A TH35-7.5 top-hat rail (EN 60715), `length` long along x, origin at its base's centre: `mount` its base (two
     M5 clearance holes `pitch` apart, for screws into its panel, their heads down in the hat's channel), `top` the
-    face a rail part clips on. Its section is a solid 35 x 7.5mm box."""
+    face a rail part clips on. Its section is a solid 35 x 7.5mm box. Cut from a 2m bar (`stock_length`)."""
 
     process = "none"
     material = "steel"
+    stock_length = 2000 * mm
+    stock_source = DIN_RAIL_STOCK
+    designation = "TH35-7.5 DIN rail (EN 60715)"
+    bought_source = EN_60715
     length: Length = 100 * mm
     pitch: Length = 80 * mm
 
@@ -302,16 +312,23 @@ class EarthStud(Part):
                   power=Power.earth(source="an M5 earth stud in the frame: the frame's bond"))
 
 
-GLAND_M16_SRC = Source("an M16 x 1.5 nylon cable gland (IP68, clamping 4.5 to 10mm)", "its 16.2mm hole; thread 8mm, "
-                       "dome about 20 x 22mm over the panel, locknut 22mm across flats, 5mm", "typical",
-                       note="assumed: the usual M16 gland's sizes (W4), no maker's sheet read")
+GLAND_M16_SRC = Source("LAPP SKINTOP ST-M M16x1.5 (53111010) and its SKINTOP GMP-GL-M locknut (53119010), LAPP "
+                       "online catalogue (product information, 02.02.2026)", "M16x1.5, cable 4 to 10mm, SW 19, overall "
+                       "length 34mm, thread 8mm; IP68 5 bar; the locknut SW 22", "maker",
+                       url="https://products.lappgroup.com/online-catalogue/cable-glands/skintop-cable-glands-plastic-"
+                           "metric/standard/skintop-st-m.html",
+                       note="read 2026-11-07 (the locknut's page: .../counter-nuts/skintop-gmp-gl-m.html); its 16.2mm "
+                            "hole and the locknut's 5mm height are not on the pages (LAPP's appendix T21, not read): "
+                            "assumed, the usual M16 clearance")
+GLAND_PROUD = 26 * mm  # the gland over its panel: LAPP's 34mm overall less its 8mm thread
 GLAND_M16 = PanelPart(name="GLAND_M16", thread="M16x1.5", hole_d=16.2 * mm, panel_min=1 * mm, panel_max=8 * mm,
                       source=GLAND_M16_SRC.title + ": " + GLAND_M16_SRC.note,
                       what="an M16 cable gland: a cord's way out of a box, its strain relief")
 
 
 class CableGland(Part):
-    """An M16 cable gland (`GLAND_M16`, its sizes assumed) in a panel `wall` thick: its dome outside and its thread
+    """An M16 cable gland (`GLAND_M16`: LAPP's SKINTOP ST-M M16x1.5, its 34mm overall less its 8mm thread standing
+    26mm proud, its SW 19 hex drawn round) in a panel `wall` thick: its dome outside and its thread
     through the panel, the cord clamped on its axis; its locknut inside is a part of its own (`GlandNut`, the same
     `wall`, the same origin), as it is fitted: the gland from outside, the nut run on from inside. `cable` and `out`:
     the cord's way into it (its thread's inner end) and out of it (its dome's tip), on its axis, the direction out of
@@ -322,25 +339,30 @@ class CableGland(Part):
     process = "none"
     material = "nylon"
     wall: Length = 4 * mm
+    designation = "LAPP SKINTOP ST-M M16x1.5 (53111010)"
+    bought_source = GLAND_M16_SRC
 
     def build(self):
         w = self.wall
-        self.dome = Cylinder(11 * mm, 20 * mm)
+        self.dome = Cylinder(11 * mm, GLAND_PROUD)
         self.sleeve = Cylinder(8 * mm, w).at(0 * mm, 0 * mm, -w)
-        self.bore = Extrude(Sketch.circle(3.6 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+z"), 20 * mm + w, cut=True)
+        self.bore = Extrude(Sketch.circle(3.6 * mm).at(0 * mm, 0 * mm, GLAND_PROUD, axis="+z"), GLAND_PROUD + w,
+                            cut=True)
         self.cable_frame = Datum.frame(at=(0 * mm, 0 * mm, -w), normal="+z")
         self.port("cable", self.cable_frame)
-        self.out_frame = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="+z")
+        self.out_frame = Datum.frame(at=(0 * mm, 0 * mm, GLAND_PROUD), normal="+z")
         self.port("out", self.out_frame)
 
 
 class GlandNut(Part):
-    """A `CableGland`'s locknut (its sizes assumed, `GLAND_M16`'s): 22mm across flats (drawn round), 5mm, on the
+    """A `CableGland`'s locknut (LAPP's SKINTOP GMP-GL-M M16x1.5: SW 22, drawn round; its 5mm height assumed), on the
     gland's thread inside a panel `wall` thick. Placed at its gland's origin."""
 
     process = "none"
     material = "nylon"
     wall: Length = 4 * mm
+    designation = "LAPP SKINTOP GMP-GL-M M16x1.5 (53119010)"
+    bought_source = GLAND_M16_SRC
 
     def build(self):
         w = self.wall

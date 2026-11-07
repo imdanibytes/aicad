@@ -331,7 +331,13 @@ def declarations(root) -> tuple[list, list]:
             _CHECKING.reset(token)
         fits.extend((node, d) for d in found if isinstance(d, ScrewFits))
         empties.extend(d for d in found if isinstance(d, Reach) and d.empty)
-    return fits, empties
+    from dataclasses import replace
+
+    from aicad.kernel.states import never_screwed
+
+    # a hole a screw_fits names takes its screws, though a reach left it empty at its own step
+    empties = [replace(d, empty=never_screwed(d.empty, fits)) for d in empties]
+    return fits, [d for d in empties if d.empty]
 
 
 def declared_for(decls, s):

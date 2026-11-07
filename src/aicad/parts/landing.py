@@ -522,6 +522,16 @@ def _land_one(cable, a: _End, b: _End, use: dict) -> Landing:
     pe_terms = None
     if pe is not None and earth is not None:
         pe_terms = tuple(_pe_term(p) for p in pe)
+    if getattr(cable, "returns", False):  # fab gaps 2026-11-07: a return wire lands on its ends' N pins only
+        ends = tuple(replace(e, terms=tuple(t for t in e.terms if t.pin.role == "N")) if e.kind == "pinned" else e
+                     for e in ends)
+        a, b = ends
+    declared_n = getattr(cable, "neutral", None)
+    if declared_n is not None:  # its neutral goes where neutral= says: an end's own N only where that is its port
+        ends = tuple(replace(e, terms=tuple(t for t in e.terms if t.pin.role != "N"))
+                     if e.kind == "pinned" and port_origin(declared_n[s]) is not e.origin else e
+                     for s, e in enumerate(ends))
+        a, b = ends
     junction = tuple(e.kind in ("virtual", "raw") or e.junction for e in ends)
     if a.kind not in ("pinned", "virtual") and b.kind not in ("pinned", "virtual"):
         if pe_terms is None:
@@ -591,7 +601,7 @@ def _matched(cable, ends, use, pe_terms, junction) -> Landing:
             made.append(Core(k, _color(spec, k), tuple(ta), tuple(tb), "matched", rule))
         else:
             made.append(Core(k, _color(spec, k)))
-    made = _neutral(made, ends, G, earth)
+    made = _neutral(made, ends, G, earth, getattr(cable, "neutral", None), use)
     # what is open: needed groups (one per rail group) no core lands on
     optional = _optional_keys(pairs)
     open_ = _open(made, ends, G, optional)
@@ -656,16 +666,18 @@ def _leftover_entries(left) -> list:
     return out
 
 
-NEUTRAL_RULE = "N: not modelled (W4's single-line mains: the neutral is a carry-over)"
+NEUTRAL_RULE = "N: not modelled (W4's single-line mains: give the cord neutral=(a, b))"
+NEUTRAL_DECLARED = "neutral (neutral=)"
 NEUTRAL_COLORS = ("BU", "BL", "BLUE")
 
 
-def _neutral(made: list, ends, G, earth: int | None) -> list:
+def _neutral(made: list, ends, G, earth: int | None, declared=None, use=None) -> list:
     """A mains cord's neutral core (I3): where a cable lands a line (`L`) and has a core left over that is a cord's
     neutral (its blue, `BU`, else the first core left that is not its earth, in a cord with an earth core), that core
     is not a spare to cut back: it is `how` "unmodelled" (`NEUTRAL_RULE`), landed on the `N` pin left open at
-    whichever end has one (an ac load's optional N), else at neither. W4 models one line a circuit; the neutral's
-    return is a carry-over."""
+    whichever end has one (an ac load's optional N), else at neither. Fab gaps 2026-11-07: a cord with `neutral=(a,
+    b)` lands that core instead (`how` "matched", `NEUTRAL_DECLARED`): on the `N` pin of port a with the fewest cores
+    so far (a neutral splice's) to that of port b (end b's own N, left open by its line)."""
     if not any(c.how == "matched" and any(t.pin.role == "L" for t in (*c.a, *c.b)) for c in made):
         return made
     spare = [c for c in made if c.spare and c.number != earth]
@@ -681,6 +693,17 @@ def _neutral(made: list, ends, G, earth: int | None) -> list:
         g = next((g for g in groups if g.role == "N" and not any((s, t.key) in landed for t in g.terms)), None)
         if g is not None:
             at[s] = tuple(g.terms[:1])
+    if declared is not None:
+        for s, port in enumerate(declared):
+            origin = port_origin(port)
+            if ends[s].kind == "pinned" and ends[s].origin is origin and at[s]:
+                continue
+            free = [Term(origin, p) for p in pins_of(port) if p.role == "N"
+                    and not any((side, (origin, p.name)) in landed for side in (0, 1))]
+            if not free:
+                return made  # no N pin there: left unmodelled, its open N says so
+            at[s] = (min(free, key=lambda t: (use or {}).get(t.key, 0)),)
+        return [replace(c, a=at[0], b=at[1], how="matched", rule=NEUTRAL_DECLARED) if c is core else c for c in made]
     return [replace(c, a=at[0], b=at[1], how="unmodelled", rule=NEUTRAL_RULE) if c is core else c for c in made]
 
 

@@ -332,7 +332,8 @@ governor's input and earth terminals are placed on its +x side (`places=`, assum
 the inlet gives 7.44A of its T10A's 75%, the poles 3.18A and 4.25A of 25A; earthed passes on each supply and the
 stud; estop_ok: the stop cuts all three supplies (the controller boots in its homing alarm after a reset, $22=1) and
 opens positively. The mains box's case screws go in before its parts (reach with a ball-end key), the LRS-350's four
-before the box goes on. Not modelled: the neutral, the coil's return (A2), the frame's bonding through its screws
+before the box goes on. The neutral (fab gaps 2026-11-07): the inlet's N, the coil's A2 and each cord's blue on a
+WAGO 221-415 in the box (neutral=, returns=). Not modelled: the frame's bonding through its screws
 (test it at commissioning: the fab pack's GAPS.md), the bay's cover over the supplies' mains terminals (a carry-over).
 The controller (controller settings, 2026-10-26): controller_ok(self) derives the DLC32's settings from the model and
 the fab pack writes them (controller/grbl-settings.txt, fluidnc-axes.yaml, README.md). Each DM556T at MICROSTEPS = 8
@@ -361,8 +362,7 @@ switched output (common=False: its M- is not its GND), two spare; pwm GND and IO
 - on the governor's 0-10V and GND. The mains box's wires land one core each (the inlet's L on the contactor's 1/L1 and
 on to the stop's 11 and pole 2's 3/L2, the stop's 12 to the start's 13 and the hold-in pole's 5/L3, the start's 14 and
 the hold-in's 6/T3 to the coil's A1), the cords' L on the supplies' L from 2/T1 and 4/T2 and their green-yellow from
-the stud (pe=); each cord's blue is its unmodelled neutral (W4's single line: a carry-over), never a spare to cut
-back. psu24's strip has one +V and one -V and two loads (board_feed, conv_feed): each holds two conductors, landed in
+the stud (pe=), and their blue from the box's neutral splice to the supplies' N (neutral=). psu24's strip has one +V and one -V and two loads (board_feed, conv_feed): each holds two conductors, landed in
 a twin ferrule (0.5 + 0.5mm², an AI-TWIN 2X 0,5 - 8 WH), its fit not read (Mean Well gives no wire range for the
 LRS-50's strip). Decision
 (recorded): kept. The converter fed from the DLC32's J18 12/24V instead would move a supply load behind the board's
@@ -1032,20 +1032,20 @@ class Router(Assembly):
         self.y_limit = Cable("CF9_3X014", ends=(self.y_switch.contacts, self.board.y_limit), via=lane)
         # W4: the mains box on the LRS-350's panel; its three cords out of its rear, down its clips and under the
         # base on clips there, up through the base into each supply's input, each with its green-yellow core from the
-        # box's earth stud to the supply's earth
+        # box's earth stud to the supply's earth, and its blue from the box's neutral splice to the supply's N
         self.mains = MainsBox()
         for name, ((x, y), along) in UNDER.items():
             setattr(self, f"u_{name}", Clip("HT_MB4A", on=self.base, face="-z", at=xyz(x=x, y=y), along=along,
                                             fix="screw"))
         m, cord = self.mains, "H05VV_F_3G1"
         self.c_psu = Cable(cord, ends=(m.k.t1, self.psu.ac_in), via=[m.psu_gland.cable, m.psu_gland.out, self.u_p1],
-                           pe=(m.stud.pe, self.psu.fg))
+                           pe=(m.stud.pe, self.psu.fg), neutral=(m.nbar.n, self.psu.ac_in))
         self.c_psu24 = Cable(cord, ends=(m.k.t1, self.psu24.ac_in),
                              via=[m.psu24_gland.cable, m.psu24_gland.out, self.u_l1, self.u_l1b, self.u_l2, self.u_l3],
-                             pe=(m.stud.pe, self.psu24.fg))
+                             pe=(m.stud.pe, self.psu24.fg), neutral=(m.nbar.n, self.psu24.ac_in))
         self.c_gov = Cable(cord, ends=(m.k.t2, self.governor.ac_in),
                            via=[m.gov_gland.cable, m.gov_gland.out, self.u_g1, self.u_g1b, self.u_g2, self.u_g3],
-                           pe=(m.stud.pe, self.governor.pe))
+                           pe=(m.stud.pe, self.governor.pe), neutral=(m.nbar.n, self.governor.ac_in))
         # the board's PWM to the converter through zc2; fab gaps 2026-11-07: with the fan's feed in zc2's bundle it
         # crosses the governor's cord on its way up, laid over it
         self.pwm = Cable("CF9_3X014", ends=(self.board.spindle_ttl, self.converter.pwm), via=[self.zc2],

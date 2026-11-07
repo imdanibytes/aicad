@@ -208,7 +208,7 @@ class Contactor(Part):
     its own load side back to the coil, beside a start button, holds it in. Its auxiliary NO, where its row has one,
     is `n13` to `n14`. Line terminals on its top (+y), load terminals and the coil on its bottom (-y), origin at its
     back's centre (on its rail), +z out of it. Plastic-bodied, no PE terminal: double insulated (`class_ii`). The
-    coil's return (A2) and the neutral are not modelled: one line per circuit."""
+    coil's return (A2) is on `a1`'s A2 pin: a return wire (`Cable(..., returns=True)`) to the neutral."""
 
     process = "none"
     material = "pcb_assembly"  # assumed: a moulded module with its contacts, weighed as a board's envelope
@@ -310,6 +310,42 @@ class EarthStud(Part):
         self.port("pe", self.pe_frame, hardware=MAINS_SOCKETS["EARTH_STUD_M5"],
                   pins=(Pin("PE", "PE", source=pin_source(STUD_PE)),),
                   power=Power.earth(source="an M5 earth stud in the frame: the frame's bond"))
+
+
+SPLICE_SIZE = (30.0, 19.0, 8.5)  # mm: a WAGO 221-415's length (its openings' row), depth and height (WAGO_221_5)
+
+
+class Splice(Part):
+    """A lever splice joining its conductors into one node (fab gaps 2026-11-07): `model` a socket of the catalogue
+    (`aicad catalog socket`: "WAGO_221_415", five conductors), `role` the node's (`N`: the mains box's neutral, each
+    supply's neutral and the coil's return on it). `mount` its underside (held in a carrier, or stuck down: not
+    modelled), `n` its openings' face (`pins` one per opening, `<role>1` ..: one conductor each), out along -y. Its
+    origin under the middle of its openings' face, its body up +z."""
+
+    process = "none"
+    material = "nylon"  # assumed: a moulded body, weighed as a gland's
+
+    def __init__(self, model: str = "WAGO_221_415", *, role: str = "N"):
+        from aicad.parts.elec_data import socket
+
+        found = socket(model)
+        if found.poles is None or found.poles < 2:
+            raise PartError(f"a splice joins two conductors or more: {found.name} has {found.poles} poles",
+                            source=caller_source())
+        if role not in ("N", "L", "+", "-", "PE"):
+            raise PartError(f"role is a rail's: N, L, +, - or PE, got {role!r}", source=caller_source())
+        super().__init__()
+        self.model = found  # external state, as IecInlet's fuse: the build cache keys on it
+        self.role = role
+
+    def build(self):
+        length, depth, height = SPLICE_SIZE
+        self.body = Box(length * mm, depth * mm, height * mm).at(0 * mm, depth / 2 * mm, 0 * mm)
+        self.port("mount", self.body.bottom)
+        self.n_frame = Datum.frame(at=(0 * mm, 0 * mm, height / 2 * mm), normal="-y")
+        src = self.model.rating_source.title if self.model.rating_source is not None else self.model.name
+        self.port("n", self.n_frame, hardware=self.model,
+                  pins=tuple(Pin(f"{self.role}{i}", self.role, source=src) for i in range(1, self.model.poles + 1)))
 
 
 GLAND_M16_SRC = Source("LAPP SKINTOP ST-M M16x1.5 (53111010) and its SKINTOP GMP-GL-M locknut (53119010), LAPP "

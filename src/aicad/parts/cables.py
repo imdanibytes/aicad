@@ -162,7 +162,11 @@ class Cable(Part):
     the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). `wiring` (W5 spec §2) which
     core lands on which pin where matching by role would not (`aicad.parts.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
     "1")}`, keyed by core number or colour, each `(pin at end a, pin at end b)` by name, a tuple at one end a bridge,
-    None that end not landed; `spare` the cores it leaves (every core named or spare). A child part (`process = "none"`); its body is the
+    None that end not landed; `spare` the cores it leaves (every core named or spare). `neutral` (fab gaps 2026-11-07) a
+    mains cord's neutral core, `(a, b)`: an `N` pin at port a beside end a to one at port b beside end b (a neutral
+    terminal, `aicad.parts.Splice`, to the supply's N); `returns=True` a return wire (a neutral, a contactor coil's A2)
+    whose cores land on its ends' `N` pins, carrying its circuit's current back (`Circuits.current`) without joining
+    its walk. A child part (`process = "none"`); its body is the
     kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
@@ -180,7 +184,7 @@ class Cable(Part):
         return alongside(self)
 
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None,
-                 terminals=(None, None), over=(), pe=None, wiring=None, spare=None):
+                 terminals=(None, None), over=(), pe=None, wiring=None, spare=None, neutral=None, returns=False):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -251,11 +255,24 @@ class Cable(Part):
                 raise CableError(f"pe= is a cord's green-yellow core: {spec.name} has none beside its lines (a "
                                  f"CableSpec with earth=True and two cores or more: H05VV_F_3G1)", source=source)
             pe = tuple(pe)
+        if neutral is not None:  # fab gaps 2026-11-07: a cord's neutral core, from an N terminal to another
+            if not (isinstance(neutral, (list, tuple)) and len(neutral) == 2
+                    and all(isinstance(p, Port) for p in neutral)):
+                raise CableError(f"neutral is (a, b): the two ports its neutral core runs between, a beside end a and b "
+                                 f"beside end b (neutral=(self.mains.nbar.n, self.psu.ac_in)), got {value_text(neutral)}",
+                                 source=source)
+            if (spec.cores or 0) < 2:
+                raise CableError(f"neutral= is a cord's neutral core beside its line: {spec.name} has "
+                                 f"{spec.cores or 0} core(s) (a cord of two or more: H05VV_F_3G1)", source=source)
+            neutral = tuple(neutral)
+        if not isinstance(returns, bool):
+            raise CableError(f"returns is True or False: True a circuit's return (a neutral or a coil's A2, its cores "
+                             f"on N pins), carrying its circuit's current back, got {value_text(returns)}", source=source)
         wiring, spare = _wiring(wiring, spare, spec, ends, pe, source)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
                             ("_span", span), ("_terminals", terminals), ("_over", over), ("_pe", pe),
-                            ("_wiring", wiring), ("_spare", spare)):
+                            ("_wiring", wiring), ("_spare", spare), ("_neutral", neutral), ("_returns", returns)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -330,6 +347,17 @@ class Cable(Part):
     def pe(self) -> tuple | None:
         """W4: `pe=`, the two earth ports its green-yellow core runs between, or None."""
         return self.__dict__.get("_pe")
+
+    @property
+    def neutral(self) -> tuple | None:
+        """Fab gaps 2026-11-07: `neutral=`, the two ports its neutral core (its blue) runs between, or None."""
+        return self.__dict__.get("_neutral")
+
+    @property
+    def returns(self) -> bool:
+        """Fab gaps 2026-11-07: `returns=True`, a circuit's return path (a neutral, a coil's A2): its cores land on
+        the `N` pins of its ends, and it carries its circuit's current back without joining the circuit's walk."""
+        return self.__dict__.get("_returns", False)
 
     @property
     def wiring(self) -> dict | None:

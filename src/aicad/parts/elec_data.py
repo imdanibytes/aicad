@@ -56,6 +56,10 @@ PHOENIX_UT25 = Source("Phoenix Contact UT 2,5 (3044076), screw", "24A (32A at 4m
 WAGO_221 = Source("WAGO 221-413 (datasheet mirror, rlocman)", "32A, 450V, 0.2 to 4mm² (fine-stranded 0.14 to 4), "
                   "AWG 24 to 12, strip 11mm, T85", "maker", url="https://www.rlocman.es/datasheet/data.html?di=537183",
                   note="three conductor openings; a lever splice, taken as bare or ferruled")
+WAGO_221_5 = Source("WAGO 221-415 lever splice (the 221 series: the 221-413's sheet)", "five conductor openings on "
+                    "one face; 32A, 450V, 0.14 to 4mm² as the 221-413; about 30 x 19 x 8.5mm", "typical",
+                    note="fab gaps 2026-11-07: the series' five-way splice; its ratings taken as the 221-413's (one "
+                         "series, one clamp) and its size as the series' 6.2mm opening pitch: not fetched")
 MW_LRS_BLOCK = Source("Mean Well LRS-350 spec sheet (2025-09-12), terminal strip", "nine positions: L, N, FG, three "
                       "-V and three +V", "maker", url="https://www.meanwell.com/Upload/PDF/LRS-350/LRS-350-SPEC.PDF",
                       note="the sheet gives no pitch, wire range or torque for the strip, and rates the output "
@@ -305,6 +309,8 @@ SOCKETS = {s.name: s for s in (
             what="a Phoenix UT 2,5 screw DIN-rail terminal (one pole)"),
     _socket("WAGO_221_413", 32, 450, (0.14, 4.0), ("bare", "ferrule"), WAGO_221, poles=3, ferrule_max=4.0,
             what="a WAGO 221-413 lever splice (three conductors)"),
+    _socket("WAGO_221_415", 32, 450, (0.14, 4.0), ("bare", "ferrule"), WAGO_221_5, poles=5, ferrule_max=4.0,
+            what="a WAGO 221-415 lever splice (five conductors)"),
     _socket("JST_XH_HEADER", 3, 250, cd.TERMINALS["JST_XH"].wire, ("mate",), cd.DIGIKEY_XH, mate="JST_XH", pitch=2.5,
             what="a JST XH 2.5mm header (boards' motor sockets)"),
     _socket("JST_VH_HEADER", 10, 250, cd.TERMINALS["JST_VH"].wire, ("mate",), JST_VH_HEADER_SRC, mate="JST_VH",

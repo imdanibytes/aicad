@@ -51,7 +51,7 @@ from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule, SheathRule,
 from aicad.parts.electrics import ElectricsRule, electrics_ok, estop_ok
 from aicad.parts.wiring import WiringRule, wiring_ok
 from aicad.parts.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
-                               MainsButton)
+                               MainsButton, Splice)
 from aicad.parts.controller import ControllerOk, controller_ok
 from aicad.parts.pins import DowelPin
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, HexBolt, HexNut, Pivot, ShoulderBolt, Sleeve,
@@ -68,7 +68,7 @@ __all__ = [
     "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator", "SwitchCase",
     "ElectricsRule", "electrics_ok", "estop_ok", "WiringRule", "wiring_ok",
     "mains_data", *mains_data.__all__, "ButtonHead", "CableGland", "GlandNut", "GLAND_M16", "Contactor", "DinRail",
-    "EarthStud", "IecInlet", "MainsButton",
+    "EarthStud", "IecInlet", "MainsButton", "Splice",
     "ControllerOk", "controller_ok",
     "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "HexBolt", "HexNut", "Pivot",
     "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip", "grips",

@@ -337,7 +337,7 @@ def _example(monkeypatch, name, cls, file):
 
 
 def test_the_router_passes_wiring_ok_as_landed(monkeypatch):
-    """Criterion 1's pass: every core of the router's 31 cables landed, its 37 nets' polarity, the step signals' 5V on
+    """Criterion 1's pass: every core of the router's 34 cables landed, its nets' polarity, the step signals' 5V on
     the DM556T's 5V optos, the converter's and governor's returns; rated lists the converter's derived pins and
     levels and the drivers' bridged PUL- on a P1 with no Socket."""
     import time
@@ -347,12 +347,15 @@ def test_the_router_passes_wiring_ok_as_landed(monkeypatch):
     got = results(router)
     assert time.perf_counter() - start < 1.0
     assert {k: v[1] for k, v in got.items() if v[0] != PASS} == {}
-    assert len(got) == 109 and not any(v[2] for v in got.values())  # fix batch 3: the governor's M- its own net
-    assert "mains.inlet.line.N: N: not modelled" in got["wiring_ok(landed, w_in)"][1]
+    # fix batch 3: the governor's M- its own net; fab gaps 2026-11-07: the fan's feed, the neutral's two returns and
+    # its one net
+    assert len(got) == 116 and not any(v[2] for v in got.values())
+    assert "mains.inlet.line.N lands on another cable" in got["wiring_ok(landed, w_in)"][1]
+    assert got["wiring_ok(polarity, mains.inlet.line.N)"][1] == "net mains.inlet.line.N: 10 pins (N), polarity holds"
     fw = got["wiring_ok(firmware, router)"][1]
     assert "board.x_step.S I2SO.1" in fw and "board.x_limit.IO36 gpio.36" in fw and "gaps" not in fw
     rated = got["wiring_ok(rated, router)"][1]
-    assert rated.startswith("13 pins or levels not read") and "converter.pwm.in is derived" in rated
+    assert rated.startswith("15 pins or levels not read") and "converter.pwm.in is derived" in rated
     # fix batch 3: the LRS-50's barrier strip gives no ferrule_max or wire range, so its twin ferrules are listed
     assert "psu24.dc_out.+V: 2 conductors in one twin ferrule, and MW_BARRIER_5 gives no ferrule_max or wire range: " \
         "the strip's twin-ferrule fit not read" in rated

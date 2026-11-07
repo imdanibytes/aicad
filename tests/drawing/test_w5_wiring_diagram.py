@@ -84,7 +84,7 @@ def test_destination_labels_agree_core_for_core_with_the_landings(router):
     assert by[("drv_x", "control", "DIR-")].text == f"{ARROW} board.x_step G (x_step 3, link from PUL-)"
     assert by[("board", "x_step", "G")].text == f"{ARROW} drv_x.control PUL-/DIR- (x_step 3)"
     assert "x_step 1" in svg and OPEN_TEXT["open_ok"] in svg and OPEN_TEXT["contact"] in svg
-    assert OPEN_TEXT["neutral"] in svg  # the inlet's N, W4's single line
+    assert OPEN_TEXT["neutral"] not in svg  # fab gaps 2026-11-07: the inlet's N lands on the box's neutral splice
 
 
 def test_the_diagram_wiring_md_and_the_harness_agree_on_the_router(router):
@@ -114,9 +114,9 @@ def test_the_diagram_wiring_md_and_the_harness_agree_on_the_router(router):
     for part, port, pin, cable in (("psu", "fg", "FG", "c_psu"), ("psu24", "fg", "FG", "c_psu24"),
                                    ("governor", "pe", "PE", "c_gov")):
         assert (part, port, pin, cable, 3) in rows, (part, port, pin)
-    # the cords' neutral said unmodelled, not "declared None" (fix batch 4)
+    # fab gaps 2026-11-07: the cords' neutral from the box's splice (neutral=), never "declared None" (fix batch 4)
     gov = {(r["port"], r["pin"]): r for r in tables["terminals"]["governor"]}
-    assert gov[("ac_in", "N")]["from"] == "- (not landed at mains.k.t2: unmodelled (W4's single-line mains))"
+    assert gov[("ac_in", "N")]["from"] == "mains.nbar.n N5"
     assert "declared None" not in text
     index = Index(found)
     landed = {ld.cable.path: w for ld in found.landings if (w := harness_wires(ld, index)) is not None}

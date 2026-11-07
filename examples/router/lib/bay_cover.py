@@ -4,6 +4,7 @@ posts. World coordinates (the cover is placed at the origin, as the base is)."""
 from aicad import *
 from aicad import hole
 from aicad.cards import Source
+from aicad.core.pins import Pin
 from aicad.core.units import Quantity
 
 from lib.stage import tap
@@ -102,19 +103,23 @@ class BayPost(Part):
         self.foot_tap = Holes(*tap(M4, 10 * mm), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.foot_face)
 
 
+# fab gaps 2026-11-07: the fan's own leads and draw (typical: no one fan's sheet read)
+FAN_LEAD_SOURCE = Source("a 4010 24V fan's leads", "red + and black -, about 300mm; 0.05 to 0.1A at 24V", "typical",
+                         note="the common 4010's (Sunon MF40102V1 and its like): any of them")
+
+
 class BayFan(Part):
     """The cover's fan, a 4010 24V DC axial fan (bought: `FAN_SOURCE`), under the top over the controller, its four
     M3 thread-forming screws up through its corners into the top's collars. Its outline box with its bore and corner
-    holes; its leads are not modelled."""
+    holes; fab gaps 2026-11-07: its `lead` (red +, black -) draws 0.1A at 24V (typical), its leads cut short and
+    soldered to its feed's cores under heat-shrink at its edge."""
 
     process = "none"
     material = "fan_4010"
     bought_source = FAN_SOURCE
     designation = "4010 24V fan"
-    not_checked = (("its supply: its 24V leads to the LRS-50-24's output are not modelled, so electrics_ok does not "
-                    "read its draw (about 0.1A) or its wire"),
-                   ("its four screws into the cover's collars: a thread formed in a 1mm extruded hole is not one "
-                    "screw_fits reads, so their engagement is not checked"))
+    not_checked = ("its four screws into the cover's collars: a thread formed in a 1mm extruded hole is not one "
+                   "screw_fits reads, so their engagement is not checked",)
 
     def own_density(self, name):
         if name != "fan_4010":
@@ -127,3 +132,8 @@ class BayFan(Part):
         self.bore = Holes(FAN_BORE - 1 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.face)
         self.holes = Holes(3.4 * mm, at=[xyz(x=sx * FAN_HOLES / 2, y=sy * FAN_HOLES / 2)
                                          for sx in (-1, 1) for sy in (-1, 1)]).through(self.face)
+        # its leads leave its frame's corner by the bore's edge, toward -y (assumed: the common 4010's)
+        self.lead_frame = Datum.frame(at=(0 * mm, -FAN_SIZE / 2, -FAN_T / 2), normal="-y")
+        self.port("lead", self.lead_frame, power=Power.into((20 * V, 28 * V), amps=0.1 * A, basis="typical",
+                                                           source=FAN_LEAD_SOURCE.title),
+                  pins=(Pin("RD", "+", source=FAN_LEAD_SOURCE.title), Pin("BK", "-", source=FAN_LEAD_SOURCE.title)))

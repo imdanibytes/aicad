@@ -330,8 +330,8 @@ def test_its_cables_pass_cables_ok(router):
     # W3 Task 11: 20 cables (the feeds, step, limit, PWM and speed cables) and 17 clips (the bay's lanes); sheaths:
     # fifteen a cable (apart), 18 clips (Y's cable's on the supply's panel) and two on each of the 19 sheaths;
     # crossings: sixteen a cable (crossing); W4: 31 cables (the mains box's eight wires, the three cords) and 27 clips
-    # (the cords' nine under the base)
-    assert len(rules) == 31 * 16 + 6 + 27 * 6 + 19 * 2 and all(c.passed for c in rules), \
+    # (the cords' nine under the base); fab gaps 2026-11-07: 34, the fan's feed and the neutral's two wires
+    assert len(rules) == 34 * 16 + 6 + 27 * 6 + 19 * 2 and all(c.passed for c in rules), \
         [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     # W3 Task 11: Z's limit cable in the chain between the two: 3.5mm left for each separator (12mm for one before)
@@ -382,7 +382,8 @@ CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead",
           "router.y_cable"} | {f"router.{a}_{k}" for a in "xyz" for k in ("feed", "step", "limit")} | {
           "router.board_feed", "router.conv_feed", "router.pwm", "router.speed"} | {  # W3 Task 11: the electrics' 13
           "router.c_psu", "router.c_psu24", "router.c_gov"} | {f"router.mains.{w}" for w in (
-          "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "e_in")}  # W4: the cords, the box's 8
+          "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "e_in")} | {  # W4: the cords, the box's 8
+          "router.fan_feed", "router.mains.w_n", "router.mains.w_a2"}  # fab gaps 2026-11-07: the fan, the neutral
 
 
 def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = False, wiring: bool = False) -> dict:
@@ -551,7 +552,8 @@ def test_every_cable_starts_and_ends_on_material(router):
     top = router.built
     bodies = {b.part.path: b for b in _leaves(top)}
     cables = [v for part in (top.part, top.part.mains) for v in vars(part).values() if type(v).__name__ == "Cable"]
-    assert len(cables) == 31, cables  # W3 Task 11: the electrics' 13 more; W4: the three cords and the box's eight
+    assert len(cables) == 34, cables  # W3 Task 11: the electrics' 13 more; W4: the three cords and the box's eight
+    # (fab gaps 2026-11-07: three more, the fan's feed and the neutral's two)
     from aicad.parts.clips import clip_bundle, is_clip
 
     for cable in cables:
@@ -581,7 +583,8 @@ def test_the_still_cables_pass_through_nothing(router):
     parts = [b for b in _leaves(top) if type(b.part).__name__ not in ("Cable", "DragChain", "Sheath")]  # sheaths:
     # a bundle's body, read by cables_ok's sheath clear
     cables = [b for b in _leaves(top) if type(b.part).__name__ == "Cable"]
-    assert len(cables) == 31  # W3 Task 11: the electrics' 13 more; W4: the three cords and the mains box's eight
+    assert len(cables) == 34  # W3 Task 11: the electrics' 13 more; W4: the three cords and the mains box's eight;
+    # fab gaps 2026-11-07: the fan's feed and the neutral's two
     for cable in cables:
         holders = {id(h) for h in cable.part.holders}
         for part in parts:
@@ -799,11 +802,12 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     # cable-apart (the bundle mates). W4: twenty-one, the mains box's wires and two cords converging on the
     # contactor's shared terminals. Sheet metal round two: eight hole-edge (Z's sheet bracket has no key channel or
     # pilot through an edge; Z's bed's pockets for its clinch nuts' heads break into its trench), and one
-    # sheet-hole-bend (the bracket's upper motor nut beside its shelf's bend, across its relief)
+    # sheet-hole-bend (the bracket's upper motor nut beside its shelf's bend, across its relief). Fab gaps
+    # 2026-11-07: twenty-three cable-apart, the fan's feed and the neutral's wires on shared terminals
     assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 8,
-                      "cable-apart": 21, "sheet-hole-bend": 1, "backdrives": 1}, counts
+                      "cable-apart": 23, "sheet-hole-bend": 1, "backdrives": 1}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its forty-three warnings allowed" in guide and len(allowed) == 43
+    assert (f"Its {len(router.checks)} checks pass, its forty-five warnings allowed" in guide and len(allowed) == 45
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 

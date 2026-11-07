@@ -9,7 +9,7 @@
   rule that landed it; under it the cable's bridges (one core on two pins at a terminal: a link wire, and where its
   socket takes ferrules, the core and the link crimped in one twin ferrule), its spares (cut back and insulated at
   both ends), the optional pins it leaves open (with the sheet that says the part works so: the DM556T's ENA+), the
-  needed pins another cable lands, and a mains cord's neutral, unmodelled (W4's single line: a carry-over).
+  needed pins another cable lands, and a mains cord's neutral where it has no `neutral=` (unmodelled).
 - **Per part** a terminal table: each cabled port's pins in the part's order, what lands on each (cable, core, colour)
   and where that core comes from (destination addressing, as a control panel is wired: `drv_x.control PUL+` from
   `x_step core 1 BK`, `board.x_step S`), its net, and `-` where nothing lands, with why (unused, optional, the same
@@ -37,8 +37,8 @@ NO_TERMINALS = "not read: no cables_ok (its records name each end's terminal)"
 HOWS = ("matched", "declared", "spare", "unmodelled")
 CABLE_COLUMNS = ("core", "colour", "from", "to", "terminal from", "terminal to", "how", "rule")
 TERMINAL_COLUMNS = ("port", "pin", "role", "lands", "from", "net", "note")
-NEUTRAL_NOTE = (f"{NEUTRAL_RULE}: W4 models one line a circuit, so the neutral's return is not checked; land it on "
-                f"the N terminals as the parts' sheets show")
+NEUTRAL_NOTE = (f"{NEUTRAL_RULE}: its return is not checked; land it on the N terminals as the parts' sheets show, "
+                f"or give the cord neutral=(a, b) and the returns returns=True")
 
 
 def connector_name(port) -> str:
@@ -332,6 +332,9 @@ def _cable_section(ld, index, terminals: dict) -> list:
         by_port.setdefault((end, id(t.port)), []).append(t)
     for (end, _), terms in by_port.items():
         for t in terms:
+            if index.landings.at(t.key):  # fab gaps 2026-11-07: an optional pin another cable lands (a coil's A2)
+                notes.append(f"Landed by another cable: {term_text(t)} (at {port_label(t.port)}).")
+                continue
             names = [t.pin.name]
             if t.pin.open_ok and t.pin.net:  # an opto's pair: ENA+ and ENA- said once
                 names = [x.name for x in pins_of(t.port) if x.open_ok and x.net == t.pin.net]

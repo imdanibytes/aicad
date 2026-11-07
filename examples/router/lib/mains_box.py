@@ -11,13 +11,13 @@ line side, from there to the stop's NC contact's line side and on to the second 
 start button and to the contactor's third pole (the hold-in), the start button's output and the hold-in's to the
 coil. While the coil is fed, its first pole feeds the LRS-350-48 and the LRS-50-24 (the controller's 24V), its second
 the spindle's governor: an e-stop takes the power from all three (`estop_ok`), so the controller boots after a reset
-in its homing alarm ($22=1): the axes are homed again before any move. The neutral
-(through the inlet's second pole and the contactor's second) and the coil's return (A2) are not modelled: one line
-per circuit."""
+in its homing alarm ($22=1): the axes are homed again before any move. The neutral (fab gaps 2026-11-07): the
+inlet's N to a five-way lever splice on the case's back, the coil's return (A2) to it too, and each cord's blue core
+from it to its supply's N (`neutral=`). The neutral is not switched (a single-pole contactor feed, as the stop's)."""
 from aicad import *
 from aicad import hole
 from aicad.parts import (GLAND_M16, ButtonHead, Cable, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
-                         MainsButton, button, inlet)
+                         MainsButton, Splice, button, inlet)
 
 from lib.stage import tap
 
@@ -36,6 +36,7 @@ INLET_AT = (312 * mm, 102 * mm)     # x, z of the inlet's cut-out in the rear wa
 #                                    the pocket's R25 corner
 K_AT = (-10 * mm, 177 * mm)        # y, z of the contactor's middle on its rail
 STUD_AT = (-110 * mm, 95 * mm)     # y, z of the earth stud in the back
+NBAR_AT = (-50 * mm, 130 * mm)     # y, z of the neutral splice on the back (fab gaps 2026-11-07)
 K_X = X0 + BACK + 7.5 * mm + 30.4 * mm  # the contactor's terminals' x: its rail's top, half its 60.8mm depth
 RAIL_L, RAIL_PITCH = 46 * mm, 30 * mm
 # the case's four M5 into the panel's taps (y, z), counterbored inside its back
@@ -115,7 +116,7 @@ class MainsCover(Part):
 
 class MainsBox(Assembly):
     """The router's mains box (see the module): its case and cover, the inlet (`fuse`, at `mains`), the stop, the
-    start button, the contactor on its rail, the earth stud, and the wires between them inside it."""
+    start button, the contactor on its rail, the earth stud, the neutral splice, and the wires between them inside it."""
 
     mains = MAINS_V  # a variant's line: class Mains115(MainsBox): mains = 115 * V
     fuse = "LF218_T10A"
@@ -142,13 +143,18 @@ class MainsBox(Assembly):
         self.w_coil = Cable(core, ends=(self.start.load, self.k.a1))
         self.w_coil2 = Cable(core, ends=(self.k.t3, self.k.a1))
         self.e_in = Cable("H07V_K_25_GNYE", ends=(self.inlet.pe, self.stud.pe), terminals=(tab, lug))
+        # fab gaps 2026-11-07: the neutral: a WAGO 221-415 on the back, the inlet's N and the coil's A2 to it (the
+        # cords' blue cores from it to each supply: their neutral=)
+        self.nbar = Splice("WAGO_221_415", role="N").at(X0 + BACK, NBAR_AT[0], NBAR_AT[1], axis="+x")
+        self.w_n = Cable(core, ends=(self.inlet.line, self.nbar.n), terminals=(tab, None), returns=True)
+        self.w_a2 = Cable(core, ends=(self.k.a1, self.nbar.n), returns=True)
         # the cords' glands in the floor: each cord's way out (`<name>_gland.cable`, a via)
         for name, y in GLANDS_AT.items():
             setattr(self, f"{name}_gland", CableGland(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
             setattr(self, f"{name}_nut", GlandNut(wall=FLOOR).at(GLAND_X, y, Z0, axis="-z"))
             self.port(f"{name}_gland", getattr(self, f"{name}_gland"))
         # what the router's cords and checks reach: the contactor's poles, the stud, the glands, the stop
-        for name in ("k", "stud", "case", "cover", "stop", "start", "rail", "inlet"):
+        for name in ("k", "stud", "case", "cover", "stop", "start", "rail", "inlet", "nbar"):
             self.port(name, getattr(self, name))
 
 

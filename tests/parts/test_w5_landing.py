@@ -12,7 +12,7 @@ from aicad import A, Assembly, Box, Datum, Part, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
 from aicad.parts import Cable, WiringError
 from aicad.parts.cable_data import HARWIN_254, JST_XH, CableSpec
-from aicad.parts.landing import NEUTRAL_RULE, Landing, earth_core, landings
+from aicad.parts.landing import NEUTRAL_DECLARED, NEUTRAL_RULE, Landing, earth_core, landings
 from tests.w3_fixtures import BLOCK, Junction, Load, Src, w1_motor_to_tray
 
 FIX = "aicad's W5 test bed"
@@ -661,6 +661,7 @@ ROUTER_LANDINGS = {
     'z_step': (['board.z_step.S > drv_z.control.PUL+', 'board.z_step.D > drv_z.control.DIR+', 'board.z_step.G > drv_z.control.PUL-/drv_z.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),
     'x_feed': (['psu.dc_out.-V(3) > drv_x.dc_in.GND', 'psu.dc_out.+V(3) > drv_x.dc_in.+V', 'spare', 'spare'], [], []),
     'x_step': (['board.x_step.S > drv_x.control.PUL+', 'board.x_step.D > drv_x.control.DIR+', 'board.x_step.G > drv_x.control.PUL-/drv_x.control.DIR-'], [], ['0:E', '1:ENA+', '1:ENA-']),
+    'fan_feed': (['converter.dc_in.+ > fan.lead.RD', 'converter.dc_in.- > fan.lead.BK', 'spare', 'spare'], [], []),
     'pwm': (['board.spindle_ttl.GND > converter.pwm.-', 'board.spindle_ttl.IO32 > converter.pwm.in', 'spare'], [], ['0:12/24V']),
     'speed': (['converter.out.out > governor.control.0-10V', 'converter.out.- > governor.control.GND', 'spare'], [], []),
     'z_limit': (['x.z.switch.case.contacts.COM > board.z_limit.GND', 'x.z.switch.case.contacts.NC > board.z_limit.IO34', 'spare'], [], ['0:NO', '1:5V']),
@@ -674,13 +675,15 @@ ROUTER_LANDINGS = {
     'mains.w_coil': (['mains.start.load.14 > mains.k.a1.A1'], [], ['1:A2']),
     'mains.w_coil2': (['mains.k.t3.6/T3 > mains.k.a1.A1'], [], ['1:A2']),
     'mains.e_in': (['mains.inlet.pe.PE > mains.stud.pe.PE'], [], []),
-    'c_psu': (['mains.k.t1.2/T1 > psu.ac_in.L', 'unmodelled: - > psu.ac_in.N', 'mains.stud.pe.PE > psu.fg.FG'], [], []),
-    'c_psu24': (['mains.k.t1.2/T1 > psu24.ac_in.L', 'unmodelled: - > psu24.ac_in.N', 'mains.stud.pe.PE > psu24.fg.FG'], [], []),
-    'c_gov': (['mains.k.t2.4/T2 > governor.ac_in.L', 'unmodelled: - > governor.ac_in.N', 'mains.stud.pe.PE > governor.pe.PE'], [], []),
+    'mains.w_n': (['mains.inlet.line.N > mains.nbar.n.N1'], [], []),
+    'mains.w_a2': (['mains.k.a1.A2 > mains.nbar.n.N2'], [], []),
+    'c_psu': (['mains.k.t1.2/T1 > psu.ac_in.L', 'mains.nbar.n.N3 > psu.ac_in.N', 'mains.stud.pe.PE > psu.fg.FG'], [], []),
+    'c_psu24': (['mains.k.t1.2/T1 > psu24.ac_in.L', 'mains.nbar.n.N4 > psu24.ac_in.N', 'mains.stud.pe.PE > psu24.fg.FG'], [], []),
+    'c_gov': (['mains.k.t2.4/T2 > governor.ac_in.L', 'mains.nbar.n.N5 > governor.ac_in.N', 'mains.stud.pe.PE > governor.pe.PE'], [], []),
 }
 
 
-def test_the_routers_31_cables_land_core_for_core(monkeypatch):
+def test_the_routers_34_cables_land_core_for_core(monkeypatch):
     """Every cable of the recorded router: its cores, what is open (the inlet's N: W4's single line), what is
     optional and open (each driver's ENA and the board's E, the limit headers' 5V and the switches' NO, the
     spindle header's 12/24V, the contactor coil's A2), the mains cords' neutral unmodelled; nothing refused."""
@@ -708,8 +711,8 @@ def test_the_routers_31_cables_land_core_for_core(monkeypatch):
                  (c.how if c.spare else f"{c.how}: {end(c.a)} > {end(c.b)}") for c in ld.cores]
         got[ld.cable.path.split(".", 1)[-1]] = (cores, sorted(f"{e}:{t.pin.name}" for e, t in ld.open),
                                                 sorted(f"{e}:{t.pin.name}" for e, t in ld.optional_open))
-    assert len(got) == 31
+    assert len(got) == 34
     assert got == ROUTER_LANDINGS
-    for name in ("c_psu", "c_psu24", "c_gov"):
+    for name in ("c_psu", "c_psu24", "c_gov"):  # fab gaps 2026-11-07: each cord's neutral from the box's splice
         [ld] = [ld for ld in found if ld.cable.path.endswith(f".{name}")]
-        assert [c.rule for c in ld.unmodelled] == [NEUTRAL_RULE]
+        assert ld.unmodelled == () and [c.rule for c in ld.cores if c.rule == NEUTRAL_DECLARED] == [NEUTRAL_DECLARED]

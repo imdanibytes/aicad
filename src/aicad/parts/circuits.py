@@ -144,13 +144,41 @@ class Circuits:
 
     def __init__(self, root):
         self.root = root
-        self.cables = cables_below(root)
+        every = cables_below(root)
+        # fab gaps 2026-11-07: a return wire (`returns=True`: a neutral, a coil's A2) is not walked: it carries back
+        # the current its source end gives, or its load end draws (`_returns`)
+        self.cables = tuple(c for c in every if not getattr(c, "returns", False))
+        self.returns = tuple(c for c in every if getattr(c, "returns", False))
         self.refusals: list[str] = []
         self._circuits: list[Circuit] = []
         self._of: dict = {}  # id(cable) -> Circuit
         self._refused: dict = {}  # id(cable) -> text
         self._by_source: dict = {}  # id(origin port) -> Circuit
         self._walk()
+        self._returns()
+
+    def _returns(self) -> None:
+        """Each return wire's circuit and current: at an end on a source's port, all that circuit's draw; else at
+        an end on a load's port, that load's; else on no circuit (None)."""
+        for cable in self.returns:
+            origins = [port_origin(p) for p in cable.ends]
+            found = None
+            for o in origins:
+                circuit = self._by_source.get(id(o))
+                if circuit is not None:
+                    found = (circuit, _summed(list(circuit.loads)))
+                    break
+            if found is None:
+                for circuit in self._circuits:
+                    load = next((ld for ld in circuit.loads if any(port_origin(ld.port) is o for o in origins)), None)
+                    if load is not None:
+                        found = (circuit, _summed([load]))
+                        break
+            if found is None:
+                continue
+            circuit, current = found
+            circuit.currents[id(cable)] = Current(current.amps, f"the return of {current.rule}", current.source)
+            self._of[id(cable)] = circuit
 
     # --- the walk --------------------------------------------------------------------------------------------------
 

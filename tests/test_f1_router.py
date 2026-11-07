@@ -180,13 +180,15 @@ def test_the_assembly_step_reads_back_as_the_study_found(pack):
     # W4: 123, the mains box (its case, cover, inlet, buttons and their heads, contactor, rail, stud, glands and
     # nuts, its wires) and the three cords; sheet metal round two: 128, the bay's cover, its posts and fan, Z's six
     # clinch nuts (one product each kind) and Z's sheet bracket for its plate
-    assert len(products) == 128 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    # fab gaps 2026-11-07: 132, the fan's feed, the neutral's splice and its two wires
+    assert len(products) == 132 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
     assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
     tree = read_back(pack[0] / "router.step")
     nodes = list(tree.walk())
     got = (len(nodes) - 1, len({n.product for n in nodes}))
-    assert got == (201, 103), got  # sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel clip); crossings:
-    # the bridge gone; W4: the mains box's parts and wires, the three cords, their nine clips and the sixth foot;
+    assert got == (205, 104), got  # fab gaps 2026-11-07: four more instances (the fan's feed, the splice and its
+    # two wires), the splice a new product. Sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel
+    # clip); crossings: the bridge gone; W4: the mains box's parts and wires, the three cords, their nine clips and the sixth foot;
     # sheet metal round two: the cover, its four posts and fan, Z's six clinch nuts
     assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
 

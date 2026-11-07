@@ -57,7 +57,7 @@ GAPS = (
     # governor's mains terminal not drawn; the inlet's derating unread; the contacts' and the coil's draws declared
 )
 GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for w in (
-    "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2")) + tuple(
+    "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "w_n", "w_a2")) + tuple(
     f"socket FINDER_TERMINAL at mains.k.{t}: not rated" for t in ("l1", "l2", "l3", "a1")) + tuple(
     f"socket XB5_TERMINAL at mains.{t}: rated 10A, not by its maker" for t in ("stop.line", "stop.load", "start.line",
                                                                            "start.load")) + (
@@ -67,7 +67,14 @@ GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for 
     "mains.inlet.line: its derating is not read (no supply row)",
     "governor.ac_in: 4.25A from its efficiency, typical, not its maker's",
     "mains.k.a1: 0.0087A from its draw, typical, not its maker's") + tuple(
-    f"mains.{t}: " for t in ("stop.line", "start.line", "k.l1", "k.l2", "k.l3"))
+    f"mains.{t}: " for t in ("stop.line", "start.line", "k.l1", "k.l2", "k.l3")) + (
+    # fab gaps 2026-11-07: the neutral's splice (the 221-413's ratings, typical) and the bay fan (a typical 4010's
+    # draw, its leads soldered: no terminal)
+    "mains.w_n: socket WAGO_221_415 at mains.nbar.n: rated 32A, not by its maker",
+    "mains.w_a2: socket WAGO_221_415 at mains.nbar.n: rated 32A, not by its maker",
+    "fan_feed: socket DEVICE_BLOCK at converter.dc_in: not rated (no rating for the block or the port)",
+    "fan_feed: terminal at fan.lead: no terminal, not checked",
+    "fan.lead: 0.1A from its draw, typical, not its maker's")
 
 
 def test_the_router_builds_clean_with_every_link_rated(router):
@@ -82,9 +89,10 @@ def test_the_router_builds_clean_with_every_link_rated(router):
     assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
     assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
     rated = _check(router, "electrics_ok(rated, router)")
-    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows); 11 since the motors' drawing was read (2026-10-27)
-    assert rated.message.startswith("31 links not rated, 2 sources' deratings not read, 2 loads' draws not "
-                                    "published, 11 loads' draws not their makers' (listed; rated=\"all\" fails "
+    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows); 11 since the motors' drawing was read (2026-10-27);
+    # fab gaps 2026-11-07: 38 and 12, the fan's feed and draw and the neutral's two wires
+    assert rated.message.startswith("38 links not rated, 2 sources' deratings not read, 2 loads' draws not "
+                                    "published, 12 loads' draws not their makers' (listed; rated=\"all\" fails "
                                     "while any remains)"), rated.message
     for gap in GAPS:
         assert gap in rated.message, gap
@@ -104,7 +112,8 @@ def test_the_supplies_draws_and_margins(router):
         gov.message
     assert "x.z.spindle.lead draws 500W / 100V = 5A" in gov.message
     small = _check(router, "electrics_ok(supply, psu24.dc_out)")
-    assert small.passed and small.message.startswith("psu24.dc_out gives 0A of its 2.2A"), small.message
+    assert small.passed and small.message.startswith("psu24.dc_out gives 0.1A of its 2.2A"), small.message
+    assert "fan.lead draws 0.1A (its power=)" in small.message  # fab gaps 2026-11-07: the bay fan, typical
     assert "board.dc_in's draw is not found" in small.message and "converter.dc_in's draw is not found" in small.message
     for drv in ("drv_x", "drv_y", "drv_z"):  # the DM556T's window (20 to 50V) takes the 48V; the DM556's 45V did not
         volts = _check(router, f"electrics_ok(volts, {drv}.dc_in)")

@@ -98,12 +98,13 @@ body for from the checks' buy(...): the igus chain's two mounting brackets (on t
 ties are its cut list's, with 21 M3
 screws for the mounts (W4: nine more, the cords' clips under the base), M3x6 (each HT_MB4A's typical 1.5mm base at
 its hole + 4.5mm of a tap 6mm blind, right for any base 0 to 3mm: no maker gives it; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
-the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2140mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
+the spindle's CF10_4G15C cut 1520mm (+51), Z's CF10_4X05C 2150mm (+102), X's CF9_4X05 180mm (+25) and Y's 560mm
 (+51) (W3: each now to its driver, the spindle's to the governor), the three motors' leads as they come (500mm; 172.8,
 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow), and W3's thirteen more (the three
-feeds, three step cables, three limit cables, the board's and the converter's feeds, the PWM and speed cables); to buy
-1.57m of CF10_4G15C, 2.24m of CF10_4X05C and 2.06m of CF9_4X05, 5.98m of CF9_3X014, 6 JST_VH housings (a pair at each
-junction), 4 JST_XH (the limit and PWM inputs on the board) and 44 FERRULE_05.
+feeds, three step cables, three limit cables, the board's and the converter's feeds, the PWM and speed cables) and
+the bay fan's feed (fab gaps 2026-11-07, 410mm); to buy 1.57m of CF10_4G15C, 2.25m of CF10_4X05C and 2.53m of
+CF9_4X05, 5.98m of CF9_3X014, 6 JST_VH housings (a pair at each junction), 4 JST_XH (the limit and PWM inputs on the
+board) and 52 FERRULE_05.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
 the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. The gantry's beam (X's bed) along x
@@ -142,7 +143,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
 if a copy stands its beds on extrusions.
 
-What it passes (1113 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+What it passes (1170 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
 stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
 build that drives its screws, on the plate they go into, and on the two supplies' own base threads, W3's: the
 electrics, the screws' length tolerance kept under the maker's 3mm).
@@ -267,7 +268,7 @@ part (alike parts share one: the caps, the four foot brackets), the cut list, an
 build_order on the root (with Y at either end, where its bed's M5 are reached) and on each Stage, every step
 verified, the three step notes at theirs (the tray's inserts, each motor's turn, the spoilboard's first job). What it
 cannot fill is in its GAPS.md: the clip screws' length, the rails' and ball screws' stock lengths, the JST_VH
-contact. The 1113 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
+contact. The 1170 checks above are a plain build's; the four build orders are run by the pack (or --only build_order).
 
 The electrics (W3 Task 11). The bay sits on the base inside its footprint (no wider base, no fifth foot; W4's mains box took a sixth), each part
 on its own mount: three StepperOnline DM556T on the base's right (each on four M3 into the base's taps, its terminals
@@ -347,9 +348,9 @@ motors' directions ($3) and the drivers' switch table (GAPS.md, the README's com
 The wiring (W5, wiring to the pin): every electrical part's ports carry their pins, each set sourced (the DM556T's P1
 PUL+ PUL- DIR+ DIR- ENA+ ENA- and P2 +V GND A+ A- B+ B- from its manual, the DLC32's E S D G, limit headers and J18
 from its pin sheet and schematic, the LRS strips' L N FG -V +V, the D2HW's C NO NC, the contactor's and buttons' IEC
-60947 numbers); the converter's (this example's own part) are derived from its ports' Power, assumed. All 31 cables
+60947 numbers); the converter's (this example's own part) are derived from its ports' Power, assumed. All 34 cables
 land by matching, no wiring= anywhere. wiring_ok(self) holds landed and cores on each cable, polarity, levels and
-reference on each net, the board's firmware names and what it could not read (rated), 109 rules, all passing.
+reference on each net, the board's firmware names and what it could not read (rated), 116 rules, all passing.
 How they land: each step cable (CF9_3X014, 3 cores) S->PUL+, D->DIR+ and G->PUL- and DIR-, bridged at the driver (the
 common cathode: one core, a link wire from PUL- to DIR-, a WireViz loop), the board's E and the driver's ENA+/ENA-
 left open (the DM556T's manual: "By default it is left UNCONNECTED (ENABLED)", open_ok); the step and dir nets at the

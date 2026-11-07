@@ -120,3 +120,7 @@ def test_a_splice_is_a_catalogue_socket_of_several_poles():
     s.record()
     assert [p.name for p in s.ports["n"].pins] == ["N1", "N2", "N3", "N4", "N5"]
     assert s.model.rating_source.kind == "typical"
+
+
+def test_a_splice_states_its_source_for_the_bom():
+    assert Splice("WAGO_221_415").bought_source.title.startswith("WAGO 221-415")

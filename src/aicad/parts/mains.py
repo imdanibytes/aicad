@@ -336,6 +336,7 @@ class Splice(Part):
             raise PartError(f"role is a rail's: N, L, +, - or PE, got {role!r}", source=caller_source())
         super().__init__()
         self.model = found  # external state, as IecInlet's fuse: the build cache keys on it
+        self.bought_source = found.rating_source  # the BOM's source column: the splice's catalogue row
         self.role = role
 
     def build(self):

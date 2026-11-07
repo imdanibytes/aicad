@@ -332,6 +332,9 @@ def _cable_section(ld, index, terminals: dict) -> list:
         by_port.setdefault((end, id(t.port)), []).append(t)
     for (end, _), terms in by_port.items():
         for t in terms:
+            if index.landings.at(t.key):  # fab gaps 2026-11-07: an optional pin another cable lands (a coil's A2)
+                notes.append(f"Landed by another cable: {term_text(t)} (at {port_label(t.port)}).")
+                continue
             names = [t.pin.name]
             if t.pin.open_ok and t.pin.net:  # an opto's pair: ENA+ and ENA- said once
                 names = [x.name for x in pins_of(t.port) if x.open_ok and x.net == t.pin.net]

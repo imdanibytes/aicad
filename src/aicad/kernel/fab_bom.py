@@ -273,7 +273,9 @@ def _bought(root, leaves, result, profile):
                             "give its spec a Source (a datasheet or catalogue page), or a part of your own "
                             "bought_source=Source(...)"))
         if entry["qty"] == 1:  # W3 fix batch 14: what the part says the model does not check of it
-            for said in getattr(part, "not_checked", ()) or ():
+            said_all = getattr(part, "not_checked", ()) or ()
+            # fab gaps 2026-11-07: a lone string is one note, never a line per character
+            for said in ((said_all,) if isinstance(said_all, str) else said_all):
                 gaps.append(Gap(_short(root, part.path), f"{entry['name']}: not checked: {said}",
                                 "check it at assembly (the part's own not_checked note)"))
         at[part.path] = key

@@ -118,8 +118,8 @@ class BayFan(Part):
     material = "fan_4010"
     bought_source = FAN_SOURCE
     designation = "4010 24V fan"
-    not_checked = (("its four screws into the cover's collars: a thread formed in a 1mm extruded hole is not one "
-                    "screw_fits reads, so their engagement is not checked"))
+    not_checked = ("its four screws into the cover's collars: a thread formed in a 1mm extruded hole is not one "
+                   "screw_fits reads, so their engagement is not checked",)
 
     def own_density(self, name):
         if name != "fan_4010":

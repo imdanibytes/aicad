@@ -827,3 +827,23 @@ def test_pull_out_never_rises_with_speed(model, supply, rpms):
     got = [torque.at_supply(r, supply)[0] for r in sorted(rpms)]
     vals = [-math.inf if f is None else f for f in got]
     assert all(x >= y - 1e-12 for x, y in zip(vals, vals[1:])), list(zip(sorted(rpms), got))
+
+
+@given(rise=st.floats(1, 500), spread=st.floats(0, 100), fric=st.floats(0, 20), lo=st.floats(0, 600),
+       wide=st.floats(0, 100))
+@examples(200, 5000)
+def test_fuzz_a_counter_range_holds_only_where_both_ends_do(rise, spread, fric, lo, wide):
+    """Fab gaps 2026-11-07: `_balance` of a gas spring's (least, most): one value twice reads as that value alone;
+    held only where both ends are held; widening the most never turns an unheld balance held."""
+    from types import SimpleNamespace
+
+    from aicad.kernel.sizing import _balance
+
+    axis = SimpleNamespace(rise=rise, rise_lo=max(rise - spread, 0.0), fric=fric)
+    assert _balance(axis, lo, lo) == _balance(axis, lo)
+    hi = lo + wide
+    both = _balance(axis, lo, hi)
+    if both == "held":
+        assert _balance(axis, lo) == "held" and _balance(axis, hi) == "held"
+    if _balance(axis, lo, lo) != "held":
+        assert both != "held"

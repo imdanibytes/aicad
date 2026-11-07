@@ -1,6 +1,6 @@
 """Fab gaps 2026-11-07, fuzzed: a clip screw under one plate at any height and offset is never left blocked (the one
-part in its way is the one to fit after it), the plate is named only when it is over the key's envelope, and raising
-it never turns a reached screw into one it must go on before. `ci` profile in the suite; `--hypothesis-profile=fuzz`
+part in its way is the one to fit after it), and a plate straight over it within the key's height is named as
+the part it goes on before. `ci` profile in the suite; `--hypothesis-profile=fuzz`
 for more."""
 from hypothesis import given
 from hypothesis import strategies as st
@@ -33,7 +33,7 @@ def _reach(over: float, dx: float):
 def test_one_plate_over_a_clip_is_never_a_blockage_only_an_order(over, dx):
     r = _reach(over, dx)
     assert r.blocked is None and r.before in ((), ("roof",)), r
-    if abs(dx) > 120 - 1e-9:
-        return
-    if r.before == ():  # raised further it stays clear
-        assert _reach(min(over + 40, 290), dx).before == (), (over, dx)
+    # a roof straight over the clip, within the key's height, is in its way; the envelope is not a cylinder (the
+    # key's swing and the hand widen it upward, and it ends), so a clear roof raised further is not always clear
+    if over <= 60:
+        assert _reach(over, 0.0).before == ("roof",), over

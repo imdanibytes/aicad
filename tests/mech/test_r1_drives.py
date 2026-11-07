@@ -1130,3 +1130,28 @@ def test_a_screw_pairs_supports_take_a_part_pattern_as_slide_takes_one():
     with pytest.raises(GearError) as exc:
         mech.LeadScrewPair(stand.screw, stand.nut, supports=(b for b in stand.blocks.instances))
     assert "supports=(self.bk, self.bf), or tuple(...) of them" in exc.value.message, exc.value.message
+
+
+def test_a_gas_spring_s_rise_over_the_stroke_is_read_at_both_ends():
+    """Fab gaps 2026-11-07: `counter=(least, most)`, a gas spring's F1 extended to F2 compressed. One within the
+    guides' friction of the weight at its least but over it at its most lifts the table at that end, warned; a
+    single value reads as before."""
+    one = _results(type("U", (Up,), {"counter": (10.1 * N, 10.1 * N)})())["drives(motor): holding"]
+    assert one.warns is None, one.message
+    ranged = _results(type("U", (Up,), {"counter": (10.1 * N, 13.1 * N)})())
+    c = ranged["drives(motor): holding"]
+    assert c.warns == "backdrives" and "rises when unpowered: the counterbalance's 13.1N (its 10.1N to 13.1N over " \
+        "the stroke" in c.message, c.message
+    assert {i.name for i in c.inputs} >= {"counter", "counter most"}
+    assert "against a 10.1N to 13.1N counterbalance" in ranged["drives(motor)"].message
+
+
+@pytest.mark.parametrize("bad", [(10 * N,), (12 * N, 10 * N), (10 * N, float("inf") * N), (1 * N, 2 * N, 3 * N)])
+def test_a_counter_range_is_two_forces_least_first(bad):
+    from aicad.errors import AicadError
+
+    a = Axis().record()
+    with pytest.raises(AicadError) as exc:
+        mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
+                    speed=100 * mm / s, supply=48, counter=bad)
+    assert exc.value.code == "bad-check-args" and "counter" in exc.value.message, exc.value.message

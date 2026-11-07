@@ -104,7 +104,7 @@ def test_lookup_finds_the_new_items():
                                                  "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8", "ROD8", "ROD10",
                                                  "ROD12", "SK8", "SK10", "SK12"]
     assert lookup("panel") == [PANEL_M8, PANEL_M12, JACK_712A]
-    assert lookup("jack") == [JACK_712A]
+    assert [i.name for i in lookup("jack")] == ["JACK_712A", "DC_JACK_55_21"]  # fab gaps 2026-11-07: a board's too
 
 
 def test_a_bare_size_and_bolt_still_mean_the_socket_heads():
@@ -143,9 +143,10 @@ def test_aicad_catalog_prints_iso_273_per_fit_with_its_aliases(capsys):
 
 
 def test_lookup_finds_the_barrel_jack_by_what_it_is_called():
-    """P3: a DC barrel jack is found as one."""
+    """P3: a DC barrel jack is found as one: the panel's (fab gaps 2026-11-07: and a board's own, its socket)."""
     for query in ("dc jack", "barrel jack", "barrel", "dc barrel jack", "power jack"):
-        assert lookup(query) == [JACK_712A], query
+        got = lookup(query)
+        assert got[0] == JACK_712A and {i.name for i in got[1:]} <= {"DC_JACK_55_21", "DC_PLUG_55_21"}, query
 
 
 def test_each_panel_parts_catalog_line_says_what_it_is(capsys):

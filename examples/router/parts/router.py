@@ -32,7 +32,7 @@ Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel,
 SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter, a spoilboard, a drag chain on X,
 rated feet; wood, MDF and plastics. Stated (nothing published decides them): the spindle's nose, 45mm from its clamp
 band to its collet nut's face (`NOSE`: no maker publishes it, measure yours); the cut, 30N (below); Z's
-counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Bought: the controller, an
+counterbalance, a buyable gas strut, 50N to 65N over its stroke (Stabilus's least); rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Bought: the controller, an
 MKS DLC32 (fab gaps 2026-11-07: it was a 100 x 75mm box on the DLC32's holes, kept, which no one sells). W1, the cables (spec §8): each motor's stock 500mm lead (LEAD_23HS22)
 to a JST_VH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
 spindle cable: running a 48V DC spindle on it is this example's choice, no datasheet covers DC spindle leads), its
@@ -75,8 +75,8 @@ the term that decides it). (3) Drive: a ball
 screw (chosen: η 0.91, a 4mm lead, the nut's 0.05mm of play: a preloaded nut takes it out where the cut reverses on
 it: The tip, below) or a belt (too soft to cut aluminium). (4)
 The axes as one class placed three times (chosen: one design, checked once in its own frame, its travel and parts
-exported) or three copies. (5) Z held when unpowered by a counterbalance (chosen: a 35N gas strut, bought, not
-modelled) or a braked motor (the PKP268D28M-L: its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN,
+exported) or three copies. (5) Z held when unpowered by a counterbalance (chosen: a Stabilus 6449IM gas strut, 50N
+to 65N over its stroke, bought, not modelled: over Z's weight, so Z rises to its top unpowered, its cutter clear) or a braked motor (the PKP268D28M-L: its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN,
 and drives warns stall-thrust). (6) The spindle's cable across Z: a free span from the spindle's top to a clip on a
 mast over it, then X's chain (chosen: the span only lengthens and shortens with Z, 76.9mm of slack at its shortest) or a
 chain of its own (no room near Z for an R48 chain's 115mm bend: W1 Decision 29). (7) Each motor turned on its shaft
@@ -435,6 +435,9 @@ DRIVER_X = 205.5 * mm              # the drivers' terminal side, world x (each t
 DRIVER_W = 75.5 * mm
 DRIVERS = (("y", -191 * mm), ("z", -71.5 * mm), ("x", 48 * mm))   # each driver's middle along y
 DRIVER_SPEC = "DM556T"
+# fab gaps 2026-11-07: Z's strut, the 6-15 table's 50N, 80mm stroke row (F2/F1 about 1.3: its 65N compressed, typical)
+STABILUS = ("Stabilus standard programme (LIFT-O-MAT 6-15, p.17: 6449IM/4915DY, 50N, 80mm, 235.5mm, M8), "
+            "https://www.stabilus.com/media/default/STABILUS/PDF/Stabilus_Standard_Programm_EN.pdf, read 2026-11-07")
 MICROSTEPS = 8                     # each DM556T's switches: 1600 pulses a turn (the docstring's "The controller")
 PANEL_X = BASE_X1 - PSU_PANEL[0] / 2   # the LRS-350's panel's middle, its outer face flush with the base's edge
 PSU_Y = -72.5 * mm                 # the LRS-350's middle along y
@@ -572,7 +575,9 @@ class ZStage(Stage):
     accel = 500 * mm / s ** 2
     speed = 20 * mm / s
     cut = CUT
-    counter = 35 * N
+    # fab gaps 2026-11-07: a buyable strut: Stabilus's least LIFT-O-MAT 6-15 is 50N extended (F1), about 1.3 times
+    # that compressed (F2), over Z's 32.5N to 37.2N weight along the slide: unpowered, Z rises to its top
+    counter = (50 * N, 65 * N)
     motor_turn = 180 * deg  # W1: its lead leaves toward -x, over X's plate to the junction behind the chain
 
     def make_plate(self):
@@ -594,6 +599,8 @@ class ZStage(Stage):
         self.tool_extras(lay)
 
     def switch_extras(self):
+        self.allow("backdrives", reason="the gas strut's 50N to 65N (Stabilus's least 6-15) is over Z's weight: "
+                   "unpowered, Z rises to its top, the cutter away from the work; the torque counts the over-balance")
         # W3 Task 11: Z's limit switch, head-on, its long hinge lever down to the plate's top face at the high end.
         # W3 fix batch 14: on its own plate (its M3 tap and post hole), the plate on two M3 through slots along Z's
         # travel into the motor plate's front face: set at assembly (adjusted=True), as trips reads the slots
@@ -656,8 +663,9 @@ class ZStage(Stage):
         # before the switch goes on over them)
         yield screw_fits(M3, 8 * mm, through=self.sw_plate.screws, into=[self.sw_nut_1.thread, self.sw_nut_2.thread])
         yield reach(self.sw_plate.screws, without=[self.switch])
-        yield buy("35N gas strut", 1, why="Z's counterbalance, holding it up when unpowered (bought, not modelled: "
-                  "the docstring's option 5)")
+        yield buy("Stabilus LIFT-O-MAT 6449IM (4915DY), 50N, 80mm stroke, 235.5mm, M8 ends", 1,
+                  why="Z's counterbalance, lifting it clear of the work when unpowered (bought, not modelled: the "
+                      "docstring's option 5)", source=STABILUS)
 
 
 class XStage(Stage):

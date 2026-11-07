@@ -6,6 +6,7 @@ from aicad import hole
 from aicad.cards import Source
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
+from aicad.parts.elec_data import socket
 
 from lib.mains_box import CASE_SCREWS
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
@@ -436,10 +437,12 @@ class PwmConverter(Part):
         self.dc_in_frame = Datum.frame(at=(-x / 2, -y / 4, z / 2), normal="-x")
         self.pwm_frame = Datum.frame(at=(-x / 2, y / 4, z / 2), normal="-x")
         self.out_frame = Datum.frame(at=(x / 2, 0 * mm, z / 2), normal="+x")
-        self.port("dc_in", self.dc_in_frame, power=Power.into((12 * V, 30 * V), source=PWM2V_PORT))
+        # fab gaps 2026-11-07: its supply's screw terminal takes a ferrule (no catalogue ferrule for the 0.14mm²
+        # signal cores: those two ends stay unterminated, a gaps line)
+        self.port("dc_in", self.dc_in_frame, hardware=socket("DEVICE_BLOCK"),
+                  power=Power.into((12 * V, 30 * V), source=PWM2V_PORT))
         self.port("pwm", self.pwm_frame, power=Power.signal("in", form="pwm", source=PWM2V_PORT))
-        self.port("out", self.out_frame, power=Power.signal("out", form="analog", volts=10 * V,
-                                                            source=PWM2V_PORT))
+        self.port("out", self.out_frame, power=Power.signal("out", form="analog", volts=10 * V, source=PWM2V_PORT))
 
 
 # --- W3 Task 11: the limit switches' blocks ---------------------------------------------------------------------------

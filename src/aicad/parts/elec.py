@@ -565,8 +565,8 @@ class SpeedController(Part):
     feeds=("spindle",), share=1.0)`: assumed, a PWM board draws at most its load's current), `spindle` (`Power.out(
     <its top volts>, amps)`), and `control` (`Power.signal("in", form="analog", volts=<its control_volts>)`: 0 to
     10V) where its row gives `control_volts`, an external analog input (a knob-only board has none). `mount`: its
-    base (no holes are published). No catalogue socket
-    is named for its terminals. Its material weighs its row's mass, else a board's envelope (assumed)."""
+    base (no holes are published). Its in and spindle terminals are a `DEVICE_BLOCK` (fab gaps 2026-11-07: a
+    ferrule on each core; their type, pitch and rating unpublished, rated at the port). Its material weighs its row's mass, else a board's envelope (assumed)."""
 
     process = "none"
     spec: ControllerSpec = controller("KIT_GOVERNOR_500W")
@@ -622,7 +622,7 @@ class SpeedController(Part):
             current = "" if s.ac_amps is None else (f"; {s.ac_amps[0]:g}A at 115V, {s.ac_amps[1]:g}A at 230V at its "
                                                     f"rated output ({s.source_of('ac_amps').title})")
             at = "; its place given (places=)" if own else placed
-            self.port("ac_in", self.in_frame, pins=pins.get("ac_in"), power=Power.into(window, ac=True, **drawn,
+            self.port("ac_in", self.in_frame, hardware=socket("DEVICE_BLOCK"), pins=pins.get("ac_in"), power=Power.into(window, ac=True, **drawn,
                                                                source=f"{where}: mains in{current}{at}"))
             if own:  # beside a given input, 10mm toward +x of its own frame (assumed)
                 (x, y, z), n = self.places["ac_in"]
@@ -633,13 +633,14 @@ class SpeedController(Part):
                       power=Power.earth(source=f"{where}: its case's earth (class I assumed: a metal case on "
                                                f"mains){placed}"))
         else:
-            self.port("dc_in", self.in_frame, pins=pins.get("dc_in"),
+            self.port("dc_in", self.in_frame, hardware=socket("DEVICE_BLOCK"), pins=pins.get("dc_in"),
                       power=Power.into(window, feeds=("spindle",), share=1.0, basis="assumed",
                                        source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
                                               f"current{placed}"))
         # W5 fix batch 3: its spindle output is low-side switched (common=False): its M- is the switching MOSFET's
         # drain, not its 0V, so the nets never join it to its control's GND (controller_pins says so in M-'s source)
-        self.port("spindle", self.spindle_frame, pins=pins.get("spindle"), common=False,
+        self.port("spindle", self.spindle_frame, hardware=socket("DEVICE_BLOCK"), pins=pins.get("spindle"),
+                  common=False,
                   power=Power.out(s.volts_out[1] * V, s.amps * A,
                                   source=f"{where}: {s.volts_out[0]:g} to {s.volts_out[1]:g}V, {s.amps:g}A{placed}"))
         if s.control_volts is not None:  # review M6: its external analog input, by its field, never its text

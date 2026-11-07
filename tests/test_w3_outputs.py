@@ -176,7 +176,7 @@ def test_a_socket_sums_what_lands_and_says_when_its_pins_cant_be_drawn():
 def test_gaps_lists_each_unrated_link_and_the_mains(bay):
     out, _ = bay
     gaps = (out / "fab" / "GAPS.md").read_text()
-    for line in ("feed0", "feed1", "BLOCK_508_DEVICE at drv0.dc_in", "terminal at board.dc_in"):  # the unrated links
+    for line in ("feed0", "feed1", "BLOCK_508_DEVICE at drv0.dc_in", "DC_JACK_55_21 at board.dc_in"):  # the unrated links
         assert line in gaps, line
     for port in ("psu.ac_in", "psu24.ac_in"):
         assert re.search(rf"\| {re.escape(port)} \| not checked: mains", gaps), port

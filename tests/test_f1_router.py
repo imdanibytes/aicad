@@ -48,7 +48,7 @@ SHEET2 = {  # sheet metal round two's over W4's (the bay's cover and Z's sheet m
     "ISO 4762 M3x8": 2,
 }
 DECLARED = {  # the docstring's bought-not-modelled lines, now buy(...) in the checks: designation -> (qty, used on)
-    "35N gas strut": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
+    "Stabilus LIFT-O-MAT 6449IM (4915DY), 50N, 80mm stroke, 235.5mm, M8 ends": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
     "edge grommet strip, for 1mm sheet": (0.1, ""),  # sheet metal round two: the bay cover's notch, in metres
 }  # W3 Task 11: the "48V stepper driver" buy is gone: the three DM556T are modelled (bought rows)
 TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"

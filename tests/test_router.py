@@ -33,7 +33,8 @@ def _input(check, name):
 
 
 ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement", "hole-edge", "cable-apart",  # sheaths: mates
-           "sheet-hole-bend")  # sheet metal round two: Z's bracket's upper motor nut beside its shelf's bend
+           "sheet-hole-bend",  # sheet metal round two: Z's bracket's upper motor nut beside its shelf's bend
+           "backdrives")  # fab gaps 2026-11-07: Z's buyable strut is over its weight: it rises clear unpowered
 
 
 def test_it_builds_clean(router):
@@ -87,9 +88,10 @@ def test_each_axis_is_driven_at_its_stated_cut_and_z_is_held(router):
             assert _input(c, "force").value.value == pytest.approx(30)
             assert _input(c, "supply").value == pytest.approx(48)
     [hold] = [c for c in drives if c.path == "router.x.z" and c.name.endswith(": holding")]
-    assert hold.warns is None and hold.message.startswith(
-        "held when unpowered: the counterbalance's 35N is within the guides' 2.4N friction of plate's 34.8N weight"), \
-        hold.message
+    # fab gaps 2026-11-07: a buyable strut, Stabilus's least 6-15 (50N to 65N over its stroke), is over Z's weight: Z
+    # rises to its top unpowered, its cutter clear of the work, allowed with that reason
+    assert hold.warns == "backdrives" and hold.message.startswith(
+        "plate rises when unpowered: the counterbalance's 65N (its 50N to 65N over the stroke"), hold.message
     for c in drives:
         if c.name.endswith(": thrust"):  # a stalled 1.26N·m motor stays under the BK10's 3.1kN and the coupler's 2N·m
             assert "pushes 1.8kN into" in c.message and "BK10 rated 3.1kN axial" in c.message, c.message
@@ -799,9 +801,9 @@ def test_the_examples_guide_counts_its_allowed_warnings(router):
     # pilot through an edge; Z's bed's pockets for its clinch nuts' heads break into its trench), and one
     # sheet-hole-bend (the bracket's upper motor nut beside its shelf's bend, across its relief)
     assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 9, "hole-edge": 8,
-                      "cable-apart": 21, "sheet-hole-bend": 1}, counts
+                      "cable-apart": 21, "sheet-hole-bend": 1, "backdrives": 1}, counts
     guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
-    assert (f"Its {len(router.checks)} checks pass, its forty-two warnings allowed" in guide and len(allowed) == 42
+    assert (f"Its {len(router.checks)} checks pass, its forty-three warnings allowed" in guide and len(allowed) == 43
             and "nine short-engagement on six joints" in guide), (len(router.checks), len(allowed))
 
 

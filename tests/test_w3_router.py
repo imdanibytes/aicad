@@ -32,12 +32,14 @@ GAPS = (
     "z_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
     "x_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
     "y_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
-    "sp_cable: terminal at governor.spindle: no terminal, not checked",
+    # fab gaps 2026-11-07: the governor's and converter's blocks take ferrules (DEVICE_BLOCK, unrated; the spindle
+    # output's rated at its port), the board's barrel jack a 5.5 x 2.1mm plug (5A, typical)
     "y_feed: socket BLOCK_508_DEVICE at drv_y.dc_in: not rated (no rating for the block or the port)",
     "z_feed: socket BLOCK_508_DEVICE at drv_z.dc_in: not rated (no rating for the block or the port)",
     "x_feed: socket BLOCK_508_DEVICE at drv_x.dc_in: not rated (no rating for the block or the port)",
-    "board_feed: terminal at board.dc_in: no terminal, not checked",
-    "conv_feed: terminal at converter.dc_in: no terminal, not checked",
+    "board_feed: socket DC_JACK_55_21 at board.dc_in: not rated (no rating for the block or the port)",
+    "board_feed: terminal DC_PLUG_55_21: rated 5A, not by its maker",
+    "conv_feed: socket DEVICE_BLOCK at converter.dc_in: not rated (no rating for the block or the port)",
     "governor.spindle: its derating is not read (no supply row)",
     "board.dc_in: its draw is not published",
     "converter.dc_in: its draw is not published",
@@ -61,7 +63,7 @@ GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for 
                                                                            "start.load")) + (
     "c_psu: socket MW_BARRIER at psu.ac_in: not rated",
     "c_psu24: socket MW_BARRIER_5 at psu24.ac_in: not rated",
-    "c_gov: terminal at governor.ac_in: no terminal, not checked",
+    "c_gov: socket DEVICE_BLOCK at governor.ac_in: not rated",
     "mains.inlet.line: its derating is not read (no supply row)",
     "governor.ac_in: 4.25A from its efficiency, typical, not its maker's",
     "mains.k.a1: 0.0087A from its draw, typical, not its maker's") + tuple(

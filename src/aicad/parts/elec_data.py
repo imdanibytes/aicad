@@ -286,6 +286,12 @@ def _awg(high: int, low: int) -> tuple:
     return (awg_mm2(high), awg_mm2(low))
 
 
+# fab gaps 2026-11-07: a device's own screw terminals, unpublished (a kit governor's, a PWM converter's)
+DEVICE_SCREW = Source("a device's screw terminal", "takes a ferrule on each core (a screw clamp's usual practice); its "
+                      "type, pitch and rating unpublished", "typical",
+                      note="assumed: rated at the port, as the Mean Well strips are")
+
+
 SOCKETS = {s.name: s for s in (
     _socket("KF301_508", 16, 300, _awg(22, 14), ("ferrule",), HQ_KF301, pitch=5.0, poles=2, ferrule_max=1.5,
             what="a KEFA KF301 5.0mm PCB screw terminal block (2 poles; 3 also made)"),
@@ -309,6 +315,11 @@ SOCKETS = {s.name: s for s in (
             mate="MINIFIT_JR", pitch=4.2, at=round(awg_mm2(16), 3),
             what="a Molex Mini-Fit Jr. 4.2mm header (13A per circuit with HCS on AWG 16; no derating by circuit "
                  "count: PS-45750-001 not reached)"),
+    _socket("DC_JACK_55_21", None, None, cd.TERMINALS["DC_PLUG_55_21"].wire, ("mate",), cd.DC_PLUG_TYPICAL,
+            mate="DC_PLUG_55_21", poles=2, what="a 5.5 x 2.1mm DC barrel jack (the DC-007B): rated at the port"),
+    _socket("DEVICE_BLOCK", None, None, None, ("ferrule",), DEVICE_SCREW,
+            what="a device's screw terminal whose type, pitch and rating its maker does not publish: a ferrule on "
+                 "each core, rated at the port"),
     _socket("MW_BARRIER", None, None, None, ("ring", "ferrule"), MW_LRS_BLOCK, poles=9,
             what="a Mean Well LRS-350's nine-position barrier strip (L, N, FG, 3 x -V, 3 x +V): the output is rated "
                  "at the port, the strip's own rating, pitch and wire range are not published"),

@@ -257,7 +257,7 @@ def _contacts(result, records) -> tuple[list, list, list]:
                                + "; ".join(f"{c.part} {c.range_text}" for c in choices)
                                + f"{tail} ({choices[0].source.title})"))
     for name, term in seen.items():
-        if not term.crimp_contacts():
+        if not term.crimp_contacts() and term.form != "plug":  # fab gaps 2026-11-07: a soldered plug crimps nothing
             n = housings[name]
             gaps.append(Gap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
                                   f"({n} housing{'s' if n != 1 else ''} used)",

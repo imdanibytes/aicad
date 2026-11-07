@@ -68,6 +68,9 @@ class Drives(Declaration):
     # read when the declaration is made, and the words naming the port that sets it; None: the winding's own
     current: Quantity | None = None
     current_by: str = ""
+    # fab gaps 2026-11-07: `counter=(least, most)`, a lift that changes over the stroke (a gas spring's F1 to F2):
+    # `counter` its least, this its most; None: one lift
+    counter_hi: Quantity | None = None
 
     def default_name(self) -> str:
         from aicad.checks import short_name
@@ -180,7 +183,9 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     coupler, a warning `stall-thrust`) and holding (an axis off level that falls when unpowered warns `backdrives`,
     unless a brake (`Nema(..., brake=)`), the guides' friction (its weight less a counterbalance `counter`, its lift
     along the slide, either way, within the friction drives reads for the guides) or a self-locking lead screw holds
-    it; a counterbalance over the weight by more lifts it, warned the same way); its accuracy (play, lead error) is
+    it; a counterbalance over the weight by more lifts it, warned the same way; `counter=(least, most)` a lift that
+    changes over the stroke, a gas spring's F1 extended to F2 compressed (Stabilus: F2/F1 about 1.3), held only if
+    both ends are); its accuracy (play, lead error) is
     reported. The torque and thrust count the weight less `counter` either way: an over-balance is a load the motor
     pushes down; `holds`' drive case does not (a counterbalance relieves the screw, not the frame). A counterbalance
     acts against the weight along the slide: `counter` on a level slide is refused. A slide's drag chains are in its
@@ -251,6 +256,16 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
                        f"along the slide), got {value_text(force)}", source)
         if isinstance(force, Quantity) and not math.isfinite(force.value):
             raise _bad(f"drives force is a finite force along the slide (force=50*N), got {force}", source)
+    counter_hi = None
+    if isinstance(counter, (tuple, list)):  # fab gaps 2026-11-07: a lift that changes over the stroke (a gas spring)
+        if len(counter) != 2:
+            raise _bad(f"drives counter is a lift (counter=35*N), or its two ends over the stroke, least first (a "
+                       f"gas spring's F1 extended and F2 compressed: counter=(50*N, 65*N)), got {value_text(counter)}",
+                       source)
+        counter, counter_hi = (require(c, "force", "drives counter", source) for c in counter)
+        if not (math.isfinite(counter_hi.value) and counter_hi.value >= counter.value):
+            raise _bad(f"drives counter=(least, most): the most is a finite force no less than the least, got "
+                       f"({counter}, {counter_hi})", source)
     if counter is not None:
         counter = require(counter, "force", "drives counter", source)
         if not (math.isfinite(counter.value) and counter.value >= 0):
@@ -259,7 +274,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     current, current_by = _set_current(motor)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
                   bool(closed_loop), friction, load, supply, force, counter, current=current, current_by=current_by,
-                  name=name, source=source)
+                  counter_hi=counter_hi, name=name, source=source)
 
 
 def _set_current(motor) -> tuple:

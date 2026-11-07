@@ -376,7 +376,7 @@ class CableSpec(_BoughtIn):
         return out
 
 
-TERMINAL_FORMS = ("housing", "ferrule", "ring")
+TERMINAL_FORMS = ("housing", "ferrule", "ring", "plug")  # fab gaps 2026-11-07: "plug", soldered, no crimp contact
 
 
 GAUGE_ROUNDING = 0.02  # a maker's printed mm² for an AWG is its section to two figures: 2% covers the rounding
@@ -444,7 +444,8 @@ class Terminal(_BoughtIn):
     contact_source: Source | None = None  # where `contact` comes from (its `Source`)
     wire: tuple | None = None  # W3: the core sections it holds, (low, high) mm²; None: not published, fit not checked
     wire_source: Source | None = None  # where `wire` comes from (its `Source`)
-    form: str | None = None  # W3: "housing" (a crimp housing or plug), "ferrule" or "ring" (a ring or fork lug)
+    # W3: "housing" (a crimp housing), "ferrule" or "ring" (a ring or fork lug); fab gaps 2026-11-07: "plug", soldered
+    form: str | None = None
     contacts: tuple = ()  # spec §6: the `CrimpContact`s its maker lists, by wire range (the cut list picks by core)
 
     def __post_init__(self):
@@ -518,15 +519,16 @@ class Terminal(_BoughtIn):
             object.__setattr__(self, "form", "ferrule" if self.per_core is True else "housing")
         elif self.form not in TERMINAL_FORMS:
             raise PartError(f"Terminal {self.name}: form is what kind of end it is, one of "
-                            f"{', '.join(TERMINAL_FORMS)} (form=\"ring\" for a ring or fork lug), or left out: a "
-                            f"ferrule if per_core, else a housing; got {value_text(self.form)}", source=source)
+                            f"{', '.join(TERMINAL_FORMS)} (form=\"ring\" for a ring or fork lug, form=\"plug\" a "
+                            f"soldered plug), or left out: a ferrule if per_core, else a housing; got {value_text(self.form)}",
+                            source=source)
         if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
             raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
                             f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
                             source=source)
         # fix batch 4 (fix 1's re-review I1): a ferrule or a lug goes on each core, a housing once per end; the count
         # (cables_ok, the fab pack's to-buy rows) reads per_core, so the two never disagree
-        if self.form == "housing" and self.per_core:
+        if self.form in ("housing", "plug") and self.per_core:
             raise PartError(f"Terminal {self.name}: a housing goes once on each cable end, so per_core=True contradicts "
                             f"form=\"housing\": give form=\"ferrule\" or form=\"ring\" for one on each core, or drop "
                             f"per_core", source=source)
@@ -696,6 +698,10 @@ def _awg(high: int, low: int) -> tuple:
 MINIFIT_JR_RATING = Source("Molex Mini-Fit Jr. 39-01-2180", "13A max per circuit with 45750 HCS terminals on 16 AWG",
                            "maker", url="https://www.farnell.com/datasheets/1881413.pdf",
                            note="see MOLEX_MINIFIT: no derating by circuit count was reached")
+# fab gaps 2026-11-07: a board's barrel jack's plug (the MKS DLC32's DC-007B), its makers' pages refused the cloud box
+DC_PLUG_TYPICAL = Source("a 5.5 x 2.1mm DC barrel plug, solder cups", "5.5mm sleeve, 2.1mm pin; 5A, makers' usual "
+                         "rating (CUI PP3-002A and its like); cups to 0.75mm² (AWG 18)", "typical",
+                         note="assumed: no maker's sheet was read (their sites refuse the cloud box)")
 TERMINALS = {t.name: t for t in (
     _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)",
               wire=_awg(30, 22), wire_src=DIGIKEY_XH, contacts=XH_CONTACTS),
@@ -711,6 +717,9 @@ TERMINALS = {t.name: t for t in (
     _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
               what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
     _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
+    _terminal("DC_PLUG_55_21", 10, DC_PLUG_TYPICAL, 5.0, DC_PLUG_TYPICAL, pins=2,
+              what="a 5.5 x 2.1mm DC barrel plug, soldered (a board's barrel jack)", wire=(0.2, 0.75),
+              wire_src=DC_PLUG_TYPICAL, form="plug"),
     _terminal("FASTON_48_F", 8, FASTON_48, what="an insulated 4.8 x 0.8mm receptacle (an IEC inlet's tabs)",
               per_core=True, wire=(0.5, 2.5), wire_src=FASTON_48, form="ring"),
     _terminal("RING_M5", 8, RING_M5, what="an insulated M5 ring lug (an earth stud)", per_core=True, wire=(1.5, 2.5),

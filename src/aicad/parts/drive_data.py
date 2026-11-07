@@ -1141,7 +1141,7 @@ def _mks_ports() -> tuple:
     step = "an external driver's enable, step and dir at 5V logic (MKS DLC32 schematic, U3 at +5V)"
     pins = _mks_pins()
     return tuple(dataclasses.replace(p, pins=pins.get(p.name, ())) for p in (
-        BoardPort("dc_in", (20.16 * mm, 4.4 * mm), "-y", None,
+        BoardPort("dc_in", (20.16 * mm, 4.4 * mm), "-y", "DC_JACK_55_21",
                   Power.into((12 * V, 24 * V), source="MKS DLC32 README: DC 12V or 24V; its draw is not published"),
                   MKS_JACK),
         BoardPort("x_limit", (86.34 * mm, 56.58 * mm), "+z", "JST_XH_HEADER", Power.signal("in", source=lim, **_LIMIT_IN),

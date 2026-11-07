@@ -472,10 +472,10 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     v = decl.speed.value  # mm/s
     sf = decl.safety if decl.safety is not None else dd.SAFETY.value
     fric, rise, external = axis.fric, axis.rise, axis.external
-    counter = decl.counter.value if decl.counter is not None else 0.0
+    counter, c_hi = _counters(decl)
     # batch 4 (T8-I1): the weight less the counterbalance either way: an over-balance the motor pushes down (batch 7:
     # at the stroke's end where it is most off, a drag chain's share of the weight changing over it)
-    load = fric + _off(axis, counter) + external
+    load = fric + max(_off(axis, counter), _off(axis, c_hi)) + external
     t_load = load * r / eta  # N·mm
     alpha = a / r  # rad/s²
     rotor = torque.rotor.to(g * (10 * mm) ** 2) * 100  # g·mm²
@@ -525,11 +525,11 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     # router probe: the weight along a vertical slide is drives' own; friction= given it as well counted it twice
     forces = (f"friction {_n(fric)} and weight {_weight_text(axis)}, the slide {axis.slope}: drives adds the weight "
               f"along it itself, so friction= is the guides' drag alone" if rise else "friction")
-    if _balance(axis, counter) == "rises":  # batch 5: over the weight past the guides' friction, as holding says
-        forces += (f", against a {_n(counter)} counterbalance: {_n(counter - axis.rise_lo)} over the weight, which "
-                   f"the motor pushes down")
-    elif counter > 0:
-        forces += f", less a {_n(counter)} counterbalance"
+    if _balance(axis, counter, c_hi) == "rises":  # batch 5: over the weight past the guides' friction, as holding says
+        forces += (f", against a {_counter_text(counter, c_hi)} counterbalance: {_n(c_hi - axis.rise_lo)} over the "
+                   f"weight, which the motor pushes down")
+    elif c_hi > 0:
+        forces += f", less a {_counter_text(counter, c_hi)} counterbalance"
     if external:
         forces += f", and {_n(external)} of external force along it"
     tail = (f"; T_L = F·r/η with F {_n(load)} ({forces}) and η {eta:.2g} (the "
@@ -972,8 +972,8 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
     pair = decl.link
     lead = pair.lead.value
     m_kg = axis.grams / 1000
-    counter = decl.counter.value if decl.counter is not None else 0.0
-    peak = m_kg * decl.accel.value / 1000 + axis.fric + _off(axis, counter) + axis.external  # T8-I1: either way
+    counter, c_hi = _counters(decl)
+    peak = m_kg * decl.accel.value / 1000 + axis.fric + max(_off(axis, counter), _off(axis, c_hi)) + axis.external
     inputs = [Input("peak", Quantity(peak, "force"), "derived", "m·a + friction + weight along it" +
                     (" less the counterbalance (either way)" if counter else "") + " + external force")]
     u, fault = _line(node, decl, axis)
@@ -1089,14 +1089,27 @@ def _weight_text(axis: _Axis) -> str:
     return hi if lo == hi else f"{lo} to {hi}"
 
 
-def _balance(axis: _Axis, counter: float) -> str:
+def _counters(decl) -> tuple[float, float]:
+    """`(least, most)` lift of `drives(counter=)` along the slide (N; 0 without one): one lift twice, or a gas
+    spring's two ends over the stroke (fab gaps 2026-11-07)."""
+    lo = decl.counter.value if decl.counter is not None else 0.0
+    hi = getattr(decl, "counter_hi", None)
+    return lo, (hi.value if hi is not None else lo)
+
+
+def _counter_text(lo: float, hi: float) -> str:
+    return _n(lo) if _n(lo) == _n(hi) else f"{_n(lo)} to {_n(hi)}"
+
+
+def _balance(axis: _Axis, counter: float, counter_hi: float | None = None) -> str:
     """R1 batch 5 (the controller's band, overriding batch 4's equality to three figures): how the weight along an
     off-level slide and a counterbalance's lift (`counter`, N; 0 without one) leave it unpowered: "held" when they
     differ by no more than the guides' friction (drives' own: μ·m·g·cosθ and the seals' drag, or friction=), else
     "falls" (under the weight) or "rises" (over it). No credit for the nut's drag or the motor's detent. Batch 7: over
     the stroke, its drag chains' share of the weight changing (`rise_lo` to `rise`): held only when held at both ends,
     else the end it is most off at."""
-    under, over = axis.rise - counter, counter - axis.rise_lo
+    hi = counter if counter_hi is None else counter_hi  # a gas spring: its least lift against the weight, its most
+    under, over = axis.rise - counter, hi - axis.rise_lo
     if under <= axis.fric and over <= axis.fric:
         return "held"
     return "falls" if under > axis.fric and under >= over else "rises"
@@ -1134,7 +1147,8 @@ def _holding_rule(node: Built, decl, axis: _Axis):
     name = short_name(decl.slide.part)
     if not axis.rise:
         return _result(node, decl, PASS, f"{name}'s slide is level: its weight does not back-drive the screw")
-    counter = decl.counter.value if decl.counter is not None else 0.0
+    counter, c_hi = _counters(decl)
+    c_text = _counter_text(counter, c_hi)
     weight, light, fric = axis.rise, axis.rise_lo, axis.fric
     ranged = _n(light) != _n(weight)
     lo, hi = max(weight - fric, 0.0), light + fric
@@ -1144,7 +1158,11 @@ def _holding_rule(node: Built, decl, axis: _Axis):
               *axis.f_inputs, Input("guides", Quantity(fric, "force"), "derived", "the guides' friction, drives' own "
                                     "(μ·m·g·cosθ and the seals' drag, or friction=)")]
     if decl.counter is not None:
-        inputs.append(Input("counter", decl.counter, "declared", "drives(..., counter=)"))
+        inputs.append(Input("counter", decl.counter, "declared", "drives(..., counter=)" + (
+            ": its least over the stroke" if c_hi != counter else "")))
+    if c_hi != counter:
+        inputs.append(Input("counter most", Quantity(c_hi, "force"), "declared", "drives(..., counter=(least, "
+                                                                               "most)): its most over the stroke"))
     lead = pair.lead.value
     if isinstance(pair, BallScrewPair):
         _, eta2, theta = sd.efficiencies(lead, pair.screw.pitch_d.value)
@@ -1160,21 +1178,21 @@ def _holding_rule(node: Built, decl, axis: _Axis):
         eta2 = math.tan(lam - phi) / math.tan(lam)
         how = f"η2 {eta2:.2f} (its lead angle {math.degrees(lam):.2g}deg over its friction angle)"
     stroke = " over the stroke, as its drag chain's share changes" if ranged else ""
-    state = _balance(axis, counter)
+    state = _balance(axis, counter, c_hi)
     ends = _inward(lo, hi)
     if state == "held":
         band = (f"only one within {_n(fric)} of it holds it" if ends is None or ends[0] == ends[1] else
                 f"one from {ends[0]} to {ends[1]} holds it{stroke}")
-        held = (f"the counterbalance's {_n(counter)} is within the guides' {_n(fric)} friction of {name}'s "
+        held = (f"the counterbalance's {c_text} is within the guides' {_n(fric)} friction of {name}'s "
                 f"{w_text} weight along the slide ({band})" if counter else
                 f"the guides' {_n(fric)} friction holds {name}'s {w_text} weight along the slide")
         return _result(node, decl, PASS, f"held when unpowered: {held}{axis.caveat}", inputs=inputs)
     rises = state == "rises"  # T8-I1: an over-balance lifts it, back-driving the screw the other way
-    net = counter - light if rises else weight - counter
+    net = c_hi - light if rises else weight - counter
     t_bd = sd.backdrive_torque(net, lead, eta2)
     inputs.append(Input("back-drive", Quantity(t_bd, "torque"), "derived", f"F·l·η2/(2π) ({sd.HIWIN_EFF.title} "
                                                                           f"M20)"))
-    along = (f"{_n(net)} up along it: the counterbalance's {_n(counter)} over its {w_text} weight" if rises else
+    along = (f"{_n(net)} up along it: the counterbalance's {_n(c_hi)} over its {w_text} weight" if rises else
              f"{_n(net)} along it")
     brake = decl.motor.spec.brake
     if brake is not None:
@@ -1216,13 +1234,16 @@ def _holding_rule(node: Built, decl, axis: _Axis):
                 f"weight: give friction= the guides' drag, if they have some")
     if rises:
         fix = "a brake of at least twice that (Nema(..., brake=), or a braked model)"
-        return _result(node, decl, PASS, f"{name} rises when unpowered: the counterbalance's {_n(counter)} is "
+        spread = (f" (its {c_text} over the stroke: a gas spring's F1 to F2; its spread of {_n(c_hi - counter)} "
+                  f"against the guides' {_n(2 * fric)} band)" if c_hi != counter else "")
+        return _result(node, decl, PASS, f"{name} rises when unpowered: the counterbalance's {_n(c_hi)}{spread} is "
                        f"{_n(net)} over its {w_text} weight along the slide, more than the guides' {_n(fric)} "
                        f"friction holds, and {torque_text(Quantity(t_bd, 'torque'))} back-drives the screw upward "
                        f"({how}; no credit for the nut's drag or the motor's detent){short}; "
                        f"{f'{balance}, or {fix}' if balance else fix}{band}", Quantity(t_bd, "torque"),
                        warns="backdrives", inputs=inputs)
-    under = (f"the counterbalance's {_n(counter)} leaves {_n(net)} of its {w_text} weight along the slide"
+    under = (f"the counterbalance's {_n(counter)}{' (its least over the stroke, ' + c_text + ')' if c_hi != counter else ''} "
+             f"leaves {_n(net)} of its {w_text} weight along the slide"
              if counter else f"its {w_text} weight along the slide")
     return _result(node, decl, PASS, f"{name} falls when unpowered: {torque_text(Quantity(t_bd, 'torque'))} "
                    f"back-drives the screw ({along}, {how}; no credit for the nut's drag or the motor's detent): "

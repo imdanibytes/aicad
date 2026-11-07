@@ -1016,7 +1016,9 @@ class Router(Assembly):
             via = front + {"y": [], "z": [self.e1, self.n1], "x": [self.e1, self.n1, self.n2]}[name]
             setattr(self, f"{name}_step", Cable("CF9_3X014", ends=(getattr(self.board, f"{name}_step"), drv.control),
                                                 via=via))
-        self.pwm = Cable("CF9_3X014", ends=(self.board.spindle_ttl, self.converter.pwm), via=[self.zc2])
+        # fab gaps 2026-11-07: the fan from the converter's supply terminals (a twin ferrule each with the converter's
+        # feed), back along that feed through zc2 and up under the cover to the fan's leads
+        self.fan_feed = Cable("CF9_4X05", ends=(self.converter.dc_in, self.fan.lead), via=[self.zc2])
         self.speed = Cable("CF9_3X014", ends=(self.converter.out, self.governor.control), via=[self.foot])
         # the limit switches' NC contacts to the board's limit inputs (CF9_3X014), each down the west lane (the
         # straps' clips) to the board: Z's from its motor plate up to the spindle cable's clip under the mast, through
@@ -1044,6 +1046,10 @@ class Router(Assembly):
         self.c_gov = Cable(cord, ends=(m.k.t2, self.governor.ac_in),
                            via=[m.gov_gland.cable, m.gov_gland.out, self.u_g1, self.u_g1b, self.u_g2, self.u_g3],
                            pe=(m.stud.pe, self.governor.pe))
+        # the board's PWM to the converter through zc2; fab gaps 2026-11-07: with the fan's feed in zc2's bundle it
+        # crosses the governor's cord on its way up, laid over it
+        self.pwm = Cable("CF9_3X014", ends=(self.board.spindle_ttl, self.converter.pwm), via=[self.zc2],
+                         over=[self.c_gov])
         # R2 fix G1 (T8 I3, m4): what each straddle rests on, read from the two checks' own deciding lines. One allow
         # covers both checks' straddles, any axis's: this reason speaks of wood X and Z and every aluminium axis, so
         # a new straddle (wood Y passes today) is a re-read of the report, not a free pass

@@ -63,7 +63,8 @@ class Plate(Part):
 
 
 def _joint(block=Block, plate=Plate, declare=None):
-    """`block` and `plate` a class, or a dict of class attributes over `Block`'s or `Plate`'s."""
+    """`block` and `plate` a class, or a dict of class attributes over `Block`'s or `Plate`'s; `declare` returns one
+    declaration or a list of them."""
     block = type("B", (Block,), block) if isinstance(block, dict) else block
     plate = type("P", (Plate,), plate) if isinstance(plate, dict) else plate
 
@@ -74,7 +75,8 @@ def _joint(block=Block, plate=Plate, declare=None):
 
         def checks(self):
             if declare is not None:
-                yield declare(self)
+                got = declare(self)
+                yield from (got if isinstance(got, list) else [got])
 
     result = build(J(), checks=False)
     assert result.ok, [d.message for d in result.diagnostics]
@@ -162,6 +164,15 @@ def test_holes_reach_names_empty_are_not_screws():
 
     rows, _ = _joint(block=Grid, declare=lambda a: reach(a.plate.holes, empty=[a.block.grid]))
     assert rows == [], rows
+
+
+def test_holes_reach_leaves_empty_at_its_step_still_take_screw_fits_screws():
+    """A reach's empty= is that step's: a hole a screw_fits names takes its screws in the BOM (the router's mains box,
+    its four M5 left empty while the panel's screws are reached, were in no BOM row)."""
+    rows, _ = _joint(declare=lambda a: [reach(a.plate.holes, empty=[a.block.taps]),
+                                        screw_fits(M5, 16 * mm, through=a.plate.holes, into=a.block.taps)])
+    [r] = rows
+    assert (r.length, r.source, r.count) == (16.0, "screw_fits", 1), r
 
 
 def test_one_row_per_joint_and_size_and_fasteners_merge_across_joints():

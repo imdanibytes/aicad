@@ -37,6 +37,7 @@ W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and 
 }
 W4 = {  # W4's screws over W3's (the mains box): designation: qty
     "ISO 4762 M3x10": 6,    # the inlet's two into the case's rear wall, the cover's four into its rim
+    "ISO 4762 M5x16": 4,    # the case's four into the panel (fab gaps 2026-11-07: a reach(empty=) hid them)
 }
 SHEET2 = {  # sheet metal round two's over W4's (the bay's cover and Z's sheet motor bracket): designation: qty
     "ISO 4762 M4x10": 8,    # the cover's four into its posts; Z's motor's four into the bracket's clinch nuts
@@ -83,8 +84,10 @@ def test_the_screws_the_graph_cannot_see_come_with_their_parts_or_are_gaps(pack)
     gaps = (pack[0] / "GAPS.md").read_text()
     # Decision 8; hardware-fits spec §6: HT_MB4A's base is in its row, so its screws have a length (no "to suit")
     # and only their reach is by hand
-    assert "HT_MB4A" in gaps and "length to suit" not in gaps and "ClipSpec(base=" not in gaps
-    assert "(HT_MB4A): reach and build_order do not see clip screws yet" in gaps
+    assert "length to suit" not in gaps and "ClipSpec(base=" not in gaps
+    assert "reach and build_order do not see clip screws yet" not in gaps  # fab gaps 2026-11-07: each reached
+    order = (pack[0] / "build-order.md").read_text()
+    assert "its clips' M3 screws" in order and "at the bench, before the machine stands on its feet" in order
     assert [r["qty"] for r in rows if r["designation"] == "ISO 4762 M3x6"] == [21], rows
     assert not [r for r in rows if r["designation"].startswith("ISO 4762 M6x20")]  # the clamp grid: not screws
 
@@ -192,6 +195,7 @@ def _steps(text: str) -> list[tuple[str, str]]:
     """`(full path below the root, line)` for each numbered step of `build-order.md`: a step's part is named under
     its section (`## x.z (18 steps)`), after its BOM id where it has one (`41. B02 carriages[0] (...)`)."""
     out, node = [], ""
+    text = re.split(r"^## \S+: cables \(", text, flags=re.MULTILINE)[0]  # the cable steps after: routed, not states
     for line in text.splitlines():
         head = re.match(r"## (\S+) \(\d+ steps?\)", line)
         if head:
@@ -210,7 +214,8 @@ def test_the_build_order_verifies_with_xs_carriages_before_the_uprights(pack):
     assert steps and all(x.rstrip().endswith("verified") for _, x in steps)
     # the four are declared: the root's and each Stage's. W3 Task 11: the three switches are the library's
     # LimitSwitch assemblies (its case, then its actuator's envelope, which comes with it), which declare none
-    heads = re.findall(r"^## (\S+)", text, re.MULTILINE)
+    heads = [h for h in re.findall(r"^## (\S+)", text, re.MULTILINE) if not h.endswith(":")]  # not the cables'
+    assert re.findall(r"^## (\S+): cables", text, re.MULTILINE) == ["mains", "router"], text
     # W4: the mains box, whose wires and screws follow it (its own, a Default order like the switches')
     assert heads == ["y", "x.z.switch", "x.z", "x", "x_switch", "y_switch", "mains", "router"], text
     sections = re.split(r"^## ", text, flags=re.MULTILINE)[1:]

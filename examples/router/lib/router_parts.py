@@ -1,10 +1,9 @@
 """The router's own parts: everything that is neither the generic stage (lib/stage.py) nor a bought part from
 `aicad.parts` (the spindle, the cutter, the drag chain, the feet and the controller board are catalogue parts)."""
-from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.cards import Source, sourced
+from aicad.cards import Source
 from aicad.core.units import Quantity
 from aicad.parts import C3D_201, JST_VH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
@@ -312,20 +311,14 @@ class FootBracket(Part):
                             at=[xyz(y=-12 * mm, z=24 * mm), xyz(y=12 * mm, z=24 * mm)]).through(self.leg.right)
 
 
-# the MKS DLC32's layout (its holes and connectors, from its 90 x 70 corner) centred on the brief's larger outline:
-# a replace() of length and width alone kept them on the 90 x 70 corner, so the holes sat 4mm from two edges and 14
-# and 9mm from the others, the board 5 and 2.5mm off its tray's middle, and its Ø8 wells cut through its side
-_GROW = ((100 - 90) / 2 * mm, (75 - 70) / 2 * mm)
-CONTROLLER = replace(MKS_DLC32, name="CTRL_100x75", length=100 * mm, width=75 * mm,
-                     holes=tuple((sourced(x + _GROW[0], x.source), sourced(y + _GROW[1], y.source))
-                                 for x, y in MKS_DLC32.holes),
-                     ports=tuple(replace(p, at=(p.at[0] + _GROW[0], p.at[1] + _GROW[1])) for p in MKS_DLC32.ports),
-                     source="assumed: the brief's 100 x 75mm controller board, four holes 82 x 62 apart (the MKS DLC32 "
-                            "pattern, kept, centred: 9 and 6.5mm from its edges)")
+# the controller: the MKS DLC32 itself (fab gaps 2026-11-07: it was a 100 x 75 box on the DLC32's holes and
+# connectors, the brief's outline, which no one sells; its holes and connectors sit where they did, the outline
+# 5 and 2.5mm in on each side), the board whose pins and firmware controller/ writes
+CONTROLLER = MKS_DLC32
 
 
 class ControllerTray(Part):
-    """The controller's tray: 120 x 95 x 6 PETG, four 8mm standoffs (M3 heat-set inserts) under the 100 x 75 board,
+    """The controller's tray: 120 x 95 x 6 PETG, four 8mm standoffs (M3 heat-set inserts) under the 90 x 70 MKS DLC32,
     four M4 counterbored holes in its margin into the base. Printed flat (standoffs up)."""
 
     process = "fdm"

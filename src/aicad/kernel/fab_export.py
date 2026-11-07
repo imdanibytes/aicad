@@ -172,6 +172,38 @@ def _notes(result, settings=None) -> dict:
     return out
 
 
+def clip_notes(reached, root_path: str) -> dict:
+    """`{a host's path: [notes]}` (fab gaps 2026-11-07): the screwed clips on each part, their screws reached with
+    their key in the finished machine (`kernel.clip_reach`), and each one that must be screwed down before a part
+    that would block its key goes on. A clip still blocked is a gap, not a note."""
+    def short(p):
+        return p[len(root_path) + 1:] if p.startswith(root_path + ".") else p
+
+    out: dict = {}
+    by_host: dict = {}
+    for r in reached.values():
+        by_host.setdefault(r.host, []).append(r)
+    for host, rs in by_host.items():
+        free = [r for r in rs if r.blocked is None and not r.before and not r.bench]
+        if free:
+            screws = ", ".join(sorted({r.screw for r in free}))
+            out.setdefault(host, []).append(
+                f"its clips' {screws} screws ({', '.join(short(r.clip) for r in free)}): each one's key reaches it "
+                f"in the finished machine (checked)")
+        bench = [r for r in rs if r.blocked is None and r.bench]
+        if bench:
+            out.setdefault(host, []).append(
+                f"its clips under it ({', '.join(short(r.clip) for r in bench)}): screw them down at the bench, "
+                f"before the machine stands on its feet (their keys reach below its feet's plane; checked)")
+        for r in rs:
+            if r.blocked is None and r.before:
+                out.setdefault(host, []).append(
+                    f"screw clip {short(r.clip)} down before {', '.join(r.before)} "
+                    f"{'goes' if len(r.before) == 1 else 'go'} on: its {r.screw} key is blocked by "
+                    f"{' and '.join(r.before)} once {'it is' if len(r.before) == 1 else 'they are'} (checked)")
+    return out
+
+
 def step_numbers(root, plans) -> dict:
     """`{(assembly path, step index from 1): "n"}`: the steps numbered across the tree, sub-assemblies first, as
     `build-order.md` numbers them (`exploded.number_steps`, which every `--steps` render numbers by too)."""
@@ -222,14 +254,16 @@ def _names(names) -> str:
     return ", ".join(names)
 
 
-def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None) -> str:
+def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None, exact: dict | None = None) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
     BOM ids of the part fitted and of the screws driven (`root` the model's root `Built`: `step_numbers`). `setting`
     (W3, Decision 25) is a path to a note (or a list of notes) for the step that fits the part holding it: a switch
     set at assembly (`fab_electrics.adjusted_notes`), a seek_only switch's commissioning
-    (`fab_electrics.seek_only_notes`)."""
+    (`fab_electrics.seek_only_notes`). `exact` notes go on the step that fits that very part (`clip_notes`: a
+    part's clips), not on a sub-assembly holding it."""
     screw_ids = _screw_ids(bom)
     setting = setting or {}
+    exact = exact or {}
     total = sum(len(p.steps) for p in plans)
     lines = ["# Build order", ""]
     if not plans:
@@ -276,7 +310,7 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
             # the pack's settings (a switch set at assembly) first: what the step's own record adds (a note on what
             # holds it up) after
             notes = [*(t for path, said in setting.items() if path == at or path.startswith(at + ".")
-                       for t in ([said] if isinstance(said, str) else said)), *s.notes]
+                       for t in ([said] if isinstance(said, str) else said)), *exact.get(at, ()), *s.notes]
             rows.append((numbers[(plan.node, i)], None if row is None else row.id, s.part, bits, notes))
         for run in _like_runs(rows):
             n, ident, part, bits, notes = run[0]
@@ -288,9 +322,80 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
                              f"({'; '.join(bits)}) — verified, each")
             lines += [f"    - note: {t}" for t in notes]
         if plan.last:
-            lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)}")
+            lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)} (the cable steps below)")
         lines.append("")
+    lines += cable_steps(plans, bom, root_path, root, max((int(v) for v in numbers.values() if str(v).isdigit()), default=0) + 1)
     return "\n".join(lines)
+
+
+def _find(root, path: str):
+    """The `Built` below `root` whose part's path is `path`, or None."""
+    if root is None:
+        return None
+    stack = [root]
+    while stack:
+        b = stack.pop()
+        if b.part.path == path:
+            return b
+        stack.extend(b.children.values())
+    return None
+
+
+def _port_text(port, root_path: str) -> str:
+    owner = getattr(port, "owner", None)
+    path = getattr(owner, "path", "?")
+    short = path[len(root_path) + 1:] if path.startswith(root_path + ".") else path
+    return f"{short}.{port.name}"
+
+
+def cable_steps(plans, bom, root_path: str, root, first: int) -> list:
+    """Fab gaps 2026-11-07: the cables each assembly fits last, as numbered steps after the parts' (the pack used to
+    name them in one line): each cable from its first end to its second, through the clips and chains it rides in
+    order, its cores landed as `wiring.md` lists; each sheath slid over the cables it bundles. Read from the model's
+    `Cable(ends=, via=)`; the route itself is `cables_ok`'s (not re-verified here)."""
+    from aicad.parts.sheaths import is_sheath
+
+    lines: list = []
+    n = first
+    for plan in plans:
+        if not plan.last:
+            continue
+        short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
+        cables, sheaths = [], []
+        for name in plan.last:
+            b = _find(root, f"{plan.node}.{name}")
+            part = None if b is None else b.part
+            (sheaths if part is not None and is_sheath(part) else cables).append((name, part))
+        lines += [f"## {short}: cables ({len(cables) + len(sheaths)} step{'s' if len(cables) + len(sheaths) != 1 else ''})",
+                  "", "Fitted once the parts above are in, in this order; each core lands on the pin `wiring.md` "
+                  "gives it.", ""]
+        for name, part in cables:
+            row = bom.row_of.get(f"{plan.node}.{name}")
+            head = f"{row.id} {name}" if row is not None else name
+            ends = getattr(part, "_ends", None)
+            if not ends:
+                lines.append(f"{n}. {head}")
+                n += 1
+                continue
+            bits = [f"from {_port_text(ends[0], root_path)} to {_port_text(ends[1], root_path)}"]
+            via = [getattr(v, "path", None) or _port_text(v, root_path) for v in getattr(part, "_via", ())]
+            via = [v[len(root_path) + 1:] if v.startswith(root_path + ".") else v for v in via]
+            if via:
+                bits.append("through " + ", ".join(via))
+            if getattr(part, "_pe", None):
+                pe = part._pe
+                bits.append(f"its green-yellow core from {_port_text(pe[0], root_path)} to "
+                            f"{_port_text(pe[1], root_path)}")
+            lines.append(f"{n}. {head} ({'; '.join(bits)})")
+            n += 1
+        for name, part in sheaths:
+            clips = [getattr(c, "path", "?") for c in getattr(part, "_clips", ())]
+            clips = [c[len(root_path) + 1:] if c.startswith(root_path + ".") else c for c in clips]
+            lines.append(f"{n}. {name} (a sleeve over the cables it bundles, at {' to '.join(clips)}: slide it on "
+                         f"before their second ends are landed)")
+            n += 1
+        lines.append("")
+    return lines
 
 
 # --- the pack ----------------------------------------------------------------------------------------------------
@@ -545,7 +650,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         settings = settings_of(result)  # the controller's settings, from a passing controller_ok (else none)
         pins = None
         _write(tmp / "build-order.md",
-               build_order_md(plans, bom, root_path, _notes(result, settings), root).encode())
+               build_order_md(plans, bom, root_path, _notes(result, settings), root,
+                              exact=clip_notes(bom.clip_reach, root_path)).encode())
         power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
         if power:
             _write(tmp / "power.tsv", power.encode())

@@ -321,6 +321,12 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             stock = part.spec.stock
         if has(part, "rail") or has(part, "ball-screw"):
             stock = _order(node, desig, length, diags)
+        elif stock is None and isinstance(getattr(part, "stock_length", None), Quantity):
+            # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)
+            bar = part.stock_length
+            src = getattr(part, "stock_source", None)
+            stock = f"cut from a {_g(bar.value)}mm bar" + (f" ({src})" if src is not None else "")
+            a = b = a or "square, deburred"
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
             stock = "gap: see GAPS.md"
             gaps.append(Gap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",

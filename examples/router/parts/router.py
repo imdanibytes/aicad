@@ -32,8 +32,8 @@ Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel,
 SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter, a spoilboard, a drag chain on X,
 rated feet; wood, MDF and plastics. Stated (nothing published decides them): the spindle's nose, 45mm from its clamp
 band to its collet nut's face (`NOSE`: no maker publishes it, measure yours); the cut, 30N (below); Z's
-counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Assumed: the controller's
-100 x 75mm board (the MKS DLC32's holes, kept). W1, the cables (spec §8): each motor's stock 500mm lead (LEAD_23HS22)
+counterbalance, 35N; rapids of 100mm/s at 1000mm/s² on X and Y, 20mm/s at 500mm/s² on Z. Bought: the controller, an
+MKS DLC32 (fab gaps 2026-11-07: it was a 100 x 75mm box on the DLC32's holes, kept, which no one sells). W1, the cables (spec §8): each motor's stock 500mm lead (LEAD_23HS22)
 to a JST_VH junction by it, a chainflex cable from there; the spindle's own cable, CF10_4G15C (the research's VFD
 spindle cable: running a 48V DC spindle on it is this example's choice, no datasheet covers DC spindle leads), its
 10.4A derived (500W in at 48V; W3: no current= now, the circuit gives 5A, the governor's 100V into its 500W);
@@ -1166,6 +1166,12 @@ class Router(Assembly):
         # alone stood the gantry on the base with no screw and fitted the left upright, the tray and the board before
         # the right foot brackets that hold it; here each upright is bracketed down as it goes on
         yield step_note(self.tray, "seat the heat-set inserts in the tray before it goes on")
+        # fab gaps 2026-11-07: the box's four M5 are in the BOM (F13); the build order fits the box as one unit, so it
+        # cannot drive them itself (they are driven from inside the empty case): the note says how it goes on
+        yield step_note(self.mains, "fit the empty case first: its four M5x16 (4mm ball-end key) through its back "
+                        "into the panel, then its rail, contactor, inlet, buttons, glands and stud as its own steps "
+                        "list them, then its cover (the build order fits the box as one unit, so it shows no screw "
+                        "holding it)")
         # W3 Task 11: the bay on the base before Y's table goes over it (a driver comes off +z past the table), Y's
         # switch before the left upright (which blocks the key for its screw), X's switch on its block last
         yield build_order(self, order=[self.base, self.drv_x, self.drv_y, self.drv_z, self.panel, self.psu,

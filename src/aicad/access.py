@@ -268,7 +268,9 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     `no-straight-escape`, its fix a state that passes (what is in its way taken off first, verified), else which part
     to change. Never the part a target screw is driven into or clamps (the screw would hold nothing). `empty=` the
     Holes no screw is in at that step (a spoilboard's clamp grid over the table's taps, spare holes; a Holes or a
-    list): their screw places are never a part's fastening screws, and the record counts them. A failure in the full
+    list): their screw places are never a part's fastening screws, and the record counts them. A hole a
+    `screw_fits` also names is empty at this reach's step only: its screws are in the BOM (the build order still
+    leaves them out: say how they go in with `step_note`). A failure in the full
     assembly offers the parts in the way taken off first, once that state passes (the desk included). A machine
     standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is

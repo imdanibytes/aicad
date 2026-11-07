@@ -100,8 +100,10 @@ def test_no_hole_tables_and_the_readme_says_so(pack):
 
 def test_the_build_order_is_the_default_and_every_step_verified(pack):
     text = (pack[0] / "build-order.md").read_text()
-    steps = [x for x in text.splitlines() if re.match(r"\d+\. ", x)]
+    parts = re.split(r"^## \S+: cables \(", text, flags=re.MULTILINE)[0]  # the cable steps after: routed, not states
+    steps = [x for x in parts.splitlines() if re.match(r"\d+\. ", x)]
     assert steps and all(x.rstrip().endswith("verified") for x in steps)
+    assert re.search(r"^## \S+: cables \(", text, re.MULTILINE), text
     sections = re.findall(r"^## (\S+) \(", text, re.MULTILINE)
     assert sections == ["x", "y", "plotter"], sections
     assert text.count("Default order: no build_order is declared in this model.") == len(sections), text

@@ -24,7 +24,8 @@ SOURCE = (ROOT / "parts" / "router.py").read_text()
 STEP = 'setattr(self, f"{name}_step", Cable("CF9_3X014", ends=(getattr(self.board, f"{name}_step"), drv.control),'
 FEED = 'setattr(self, f"{name}_feed", Cable("CF9_4X05", ends=(self.psu.dc_out, drv.dc_in)))'
 XC = 'self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.drv_x.motor))'
-PWM = 'self.pwm = Cable("CF9_3X014", ends=(self.board.spindle_ttl, self.converter.pwm), via=[self.zc2])'
+PWM = ('self.pwm = Cable("CF9_3X014", ends=(self.board.spindle_ttl, self.converter.pwm), via=[self.zc2],\n'
+       '                         over=[self.c_gov])')
 SPEED = 'self.speed = Cable("CF9_3X014", ends=(self.converter.out, self.governor.control), via=[self.foot])'
 SPINDLE = 'self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.governor.spindle),'
 
@@ -172,8 +173,8 @@ def test_a_declared_copy_of_every_matched_landing_passes(router):
     shape = sorted(sorted(node_label(k) for k in n.nodes) for n in before)
     declared = []
     for ld in before.landings:
-        if ld.how != "matched" or ld.refusal:
-            continue
+        if ld.how != "matched" or ld.refusal or ld.cable.neutral is not None:
+            continue  # a cord's neutral= lands beside its ends: wiring= names only its ends' pins
         wiring = {c.number: (tuple(t.pin.name for t in c.a), tuple(t.pin.name for t in c.b)) for c in ld.cores
                   if c.how in ("matched", "unmodelled") and c.rule != "earth (pe=)" and (c.a or c.b)}
         spare = tuple(c.number for c in ld.cores if c.number not in wiring and c.rule != "earth (pe=)")

@@ -269,8 +269,8 @@ def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
     assert [(k, d, n, u) for k, d, n, u, _, _ in rows] == [
         ("stock", "link wire 0.14mm², 30mm", 3,
          "drv_y.control PUL- to DIR-, drv_z.control PUL- to DIR-, drv_x.control PUL- to DIR-"),
-        ("bought", "AI-TWIN 2X 0,5 - 8 WH twin ferrule (Phoenix Contact 3200933)", 2,
-         "psu24.dc_out +V, psu24.dc_out -V")]
+        ("bought", "AI-TWIN 2X 0,5 - 8 WH twin ferrule (Phoenix Contact 3200933)", 4,  # fab gaps: the fan's feed
+         "psu24.dc_out +V, psu24.dc_out -V, converter.dc_in +, converter.dc_in -")]
     assert rows[1][4].startswith("https://www.phoenixcontact.com/") and "3200933" in rows[1][4]
     terminals = {p: ("FERRULE_05 (ferrule)", "") for p in (ld.cable.path for ld in found.landings)}
     text = wiring_md("router", found, terminals)

@@ -66,8 +66,10 @@ def test_the_wood_checks_figures_are_the_builds(built):
     """Re-pinned from the build (R2's Rayleigh alone read X ≤ 56.9, Y 71.6, Z 31.8Hz; hung from the work alone, R3
     Task 7 first read 20.1, 20.3 and 19.9Hz lumped)."""
     got = [tuple(map(float, m)) for m in LINE.findall(_check(built[0], "tip_ok wood").message)]
-    # W4: six feet (the mains box), the base held at a fourth node. Sheet metal round two: Z's sheet motor bracket
-    assert got == [(38.9, 24.6, 63.5), (41.6, 25.8, 191.0), (38.9, 24.6, 45.3)], got
+    # W4: six feet (the mains box), the base held at a fourth node. Sheet metal round two: Z's sheet motor bracket.
+    # Fab gaps 2026-11-08: the spindle's nose read from its shaft, a softer loop, raises Rayleigh's bound along X and Y
+    # (was 63.5 and 191)
+    assert got == [(38.9, 24.6, 116.0), (41.6, 25.8, 405.0), (38.9, 24.6, 45.3)], got
 
 
 @pytest.mark.parametrize("name", ["tip_ok wood", "tip_ok aluminium"])

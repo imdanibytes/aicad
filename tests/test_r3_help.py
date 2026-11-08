@@ -39,7 +39,7 @@ def _section(text: str, head: str) -> str:
     "held rigid at its screw centres at the stiff end and by their mean (RBE3) at the soft",
     "a clamped washer and its contact may be stiffer", "A held rotation, a rigid ring or a rigid disc is never used",
     # its term, read
-    "Reading its term (the report's \"2. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw "
+    "Reading its term (the report's \"3. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw "
     "centres to mean)\")", "a log singularity", "a one-sided pocket's offset is not modelled",
     # the fallback
     "The fallback: a part the gate refuses", "the router's foot brackets", "keeps R2's plate band",

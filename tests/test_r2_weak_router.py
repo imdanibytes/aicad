@@ -96,18 +96,22 @@ def two_z(project):
     return _tip(build_file("variants/weak_router.py:TwoZRails", root=project, only=["tip_ok"]))
 
 
-def test_before_the_move_x_fails_and_y_straddles_on_the_cutter(before):
+def test_before_the_move_x_and_y_fail_on_the_cutter(before):
     """The hand budget's expectation (the feasibility study §4): the #201's band decides both. R3 Task 4 (the router's
     plates superelements, their stiff ends where they are screwed, not R2's x0.284 plate band): X's stiff end reads
     103µm (104µm with Z's sheet motor bracket, sheet metal round two), over the 0.1mm, so X fails on the cutter even
-    at its stiff end; Y still straddles, the cutter deciding it. (Was `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
+    at its stiff end. Fab gaps 2026-11-08: the spindle's nose read from its shaft (30.4 to 301µm of each), X's stiff
+end reads 134µm and Y's 118µm, so both fail even at the stiff end, the cutter still the top term. (Was
+`test_before_the_move_x_fails_and_y_straddles_on_the_cutter`, the nose rigid: X 104µm, Y a straddle the cutter decided;
+before that `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
     assert not before.passed, before.message
-    assert "along x even the stiff end moves 104µm, over 100µm: the top term is x.z.cutter" in before.message, \
+    assert "along x even the stiff end moves 134µm, over 100µm: the top term is x.z.cutter" in before.message, \
         before.message
-    assert "fails even at the stiff end: along x at " in before.message and "straddles: along y at " in before.message
+    assert "along y even the stiff end moves 118µm, over 100µm: the top term is x.z.cutter" in before.message, \
+        before.message
+    assert "fails even at the stiff end: along x at " in before.message
+    assert "fails even at the stiff end: along y at " in before.message
     assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
-    y = before.message[before.message.index("along y at "):]
-    assert "decides: x.z.cutter (" in y, y
 
 
 def test_the_shorter_cutter_lowers_the_band_at_the_routers_feed(before, after):
@@ -214,7 +218,7 @@ def test_the_help_pages_report_is_the_routers(after):
         at = found + 1
     soft = float(y.split(" N/µm (")[1].split("µm–")[1].split("µm")[0])
     assert soft == pytest.approx(WORKED["router_soft"], rel=0.05), soft
-    assert y.startswith("along y at ") and "passes even at the soft end: along y at " in flat
+    assert y.startswith("along y at ") and "straddles: along y at " in flat  # fab gaps 2026-11-08: the nose read
 
 
 def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
@@ -280,7 +284,7 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
 
     said = [f"(x3.05) and reads {xy('fast')};", f"peaks at 81.9N too: {xy('before')};", f"27.3N: {xy('low')}, level",
             f"Z reads {h['before']['z']['stiff']} to {h['before']['z']['soft']} with the #201:",
-            f"Z {h['after']['z']['stiff']} to {h['after']['z']['soft']}."]
+            f"Z {h['after']['z']['stiff']} to {h['after']['z']['soft']} (fab gaps"]
     assert not [text for text in said if text not in doc], [text for text in said if text not in doc]
     assert "x3.05 (one effective tooth;" in before.message and "x3.05 (1 flute;" in fast.message
     assert "x1.02 (3 flutes;" in low_runout.message
@@ -299,7 +303,7 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
     said = [f"X {w['x']['stiff']}µm ({mode('x', 'its first mode ')}), Y {w['y']['stiff']}µm "
             f"({mode('y')}), Z {w['z']['stiff']}µm ({mode('z')})",
             f"lowers the band a little (X {t['x']['stiff']}µm, Y {t['y']['stiff']}µm)",
-            f"is the move that counts (Y {h['after']['y']['stiff']} to {h['after']['y']['soft']}µm, a pass)"]
+            f"is the move that counts (Y {h['after']['y']['stiff']} to {h['after']['y']['soft']}µm, a straddle"]
     assert not [text for text in said if text not in weak_doc], [text for text in said if text not in weak_doc]
     assert all(w[axis]["soft"].startswith("a mechanism at ") for axis in "yz"), (w["y"], w["z"])
 

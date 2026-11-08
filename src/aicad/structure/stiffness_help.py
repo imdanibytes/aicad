@@ -16,37 +16,42 @@ TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, 
 # with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (R2 fix
 # G1, the Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
 # "router_soft" the router's soft end along Y (R2 fix G2: the page says the pass's whole band)
-WORKED = {"weak": 882, "two_z": 861, "router": 28.6, "router_soft": 89.1}  # R3 Task 4: the plates superelements
+WORKED = {"weak": 912, "two_z": 891, "router": 59, "router_soft": 390}  # fab gaps 2026-11-08: the spindle's nose read
+# from its shaft (R3 Task 4, the plates superelements, with the nose rigid: 882, 861, 28.6 and 89.1)
 # R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
 # report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements (its review: the
-# centre their compliance's middle, the first mode and the closing forces re-read)
+# centre their compliance's middle, the first mode and the closing forces re-read); fab gaps 2026-11-08: re-read
+# with the spindle's nose from its shaft, its first term
 SAMPLE = (
-    "tip_ok straddles: along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm: 0.25–0.66 N/µm (45.3µm–119µm at "
+    "tip_ok straddles: along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm: 0.071–0.4 N/µm (75.7µm–420µm at "
     "30N, …",
-    "1. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
-    "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 39%",
-    "2. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived) 6.07µm–11.1µm "
-    "12%",
-    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's nose (the stiff end holds only if it is over 0.55 "
+    "1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608, 80 to 120mm apart, 55 to 80mm to the nut, "
+    "the span the bare shaft to rigid (its rotor's core); 0.0997N/µm to 0.986N/µm at 30N (balls by Palmgren's "
+    "contact, no play; the collet apart) (typical) 30.4µm–301µm 68%",
+    "2. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
+    "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 13%",
+    "3. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived) 6.07µm–11.1µm "
+    "4%",
+    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's collet (the stiff end holds only if it is over 1.2 "
     "N/µm: Spindle(..., stiffness=)); x.screw's motor's holding stiffness (the stiff end holds only if it is over "
-    "0.222N·m/rad: Nema(..., holding=))",
+    "0.5N·m/rad: Nema(..., holding=))",
     "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13); y.plate on y.bed's rails ≤ 3µm (Hiwin "
     "Z0's clearance); x.z.plate on x.z.bed's rails ≤ 3µm (Hiwin Z0's clearance)",
-    "decides: x.z.cutter (at its stiff end it settles the straddle alone, the soft end then 68.9µm: a shorter "
-    "stickout: …",
-    "terms: 14 derived, 1 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
-    "y.plate -150mm, x.z.plate -40mm (pinned) to 0.66 N/µm (rigid)",
-    "first mode 38.9Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 63.5)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
+    "decides: x.z.spindle's nose and x.z.cutter together (at their stiff ends they settle the straddle, the soft end "
+    "then 99.3µm; …",
+    "terms: 14 derived, 2 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
+    "y.plate -150mm, x.z.plate -40mm (pinned) to 0.4 N/µm (rigid)",
+    "first mode 38.9Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 116)",  # R3 Task 7: was "≤ 56.9Hz (Rayleigh, …)"
     "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
     "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
 MODE_SAMPLE = next(line for line in SAMPLE if line.startswith("first mode "))  # the page's first mode, the build's
-PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("2. left: "))  # R3 Task 10: a plate superelement's term
+PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("3. left: "))  # R3 Task 10: a plate superelement's term
 # R3 Task 4: the router's reports print no cross line now (each under 10% of its direction's motion); the weak
 # router's along y does
-CROSS = "cross: 3.27e+03µm across it at the centre (66%)"  # the weak router's report, along y
+CROSS = "cross: 3.27e+03µm across it at the centre (63%)"  # the weak router's report, along y
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 BRACE_K = 15e3  # N/mm: a brace's axial path, two T-nuts at about 30kN/mm in series with the strut (the research's)
@@ -155,8 +160,11 @@ def stiffness_text() -> str:
         "and the report names the count. Read at a cut's peak, its term is scaled by the peak over the load (x1.02 "
         "on the router's wood check). A cutter past its collet's least insertion (ER: two thirds of its length) is "
         "refused; past the nut into the spindle's bore it needs Spindle(..., bore=).",
-        "  The spindle's nose: Spindle(..., stiffness=) when measured. No maker publishes it: left out, the check",
-        "  prints its break-even instead (the stiffness above which the stiff end still holds).",
+        "  The spindle's nose: Spindle(..., stiffness=) when measured, collet included. No maker publishes it: where",
+        "  the spindle's catalogue row gives its shaft and bearings (SpindleShaft) the check reads the nose from them",
+        "  (the overhung shaft on its two ball bearings, typical) and prints the collet's break-even apart; with",
+        "  neither, the nose is left out and the check prints its break-even instead (the stiffness above which the",
+        "  stiff end still holds).",
         "  The motor: Nema(..., holding=) when the drive's holding torque is the loop's (an unpowered axis).",
         "",
         "Joints: the joint table (each row with its evidence)",
@@ -276,15 +284,15 @@ def stiffness_text() -> str:
         "  <fix>\"): apply it and build again. A straddle: follow decides:, not the top term. The ranking is share at",
         "  the centre; decides: is what settles the verdict, so the top term may be missing from it, or need a",
         "  partner, or no set of up to three may settle it (the router's aluminium x: then the line says so and names",
-        "  the dial at the tip); on the router's wood x the cutter is first (39%) and settles it alone at its stiff",
-        "  end. In turn: (1) apply a deciding term's fix, or state the torque a",
+        "  the dial at the tip); on the router's wood x the spindle's nose is first (68%) and the cutter second",
+        "  (13%), the two settling it together at their stiff ends. In turn: (1) apply a deciding term's fix, or state the torque a",
         "  joint asks for; (2) or run its test: a dial says where in its band the machine sits (aicad takes a measured "
         "Spindle(..., stiffness=) and Nema(..., holding=) for those terms, a coupon's Bracket(..., stiffness=) for a "
         "bracket's row, and a dial at the tip of the built machine, measured=, for every joint at once: below); (3) "
         "or allow it in the",
         "  build that yields the check, the reason naming what decides each direction and the test that settles it:",
-        "    self.allow(\"stiffness-straddles\", reason=\"x: the cutter decides it; a dial at the tip under a known "
-        "side load says where it sits\")",
+        "    self.allow(\"stiffness-straddles\", reason=\"x: the spindle's nose and the cutter decide it; a dial at the nut, "
+        "then at the tip, under a known side load says where they sit\")",
         "  A straddle passes with its warning, and the build keeps the warning until it is allowed. The check's other",
         "  warnings carry their own codes beside it (\"... (also play-exceeds: allow('stiffness-straddles', ...)",
         "  covers it with this check)\"): the one allow covers them all, so its reason speaks to each. No allow covers",
@@ -430,9 +438,9 @@ def stiffness_text() -> str:
         "beam rolls on them: a mechanism. Its first mode, 6.3 to 7Hz lumped, warns low-first-mode.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the brackets. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"):",
-        f"  {WORKED['router']:g} to {WORKED['router_soft']:g}µm along Y at 30N, passing 0.1mm even at its soft end, its "
-        "one-flute cutter read at the cut's 30.5N peak at 0.04mm a tooth (tip_ok(..., cut=cutting_force(...)): the "
-        "frame responds to the mean, the cutter to the peak); along X it still straddles (the report above).",
+        f"  {WORKED['router']:g} to {WORKED['router_soft']:g}µm along Y at 30N, straddling 0.1mm, the spindle's nose and its "
+        "one-flute cutter deciding it, the cutter read at the cut's 30.5N peak at 0.04mm a tooth (tip_ok(..., cut=cutting_force(...)): the "
+        "frame responds to the mean, the cutter to the peak); along X it straddles too (the report above): past the frame, the spindle decides.",
     ]))
 
 

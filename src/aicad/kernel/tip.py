@@ -577,6 +577,10 @@ def _bind(shape: Loop, node, decl, declared) -> Loop:
             terms[s.term] = Term(s.term, cutter.kind, f"{s.term}: {cutter.model}{at_peak}", cls="cutter",
                                  uncertain=True, short=f"{s.term}: {s.extra['short']}{at_peak}")
             out = PoseSpring(s.i, s.j, s.rows, band, s.term, extra={"own": cutter})
+        elif how == "nose":  # fab gaps 2026-11-08: read from its shaft at this check's force
+            band = _nose_band(s.extra["spindle"], decl)
+            terms[s.term] = _nose_term(s.term, band)
+            out = PoseSpring(s.i, s.j, s.rows, band, s.term, extra={"spindle": s.extra["spindle"]})
         else:
             d, a_mm = s.extra["drive"], s.extra["a"]
             pair = d.pair
@@ -595,6 +599,20 @@ def _bind(shape: Loop, node, decl, declared) -> Loop:
         ([Input("the cut's teeth", *decl.teeth_text)] if getattr(decl, "teeth_text", ()) else [])
     return dataclasses.replace(shape, terms=terms, springs=springs,
                                inputs=shape.inputs[:2] + load + shape.inputs[2:])
+
+
+def _nose_term(key: str, band) -> Term:
+    return Term(key, band.kind, band.model, cls="nose", short=band.model, uncertain=band.stiff != band.soft)
+
+
+def _nose_spring(i, j, rows, band, key: str, spindle, terms: dict) -> PoseSpring:
+    """The nose's spring: a given stiffness as it is; one read from the shaft left to `_bind`, which reads it at the
+    check's own force (the balls' contact stiffens with load), the loop's geometry shared between checks."""
+    if band.kind == "given":
+        terms[key] = _nose_term(key, band)
+        return PoseSpring(i, j, rows, band, key)
+    terms[key] = None
+    return PoseSpring(i, j, rows, None, key, extra={"bind": "nose", "spindle": spindle})
 
 
 def _nose_band(spindle, decl):
@@ -927,19 +945,12 @@ def _shape(node, decl, profile) -> Loop:
     tip = frame.node(tip_point) if is_tool or (at_nut and nose_band is not None) else side
     tool_springs = []
     if at_nut and nose_band is not None:  # the nose between the body and the collet's nut, the tip
-        band = nose_band
-        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", band.kind, band.model, cls="nose", short=band.model,
-                                         uncertain=band.stiff != band.soft)
-        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), band, f"{holder}'s nose"))
+        tool_springs.append(_nose_spring(side, tip, _frame_of(axis), nose_band, f"{holder}'s nose", spindle, terms))
     elif at_nut:
         omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
     if is_tool and nut_point is not None:
         ns, nn = at(holder, nut_point), frame.node(nut_point)
-        band = nose_band
-        rows = _frame_of(axis)
-        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", band.kind, band.model, cls="nose", short=band.model,
-                                         uncertain=band.stiff != band.soft)
-        tool_springs.append(PoseSpring(ns, nn, rows, band, f"{holder}'s nose"))
+        tool_springs.append(_nose_spring(ns, nn, _frame_of(axis), nose_band, f"{holder}'s nose", spindle, terms))
         side = frame.node(tip_point)
         frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
     elif is_tool:

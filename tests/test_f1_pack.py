@@ -59,6 +59,28 @@ def test_every_file_is_written_and_indexed(pack):
     assert {Path(f["path"]).relative_to(out).as_posix() for f in reply["files"]} >= {*FILES, *DRAWINGS, "parts/P01-plate.step"}
 
 
+def test_the_cam_index_names_each_made_parts_files(pack):
+    """Fab gaps 2026-11-08: cam.md and cam.csv, a row per made part: the files a CAM program takes, each one in the
+    pack, the machined plate's setups and threads from its hole table, the printed part's STL."""
+    import csv as csv_
+
+    out, _, _ = pack
+    rows = list(csv_.DictReader((out / "cam.csv").open()))
+    bom = json.loads((out / "bom.json").read_text())["rows"]
+    assert [r["id"] for r in rows] == [r["id"] for r in bom if r["kind"] == "made"]
+    for r in rows:
+        for cell in ("model", "2d", "holes"):
+            for f in filter(None, r[cell].split(", ")):
+                assert (out / f).is_file(), (r["id"], f)
+        assert r["model"], r
+    plate = next(r for r in rows if r["designation"] == "plate")
+    assert plate["model"] == "parts/P01-plate.step" and plate["holes"] == "holes/P01-plate.csv"
+    assert "drawings/P01-plate.dxf" in plate["2d"] and plate["setups"]
+    assert any(r["model"].endswith(".stl") for r in rows)
+    text = (out / "cam.md").read_text()
+    assert "aicad writes no toolpaths" in text and "`cam.md`" in (out / "README.md").read_text()
+
+
 def test_the_bom_has_every_kind_and_every_row_a_source(pack):
     out, _, _ = pack
     rows = json.loads((out / "bom.json").read_text())["rows"]

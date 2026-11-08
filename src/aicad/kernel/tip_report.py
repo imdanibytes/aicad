@@ -351,7 +351,7 @@ def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) ->
     out = []
     d = _dir(node, decl, c)
     for what, why in loop.omitted:
-        if "nose" in what:
+        if "nose" in what or "collet" in what:
             across = math.sqrt(max(0.0, 1 - float(d @ loop.axis) ** 2))
             if across < 0.5:
                 out.append(f"{what} (radial: it does not move the tip along the tool)")

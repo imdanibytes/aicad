@@ -439,18 +439,22 @@ def test_a_stages_dial_at_a_slides_to_names_its_pose(tmp_path_factory, at, words
 NUT_Z = '''
 from aicad import *
 from aicad.kits import mech
-from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle
+from dataclasses import replace
+from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle, spindle
 from parts.router import COLLET, NOSE, ZStage
 
 
 class NutZ(ZStage):
-    """Z alone, its spindle in its clamp, the tip at the spindle's nut (a dial at the collet)."""
+    """Z alone, its spindle in its clamp, the tip at the spindle's nut (a dial at the collet). Its spindle's shaft
+    unknown (fab gaps 2026-11-08: the DC52's shaft and bearings would read its nose): the nose omitted."""
 
     end_mill: EndMillSpec = C3D_201
     stiff = None
+    shaft = False
 
     def tool_extras(self, lay):
-        self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=self.stiff)
+        spec = spindle("DC52_500W") if self.shaft else replace(spindle("DC52_500W"), shaft=None)
+        self.spindle = Spindle(spec=spec, nose=NOSE, stiffness=self.stiff)
         joint(self.plate.saddle, self.spindle.clamp)
         self.cutter = EndMill(spec=self.end_mill, collet=COLLET)
         joint(self.spindle.nut, self.cutter.nut)
@@ -475,6 +479,13 @@ class StiffNutZ(NutZ):
 
     def checks(self):
         yield mech.tip_ok(self.spindle.nut, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide], name="plain")
+
+
+class ShaftNutZ(StiffNutZ):
+    """Its nose read from the DC52's shaft and bearings (fab gaps 2026-11-08)."""
+
+    stiff = None
+    shaft = True
 '''
 
 
@@ -492,7 +503,9 @@ def nut_z(tmp_path_factory):
     (root / "parts" / "nutz.py").write_text(NUT_Z)
     plain = build_file("parts/nutz.py:NutZ", root=root, only=["plain", "outside", "inside"])
     stiff = build_file("parts/nutz.py:StiffNutZ", root=root, only=["plain"])
-    return {**{c.name: c for c in plain.checks}, "stiff": next(c for c in stiff.checks if c.name == "plain")}
+    shaft = build_file("parts/nutz.py:ShaftNutZ", root=root, only=["plain"])
+    return {**{c.name: c for c in plain.checks}, "stiff": next(c for c in stiff.checks if c.name == "plain"),
+            "shaft": next(c for c in shaft.checks if c.name == "plain")}
 
 
 def test_a_tip_at_the_spindles_nut_still_reads_its_nose(nut_z):
@@ -507,6 +520,14 @@ def test_a_tip_at_the_spindles_nut_still_reads_its_nose(nut_z):
     stiff = nut_z["stiff"]
     assert "its nose 2N/µm (given, Spindle(..., stiffness=)) (given)" in blocks(stiff)["y"], stiff.message
     assert "spindle's nose" not in next(i.value for i in stiff.inputs if i.name == "omitted")
+    # fab gaps 2026-11-08: a spindle whose spec carries its shaft and bearings reads its nose from them, a band
+    # (typical), and names its collet apart with its break-even
+    shaft = nut_z["shaft"]
+    y = blocks(shaft)["y"]
+    assert "its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608" in y and "(typical)" in y, y
+    assert "spindle's collet (" in y and "Spindle(..., stiffness=))" in y, y
+    assert "decides: spindle's nose" in y and "a stiffer spindle" in y, y
+    assert "spindle's nose" not in next(i.value for i in shaft.inputs if i.name == "omitted")
 
 
 def test_a_dial_that_cant_calibrate_a_nut_tips_joints_still_reads_against_its_band(nut_z):

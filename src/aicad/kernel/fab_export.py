@@ -713,6 +713,15 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
+        # fab gaps 2026-11-08: the CAM index, every made part's files for the shop's CAM, read from what is written
+        from aicad.fab import cam
+
+        files = [str(f.relative_to(tmp)).replace(os.sep, "/") for f in tmp.rglob("*") if f.is_file()]
+        cam_tables = {r.id: tables[bom.members[r.id][0]] for r in made if bom.members[r.id][0] in tables}
+        cam_found = cam.cam_rows(made, cam_tables, files)
+        _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, profile.cnc_tolerance).encode())
+        _write(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
+        process_rows = [*process_rows, *cam.README]
         has_cables = bool(cable_text.strip())
         written = written_formats(drawings)
         assembly_files = sorted((Path(f).name for f in assembly["files"]) if assembly is not None else (),

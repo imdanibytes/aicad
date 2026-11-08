@@ -451,6 +451,7 @@ class ToolSpec(_BoughtIn):
     section_w: Quantity | None = None
     section_h: Quantity | None = None
     volts: Quantity | None = None  # W3: the winding's rated volts (None: not published), a `V` quantity
+    shaft: "SpindleShaft | None" = None  # fab gaps 2026-11-08: its shaft and bearings, for its nose's stiffness
 
     def __post_init__(self):
         if self.volts is not None and not (isinstance(self.volts, Quantity) and self.volts.dim == "voltage"
@@ -526,6 +527,69 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
                     section_h=h)
 
 
+@dataclass(frozen=True)
+class BallBearing:
+    """A deep-groove ball bearing's balls (spindle nose, fab gaps 2026-11-08): `balls` how many, `ball_d` their
+    diameter (mm), each read from its maker's sheet (`source`)."""
+
+    name: str
+    balls: int
+    ball_d: float
+    source: Source = field(compare=False, default=None)
+
+
+GMN_608 = Source("GMN deep groove ball bearing 608 data sheet", "Number of Balls Z 7, Ball Diameter Dw 3.969", "maker",
+                 url="https://www.gmnbt.com/assets/pdf/Radial/608.pdf?r=false")
+GMN_6001 = Source("GMN deep groove ball bearing 6001 data sheet", "Number of Balls Z 8, Ball Diameter Dw 4.762",
+                  "maker", url="https://www.gmnbt.com/assets/pdf/Radial/6001.pdf?r=false")
+BALL_BEARINGS = {b.name: b for b in (BallBearing("608", 7, 3.969, GMN_608), BallBearing("6001", 8, 4.762, GMN_6001))}
+
+
+@dataclass(frozen=True)
+class SpindleShaft:
+    """A spindle's shaft on its two ball bearings (fab gaps 2026-11-08): `front` and `rear` their designations
+    (`BALL_BEARINGS`), `shaft_d` its diameter (mm), `span` the bearings' centres apart and `overhang` the front
+    bearing's centre to the collet nut's face, each `(least, most)` mm where the spindle's own drawing is not
+    published; `source` what each is read from; `chuck_d` and `chuck_l` the collet chuck on its end (its body's
+    diameter, its length back from the nut's face: that much of the overhang is the chuck's, not the shaft's). `structure.springs.nose_from_shaft` reads its nose's stiffness."""
+
+    front: str
+    rear: str
+    shaft_d: float
+    span: tuple
+    overhang: tuple
+    source: Source = field(compare=False, default=None)
+    chuck_d: float | None = None  # mm: the collet chuck pressed on its end (an ER11A's body), stiffer than the shaft
+    chuck_l: float = 0.0  # mm: that chuck's length back from the nut's face
+
+    def __post_init__(self):
+        for name in (self.front, self.rear):
+            if name not in BALL_BEARINGS:
+                raise PartError(f"SpindleShaft: bearing {name!r} is not in aicad's catalogue "
+                                f"({', '.join(BALL_BEARINGS)}): add its balls and their diameter from its sheet")
+        for what, (lo, hi) in (("span", self.span), ("overhang", self.overhang)):
+            if not (0 < lo <= hi and math.isfinite(hi)):
+                raise PartError(f"SpindleShaft: {what} is (least, most) mm, over 0, least first; got {(lo, hi)}")
+        if not (self.shaft_d > 0 and math.isfinite(self.shaft_d)):
+            raise PartError(f"SpindleShaft: shaft_d is its diameter in mm, over 0; got {self.shaft_d}")
+        if self.chuck_d is not None and not (self.chuck_d >= self.shaft_d and 0 <= self.chuck_l <= self.overhang[0]):
+            raise PartError(f"SpindleShaft: the chuck is over the shaft (chuck_d >= shaft_d) and within the least "
+                            f"overhang (0 <= chuck_l <= {self.overhang[0]:g}mm); got Ø{self.chuck_d} x {self.chuck_l}")
+
+
+DC52_SHAFT = Source("cheap 52mm ER11 spindles: kits' ER11-8mm chuck; teardowns", "an 8mm shaft at its chuck (the kits' "
+                    "'ER11-8mm chuck', https://www.ebay.de/itm/405208597588), so 8mm-bore bearings; a cheap ER11 "
+                    "spindle's '~80mm chuck overhang, the 120mm bearing spacing'", "typical",
+                    url="https://misterg.org.uk/making-a-stiffer-er11-spindle/",
+                    note="assumed: a 608 at each end (8mm bore; one teardown's rear bearing was swapped for a "
+                         "printer kit's spare, https://forum.v1e.com/t/i-took-apart-my-cheap-spindle-to-see-if-i-"
+                         "could-improve-it/11750; no listing names them), the span 80 to 120mm and the front "
+                         "bearing 55 to 80mm from the nut face (the listing's 45mm chuck part plus the bearing's "
+                         "seat, up to MisterG's ~80mm): none read from this spindle's drawing; measure yours. Its "
+                         "chuck an ER11A-8mm's: 16mm body, 40mm high (https://fluxelectronix.com/shop/er11-chuck-"
+                         "for-8mm-spindle-motor-shaft/)")
+
+
 DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 173, 3000, 12000, "ERM11", DC52, runout=0.05,
                   body_src=DC52_BODY, nose_d_src=DC52_BODY, lo_src=DC52_SPEED, hi_src=DC52_SPEED,
                   out_src=DC52_100V_POWER)
@@ -558,7 +622,9 @@ DC52_48V_LOW = Source(DC52_48V_LISTING.title, "no low speed in the 48V listing's
                       url=DC52_48V_LISTING.url,
                       note="assumed: 3000rpm, as the 100V kit's low end (its governor's floor); the 48V listing "
                            "gives none (fix 2's re-review n1)")
-DC52_500W = replace(DC52_500W, volts=sourced(100 * V, DC52_KIT_VOLTS))
+DC52_500W = replace(DC52_500W, volts=sourced(100 * V, DC52_KIT_VOLTS),
+                    shaft=SpindleShaft("608", "608", 8.0, (80.0, 120.0), (55.0, 80.0), DC52_SHAFT, chuck_d=16.0,
+                                       chuck_l=40.0))
 DC52_500W_48V = replace(DC52_500W, name="DC52_500W_48V", volts=sourced(48 * V, DC52_48V_LISTING),
                         rpm_max=sourced(12000 * rpm, DC52_48V_LISTING), power_out=sourced(190 * W, DC52_48V_LISTING),
                         rpm_min=sourced(3000 * rpm, DC52_48V_LOW))
@@ -575,6 +641,6 @@ def spindle(name: str = "DC52_500W") -> ToolSpec:
 
 ITEMS = [*SPINDLES.values(), *COLLETS.values(), *END_MILLS.values()]
 
-__all__ = ["COLLETS", "ColletSpec", "END_MILLS", "EndMillSpec", "SPINDLES", "ToolSpec", *COLLETS, *END_MILLS,
+__all__ = ["BALL_BEARINGS", "BallBearing", "SpindleShaft", "COLLETS", "ColletSpec", "END_MILLS", "EndMillSpec", "SPINDLES", "ToolSpec", *COLLETS, *END_MILLS,
            *SPINDLES, "collet", "end_mill", "spindle", "stickout"]
 __all__ = [n for n in dict.fromkeys(__all__) if n.isidentifier() and n in globals()]

@@ -93,6 +93,10 @@ def test_two_checks_of_one_loop_build_its_geometry_once_and_other_poses_their_ow
     assert spring["tip_a"][cutter].band.at("centre") != spring["tip_b"][cutter].band.at("centre")
     drive = next(k for k in spring["tip_a"] if k.endswith("'s drive"))
     assert spring["tip_a"][drive].band.at("soft") != spring["tip_b"][drive].band.at("soft")
+    # fab gaps 2026-11-08: the nose read from its shaft at the check's own force (its balls stiffen with load: it was
+    # read once with the geometry, at the first check's)
+    nose = next(k for k in spring["tip_a"] if k.endswith("'s nose"))
+    assert spring["tip_a"][nose].band.at("stiff") > spring["tip_b"][nose].band.at("stiff")
     # the joints at their torques: the router's face-to-face joints (`test_r2_tip_report`'s four checks of one loop)
 
 

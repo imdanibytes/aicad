@@ -29,7 +29,7 @@ def _undecided():
 
 
 def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root, monkeypatch):
-    """The Z stage's tip_a straddles along y and z, decided by the cutter: with every mixed configuration (some terms
+    """The Z stage's tip_a straddles along y and z, decided by the cutter and the nose: with every mixed configuration (some terms
     stiff, the rest soft) and the cutter's own-stiffness solve refused, the check still straddles, its bands as before,
     and its deciding line and first mode say they can't tell."""
     def tip_a():
@@ -37,7 +37,10 @@ def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root
         return c
 
     before = tip_a()
-    assert before.warns == "stiffness-straddles" and "  decides: cutter (" in before.message, before.message
+    # fab gaps 2026-11-08: the spindle's nose read from its shaft, the cutter and the nose settle it together (was
+    # "decides: cutter (", alone)
+    assert before.warns == "stiffness-straddles" and "  decides: cutter and spindle's nose together (" in \
+        before.message, before.message
     real = tip_report.solve_pose
 
     def refusing(node, loop, decl, k, end_of=lambda term: "centre", outer=None, spring_end=None, own=False):

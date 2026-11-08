@@ -167,7 +167,10 @@ def test_the_routers_loop_leaves_its_dangling_branches_out(router):
     assert not loop & {"x.chain", "x.riser", "x.mast", "tray", "board", "sp_cable", "x.sp_clip", "feet[0]",
                        "x.screw", "x.motor", "y.bk"}
     assert "y.spoil: the work: rigid, not priced" in _input(c, "omitted")
-    assert "x.z.spindle's nose: no stiffness given: Spindle(..., stiffness=)" in _input(c, "omitted")
+    # fab gaps 2026-11-08: the nose read from the DC52's shaft, the collet omitted apart (was "x.z.spindle's nose: no
+    # stiffness given")
+    assert "x.z.spindle's collet: no source rates it" in _input(c, "omitted")
+    assert "x.z.spindle's nose" not in _input(c, "omitted")
 
 
 def test_the_router_straddles_along_x_and_y_and_passes_along_z_over_nine_poses(router):
@@ -176,15 +179,15 @@ def test_the_router_straddles_along_x_and_y_and_passes_along_z_over_nine_poses(r
     101µm, once its feet's brackets and its spindle's mount were sliced, the base at its stiff end settling it. R3
     Task 4: its five flat plates superelements, the base's band narrows to the plate's own, and Z passes again, 36.1
     to 71.5µm; X (58.5–213µm) and Y (42.6–183µm) straddle, the #201 settling each alone. Was
-    `..._straddles_along_x_y_and_z_...`, Z deciding on the base.)"""
+    `..._straddles_along_x_y_and_z_...`, Z deciding on the base. Fab gaps 2026-11-08: the spindle's nose read from its
+    shaft, X (89.5–514µm) straddles with no three terms settling it, the nose first.)"""
     c = _tip(router)
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert _input(c, "poses").count(";") == 8  # 3 x 3, Z at its lowest only
     assert c.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in c.message
     assert "passes even at the soft end: along z at " in c.message, c.message
-    for axis in ("x", "y"):
-        block = c.message[c.message.index(f"straddles: along {axis} at "):]
-        assert "  decides: x.z.cutter (at its stiff end it settles the straddle alone" in block, block
+    x = c.message[:c.message.index("straddles: along y at ")]
+    assert "  decides: no set of up to three settles it (" in x and "  1. its nose from its shaft: " in x, x
 
 
 def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):

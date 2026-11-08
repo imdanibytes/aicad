@@ -369,6 +369,81 @@ def cutter_short(spec, stickout: float) -> str:
     return f"carbide rod {stickout:.3g}mm out of its nut, stepped to whole at Ø{soft_d:.2f} ({rule})"
 
 
+# fab gaps 2026-11-08: a ball's contact deflection, inner and outer race together, delta = c * Q^(2/3) / Dw^(1/3) (mm, Q
+# the ball's load in N, Dw its diameter in mm): Palmgren's form, its constant the KBC bearing catalogue's (Eq. 10-1,
+# Table 10-3: c = 207e-5 at a groove ratio of 0.52, Q in kgf), turned to N (x 9.80665^(-2/3))
+BALL_C = 207e-5 * 9.80665 ** (-2 / 3)
+BALL_SOURCE = Source("KBC bearing catalogue, 'Bearing Preload' (Eq. 10-1, Table 10-3); NASA RP-1105 (Hamrock and "
+                     "Anderson 1983) section 8.2", "a ball's deflection c/sin(a)·(Q²/Da)^(1/3), c 207e-5 at a groove "
+                     "ratio of 0.52 (Q in kgf, mm); the most loaded ball's load 5·Fr/Z ('the more conservative "
+                     "value of 5')", "typical", url="https://promshop.info/cataloguespdf/kbc10.pdf",
+                     note="rigid rings, no clearance: a bearing's play is apart from it; the constant turned to N "
+                          "(derived), the radial form for a deep-groove bearing's 0 contact angle")
+STEEL_E = 206000.0  # N/mm²: the shaft's (a bearing steel's, typical)
+
+
+def ball_bearing_deflection(balls: int, ball_d: float, radial: float) -> float:
+    """mm: a deep-groove ball bearing's radial approach under `radial` N (its most loaded ball 5·Fr/Z, `BALL_C`)."""
+    if radial <= 0:
+        return 0.0
+    q = 5.0 * radial / balls
+    return BALL_C * q ** (2 / 3) / ball_d ** (1 / 3)
+
+
+def shaft_nose_deflection(front, rear, shaft_d: float, span: float, overhang: float, force: float,
+                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True) -> float:
+    """mm at the nut under `force` N across the tool: the overhang's bending as a cantilever from the front bearing
+    (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest: F·(c³/3EI_c + (a³ - c³)/3EI_s)), its turn at
+    the front bearing from the span's bending (F·a²·L/3EI_s, the bearings simple supports) and each bearing's
+    approach, levered to the nut ((a+L)/L at the front, a/L at the rear). `span_bends=False`: the span rigid (a
+    rotor's core pressed on the shaft between its bearings)."""
+    a, length = overhang, span
+    i = math.pi * shaft_d ** 4 / 64
+    c = chuck_l if chuck_d is not None else 0.0
+    ic = math.pi * chuck_d ** 4 / 64 if chuck_d is not None else i
+    bend = force * (c ** 3 / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
+                    + (a * a * length / (3 * STEEL_E * i) if span_bends else 0.0))
+    f_front, f_rear = force * (a + length) / length, force * a / length
+    return (bend + ball_bearing_deflection(front.balls, front.ball_d, f_front) * (a + length) / length
+            + ball_bearing_deflection(rear.balls, rear.ball_d, f_rear) * a / length)
+
+
+def nose_from_shaft(shaft, force: float) -> Band:
+    """A spindle's nose from its shaft and bearings (`parts.tool_data.SpindleShaft`), read at `force` N (the check's
+    load: a ball's contact stiffens with load, so the secant there): the stiff end the stiffest corner of its
+    overhang and span ranges with the span rigid (its rotor's core), the soft end the softest corner with the bare
+    shaft bending between its bearings, the centre their middles on the bare shaft. The collet is not in it (no source rates
+    one): `tip_ok` names it apart. Rigid along the tool and about it."""
+    from aicad.parts.tool_data import BALL_BEARINGS
+
+    front, rear = BALL_BEARINGS[shaft.front], BALL_BEARINGS[shaft.rear]
+    force = max(force, 1e-6)
+
+    def k(a, length, bends):
+        kr = force / shaft_nose_deflection(front, rear, shaft.shaft_d, length, a, force, shaft.chuck_d,
+                                           shaft.chuck_l, bends)
+        return (math.inf, kr, kr, math.inf, math.inf, math.inf)
+
+    # the span between the bearings carries the rotor's core, pressed on: rigid there at the stiff end, the bare
+    # shaft at the soft end (no maker draws the core's grip), the bare shaft's at the centre too
+    (alo, ahi), (llo, lhi) = shaft.overhang, shaft.span
+    corners = [(a, length) for a in (alo, ahi) for length in (llo, lhi)]  # a longer span bends more but levers
+    # its bearings less: neither end is a fixed corner
+    stiff = max((k(a, length, False) for a, length in corners), key=lambda t: t[1])
+    soft = min((k(a, length, True) for a, length in corners), key=lambda t: t[1])
+    mid = k((alo + ahi) / 2, (llo + lhi) / 2, True)[1]
+    kc = min(max(mid, soft[1]), stiff[1])
+    centre = (math.inf, kc, kc, math.inf, math.inf, math.inf)
+    pair = shaft.front if shaft.front == shaft.rear else f"{shaft.front} and {shaft.rear}"
+    chuck = f", its last {shaft.chuck_l:g}mm a Ø{shaft.chuck_d:g} chuck" if shaft.chuck_d is not None else ""
+    model = (f"its nose from its shaft: Ø{shaft.shaft_d:g}{chuck} on {'2 x ' if shaft.front == shaft.rear else ''}{pair}, "
+             f"{llo:g} to {lhi:g}mm apart, {alo:g} to {ahi:g}mm to the nut, the span the bare shaft to "
+             f"rigid (its rotor's core); {_n_um(soft[1])} to {_n_um(stiff[1])} at {force:.3g}N (balls by Palmgren's "
+             f"contact, no play; the collet apart)")
+    sources = tuple(x for x in (shaft.source, front.source, rear.source, BALL_SOURCE) if x is not None)
+    return Band(stiff, centre, soft, "typical", model, sources)
+
+
 def nose(stiffness: float | None) -> Band | None:
     """A spindle's nose, collet included, as a radial spring at its nut (rows: along the tool, then across): its
     stated `stiffness` (N/mm, `Spindle(..., stiffness=)`), rigid along and about; None when absent (the term is

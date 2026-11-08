@@ -105,11 +105,15 @@ def test_the_band_its_centre_and_its_target_with_its_inputs(tips):
     assert "N/µm (" in x and "at 30N, centre " in x and "against 0.3 N/µm (0.1mm at 30N, stated)" in x, x
 
 
-def test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band(tips):
+def test_the_terms_ranked_the_nose_then_the_cutter_each_with_its_kind_and_band(tips):
+    """Fab gaps 2026-11-08: the spindle's nose read from its shaft is first, the cutter second (was
+    `test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band`, the nose omitted)."""
     c = tips["wood"]
     x = _block(c.message, "x")
+    assert "  1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608" in x and "(typical)  30.4µm–301µm" \
+        in x, x
     # R2 fix B (T3 I2): the #201's 3 flutes take the soft end at 0.6·D (assumed), Ø3.81 and 152µm, not 0.7·D's 81.9
-    assert "  1. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø3.81" in x, x
+    assert "  2. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø3.81" in x, x
     assert "21.8µm–152µm" in x
     terms = [i for i in c.inputs if i.name.startswith("along x: ")]
     assert len(terms) >= 10
@@ -119,19 +123,25 @@ def test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band(tips):
             i.value
 
 
-def test_an_omitted_nose_gives_a_break_even_never_a_number(tips):
+def test_an_omitted_collet_gives_a_break_even_never_a_number(tips):
+    """Fab gaps 2026-11-08: the nose is read from the DC52's shaft and bearings, the collet omitted apart, with its
+    break-even (a spindle with no shaft omits its nose so: tests/mech/test_r3_measured.py's NutZ). Was
+    `test_an_omitted_nose_gives_a_break_even_never_a_number`."""
     x = _block(tips["wood"].message, "x")
-    assert "x.z.spindle's nose (the stiff end holds only if it is over " in x and "Spindle(..., stiffness=)" in x
+    assert "x.z.spindle's collet (the stiff end holds only if it is over " in x and "Spindle(..., stiffness=)" in x
+    assert "x.z.spindle's nose (the stiff end holds" not in x
     assert "x.screw's motor's holding stiffness (the stiff end holds only if it is over " in x
     z = tips["wood"].message[tips["wood"].message.index("along z at "):]
-    assert "x.z.spindle's nose (radial: it does not move the tip along the tool)" in z, z
+    assert "x.z.spindle's collet (radial: it does not move the tip along the tool)" in z, z
 
 
 def test_play_is_apart_and_the_deciding_terms_name_a_fix_and_a_test(tips):
     x = _block(tips["wood"].message, "x")
     assert "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13)" in x, x
-    # R2 fix D (T7 I6): the set that settles it, the cutter first (was "decides: x.z.cutter (", its swing alone)
-    assert "  decides: x.z.cutter" in x and "test: a dial at the tip" in x, x
+    # R2 fix D (T7 I6): the set that settles it (was "decides: x.z.cutter (", its swing alone); fab gaps 2026-11-08:
+    # with the nose read no three settle it, and each of the three named carries its fix and test
+    assert "  decides: no set of up to three settles it (" in x and "test: a dial at the tip" in x, x
+    assert "x.z.spindle's nose: a stiffer spindle; test: a dial at the nut under a known side load" in x, x
 
 
 def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
@@ -146,15 +156,18 @@ def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
     """60–70µm of play against 25 (the feasibility study §4): said beside the verdict, which leads. (R3 Task 4: its
     plates superelements, X with the #201 fails even at its stiff end, 29.6µm (29.3 before Z's sheet bracket;
     0.14–0.51 N/µm against 0.6), the plates' stiff ends no longer R2's rigid bounds; Y and Z straddle. Was: a pass with the straddle's warning,
-    X 21.9µm at its stiff end.)"""
+    X 21.9µm at its stiff end.) Fab gaps 2026-11-08: the spindle's nose read from its shaft, its top term, X and Y fail
+    even at their stiff ends (X was 29.6µm); Z straddles."""
     c = tips["aluminium"]
-    assert not c.passed and c.message.startswith("tip_ok along x even the stiff end moves 29.6µm, over 25µm: "), \
-        c.message
+    head = re.match(r"tip_ok along x even the stiff end moves ([\d.]+)µm, over 25µm: the top term is x\.z\.spindle's "
+                    r"nose", c.message)
+    assert not c.passed and head and float(head[1]) > 40, c.message
+    assert "fails even at the stiff end: along y at " in c.message, c.message
     # review fix 1: the stiff end takes its plates rigid at their screw centres, not a proven bound: the fail says so
     head = c.message.split("\n")[0]
     assert head.endswith("; its stiff end takes its plates rigid at their screw centres (a clamped washer may be "
                          "stiffer)"), head
-    assert "\nstraddles: along y at " in c.message and "\nstraddles: along z at " in c.message, c.message
+    assert "\nstraddles: along z at " in c.message, c.message
     assert "along x play alone, " in c.message and "is over the 25µm allowed" in c.message, c.message
 
 
@@ -236,7 +249,9 @@ def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(ti
             for smaller in combinations(group, len(group) - 1):
                 assert worst(smaller) > allowed, (name, label, smaller)
             checked.append(group)
-    assert len(checked) >= 3 and any(len(g) >= 2 for g in checked), checked
+    # fab gaps 2026-11-08: with the nose read, wood X and aluminium Z straddle with no set of three settling them and
+    # aluminium X and Y fail, so fewer straddles name a set (was `len(checked) >= 3`)
+    assert checked and any(len(g) >= 2 for g in checked), checked
 
 
 def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):

@@ -30,7 +30,6 @@ RED = {
     "test_no_cycles_between_subpackages": "P1-2: kits<->parts, parts<->structure, core->... cycles",
     "test_module_names_are_unique": "P1-1: 35 file names reused across packages",
     "test_no_module_over_1500_lines": "P2-1: 14 modules over 1,500 lines",
-    "test_part_has_at_most_30_methods": "P2-1: Part has 61 methods",
     "test_no_kit_shadows_an_aicad_name": "P2-2: mech.holds, mech.Pin, composite.Cylinder...",
     "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
     "test_no_module_redefines_a_unit": "P2-2: fluid.bar and composite.bar",

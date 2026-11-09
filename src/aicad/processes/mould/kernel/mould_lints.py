@@ -232,7 +232,7 @@ def _dir_text(v) -> str:
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources
     from aicad.processes.mould.mould import mould_of
     from aicad.process import material_of
 

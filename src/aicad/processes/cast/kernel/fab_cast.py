@@ -47,7 +47,7 @@ def as_cast(node, profile) -> tuple:
     """`(shape, grown, filled, skipped)`: `node`'s cast body (the module's docstring), the count of machined planes
     grown, of hole bores filled, and the names of the machined faces it could not grow (not planes)."""
     from aicad.processes.cast.kernel.cast_lints import machined_test
-    from aicad.kernel.lint import _face_names
+    from aicad.kernel.lint_common import _face_names
 
     shape = node.local_body.shape
     allowance = float(profile.cast_allowance.value)
@@ -85,7 +85,7 @@ def machined_names(node) -> list[str]:
     whose every face is machined (a slot, a seat) once by the feature, any other face by its own name (`drag.start`),
     in the body's order."""
     from aicad.processes.cast.kernel.cast_lints import machined_test
-    from aicad.kernel.lint import _face_names
+    from aicad.kernel.lint_common import _face_names
 
     names, is_machined, path = _face_names(node), machined_test(node), node.part.path
     faces = [(names(f).removeprefix(path + ".").split(" (")[0], is_machined(f)) for f in faces_of(node.local_body.shape)]

@@ -583,7 +583,7 @@ def _store_deferred(cache, key: str | None, labels: list[str]) -> None:
 def _load_angles(built) -> dict | None:
     """`kernel.lint.load_angles` (the tree's `load_across`), or None when
     it cannot be read: a fact for skill matching never breaks a build."""
-    from aicad.kernel.lint import load_angles
+    from aicad.kernel.port_lints import load_angles
 
     try:
         return load_angles(built)

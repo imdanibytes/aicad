@@ -166,7 +166,7 @@ def _replay(node, data: bytes) -> list[Diagnostic] | None:
     None for an entry that does not read (another format, corrupt, a face index outside the body's map)."""
     from OCP.TopoDS import TopoDS
 
-    from aicad.kernel.lint import _face_sources
+    from aicad.kernel.lint_common import _face_sources
     from aicad.kernel.serialize import _face_map
     from aicad.verdicts import _back
 
@@ -233,7 +233,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.hole.checks import size_name
     from aicad.hole.kernel.hole_checks import Rays, hole_axes
-    from aicad.kernel.lint import _face_sources
+    from aicad.kernel.lint_common import _face_sources
     from aicad.process import shop_of
 
     part = node.part
@@ -353,7 +353,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     knife edges, each graded by `aicad.processes.cnc.cnc_rules`, grouped by the faces' features (one diagnostic each, its worst
     reading and the count)."""
     from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources
     from aicad.process import material_of, shop_of
 
     part = node.part

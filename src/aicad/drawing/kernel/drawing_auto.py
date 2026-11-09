@@ -238,7 +238,7 @@ def to_shop_shape(shape, node, frame, placed: bool = True):
 
 def shop_bounds(shape, node, frame, placed: bool = True) -> tuple:
     """The tight box `(xmin, ymin, zmin, xmax, ymax, zmax)` of `shape` in `node`'s shop frame (`to_shop_shape`)."""
-    from aicad.kernel.lint import _tight_bounds
+    from aicad.kernel.lint_common import _tight_bounds
 
     return _tight_bounds(to_shop_shape(shape, node, frame, placed))
 
@@ -562,7 +562,7 @@ def _inner(a: _Auto, it, X) -> None:
     from OCP.GeomAbs import GeomAbs_Plane
 
     from aicad.core.features import Revolve
-    from aicad.kernel.lint import _tight_bounds
+    from aicad.kernel.lint_common import _tight_bounds
 
     f = next((x for x in a.node.part.features if x.path == it["feature"]), None)
     if f is None or isinstance(f, Revolve) or a.node.local_body is None:
@@ -691,7 +691,7 @@ def turned_faces(node, frame, f):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 
-    from aicad.kernel.lint import _tight_bounds
+    from aicad.kernel.lint_common import _tight_bounds
 
     rot = np.array(frame.rotation, float)
     trsf = frame.trsf()

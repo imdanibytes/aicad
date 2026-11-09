@@ -185,7 +185,7 @@ def test_every_setup_counted_is_needed_by_faces_only_it_reaches(sides):
     cover = B.setup_cover([B.reached(body, f) for f in body.faces] + B.required_setups(body))
     needs = B.forced(body, cover)
     assert set(needs) == set(cover), (cover, needs)
-    from aicad.kernel.lint import _face_names
+    from aicad.kernel.lint_common import _face_names
 
     names = _face_names(node)
     if len(cover) > 2:  # where the lint speaks: the block's own faces are each reached by two of its setups or more

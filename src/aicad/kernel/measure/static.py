@@ -26,8 +26,8 @@ from aicad.kernel.units import resolve
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
-from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face,
-                               _tight_bounds, overhangs, thin_walls)
+from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
+from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, _tight_bounds
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label

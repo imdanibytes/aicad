@@ -32,7 +32,7 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources
     from aicad.process import turn_axis_of
 
     part, shape = node.part, node.local_body.shape

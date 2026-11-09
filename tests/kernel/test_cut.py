@@ -64,7 +64,7 @@ def test_the_registry_entry():
     assert p.settings == "cut" and p.lints == ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
                                                "hole-edge")
     assert p.scopable == ("cut-profile", "cut-small-hole", "hole-edge")
-    assert (p.machined, p.printed, p.part_file, p.fab_module) == (False, False, "step", "aicad.kernel.fab_cut")
+    assert (p.machined, p.printed, p.part_file, p.fab_module) == (False, False, "step", "aicad.processes.cut.kernel.fab_cut")
 
 
 def test_a_profile_reads_its_plate_cut_length_and_pierces():

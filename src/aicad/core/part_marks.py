@@ -1,0 +1,363 @@
+"""A part's marks (`Part`'s, split out of `aicad.core.part`): what its checks may allow (`allow`), what follows what
+(`follows`), and the manufacturing marks: machined and cored faces, declared fits, mould slides and lifters, and its
+actions.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import difflib
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
+from aicad.core.units import deg, require, value_text
+from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING
+from aicad.errors import caller_source
+
+if TYPE_CHECKING:
+    from aicad.cards import Role, Spec
+    from aicad.core.part import Follows, ScopedAllow
+
+
+class PartMarks:
+    def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
+        """Inside `build()`: accept diagnostic `code` on this part and its
+        descendants, e.g. `self.allow("potential-overhang", reason="printed
+        on its side")`. Matching diagnostics keep their level but carry the
+        reason and do not fail the build. A reason is required. Only the
+        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot,
+        but a CNC lint's error can (R2: `ALLOWABLE_ERRORS`; it fails the build
+        until allowed).
+        An allow that suppresses nothing in a build is reported there as an
+        info `unused-allow` at this line.
+
+        `on` (M2d) narrows it to one thing of this part: a feature, a
+        feature-pattern instance (`self.fins[1]`), a face ref
+        (`self.lip.side`), a port (what `self.port(...)` returned), a
+        direct child part (a `Tool`, for `opening-too-small`; or any child,
+        for whatever its features and ports are flagged with and the faces
+        cut into it), or a `Cut` of this assembly (`self.usb`,
+        `self.usb.cut_by("plug")`: the faces that cut made in its target,
+        L1). It then suppresses a `code` diagnostic only when everything the
+        diagnostic flagged (`Diagnostic.flags`: the features behind a body
+        lint's faces, a port lint's port) is `on` or inside it (a pattern's
+        instances, a face ref's faces, a port's forwarders). A wall between
+        a face of the part's own and a face a cut made is flagged by both:
+        an allow on the feature or on the cut covers it. Several scoped
+        allows of one code coexist, each reported on its own when unused.
+        Anything not of this part is `bad-allow`."""
+        source = caller_source()
+        if _part._recording.get() is not self:
+            raise ModelError(
+                "allow() can only be called inside build(), on the part being built (self.allow(...)); "
+                "an allow covers that part and its descendants",
+                path=self.path, code="bad-allow", source=source,
+            )
+        if not isinstance(code, str) or code not in ALLOWABLE:
+            if isinstance(code, str) and code in STOPPING:
+                why = f"'{code}': it is an error that stops the build; fix the model instead"
+            elif code == "unused-allow":
+                why = f"'{code}': it reports on allow() itself; remove the allow it names instead"
+            elif isinstance(code, str) and code in ADVISORY:
+                why = f"'{code}': it is advice that never fails the build; act on it instead"
+            else:
+                why = f"{code!r}: not a diagnostic code that can be allowed"
+            raise ModelError(
+                f"cannot allow {why} (allowable: {', '.join(ALLOWABLE)})",
+                path=self.path, code="cannot-allow", source=source,
+            )
+        if not isinstance(reason, str) or not reason.strip():
+            raise ModelError(
+                f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
+                path=self.path, code="allow-needs-reason", source=source,
+            )
+        if on is not None:
+            if code not in SCOPABLE:
+                raise ModelError(
+                    f"allow('{code}', on=...): a {code} diagnostic flags nothing narrower than its part, so it is "
+                    f"allowed on the whole part: self.allow('{code}', reason=...) without on= (on= takes "
+                    f"{', '.join(SCOPABLE)})",
+                    path=self.path, code="bad-allow", source=source,
+                )
+            self._check_allow_target(code, on, source)
+            # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
+            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and _part.same_target(a.on, on))]
+            self._scoped_allows.append(_part.ScopedAllow(code, reason.strip(), on, source))
+            return
+        self._allows[code] = reason.strip()
+        self._allow_sources[code] = source
+
+    def machined(self, *on: object) -> None:
+        """Inside `build()` of a cast or moulded part: the faces machined after casting or moulding, each a feature, a
+        feature-pattern instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as
+        `allow(on=)` names them. The casting and moulding lints leave them out (a machined face needs no draft, and
+        its corners are the cutter's), and a casting's fab pack lists them with the `[cast] allowance` the pattern
+        adds there. A cast part's `Holes` are always drilled: they need no marking; a moulded part's are cored by
+        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
+        `bad-allow`."""
+        source = caller_source()
+        if _part._recording.get() is not self:
+            raise ModelError("machined() can only be called inside build(), on the part being built "
+                             "(self.machined(self.base.bottom))", path=self.path, code="bad-allow", source=source)
+        if not on:
+            raise ModelError("machined() names at least one feature, instance or face of this part: "
+                             "self.machined(self.base.bottom)", path=self.path, code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, _part.Part):
+                raise ModelError("machined() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target("machined", target, source)
+            self._machined.append((target, source))
+
+    def fit(self, on: object, cls: str, *, needs=None) -> None:
+        """Inside `build()`: the ISO 286 class of a round diameter of this part (`self.fit(self.seat_a, "k6")` on a
+        turned step, `self.fit(self.bore, "H7")` on a bore), on the feature, instance or face ref that makes it.
+        Metadata only: the model stays at its nominal size. `mech.fits_ok(self)` in an assembly's checks() reads each
+        declared fit against what sits on it there (a bearing's ring by ISO 492, a bore's class) and names the fit's
+        kind; the drawing's diameter reads `⌀15 k6 (+0.012/+0.001)`. A lower-case class is a shaft's, an upper-case
+        one a hole's. `needs` (`"clearance"`, `"transition"`, `"interference"` or a tuple of them) is the kind this
+        diameter's mates ask for when no rule of `fits_ok` knows it (a bearing's inner ring: transition or
+        interference; a hub on a keyed seat: transition; anything else: clearance), a pressed-on hub's
+        `needs="interference"`. Anything not of this part is `bad-allow`."""
+        from aicad.core.iso286 import ToleranceError, parse_fit
+
+        source = caller_source()
+        if _part._recording.get() is not self:
+            raise ModelError("fit() can only be called inside build(), on the part being built "
+                             "(self.fit(self.seat_a, \"k6\"))", path=self.path, code="bad-fit", source=source)
+        if isinstance(on, _part.Part):
+            raise ModelError("fit() names this part's own feature, instance or face that makes the diameter, not a "
+                             "part: self.fit(self.seat_a, \"k6\")", path=self.path, code="bad-fit", source=source)
+        try:
+            parse_fit(cls)
+        except ToleranceError as err:
+            raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
+        kinds = ("clearance", "transition", "interference")
+        wanted = (needs,) if isinstance(needs, str) else tuple(needs) if isinstance(needs, (tuple, list)) else needs
+        if wanted is not None and (not wanted or any(k not in kinds for k in wanted)):
+            raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
+                             f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
+        self._check_allow_target("fit", on, source)
+        # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
+        shaft = cls.strip()[:1].islower()
+        self._fits[:] = [f for f in self._fits if not (_part.same_target(f[0], on) and f[1][:1].islower() == shaft)]
+        self._fits.append((on, cls.strip(), wanted, source))
+
+    @property
+    def declared_fits(self) -> list:
+        """`[(target, class, needs, source)]`: every `fit()` of this part's `build()`, in order."""
+        return list(self.record()._fits)
+
+    @property
+    def machined_faces(self) -> list:
+        """`[(target, source)]`: every `machined()` target of this part's `build()`, in order."""
+        return list(self.record()._machined)
+
+    def cored(self, *on: object, core: str = "core") -> None:
+        """Inside `build()` of a cast or moulded part: the faces a core forms, not the mould's outer pieces (a tire's
+        inside, formed by its curing bladder; a casting's cored passage), each a feature, a feature-pattern instance or
+        a face ref of this part, as `allow(on=)` names them. `core` names it (`"bladder"`). The casting and moulding
+        lints read no draft or way out for these faces: the core is collapsed, pulled or broken out. Anything not of
+        this part is `bad-allow`."""
+        source = caller_source()
+        if _part._recording.get() is not self:
+            raise ModelError("cored() can only be called inside build(), on the part being built "
+                             "(self.cored(self.body.side[\"inner\"], core=\"bladder\"))", path=self.path,
+                             code="bad-allow", source=source)
+        if not on:
+            raise ModelError("cored() names at least one feature, instance or face of this part: "
+                             "self.cored(self.body.side[\"inner\"], core=\"bladder\")", path=self.path,
+                             code="bad-allow", source=source)
+        if not isinstance(core, str) or not core.strip():
+            raise ModelError(f"cored() core= names the core, like \"bladder\", got {value_text(core)}", path=self.path,
+                             code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, _part.Part):
+                raise ModelError("cored() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target("cored", target, source)
+            self._cored.append((target, core.strip(), source))
+
+    @property
+    def cored_faces(self) -> list:
+        """`[(target, core, source)]`: every `cored()` target of this part's `build()`, in order."""
+        return list(self.record()._cored)
+
+    def mould_slide(self, *on: object, toward: object, name: str = "slide") -> None:
+        """Inside `build()` of a moulded part: the faces a side action forms (a slide: a hole or window across the
+        pull), each a feature, a feature-pattern instance or a face ref of this part, as `allow(on=)` names them. The
+        slide is drawn out along `toward` (`"+x"` ... or (x, y, z), in the part's own axes); the moulding lints read
+        those faces' draft and way out against it, and the fab pack cuts it as a piece of the mould. `name` names
+        it."""
+        from aicad.core.directions import direction
+
+        source = caller_source()
+        way = direction(toward, "mould_slide() toward", source)
+        self._action("slide", on, name, source, way=way, toward=way, angle=0.0)
+
+    def mould_lifter(self, *on: object, toward: object, angle: object = 8 * deg, name: str = "lifter") -> None:
+        """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
+        part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
+        against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
+        its faces are read for draft against `toward` made square to the pull (`aicad.processes.mould.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.processes.mould.mould.lifter_stroke`)."""
+        from aicad.core.directions import direction
+
+        source = caller_source()
+        side = direction(toward, "mould_lifter() toward", source)
+        a = float(require(angle, "angle", "mould_lifter() angle", source).value)
+        if not 2 <= a <= 20:
+            raise ModelError(f"mould_lifter() angle is the lifter's angle off the pull, from 2deg to 20deg, got {a:g}deg",
+                             path=self.path, code="bad-allow", source=source)
+        self._action("lifter", on, name, source, way=None, toward=side, angle=a)
+
+    def _action(self, kind: str, on: tuple, name: object, source, **kw) -> None:
+        if _part._recording.get() is not self:
+            raise ModelError(f"mould_{kind}() can only be called inside build(), on the part being built "
+                             f"(self.mould_{kind}(self.entry, toward=\"+x\"))", path=self.path, code="bad-allow",
+                             source=source)
+        if not on:
+            raise ModelError(f"mould_{kind}() names at least one feature, instance or face of this part: "
+                             f"self.mould_{kind}(self.entry, toward=\"+x\")", path=self.path, code="bad-allow", source=source)
+        if not isinstance(name, str) or not name.strip():
+            raise ModelError(f"mould_{kind}() name= names it, like \"{kind}\", got {value_text(name)}", path=self.path,
+                             code="bad-allow", source=source)
+        for target in on:
+            if isinstance(target, _part.Part):
+                raise ModelError(f"mould_{kind}() names this part's own features, instances or faces, not a part",
+                                 path=self.path, code="bad-allow", source=source)
+            self._check_allow_target(kind, target, source)
+            self._actions.append(_part.Action(kind, target, name.strip(), source, **kw))
+
+    @property
+    def actions(self) -> list:
+        """`[Action]`: every `mould_slide()` and `mould_lifter()` target of this part's `build()`, in order."""
+        return list(self.record()._actions)
+
+    def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
+        """`allow(on=on)` names a feature, an instance, a face ref, a port or
+        a direct child of this part: `bad-allow` otherwise."""
+        owner = _part._allow_owner(on)
+        if owner is self or (isinstance(on, _part.Part) and on._owner is self):
+            return
+        if owner is None and not isinstance(on, _part.Part):
+            raise ModelError(
+                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a direct child "
+                f"of {self.path}, got {_part._what(on)}",
+                path=self.path, code="bad-allow", source=source,
+            )
+        child = owner
+        while child is not None and child._owner is not self:
+            child = child._owner
+        whole = (f", or allow it on that whole child from here: self.allow('{code}', on=self.{child._name}, "
+                 "reason=...)") if child is not None and child._name else ""
+        raise ModelError(
+            f"allow('{code}', on={_part._allow_text(on)}): {_part._allow_text(on)} is not of {self.path}; an allow on= narrows "
+            f"to this part's own features, faces and ports: put it in the build() of the part that owns it "
+            f"({owner.path}){whole}",
+            path=self.path, code="bad-allow", source=source,
+        )
+
+    def follows(self, spec: "Spec", **roles: object) -> "Follows":
+        """Inside `build()`: state that this part follows the spec card `spec` (M2e), binding the card's roles to
+        this part's things: `self.follows(vesa.MIS_D(100), pad=self.back, holes=self.holes)`. A role takes what
+        its kind says: `face` a face ref or a face port, `pattern` a `Holes` feature (or one hole of it) or a
+        hole-pattern port, `feature` a feature or one pattern instance, `part` a part (this one, or an
+        assembly's child). A part binds only its own features, faces and ports; an assembly binds its own ports,
+        a direct child's ports, a direct child's face for a face role and its `Holes` (or one hole of it) for a
+        pattern role, as it would the child's port of them (M2e card gaps A4), or the child itself; never a
+        grandchild's. Every required role must be bound; `follows()` may be called again for another spec. The
+        build then checks the card's rules against what is bound (M2e). Anything wrong is `bad-follows`, at this
+        line."""
+        from aicad.core.sources import SpecBase
+
+        source = caller_source()
+
+        def bad(message: str) -> ModelError:
+            return ModelError(message, path=self.path, code="bad-follows", source=source)
+
+        if _part._recording.get() is not self:
+            raise bad("follows() can only be called inside build(), on the part being built (self.follows(spec, "
+                      "role=...)); a part states what it follows as it is recorded")
+        if not isinstance(spec, SpecBase):
+            raise bad(f"follows() takes a Spec, a card's spec such as vesa.MIS_D(100), as its first argument, got "
+                      f"{_part._what(spec)}; the cards are listed by `aicad card`")
+        by_name = {role.name: role for role in spec.roles}
+        for name, value in roles.items():
+            role = by_name.get(name)
+            if role is None:
+                close = difflib.get_close_matches(name, list(by_name), n=3, cutoff=0.5)
+                hint = f"; did you mean {', '.join(repr(c) for c in close)}?" if close else ""
+                raise bad(f"{spec} has no role '{name}'{hint} (roles: {', '.join(by_name) or 'none'})")
+            self._check_follows_binding(spec, role, value, bad)
+        missing = [role for role in spec.roles if not role.optional and role.name not in roles]
+        if missing:
+            listed = "; ".join(f"'{r.name}' ({r.doc})" for r in missing)
+            raise bad(f"{spec}: required role(s) not bound: {listed}; bind them, as in self.follows(spec, "
+                      f"{missing[0].name}=...)")
+        ordered = {role.name: roles[role.name] for role in spec.roles if role.name in roles}
+        record = _part.Follows(spec, ordered, source)
+        self._follows.append(record)
+        return record
+
+    def _check_follows_binding(self, spec: "Spec", role: "Role", value: object, bad: Callable) -> None:
+        """`value` for `role` of `spec`: the right kind of thing, and this part's to bind: `bad-follows` otherwise."""
+        from aicad.core.features import Holes  # features imports this module
+
+        name, kind = role.name, role.kind
+        takes = {
+            "face": (isinstance(value, Ref) or (isinstance(value, _part.Port) and value.kind == "face"),
+                     "a face (self.base.top) or a face port"),
+            "pattern": ((isinstance(value, Holes) or (isinstance(value, FeatureInstance)
+                                                       and isinstance(value.feature, Holes))
+                         or (isinstance(value, _part.Port) and value.kind == "pattern")),
+                        "a Holes feature (or one hole of the pattern, self.holes[1]) or a hole-pattern port"),
+            "feature": (isinstance(value, (Feature, FeatureInstance)),
+                        "a feature (self.rib) or one instance of a feature pattern"),
+            "part": (isinstance(value, _part.Part), "a part: this one, or a child of this assembly"),
+        }
+        # a role may take several kinds (M2e Task 8: "face or part"): any of them
+        ok = any(takes[k][0] for k in role.kinds)
+        wants = "; or ".join(takes[k][1] for k in role.kinds)
+        if not ok:
+            raise bad(f"{spec}: role '{name}' ({role.doc}) is a {kind} role and takes {wants}, got {_part._what(value)}")
+        if isinstance(value, _part.Part):
+            if value is self or value._owner is self:
+                return
+            raise bad(f"{spec}: role '{name}' got {_part._what(value)} ({value.path}), which is neither {self.path} nor "
+                      f"one of its children; a part role takes this part or a direct child")
+        owner = _part._allow_owner(value)
+        if owner is None:
+            raise bad(f"{spec}: role '{name}' got {_part._what(value)}, which no part owns yet; assign it to self.<name> "
+                      f"first")
+        if owner is self:
+            return
+        child = isinstance(self, _part.Assembly) and owner._owner is self
+        # an assembly binds a direct child's ports, its faces for a face role and its Holes for a pattern role, as
+        # it would the child's port of them (M2e card gaps A4)
+        if child and (isinstance(value, _part.Port) or any(takes[k][0] for k in ("face", "pattern") if k in role.kinds)):
+            return
+        if child:
+            ports = ", ".join(owner.ports) or "none"
+            what = (f"; bind one of its ports ({ports}), its face for a face role, its Holes feature for a pattern "
+                    f"role, or the child itself for a part role")
+        else:
+            what = (f"; a part binds only its own features, faces and ports: call follows() in the build() of the "
+                    f"part that owns it ({owner.path})")
+        raise bad(f"{spec}: role '{name}' got {_part._what(value)}, which belongs to {owner.path}, not {self.path}{what}")
+
+    @property
+    def follows_records(self) -> list["Follows"]:
+        """Every `follows()` made in this part's `build()`, in order."""
+        return list(self.record()._follows)
+
+    @property
+    def scoped_allows(self) -> list["ScopedAllow"]:
+        """Every `allow(..., on=...)` made in this part's `build()`, in order."""
+        return list(self.record()._scoped_allows)
+
+    @property
+    def allows(self) -> dict[str, str]:
+        """`code -> reason` for every `allow()` made in this part's `build()`."""
+        return dict(self.record()._allows)
+
+
+import aicad.core.part as _part  # noqa: E402  (last: the Part module imports this one while it loads)

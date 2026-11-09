@@ -2,7 +2,6 @@
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
-import difflib
 import inspect
 import re
 import sys
@@ -18,16 +17,20 @@ from aicad.core.graph import (
 )
 from aicad.core.pins import PinError, check_pins
 from aicad.core.power import Power, PowerError
-from aicad.core.pattern import PatternMixin, Pose, poses as _poses
-from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets, point_poses_alone
-from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Angle, Length, Quantity, deg, mm, require, to_mm, value_text
-from aicad.core.xyz import PATTERN, PartPoint, PointError
-from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
+from aicad.core.pattern import PatternMixin
+from aicad.core.placement import Placement
+from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.xyz import PartPoint
+from aicad.diagnostics import WARNING, Diagnostic
 from aicad.errors import _PACKAGE, ADDRESSING, UnknownRoleError, caller_source, kit_recording
 from aicad.profile import active_profile, recording_reads
 
+from aicad.core.part_marks import PartMarks
+from aicad.core.part_placement import PartPlacement
+from aicad.core.part_tree import PartTree
+
 if TYPE_CHECKING:
-    from aicad.cards import Role, Spec
+    from aicad.cards import Spec
 
 
 class ParamError(ModelError):
@@ -560,7 +563,7 @@ class Action:
     angle: float
 
 
-class Part(Node):
+class Part(PartTree, PartPlacement, PartMarks, Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
     # sets one, then to the project default (`[project]` in project.toml).
@@ -743,19 +746,6 @@ class Part(Node):
         return f"{self._owner.path}.{self._name}"
 
     @property
-    def origin(self):
-        """This part's origin datum (`aicad.core.datums.Origin`): the
-        identity frame in its own coordinates, path `<part>.origin`. Made
-        once, lazily; never in `features`, and `origin` is a reserved name."""
-        origin = self.__dict__.get("_origin")
-        if origin is None:
-            from aicad.core.datums import Origin  # datums imports this module
-
-            origin = Origin.of(self)
-            object.__setattr__(self, "_origin", origin)
-        return origin
-
-    @property
     def mass(self):
         """The evaluated mass inside `checks()` (G2b: `aicad.checks.mass(self)`); reserved, as every property is."""
         from aicad.core.declaration import mass
@@ -769,200 +759,6 @@ class Part(Node):
         return "part"
 
     # --- placement by the parent (spec §3.3) ----------------------------------------------------
-
-    def at(self, x, y=None, z=None, turn=None, *, axis=None) -> "Part":
-        """Place this child with its origin at (x, y, z) in its owner's
-        origin frame, turned `turn` about +z: `.on(<owner>.origin,
-        offset=(x, y), lift=z, turn=turn)`; or `.at(pose)` with one `Pose`
-        (its u, v, n and turn: `.at(mesh.pose_b())`, G1). `axis=` (G2b:
-        `"+x"` ... `"-z"` or a direction (x, y, z)) lays its own +z along
-        that axis (`axis_frame`), `turn` then turning it about the axis.
-        Returns the part, so `self.right = Bracket().at(600*mm, 0*mm, 0*mm)`
-        reads as one line."""
-        source = caller_source()
-        axes = None if axis is None else axis_frame(axis, source)
-        if isinstance(x, Pose):
-            if (y, z, turn) != (None, None, None):
-                raise ModelError(f"{self.path}.at(pose) takes one Pose (its u, v, n and turn), nothing more",
-                                 code="bad-feature-args", source=source)
-            x, y, z, turn = x.u, x.v, x.n, x.turn
-        elif y is None:
-            raise ModelError(f"{self.path}.at() needs x and y (lengths), or one Pose like "
-                             f"Pose(10*mm, 0*mm, turn=90*deg)", code="bad-feature-args", source=source)
-        z = 0 * mm if z is None else z
-        turn = 0 * deg if turn is None else turn
-        placement = Placement(
-            None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
-            require(turn, "angle", "turn", source).value, source, axis=axis, axes=axes,
-        )
-        return self._place(placement, ".at()")
-
-    def on(
-        self, ref: object, offset: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), lift: Quantity = 0 * mm,
-        turn: Quantity = 0 * deg,
-    ) -> "Part":
-        """Place this child with its origin frame on `ref`'s frame,
-        co-directed (its +x, +y, +z on the frame's u, v, n), moved `offset`
-        along u and v and `lift` along n, then turned `turn` about n. `ref`
-        is the owner's origin or one of its datums, or a direct child's port
-        (spec §3.3). Returns the part."""
-        from aicad.core.datums import DatumPattern  # datums imports this module
-
-        source = caller_source()
-        if ref is None:
-            raise ModelError(
-                f"{self.path}.on() needs a frame (a datum, the owner's origin or a child's port), or a pattern of "
-                "them, got None", code="bad-feature-args", source=source,
-            )
-        targets = pattern_targets(list(ref) if isinstance(ref, tuple) else ref, source)
-        point = offset if isinstance(offset, PartPoint) else None
-        if point is not None and targets is not None:
-            raise PointError(PATTERN.format(point=point, ref=ref), source=source)
-        placement = Placement(
-            ref, (0.0, 0.0) if point is not None else _offset(offset, source), to_mm(lift, "lift", source),
-            require(turn, "angle", "turn", source).value, source, targets=targets, point=point,
-        )
-        if targets is not None:
-            return self._pattern_of(placement, ".on()")
-        return self._place(placement, ".on()")
-
-    def at_each(self, poses: list) -> "PartPattern":
-        """A pattern of this part (spec §3.5): one instance per pose, `(u,
-        v)`, `(u, v, n)`, `Pose(u, v, n, turn)` or an `xyz` in the owner's axes, in the owner's origin
-        frame, or after `.on(ref)` in `ref`'s frame from the `.on()` point.
-        Assigning it (`self.posts = Post().at_each(poses)`) adds instances
-        `posts[0]` ... `posts[n-1]`, copies of this part (its prototype)."""
-        source = caller_source()
-        got = tuple(_poses(poses, "at_each", source))
-        point_poses_alone(self.__dict__.get("_placement"), got, source)
-        base = self.__dict__.get("_placement") or Placement(None, source=source)
-        return self._pattern_of(dataclasses.replace(base, poses=got, source=source), ".at_each()")
-
-    def _pattern_of(self, placement: Placement, how: str) -> "PartPattern":
-        if _recording.get() is self:
-            raise ModelError(
-                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
-                path=self.path, code="bad-joint", source=placement.source,
-            )
-        if self._owner is not None:
-            raise ModelError(
-                f"{self.path} is already assigned, so it cannot become a pattern; make the pattern from a new part, "
-                f"as in self.<name> = {type(self).__name__}(...){how.removesuffix('()')}(...)",
-                path=self.path, code="bad-feature-args", source=placement.source,
-            )
-        placed = self.__dict__.get("_placed_by")
-        if how == ".on()" and placed is not None:
-            raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
-                             code="bad-joint", source=placement.source)
-        return PartPattern(self, placement, how)
-
-    def _place(self, placement, how: str) -> "Part":
-        if _recording.get() is self:
-            raise ModelError(
-                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
-                path=self.path, code="bad-joint", source=placement.source,
-            )
-        placed = self.__dict__.get("_placed_by")
-        if placed is not None:
-            if self._owner is None:
-                # Not assigned yet (`Brk().at(...).at(...)`): reported at assignment, under its path.
-                object.__setattr__(self, "_placed_twice", (placed, placement.source))
-                return self
-            raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
-                             code="bad-joint", source=placement.source)
-        owner = self._owner
-        if owner is not None:
-            if owner._recorded and _recording.get() is not owner:
-                raise ModelError(
-                    f"cannot place {self.path} after {owner.path} was recorded; place it in {owner.path}'s build()",
-                    path=self.path, code="frozen-part", source=placement.source,
-                )
-            jointed = next((j for j in owner._joints if moved_child(owner, j.moving) is self), None)
-            if jointed is not None:
-                raise ModelError(f"{self.path} is already placed (by {jointed._how} at {jointed._source})",
-                                 path=self.path, code="bad-joint", source=placement.source)
-        object.__setattr__(self, "_placement", placement)
-        object.__setattr__(self, "_placed_by", (how, placement.source))
-        if owner is not None:
-            owner._check_placement(self)
-        return self
-
-    def _check_placement(self, child: "Part") -> None:
-        """`child`'s `.on()` target must be a frame this part may use: its
-        own origin, datum or face, its own port, or a direct child's port
-        (not `child`'s own). A child's face, datum or origin, or anything
-        deeper, is `encapsulation` (spec §3.2)."""
-        from aicad.core.datums import Datum, DatumRef, Origin, _shown
-
-        placement = child._placement
-        ref, source = placement.ref, placement.source
-        what = f"{child.path} is placed on {ref}"
-        if ref is None:
-            return
-        if isinstance(ref, Port):
-            if ref.owner is not self and ref.owner._owner is None:
-                raise ModelError(
-                    f"{what}: {ref.owner.path} is not assigned yet; assign it to self.<name> before placing on its "
-                    "ports", path=child.path, code="unassigned-feature", source=source,
-                )
-            if ref.owner is not self and ref.owner._owner is not self:
-                raise EncapsulationError(
-                    f"{what}, which is internal to {ref.owner.path}; only a port of a direct child of {self.path} "
-                    "can place a child", path=child.path, source=source,
-                )
-            if moved_child(self, ref) is child:
-                raise ModelError(f"cannot place {child.path} on its own port {ref}", path=child.path,
-                                 code="bad-joint", source=source)
-            return
-        if isinstance(ref, (Datum, DatumRef)):
-            datum = ref.datum if isinstance(ref, DatumRef) else ref
-            owner = datum._owner
-            if owner is None:
-                raise ModelError(f"{what}: assign that datum to self.<name> first", path=child.path,
-                                 code="unassigned-feature", source=source)
-            if owner is not self:
-                if isinstance(datum, Origin) and owner._owner is self and (port := _origin_port(owner)) is not None:
-                    # `self.b.on(self.a.origin)`: the port `a` declared on its origin
-                    object.__setattr__(child, "_placement", dataclasses.replace(placement, ref=port))
-                    return self._check_placement(child)
-                if isinstance(datum, Origin):
-                    why = (f"a parent places a child by that child's own origin, and uses another part's frames "
-                           f"only through its ports: use a port of {owner.path}, or declare "
-                           f"self.port(\"origin\", self.origin) in {type(owner).__name__}")
-                else:
-                    ports = ", ".join(owner.ports) or "none"
-                    why = f"use one of its ports ({ports})"
-                raise EncapsulationError(f"{what}, which is internal to {owner.path}; {why}", path=child.path,
-                                         source=source)
-            return
-        from aicad.core.boolean import MeetingFrame  # boolean imports this module
-
-        if isinstance(ref, MeetingFrame):  # a meeting's edge frame (round 2 revisions: wood.butt_hinge)
-            if ref.meeting._assembly is not self:
-                raise EncapsulationError(f"{what}, a meeting of {ref.meeting._assembly.path}; only a meeting of "
-                                         f"{self.path} can place its child", path=child.path, source=source)
-            return
-        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's place on its host's face (aicad.cables.clips)
-            host = ref.clip.host
-            if host._owner is not self:
-                raise EncapsulationError(f"{what}: its host {host.path} is not a direct child of {self.path}: declare "
-                                         f"the clip in {type(host._owner).__name__}'s build()", path=child.path,
-                                         source=source)
-            return
-        if isinstance(ref, Ref):
-            owner = ref.node._owner
-            if owner is self:
-                return
-            if owner is None:
-                raise ModelError(f"{what}: assign that feature to self.<name> first", path=child.path,
-                                 code="unassigned-feature", source=source)
-            ports = ", ".join(owner.ports) or "none"
-            raise EncapsulationError(f"{what}, which is internal to {owner.path}; use one of its ports ({ports})",
-                                     path=child.path, source=source)
-        raise ModelError(
-            f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
-            f"got {_shown(ref)}{_param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
-        )
 
     def build(self) -> None:
         raise ModelError(f"{type(self).__name__} must define build()", code="missing-build", source=self._source)
@@ -1130,18 +926,6 @@ class Part(Node):
         annotation = PARAM_NAMES[meta] if kind == "quantity" else meta.__name__
         return f"{name}: {annotation} = {self.__dict__.get(name)}"
 
-    def _frozen_error(self, name: str, value) -> ModelError:
-        used_at = self.__dict__.get("_recorded_at")
-        used = f" (it was used at {used_at})" if used_at else ""
-        if name in self._param_specs:
-            hint = f"set it when constructing, e.g. {type(self).__name__}({name}={_example(value)})"
-        else:
-            hint = f"set it before anything uses {self.path}"
-        return ModelError(
-            f"cannot change {name} after {self.path} was recorded{used}; {hint}",
-            path=self.path, code="frozen-part", source=caller_source(),
-        )
-
     def recorded_under(self, profile) -> bool:
         """Whether this part and every recorded descendant were recorded with
         `profile` active. False for a part not recorded yet."""
@@ -1175,26 +959,6 @@ class Part(Node):
         object.__setattr__(self, "_deprecations", [])
         self.__dict__.pop("_profile_reads", None)
         self.__dict__.pop("_keyseats", None)  # `mech.keyseat`'s records
-
-    def _check_timeline(self) -> None:
-        """Re-check every feature's inputs once `build()` is done: `.on()` or
-        `.through()` may have been called after assignment, bypassing the
-        check in `__setattr__`. Required inputs must be set, and inputs must
-        come earlier in the timeline."""
-        position = {id(f): i for i, f in enumerate(self._features)}
-        for i, feature in enumerate(self._features):
-            feature.check_complete()
-            for ref in feature.inputs():
-                self._check_local(ref, f"{feature.path} uses", feature._source)
-                if isinstance(ref, Port):
-                    continue  # a child's port (an assembly datum): placed before the datum is evaluated
-                if ref.node is self.__dict__.get("_origin"):
-                    continue  # the part's own origin precedes every feature
-                if position.get(id(ref.node), i) >= i:
-                    raise ModelError(
-                        f"{feature.path} uses {ref}, which is not earlier in the timeline", code="timeline-order",
-                        source=feature._source,
-                    )
 
     def __setattr__(self, name: str, value) -> None:
         if name in self._reserved:
@@ -1300,84 +1064,6 @@ class Part(Node):
             self._external[name] = value
         object.__setattr__(self, name, value)
 
-    def _assign_list(self, name: str, items) -> None:
-        """`self.studs = [Stud(...).at(...) for x in xs]` (step-by-step spec §2 C): each new part registered as
-        `studs[0]`, `studs[1]` ..., each with its own class and params (a pattern's instances share one), and each
-        kit call as `jb[0]` ..., its nodes `jb[0]_<role>`; `self.studs` is then the list of them. Only an Assembly
-        holds parts and kit calls, as one at a time."""
-        source = caller_source()
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
-            raise reserved_name_error(self.path, name, source)
-        if name in self.__dict__ or name in self._param_specs or name in self._ports:
-            raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
-        for i, item in enumerate(items):
-            if _is_kit_joint(item):
-                self._assign_kit(f"{name}[{i}]", item)  # its nodes `<name>[i]_<role>`, as `<name>_<role>` alone
-            else:
-                object.__setattr__(item, "_listed", True)
-                setattr(self, f"{name}[{i}]", item)
-        object.__setattr__(self, name, NodeList(items))
-
-    def _assign_kit(self, name: str, joint) -> None:
-        """`self.fl = wood.finger_joint(...)` (spec M2d §2): register each
-        node the kit call made as `self.<name>_<role>` (`fl_meeting`,
-        `fl_front`, `fl_left`), as if written out, mark each with the call,
-        and record the call once (`_kit_calls`). Only an Assembly joins
-        parts."""
-        source = caller_source()
-        if not isinstance(self, Assembly):
-            raise ModelError(
-                f"{joint.call} joins parts, so it belongs in an Assembly's build(); {self.path} is a Part",
-                path=f"{self.path}.{name}", code="bad-feature-args", source=source,
-            )
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
-            raise reserved_name_error(self.path, name, source)
-        if name in self.__dict__ or name in self._param_specs or name in self._ports:
-            raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
-        if joint.kit is not None:
-            raise DuplicateNameError(f"already assigned as '{joint.kit.path}'", path=f"{self.path}.{name}",
-                                     source=source)
-        from aicad.core.boolean import KitCall  # boolean imports this module
-
-        call = KitCall(joint.call, joint.reason, joint.source, dict(joint.args), name=name,
-                       path=f"{self.path}.{name}")
-        for role, node in joint.nodes.items():
-            if not isinstance(node, Node) and callable(node):  # deferred: made now, after the nodes before it
-                node = node()
-            object.__setattr__(node, "_kit", call)
-            setattr(self, f"{name}_{role}", node)
-            call.made.append(f"{name}_{role}")
-        object.__setattr__(joint, "kit", call)
-        self._kit_calls.append(call)
-        object.__setattr__(self, name, joint)
-        for rider, host in getattr(joint, "rides", ()):  # a kit's parts that ride on each other (a tie's two legs)
-            self._rides.append((self.__dict__[f"{name}_{rider}"], self.__dict__[f"{name}_{host}"], joint.source))
-
-    def _add_instances(self, pattern: "PartPattern") -> None:
-        """Register one child per instance of `pattern` (just assigned):
-        `<name>[i]`, a fresh copy of the prototype placed by placement i,
-        overrides applied as to any child (a whole-pattern key applies to
-        every instance)."""
-        twice = pattern.prototype.__dict__.get("_placed_twice")
-        if twice is not None:
-            (how, first), second = twice
-            raise ModelError(f"{pattern.path} is already placed (by {how} at {first})", path=pattern.path,
-                             code="bad-joint", source=second)
-        overrides = _overrides.get()
-        for i, placement in pattern.placement.instances():
-            instance = _copy_of(pattern.prototype)
-            object.__setattr__(instance, "_name", f"{pattern._name}[{i}]")
-            object.__setattr__(instance, "_owner", self)
-            object.__setattr__(instance, "_pattern", (pattern, i))
-            object.__setattr__(instance, "_placement", placement)
-            object.__setattr__(instance, "_placed_by", (pattern._how, placement.source))
-            if placement.ref is not None:
-                self._check_placement(instance)
-            self._children[instance._name] = instance
-            pattern.instances.append(instance)
-            if overrides is not None:
-                overrides.apply(instance)
-
     def __getattr__(self, name: str):
         # Only reached for missing attributes: features/ports not yet recorded.
         if name.startswith("_"):
@@ -1390,94 +1076,6 @@ class Part(Node):
         kinds = {"features": [f._name for f in self._features], "parts": self._children, "ports": self._ports}
         listed = "; ".join(f"{kind}: {', '.join(names) or 'none'}" for kind, names in kinds.items())
         raise UnknownRoleError(f"{self.path} has no feature, part, or port '{name}' ({listed})", source=caller_source())
-
-    def _check_local(self, ref: Ref, what: str, source: str | None) -> None:
-        if isinstance(ref, Port):  # only an Assembly's datum takes one (`datums.frame_refs`)
-            if ref.owner is not self and ref.owner._owner is not self:
-                raise EncapsulationError(
-                    f"{what} {ref}, which is internal to {ref.owner.path}; use a port of a direct child", source=source
-                )
-            return
-        owner = ref.node._owner
-        if owner is None:
-            from aicad.core.datums import Datum
-
-            if isinstance(ref.node, Datum):
-                raise ModelError(
-                    f"{what} a datum made inline, never assigned: assign it first, as in self.level = "
-                    "Datum.offset(self.origin, 5*mm), then .on(self.level); for several (a loop), "
-                    "self.levels = Datum.offsets(self.origin, [5*mm, 10*mm]), then .on(self.levels[i])",
-                    code="unassigned-feature", source=source)
-            raise ModelError(
-                f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
-            )
-        if owner is not self:
-            port = (next((p for p in owner._ports.values() if isinstance(p.ref, Ref) and p.ref.tag == ref.tag),
-                         None) if isinstance(ref, Ref) else None)
-            if port is not None and owner._owner is self:
-                # `self.child.port.ref`: the face of a child's port; features
-                # never use a child's faces, and `.ref` is no way around that.
-                raise EncapsulationError(
-                    f"{what} {ref}, the face of port {port} of the child part {owner.path}; a feature can only use "
-                    f"{self.path}'s own faces: place {owner.path} with joint() instead" + ADDRESSING,
-                    source=source,
-                )
-            ports = ", ".join(owner.ports)
-            raise EncapsulationError(
-                f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})"
-                + ADDRESSING,
-                source=source,
-            )
-
-    def add(self, name: str, node):
-        """Assign `node` (a feature, datum, part, part pattern or kit call) to
-        `self.<name>` and return it: the loop idiom for features that differ
-        in size, one per key (M2d Task 8: friction 35):
-
-            for i, size in enumerate(self.SIZES):
-                self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(x, 0*mm), depth, cut=True))
-
-        A list of new parts and kit calls is named as `self.<name> = [...]`
-        would name it (`<name>[0]` ...: step-by-step spec §2 C) and returned
-        as the list left at `self.<name>`; an empty one records nothing.
-        The name is checked as an assignment is: a Python identifier, not
-        private (`_`), not reserved, not already taken."""
-        source = caller_source()
-        if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
-            raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
-                             f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
-        if isinstance(node, (list, tuple)) and not node and name not in self.__dict__ and name not in self._ports:
-            object.__setattr__(self, name, NodeList())  # a list that came out empty: nothing to register
-            return self.__dict__[name]
-        if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node) \
-                and not (isinstance(node, (list, tuple)) and _listed_nodes(node)):
-            raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern, kit "
-                             f"call or a list of new parts and kit calls, got {type(node).__name__}", path=self.path,
-                             code="bad-feature-args", source=source)
-        if name in self.__dict__ or name in self._ports:
-            raise DuplicateNameError(f"'{name}' is already defined in {self.path}", path=self.path, source=source)
-        setattr(self, name, node)
-        return self.__dict__[name]
-
-    def facing(self, direction: "str | tuple", *, at: object = None) -> Port:
-        """This part's outer face by its outward normal, as a port its assembly attaches to with no port declared
-        (step-by-step spec §2 A): of its planar faces facing `direction` (`"+z"`, in its own axes), the outermost
-        along it; with `at=xyz(...)`, the outermost under that point. Its frame is the face's nominal frame (a
-        Box's top: its centre), else its centroid frame. Only its assembly uses it: `attach(self.rail.facing("-z"),
-        to=self.base.facing("+z"), at=xyz(x=-120*mm))`; in its own build() a part names its faces by feature."""
-        from aicad.core.directions import direction as unit
-
-        source = caller_source()
-        if _recording.get() is self:
-            raise ModelError(f"{self.path}.facing() is how an assembly names a child's outer face; in its own build() "
-                             f"name the face by its feature (self.plate.top, self.plate.face(\"+z\"))",
-                             path=self.path, code="bad-feature-args", source=source)
-        if at is not None and not isinstance(at, PartPoint):
-            raise ModelError(f"{self.path}.facing() at= is a point in its own axes, xyz(x=..., y=...), got "
-                             f"{value_text(at)}", path=self.path, code="bad-feature-args", source=source)
-        n = unit(direction, f"{self.path}.facing() direction", source)
-        facing = Facing(self, n, at, source)
-        return Port(self, str(facing), facing, kind="face")
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
              load: object = None, power: object = None, pins: object = None, isolated: object = None,
@@ -1700,347 +1298,6 @@ class Part(Node):
             return "pattern", ref.wall  # the encapsulation check reads the feature's owner
         raise ModelError(f"port() takes a face, a datum, a frame, a Holes feature, a child part or a mech motion, "
                          f"got {_what(ref)}", path=path, code="bad-port", source=source)
-
-    def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
-        """Inside `build()`: accept diagnostic `code` on this part and its
-        descendants, e.g. `self.allow("potential-overhang", reason="printed
-        on its side")`. Matching diagnostics keep their level but carry the
-        reason and do not fail the build. A reason is required. Only the
-        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot,
-        but a CNC lint's error can (R2: `ALLOWABLE_ERRORS`; it fails the build
-        until allowed).
-        An allow that suppresses nothing in a build is reported there as an
-        info `unused-allow` at this line.
-
-        `on` (M2d) narrows it to one thing of this part: a feature, a
-        feature-pattern instance (`self.fins[1]`), a face ref
-        (`self.lip.side`), a port (what `self.port(...)` returned), a
-        direct child part (a `Tool`, for `opening-too-small`; or any child,
-        for whatever its features and ports are flagged with and the faces
-        cut into it), or a `Cut` of this assembly (`self.usb`,
-        `self.usb.cut_by("plug")`: the faces that cut made in its target,
-        L1). It then suppresses a `code` diagnostic only when everything the
-        diagnostic flagged (`Diagnostic.flags`: the features behind a body
-        lint's faces, a port lint's port) is `on` or inside it (a pattern's
-        instances, a face ref's faces, a port's forwarders). A wall between
-        a face of the part's own and a face a cut made is flagged by both:
-        an allow on the feature or on the cut covers it. Several scoped
-        allows of one code coexist, each reported on its own when unused.
-        Anything not of this part is `bad-allow`."""
-        source = caller_source()
-        if _recording.get() is not self:
-            raise ModelError(
-                "allow() can only be called inside build(), on the part being built (self.allow(...)); "
-                "an allow covers that part and its descendants",
-                path=self.path, code="bad-allow", source=source,
-            )
-        if not isinstance(code, str) or code not in ALLOWABLE:
-            if isinstance(code, str) and code in STOPPING:
-                why = f"'{code}': it is an error that stops the build; fix the model instead"
-            elif code == "unused-allow":
-                why = f"'{code}': it reports on allow() itself; remove the allow it names instead"
-            elif isinstance(code, str) and code in ADVISORY:
-                why = f"'{code}': it is advice that never fails the build; act on it instead"
-            else:
-                why = f"{code!r}: not a diagnostic code that can be allowed"
-            raise ModelError(
-                f"cannot allow {why} (allowable: {', '.join(ALLOWABLE)})",
-                path=self.path, code="cannot-allow", source=source,
-            )
-        if not isinstance(reason, str) or not reason.strip():
-            raise ModelError(
-                f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
-                path=self.path, code="allow-needs-reason", source=source,
-            )
-        if on is not None:
-            if code not in SCOPABLE:
-                raise ModelError(
-                    f"allow('{code}', on=...): a {code} diagnostic flags nothing narrower than its part, so it is "
-                    f"allowed on the whole part: self.allow('{code}', reason=...) without on= (on= takes "
-                    f"{', '.join(SCOPABLE)})",
-                    path=self.path, code="bad-allow", source=source,
-                )
-            self._check_allow_target(code, on, source)
-            # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
-            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and same_target(a.on, on))]
-            self._scoped_allows.append(ScopedAllow(code, reason.strip(), on, source))
-            return
-        self._allows[code] = reason.strip()
-        self._allow_sources[code] = source
-
-    def machined(self, *on: object) -> None:
-        """Inside `build()` of a cast or moulded part: the faces machined after casting or moulding, each a feature, a
-        feature-pattern instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as
-        `allow(on=)` names them. The casting and moulding lints leave them out (a machined face needs no draft, and
-        its corners are the cutter's), and a casting's fab pack lists them with the `[cast] allowance` the pattern
-        adds there. A cast part's `Holes` are always drilled: they need no marking; a moulded part's are cored by
-        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
-        `bad-allow`."""
-        source = caller_source()
-        if _recording.get() is not self:
-            raise ModelError("machined() can only be called inside build(), on the part being built "
-                             "(self.machined(self.base.bottom))", path=self.path, code="bad-allow", source=source)
-        if not on:
-            raise ModelError("machined() names at least one feature, instance or face of this part: "
-                             "self.machined(self.base.bottom)", path=self.path, code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, Part):
-                raise ModelError("machined() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target("machined", target, source)
-            self._machined.append((target, source))
-
-    def fit(self, on: object, cls: str, *, needs=None) -> None:
-        """Inside `build()`: the ISO 286 class of a round diameter of this part (`self.fit(self.seat_a, "k6")` on a
-        turned step, `self.fit(self.bore, "H7")` on a bore), on the feature, instance or face ref that makes it.
-        Metadata only: the model stays at its nominal size. `mech.fits_ok(self)` in an assembly's checks() reads each
-        declared fit against what sits on it there (a bearing's ring by ISO 492, a bore's class) and names the fit's
-        kind; the drawing's diameter reads `⌀15 k6 (+0.012/+0.001)`. A lower-case class is a shaft's, an upper-case
-        one a hole's. `needs` (`"clearance"`, `"transition"`, `"interference"` or a tuple of them) is the kind this
-        diameter's mates ask for when no rule of `fits_ok` knows it (a bearing's inner ring: transition or
-        interference; a hub on a keyed seat: transition; anything else: clearance), a pressed-on hub's
-        `needs="interference"`. Anything not of this part is `bad-allow`."""
-        from aicad.core.iso286 import ToleranceError, parse_fit
-
-        source = caller_source()
-        if _recording.get() is not self:
-            raise ModelError("fit() can only be called inside build(), on the part being built "
-                             "(self.fit(self.seat_a, \"k6\"))", path=self.path, code="bad-fit", source=source)
-        if isinstance(on, Part):
-            raise ModelError("fit() names this part's own feature, instance or face that makes the diameter, not a "
-                             "part: self.fit(self.seat_a, \"k6\")", path=self.path, code="bad-fit", source=source)
-        try:
-            parse_fit(cls)
-        except ToleranceError as err:
-            raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
-        kinds = ("clearance", "transition", "interference")
-        wanted = (needs,) if isinstance(needs, str) else tuple(needs) if isinstance(needs, (tuple, list)) else needs
-        if wanted is not None and (not wanted or any(k not in kinds for k in wanted)):
-            raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
-                             f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
-        self._check_allow_target("fit", on, source)
-        # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
-        shaft = cls.strip()[:1].islower()
-        self._fits[:] = [f for f in self._fits if not (same_target(f[0], on) and f[1][:1].islower() == shaft)]
-        self._fits.append((on, cls.strip(), wanted, source))
-
-    @property
-    def declared_fits(self) -> list:
-        """`[(target, class, needs, source)]`: every `fit()` of this part's `build()`, in order."""
-        return list(self.record()._fits)
-
-    @property
-    def machined_faces(self) -> list:
-        """`[(target, source)]`: every `machined()` target of this part's `build()`, in order."""
-        return list(self.record()._machined)
-
-    def cored(self, *on: object, core: str = "core") -> None:
-        """Inside `build()` of a cast or moulded part: the faces a core forms, not the mould's outer pieces (a tire's
-        inside, formed by its curing bladder; a casting's cored passage), each a feature, a feature-pattern instance or
-        a face ref of this part, as `allow(on=)` names them. `core` names it (`"bladder"`). The casting and moulding
-        lints read no draft or way out for these faces: the core is collapsed, pulled or broken out. Anything not of
-        this part is `bad-allow`."""
-        source = caller_source()
-        if _recording.get() is not self:
-            raise ModelError("cored() can only be called inside build(), on the part being built "
-                             "(self.cored(self.body.side[\"inner\"], core=\"bladder\"))", path=self.path,
-                             code="bad-allow", source=source)
-        if not on:
-            raise ModelError("cored() names at least one feature, instance or face of this part: "
-                             "self.cored(self.body.side[\"inner\"], core=\"bladder\")", path=self.path,
-                             code="bad-allow", source=source)
-        if not isinstance(core, str) or not core.strip():
-            raise ModelError(f"cored() core= names the core, like \"bladder\", got {value_text(core)}", path=self.path,
-                             code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, Part):
-                raise ModelError("cored() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target("cored", target, source)
-            self._cored.append((target, core.strip(), source))
-
-    @property
-    def cored_faces(self) -> list:
-        """`[(target, core, source)]`: every `cored()` target of this part's `build()`, in order."""
-        return list(self.record()._cored)
-
-    def mould_slide(self, *on: object, toward: object, name: str = "slide") -> None:
-        """Inside `build()` of a moulded part: the faces a side action forms (a slide: a hole or window across the
-        pull), each a feature, a feature-pattern instance or a face ref of this part, as `allow(on=)` names them. The
-        slide is drawn out along `toward` (`"+x"` ... or (x, y, z), in the part's own axes); the moulding lints read
-        those faces' draft and way out against it, and the fab pack cuts it as a piece of the mould. `name` names
-        it."""
-        from aicad.core.directions import direction
-
-        source = caller_source()
-        way = direction(toward, "mould_slide() toward", source)
-        self._action("slide", on, name, source, way=way, toward=way, angle=0.0)
-
-    def mould_lifter(self, *on: object, toward: object, angle: object = 8 * deg, name: str = "lifter") -> None:
-        """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
-        part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
-        against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
-        its faces are read for draft against `toward` made square to the pull (`aicad.processes.mould.mould.lifter_way`), and the fab
-        pack gives the ejector stroke that frees them (`aicad.processes.mould.mould.lifter_stroke`)."""
-        from aicad.core.directions import direction
-
-        source = caller_source()
-        side = direction(toward, "mould_lifter() toward", source)
-        a = float(require(angle, "angle", "mould_lifter() angle", source).value)
-        if not 2 <= a <= 20:
-            raise ModelError(f"mould_lifter() angle is the lifter's angle off the pull, from 2deg to 20deg, got {a:g}deg",
-                             path=self.path, code="bad-allow", source=source)
-        self._action("lifter", on, name, source, way=None, toward=side, angle=a)
-
-    def _action(self, kind: str, on: tuple, name: object, source, **kw) -> None:
-        if _recording.get() is not self:
-            raise ModelError(f"mould_{kind}() can only be called inside build(), on the part being built "
-                             f"(self.mould_{kind}(self.entry, toward=\"+x\"))", path=self.path, code="bad-allow",
-                             source=source)
-        if not on:
-            raise ModelError(f"mould_{kind}() names at least one feature, instance or face of this part: "
-                             f"self.mould_{kind}(self.entry, toward=\"+x\")", path=self.path, code="bad-allow", source=source)
-        if not isinstance(name, str) or not name.strip():
-            raise ModelError(f"mould_{kind}() name= names it, like \"{kind}\", got {value_text(name)}", path=self.path,
-                             code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, Part):
-                raise ModelError(f"mould_{kind}() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target(kind, target, source)
-            self._actions.append(Action(kind, target, name.strip(), source, **kw))
-
-    @property
-    def actions(self) -> list:
-        """`[Action]`: every `mould_slide()` and `mould_lifter()` target of this part's `build()`, in order."""
-        return list(self.record()._actions)
-
-    def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
-        """`allow(on=on)` names a feature, an instance, a face ref, a port or
-        a direct child of this part: `bad-allow` otherwise."""
-        owner = _allow_owner(on)
-        if owner is self or (isinstance(on, Part) and on._owner is self):
-            return
-        if owner is None and not isinstance(on, Part):
-            raise ModelError(
-                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a direct child "
-                f"of {self.path}, got {_what(on)}",
-                path=self.path, code="bad-allow", source=source,
-            )
-        child = owner
-        while child is not None and child._owner is not self:
-            child = child._owner
-        whole = (f", or allow it on that whole child from here: self.allow('{code}', on=self.{child._name}, "
-                 "reason=...)") if child is not None and child._name else ""
-        raise ModelError(
-            f"allow('{code}', on={_allow_text(on)}): {_allow_text(on)} is not of {self.path}; an allow on= narrows "
-            f"to this part's own features, faces and ports: put it in the build() of the part that owns it "
-            f"({owner.path}){whole}",
-            path=self.path, code="bad-allow", source=source,
-        )
-
-    def follows(self, spec: "Spec", **roles: object) -> "Follows":
-        """Inside `build()`: state that this part follows the spec card `spec` (M2e), binding the card's roles to
-        this part's things: `self.follows(vesa.MIS_D(100), pad=self.back, holes=self.holes)`. A role takes what
-        its kind says: `face` a face ref or a face port, `pattern` a `Holes` feature (or one hole of it) or a
-        hole-pattern port, `feature` a feature or one pattern instance, `part` a part (this one, or an
-        assembly's child). A part binds only its own features, faces and ports; an assembly binds its own ports,
-        a direct child's ports, a direct child's face for a face role and its `Holes` (or one hole of it) for a
-        pattern role, as it would the child's port of them (M2e card gaps A4), or the child itself; never a
-        grandchild's. Every required role must be bound; `follows()` may be called again for another spec. The
-        build then checks the card's rules against what is bound (M2e). Anything wrong is `bad-follows`, at this
-        line."""
-        from aicad.core.sources import SpecBase
-
-        source = caller_source()
-
-        def bad(message: str) -> ModelError:
-            return ModelError(message, path=self.path, code="bad-follows", source=source)
-
-        if _recording.get() is not self:
-            raise bad("follows() can only be called inside build(), on the part being built (self.follows(spec, "
-                      "role=...)); a part states what it follows as it is recorded")
-        if not isinstance(spec, SpecBase):
-            raise bad(f"follows() takes a Spec, a card's spec such as vesa.MIS_D(100), as its first argument, got "
-                      f"{_what(spec)}; the cards are listed by `aicad card`")
-        by_name = {role.name: role for role in spec.roles}
-        for name, value in roles.items():
-            role = by_name.get(name)
-            if role is None:
-                close = difflib.get_close_matches(name, list(by_name), n=3, cutoff=0.5)
-                hint = f"; did you mean {', '.join(repr(c) for c in close)}?" if close else ""
-                raise bad(f"{spec} has no role '{name}'{hint} (roles: {', '.join(by_name) or 'none'})")
-            self._check_follows_binding(spec, role, value, bad)
-        missing = [role for role in spec.roles if not role.optional and role.name not in roles]
-        if missing:
-            listed = "; ".join(f"'{r.name}' ({r.doc})" for r in missing)
-            raise bad(f"{spec}: required role(s) not bound: {listed}; bind them, as in self.follows(spec, "
-                      f"{missing[0].name}=...)")
-        ordered = {role.name: roles[role.name] for role in spec.roles if role.name in roles}
-        record = Follows(spec, ordered, source)
-        self._follows.append(record)
-        return record
-
-    def _check_follows_binding(self, spec: "Spec", role: "Role", value: object, bad: Callable) -> None:
-        """`value` for `role` of `spec`: the right kind of thing, and this part's to bind: `bad-follows` otherwise."""
-        from aicad.core.features import Holes  # features imports this module
-
-        name, kind = role.name, role.kind
-        takes = {
-            "face": (isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face"),
-                     "a face (self.base.top) or a face port"),
-            "pattern": ((isinstance(value, Holes) or (isinstance(value, FeatureInstance)
-                                                       and isinstance(value.feature, Holes))
-                         or (isinstance(value, Port) and value.kind == "pattern")),
-                        "a Holes feature (or one hole of the pattern, self.holes[1]) or a hole-pattern port"),
-            "feature": (isinstance(value, (Feature, FeatureInstance)),
-                        "a feature (self.rib) or one instance of a feature pattern"),
-            "part": (isinstance(value, Part), "a part: this one, or a child of this assembly"),
-        }
-        # a role may take several kinds (M2e Task 8: "face or part"): any of them
-        ok = any(takes[k][0] for k in role.kinds)
-        wants = "; or ".join(takes[k][1] for k in role.kinds)
-        if not ok:
-            raise bad(f"{spec}: role '{name}' ({role.doc}) is a {kind} role and takes {wants}, got {_what(value)}")
-        if isinstance(value, Part):
-            if value is self or value._owner is self:
-                return
-            raise bad(f"{spec}: role '{name}' got {_what(value)} ({value.path}), which is neither {self.path} nor "
-                      f"one of its children; a part role takes this part or a direct child")
-        owner = _allow_owner(value)
-        if owner is None:
-            raise bad(f"{spec}: role '{name}' got {_what(value)}, which no part owns yet; assign it to self.<name> "
-                      f"first")
-        if owner is self:
-            return
-        child = isinstance(self, Assembly) and owner._owner is self
-        # an assembly binds a direct child's ports, its faces for a face role and its Holes for a pattern role, as
-        # it would the child's port of them (M2e card gaps A4)
-        if child and (isinstance(value, Port) or any(takes[k][0] for k in ("face", "pattern") if k in role.kinds)):
-            return
-        if child:
-            ports = ", ".join(owner.ports) or "none"
-            what = (f"; bind one of its ports ({ports}), its face for a face role, its Holes feature for a pattern "
-                    f"role, or the child itself for a part role")
-        else:
-            what = (f"; a part binds only its own features, faces and ports: call follows() in the build() of the "
-                    f"part that owns it ({owner.path})")
-        raise bad(f"{spec}: role '{name}' got {_what(value)}, which belongs to {owner.path}, not {self.path}{what}")
-
-    @property
-    def follows_records(self) -> list["Follows"]:
-        """Every `follows()` made in this part's `build()`, in order."""
-        return list(self.record()._follows)
-
-    @property
-    def scoped_allows(self) -> list["ScopedAllow"]:
-        """Every `allow(..., on=...)` made in this part's `build()`, in order."""
-        return list(self.record()._scoped_allows)
-
-    @property
-    def allows(self) -> dict[str, str]:
-        """`code -> reason` for every `allow()` made in this part's `build()`."""
-        return dict(self.record()._allows)
 
     def params(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self._param_specs}

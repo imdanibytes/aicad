@@ -66,7 +66,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
     added, declared whether run or not; `flat` (when given) the boards its `wood.movement` checks name (held flat:
-    `aicad.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
+    `aicad.processes.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`."""
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     # one run's memos (`aicad.check_run`), and what it reports back: the deferred checks skipped, the pairs measured

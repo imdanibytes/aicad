@@ -43,7 +43,7 @@ the kernel knows: the kit gives the meeting a maker (`Meeting.made`,
 returns the solids or a frame as tuples, and the kernel builds them. Each
 maker reads the layout its joint's rule checked.
 
-**Grain and movement** (the table example; `aicad.wood_rules`): a `wood`
+**Grain and movement** (the table example; `aicad.processes.wood.wood_rules`): a `wood`
 part's grain runs along its `grain` axis (else its longest), sawn `sawn`;
 `wood.seasonal(material, size)` is how far a size across the grain shrinks
 and swells over the project's `[wood]` year, to size a slot or a gap with.
@@ -664,7 +664,7 @@ def _material(part: Part) -> str | None:
 
 
 def _grain(part: Part, extents) -> int:
-    from aicad.wood_rules import grain_axis
+    from aicad.processes.wood.wood_rules import grain_axis
 
     return grain_axis(part, extents)[0]
 
@@ -701,7 +701,7 @@ class _Tails:
 def _dovetail_layout(info: RegionInfo, tails: Part, pins: str, count: int | None, run: float, half_blind: bool,
                      lap: float | None) -> "_Tails | str":
     """The layout of a dovetail at the corner `info` describes (the tails board `a`), or why it is refused."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     a = tails.name
     ia, ib = _axis(info.a_rest[0]), _axis(info.b_rest[0])
@@ -880,7 +880,7 @@ def dovetail(tails: Part, pins: Part, *, count: int | None = None, slope=None, h
     for one); a tails board whose grain does not run toward the joint (its tails would be short grain); a lap under
     3mm or over half the pins board. Refused (`bad-feature-args`): a count under 1, a slope that is not a ratio, a
     lap without `half_blind`, a negative clearance."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     source = caller_source()
     check_call("wood.dovetail", tails, pins, reason, source)
@@ -984,7 +984,7 @@ class _Drawbore:
 
     def at(self, length: float) -> float:
         """The leg's hole's centre, from the leg's face (`wood_rules.DRAWBORE_AT`)."""
-        from aicad import wood_rules as rules
+        from aicad.processes.wood import wood_rules as rules
 
         return max((rules.DRAWBORE_EDGE + 0.5) * self.d, rules.DRAWBORE_AT * length)
 
@@ -993,7 +993,7 @@ def _tenon_rule(leg: Part, b: str, through: bool, extra: float, drawbore: "_Draw
     a = leg.name
 
     def rule(info: RegionInfo) -> str | None:
-        from aicad import wood_rules as rules
+        from aicad.processes.wood import wood_rules as rules
 
         refused = _square(a, b, info)
         if refused:
@@ -1045,7 +1045,7 @@ def _tenon_rule(leg: Part, b: str, through: bool, extra: float, drawbore: "_Draw
 
 
 def _drawbore_refusal(a: str, b: str, tenon: _Tenon, bore: _Drawbore) -> str | None:
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     d, off = bore.d, bore.offset
     lo, hi = rules.DRAWBORE_OFFSETS
@@ -1075,7 +1075,7 @@ def _mortise_solids(tenon: _Tenon, leg_box, extra: float, gap: float, routed: bo
     """The mortise in the leg: the tenon's box run `extra` deeper and grown by `gap` on every face; with `routed`,
     its ends round (radius half its thickness); with `wedged`, its ends flared on the far face
     (`wood_rules.WEDGE_FLARE`)."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     lo, hi = list(tenon.lo), list(tenon.hi)
     if tenon.sgn > 0:
@@ -1158,7 +1158,7 @@ def _peg_trim(tenon: _Tenon, leg_box, bore: _Drawbore, length: float) -> "list |
 
 def _kerfs(tenon: _Tenon) -> list:
     """The wedges' kerfs' middles across the tenon's width (`wood_rules.WEDGE_KERF_AT`)."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     inset = rules.WEDGE_KERF_AT * tenon.w
     return [tenon.lo[tenon.wd] + inset, tenon.hi[tenon.wd] - inset]
@@ -1166,7 +1166,7 @@ def _kerfs(tenon: _Tenon) -> list:
 
 def _wedge_sizes(tenon: _Tenon, leg_box) -> tuple[float, float]:
     """`(length, head)`: a wedge as long as its kerf is deep, its head the kerf and the flare it spreads."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     slope, share = rules.WEDGE_FLARE
     flare = (leg_box[1][tenon.ins] - leg_box[0][tenon.ins]) * share / slope
@@ -1175,7 +1175,7 @@ def _wedge_sizes(tenon: _Tenon, leg_box) -> tuple[float, float]:
 
 def _kerf_solids(tenon: _Tenon) -> list:
     """The saw kerfs in the tenon's end: each `WEDGE_KERF` wide, across its thickness, two thirds of its length."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     deep = rules.WEDGE_KERF_DEPTH * tenon.length
     a, b = sorted((tenon.end - tenon.sgn, tenon.end + tenon.sgn * deep))
@@ -1241,7 +1241,7 @@ class Wedge(Part):
 
 
 def _drawbore_of(drawbore, source: str | None) -> "_Drawbore | None":
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     if drawbore is None:
         return None
@@ -1322,7 +1322,7 @@ def mortise_tenon(a: Part, b: Part, *, clearance: Quantity = 0 * mm, through: bo
     (else it snaps across), its glue line across the grain, its length
     (under 5 times its thickness warns `wood-tenon`), and that it does not
     meet another tenon in the same leg (`wood.tenons_meet`)."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     source = caller_source()
     check_call("wood.mortise_tenon", a, b, reason, source)
@@ -1418,7 +1418,7 @@ def _meet_solids(mine, other, how: str, gap: float, second: bool, names: tuple) 
     """What one tenon loses where it meets the other in their leg (`mine`, `other`: the two meetings'
     `RegionGeometry`, in the leg's axes): `how="mitre"`, the part of it past the plane that bisects their two
     directions, less half the gap; `"shorten"`, the second tenon's end, back to `gap` clear of the first."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     me, it = _tenon_of(mine.info, mine.box), _tenon_of(other.info, other.box)
     (lo1, hi1), (lo2, hi2) = mine.box, other.box
@@ -1489,7 +1489,7 @@ def tenons_meet(j1: KitJoint, j2: KitJoint, *, how: str = "mitre", gap: Quantity
     Refused (`bad-joinery`, at this call): tenons that do not meet; tenons from the same face (side by side); a cut
     that would take a whole tenon. Refused (`bad-feature-args`): joints that are not `wood.mortise_tenon`, not yet
     assigned, or not into the same leg; `how` not "mitre" or "shorten"; a negative gap."""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
 
     source = caller_source()
     for j in (j1, j2):
@@ -1543,12 +1543,12 @@ class Movement:
 def seasonal(material: str, size: Quantity, *, sawn: str = "flat", across: str = "width") -> Movement:
     """How far `size` (a width, or a distance from a board's fixed line) of `material`, sawn `sawn` ("flat",
     "quarter", "rift"), across its `"width"` or its `"thickness"`, shrinks and swells over the project's `[wood]` year
-    (`aicad.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
+    (`aicad.processes.wood.wood_rules`: the Wood Handbook's coefficients and its sorption model). Size a slot, a groove or a gap with
     it in `build()`; `wood.movement` checks the result as modelled.
 
         grow = wood.seasonal("white_oak", 330 * mm, sawn="quarter")   # a breadboard peg 330mm from the middle
         self.slot = Extrude(Sketch.slot(peg + grow.total, peg, along="v").on(...), cut=True)"""
-    from aicad import wood_rules as rules
+    from aicad.processes.wood import wood_rules as rules
     from aicad.profile import active_profile
 
     source = caller_source()
@@ -1673,7 +1673,7 @@ def joints_of(assembly: Assembly) -> list:
 def checks(assembly: Assembly) -> tuple:
     """A `WoodJoint` check for each glued wood kit joint `assembly` made (`finger_joint`, `rebate`, `dado`, `mitre`,
     `dovetail`, and `mortise_tenon` unless `glued=False`): no glue line wider than 100mm across one part's grain and
-    along the other's (`aicad.wood_rules.CROSS_GRAIN`); a tenon's grain along the tenon, its length (read as cut where
+    along the other's (`aicad.processes.wood.wood_rules.CROSS_GRAIN`); a tenon's grain along the tenon, its length (read as cut where
     `wood.tenons_meet` cut it), and no other tenon in the same leg colliding with it or within 0.5mm of it
     (`wood_rules.TENON_GAP`: the fix is `wood.tenons_meet`); a dovetail's layout, named. In the assembly's `checks()`:
     `yield from wood.checks(self)`."""
@@ -1709,7 +1709,7 @@ def checks(assembly: Assembly) -> tuple:
 @declares
 def movement(board: Part, *, held_by, moves_with=(), fixed_at: Part | None = None, bite: Quantity = 3 * mm,
              name: str | None = None) -> WoodMovement:
-    """A check that solid-wood `board` (a table top) can move through its year (`aicad.wood_rules`: the `[wood]`
+    """A check that solid-wood `board` (a table top) can move through its year (`aicad.processes.wood.wood_rules`: the `[wood]`
     humidity range, its species and how it was sawn) against every part that holds it, `held_by` (the aprons, the
     breadboard ends, the pegs through its tongue), carrying `moves_with` (the buttons screwed to it):
 

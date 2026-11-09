@@ -180,7 +180,7 @@ for _info in (
 _CNC = ("cnc",)
 _DRILLED = ("cnc", "turn", "gear")  # the drilled-hole and wall lints: a turned part's holes and walls too
 
-for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
+for _info in (  # R2 spec §6: the CNC lints from features (`aicad.processes.cnc.kernel.cnc_lints`, `aicad.processes.cnc.cnc_rules`)
     LintInfo(
         "cnc-hole-depth", "error", _DRILLED,
         "a drilled hole's depth below its seat over its nominal diameter (a tapped hole's thread's, not its tap "
@@ -274,7 +274,7 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
 
 _CAST = ("cast",)
 
-for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rules`): the faces cast, not machined
+for _info in (  # the casting lints (`aicad.processes.cast.kernel.cast_lints`, `aicad.processes.cast.cast_rules`): the faces cast, not machined
     LintInfo(
         "cast-draft", "warning", _CAST,
         "a cast plane within [cast] draft (1deg, Engineers Edge's least) of the part's pull direction, or a cast "
@@ -312,11 +312,11 @@ for _info in (  # the casting lints (`aicad.kernel.cast_lints`, `aicad.cast_rule
 
 _MOULD = ("mould",)
 
-for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_rules`): each face against its piece
+for _info in (  # the moulding lints (`aicad.processes.mould.kernel.mould_lints`, `aicad.processes.mould.mould_rules`): each face against its piece
     LintInfo(
         "mould-draft", "warning", _MOULD,
         "a moulded face with less than [mould] draft (0.5deg, Protolabs' least for rubber) to the piece of the part's "
-        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.mould); "
+        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.processes.mould.mould); "
         "faces cored() names, machined() faces and Holes (mould-core-pin's) are not read",
         "draft the face toward the piece's way out, or self.cored(...) on the faces a core forms",
     ),
@@ -374,7 +374,7 @@ for _info in (  # the moulding lints (`aicad.kernel.mould_lints`, `aicad.mould_r
 
 _TURN = ("turn", "gear")  # a gear's blank is turned
 
-for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rules`)
+for _info in (  # the turning lints (`aicad.processes.turn.kernel.turn_lints`, `aicad.processes.turn.turn_rules`)
     LintInfo(
         "turn-stock", "info", _TURN,
         "the round bar a turned part is cut from: its diameter about its turn axis and its length, the next bar a "
@@ -392,7 +392,7 @@ for _info in (  # the turning lints (`aicad.kernel.turn_lints`, `aicad.turn_rule
 
 _GEAR = ("gear",)
 
-for _info in (  # the gear-cutting lints (`aicad.kernel.gear_lints`, `aicad.gear_rules`)
+for _info in (  # the gear-cutting lints (`aicad.processes.gear.kernel.gear_lints`, `aicad.processes.gear.gear_rules`)
     LintInfo(
         "gear-runout", "error", _GEAR,
         "a shoulder wider than a toothed band's root closer along the axis to the teeth's end than the cutter needs: "
@@ -418,7 +418,7 @@ for _info in (  # the gear-cutting lints (`aicad.kernel.gear_lints`, `aicad.gear
 ):
     register(_info)
 
-register(LintInfo(  # the winding lint (`aicad.kernel.wound_lints`)
+register(LintInfo(  # the winding lint (`aicad.processes.wound.kernel.wound_lints`)
     "wound-cut", "warning", ("wound",),
     "the faces of a filament-wound part that are not surfaces of revolution about its winding axis (its turn_axis, "
     "+z by default): a hole, a slot or a flat cut through the plies severs their fibres",
@@ -426,7 +426,7 @@ register(LintInfo(  # the winding lint (`aicad.kernel.wound_lints`)
     "naming why the cut fibres are carried (a doubler, a bonded patch)",
 ))
 
-register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
+register(LintInfo(  # the tube lint (`aicad.processes.tube.kernel.tube_lints`, `aicad.processes.tube.tube_rules`)
     "tube-stock", "info", ("tube",),
     "the round tube a tube part is cut from: its OD and wall against the 4130 sizes a stockist lists (inch ODs in "
     "eighths, walls .028 to .120in), its cut length (the longest generator plus 3mm), each end square or coped, and "
@@ -434,7 +434,7 @@ register(LintInfo(  # the tube lint (`aicad.kernel.tube_lints`, `aicad.tube_rule
     "a listed OD and wall (or a butted set's profile), or allow('tube-stock', reason=...) naming the stock (a "
     "bought shell)",
 ))
-register(LintInfo(  # the tube's bends on a rotary-draw bender (`aicad.kernel.tube_lints`, `aicad.tube_rules`)
+register(LintInfo(  # the tube's bends on a rotary-draw bender (`aicad.processes.tube.kernel.tube_lints`, `aicad.processes.tube.tube_rules`)
     "tube-bend", "warning", ("tube",),
     "each bend of a bent tube: its D of bend (centreline radius over OD) against a shop's standard rotary-draw die "
     "(1.5 D; 3/4 D the tightest with special tooling), its wall factor (OD over wall) and the mandrel and wiper the "
@@ -443,7 +443,7 @@ register(LintInfo(  # the tube's bends on a rotary-draw bender (`aicad.kernel.tu
     "a larger bend=, or allow('tube-bend', reason=...) naming the bender and die that make it",
 ))
 
-for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card, `aicad.framing_rules`)
+for _info in (  # the timber lints (`aicad.processes.timber.kernel.timber_lints`, the timber card, `aicad.processes.timber.framing_rules`)
     LintInfo(
         "timber-stock", "info", ("timber",),
         "the stock a timber member is sawn from: its section and grade (the timber card's spec), its cut length (its "
@@ -459,7 +459,7 @@ for _info in (  # the timber lints (`aicad.kernel.timber_lints`, the timber card
 ):
     register(_info)
 
-for _info in (  # the board lints (`aicad.kernel.board_lints`, `aicad.board_rules`, the timber card's sheets)
+for _info in (  # the board lints (`aicad.processes.board.kernel.board_lints`, `aicad.processes.board.board_rules`, the timber card's sheets)
     LintInfo(
         "board-stock", "info", ("board",),
         "the sheet a board part is cut from: its product (the timber card's plywood or OSB, else its material), its "
@@ -478,7 +478,7 @@ for _info in (  # the board lints (`aicad.kernel.board_lints`, `aicad.board_rule
 
 _SHEET = ("sheet",)
 
-for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.sheet_rules`): read off the flat pattern
+for _info in (  # the sheet-metal lints (`aicad.processes.sheet.kernel.sheet_lints`, `aicad.processes.sheet.sheet_rules`): read off the flat pattern
     LintInfo(
         "sheet-unfold", "warning", _SHEET,
         "the part's flat pattern (aicad.kernel.unfold): a body that does not unfold (a face neither a plane nor a "
@@ -495,7 +495,7 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
     ),
     LintInfo(
         "sheet-bend-radius", "warning", _SHEET,
-        "each bend's inside radius against the material's least (aicad.sheet_rules.MIN_RADIUS, in thicknesses: steel "
+        "each bend's inside radius against the material's least (aicad.processes.sheet.sheet_rules.MIN_RADIUS, in thicknesses: steel "
         "1t, aluminium 6061 2.5t; typical)",
         "a larger radius= on the Flange, or allow('sheet-bend-radius', on=..., reason=...) with the shop's tooling",
     ),
@@ -580,7 +580,7 @@ for _info in (  # the sheet-metal lints (`aicad.kernel.sheet_lints`, `aicad.shee
 
 _WOOD = ("wood",)
 
-for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_rules`)
+for _info in (  # the solid-wood lints (`aicad.processes.wood.kernel.wood_lints`, `aicad.processes.wood.wood_rules`)
     LintInfo(
         "wood-stock", "info", _WOOD,
         "the rough stock a wood part is dressed from: its finished thickness, width and length (the length along its "
@@ -612,7 +612,7 @@ for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_r
     LintInfo(
         "wood-cup", "warning", _WOOD,
         "a flatsawn wood part whose boards (each width / boards wide) cup more than 1mm over the [wood] year "
-        "(aicad.wood_rules.cup, a typical model: the bark face moves tangentially, the pith face partly radially; "
+        "(aicad.processes.wood.wood_rules.cup, a typical model: the bark face moves tangentially, the pith face partly radially; "
         "the cup goes as width^2 / thickness), and no wood.movement check names it as its board (nothing holds it "
         "flat)",
         "glue it up from narrower boards (boards = n), saw it quarter or rift (sawn = \"quarter\"), or hold it flat "
@@ -623,7 +623,7 @@ for _info in (  # the solid-wood lints (`aicad.kernel.wood_lints`, `aicad.wood_r
 
 _CUT = ("cut",)
 
-for _info in (  # the profile-cutting lints (`aicad.kernel.cut_lints`, `aicad.cut_rules`): read off the plate's profile
+for _info in (  # the profile-cutting lints (`aicad.processes.cut.kernel.cut_lints`, `aicad.processes.cut.cut_rules`): read off the plate's profile
     LintInfo(
         "cut-profile", "error", _CUT,
         "a cut part's faces against its plate (its largest face's plane and the face opposite): every face one of the "
@@ -658,7 +658,7 @@ for _info in (  # the profile-cutting lints (`aicad.kernel.cut_lints`, `aicad.cu
 
 _SEWN = ("sewn",)
 
-for _info in (  # the sewn lints (`aicad.kernel.sewn_lints`, `aicad.kits.sewn`): read off the panel's cut pattern
+for _info in (  # the sewn lints (`aicad.processes.sewn.kernel.sewn_lints`, `aicad.kits.sewn`): read off the panel's cut pattern
     LintInfo(
         "sewn-stock", "info", _SEWN,
         "the fabric a sewn panel is cut from: its material, thickness and weight per area, the roll's width ([sewn] "

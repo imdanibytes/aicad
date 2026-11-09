@@ -115,7 +115,7 @@ counted; the stud's bearing under the down force, and the sole's fixing below, n
 **The fab pack** (`aicad export --format fab`) writes `timber.md`: the cut list (each member's section, grade, length
 and ends, an end cut named), the lengths to buy laid out with a saw kerf, and the nail schedule with where each skew
 nail goes (its face, start, direction and its length in each member); the BOM's fasteners count the nails.
-The sheets' cut list and their layouts on the sheets sold are `boards.md` and `boards/` (`aicad.kernel.fab_boards`).
+The sheets' cut list and their layouts on the sheets sold are `boards.md` and `boards/` (`aicad.processes.board.kernel.fab_boards`).
 
 Not modelled: the nails as bodies (a face-nailed joint's nails are a count and a size fitted to its contact; skew
 nails are lines, not drawn), a skew nail through a third member on its way, an anchor's bend or twist between its
@@ -136,7 +136,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.spine import cross, square_to
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
-from aicad.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
+from aicad.processes.timber.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
 from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
@@ -468,7 +468,7 @@ def contact(assembly: Assembly, board: Board, member: Part, source=None):
     from where the kit placed both (the members' cuts left out): `poly` the contact in the board's face
     (`[(along, across), ...]` mm, counter-clockwise, inside its outline), `along` the member's grain in the same axes
     (a unit 2D direction). None when it doesn't (a member touching with its end, or standing off the face)."""
-    from aicad.board_rules import clip_to
+    from aicad.processes.board.board_rules import clip_to
 
     fb = _here(assembly, board, "framing.sheet", source, board=True)
     a, _, (ex, ey, ez) = _here(assembly, member, "framing.sheet", source)
@@ -497,7 +497,7 @@ def contact(assembly: Assembly, board: Board, member: Part, source=None):
 
 def _sheet_nails(assembly: Assembly, board: Board, member: Part, d: float, source) -> int:
     """The fewest nails of `d` mm that keep `board`'s row on `member` within the sheathing spacings."""
-    from aicad.board_rules import nail_row
+    from aicad.processes.board.board_rules import nail_row
 
     got = contact(assembly, board, member, source)
     if got is None:
@@ -643,7 +643,7 @@ def under(board: Part, members, size: str = "2.65x50") -> list:
     the members to nail it to. Read from where the kit placed them, the members' notches and trims left out; a
     contact too narrow for one nail of `size` at its edge distances (a sliver where a member's end meets the sheet's
     edge) is left out too."""
-    from aicad.board_rules import nail_row
+    from aicad.processes.board.board_rules import nail_row
 
     source = caller_source()
     assembly = check_call("framing.under", board, board, None, source, nested=True)

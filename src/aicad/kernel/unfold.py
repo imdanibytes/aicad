@@ -35,7 +35,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad import sheet_rules as rules
+from aicad.processes.sheet import sheet_rules as rules
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, plane_normal
 from aicad.kernel.frames import face_frame

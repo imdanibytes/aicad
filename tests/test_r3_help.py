@@ -93,10 +93,10 @@ def test_the_quoted_plate_term_is_the_builds():
     """The plate term the page reads is `SAMPLE`'s (tests/test_r2_weak_router.py holds each SAMPLE line to the
     router's built report), and its words are the kernel's term's (`tip.py`'s short form)."""
     assert PLATE_SAMPLE in SAMPLE
-    source = (ROOT / "src" / "aicad" / "kernel" / "tip.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "aicad" / "kits" / "mech" / "kernel" / "tip_measured.py").read_text(encoding="utf-8")
     assert "a plate (Ritz, its patches \"" in source and "\"rigid at their screw centres to mean)\"" in source
     assert "(not a superelement)" in source and "; not a superelement (" in source
-    assert "a clamped washer may be stiffer" in (ROOT / "src" / "aicad" / "kernel" / "plates.py").read_text()
+    assert "a clamped washer may be stiffer" in (ROOT / "src" / "aicad" / "structure" / "kernel" / "plate_measured.py").read_text()
 
 
 def test_the_pages_kernel_figures_are_the_kernels():

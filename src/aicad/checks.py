@@ -49,7 +49,7 @@ def __getattr__(name: str):
         from aicad.hole import screw_fits as module
 
         return getattr(module, name)
-    raise AttributeError(f"module 'aicad.checks' has no attribute {name!r}")
+    raise AttributeError(f"module 'aicad.checks' has no attribute '{name}'")  # builtin-ok: the module attribute protocol
 
 PASS = "pass"
 FAIL = "fail"

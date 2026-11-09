@@ -95,7 +95,7 @@ def test_no_message_shows_a_quantity_repr(name):
 
 _ECHO = re.compile(r"\{[^{}]*!r\}")
 _ALLOWED = {  # (file, line text fragment): values that are never Quantities
-    ("core/part.py", "not a diagnostic code that can be allowed"),
+    ("core/part_marks.py", "not a diagnostic code that can be allowed"),
     ("core/part.py", "has no attribute"),
     ("core/units.py", "a bound's op must be one of"),
 }

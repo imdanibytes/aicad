@@ -53,6 +53,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.core.graph import is_below as _below
 
 RULES = ("supply", "volts", "fed", "wired", "earthed", "rated")
 SWITCH_FORMS = ("contact", "npn", "pnp", "two_wire")  # a switch's or a sensor's output: it must reach an input
@@ -175,14 +176,6 @@ def powered_ports(machine) -> tuple:
 
     walk(machine)
     return tuple(out)
-
-
-def _below(part, machine) -> bool:
-    while part is not None:
-        if part is machine:
-            return True
-        part = part.owner
-    return False
 
 
 def outside_cables(machine) -> tuple:

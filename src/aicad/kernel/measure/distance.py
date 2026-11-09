@@ -29,6 +29,8 @@ from aicad.core.units import mm
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import edges_of, faces_of, plane_normal, solids_of, vertices_of, volume_props
 from aicad.kernel.measure.base import _EPS, _KernelFailure, _result, _shape, _units
+from aicad.kernel.common import compound as _compound
+from aicad.kernel.common import bnd_box as _loose_box  # noqa: F401  (re-exported)
 
 
 # --- OCCT's overlaps and distances, and the nearest points they give --------------------------------------------
@@ -83,22 +85,6 @@ def _closest(a, b) -> tuple[float, tuple]:
     """`(distance, point on b closest to a)`."""
     value, pairs = _solutions(a, b)
     return value, pairs[0][1]
-
-
-def _loose_box(shape) -> Bnd_Box:
-    """`shape`'s bounds from its geometry (never a mesh, which can lie inside
-    a curved face) and tolerances: they hold the shape."""
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box, False)
-    return box
-
-
-def _compound(shapes) -> TopoDS_Compound:
-    builder, out = BRep_Builder(), TopoDS_Compound()
-    builder.MakeCompound(out)
-    for shape in shapes:
-        builder.Add(out, shape)
-    return out
 
 
 # --- the measuring units and the part-distance check (G1): what the rigid sweep reads its distances through ----

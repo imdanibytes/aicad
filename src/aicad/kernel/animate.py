@@ -54,6 +54,7 @@ from aicad.kernel.render import (
 )
 from aicad.kernel.units import rel
 from aicad.timing import timed
+from aicad.kernel.common import np_unit as _unit
 
 FRAMES = 24  # one way; the animation plays them out and back
 MAX_FRAMES = 240
@@ -182,11 +183,6 @@ def _slerp(a: np.ndarray, b: np.ndarray, f: float) -> np.ndarray:
         return a * math.cos(th) + np.cross(axis, a) * math.sin(th)
     th = math.acos(dot)
     return (math.sin((1 - f) * th) * a + math.sin(f * th) * b) / math.sin(th)
-
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, dtype=float)
-    return v / np.linalg.norm(v)
 
 
 def _cameras(path, view: str, count: int) -> list:

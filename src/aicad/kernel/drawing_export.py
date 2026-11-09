@@ -53,6 +53,7 @@ from aicad.drawing.decl import (
     section_of,
 )
 from aicad.errors import AicadError
+from aicad.core.wording import and_list as _and
 
 DIR = "drawings"
 FORMATS = ("svg", "pdf", "png", "dxf")
@@ -321,11 +322,6 @@ def written_formats(rows) -> tuple:
     """The formats the rows' files were written in, in `FORMATS`' order."""
     got = {Path(f).suffix.lstrip(".") for r in rows for f in r.get("files", ())}
     return tuple(f for f in FORMATS if f in got)
-
-
-def _and(items) -> str:
-    items = list(items)
-    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def _cell(text: str) -> str:

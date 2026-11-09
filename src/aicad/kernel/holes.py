@@ -40,6 +40,7 @@ from aicad.parts.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import ThreadError
+from aicad.core.vec import dot as _dot
 
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
@@ -438,10 +439,6 @@ def _fitted(segments: list[ResolvedSegment], length: float, feature) -> list[Res
 def _unit(v) -> Vec:
     n = math.sqrt(sum(float(c) ** 2 for c in v))
     return tuple(float(c) / n for c in v)
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 def _toward(f, direction) -> tuple[float, float] | None:

@@ -46,6 +46,8 @@ from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag
+from aicad.core.vec import dot as _dot
+from aicad.kernel.common import edge_faces as _edge_faces
 
 
 def _side(face, plane: Frame) -> float:
@@ -252,22 +254,12 @@ def _angle(a, b) -> float:
     return math.atan2(math.sqrt(sum(x * x for x in c)), dot)
 
 
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
 def _one_plane(a, b) -> bool:
     """Two planar faces lie in one plane (1e-9 rad in normal, facing the
     same way, and `DRAFT_TOL` in offset)."""
     na, nb = plane_normal(a), plane_normal(b)
     offset = _dot(na, tuple(p - q for p, q in zip(centroid(b), centroid(a))))
     return _angle(na, nb) <= PARALLEL and abs(offset) <= DRAFT_TOL
-
-
-def _edge_faces(shape):
-    ancestors = AncestorMap()
-    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    return ancestors
 
 
 def _neighbours(ancestors, face) -> list[tuple[object, object]]:

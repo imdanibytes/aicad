@@ -1,0 +1,79 @@
+"""Small OCCT and built-tree helpers the kernel modules share: one copy each.
+
+Imports OCP and numpy, nothing of aicad's own beyond them."""
+import math
+
+import numpy as np
+from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Builder
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
+from OCP.TopExp import TopExp, TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Compound
+
+def bnd_box(shape) -> Bnd_Box:
+    """The shape's bounding box, loose (OCCT's own, triangulation not used)."""
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    return box
+
+def xyz_array(p) -> np.ndarray:
+    """A gp_Pnt, gp_Vec, gp_Dir or gp_XYZ as a numpy 3-vector."""
+    return np.array((p.X(), p.Y(), p.Z()), float)
+
+def np_unit(v) -> np.ndarray:
+    """`v` as a numpy unit vector (a non-zero `v`)."""
+    v = np.asarray(v, float)
+    return v / float(np.linalg.norm(v))
+
+def wires(shape) -> list:
+    """The shape's wires, in explorer order."""
+    out = []
+    explorer = TopExp_Explorer(shape, TopAbs_WIRE)
+    while explorer.More():
+        out.append(TopoDS.Wire(explorer.Current()))
+        explorer.Next()
+    return out
+
+def distance(a, b) -> float:
+    """The least distance between two shapes, inf when OCCT cannot say."""
+    d = BRepExtrema_DistShapeShape(a, b)
+    d.Perform()
+    return d.Value() if d.IsDone() else math.inf
+
+def find_node(built, part):
+    """The built node of `part` in the tree below `built`, else None."""
+    if built.part is part:
+        return built
+    for child in built.children.values():
+        found = find_node(child, part)
+        if found is not None:
+            return found
+    return None
+
+def findings_lint(findings, code: str):
+    """A process's `BODY_LINTS` entry for `code`: the part's findings of that code (`findings(node, profile)`, a
+    process lint module's own, made once per node)."""
+    def run(shape, part, names, sources, profile):
+        node = getattr(sources, "node", None)
+        if node is None:
+            return []
+        return [d for d in findings(node, profile) if d.code == code]
+
+    return run
+
+def compound(shapes) -> TopoDS_Compound:
+    """The shapes gathered into one compound."""
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for shape in shapes:
+        builder.Add(out, shape)
+    return out
+
+def edge_faces(shape) -> AncestorMap:
+    """Each edge of `shape` mapped to the faces it bounds."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    return ancestors

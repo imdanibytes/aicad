@@ -7,12 +7,9 @@ from aicad.core.part import Port, port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import extent_along
+from aicad.core.vec import dot as _dot
 
 AXES = (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0)))
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 def _mm(v: float) -> str:

@@ -28,14 +28,10 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.ops import _tagged_tool, cut, fuse
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
+from aicad.kernel.common import np_unit as _unit
 
 TOL = 1e-4  # mm: a face this near a plane lies on it
 CLASH = 1e-3  # mm³: a flange sharing more volume than this with the sheet runs into it
-
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float)
-    return v / float(np.linalg.norm(v))
 
 
 def _points(face) -> np.ndarray:

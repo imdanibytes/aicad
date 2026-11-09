@@ -46,11 +46,14 @@ import itertools
 import math
 
 from aicad.cards._core import Source, sourced
-from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.structure.data import S355
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
+from aicad.core.graph import bad_check_args as _err
+from aicad.core.vec import sub as _sub
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -177,10 +180,6 @@ class Frequency:
     floor: object = None
 
 
-def _err(msg: str, source) -> ModelError:
-    return ModelError(msg, code="bad-check-args", source=source)
-
-
 def _pt(p, what: str, source) -> tuple:
     if not (isinstance(p, (tuple, list)) and len(p) == 3):
         raise _err(f"{what} is a point (x, y, z) of lengths, like (0*mm, 0*mm, 0*mm), got {value_text(p)}", source)
@@ -194,18 +193,6 @@ def _vec(v, dim: str, what: str, source) -> tuple:
 
 
 # --- the model ------------------------------------------------------------------------------------------------------
-
-def _sub(a, b):
-    return tuple(x - y for x, y in zip(a, b))
-
-
-def _dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
 
 def _on_segment(seg, p) -> tuple[float, tuple, float]:
     """`(t, q, gap)`: the point q of segment `seg` nearest `p`, its parameter t (0 to 1) and how far p lies."""

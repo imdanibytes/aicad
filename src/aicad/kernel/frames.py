@@ -6,12 +6,9 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import centroid, is_planar, plane_normal
+from aicad.core.vec import cross as _cross
 
 Vec = tuple[float, float, float]
-
-
-def _cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _unit(a: Vec) -> Vec:

@@ -108,7 +108,6 @@ import math
 import re
 from dataclasses import dataclass
 
-from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
@@ -118,7 +117,6 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt
 
 from aicad.core.boolean import Cut, Meeting
@@ -145,6 +143,9 @@ from aicad.process import material_of, process_of
 from aicad.profile import Profile
 from aicad.refs.faceset import SelectorError
 from aicad.refs.tags import face_label
+from aicad.kernel.common import compound as _compound
+from aicad.core.vec import dot as _dot
+from aicad.kernel.common import find_node as _find
 
 _TOL = 1e-6  # mm and unit-vector components: radii and directions closer than this agree
 _DIGITS = 9  # output is rounded to 1e-9, so 9.999999999998 reads 10.0
@@ -249,14 +250,6 @@ class _Target:
         return "a part" if self.part is not None else "a face set"
 
 
-def _compound(shapes) -> TopoDS_Compound:
-    builder, out = BRep_Builder(), TopoDS_Compound()
-    builder.MakeCompound(out)
-    for shape in shapes:
-        builder.Add(out, shape)
-    return out
-
-
 _DERIVED_BRACKET = re.compile(r"\.(?:inner|face)\[")
 
 
@@ -268,16 +261,6 @@ def _with_bracket_hint(err: UnknownPathError, text: str) -> UnknownPathError:
     if not _DERIVED_BRACKET.search(text):
         return err
     return UnknownPathError(f"{err.message}; paths inside [...] must be full paths from the root", path=err.path)
-
-
-def _find(node: Built, part: Part) -> Built | None:
-    if node.part is part:
-        return node
-    for child in node.children.values():
-        found = _find(child, part)
-        if found is not None:
-            return found
-    return None
 
 
 class _Evaluator:
@@ -889,10 +872,6 @@ class _Evaluator:
 
 FRAME_PROPERTIES = ("center", "normal")
 MEETING_PROPERTIES = ("volume", "area", "center", "bbox")
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 def _datum_separation(a: _Target, b: _Target):

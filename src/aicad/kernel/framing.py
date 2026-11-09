@@ -53,7 +53,6 @@ one, reduced by k_mod / gamma_M, against 1.5W - 0.9G); a nailed link with no anc
 import math
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -70,17 +69,16 @@ from aicad.framing_rules import area, clip, fits, hull, inset, row_counts  # re-
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import area as area_of, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of
 from aicad.kernel.faces import volume
+from aicad.core.vec import cross as _cross
+from aicad.kernel.common import distance as _distance
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import unit as _unit
+from aicad.core.vec import unit as _unit3
 
 TOUCH = 0.02  # mm: two members this near touch
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
 CUT = 1e-3  # mm3: a cut that removes less cut nothing
 AREA = 1.0  # mm2: a contact patch smaller than this is an edge, not a face
-
-
-def _distance(a, b) -> float:
-    d = BRepExtrema_DistShapeShape(a, b)
-    d.Perform()
-    return d.Value() if d.IsDone() else math.inf
 
 
 def vertices(shape) -> list:
@@ -92,10 +90,6 @@ def _axes(built) -> tuple:
     """`(origin, x, y, z)` of a built part's own axes, in the world."""
     o = built.to_world((0.0, 0.0, 0.0))
     return (o, *(tuple(c - p for c, p in zip(built.to_world(e), o)) for e in ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))))
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 # --- convex outlines: `framing_rules`' (pure, so the framing kit reads them too) ------------------------
@@ -241,15 +235,6 @@ def _stretches(shape, p0, u, length: float) -> list:
             else:
                 out.append((t0, t1))
     return out
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def _unit(v) -> tuple:
-    n = math.sqrt(_dot(v, v))
-    return tuple(c / n for c in v)
 
 
 def _solve(rows: tuple, rhs: tuple) -> tuple:
@@ -1524,11 +1509,6 @@ def run_nails_hold(node, decl, call) -> CheckResult:
 
 
 # --- sheathing and racking -------------------------------------------------------------------------------------
-
-def _unit3(v) -> tuple:
-    n = math.sqrt(_dot(v, v))
-    return tuple(c / n for c in v)
-
 
 def sheet_nail_rd(kind: str, t: float, size: str, rho_frame: float, duration: str, service: int) -> tuple:
     """`(F_f,Rd N, words)`: a sheet's edge nail's lateral design capacity into the framing (Johansen, the sheet's

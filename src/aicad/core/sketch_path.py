@@ -74,10 +74,10 @@ import math
 import re
 from dataclasses import dataclass
 
-from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError, Sketch, _arc_span, _mm, _segments_meet
 from aicad.core.units import to_mm, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_feature_args as _args
 
 Point = tuple[float, float]
 
@@ -134,10 +134,6 @@ def _pt(p: Point) -> str:
 def _pair(p: Point) -> str:
     """`(12, 3)mm`: a point with one unit."""
     return f"({p[0] + 0.0:g}, {p[1] + 0.0:g})mm"
-
-
-def _args(message: str, source: str | None) -> ModelError:
-    return ModelError(message, code="bad-feature-args", source=source)
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ wraps in order to its second end; a closed one round its wraps and back to the f
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
+from aicad.core.vec import turn as _cross
 
 EPS = 1e-9
 
@@ -245,10 +246,6 @@ def _distance(point, span: Span2) -> float:
     d = span.direction
     t = min(L, max(0.0, (point[0] - span.start[0]) * d[0] + (point[1] - span.start[1]) * d[1]))
     return math.hypot(point[0] - span.start[0] - t * d[0], point[1] - span.start[1] - t * d[1])
-
-
-def _cross(o, a, b) -> float:
-    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
 
 def _intersect(s: Span2, t: Span2) -> bool:

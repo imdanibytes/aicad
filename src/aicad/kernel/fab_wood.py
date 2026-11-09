@@ -22,6 +22,8 @@ from pathlib import Path
 from aicad import wood_layout
 from aicad import wood_rules as rules
 from aicad.fab.gaps import Gap
+from aicad.core.graph import walk as _walk
+from aicad.core.wording import xml_escape as _xml
 
 DIR = "wood"
 INDEX = "wood.md"
@@ -33,12 +35,6 @@ README = (("wood/cutlist.csv", "the wood parts' cut list as a table: finished an
                       "part's seasonal movement"))
 MOVES_SHOWN = 2.0  # mm: a part moving more than this over the year (a wide board, not a leg) is listed
 THICKER = 1.5  # a blank may be planed from the offcut of a board up to this many times its quarter (5/4 for 4/4)
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def stock_sizes(profile, material, sp, quarter: str) -> tuple:
@@ -75,10 +71,6 @@ def _ranges(indices: list) -> str:
     if run:
         out.append(run)
     return ", ".join(f"{r[0] + 1}" if len(r) == 1 else f"{r[0] + 1}-{r[-1] + 1}" for r in out)
-
-
-def _xml(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def boards_svg(boards: list, title: str) -> str:

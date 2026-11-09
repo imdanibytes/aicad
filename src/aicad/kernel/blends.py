@@ -48,7 +48,6 @@ from OCP.BRepBuilderAPI import (
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling
 from OCP.BRepTools import BRepTools_ReShape
-from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import (
     Array1_double,
     Array1_int,
@@ -62,7 +61,7 @@ from OCP.GeomAPI import GeomAPI_IntCS, GeomAPI_Interpolate, GeomAPI_ProjectPoint
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.GeomAbs import GeomAbs_G1, GeomAbs_Plane
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_SHELL
+from OCP.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_SHELL
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
@@ -71,6 +70,8 @@ from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_valid, volume
 from aicad.kernel.history import shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
+from aicad.kernel.common import edge_faces as _edge_owners
+from aicad.kernel.common import xyz_array as _v
 
 LAMBDA = 0.22  # the section's tangent length, of its chord
 DEGREE = 5
@@ -81,10 +82,6 @@ MAX_STATIONS = 1600
 
 class _Unblendable(Exception):  # noqa: N818  (caught in g2_blend and raised again as a KernelOpError)
     """A blend that cannot be built: its reason, for `g2_blend`'s refusal."""
-
-
-def _v(p) -> np.ndarray:
-    return np.array((p.X(), p.Y(), p.Z()), float)
 
 
 def section_poles(p0, p1, t0, t1, n0, k0, n1, k1, lam: float = LAMBDA) -> list[np.ndarray]:
@@ -300,13 +297,6 @@ class _Blend:
                 d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(q).Vertex(), edge)
                 worst = max(worst, d.Value())
         return worst
-
-
-def _edge_owners(shape) -> dict:
-    """Each edge of `shape` (by `IsSame`, through OCCT's hasher) with the faces it bounds."""
-    ancestors = AncestorMap()
-    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    return ancestors
 
 
 def _owners(ancestors, edge, face) -> list:

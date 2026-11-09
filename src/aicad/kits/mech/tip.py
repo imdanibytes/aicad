@@ -21,18 +21,14 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, declares, short_name
-from aicad.core.graph import ModelError
 from aicad.core.part import Port, export_target
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_check_args as _bad
 
 # the research's derived targets, k = F/δ (spec §4 "Inputs"): what a missing target is pointed at
 TARGETS = ("wood ±0.1mm at 25N is 0.25 N/µm (within=0.1*mm with load=25*N)",
            "aluminium ±0.025mm at 15N is 0.6 N/µm (within=0.025*mm with load=15*N)")
-
-
-def _bad(message: str, source) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 @dataclass(frozen=True, eq=False)

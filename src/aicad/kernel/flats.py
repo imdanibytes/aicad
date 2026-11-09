@@ -24,15 +24,11 @@ from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.ops import _note_tool, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
+from aicad.kernel.common import np_unit as _unit
 
 SQUARE = 1 - 1e-6  # |cos| of a face's normal with the axis this close: square to it (a shoulder)
 MARGIN = 1.0  # mm the tool reaches past the body, and its keep prism past the band's ends
 EMPTY = 1e-6  # mm³: a common this small is no material
-
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float)
-    return v / float(np.linalg.norm(v))
 
 
 def axes(frame: Frame, angle: float) -> tuple:

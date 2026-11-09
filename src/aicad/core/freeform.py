@@ -33,15 +33,12 @@ from aicad.core.graph import Feature, ModelError
 from aicad.core.spine import Spine
 from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_feature_args as _args
 
 Vec = tuple[float, float, float]
 
 GAP = 1e-6  # mm: points closer than this are one point (a ring all of one point is a tip)
 AROUND, ALONG = 48, 24  # the constructors' default points per ring, and rings
-
-
-def _args(message: str, source: str | None) -> ModelError:
-    return ModelError(message, code="bad-feature-args", source=source)
 
 
 def _point(p, what: str, source: str | None) -> Vec:

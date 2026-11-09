@@ -23,6 +23,7 @@ from aicad.kernel.measure.sweep import (_BandBroken, _Bands, _broken, _cable_hin
                                         MOTION_SAFETY, _motion_trsf, _pair_units, REFINE, _rolled_chains, Sample,
                                         _step_moves, _sweep_with_bands)
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
+from aicad.core.wording import and_list as _listed_names
 
 
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:
@@ -79,11 +80,6 @@ def _across(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple
             d = sum(p * q for p, q in zip(c, v))
             lo, hi = min(lo, d), max(hi, d)
     return lo, hi
-
-
-def _listed_names(names) -> str:
-    """`x`, `x and y`, `x, y and z`."""
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def grid_band(across, ia: tuple, ib: tuple, s: float) -> tuple[float, float] | None:

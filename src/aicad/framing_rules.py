@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import turn as _turn
 
 EC5_NAILS = Source("EN 1995-1-1:2004 (Eurocode 5) 8.3, nailed timber joints", "8.3.1.2 and table 8.2: a smooth "
                    "nail's pointside penetration at least 8d (its withdrawal capacity reduced below 12d); with no "
@@ -161,10 +163,6 @@ def _first_fit(pieces: list, stock: list) -> list:
 
 # --- convex outlines: a nail joint's contact patch, a sheet's contact strip -----------------------------------------
 
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
 def hull(points: list) -> list:
     """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
     pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
@@ -244,10 +242,6 @@ def row_counts(poly: list, along: float, across: float) -> list:
             count.append(int(math.floor((max(xs) - min(xs)) / along + 1e-9)) + 1)
         j += 1
     return count
-
-
-def _turn(o, a, b) -> float:
-    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
 
 def simplified(poly: list, tol: float = 1e-6) -> list:

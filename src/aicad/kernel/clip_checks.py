@@ -20,6 +20,7 @@ from aicad.parts import clip_rules as clr
 from aicad.parts.clip_data import AICAD_TIE_SLOT, CLIPS, TIES
 from aicad.kernel.sheath_checks import split_text
 from aicad.parts.clips import clip_bundle
+from aicad.core.wording import and_list as _and
 
 
 def _mm(x: float) -> str:
@@ -479,10 +480,6 @@ def _clear(node, holder, decl):
     mm_, k = moved
     return FAIL, (f"{s.name}'s body runs into {what}: move it {_move_text(clip, local[k], mm_, host)} "
                   f"({clr.AICAD_CLEAR.title})"), None, ()
-
-
-def _and(words) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _volume_text(v: float) -> str:

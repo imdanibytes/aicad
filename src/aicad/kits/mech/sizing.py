@@ -14,17 +14,13 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, short_name
-from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
+from aicad.core.graph import bad_check_args as _bad
 
 __all__ = ["Drives", "Lifts", "Sag", "drives", "force_text", "lifts", "sag", "torque_text"]  # force_text: units'
-
-
-def _bad(message: str, source) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 def torque_text(q: Quantity) -> str:

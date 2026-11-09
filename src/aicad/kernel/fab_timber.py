@@ -13,17 +13,12 @@ The members' moisture content, treatment and the order of erection are not given
 from pathlib import Path
 
 from aicad import framing_rules as rules
+from aicad.core.graph import walk as _walk
 
 INDEX = "timber.md"
 # the pack's README rows for what `pack` writes
 README = (("timber.md", "the timber members' cut list (section, grade, length, ends, notches), the lengths to buy "
                         "laid out with a saw kerf, the nail schedule and the framing anchors"),)
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def joints(root) -> list:

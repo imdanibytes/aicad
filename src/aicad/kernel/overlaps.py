@@ -35,6 +35,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 
 from aicad.diagnostics import WARNING, Diagnostic
+from aicad.core.graph import walk as _nodes
 
 CODE = "parts-overlap"
 TOUCH = 0.01  # mm: tight boxes overlapping no more than this on some axis only touch (no boolean)
@@ -185,12 +186,6 @@ def _toothed(part) -> bool:
     from aicad.traits import has
 
     return has(part, "gear") or isinstance(part, (Worm, WormWheel, RackPiece))
-
-
-def _nodes(built):
-    yield built
-    for child in built.children.values():
-        yield from _nodes(child)
 
 
 def _common_path(a: str, b: str) -> str:

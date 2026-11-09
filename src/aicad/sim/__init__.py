@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, _symbol, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import walk as _walk
 
 __all__ = ["Probe", "probe", "read_probes", "sim_text"]
 
@@ -79,12 +80,6 @@ def probe(name: str, value, *, unit: str | None = None) -> Probe:
     if not math.isfinite(number):
         raise ModelError(f"sim.probe {name!r} is not a finite number ({number})", code="bad-probe", source=source)
     return Probe(name.strip(), number, unit_text, dim, source)
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def read_probes(built, profile=None) -> tuple[list[Probe], list[dict]]:

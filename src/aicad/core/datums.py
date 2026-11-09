@@ -26,13 +26,10 @@ from aicad.core.pattern import PatternMixin
 from aicad.core.part import Assembly, Port, _origin_port, _recording
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.core.vec import cross as _cross
 
 # `Datum.axial`'s radial direction u at turn 0, for each axis (v): n = u x v.
 AXIAL_U = {"+x": "+y", "-x": "+y", "+y": "+x", "-y": "+x", "+z": "+x", "-z": "+x"}
-
-
-def _cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _cos_sin(degrees: float) -> tuple[float, float]:

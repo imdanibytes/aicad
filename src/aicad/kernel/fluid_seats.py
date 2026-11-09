@@ -25,6 +25,7 @@ from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid.washers import COMPRESSION, GASKET, GASKET_M
 from aicad.traits import has
+from aicad.core.graph import walk as _all
 
 RINGS = 24  # radii from its axis out to its outside
 TURNS = 4  # angles about its axis
@@ -161,8 +162,3 @@ def run_seated(node: Built, decl, call) -> CheckResult:
     return _result(node, decl, PASS, f"{decl.label}: {text}", f"{least[0]:.0%} to {most[0]:.0%}",
                    f"{lo:.0%} to {hi:.0%}", location=least[3])
 
-
-def _all(node: Built):
-    yield node
-    for c in node.children.values():
-        yield from _all(c)

@@ -21,6 +21,7 @@ from OCP.gp import gp_Pnt
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.tables import HoleCall, HoleRow
 from aicad.kernel.faces import faces_of
+from aicad.core.vec import dot as _dot
 
 TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
 FACE_ORDER = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")  # the order holes on different faces are numbered in
@@ -45,10 +46,6 @@ class BrepHole:
 
     def at(self, t: float) -> tuple:
         return tuple(o + t * d for o, d in zip(self.origin, self.dir))
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 def _off_axis(p, origin, d) -> tuple[float, float]:

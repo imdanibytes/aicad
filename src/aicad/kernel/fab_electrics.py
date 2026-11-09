@@ -17,6 +17,7 @@ A model that does not call `electrics_ok` has no electrics lines: nothing declar
 Kernel."""
 from aicad.fab.gaps import Gap
 from aicad.parts.electrics import power_of, powered_ports, subject_name
+from aicad.core.graph import walk as _walk
 
 MAINS_FIX = ("wire and protect the mains side to your local code (inlet, fuse, switch, earth bonding): aicad checks "
              "none of it")
@@ -27,12 +28,6 @@ MAINS_CABLED = ("the mains side: its line conductors, fuse, earth bonds and e-st
                 "test the protective bonding's continuity from the inlet's earth pin to each bonded part and to the "
                 "frame (IEC 60204-1 18.2), and the e-stop: pressed, each cut supply dead; released, nothing restarts "
                 "until start is pressed")
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def _node(result, path: str):

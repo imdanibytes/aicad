@@ -27,15 +27,12 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
+from aicad.core.graph import bad_check_args as _bad
 
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
 PH1_UP_TO = 3.6  # mm: a Phillips screw up to this diameter (#6, M3.5) takes a PH1, a larger one a PH2 (typical)
 MAX_TILT = 30.0  # deg: no ball end is sold that turns further (Wera and Bondhus give 25deg)
 BALL_TILT = 25.0  # deg: a ball-end key's tilt (Wera's), ball_key()'s default and the one a fix offers
-
-
-def _bad(message: str, source) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 @dataclass(frozen=True)

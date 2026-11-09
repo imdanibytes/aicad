@@ -27,6 +27,7 @@ from aicad import cut_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.faces import edges_of, faces_of, plane_normal, volume
 from aicad.refs.tags import Tag
+from aicad.kernel.common import findings_lint
 
 CODES = ("cut-profile", "cut-small-hole", "cut-thickness", "cut-stock")
 SQUARE = 1e-6  # |cos| between a wall's normal and the plate's: under this, the wall is square to the plate
@@ -46,13 +47,7 @@ def findings(node, profile) -> list[Diagnostic]:
 
 def lint(code: str):
     """`BODY_LINTS`' entry for `code`: the part's findings of that code (`findings`, made once per node)."""
-    def run(shape, part, names, sources, profile):
-        node = getattr(sources, "node", None)
-        if node is None:
-            return []
-        return [d for d in findings(node, profile) if d.code == code]
-
-    return run
+    return findings_lint(findings, code)
 
 
 def _mm(x: float) -> str:

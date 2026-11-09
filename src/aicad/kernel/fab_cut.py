@@ -7,6 +7,7 @@
 - `cut.md`: each row's plate (material, thickness), quantity, profile size, cut length and pierces, and the plate to
   buy by material and thickness (the profiles' area, with no nesting)."""
 from pathlib import Path
+from aicad.core.graph import walk as _nodes
 
 DIR = "cut"
 INDEX = "cut.md"
@@ -14,12 +15,6 @@ README = (("cut/", "each profile-cut part's outline and holes at 1:1 in mm, in i
                    "cut), for the laser, waterjet or plasma"),
           ("cut.md", "the profile-cut parts: each one's plate, quantity, size, cut length and pierces, and the plate "
                      "to buy"))
-
-
-def _nodes(node):
-    yield node
-    for child in node.children.values():
-        yield from _nodes(child)
 
 
 def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:

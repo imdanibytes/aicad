@@ -39,9 +39,7 @@ RED = {
     "test_no_kit_shadows_an_aicad_name": "P2-2: mech.holds, mech.Pin, composite.Cylinder...",
     "test_public_class_names_are_unique": "P2-2: Load x5, Line x4, Section, Cylinder...",
     "test_no_module_redefines_a_unit": "P2-2: fluid.bar and composite.bar",
-    "test_no_copied_vector_helpers": "P2-3: _dot/_cross/_unit... in 51 modules",
-    "test_one_number_formatter": "P2-3: 31 differing _mm functions",
-    "test_one_bounding_box_helper": "P2-3: Bnd_Box helpers in 25 modules",
+    "test_no_copied_functions": "P2-3: helper functions copied between modules",
     "test_context_vars_live_in_the_run_context": "P3: ContextVars in 16 modules",
     "test_no_milestone_tags_in_source": "P3: 'R2 fix', 'batch 9', 'probe b' tags in the source",
     "test_missing_aicad_name_is_attribute_error": "P3: aicad.__getattr__ raises UnknownRoleError",
@@ -253,24 +251,12 @@ def test_no_module_redefines_a_unit():
 
 # --- P2-3 copied helpers -------------------------------------------------------------------------------------------
 
-VECTOR_HOME = "aicad.core.vec"
-OCC_HOME = "aicad.kernel.occ"
 
 
-def test_no_copied_vector_helpers():
-    _fail(f"private vector helpers outside {VECTOR_HOME}",
-          {(m.name, d.name) for m in s.modules().values() if m.name != VECTOR_HOME
-           for d in s.defs(m) if d.name in s.VECTOR_HELPERS})
-
-
-def test_one_number_formatter():
-    _fail("private _mm formatters (use aicad.core.units)",
-          {m.name for m in s.modules().values() for d in s.defs(m) if d.name == "_mm"})
-
-
-def test_one_bounding_box_helper():
-    _fail(f"modules filling a Bnd_Box themselves (use {OCC_HOME})",
-          {m.name for m in s.modules().values() if m.name != OCC_HOME and "BRepBndLib.Add_s" in m.text})
+def test_no_copied_functions():
+    """A helper is written once and imported: no function body is the same in two modules (shared homes:
+    `aicad.core.vec`, `aicad.core.wording`, `aicad.core.graph`, `aicad.kernel.common`)."""
+    _fail("functions copied between modules", {tuple(g) for g in s.copied_functions()})
 
 
 # --- P3 tidy-ups ---------------------------------------------------------------------------------------------------

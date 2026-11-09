@@ -107,6 +107,8 @@ from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 from aicad.tube_rules import VENT
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import unit as _unit
 
 __all__ = [
     "Buckling",
@@ -548,19 +550,6 @@ def _point(p, what: str, source) -> tuple:
         raise ModelError(f"weld.tube {what} is a point (x, y, z) of lengths, like (0*mm, 0*mm, 0*mm), got "
                          f"{value_text(p)}", code="bad-feature-args", source=source)
     return tuple(to_mm(c, f"weld.tube {what}", source) for c in p)
-
-
-def _unit(v) -> tuple:
-    n = math.sqrt(sum(c * c for c in v))
-    return tuple(c / n for c in v)
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _turn_for(axis: tuple, up: tuple) -> float:

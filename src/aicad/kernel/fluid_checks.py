@@ -74,6 +74,7 @@ from aicad.kits.fluid.passages import CAP, INSET, PROBE
 from aicad.process import mechanical_of
 from aicad.profile import active_profile
 from aicad.traits import has
+from aicad.core.graph import walk as _all
 
 MARGIN = 3.0  # mm round the bodies: the outside air's box
 OFF = 0.02  # mm off a face, along its outward normal, where its wetting is read: inside a 0.05mm sliding gap
@@ -146,12 +147,6 @@ class Chambers:
             BRepGProp.VolumeProperties_s(self.solids[i], props)
             self._volumes[i] = props.Mass()
         return self._volumes[i]
-
-
-def _all(node: Built):
-    yield node
-    for c in node.children.values():
-        yield from _all(c)
 
 
 def _shift(node: Built, vector) -> gp_Trsf:

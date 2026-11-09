@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, to_mm, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_feature_args as _args
+from aicad.core.vec import cross
 
 Vec = tuple[float, float, float]
 
@@ -37,10 +39,6 @@ def _add(a: Vec, b: Vec, k: float = 1.0) -> Vec:
 
 def dot(a: Vec, b: Vec) -> float:
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def norm(a: Vec) -> float:
@@ -75,10 +73,6 @@ def square_to(v: Vec, n: Vec) -> Vec | None:
     """`v` made square to the unit `n` and unit, or None when it runs along `n`."""
     w = _add(v, n, -dot(v, n))
     return None if norm(w) < 1e-9 else unit(w)
-
-
-def _args(message: str, source: str | None) -> ModelError:
-    return ModelError(message, code="bad-feature-args", source=source)
 
 
 def _point(p, what: str, source: str | None) -> Vec:

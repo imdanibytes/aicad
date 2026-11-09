@@ -21,6 +21,8 @@ from aicad.kernel.frames import Frame
 from aicad.errors import AicadError
 from aicad.parts.clips import ClipError
 from aicad.traits import has
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
 
 FAR = 1e5  # mm: a projection starts this far out along the face's normal when `at` leaves that coordinate out
 SKIN = 1e-4  # mm: the wall is read from this far inside the face
@@ -40,14 +42,6 @@ class Seat:
     n: tuple
     face: object
     wall: float
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _local(host_built, point) -> tuple:

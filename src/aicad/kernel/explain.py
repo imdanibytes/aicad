@@ -25,6 +25,9 @@ from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_planar, plane_nor
 from aicad.kernel.history import shapes_of
 from aicad.kernel.sketch import closing_depth
 from aicad.refs.tags import Tag, most_specific
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import sub as _sub
 
 _TOL = 1e-6
 _SAMPLES = 16  # points per boundary edge when measuring a face's width
@@ -53,18 +56,6 @@ def face_name(table, face) -> str | None:
 
 
 # --- fillet ------------------------------------------------------------------------------------
-
-
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _unit(a):

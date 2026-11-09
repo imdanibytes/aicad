@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 
 from aicad import board_rules as rules
+from aicad.core.graph import walk as _walk
+from aicad.core.wording import xml_escape as _xml
 
 INDEX = "boards.md"
 DIR = "boards"
@@ -24,12 +26,6 @@ README = (("boards.md", "the sheet goods' cut list (product, thickness, cut size
                         "nested with a saw kerf, each sheet's offcut and yield"),
           ("boards/", "each sheet's cutting layout, SVG at 1:1 in mm: its pieces by BOM id and size, its offcut "
                       "hatched"))
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def board_nodes(root, profile) -> list:
@@ -48,10 +44,6 @@ def _short(root, p) -> str:
 def slug(text: str) -> str:
     """`18mm OSB/3` as `18mm-osb-3`: a file name's stem."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "sheet"
-
-
-def _xml(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def layout_svg(sheet, title: str) -> str:

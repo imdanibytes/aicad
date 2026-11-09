@@ -21,24 +21,14 @@ from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.belt import BeltError
 from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
 from aicad.refs.tags import Tag, TagTable
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import unit as _unit
 
 PLANE_TOL = 0.5  # mm: a wrap's belt frame or a clamp's point off the belt's plane
 AXIS_TOL = 0.25  # deg: a wrap's axis off the plane's normal (Gates' 1/4, p. 64)
 ENGAGED_PLAIN = 12.0  # mm: an end that is a plain frame port engages six teeth (Polytech's minimum)
 PIECE_TOL = 1e-4  # mm: a span or an arc shorter than this is left out of the band's spine (OCCT-047)
-
-
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _unit(v) -> tuple:
-    n = math.sqrt(_dot(v, v))
-    return tuple(c / n for c in v)
-
-
-def _cross(a, b) -> tuple:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def _moved(point, direction, trsf):

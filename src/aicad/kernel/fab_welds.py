@@ -21,6 +21,7 @@ import math
 from pathlib import Path
 
 from aicad.fab.gaps import Gap
+from aicad.core.graph import walk as _walk
 
 DIR = "welds"
 INDEX = "welds.md"
@@ -28,12 +29,6 @@ INDEX = "welds.md"
 README = (("welds/", "each coped tube end's template at 1:1, to print, wrap on the tube's 0deg line and grind to"),
           ("welds.md", "the welded tubes' cut list (stock, cut length, each end), the weld schedule and the tube to "
                        "buy"))
-
-
-def _walk(node):
-    yield node
-    for child in node.children.values():
-        yield from _walk(child)
 
 
 def _built_of(root):

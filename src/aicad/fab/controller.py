@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
 from aicad.parts import controller as ct
+from aicad.core.wording import md_cell as _cell
 
 DIR = "controller"
 GRBL_FILE = "grbl-settings.txt"
@@ -417,6 +418,3 @@ def _commissioning_md(settings: Settings, c: Commissioning) -> list:
               for L, motor, drv, cable in c.motors]
     return lines
 
-
-def _cell(text) -> str:
-    return " ".join(str(text).replace("|", "\\|").split()) or " "

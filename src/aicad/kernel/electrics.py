@@ -17,16 +17,12 @@ from aicad.parts.electrics import (
     powered_ports,
     subject_name,
 )
+from aicad.core.graph import is_below as _below_part
+from aicad.core.graph import root_of as _root
 
 EPS = 1e-9
 RAILS = (5, 12, 24, 48)  # the common DC rails a feed is named from
 CONTACT_AMBIENT = 40.0  # W4: IEC 60947-1's surrounding air for a switch's or contactor's rated current, °C
-
-
-def _root(part):
-    while part.owner is not None:
-        part = part.owner
-    return part
 
 
 def _walk(decl):
@@ -779,14 +775,6 @@ def _earthed(node, decl):
 
 
 # --- estop (W4) -------------------------------------------------------------------------------------------------------
-
-def _below_part(part, top) -> bool:
-    while part is not None:
-        if part is top:
-            return True
-        part = part.owner
-    return False
-
 
 class _Live:
     """Whether a port has power with `stop`'s contacts `open` and every momentary contact `pressed` or not, reading

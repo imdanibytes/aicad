@@ -56,7 +56,6 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepBndLib import BRepBndLib
 from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
 from OCP.TopLoc import TopLoc_Location
@@ -74,6 +73,8 @@ from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
+from aicad.kernel.common import bnd_box as _box
+from aicad.core.vec import dot as _dot
 
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
 STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
@@ -89,20 +90,10 @@ UP = math.cos(math.pi / 4)  # F1: a contact's normal with z over this points up 
 PARALLEL = 1 - 1e-6  # F1: a guide's axis and a direction this close to it (cos) are one line
 
 
-def _dot(a, b) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
 def _shift(d, t: float) -> gp_Trsf:
     trsf = gp_Trsf()
     trsf.SetTranslation(gp_Vec(*(c * t for c in d)))
     return trsf
-
-
-def _box(shape) -> Bnd_Box:
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box, False)
-    return box
 
 
 @dataclass

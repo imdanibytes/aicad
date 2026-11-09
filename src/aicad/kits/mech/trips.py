@@ -9,10 +9,10 @@ from dataclasses import dataclass
 
 from aicad.cards._core import Source
 from aicad.checks import Declaration, Measured, declares, short_name
-from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
+from aicad.core.graph import bad_check_args as _bad
 
 __all__ = [
     "GRBL_DEFAULTS",
@@ -118,10 +118,6 @@ class Trips(Declaration):
         from aicad.kits.mech.sizing import Drives
 
         return [d for d in declared if isinstance(d, (Drives, RigidSweep, Swept))]
-
-
-def _bad(message: str, source) -> ModelError:
-    return ModelError(message, code="bad-check-args", source=source)
 
 
 def _quantity(value, dim: str, what: str, example: str, source):

@@ -9,24 +9,15 @@ is the end ring's inset slid along the skin into the cap's own plane, where the 
 straight into it, a flaring rim's wall read 2.27mm of 2.5). A tip's inner tip is
 `wall` in toward the next ring's centroid. Pure Python."""
 import math
+from aicad.core.vec import cross as _cross
+from aicad.core.vec import dot as _dot
+from aicad.core.vec import sub as _sub
 
 Vec = tuple[float, float, float]
 
 
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
 def _add(a, b, k=1.0):
     return (a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2])
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 def _unit(a):

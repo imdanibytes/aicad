@@ -320,7 +320,7 @@ def _still(assembly, moving, rides) -> tuple:
 
 
 def _is_cable(part) -> bool:
-    from aicad.parts.cables import Cable
+    from aicad.cables.cable import Cable
 
     return isinstance(part, Cable)
 
@@ -336,7 +336,7 @@ def _held_by(part) -> tuple:
     """What moves a belt (its wraps' parts and what holds its clamps) or a cable (W1: what holds its ends and clips,
     and its chains; crossings spec §2: and those of each cable it lies over, `parts.cable_checks.over_holders`)."""
     if _is_cable(part):
-        from aicad.parts.cable_checks import over_holders
+        from aicad.cables.ok import over_holders
 
         return over_holders(part)
     return (*part.wrap_parts, *part.clamp_owners)
@@ -352,7 +352,7 @@ def _sits_on(part, top) -> tuple:
     move apart from it (`kernel.measure._Bands.cleared`; W1 fix batch 6: a carriage holding the junction ran its
     skirt through the same cable's span along the base, which neither check read)."""
     if _is_cable(part):
-        from aicad.parts.cable_checks import seated_by_every_span
+        from aicad.cables.ok import seated_by_every_span
 
         found = {id(p): p for p in seated_by_every_span(part, top)}
         found.update((id(c), c) for c in part.chains)

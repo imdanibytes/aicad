@@ -4,8 +4,8 @@ its export. The numbers in the text are the parts' and the checks' own, each wit
 (`tests/test_r1_discovery.py` and `tests/test_w1_discovery.py` hold them to the code). Pure Python."""
 import textwrap
 
-from aicad.parts import cable_data, cable_path
-from aicad.parts import cable_rules as cr
+from aicad.cables import catalogue as cable_data, path as cable_path
+from aicad.cables import rules as cr
 from aicad.parts import screw_data
 from aicad.parts.data import _maker_holes
 

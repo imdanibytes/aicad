@@ -282,7 +282,7 @@ class _Bands:
         plan, read once as built (`kernel.cables.cable_plan`): a span that can't turn is drawn as its chord, for
         cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure."""
         if (name, key) not in self._solved and _is_cable(self.belts[name]):
-            from aicad.kernel.cables import cable_plan, solve_cable
+            from aicad.cables.kernel.solve import cable_plan, solve_cable
 
             cable = self.belts[name]
             if name not in self._plans:
@@ -459,10 +459,10 @@ class _Bands:
             return frozenset()
         k = (name, id(part))
         if k not in self._seats:
-            from aicad.kernel.cable_checks import _motions, _stop_motions
+            from aicad.cables.kernel.measured import _motions, _stop_motions
 
             if name not in self._seats:
-                from aicad.parts.cable_checks import sits_on
+                from aicad.cables.ok import sits_on
 
                 frees, on = self.solved(name, moves, key).free, {}
                 for f in frees:
@@ -495,7 +495,7 @@ class _Bands:
 
             def body(belt, solved) -> _Unit:
                 if _is_cable(belt):  # W1: its free spans, piece by piece; the in-chain section is never swept
-                    from aicad.kernel.cables import PIPE_MEMO, cable_built, cable_shape, drawn
+                    from aicad.cables.kernel.solve import PIPE_MEMO, cable_built, cable_shape, drawn
                     from aicad.kernel.tagged import TaggedShape, TagTable
 
                     shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else self._pipes)
@@ -763,7 +763,7 @@ SPAN_POINTS = 33  # a span's points read for its motion between two poses (`_cab
 
 def _piece_at(piece, f):
     """The points of a cable piece's centre line at the fractions `f` of it, (len(f), 3)."""
-    from aicad.parts.cable_path import Line
+    from aicad.cables.path import Line
 
     f = np.asarray(f, dtype=float)[:, None]
     if isinstance(piece, Line):
@@ -1068,7 +1068,7 @@ def _cable_reach(node: Built, decl: RigidSweep, cable, out) -> float:
     """How far from a swing's axis a cable's points reach (`out`: a point's distance from it): each stop the swing
     moves (its way at a step differs from its way at the first), its distance plus twice the cable's largest span
     radius; 0 when the swing moves none."""
-    from aicad.kernel.cables import cable_plan, stop_way
+    from aicad.cables.kernel.solve import cable_plan, stop_way
 
     poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
     radius = max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
@@ -1725,8 +1725,8 @@ def _cable_hint(node: Built, bad, solved_at) -> str:
     """W1 fix batch 4 (the after-probe's smaller frictions): a failing pair with a cable says what to do with the
     cable (`kernel.cable_checks.contact_fix`: the span nearest the contact to route with a clip, the stop to move),
     the cable solved at the failing pose (`solved_at(cable)`, else as built: a still cable), else ""."""
-    from aicad.kernel.cable_checks import contact_fix
-    from aicad.kernel.cables import solve_cable
+    from aicad.cables.kernel.measured import contact_fix
+    from aicad.cables.kernel.solve import solve_cable
 
     units = {b.part.path: b for b in _walk(node)}
     for mine, other in ((bad.a, bad.b), (bad.b, bad.a)):

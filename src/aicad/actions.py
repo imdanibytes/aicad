@@ -570,7 +570,7 @@ def _export(result, params) -> dict:
     from aicad.paths import UnknownPathError
 
     if str(params["format"]).lower() == "cables" and params.get("checks") is False:  # W1: before an unchecked build
-        from aicad.kernel.cable_export import NO_CHECKS  # (export_cables refuses an unchecked result in the same words)
+        from aicad.cables.kernel.harness import NO_CHECKS  # (export_cables refuses an unchecked result in the same words)
 
         return {"format": "cables", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
     if str(params["format"]).lower() == "fab" and params.get("checks") is False:  # F1: the same, in the pack's words

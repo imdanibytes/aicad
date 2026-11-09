@@ -20,10 +20,10 @@ import numpy as np
 from aicad.checks import FAIL, PASS
 from aicad.core.part import Port, _free, port_origin
 from aicad.kernel import clip_clear as cc
-from aicad.kernel.cable_common import _obstacles, _span_text, _stop_motions, _store, _worst, seats, span_meets
+from aicad.cables.kernel.shared import _obstacles, _span_text, _stop_motions, _store, _worst, seats, span_meets
 from aicad.kernel.units import _below, rel
 from aicad.parts import clip_rules as clr
-from aicad.parts.cable_path import Line, Way, span
+from aicad.cables.path import Line, Way, span
 from aicad.traits import has
 from aicad.core.wording import and_list as _and
 
@@ -165,7 +165,7 @@ def _plan(node, decl, facts_of) -> Plan:
     below it in tree order, each of its spans in order, each proposal read against the ones made before it (so the
     lines printed in one build never collide, whichever of them are pasted); a span its clips' cables share made once,
     the same text in every member's line (T8 I1)."""
-    from aicad.parts.cable_checks import cables_below
+    from aicad.cables.ok import cables_below
 
     store = _store(node)
     key = ("span plan", tuple(id(m) for m in decl.motions), tuple(getattr(decl, "down", (0.0, 0.0, -1.0))))
@@ -196,7 +196,7 @@ def _plan(node, decl, facts_of) -> Plan:
 
 
 def _lead_in(node, decl, f):
-    from aicad.parts.cables import is_exit
+    from aicad.cables.cable import is_exit
     from aicad.parts.clips import clip_bundle
 
     cable = decl.cable
@@ -322,7 +322,7 @@ def _view(fr, members) -> View:
     else:
         a, b, stops = fr.way_a, fr.way_b, (fr.stop_a, fr.stop_b)
     if fr.extra:
-        from aicad.parts.cable_path import reversed_piece
+        from aicad.cables.path import reversed_piece
 
         pieces = _grounded(fr)
         if flip:
@@ -792,7 +792,7 @@ def propose(node, decl, f, fr, limit: float, members, plan) -> str:
 def _offered(plan, ask, fr, offers, names, made) -> None:
     """What a proposal offers joins `plan`'s (W2 fix E2), for every proposal after it to clear: each clip's body, and
     each member's spans as they would run once it is pasted."""
-    from aicad.parts import cable_rules as cr
+    from aicad.cables import rules as cr
 
     who = _and([m.name for m in ask.members])
     holds = frozenset(id(m) for m in ask.members)
@@ -827,8 +827,8 @@ def _check_offers(node, ask, view, fr, offers, limit, only=None) -> tuple:
     a clip offered before them, `ask.plan`: W2 fix E2), each naming a fix, else None, the spans they make, and the
     warnings those spans will carry (a bundle's piece over FAA's 305mm warns cable-bundle-ties: E's re-review m1).
     `only`: the spans to read, by index from the span's first stop (a place being tried: W2 fix E3), else all."""
-    from aicad.kernel.cables import held_ways
-    from aicad.parts import cable_rules as cr
+    from aicad.cables.kernel.solve import held_ways
+    from aicad.cables import rules as cr
 
     ways = [view.way_a]
     for o in offers:

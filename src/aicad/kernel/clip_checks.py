@@ -309,7 +309,7 @@ def _or_adhesive(case, clip, first: str) -> str:
 def clip_load(node, decl) -> float:
     """g: the steady load on a clip: each cable's g/m over its width and half of each free span either side of it
     (W2 spec §7); a cable with no published weight none."""
-    from aicad.kernel.cable_checks import facts
+    from aicad.cables.kernel.measured import facts
 
     port = decl.clip.ports["cable"]
     grams = 0.0
@@ -402,7 +402,7 @@ def _host_temp(holder, clip, profile) -> tuple:
 
 def _hangs(node, decl) -> str | None:
     """A vertical free span (steeper than 45° to the checking assembly's down) whose top is this clip: its words."""
-    from aicad.kernel.cable_checks import _span_text, facts
+    from aicad.cables.kernel.measured import _span_text, facts
 
     port = decl.clip.ports["cable"]
     down = decl.down
@@ -441,8 +441,8 @@ def _clear(node, holder, decl):
     across its face, never one that leaves a span of its own cables unable to turn or over a limit it kept, and
     `clip_rules.MOVE_MARGIN` past the boundary where that still clears (W2 fix E3, E2's re-review minor 1)."""
     from aicad.kernel import clip_clear as cc
-    from aicad.kernel.cable_checks import facts
-    from aicad.kernel.cable_common import _motions
+    from aicad.cables.kernel.measured import facts
+    from aicad.cables.kernel.shared import _motions
     from aicad.kernel.clips import seat_of
 
     clip, s = decl.clip, decl.clip.spec
@@ -491,9 +491,9 @@ def _keeps_spans(node, clip, decl, ways):
     `ways[k]` (the node's frame) leaves every free span of its own cables that turns as built still turning, and one
     within its limit (`span_checks._still`, as the span rule reads it) still within it, each solved again from the
     moved clip's ways (`cable_path.span`)."""
-    from aicad.kernel.cable_checks import facts
+    from aicad.cables.kernel.measured import facts
     from aicad.kernel.span_checks import _clip_of, _still
-    from aicad.parts.cable_path import Way, span
+    from aicad.cables.path import Way, span
 
     own = []
     for cable in decl.cables:

@@ -137,7 +137,7 @@ class Board(Part):
 def _port_hardware(name):
     """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or (W3 Task 12) a `Terminal`'s name where the board's
     header takes that housing itself (the EiBotBoard's 2.54mm headers take the 17HS19 lead's `HARWIN_254`); None."""
-    from aicad.parts.cable_data import TERMINALS
+    from aicad.cables.catalogue import TERMINALS
 
     if name is None:
         return None

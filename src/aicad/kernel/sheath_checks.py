@@ -14,7 +14,7 @@ import numpy as np
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
-from aicad.kernel.cable_common import (
+from aicad.cables.kernel.shared import (
     _motions,
     _pipes,
     _stop_motions,
@@ -25,7 +25,7 @@ from aicad.kernel.cable_common import (
 )
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
-from aicad.parts import cable_rules as cr
+from aicad.cables import rules as cr
 from aicad.parts import clip_rules as clr
 from aicad.traits import has
 
@@ -54,7 +54,7 @@ class Seg:
 
 def _solved(node: Built, cable):
     """`cable` solved as built in `node`'s frame, once a run."""
-    from aicad.kernel.cables import cable_plan, solve_cable
+    from aicad.cables.kernel.solve import cable_plan, solve_cable
 
     cache = _store(node).setdefault("sheath_solved", {})
     if id(cable) not in cache:
@@ -66,7 +66,7 @@ def gather_key(port):
     """A stop's gather (sheaths spec §3): ("clip", id) for a catalogue clip's `cable` port; ("device", id) of the part
     for a `Socket` port or an electrical one (`power=`: a device's blocks, headers and jacks: the wires landing on it
     gather at it, a few mm apart); else ("port", id) of the port it forwards."""
-    from aicad.parts.cables import is_socket
+    from aicad.cables.cable import is_socket
 
     if has(port.owner, "clip"):
         return ("clip", id(port.owner))
@@ -78,7 +78,7 @@ def gather_key(port):
 
 def _touching(cables) -> dict:
     """gather key -> the cables that touch it (an end there, or it in their via), in order."""
-    from aicad.parts.cables import stop_port
+    from aicad.cables.cable import stop_port
 
     out: dict = {}
     for c in cables:
@@ -103,7 +103,7 @@ def wiring(node: Built, cables) -> tuple:
     laid sheath's, each sheath as laid, and the gathers."""
     from aicad.kernel.sheaths import lay, skipped
     from aicad.kernel.units import _below
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
     from aicad.parts.sheaths import sheaths_of
 
     store = _store(node).setdefault("wiring", {})  # per machine's cables: two `cables_ok` on a node, their own
@@ -200,7 +200,7 @@ def cable_meets(node: Built, cables) -> tuple:
     `CONTACT` into each other, as built; how many pairs were near enough by their boxes to measure; the gathers read
     less their fan-out. Each run is read less its first or last D at a gather both runs' owners touch (the fan-out:
     a wire leaving its lane in the tie or block, which the axis does not draw). Once a run."""
-    from aicad.parts.cables import model_cables
+    from aicad.cables.cable import model_cables
 
     store = _store(node).setdefault("cable_meets", {})  # per machine's cables: two `cables_ok` on a node, their own
     key = tuple(id(c) for c in cables)
@@ -256,7 +256,7 @@ def _seg_name(node: Built, seg: Seg) -> str:
 def _apart(node, decl, f):
     """`apart` (sheaths spec §3): `decl.cable`'s drawn runs, and every sheath it is in, against every other cable's and
     sheath's that holds none of the same cables."""
-    from aicad.kernel.cable_checks import _cables_below
+    from aicad.cables.kernel.measured import _cables_below
 
     cable = decl.cable
     cables = _cables_below(node, decl)
@@ -319,7 +319,7 @@ def _meet_text(node: Built, meets) -> tuple:
 # --- a sheath's own rules ---------------------------------------------------------------------------------------------
 
 def _laid(node: Built, decl):
-    from aicad.kernel.cable_checks import _cables_below
+    from aicad.cables.kernel.measured import _cables_below
 
     _, laid, _ = wiring(node, _cables_below(node, decl))
     return next((item for item in laid if item.sheath is decl.sheath), None)
@@ -329,7 +329,7 @@ def sheath_meets(node: Built, decl, pieces, r: float, units: dict):
     """`(met, pairs, flexed)`: the first part a sheath's `pieces` at `r` (less CONTACT) reach into, as `clear` reads a
     cable's span: met `(unit, at, pose, trsf, pieces)` or None; how many pairs were measured; the poses read where its
     clips move apart."""
-    from aicad.kernel.cable_checks import _flexing, facts
+    from aicad.cables.kernel.measured import _flexing, facts
 
     sheath = decl.sheath
     first = sheath.members[0]
@@ -420,8 +420,8 @@ def _relaid(node: Built, sheath, pieces):
     would move it apart (their normals differ, or one rests and one holds)."""
     import numpy as np
 
-    from aicad.kernel.cables import clip_lift
-    from aicad.parts.cable_path import moved_piece
+    from aicad.cables.kernel.solve import clip_lift
+    from aicad.cables.path import moved_piece
 
     rests = {c.spec.axis_fixed is None for c in sheath.clips}
     if len(rests) > 1:

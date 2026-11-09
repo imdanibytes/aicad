@@ -1,7 +1,7 @@
 """`wiring.md` and the harness's landed wires (W5 spec §5): written from the machine's landings and nets
 (`aicad.parts.landing`, `aicad.parts.nets`, landed once per check run from the machine's root:
 `aicad.kernel.measure.landings_for`, `nets_for`), never landed again here. Pure text; the kernel glue
-(`aicad.kernel.cable_export.wiring_of`) reads the cables' terminals off `cables_ok`'s records.
+(`aicad.cables.kernel.harness.wiring_of`) reads the cables' terminals off `cables_ok`'s records.
 
 - **Per cable** a table: each core, its colour, the pin it lands on at each end (`part.port pin`), the terminal at each
   end (the record's ferrule, crimp housing or ring; the twin ferrule a pin holding two conductors takes; "not read"
@@ -143,7 +143,7 @@ def twin_ferrule(nets, key) -> str | None:
     """The twin ferrule pin `key` takes, where `wiring_ok`'s landed rule says it holds two conductors in one: its
     catalogue designation (`cable_data.TWIN_FERRULES`, by the conductors' section), else "a twin ferrule for 2 x
     S mm²" (S "its section unpublished" where a core's is); None where the rule names none (one conductor, or a fail)."""
-    from aicad.parts.cable_data import TWIN_FERRULES
+    from aicad.cables.catalogue import TWIN_FERRULES
     from aicad.parts.wiring import analysis
 
     note = _twin(nets, key)
@@ -164,7 +164,7 @@ def sundries(nets) -> list:
     section (`LINK` mm cut), per pin `wiring_ok`'s landed rule says holds two conductors in a twin ferrule one twin
     ferrule; `[(kind, designation, qty, used on, source, note)]`, kind "stock" (a link wire) or "bought" (a twin
     ferrule), each used-on naming its pins, in the landings' order."""
-    from aicad.parts.cable_data import TWIN_FERRULES
+    from aicad.cables.catalogue import TWIN_FERRULES
 
     links: dict = {}  # section text -> [qty, [where], [cable specs]]
     for ld in nets.landings:

@@ -66,7 +66,7 @@ def along_words(label: str) -> str:
 def _kind(part) -> str:
     """What a loop part is: "carriage", "rail", "drive" (a drive train's), "tool" (an end mill), "block" (a bought
     block: rigid), "skip" (never on the loop) or "member"."""
-    from aicad.kernel.cables import is_wiring
+    from aicad.cables.kernel.solve import is_wiring
 
     if is_wiring(part) or has(part, "clip") or has(part, "belt") or has(part, "cable-carrier", "foot"):
         return "skip"

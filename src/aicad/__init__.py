@@ -50,7 +50,7 @@ _LAZY = {
     **dict.fromkeys(("Built", "evaluate"), "aicad.kernel.evaluate"),
     **dict.fromkeys(("build_file", "find_root", "load_part_class", "read_project_file"), "aicad.project"),
     **dict.fromkeys(("Load", "Support", "feet_ok", "holds"), "aicad.structure"),
-    **dict.fromkeys(("cables_ok",), "aicad.parts.cable_checks"),  # W1
+    **dict.fromkeys(("cables_ok",), "aicad.cables.ok"),  # W1
     **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.parts.electrics"),  # W3, W4
     **dict.fromkeys(("wiring_ok",), "aicad.parts.wiring"),  # W5: wiring to the pin
     **dict.fromkeys(("controller_ok",), "aicad.parts.controller"),  # the controller's settings

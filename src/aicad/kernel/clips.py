@@ -296,10 +296,10 @@ def slot_way(node, slot):
     """A chain's slot (`DragChain.slot`) in `node`'s frame, as built: its bracket's port origin offset across the
     chain's width by the cable's place in the layout (`kernel.cable_checks.chain_layout`), n out of the chain along
     the run (the bracket's n)."""
-    from aicad.kernel.cable_checks import chain_layout
-    from aicad.kernel.cables import clamp_way
+    from aicad.cables.kernel.measured import chain_layout
+    from aicad.cables.kernel.solve import clamp_way
     from aicad.kernel.evaluate import port_frame
-    from aicad.parts.cable_path import Way
+    from aicad.cables.path import Way
 
     chain = slot.chain
     cable = slot.resolved()

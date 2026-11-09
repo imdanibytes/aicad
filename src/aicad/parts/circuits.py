@@ -121,7 +121,7 @@ def _fix_source(power, port) -> Source:
 
 def cables_below(part) -> tuple:
     """Every `Cable` in `part`'s recorded tree, in tree order."""
-    from aicad.parts.cables import Cable
+    from aicad.cables.cable import Cable
 
     out = []
 

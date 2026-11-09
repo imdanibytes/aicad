@@ -491,7 +491,7 @@ def hole_sites(node, frame, profile, assembly=None) -> list[HoleSite]:
             out.append(HoleSite(holes.path, mouth, axis, max(radius, major or 0.0), length, through, thread, slot,
                                 group))
     if assembly is not None:
-        from aicad.kernel.clips import mount_hole
+        from aicad.cables.kernel.clip_bodies import mount_hole
 
         for child in assembly.children.values():
             clip = child.part

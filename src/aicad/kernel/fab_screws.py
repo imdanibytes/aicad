@@ -211,7 +211,7 @@ def _target(b, s, profile) -> tuple:
     hole's thread length or depth, else for a tap through its part the part's thickness along it (None: no limit)."""
     from aicad.hole.checks import min_engagement
     from aicad.kernel.hole_checks import through_depth_of
-    from aicad.parts.clip_rules import ENGAGE_ALU
+    from aicad.cables.clip_rules import ENGAGE_ALU
     from aicad.process import material_of
 
     into = s.into
@@ -473,8 +473,8 @@ def clip_screws(root) -> list[ScrewRow]:
     `MountHole`, with the nut, insert or T-nut it goes into: "length to suit" (length None) where the clip's base is
     unpublished (`ClipSpec(base=)` fills it by rule C)."""
     from aicad import catalog
-    from aicad.kernel.clips import mount_hole, plan_of_mount
-    from aicad.parts.clip_rules import bought
+    from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount
+    from aicad.cables.clip_rules import bought
     out = []
     for clip, node in _clips(root):
         plan = plan_of_mount(node, clip)

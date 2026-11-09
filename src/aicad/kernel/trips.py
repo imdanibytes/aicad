@@ -355,7 +355,7 @@ def _joint(node, screws, travel, need: float) -> tuple:
 def _post_axis(node, decl) -> tuple | None:
     """`(origin, direction, diameter, length)` of the switch's locating post (a D2HW's -C) in world, None for none."""
     from aicad.kernel.evaluate import port_frame
-    from aicad.parts.elec_data import case_post
+    from aicad.electrics.device_catalogue import case_post
 
     sw = decl.switch
     post = case_post(sw.spec)
@@ -1059,7 +1059,7 @@ def _envelope(node, decl, unit, strikers, shapes, poses, us, bound: float, dep_o
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS_Compound
 
-    from aicad.parts.elec import switch_geometry
+    from aicad.electrics.devices import switch_geometry
 
     if motion is None:
         return None

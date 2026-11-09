@@ -200,7 +200,7 @@ def read(node) -> Body:
     """The body of `node` as modelled, with its faces' kinds and their `Holes` tags (a face a `Holes` feature made, or
     a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row)."""
     from aicad.core.features import Holes
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
 
     shape = node.local_body.shape
     table = node.local_body.table.faces

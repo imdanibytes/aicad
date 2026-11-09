@@ -270,7 +270,7 @@ def _is_clip_face(source, face) -> bool:
 def _mount_cut_of(source, face):
     """The `parts.clips.MountCut` whose faces include `face` (W2: a clip's mount in its host, read from the body's face
     tags), or None."""
-    from aicad.parts.clips import MountCut
+    from aicad.cables.clips import MountCut
 
     table = getattr(source, "table", None)
     for tag in table.get(FaceKey(face), ()) if table is not None else ():
@@ -283,8 +283,8 @@ def _wide_roof_text(mount, span: float) -> str:
     """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
     span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
     from aicad.kernel.holes import CLIP_BRIDGE_MAX
-    from aicad.parts.clip_data import BEHIND_LENGTH
-    from aicad.parts.clip_rules import blind_walls
+    from aicad.cables.clip_catalogue import BEHIND_LENGTH
+    from aicad.cables.clip_rules import blind_walls
 
     clip = mount.tools[0].name
     walls = blind_walls()

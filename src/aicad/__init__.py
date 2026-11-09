@@ -51,9 +51,9 @@ _LAZY = {
     **dict.fromkeys(("build_file", "find_root", "load_part_class", "read_project_file"), "aicad.project"),
     **dict.fromkeys(("Load", "Support", "feet_ok", "holds"), "aicad.structure"),
     **dict.fromkeys(("cables_ok",), "aicad.cables.ok"),  # W1
-    **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.parts.electrics"),  # W3, W4
-    **dict.fromkeys(("wiring_ok",), "aicad.parts.wiring"),  # W5: wiring to the pin
-    **dict.fromkeys(("controller_ok",), "aicad.parts.controller"),  # the controller's settings
+    **dict.fromkeys(("electrics_ok", "estop_ok"), "aicad.electrics.electrics_ok"),  # W3, W4
+    **dict.fromkeys(("wiring_ok",), "aicad.electrics.wiring_ok"),  # W5: wiring to the pin
+    **dict.fromkeys(("controller_ok",), "aicad.electrics.controller_ok"),  # the controller's settings
     **dict.fromkeys(("grip", "grips"), "aicad.parts.fasteners"),  # hardware spec §2: a fastener's grip
     **dict.fromkeys(("buy", "build_order", "step_note"), "aicad.fab.declare"),  # F1: the fab pack
     **dict.fromkeys(("Auto", "Detail", "Dim", "Note", "Section"), "aicad.drawing.decl"),  # M9b: a part's drawing()

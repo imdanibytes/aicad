@@ -176,7 +176,7 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
             relative.append(rel)
             tool_keys.append(own)
         elif has(tool, "clip"):  # W2: its mount (`kernel.clips.mount_solid`), keyed by what sizes it
-            from aicad.kernel.clips import mount_key, mount_solid
+            from aicad.cables.kernel.clip_bodies import mount_key, mount_solid
 
             node = built.children[tool.name]
             solid = mount_solid(built, tool)

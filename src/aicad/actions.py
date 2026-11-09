@@ -614,7 +614,7 @@ def _drawing(result, params) -> dict:
         if given:
             raise refused(f"the wiring diagram takes no {', '.join(given)}: it is the machine's block diagram on A3, "
                           f"every landed port's pins and where their cores go")
-        from aicad.kernel.drawing_wiring import write_wiring
+        from aicad.electrics.kernel.drawing_wiring import write_wiring
 
         rows = [write_wiring(result, folder, formats=params["formats"], width=params["width"])]
     elif assembly not in (None, False):  # M9c: the assembly drawing (spec §12) instead of the part drawings

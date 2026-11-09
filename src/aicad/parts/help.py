@@ -487,7 +487,7 @@ PROPOSAL_SHARED = (
 
 def _rows(family: str) -> str:
     """The catalogue's rows of `family`, by name."""
-    from aicad.parts.clip_data import CLIPS
+    from aicad.cables.clip_catalogue import CLIPS
 
     return ", ".join(c.name for c in CLIPS.values() if c.family == family)
 
@@ -496,9 +496,9 @@ def _clips() -> tuple:
     """The page's lines: built on first use, so `aicad help` lists topics without importing the clip modules."""
     import math
 
-    from aicad.parts import clip_rules as clr
-    from aicad.parts.clip_data import BEHIND_LENGTH, CLIPS, HT_157_04130, HT_T18R, HT_T50R
-    from aicad.parts.crossing_path import CROSS_MIN
+    from aicad.cables import clip_rules as clr
+    from aicad.cables.clip_catalogue import BEHIND_LENGTH, CLIPS, HT_157_04130, HT_T18R, HT_T50R
+    from aicad.cables.crossing_path import CROSS_MIN
 
     behind = [c.behind[0].value for c in CLIPS.values() if c.family == "push"]
     pocket = (min(behind), max(behind))

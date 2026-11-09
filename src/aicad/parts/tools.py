@@ -126,7 +126,7 @@ class Spindle(Part):
             _plain(s.volts), watts=_plain(s.power_in), basis=basis_of(getattr(s.power_in, "source", None)),
             source=f"{s.name}: {s.volts.value:g}V, {s.power_in.value:g}W")
         # W5: its motor's + and - (typical: no maker names them), where it draws
-        from aicad.parts.elec_data import dc_pair_pins
+        from aicad.electrics.device_catalogue import dc_pair_pins
 
         self.port("lead", self.lead_frame, power=power,
                   pins=None if power is None else dc_pair_pins(f"{s.name}: its motor's terminals"))

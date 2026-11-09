@@ -11,12 +11,12 @@ provenance, the poses, the clamp marks) and each chain's `stack` line (its layou
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
   (a junction is one connector with two cables on the same pins; on a `Socket` each cable takes its own pins); a
-  cable per `Cable`, wire i to its pin i. W5: a landed cable (`aicad.parts.landing`) is drawn to its ports' real
+  cable per `Cable`, wire i to its pin i. W5: a landed cable (`aicad.electrics.landing`) is drawn to its ports' real
   pins instead (`pinlabels` the port's pins in its part's order), core by core, its bridges WireViz `loops`; only a
   cable with no pinned end keeps the straight-through drawing. When a `wireviz` command is on
   PATH it is run on the file (its `.svg`, `.html` and `.bom.tsv` land beside it); aicad never imports it (GPL-3.0).
 - `<root>.wiring.md` (W5 spec §5): where any cable has pins to land on, each cable's cores on their pins and each
-  part's terminal table (`aicad.fab.wiring.wiring_md`, read from the root's landings and nets: `wiring_of`); the fab
+  part's terminal table (`aicad.electrics.wiring_tables.wiring_md`, read from the root's landings and nets: `wiring_of`); the fab
   pack writes the same text as its `wiring.md`.
 
 Refused (`bad-export-args`): a model with no `Cable` ("no Cable to cut"), or a cable no `cables_ok` checks (the worst
@@ -32,7 +32,7 @@ from pathlib import Path
 from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
-from aicad.parts.clip_rules import KINDS
+from aicad.cables.clip_rules import KINDS
 
 DIR = "cables"
 TEMPLATE_SEPARATOR = "~"  # WireViz's template separator, "." by default: a character no aicad path holds
@@ -247,7 +247,7 @@ def socket_poles(result) -> dict:
     else each of its cores."""
     from aicad.kernel.measure import circuits_for
     from aicad.cables.cable import is_socket, model_cables
-    from aicad.parts.links import is_dc, lands
+    from aicad.electrics.links import is_dc, lands
 
     root = result.built.part
     cables = model_cables(root)
@@ -272,7 +272,7 @@ def _supplies(circ) -> list:
     """`(port, its Power, its name)` of each supply in `circ`: a power source with rail volts (a driver's motor output
     is its motor's, not a supply)."""
     from aicad.core.units import Quantity
-    from aicad.parts.electrics import power_of, subject_name
+    from aicad.electrics.electrics_ok import power_of, subject_name
 
     out = []
     for circuit in circ:
@@ -292,8 +292,8 @@ def power_table(root: str, circ, records: dict) -> str:
     `electrics_ok` checks has no block, and a line says so; a model whose supplies none checks gets that one line, no
     table (no ambient or margin is assumed). A load with no figure is listed, not counted, and the margin cell says
     the draw is unknown rather than that it passes. Empty text where the model has no supply."""
-    from aicad.kernel.electrics import _supply_spec
-    from aicad.parts.electrics import subject_name
+    from aicad.electrics.kernel.electrics_measured import _supply_spec
+    from aicad.electrics.electrics_ok import subject_name
 
     supplies = _supplies(circ)
     if not supplies:
@@ -599,7 +599,7 @@ def wiring_of(result) -> tuple:
     """W5: `(nets, landed, terminals)` of `result`'s machine: its `Nets` (from the root's landings, `nets_for`),
     `landed` `{cable path: harness_wires}` for the cables with pins, `terminals` `{cable path: (end a, end b)}` the
     terminals `cables_ok`'s records name (a ferrule, a housing, a ring: its form said)."""
-    from aicad.fab.wiring import Index, harness_wires
+    from aicad.electrics.wiring_tables import Index, harness_wires
     from aicad.kernel.measure import nets_for
     from aicad.cables.catalogue import TERMINALS
 
@@ -626,9 +626,9 @@ def wiring_of(result) -> tuple:
 
 
 def wiring_text(result) -> str:
-    """`wiring.md` of `result`'s machine (`aicad.fab.wiring.wiring_md`), empty where no cable has pins to land on;
+    """`wiring.md` of `result`'s machine (`aicad.electrics.wiring_tables.wiring_md`), empty where no cable has pins to land on;
     its terminals not read (`NO_TERMINALS`) where the build ran no `cables_ok`."""
-    from aicad.fab.wiring import wiring_md
+    from aicad.electrics.wiring_tables import wiring_md
 
     found, landed, terminals = wiring_of(result)
     if not any(ld.how != "unpinned" for ld in found.landings):
@@ -665,7 +665,7 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     if power:  # W3: the supplies and their loads, where the model has a supply
         texts.append((f"{root}.power.tsv", power))
     if any(ld.how != "unpinned" for ld in found.landings):  # W5: each core on its pins, each part's terminals
-        from aicad.fab.wiring import wiring_md
+        from aicad.electrics.wiring_tables import wiring_md
 
         texts.append((f"{root}.wiring.md", wiring_md(root, found, terminals)))
     for name, text in texts:

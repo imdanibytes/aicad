@@ -407,7 +407,7 @@ class _Bands:
         and its slide's travel, `moves.rolls`); and those of each cable it lies over (`kernel.crossings.holders`)."""
         found = []
         if _is_cable(belt):  # crossings spec §2: and what moves each cable it lies over
-            from aicad.kernel.crossings import holders as cable_holders
+            from aicad.cables.kernel.crossings import holders as cable_holders
 
             if id(belt) not in self._holders:
                 self._holders[id(belt)] = (belt, cable_holders(belt))

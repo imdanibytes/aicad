@@ -154,7 +154,7 @@ def trips(switch, slide, end, *, striker=None, speed=None, accel=None, pull_off=
     source = caller_source()
     from aicad.kits.mech.checks import motion_of
     from aicad.kits.mech.slide import Slide, expand
-    from aicad.parts.elec import LimitSwitch
+    from aicad.electrics.devices import LimitSwitch
 
     switch = export_target(switch)
     if not isinstance(switch, LimitSwitch):

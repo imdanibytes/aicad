@@ -160,7 +160,7 @@ class Cable(Part):
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
     hardware is a `Terminal` (W1's form) only None or that terminal. `pe` (W4) a cord's green-yellow core, `(a, b)`:
     the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). `wiring` (W5 spec §2) which
-    core lands on which pin where matching by role would not (`aicad.parts.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
+    core lands on which pin where matching by role would not (`aicad.electrics.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
     "1")}`, keyed by core number or colour, each `(pin at end a, pin at end b)` by name, a tuple at one end a bridge,
     None that end not landed; `spare` the cores it leaves (every core named or spare). `neutral` (fab gaps 2026-11-07) a
     mains cord's neutral core, `(a, b)`: an `N` pin at port a beside end a to one at port b beside end b (a neutral
@@ -240,7 +240,7 @@ class Cable(Part):
                                  f"{value_text(current)}", source=source)
             current = current.value
         if span is not None:  # W2 spec §7: a support spacing of your own, never past FAA's 610mm
-            from aicad.parts.clip_rules import SPAN_CAP
+            from aicad.cables.clip_rules import SPAN_CAP
 
             span = require(span, "length", "Cable span", source)
             if not (math.isfinite(span.value) and 0 < span.value <= SPAN_CAP.value + 1e-9):
@@ -283,7 +283,7 @@ class Cable(Part):
     def _after_assign(self, assembly, name: str) -> None:
         """Register the sheaths it makes with the assembly's other cables (sheaths spec §1: a clip they share, a span
         they run straight along between two clips). Crossings spec §1: refuse itself in `over=`."""
-        from aicad.parts.sheaths import register
+        from aicad.cables.sheaths import register
 
         if any(c is self for c, _ in self.over):
             raise CableError(f"{name} is in its own over=: a cable lies over another cable, never itself",
@@ -447,7 +447,7 @@ def model_cables(part) -> tuple:
 
 
 def _is_clip(item) -> bool:
-    from aicad.parts.clips import Clip
+    from aicad.cables.clips import Clip
 
     return isinstance(item, Clip)
 
@@ -464,7 +464,7 @@ def _same(p, q) -> bool:
 def is_socket(port) -> bool:
     """W3 (Decision 9): whether `port`'s hardware is a `Socket` (a device's block or header): it takes any number of
     cables, in either sense, and is never a junction."""
-    from aicad.parts.elec_data import Socket
+    from aicad.electrics.device_catalogue import Socket
 
     return isinstance(port.hardware, Socket)
 
@@ -551,7 +551,7 @@ def _core_key(key, spec, what: str, source) -> int:
             return key
         bigger = ""
         if key > n:  # a core the cable lacks: a cable with that many (W5 fix batch 3)
-            from aicad.parts.wiring import bigger_cable
+            from aicad.electrics.wiring_ok import bigger_cable
 
             other = bigger_cable(spec, key)
             bigger = f": a cable with {key} cores or more" + (f" (the catalogue's {other})" if other else "")
@@ -587,7 +587,7 @@ def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
     from collections.abc import Mapping
 
     from aicad.core.pins import pins_of
-    from aicad.parts.landing import RAILS, earth_core
+    from aicad.electrics.landing import RAILS, earth_core
 
     if wiring is None:
         if spare is not None:
@@ -691,7 +691,7 @@ def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
 def _over(over, source) -> tuple:
     """`over=` checked (crossings spec §1): each item a `Cable` or `(cable, side)`, side one of
     `crossing_path.SIDES`, no cable twice (a bare `(cable, side)` is one item); as `((cable, side or None), ...)`."""
-    from aicad.parts.crossing_path import SIDES
+    from aicad.cables.crossing_path import SIDES
 
     if isinstance(over, tuple) and len(over) == 2 and isinstance(over[0], Cable) and isinstance(over[1], str):
         over = (over,)  # over=(self.b, "+z"): one cable and its side, not two items
@@ -830,8 +830,8 @@ def shared_bundle(here, there):
     """`(D, cables)` when the span between two plan entries runs between two catalogue clips two or more cables pass
     both of (W2 spec §5: they leave together, laid at their bundle's radius: the cables through both, so a cable
     joining at one clip leaves the others' span theirs), else None."""
-    from aicad.parts.clip_rules import bundle_d
-    from aicad.parts.clips import clip_cables
+    from aicad.cables.clip_rules import bundle_d
+    from aicad.cables.clips import clip_cables
 
     if here[0] != "held" or there[0] != "held":
         return None

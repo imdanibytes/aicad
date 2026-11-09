@@ -942,7 +942,7 @@ class Part(Node):
                 raise EncapsulationError(f"{what}, a meeting of {ref.meeting._assembly.path}; only a meeting of "
                                          f"{self.path} can place its child", path=child.path, source=source)
             return
-        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's place on its host's face (aicad.parts.clips)
+        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's place on its host's face (aicad.cables.clips)
             host = ref.clip.host
             if host._owner is not self:
                 raise EncapsulationError(f"{what}: its host {host.path} is not a direct child of {self.path}: declare "

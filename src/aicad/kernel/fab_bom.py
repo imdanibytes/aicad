@@ -331,7 +331,7 @@ def _wiring_rows(root) -> list:
     """W5 fix batch 4: the landings' link wires and twin ferrules (`fab.wiring.sundries`), group "wiring", last in
     their kinds (the other rows' ids unchanged)."""
     from aicad.fab.bom import WIRING_GROUP
-    from aicad.fab.wiring import sundries
+    from aicad.electrics.wiring_tables import sundries
     from aicad.kernel.measure import nets_for
 
     return [Row("", kind, name, qty, "each", "none", "", "cut to length" if kind == "stock" else "", "", where, src,

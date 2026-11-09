@@ -876,7 +876,7 @@ def cable_current(node: Built, cable) -> tuple:
         raise CableError(f"{rel(node, cable)} is on a circuit aicad can't walk: {refused}", source=cable.source)
     circuit = walk.of(cable)
     if circuit is not None and circuit.kind == "signal":  # W3 Decision 13: the input's pull-up, fit-checked only
-        from aicad.parts.circuits import SIGNAL_RULE
+        from aicad.electrics.circuits import SIGNAL_RULE
 
         found = walk.current(cable)
         return found.amps.value, (f"{rel(node, cable)}'s current=" if found.given else SIGNAL_RULE)
@@ -1329,9 +1329,9 @@ def _grouping(node, cable) -> tuple:
     signal's) rides a chain `cable` rides (W3 Decision 7), and how many do; `(1.0, 0, ())` alone. `unknown` names each
     chain-mate whose current is not known (none found, or its circuit refused): not counted, and the record says so
     (fix batch 7, M3: never silently taken as unloaded)."""
-    from aicad.parts.ampacity import GROUPED_TWO
+    from aicad.electrics.ampacity import GROUPED_TWO
     from aicad.cables.ok import chain_cables
-    from aicad.parts.circuits import SIGNAL_AMPS
+    from aicad.electrics.circuits import SIGNAL_AMPS
 
     riding, unknown = {}, {}
     for chain in cable.chains:
@@ -1355,7 +1355,7 @@ def _current(node, decl, f: Facts):
     (`parts.links`): the conductor, each end's terminal and socket, a socket's conductors, a junction's mate. A link
     that does not fit fails (`cable-fit`); one over its rating passes with `cable-current`; the record lists each."""
     from aicad.kernel.measure import circuits_for
-    from aicad.parts.links import links, verdict
+    from aicad.electrics.links import links, verdict
 
     cable = decl.cable
     ambient = getattr(decl, "ambient", 40)

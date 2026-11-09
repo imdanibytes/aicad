@@ -415,7 +415,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
 
 def _is_actuator(part) -> bool:
     """A limit switch's actuator (W3: `aicad.parts.SwitchActuator`), whose pairs `turns` sets apart."""
-    from aicad.parts.elec import SwitchActuator
+    from aicad.electrics.devices import SwitchActuator
 
     return isinstance(part, SwitchActuator)
 

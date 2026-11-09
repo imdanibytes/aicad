@@ -9,7 +9,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
-from aicad.parts.elec_data import socket
+from aicad.electrics.device_catalogue import socket
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
 WELL_WALL = 0.5 * mm  # the envelope a well leaves at the board's edge, at the least (assumed)

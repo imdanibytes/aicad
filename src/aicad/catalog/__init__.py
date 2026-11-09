@@ -587,19 +587,19 @@ def import_name(item: object) -> str | None:
 def all_items() -> list[object]:
     """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
     G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1;
-    `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.parts.elec_data.ITEMS`, W3; `aicad.parts.mains_data.ITEMS`, W4), read when called: the catalog never imports `aicad.parts` while it loads."""
+    `aicad.cables.catalogue.ITEMS`, W1; `aicad.cables.clip_catalogue.ITEMS`, W2; `aicad.electrics.device_catalogue.ITEMS`, W3; `aicad.electrics.mains_catalogue.ITEMS`, W4), read when called: the catalog never imports `aicad.parts` while it loads."""
     from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
     from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
     from aicad.parts.data import ITEMS as BOUGHT_IN
     from aicad.parts.drive_data import ITEMS as DRIVES
-    from aicad.parts.elec_data import ITEMS as ELECTRICS
+    from aicad.electrics.device_catalogue import ITEMS as ELECTRICS
     from aicad.parts.clinch_data import ITEMS as CLINCH
     from aicad.parts.fastener_data import ITEMS as FASTENERS
     from aicad.parts.plastic_screw_data import ITEMS as PLASTIC_SCREWS
     from aicad.parts.frame_data import ITEMS as FRAMES
     from aicad.parts.pin_data import ITEMS as PINS
     from aicad.parts.gearbox_data import ITEMS as GEARBOX  # hardware spec §5: circlips, seals, shims, plugs
-    from aicad.parts.mains_data import ITEMS as MAINS
+    from aicad.electrics.mains_catalogue import ITEMS as MAINS
     from aicad.parts.screw_data import ITEMS as SCREWS
     from aicad.parts.tool_data import ITEMS as TOOLS
 

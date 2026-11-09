@@ -282,8 +282,8 @@ def _set_current(motor) -> tuple:
     winding: the driver then sets the motor's own); the words name the port and its source. Read when the
     declaration is made, the model built, so the check cache keys it by value."""
     from aicad.core.part import port_origin
-    from aicad.parts.circuits import circuits
-    from aicad.parts.electrics import power_of, subject_name
+    from aicad.electrics.circuits import circuits
+    from aicad.electrics.electrics_ok import power_of, subject_name
 
     winding = getattr(getattr(motor.spec, "torque", None), "current", None)
     lead = motor._ports.get("lead")

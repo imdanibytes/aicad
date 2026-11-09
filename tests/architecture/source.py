@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
 
 # the subpackages the import graph is drawn between; a top-level module is its own node
 SUBPACKAGES = ("core", "catalog", "cards", "refs", "thread", "hole", "parts", "kits", "structure", "fab", "drawing",
-               "sim", "kernel", "skills", "guides", "cables")
+               "sim", "kernel", "skills", "guides", "cables", "electrics")
 
 MILESTONE_TAG = re.compile(r"\b(R[1-3] (?:fix|batch)|batch \d+|probe [a-z]\b|fix batch|review:)")
 

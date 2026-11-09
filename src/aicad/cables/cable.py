@@ -160,7 +160,7 @@ class Cable(Part):
     or None for the header's mating housing or the ferrule of the core's own section (`terminal_at`); at a port whose
     hardware is a `Terminal` (W1's form) only None or that terminal. `pe` (W4) a cord's green-yellow core, `(a, b)`:
     the two earth ports it runs between beside its ends (`electrics_ok`'s `earthed` walks it). `wiring` (W5 spec §2) which
-    core lands on which pin where matching by role would not (`aicad.parts.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
+    core lands on which pin where matching by role would not (`aicad.electrics.landing`): `{1: ("S", "PUL+"), "BK": ("A+",
     "1")}`, keyed by core number or colour, each `(pin at end a, pin at end b)` by name, a tuple at one end a bridge,
     None that end not landed; `spare` the cores it leaves (every core named or spare). `neutral` (fab gaps 2026-11-07) a
     mains cord's neutral core, `(a, b)`: an `N` pin at port a beside end a to one at port b beside end b (a neutral
@@ -464,7 +464,7 @@ def _same(p, q) -> bool:
 def is_socket(port) -> bool:
     """W3 (Decision 9): whether `port`'s hardware is a `Socket` (a device's block or header): it takes any number of
     cables, in either sense, and is never a junction."""
-    from aicad.parts.elec_data import Socket
+    from aicad.electrics.device_catalogue import Socket
 
     return isinstance(port.hardware, Socket)
 
@@ -551,7 +551,7 @@ def _core_key(key, spec, what: str, source) -> int:
             return key
         bigger = ""
         if key > n:  # a core the cable lacks: a cable with that many (W5 fix batch 3)
-            from aicad.parts.wiring import bigger_cable
+            from aicad.electrics.wiring_ok import bigger_cable
 
             other = bigger_cable(spec, key)
             bigger = f": a cable with {key} cores or more" + (f" (the catalogue's {other})" if other else "")
@@ -587,7 +587,7 @@ def _wiring(wiring, spare, spec, ends, pe, source) -> tuple:
     from collections.abc import Mapping
 
     from aicad.core.pins import pins_of
-    from aicad.parts.landing import RAILS, earth_core
+    from aicad.electrics.landing import RAILS, earth_core
 
     if wiring is None:
         if spare is not None:

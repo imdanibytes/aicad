@@ -29,7 +29,7 @@ OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None,
 
 def circuits_for(root):
     """`root`'s `Circuits` (W3, Decision 8): walked once per run (`run_checks` keeps them), fresh outside one."""
-    from aicad.parts.circuits import circuits
+    from aicad.electrics.circuits import circuits
 
     store = memo("circuits")  # W3 (Decision 8): by the root's id
     if store is None:
@@ -41,16 +41,16 @@ def circuits_for(root):
 
 
 def landings_for(root):
-    """`root`'s `Landings` (W5 spec §2): `aicad.parts.landing.landings_for`, landed once per run (pure: the
+    """`root`'s `Landings` (W5 spec §2): `aicad.electrics.landing.landings_for`, landed once per run (pure: the
     declaration reads the same object, W5 fix batch 3)."""
-    from aicad.parts.landing import landings_for as land
+    from aicad.electrics.landing import landings_for as land
 
     return land(root)
 
 
 def nets_for(root):
-    """`root`'s `Nets` (W5 spec §3): `aicad.parts.nets.nets_for`, joined once per run beside its landings."""
-    from aicad.parts.nets import nets_for as join
+    """`root`'s `Nets` (W5 spec §3): `aicad.electrics.nets.nets_for`, joined once per run beside its landings."""
+    from aicad.electrics.nets import nets_for as join
 
     return join(root)
 

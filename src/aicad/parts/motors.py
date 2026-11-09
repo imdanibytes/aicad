@@ -130,7 +130,7 @@ class Nema(Part):
         self.port("shaft_tip", self.tip_frame)
         self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
         # W5: its four coil ends, named by its stock lead's colours where its row gives them (lead_pins)
-        from aicad.parts.elec_data import lead_pins
+        from aicad.electrics.device_catalogue import lead_pins
 
         self.port("lead", self.lead_frame, power=_lead_power(s), pins=lead_pins(s.lead))
 

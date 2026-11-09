@@ -8,16 +8,10 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
 from aicad.core.units import Quantity, mm, value_text
+from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import AicadError, caller_source
 from aicad.process import PROCESSES
 from aicad.profile import Profile, active_profile
-
-
-class HoleError(AicadError):
-    """A hole spec misused (M6a spec §7): a seat that does not match the head, `hole.tapped` under FDM, a negative
-    recess, a pilot kind or a bore fit aicad has no value for, or a `depth=` no deeper than the seat."""
-
-    code = "bad-hole"
 
 
 # What FDM adds to a segment, by its `allowance`: "hole" the profile's `[fits] hole`; "none" nothing (an as-printed
@@ -123,7 +117,7 @@ class Resolved:
 
 
 @dataclass(frozen=True)
-class HoleSpec:
+class HoleSpec(HoleSpecBase):
     """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`, `hole.insert`,
     `hole.bore`, `hole.panel`, `hole.nut_trap` (D1) or `hole.belt_clamp` (G2b: `teeth`, `clamp_length`, `along`,
     `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. W3 fix batch 14: a slotted clearance hole's
@@ -302,6 +296,11 @@ class HoleSpec:
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
         lines += ["  sources:", *(f"    {s}" for s in (spec.source, *((CLEARANCE,) if fdm else ())))]
         return Resolved(process, (bore,), False, p.max_overhang.value, None, tuple(lines), thread=form)
+
+    def note_profile_reads(self) -> None:
+        """Read the profile fields this spec's evaluation uses (`note_profile_reads`, by its purpose)."""
+        note_profile_reads(thread=self.purpose == "tapped", nut=self.purpose == "nut_trap",
+                           clamp=self.purpose == "belt_clamp")
 
     def explain(self, process: str = "fdm", profile: Profile | None = None) -> str:
         """The resolution as text (M6a spec §1): each segment's nominal size and its derivation, what `process`

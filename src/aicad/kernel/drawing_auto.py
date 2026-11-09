@@ -38,7 +38,7 @@ from dataclasses import replace
 import numpy as np
 
 from aicad.drawing import callouts as calls
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 from aicad.drawing.dimension import CalloutMark, DimMark, LabelMark, OrdinateMark
 from aicad.errors import AicadError
 from aicad.kernel.drawing_dims import ORTHO, _Shop
@@ -739,7 +739,7 @@ def _turned(a: _Auto, node) -> None:
     bore) and its width's +0.25/0. A profile whose axis is off the blank's (a turned bore in a plate) has its centre
     located by ordinates in a view seeing it end on."""
     from aicad.core.features import Revolve
-    from aicad.drawing import tolerance as tol
+    from aicad.core import iso286 as tol
     from aicad.kits.fluid.seals import GROOVE_FIT, GROOVE_WIDTH_TOL
 
     X = np.array(a.frame.size, float)

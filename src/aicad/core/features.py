@@ -188,9 +188,9 @@ class Holes(Feature):
         super().__init__()
         src = self._source
         self.until = _through_mode("Holes", until, depth, src)
-        from aicad.hole.spec import HoleError, HoleSpec, note_profile_reads  # aicad.hole imports the catalog
+        from aicad.core.hole_base import HoleError, HoleSpecBase
 
-        if isinstance(diameter, HoleSpec):
+        if isinstance(diameter, HoleSpecBase):
             self.spec = diameter
             # no one radius: the kernel cuts the size the part's process resolves (`kernel.holes.cut_radius`)
             self.r = None
@@ -215,8 +215,7 @@ class Holes(Feature):
                 self.depth = None if diameter.depth is None else diameter.depth.value
             # the kernel resolves the spec with these (a tapped hole's thread with [fits] thread too, G2a): the
             # part's cache key holds them
-            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap",
-                               clamp=diameter.purpose == "belt_clamp")
+            diameter.note_profile_reads()
         else:
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2

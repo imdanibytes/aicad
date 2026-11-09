@@ -342,7 +342,7 @@ SEAL_OD_RUBBER = ((50, 0.15, 0.30), (80, 0.20, 0.35), (120, 0.20, 0.35), (180, 0
 def seal_od(D) -> tuple[float, float]:
     """`(upper, lower)` mm: a DIN 3760 form A seal's outside deviations at outside diameter `D` (mm), ISO 6194-1's
     rubber-covered case (`ISO_6194`)."""
-    from aicad.drawing.tolerance import ToleranceError
+    from aicad.core.iso286 import ToleranceError
 
     d = float(getattr(D, "value", D))
     for hi, lower, upper in SEAL_OD_RUBBER:

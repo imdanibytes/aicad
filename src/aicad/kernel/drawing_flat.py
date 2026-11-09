@@ -8,7 +8,7 @@ round one by its centre, a cut-out by its box's corners, so the blank can be mar
 `size` and `ordinate`, view `flat`) and cover nothing the `undimensioned-feature` lint asks of."""
 import math
 
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 from aicad.drawing.dimension import DimMark, OrdinateMark
 
 KEY = "flat"

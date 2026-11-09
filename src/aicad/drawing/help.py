@@ -2,10 +2,10 @@
 CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, scales and refusals are the code's own
 (`aicad.drawing.sheet`, `decl`), and the ISO 2768-1 general tolerances are the catalog's table
 (`aicad.catalog.tolerances`). Pure: never imports OCP or `aicad.kernel`."""
-from aicad.catalog import tolerances as tab
+from aicad.core import iso286_tables as tab
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
 from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text
-from aicad.drawing.tolerance import num
+from aicad.core.iso286 import num
 
 
 def _range(lo, hi) -> str:

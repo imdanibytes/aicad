@@ -32,7 +32,7 @@ build lint, since only a drawing knows. Pure.
 from dataclasses import dataclass
 
 from aicad.diagnostics import INFO, WARNING, Diagnostic
-from aicad.drawing import tolerance
+from aicad.core import iso286 as tolerance
 
 CODE = "undimensioned-feature"
 BODY_CODE = "undimensioned-body"
